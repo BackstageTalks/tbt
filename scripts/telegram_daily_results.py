@@ -335,7 +335,7 @@ def _pct(numerator, denominator, signed=False):
     return (f"{numerator / denominator * 100:+.1f}%" if signed else f"{numerator / denominator * 100:.1f}%") if denominator else "—"
 
 
-def combined_daily_report(rows, archive_rows, day_text, footer, *, postponed_keys=frozenset(), include_market_breakdown=True):
+def combined_daily_report(rows, archive_rows, day_text, footer, *, postponed_keys=frozenset(), include_market_breakdown=False):
     """One premium daily results scorecard for the entire confirmed sent offer.
 
     Free picks are a separate audience and must never inflate premium totals.
@@ -383,7 +383,8 @@ def combined_daily_report(rows, archive_rows, day_text, footer, *, postponed_key
         category=tg.OFFER_ICONS[section]
         outcome_icon={"won":"✅","lost":"❌","void":"🟪 VOID",
                       "pending":"⏳","postponed":"🕓 POSTPONED"}[status]
-        lines.append(f"{category} {name} | {odds_text} | {result_text} {outcome_icon}")
+        detail = "🟪 VOID" if status=="void" else "⏳ PENDING" if status=="pending" else f"{result_text} {outcome_icon}"
+        lines.append(f"{category} {name} | {odds_text} | {detail}")
 
     total={status:sum(stats[s][status] for s in categories) for status in statuses}
     total_profit=sum(stats[s]["units"] for s in categories)
@@ -420,12 +421,7 @@ def combined_daily_report(rows, archive_rows, day_text, footer, *, postponed_key
         )
     if include_market_breakdown:
         summary_tail.append("📊 Celkom TOP+VALUE+ESÁ")
-    summary_tail.extend([
-        f"🎯 Úspešnosť {win}",
-        f"💰 Zisk {total_profit:+.2f}u | 📈 ROI {roi}",
-    ])
-    if total["pending"]:
-        summary_tail.append("⏳ Priebežné vyhodnotenie: neuzavreté zápasy sa počítajú ako Pending.")
+    summary_tail.append(f"🎯 {win} | 💰 {total_profit:+.2f}u | ROI {roi}")
     if total.get("postponed"):
         summary_tail.append(
             f"🕓 POSTPONED {total['postponed']} | bez overených es – "

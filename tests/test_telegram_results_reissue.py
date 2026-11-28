@@ -70,8 +70,7 @@ def test_verified_reissue_exact_four_line_summary_and_original_ledger(tmp_path, 
     text = outbound[0]["text"]
     assert ("✅ WIN 1 | ❌ LOSS 1\n"
             "🟪 VOID 0 | ⏳ PENDING 0\n"
-            "🎯 Úspešnosť 50.0%\n"
-            "💰 Zisk -0.20u | 📈 ROI -10.0%") in text
+            "🎯 50.0% | 💰 -0.20u | ROI -10.0%") in text
     assert "📊 Denný súhrn" not in text and "TOP · WIN" not in text
     assert tg.HEADER in text and "by BlinQ Stat Engine" in text
     assert "🅃 Winner | 1.80 | +0.80u ✅" in text
