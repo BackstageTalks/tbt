@@ -32,10 +32,15 @@ class AdaptiveStatisticsQueue:
     LOW_YIELD_MIN_MATCHES = 20
     LOW_YIELD_SAMPLE_EVERY = 12
 
-    def __init__(self, candidates, bucket_coverage=None, *, verified_prior=None):
+    def __init__(self, candidates, bucket_coverage=None, *, verified_prior=None, priority_ids=()):
         self._order = {}
         self._pending = defaultdict(deque)
         self._populated = set()
+        priority = set(priority_ids)
+        self.priority_remaining = len(priority)
+        self._priority = priority
+        if priority:
+            candidates = sorted(candidates, key=lambda match: id(match) not in priority)
         for position, match in enumerate(candidates):
             identity = id(match)
             if identity in self._populated:
@@ -198,7 +203,13 @@ class AdaptiveStatisticsQueue:
                 # independent paid-statistics availability circuit can then
                 # decide whether to stop this run; no new API calls or quotas.
                 adaptive = False
-        if adaptive:
+        if self.priority_remaining:
+            group, match = min(
+                ((g, q[0]) for g, q in self._pending.items() if q and id(q[0]) in self._priority),
+                key=lambda item: self._order[id(item[1])])
+            self.priority_remaining -= 1
+            self._baseline_choices[group] += 1
+        elif adaptive:
             # sorted eligibility makes equal-score results deterministic.
             group = max(eligible, key=self._score)
             match = self._pending[group][0]
@@ -274,6 +285,7 @@ class AdaptiveStatisticsQueue:
             "candidate_rows": self._served + self._remaining,
             "selected_rows": self._served,
             "remaining_rows": self._remaining,
+            "priority_remaining": self.priority_remaining,
             "observed_paid_requests": self._total_paid,
             "verified_prior_used": bool(self._prior_paid),
             "verified_prior_paid_requests_bounded": sum(self._prior_paid.values()),

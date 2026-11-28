@@ -226,7 +226,7 @@ class StatisticsEnricher:
                 and score.get("event_id") == str(event_id)
                 and score.get("identity_verified") is False
             )
-            if known:
+            if known or getattr(self, "quarantine_identity", False):
                 match.provider_payload = {**raw, "_tbt_statistics": {
                     "schema": STATISTICS_SCHEMA_VERSION,
                     "event_id": str(event_id), "source": "tennisapi1",

@@ -27,6 +27,23 @@ def event_id(match):
 
 
 
+def identity_quarantined(match):
+    """A proven provider/player identity conflict never expires for the same event."""
+    raw = match.provider_payload or {}
+    eid = event_id(match)
+    if not eid:
+        return False
+    marker = raw.get("_tbt_statistics") or {}
+    if (marker.get("event_id") == eid and marker.get("status") == "conflict"
+            and marker.get("reason") == "provider_identity_mismatch"):
+        return True
+    identity, score = raw.get("_tbt_event_identity") or {}, raw.get("_tbt_score") or {}
+    pair = {str(identity.get(k) or "") for k in ("home", "away")}
+    return (identity.get("event_id") == score.get("event_id") == eid and identity.get("status") == "mismatch"
+            and score.get("status") == "identity_mismatch" and score.get("identity_verified") is False
+            and len(pair) == 2 and "" not in pair and pair != {str(match.player1_id), str(match.player2_id)})
+
+
 def recent_score_identity_conflict(match, now=None, *, days=30):
     """Skip a paid detail recheck when canonical score already proved a mismatch.
 

@@ -6167,6 +6167,7 @@ function adminActivityRows(){
     <p>Doplnené polia · ${breakdown(report.fields)}</p><p>Konflikty a zamietnutia · ${breakdown(report.conflicts)} · ${breakdown(report.rejections)}</p>
     <p>Na 1 000 verifikovaných pokusov · polia ${rate(report.fields_per_1000)} · polia z API ${rate(report.paid_fields_per_1000)} · značky extras ${rate(report.extras_markers_per_1000)}</p>
     <div class="admin-table-wrap"><table class="admin-analytics-table"><thead><tr><th>Endpoint</th><th>HTTP výsledky</th></tr></thead><tbody>${endpoints}</tbody></table></div>
+    ${Object.keys(report.cohorts||{}).length ? `<details><summary>Historické kohorty</summary><div class="admin-table-wrap"><table class="admin-analytics-table"><thead><tr><th>Kohorta</th><th>Kandidáti</th><th>Hodnoty/volanie</th><th>Stav</th><th>Obnoviť od (UTC)</th></tr></thead><tbody>${Object.entries(report.cohorts).map(([key,v])=>`<tr><td>${escapeHtml(key)}</td><td>${count(v.candidates)}</td><td>${rate(v.yield)}</td><td>${escapeHtml(v.candidates===0?'vyčerpaná':({productive:'pokračovanie',cooldown:'prestávka',pilot:'pilot',pilot_next_run:'nový pilot'}[v.status]||'čaká na pilot'))}</td><td>${escapeHtml(v.cooldown_until||'—')}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     <details><summary>Posledné behy</summary><ul>${recent}</ul></details></div>`;
   }
   function renderAdminApiCollection(){

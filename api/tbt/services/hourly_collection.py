@@ -47,7 +47,11 @@ def build_run(root, run_id, attempt, ended_at, fallback_expected):
                 "paid_fields": 0,
             }) if verified else None,
         }
-    run = {"schema": 1, "run_id": run_id, "attempt": attempt,
+    historical = read("historical_collection.json")
+    if historical.get("run_id") == run_id:
+        phases.update(historical["phases"])
+    run = {"cohorts": historical.get("cohorts", {}) if historical.get("run_id") == run_id else {},
+           "schema": 1, "run_id": run_id, "attempt": attempt,
            "ended_at": ended_at.isoformat(), "phases": phases}
     run["totals"] = aggregate([run])
     return run
@@ -113,6 +117,7 @@ def load_overview(now=None):
     recent.sort(key=lambda run: run["ended_at"], reverse=True)
     return {
         "available": True, **aggregate(recent),
+        "cohorts": next((run["cohorts"] for run in recent if run.get("cohorts")), {}),
         "recent": [{"ended_at": run["ended_at"], "run_id": run["run_id"],
                     "attempt": run["attempt"], **{key: run["totals"][key]
                     for key in ("attempts", "incomplete_runs")}} for run in recent[:12]],
