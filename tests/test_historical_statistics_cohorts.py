@@ -1,0 +1,139 @@
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from adaptive_statistics_queue import AdaptiveStatisticsQueue
+from historical_statistics_cohorts import allowance, batch_limit, choose, deadline, family, keys, measure
+from tbt.services.statistics_gapfill import identity_quarantined
+
+UTC = timezone.utc
+NOW = datetime(2026,11,27,12,tzinfo=UTC)
+STOP = NOW.replace(hour=17,minute=7)
+
+
+def evidence(remaining, calls, fields):
+    return ({"requests_including_retries":calls,"statistics_adaptive_priority":{"remaining_rows":remaining}},
+            {"status":"VERIFIED","persisted_new_statistic_values":fields},
+            {"status":"VERIFIED_CDB_GAIN" if fields else "VERIFIED_NO_GAIN","run_id":"9",
+             "requests_including_retries":calls,"persisted_new_statistic_values":fields,"paid_new_statistic_values":fields})
+
+
+def test_primary_first_and_empty_fallback():
+    assert allowance(*evidence(20,100,101),5000,"9") == 0
+    assert allowance(*evidence(0,0,0),5000,"9") == 5000
+    assert allowance(*evidence(30,100,99),5000,"9") == 4900
+    with pytest.raises(ValueError):
+        allowance(*evidence(0,0,0),5000,"other")
+    counts = {"serve:challenger:2023":0,"serve:wta125:2022":3,"bp:atp:2019":99}
+    key = choose(counts,{},set(),NOW)
+    assert key == "serve:wta125:2022" and batch_limit(key,{},4000) == 100
+
+
+def test_yield_and_boundary_cooldown():
+    key = "serve:atp:2021"
+    for calls,fields,bad,observed in [(100,99,0,100),(100,400,26,50)]:
+        state = {key:measure({},calls,fields,bad,observed,NOW)}
+        assert choose({key:8},state,set(),NOW+timedelta(days=6,hours=23)) is None
+        assert choose({key:8},state,set(),NOW+timedelta(days=7)) == key
+    assert measure({},100,299,50,100,NOW)["status"]=="pilot_next_run"
+    assert measure({},100,300,50,100,NOW)["status"]=="productive"
+
+
+def test_bp_pilot_and_capped_continuations():
+    key = "bp:wta:2020"
+    first = measure({},45,135,0,30,NOW)
+    assert batch_limit(key,first,4800)==55
+    ready = measure(first,55,165,0,40,NOW)
+    assert ready["status"]=="productive"
+    assert [batch_limit(key,ready,r) for r in (4800,501,500,17)] == [500,500,500,17]
+
+
+def test_time_fences():
+    for hour,minute in [(3,0),(6,29),(17,7),(17,8)]:
+        assert deadline(NOW.replace(hour=hour,minute=minute),STOP) is None
+    assert deadline(NOW.replace(hour=6,minute=30),STOP) == STOP
+    assert deadline(NOW.replace(hour=2,minute=59),STOP)==NOW.replace(hour=3)
+    assert deadline(NOW,STOP+timedelta(days=1)) is None
+
+
+def match(year=2021,tour="atp",level="ATP 250",cid=3):
+    return SimpleNamespace(tour=tour,tournament_level=level,tournament=level,stats={},
+                           player1_id="1",player2_id="2",match_id="m",is_completed=True,
+                           scheduled_at=NOW.replace(year=year),provider_payload={"id":"42","_tbt_source_category_id":cid})
+
+
+def test_cohort_scope_and_permanent_quarantine():
+    m=match()
+    assert set(keys(m,2023))=={"serve:atp:2021","bp:atp:2021"}
+    assert list(keys(match(2025,"wta","WTA 125",871),2023))==["serve:wta125:2025"]
+    assert list(keys(match(2020,"atp","ITF",785),2023))==[]
+    m.provider_payload["_tbt_statistics"]={"status":"conflict","reason":"provider_identity_mismatch","event_id":"42"}
+    assert identity_quarantined(m)
+    m.provider_payload["id"]="43"
+    assert not identity_quarantined(m)
+
+
+def test_issued_or_new_precedes_other_primary_targets():
+    m, urgent = match(), match(2026)
+    q=AdaptiveStatisticsQueue([m,urgent],priority_ids={id(urgent)})
+    assert next(q) is urgent
+    assert not q.priority_remaining and next(q) is m
+
+
+def test_hourly_controller_runs_readback_batches_and_restores_primary(tmp_path, monkeypatch):
+    import json
+    from unittest.mock import MagicMock
+    from azure.core.exceptions import ResourceNotFoundError
+    from tbt.services import media_storage
+    import cdb_global_writer_lock
+    import historical_statistics_cohorts as runner
+    root = tmp_path/".cache/tbt/history"
+    root.mkdir(parents=True)
+    download, proof, audit = evidence(0,10,9)
+    for name, value in (("download_report.json",download),("statistics_readback.json",proof),
+                        ("adaptive_cdb_evidence.json",audit),("statistics_expected.json",{}),("statistics_gap_plan.json",{})):
+        (root/name).write_text(json.dumps(value))
+    monkeypatch.setattr(runner,"ROOT",tmp_path)
+    monkeypatch.setenv("MAX_REQUESTS","800")
+    monkeypatch.setenv("GITHUB_RUN_ID","9")
+    monkeypatch.setenv("TBT_DATA_REPOSITORY","mock")
+    monkeypatch.setenv("BLINQ_API_AUTOFILL_STOP_AT_UTC",STOP.isoformat())
+    monkeypatch.setattr(runner,"deadline",lambda *_: STOP)
+    monkeypatch.setattr(cdb_global_writer_lock,"verify",lambda *args: None)
+    first, second = "serve:challenger:2021", "bp:wta:2020"
+    monkeypatch.setattr(runner,"inventory",lambda *args: {first:400,second:2000})
+    blob = MagicMock()
+    saved = []
+    blob.upload_blob.side_effect = lambda body,overwrite: saved.append(body)
+    def download_blob():
+        if not saved:
+            raise ResourceNotFoundError()
+        return SimpleNamespace(readall=lambda:saved[-1])
+    blob.download_blob.side_effect = download_blob
+    service = MagicMock()
+    service.__enter__.return_value.get_blob_client.return_value = blob
+    monkeypatch.setattr(media_storage,"_blob_service",lambda:service)
+    batches = []
+    def collect(root,key,cap,stop,oldest):
+        batches.append((key,cap))
+        (root/"download_report.json").write_text("{}")
+        return ({"historical_paid_bad":0,"historical_paid_responses":cap,
+                 "statistics_candidate_rows":2000,"historical_processed":cap},
+                {"attempts":cap,"verified":True,"paid_statistic_values":0 if key==first else 3*cap})
+    monkeypatch.setattr(runner,"collect",collect)
+    runner.main()
+    assert batches == [(first,100),(second,100),(second,400)]
+    assert runner.read(root,"download_report.json") == download
+    result = runner.read(root,"historical_collection.json")
+    assert result["attempts"] == 600 and result["cohorts"][first]["status"] == "cooldown"
+
+
+def test_2023_quarantine_uses_coverage_without_inventing_identity_conflicts():
+    from historical_statistics_cohorts import seed_november_cooldown
+    state = {}
+    seed_november_cooldown(state,NOW+timedelta(days=1))
+    assert state["bp:wta:2023"]["calls"] == 393
+    assert state["bp:atp:2023"]["responses"] == 107
+    assert choose({"bp:wta:2023":42},state,set(),NOW+timedelta(days=1)) is None
+    assert choose({"bp:wta:2023":42},state,set(),NOW+timedelta(days=8)) == "bp:wta:2023"

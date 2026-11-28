@@ -25,7 +25,7 @@ from tbt.providers.rapidapi import RapidTennisClient
 from tbt.tour_scope import match_is_250_plus
 from tbt.services.statistics_enrichment import StatisticsEnricher
 from tbt.services.statistics_enrichment import STATISTICS_SCHEMA_VERSION
-from tbt.services.statistics_gapfill import event_id, missing_fields, retry_due, recent_score_identity_conflict
+from tbt.services.statistics_gapfill import identity_quarantined, event_id, missing_fields, retry_due, recent_score_identity_conflict
 from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_extras
 
 
@@ -452,7 +452,9 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
                 skipped["missing_or_conflicting_event_id"] += 1
                 eligibility_by_cohort[cohort]["missing_or_conflicting_event_id"] += 1
                 continue
-            if recent_score_identity_conflict(match):
+            if recent_score_identity_conflict(match) or (
+                    os.getenv("BLINQ_HOURLY_COLLECTION_PHASE") in {"primary", "historical"}
+                    and identity_quarantined(match)):
                 skipped["recent_identity_conflict"] += 1
                 eligibility_by_cohort[cohort]["recent_identity_conflict"] += 1
                 continue
@@ -634,7 +636,20 @@ def main():
     store = None
     if args.publish:
         store = ReleaseStore(args.data_repository, args.release_tag, directory)
-        store.download()
+        if os.getenv("BLINQ_HISTORICAL_COHORT") and os.getenv("BLINQ_HOURLY_COLLECTION_PHASE") == "historical":
+            # Reuse the same locked primary checkout; verify every local partition
+            # against the current remote manifest before reusing its bytes.
+            from cdb_global_writer_lock import verify
+            verify(args.data_repository, ROOT/".cdb-global-writer-lock.json")
+            remote = store._remote_bundle_files()
+            inventory = {p.name for p in directory.glob("history-*.parquet")}
+            if not inventory or inventory != {name for name in remote if re.fullmatch(r"history-\d{4}\.parquet",name)}:
+                raise ValueError("Historical continuation partition inventory mismatch")
+            for name in inventory | {"history_manifest.json","download_progress.json"}:
+                if store._sha256(directory/name) != remote[name]["sha256"]:
+                    raise ValueError("Historical continuation canonical checksum mismatch")
+        else:
+            store.download()
     # The operator-supplied --max-requests value is the only local request cap.
     # No rolling reservation ledger is used for history/statistics downloads.
     allocation = args.max_requests
@@ -678,11 +693,19 @@ def main():
         # Identity recovery may rewrite an event identifier. The conflicts
         # must first receive independent source-level adjudication.
         raise ValueError("Identity recovery blocked on unresolved existing provider IDs")
+    hourly_phase = os.getenv("BLINQ_HOURLY_COLLECTION_PHASE")
+    historical_key = os.getenv("BLINQ_HISTORICAL_COHORT")
+    if historical_key:
+        if hourly_phase != "historical" or not (args.targeted_statistics and args.publish):
+            raise ValueError("Historical cohorts require the serialized hourly statistics writer")
+        from historical_statistics_cohorts import keys
+        oldest_primary_year = int(os.environ["BLINQ_PRIMARY_OLDEST_YEAR"])
+
     def eligible_rows_for_enrichment():
         return [
             row for row in matches
             if (str(_provider_event_id(row) or "") not in protected_provider_ids
-                and match_is_250_plus(row))
+                and (historical_key in keys(row, oldest_primary_year) if historical_key else match_is_250_plus(row)))
         ]
     progress_file = directory / "download_progress.json"
     progress = read_json(progress_file, {"schema": 1, "completed_days": []})
@@ -756,9 +779,13 @@ def main():
             pending_years.clear()
             pending_removals.clear()
 
+    if hourly_phase in {"primary", "fallback"} and os.getenv("BLINQ_API_AUTOFILL_STOP_AT_UTC"):
+        from historical_statistics_cohorts import deadline
+        clock = datetime.now(timezone.utc)
+        cutoff = datetime.fromisoformat(os.environ["BLINQ_API_AUTOFILL_STOP_AT_UTC"].replace("Z","+00:00"))
+        os.environ["BLINQ_API_AUTOFILL_STOP_AT_UTC"] = (deadline(clock,cutoff) or clock).isoformat()
     provider = RapidTennisClient(request_budget=None)
-    hourly_phase = os.getenv("BLINQ_HOURLY_COLLECTION_PHASE")
-    if hourly_phase in {"primary", "fallback"}:
+    if hourly_phase in {"primary", "historical", "fallback"}:
         from tbt.services.hourly_http_metrics import HourlyHttpMetrics
 
         provider.http_metrics = HourlyHttpMetrics()
@@ -920,6 +947,7 @@ def main():
             enricher = StatisticsEnricher(provider, directory / "statistics_cache.sqlite",
                                          targeted=args.targeted_statistics,
                                          break_points_focus=args.break_points_focus)
+            enricher.quarantine_identity = hourly_phase in {"primary", "historical"}
             changed = set()
             # Load CDB-verified cohort evidence BEFORE choosing the initial
             # baseline order, not only after the paid queue has been built.
@@ -938,9 +966,13 @@ def main():
             # Only the scheduled hourly high-yield mode self-tunes; manual
             # statistics requests retain their existing deterministic order.
             if args.targeted_statistics and high_yield_setting == "true":
+                priority_ids = set()
+                if hourly_phase == "primary" and args.publish and statistics_candidates:
+                    from historical_statistics_cohorts import primary_priority
+                    priority_ids = primary_priority(statistics_candidates, args.data_repository)
                 statistics_adaptive_queue = AdaptiveStatisticsQueue(
                     statistics_candidates, statistics_plan["bucket_coverage"],
-                    verified_prior=prior)
+                    verified_prior=prior, priority_ids=priority_ids)
                 statistics_plan["online_adaptive_priority"] = True
                 # Previous independently verified CDB no-gain cohorts allow
                 # a smaller cross-tour recovery probe. The circuit falls back
@@ -961,6 +993,13 @@ def main():
                 per_set_before = (match.provider_payload or {}).get("_tbt_statistics_by_set")
                 requests_before = provider.request_count
                 status = enricher.enrich(match)
+                if historical_key:
+                    report["historical_processed"] += 1
+                    if provider.request_count > requests_before:
+                        report["historical_paid_responses"] += 1
+                        reason = ((match.provider_payload or {}).get("_tbt_statistics") or {}).get("reason")
+                        if status == "conflict" or reason == "empty_whole_match_statistics":
+                            report["historical_paid_bad"] += 1
                 per_set_after = (match.provider_payload or {}).get("_tbt_statistics_by_set")
                 if args.targeted_statistics and per_set_after and per_set_before != per_set_after:
                     expected_per_set[str(match.match_id)] = per_set_after
@@ -994,7 +1033,12 @@ def main():
                 # pause on cross-tour evidence of near-universal paid misses.
                 # Record the already-processed row before stopping. The normal
                 # checkpoint and independent read-back still run unchanged.
-                if (statistics_coverage_circuit is not None
+                priority_pending = statistics_adaptive_queue is not None and statistics_adaptive_queue.priority_remaining
+                if (hourly_phase == "primary" and not priority_pending and provider.request_count >= 100
+                        and statistics_value["api_new_statistic_values"] < provider.request_count):
+                    report["primary_low_paid_yield"] = 1
+                    break
+                if (not priority_pending and statistics_coverage_circuit is not None
                         and statistics_coverage_circuit.observe(
                             match, status, provider.request_count - requests_before,
                             value_change)):
@@ -1006,6 +1050,8 @@ def main():
             checkpoint(changed, True)
     except RequestBudgetExceeded as exc:
         report["budget_stopped"] = 1
+        if hourly_phase == "historical":
+            report["historical_batch_cap_stop"] = int(str(exc) == "Per-run request limit exhausted")
         print(str(exc), flush=True)
     except Exception as exc:
         # Preserve the real provider/parser failure even if best-effort
@@ -1035,6 +1081,8 @@ def main():
             report["provider_identity_quarantined"] = len(provider_quarantine)
         try:
             output_report = dict(report)
+            if hourly_phase in {"primary", "historical"}:
+                output_report["provider_remaining"] = getattr(provider,"rate_limit_remaining",None)
             if args.mode == "history":
                 # Counts actual provider requests and cache population; no
                 # unverified API saving is reported as a measured result.

@@ -182,6 +182,18 @@ def main() -> None:
             "max_requests": 0, "reason": "fallback_plan_unavailable",
             "error_type": type(exc).__name__,
         }
+    # Both continuations spend the same original allowance. No double allocation.
+    historical = root / "historical_collection.json"
+    if historical.is_file() and result["allowed"]:
+        receipt = read(historical.name)
+        if receipt["run_id"] != args.run_id or any(not p["verified"] for p in receipt["phases"].values()):
+            raise ValueError("Unverified historical continuation")
+        spent = sum(p["attempts"] for p in receipt["phases"].values())
+        if spent != receipt["attempts"] or not 0 <= spent <= result["max_requests"]:
+            raise ValueError("Historical spend outside shared allowance")
+        result["max_requests"] = min(result["max_requests"] - spent, receipt.get("remaining",result["max_requests"]-spent))
+        result["allowed"] = result["max_requests"] > 0
+        result["historical_paid_requests"] = spent
     root.mkdir(parents=True, exist_ok=True)
     (root / "hourly_extras_fallback_plan.json").write_text(
         json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
