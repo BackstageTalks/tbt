@@ -3,5 +3,6 @@
   "revision": "compact-three-lines-v2",
   "reason": "operator approved one-time resend in compact three-line format",
   "source_results_message_id": 802,
-  "trigger": "manual_push_once"
+  "trigger": "manual_push_once",
+  "retry_after_preflight_failure": 46189802329
 }
