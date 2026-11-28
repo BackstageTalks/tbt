@@ -145,7 +145,7 @@ jobs:
       BLINQ_POINT_SG_SHADOW: ${{ vars.BLINQ_POINT_SG_SHADOW || 'true' }}
       BLINQ_POINT_SG_MIN_EDGE: ${{ vars.BLINQ_POINT_SG_MIN_EDGE || '0' }}
       BLINQ_POINT_MODEL_SHADOW: ${{ vars.BLINQ_POINT_MODEL_SHADOW || 'true' }}
-      BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ inputs.morning_refresh && secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || '' }}
+      BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ inputs.morning_refresh && (secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING) || '' }}
       BLINQ_POINT_BLOB_WRITE_URL: ${{ inputs.morning_refresh && secrets.BLINQ_POINT_BLOB_WRITE_URL || '' }}
       MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
       HOURLY_AUTOFILL: ${{ inputs.hourly_autofill && 'true' || 'false' }}
@@ -705,7 +705,7 @@ jobs:
       - name: Probe historical statistics cohorts under the existing writer lock
         if: ${{ success() && env.MODE == 'statistics' && inputs.hourly_autofill == true }}
         env:
-          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING }}
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
           BLINQ_MEDIA_CONTAINER: ${{ vars.BLINQ_MEDIA_CONTAINER }}
         run: python scripts/historical_statistics_cohorts.py
 
@@ -954,7 +954,7 @@ jobs:
         continue-on-error: true
         env:
           FALLBACK_EXPECTED: ${{ steps.verified_extras_fallback.outputs.allowed }}
-          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING }}
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
           BLINQ_MEDIA_CONTAINER: ${{ vars.BLINQ_MEDIA_CONTAINER }}
         run: python scripts/hourly_collection_summary.py
 
@@ -1066,7 +1066,7 @@ jobs:
         shell: bash
         env:
           BLINQ_POINT_BLOB_READ_URL: ${{ secrets.BLINQ_POINT_BLOB_READ_URL }}
-          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING }}
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
         run: |
           set -euo pipefail
           python scripts/prepare_feed.py
@@ -1215,7 +1215,7 @@ jobs:
         shell: bash
         env:
           BLINQ_POINT_BLOB_READ_URL: ${{ secrets.BLINQ_POINT_BLOB_READ_URL }}
-          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING }}
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo 'Missing TBT_DATA_GH_TOKEN'; exit 1; }
