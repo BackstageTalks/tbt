@@ -9354,6 +9354,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     };
     const marketRows=(key,label)=>{
       const data=result.markets?.[key],v1=data?.player1,v2=data?.player2;
+      if(data?.data_quality==='low_data')return `<article class="comparator-market-card"><h5>${escapeHtml(label)}</h5><p>-- · ${escapeHtml(lcopy('Insufficient data','Málo dát','Málo dat'))}</p></article>`;
       const estimate=x=>valid(x?.estimate)?num(x.estimate,1)+' · n='+num(x.samples)+' ('+lcopy('effective','efekt.','efekt.')+' '+num(x.effective_samples,1)+')':'—';
       const total=valid(data?.total_estimate)?num(data.total_estimate,1):'—';
       const maxEstimate=Math.max(Number(v1?.estimate)||0,Number(v2?.estimate)||0);
@@ -9372,7 +9373,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         <p>${escapeHtml(lcopy('Projected combined total','Projekcia spolu','Projekce celkem'))}: <b>${escapeHtml(total)}</b></p>
         <p>${escapeHtml(p1.name||'—')}: <small>${escapeHtml(evidence(v1))}</small></p>
         <p>${escapeHtml(p2.name||'—')}: <small>${escapeHtml(evidence(v2))}</small></p>
-        <small>${escapeHtml(lcopy('Historical estimate, not a bookmaker line. Minimum 6 recorded matches per player.','Odhad z histórie, nie vypísaná stávková hranica. Min. 6 zápasov so štatistikou na hráča.','Odhad z historie, ne sázková hranice. Min. 6 zápasů se statistikou na hráče.'))}</small>
+        <small>${escapeHtml(lcopy('Historical estimate, not a bookmaker line. Verified historical samples.','Odhad z histórie, nie vypísaná stávková hranica. Overená história hráčov.','Odhad z historie, ne sázková hranice. Ověřená historie hráčů.'))}</small>
       </article>`;
     };
     const marketCards=marketRows('aces',lcopy('Aces','Esá','Esa'))+
