@@ -5,10 +5,11 @@ import os
 import sqlite3
 from collections import Counter
 import math
+from decimal import Decimal
 from datetime import datetime, timezone
 
 from ..errors import ProviderError
-from ..providers.statistics import (ConflictingStatisticsError, NoSupportedStatisticsError, complete_opponent_service_rates, parse_statistics, inventory_statistics_keys)
+from ..providers.statistics import (COUNT_ALIASES, RATE_ALIASES, ConflictingStatisticsError, NoSupportedStatisticsError, complete_opponent_service_rates, parse_statistics, inventory_statistics_keys)
 from ..providers.tennisapi_extra import normalize_set_statistics_home_away
 from .statistics_gapfill import event_id as resolve_event_id, missing_fields, retry_due, recent_score_identity_conflict
 from .tennis_response_cache import RawResponseCache
@@ -20,29 +21,55 @@ from .tennis_remote_cache_client import HttpRawResponseCache
 STATISTICS_SCHEMA_VERSION = 3
 
 
-_COUNT_SUFFIXES = ("_aces", "_double_faults", "_service_points_total",
-                   "_return_points_total")
+# Canonical rates are fractions; counts and unrecognised fields must match exactly.
+_RATE_NAMES = frozenset(RATE_ALIASES.values()) | {"break_point_return_win"}
 
 
-def _same_canonical_stat(key, current, incoming) -> bool:
-    """Protect canonical precision while tolerating binary float representation.
-
-    Count fields require *exact* numerical equality. Rates may differ by
-    at most 1e-10 (absolute), far below the precision of reported tennis
-    percentages; actual conflicting rates are still quarantined.
-    """
-    if (isinstance(current, bool) or isinstance(incoming, bool)
-            or not isinstance(current, (int, float))
-            or not isinstance(incoming, (int, float))):
-        return False
-    if not (math.isfinite(current) and math.isfinite(incoming)):
+def _same_canonical_stat(key, current, incoming):
+    if any(type(v) not in (int, float) or not math.isfinite(v) for v in (current, incoming)):
         return False
     if current == incoming:
         return True
-    if key.endswith(_COUNT_SUFFIXES):
-        return False
-    return math.isclose(float(current), float(incoming),
-                        rel_tol=0.0, abs_tol=1e-10)
+    return (key.partition("_")[2] in _RATE_NAMES and 0 <= current <= 1 and 0 <= incoming <= 1
+            and abs(Decimal(str(current)) - Decimal(str(incoming))) <= Decimal("0.01"))
+
+
+def conflict_family(key):
+    """Keep complementary rates and their shared point denominators together."""
+    player, _, metric = key.partition("_")
+    other = "p2" if player == "p1" else "p1"
+    for server, receiver in ((player, other), (other, player)):
+        serve = {server + "_service_points_won", server + "_service_points_total",
+                 receiver + "_return_points_won", receiver + "_return_points_total"}
+        bp = {server + "_break_point_serve_win", receiver + "_break_points_won",
+              receiver + "_break_point_return_win"}
+        for family in (serve, bp):
+            if key in family:
+                return family
+        # First/second-serve and return observations may supply the weighted
+        # whole-match rate. Discard that derived rate if a component disagrees.
+        if key in {server + "_first_serve_win", server + "_second_serve_win",
+                   receiver + "_first_return_win", receiver + "_second_return_win"}:
+            return serve | {key}
+    return {key}
+
+
+def _parse_verified_statistics(payload, home_is_player1):
+    """Isolate a typed per-field contradiction; envelope errors remain fatal."""
+    allowed = None
+    conflicts = set()
+    while True:
+        try:
+            values = parse_statistics(payload, home_is_player1=home_is_player1, only_fields=allowed)
+            return values, conflicts
+        except ConflictingStatisticsError as exc:
+            if exc.field in conflicts:
+                raise
+            conflicts.add(exc.field)
+            if allowed is None:
+                metrics = _RATE_NAMES | set(COUNT_ALIASES.values()) | {"service_points_total", "return_points_total"}
+                allowed = {side + "_" + metric for side in ("p1", "p2") for metric in metrics}
+            allowed -= conflict_family(exc.field)
 
 
 class StatisticsEnricher:
@@ -62,6 +89,7 @@ class StatisticsEnricher:
         # Aggregate diagnostics only: no identities or raw provider values.
         # These counters never authorize replacing canonical statistics.
         self.conflict_responses = 0
+        self.partial_responses = 0
         self.conflict_field_counts = Counter()
         self.conflict_rejected_null_fields = Counter()
         self.conflict_difference_buckets = Counter()
@@ -95,14 +123,11 @@ class StatisticsEnricher:
         }
 
     def conflict_diagnostics(self) -> dict:
-        """Bounded per-field evidence for safe API-yield research, no mutation.
-
-        `rejected_null_field_candidates` are *not* approved CDB values: the
-        provider response is quarantined if any existing field conflicts.
-        """
+        """Aggregate verified conflicts, discarded NULLs and partial imports."""
         return {
             "schema": 1,
-            "rejected_responses": self.conflict_responses,
+            "rejected_responses": self.conflict_responses - self.partial_responses,
+            "partial_responses": self.partial_responses,
             "by_conflicting_field": dict(sorted(self.conflict_field_counts.items())),
             "rejected_null_field_candidates": dict(
                 sorted(self.conflict_rejected_null_fields.items())
@@ -113,7 +138,7 @@ class StatisticsEnricher:
             "equivalent_numeric_fields_preserved": dict(
                 sorted(self.equivalent_numeric_fields_preserved.items())
             ),
-            "policy": "Diagnostic only. Entire conflicting responses remain rejected; no canonical overwrite or partial import.",
+            "policy": "Identity-verified NULL-only import; conflicting fields and their dependencies excluded.",
         }
 
     def _observe_statistics_keys(self, payload) -> None:
@@ -167,9 +192,15 @@ class StatisticsEnricher:
         marker = raw.get("_tbt_statistics", {})
         if not isinstance(marker, dict):
             marker = {}
+        verified = raw.get("_tbt_event_identity") or {}
+        verified_pair = (verified.get("event_id") == str(event_id) and verified.get("status") == "finished"
+                         and {verified.get("home"), verified.get("away")} == {match.player1_id, match.player2_id}
+                         and match.player1_id != match.player2_id)
         if (marker.get("schema") == STATISTICS_SCHEMA_VERSION
                 and marker.get("event_id") == str(event_id)
                 and marker.get("status") == "available"
+                and verified_pair and not recent_score_identity_conflict(match)
+                and not marker.get("conflicting_fields")
                 and complete_opponent_service_rates(match.stats)
                 and (not self.targeted or not missing_fields(
                      match, break_points_focus=self.break_points_focus))):
@@ -196,6 +227,8 @@ class StatisticsEnricher:
             # in the local HTTP cache for an entire week.
             detail = self._get(f"/api/tennis/event/{event_id}", max_age=86400)
             event = detail.get("event", detail)
+            if event.get("id") is not None and str(event["id"]) != str(event_id):
+                raise ProviderError("Event detail ID mismatch; refusing statistics attachment")
             home = str(event.get("homeTeam", {}).get("id", ""))
             away = str(event.get("awayTeam", {}).get("id", ""))
             if event.get("status", {}).get("type") != "finished":
@@ -241,9 +274,12 @@ class StatisticsEnricher:
             "event_id": str(event_id), "home": home, "away": away, "status": "finished",
         }}
         payload = self._get(f"/api/tennis/event/{event_id}/statistics", max_age=45 * 86400)
+        claimed_id = payload.get("eventId", payload.get("event_id"))
+        if claimed_id is not None and str(claimed_id) != str(event_id):
+            raise ProviderError("Statistics event ID mismatch; refusing statistics attachment")
         self._observe_statistics_keys(payload)
         try:
-            stats = parse_statistics(payload, home_is_player1=home == match.player1_id)
+            stats, internal_conflicts = _parse_verified_statistics(payload, home == match.player1_id)
         except NoSupportedStatisticsError:
             # A completed event can legitimately return HTTP 200 statistics that
             # contain only fields outside our conservative Aces/DF/serve contract.
@@ -312,10 +348,7 @@ class StatisticsEnricher:
             return "unavailable"
 
         # A paid response is not permission to replace authoritative history.
-        # Reject the entire conflicting response, including unrelated additions.
         existing_stats = match.stats or {}
-        # A tiny binary-float representation difference is not a substantive
-        # conflict, but it also never permits replacement of the stored value.
         self.equivalent_numeric_fields_preserved.update(
             key for key, value in stats.items()
             if existing_stats.get(key) is not None
@@ -325,13 +358,16 @@ class StatisticsEnricher:
         conflicts = [key for key, value in stats.items()
                      if existing_stats.get(key) is not None
                      and not _same_canonical_stat(key, existing_stats[key], value)]
+        canonical_conflicts = list(conflicts)
+        conflicts = sorted(set(conflicts) | internal_conflicts)
         if conflicts:
             self.conflict_responses += 1
             self.conflict_field_counts.update(conflicts)
+            blocked = set().union(*(conflict_family(key) for key in conflicts))
             self.conflict_rejected_null_fields.update(
-                key for key in stats if (match.stats or {}).get(key) is None
+                key for key in stats if key in blocked and existing_stats.get(key) is None
             )
-            for key in conflicts:
+            for key in canonical_conflicts:
                 current = (match.stats or {})[key]
                 try:
                     delta = abs(float(current) - float(stats[key]))
@@ -351,13 +387,17 @@ class StatisticsEnricher:
                     else:
                         bucket = "gte_0.05"
                 self.conflict_difference_buckets[bucket] += 1
-            match.provider_payload = {**raw, "_tbt_statistics": {
-                "schema": STATISTICS_SCHEMA_VERSION, "event_id": str(event_id),
-                "source": "tennisapi1", "fetched_at": datetime.now(timezone.utc).isoformat(),
-                "status": "conflict", "reason": "existing_canonical_stat_conflict",
-                "unsupported_keys": sorted(conflicts)[:40],
-            }}
-            return "conflict"
+            stats = {key: value for key, value in stats.items() if key not in blocked}
+            if not any(existing_stats.get(key) is None for key in stats):
+                match.provider_payload = {**raw, "_tbt_statistics": {
+                    "schema": STATISTICS_SCHEMA_VERSION, "event_id": str(event_id),
+                    "source": "tennisapi1", "fetched_at": datetime.now(timezone.utc).isoformat(),
+                    "status": "conflict", "reason": ("provider_internal_stat_conflict" if internal_conflicts
+                                                      else "existing_canonical_stat_conflict"),
+                    "unsupported_keys": sorted(conflicts),
+                }}
+                return "conflict"
+            self.partial_responses += 1
         if not stats:
             # Some legitimate HTTP-200 responses have no ALL-match statistics
             # at all. Explicitly label the coverage miss: previously these
@@ -390,7 +430,7 @@ class StatisticsEnricher:
         # A future retry must never replace earlier provider-side evidence
         # with fewer sets or conflicting lower-quality data. Reconciliation
         # belongs to an explicit audited, provenance-aware CDB writer.
-        if per_set and "_tbt_statistics_by_set" not in raw:
+        if per_set and not any(key.endswith(("_aces", "_double_faults")) for key in conflicts) and "_tbt_statistics_by_set" not in raw:
             raw = {**raw, "_tbt_statistics_by_set": {
                 "schema": 1, "source": "tennisapi1",
                 "event_id": str(event_id), "orientation": "provider_home_away",
@@ -406,5 +446,6 @@ class StatisticsEnricher:
             "schema": STATISTICS_SCHEMA_VERSION, "event_id": str(event_id), "source": "tennisapi1",
             "fetched_at": datetime.now(timezone.utc).isoformat(),
             "status": "available",
+            **({"conflicting_fields": sorted(conflicts)} if conflicts else {}),
         }}
         return "enriched"

@@ -364,6 +364,7 @@ def test_existing_return_only_schema_three_repairs_without_api_calls(match_facto
             "status": "available",
         },
     }
+    match.provider_payload["_tbt_event_identity"] = {"status":"finished","event_id":"123","home":"A","away":"B"}
     enricher = StatisticsEnricher(NoRequests(), tmp_path / "local-repair.sqlite")
     assert enricher.enrich(match) == "enriched"
     assert match.stats["p1_service_points_won"] == 39 / 64
@@ -503,14 +504,16 @@ def test_provider_internal_rate_conflict_quarantines_one_event_not_entire_batch(
     good = match("124")
     try:
         original = dict(bad.stats)
-        assert enricher.enrich(bad) == "conflict"
-        assert bad.stats == original
+        assert enricher.enrich(bad) == "enriched"
+        assert bad.stats["p1_aces"] == original["p1_aces"]
+        assert bad.stats["p2_aces"] == 5
+        assert "p2_service_points_won" not in bad.stats
         marker = bad.provider_payload["_tbt_statistics"]
-        assert marker["status"] == "conflict"
-        assert marker["reason"] == "provider_internal_stat_conflict"
+        assert marker["status"] == "available"
+        assert set(marker["conflicting_fields"]) == {"p2_service_points_won","p1_aces"}
         assert marker["source"] == "tennisapi1"
         assert enricher.conflict_diagnostics()["by_conflicting_field"] == {
-            "p2_service_points_won": 1
+            "p2_service_points_won": 1, "p1_aces": 1
         }
         assert enricher.enrich(bad) == "cached"
         assert enricher.enrich(good) == "enriched"
