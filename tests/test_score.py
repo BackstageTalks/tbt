@@ -46,3 +46,25 @@ def test_parse_score_respects_canonical_player_orientation():
 
 def test_parse_score_returns_empty_without_structured_periods():
     assert parse_event_score({"homeScore": {"current": 2}, "awayScore": {"current": 0}}, home_is_player1=True, best_of=3) == {}
+
+def test_deciding_match_tiebreak_points_and_games():
+    for h, a in [({"period3": 14}, {"period3": 12}),
+                 ({"period3": 1, "period3TieBreak": 14}, {"period3": 0, "period3TieBreak": 12})]:
+        score = parse_event_score(event(dict(current=2, period1=6, period2=3, **h),
+                                        dict(current=1, period1=4, period2=6, **a)),
+                                  home_is_player1=False, best_of=3, match_tiebreak=True)
+        assert [score[k] for k in ("total_sets","total_games","p2_set3_games","p2_set3_tiebreak_points")] == [3,20,1,14]
+
+
+def test_invalid_or_unproven_match_tiebreak_fails_closed():
+    import pytest
+    from tbt.errors import ProviderError
+    for h,a,flag in [
+        ({"period3":10}, {"period3":9}, True),
+        ({"period3":1,"period3TieBreak":7},{"period3":0,"period3TieBreak":10},True),
+        ({"period3":10}, {"period3":8}, False),
+    ]:
+        with pytest.raises(ProviderError):
+            parse_event_score(event(dict(current=2,period1=6,period2=4,**h),
+                                    dict(current=1,period1=4,period2=6,**a)),
+                              home_is_player1=True, best_of=3, match_tiebreak=flag)

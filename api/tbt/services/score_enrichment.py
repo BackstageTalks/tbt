@@ -132,9 +132,11 @@ class ScoreEnricher:
             # Parse the finished structured score independently first. This lets
             # us cross-check an explicit provider bestOf instead of allowing a
             # wrong format field to hide an otherwise valid final score.
+            from tbt.models.point_rules import rules_for
+            rules = rules_for(match)
             score = parse_event_score(
                 event,
-                home_is_player1=home == str(match.player1_id),
+                match_tiebreak=bool(rules and rules.match_tiebreak), home_is_player1=home == str(match.player1_id),
                 best_of=None,
             )
             parser_status = "available" if score else "unavailable"
@@ -165,7 +167,7 @@ class ScoreEnricher:
                 # deterministic and validated.
                 score = parse_event_score(
                     event,
-                    home_is_player1=home == str(match.player1_id),
+                    match_tiebreak=bool(rules and rules.match_tiebreak), home_is_player1=home == str(match.player1_id),
                     best_of=effective_best_of,
                 )
 

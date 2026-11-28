@@ -53,6 +53,7 @@ def parse_event_score(
     *,
     home_is_player1: bool,
     best_of: int | None = None,
+    match_tiebreak: bool = False,
 ) -> dict[str, float]:
     """Extract whole-match Sets/Games facts from a finished event payload.
 
@@ -69,9 +70,26 @@ def parse_event_score(
         return {}
 
     period_pairs: list[tuple[int, int]] = []
+    decider = None
     for index in range(1, 6):
         h_raw, a_raw = home.get(f"period{index}"), away.get(f"period{index}")
         h, a = _int_value(h_raw), _int_value(a_raw)
+        if index == 3 and match_tiebreak and best_of in (None, 3) and len(period_pairs) == 2 and sum(x > y for x, y in period_pairs) == 1:
+            raw_points = [side.get("period3TieBreak") for side in (home, away)]
+            points = tuple(_int_value(x) for x in raw_points) if any(x is not None for x in raw_points) else (h, a)
+            if None not in points:
+                hi, lo = max(points), min(points)
+                if (hi == 10 and lo <= 8) or (hi > 10 and hi - lo == 2):
+                    games = (int(points[0] > points[1]), int(points[1] > points[0]))
+                    if (h, a) not in (points, games, (None, None)):
+                        raise ProviderError("Conflicting match tiebreak scores")
+                    decider = points
+                    period_pairs.append(games)
+                    continue
+            if any(x is not None for x in [h_raw, a_raw, *raw_points]):
+                raise ProviderError("Invalid match tiebreak points")
+        if decider and (h_raw is not None or a_raw is not None):
+            raise ProviderError("Unexpected period after deciding match tiebreak")
         if h is None and a is None:
             continue
         if h is None or a is None:
@@ -163,4 +181,9 @@ def parse_event_score(
             "p1_second_set_won": p1["second_set_won"],
             "p2_second_set_won": p2["second_set_won"],
         })
+    if decider:
+        first, second = decider if home_is_player1 else decider[::-1]
+        result.update(p1_set3_tiebreak_points=float(first), p2_set3_tiebreak_points=float(second),
+                      p1_set3_games=float(first > second), p2_set3_games=float(second > first))
+        result["tiebreak_sets"] += 1
     return result
