@@ -23,7 +23,7 @@ def _number(value, low, high):
     return value if math.isfinite(value) and low <= value <= high else None
 
 
-def match_card_context(result, *, feed=None, event_id="", now):
+def match_card_context(result, *, feed=None, event_id="", now, point_analysis=False):
     context = {"setting": "indoor" if result.get("surface") == "indoor_hard" else None,
                "court_speed": None, "blinq_probability": None, "odds": None, "selection_id": None}
     if not event_id or not isinstance(feed, dict):
@@ -65,6 +65,21 @@ def match_card_context(result, *, feed=None, event_id="", now):
             quotes.add((selection, probability, odds if odds and odds > 1 else None))
     if not witnesses or len({row[0] for row in witnesses}) > 1:
         return context
+    if point_analysis:
+        from .point_model_shadow import snapshot_cards
+        start = next(iter(witnesses))[0]
+        try:
+            snapshot = snapshot_cards()
+        except (OSError, ValueError):
+            snapshot = {}
+        cards = [card for card in snapshot.values()
+                 if card.get("schema") == 3 and str(card.get("event_id")) == event_id
+                 and card.get("competition") in {"ATP", "WTA", "Challenger"}
+                 and set(card.get("players") or []) == pair and _time(card.get("scheduled_at")) == start]
+        if len(cards) == 1:
+            keys = ("players", "favorite", "set_score", "scenarios", "exact_score", "serve_return",
+                    "predicted_stats", "other_projections", "form_vs_elo", "head_to_head", "opponent_style", "court_speed")
+            context["analysis_v2"] = {k: cards[0].get(k) for k in keys}
     if len(quotes) == 1:
         context["selection_id"], context["blinq_probability"], context["odds"] = quotes.pop()
     known_settings = {row[2] for row in witnesses if row[2] is not None}

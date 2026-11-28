@@ -9257,6 +9257,38 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return ids.size===1?[...ids][0]:'';
   }
 
+  function pointAnalysisHtml(result){
+    const card=result.match_context?.analysis_v2;
+    if(!card)return '';
+    const names=Object.fromEntries([result.player1,result.player2].map(p=>[p.player_id,p.name]));
+    const pair=card.players.map(id=>names[id]||'--');
+    const number=v=>typeof v==='number'?v.toFixed(1):'--';
+    const percent=v=>typeof v==='number'?number(v*100)+' %':'--';
+    const two=(v,format)=>Array.isArray(v)?v.map(format).join(' / '):'--';
+    const entries=(obj,format)=>obj&&typeof obj==='object'?Object.entries(obj).map(([k,v])=>k+' · '+format(v)):['--'];
+    const block=(key,label,lines)=>{
+      const n=card[key]?.matches;
+      return `<section><h5>${escapeHtml(label)}</h5><small>Zápasy · ${escapeHtml(Array.isArray(n)?n.join(' / '):String(n??'--'))}</small>${lines.map(line=>'<p>'+escapeHtml(String(line))+'</p>').join('')}</section>`;
+    };
+    const value=k=>card[k]?.value;
+    const f=value('favorite'),s=value('scenarios'),o=value('other_projections'),form=value('form_vs_elo');
+    const sides=(key,fn)=>Array.isArray(value(key))?value(key).map((v,i)=>pair[i]+' · '+fn(v)):['--'];
+    return `<article class="point-analysis"><h4>Analýza zápasu v2</h4><p>${escapeHtml(pair.join(' / '))}</p><div>${[
+      block('favorite','Favorit',[names[f?.player_id]||'--','Bodový model · '+two(f?.probabilities,percent),'BlinQ % · '+(names[result.match_context.selection_id]||'--')+' · '+percent(result.match_context.blinq_probability)]),
+      block('set_score','Skóre na sety',entries(value('set_score'),percent)),
+      block('scenarios','Scenáre',['Aspoň set · '+two(s?.at_least_one_set,percent),'Prvý set · '+two(s?.first_set,percent),'Obrat po strate setu · '+two(s?.comeback_given_first_set_loss,percent)]),
+      block('exact_score','Najpravdepodobnejšie skóre',[...(value('exact_score')?.match_top3?.slice(0,3).map(x=>x.scores.join(', ')+' · '+percent(x.probability))||['--']),...(value('exact_score')?.by_set||[]).map(x=>x.set+'. set · '+x.top.slice(0,3).map(v=>v.score+' ('+percent(v.probability_if_played)+')').join(', '))]),
+      block('serve_return','Podanie / return',sides('serve_return',v=>percent(v.serve_point)+' / '+percent(v.return_point))),
+      block('predicted_stats','Esá / dvojchyby / brejky',sides('predicted_stats',v=>[v.aces,v.double_faults,v.breaks].map(x=>number(x?.value)).join(' / '))),
+      block('other_projections','Gemy · over / under',entries(o?.totals,v=>percent(v.over)+' / '+percent(v.under))),
+      block('other_projections','Handicap gemov',entries(o?.handicap,v=>two(v,percent))),
+      block('other_projections','Aspoň jeden tiebreak',[percent(o?.tiebreak)]),
+      block('form_vs_elo','Forma oproti Elo',['Elo · '+two(form?.elo_probability,percent),'Odchýlka · '+two(form?.recent_win_rate_minus_expected,v=>typeof v==='number'?number(v*100)+' p. b.':'--')]),
+      block('head_to_head','Vzájomné zápasy',[two(value('head_to_head'),String)]),
+      block('opponent_style','Štýl súpera',[two(value('opponent_style'),String)]),
+      block('court_speed','Rýchlosť kurtu',[number(value('court_speed'))])
+    ].join('')}</div></article>`;
+  }
   function comparatorResultHtml(result){
     if(!result)return '';
     const p1=result.player1||{},p2=result.player2||{},a=p1.stats||{},b=p2.stats||{},h=result.h2h||{},fresh=result.artifact||{};
@@ -9439,6 +9471,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         ${signals?`<div class="comparator-section-head"><h4>${escapeHtml(lcopy('Supporting signals','Podporné signály','Podpůrné signály'))}</h4><small>${escapeHtml(lcopy('Direction of evidence, not causal model attribution','Smer signálov, nie vyčíslený vplyv na model','Směr signálů, ne vyčíslený vliv na model'))}</small></div><div class="comparator-factors">${signals}</div>`:''}
         <p class="comparator-analytics-note">${escapeHtml(lcopy('Model probabilities are estimates, not guaranteed results. Missing or limited samples are marked —. Only completed historical data before the UTC-day cutoff are used; no live odds.','Pravdepodobnosti sú odhady modelu, nie garancia. Chýbajúce alebo malé vzorky sú označené —. Používa sa len história pred dennou UTC uzávierkou, bez LIVE kurzov.','Pravděpodobnosti jsou odhady modelu, ne záruka. Chybějící nebo malé vzorky jsou označené —. Použita je jen historie před denní UTC uzávěrkou, bez LIVE kurzů.'))}</p>
       </div>
+      ${pointAnalysisHtml(result)}
       <footer><span>${escapeHtml(lcopy('Model','Model','Model'))}: ${escapeHtml(shortModelVersion(result.model_version)||'—')}</span><span>${escapeHtml(lcopy('Snapshot','Snapshot','Snapshot'))}: ${escapeHtml(String(fresh.generated_at||'—').replace('T',' ').slice(0,16))} UTC</span></footer>
     </section>`;
   }
