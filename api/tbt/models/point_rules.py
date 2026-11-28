@@ -27,15 +27,19 @@ def rules_for(m):
         if not issued.tzinfo or issued >= m.scheduled_at or any(type(v) is not bool for v in fields):
             return None
         return Rules(*fields)
-    name = (m.tournament or "").lower()
-    level = (m.tournament_level or "").lower()
+    return competition_rules(m.tournament, m.tournament_level, m.round_name, m.tour)
+
+
+def competition_rules(tournament, tournament_level, round_name, tour):
+    name = (tournament or "").lower()
+    level = (tournament_level or "").lower()
     if "next gen" in name and "final" in name:
         return Rules(short=True, no_ad=True)
     if "itf" in level:
-        if not m.round_name:
+        if not round_name:
             return None
-        if "qual" in m.round_name.lower():
-            if m.tour.lower() == "atp" or re.search(r"\bw(?:15|25|35)\b", name):
+        if "qual" in round_name.lower():
+            if tour.lower() == "atp" or re.search(r"\bw(?:15|25|35)\b", name):
                 return Rules(match_tiebreak=True)
             if not re.search(r"\bw(?:50|60|75|80|100)\b", name):
                 return None

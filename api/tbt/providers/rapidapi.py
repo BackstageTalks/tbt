@@ -2596,7 +2596,10 @@ class RapidTennisClient:
         # bestOf must agree or the S/G score sample fails closed.
         if status in {"finished", "completed", "ended", "ft"}:
             try:
-                score_stats = parse_event_score(raw, home_is_player1=True, best_of=None)
+                from ..models.point_rules import competition_rules
+                rules = competition_rules(tournament_name, level_value, round_name, tour)
+                mtb = bool(rules and rules.match_tiebreak)
+                score_stats = parse_event_score(raw, match_tiebreak=mtb, home_is_player1=True, best_of=None)
             except ProviderError:
                 score_stats = {}
             if score_stats:
@@ -2623,7 +2626,7 @@ class RapidTennisClient:
                         }
                         normalized_stats = {
                             **normalized_stats,
-                            **parse_event_score(raw, home_is_player1=True, best_of=best_of),
+                            **parse_event_score(raw, match_tiebreak=mtb, home_is_player1=True, best_of=best_of),
                         }
 
         return MatchRecord(

@@ -124,7 +124,9 @@ def _score_from_archived_event(match) -> tuple[dict[str, float], int | None, str
     if status not in {"finished", "completed", "ended", "ft", "final"}:
         return {}, None, "not_explicitly_finished"
     try:
-        stats = parse_event_score(event, home_is_player1=(home == str(match.player1_id)))
+        from tbt.models.point_rules import rules_for
+        rules = rules_for(match)
+        stats = parse_event_score(event, match_tiebreak=bool(rules and rules.match_tiebreak), home_is_player1=(home == str(match.player1_id)))
         if not stats:
             return {}, None, "unsupported_structured_score"
         exact, origin = exact_best_of_from_score_stats(stats)
@@ -133,7 +135,7 @@ def _score_from_archived_event(match) -> tuple[dict[str, float], int | None, str
         provider = explicit_best_of_from_event(event)
         if provider in {3, 5} and provider != exact:
             return {}, None, "score_provider_format_conflict"
-        full = parse_event_score(event, home_is_player1=(home == str(match.player1_id)),
+        full = parse_event_score(event, match_tiebreak=bool(rules and rules.match_tiebreak), home_is_player1=(home == str(match.player1_id)),
                                  best_of=exact)
     except (ProviderError, TypeError, ValueError):
         return {}, None, "invalid_structured_score"
