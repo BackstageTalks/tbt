@@ -915,9 +915,10 @@ def auth_email(req):
         # valid addresses receive the same public response whether the account
         # exists, Firebase is transiently unavailable, SMTP fails, or abuse
         # protection suppresses delivery. Operational failures remain in logs.
-        if not _auth_email_request_allowed(req):
-            return response({"ok": True, "accepted": True})
         try:
+            from tbt.services.reset_budget import claim
+            if not _auth_email_request_allowed(req) or not claim(_anonymous_client_key(req)):
+                return response({"ok": True, "accepted": True})
             if not claim_auth_email_slot(recipient, "reset", window_seconds=90):
                 return response({"ok": True, "accepted": True})
             existing = firebase_get_user_by_email(settings, recipient)
@@ -1661,11 +1662,29 @@ def _gzip_feed_response(payload):
     )
 
 
+# Cache only digests. A correction to an older result, row order or entitlement
+# must invalidate a snapshot even when its count and latest settlement agree.
+_RESULTS_REVISIONS = {}
+_RESULTS_REVISION_LOCK = Lock()
+
+
 def _authorized_results_revision(rows):
-    """Fingerprint the exact account-authorized, settled Results ledger."""
-    return hashlib.sha256(
+    import marshal
+    # C-level binary encoding is an internal change detector only. Keep the
+    # existing canonical JSON hash for both cold results and public cursors.
+    key = hashlib.sha256(marshal.dumps(rows, 2)).digest()
+    with _RESULTS_REVISION_LOCK:
+        cached = _RESULTS_REVISIONS.get(key)
+    if cached is not None:
+        return cached
+    digest = hashlib.sha256(
         json.dumps(rows, ensure_ascii=False, sort_keys=True, allow_nan=False).encode("utf-8")
     ).hexdigest()[:24]
+    with _RESULTS_REVISION_LOCK:
+        if len(_RESULTS_REVISIONS) >= 128:
+            _RESULTS_REVISIONS.pop(next(iter(_RESULTS_REVISIONS)))
+        _RESULTS_REVISIONS[key] = digest
+    return digest
 
 
 @app.route(route="v1/feed", methods=["GET"])
