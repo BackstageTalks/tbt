@@ -27,7 +27,8 @@ def test_primary_first_and_empty_fallback():
         allowance(*evidence(0,0,0),5000,"other")
     counts = {"serve:challenger:2023":0,"serve:wta125:2022":3,"bp:atp:2019":99}
     key = choose(counts,{},set(),NOW)
-    assert key == "serve:wta125:2022" and batch_limit(key,{},4000) == 100
+    assert key == "bp:atp:2019" and batch_limit(key,{},4000) == 100
+    assert choose(counts,{}, {key}, NOW) == "serve:wta125:2022"
 
 
 def test_yield_and_boundary_cooldown():
@@ -67,6 +68,9 @@ def test_cohort_scope_and_permanent_quarantine():
     m=match()
     assert set(keys(m,2023))=={"serve:atp:2021","bp:atp:2021"}
     assert list(keys(match(2025,"wta","WTA 125",871),2023))==["serve:wta125:2025"]
+    assert list(keys(match(2026),2016)) == ["bp:atp:2026"]
+    assert list(keys(match(2015),2023)) == []
+    assert list(keys(match(2015,"atp","Challenger",72),2023)) == []
     assert list(keys(match(2020,"atp","ITF",785),2023))==[]
     m.provider_payload["_tbt_statistics"]={"status":"conflict","reason":"provider_identity_mismatch","event_id":"42"}
     assert identity_quarantined(m)
@@ -123,7 +127,7 @@ def test_hourly_controller_runs_readback_batches_and_restores_primary(tmp_path, 
                 {"attempts":cap,"verified":True,"paid_statistic_values":0 if key==first else 3*cap})
     monkeypatch.setattr(runner,"collect",collect)
     runner.main()
-    assert batches == [(first,100),(second,100),(second,400)]
+    assert batches == [(second,100),(second,400),(first,100)]
     assert runner.read(root,"download_report.json") == download
     result = runner.read(root,"historical_collection.json")
     assert result["attempts"] == 600 and result["cohorts"][first]["status"] == "cooldown"
@@ -137,3 +141,36 @@ def test_2023_quarantine_uses_coverage_without_inventing_identity_conflicts():
     assert state["bp:atp:2023"]["responses"] == 107
     assert choose({"bp:wta:2023":42},state,set(),NOW+timedelta(days=1)) is None
     assert choose({"bp:wta:2023":42},state,set(),NOW+timedelta(days=8)) == "bp:wta:2023"
+
+
+def test_missing_state_storage_preserves_incomplete_receipt_without_paid_calls(tmp_path, monkeypatch):
+    import json
+    import cdb_global_writer_lock
+    import historical_statistics_cohorts as runner
+    from tbt.services import media_storage
+    root = tmp_path / ".cache/tbt/history"
+    root.mkdir(parents=True)
+    download, proof, audit = evidence(0, 0, 0)
+    for name, value in (("download_report.json", download), ("statistics_readback.json", proof),
+                        ("adaptive_cdb_evidence.json", audit), ("statistics_expected.json", {}),
+                        ("statistics_gap_plan.json", {})):
+        (root / name).write_text(json.dumps(value))
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setenv("MAX_REQUESTS", "800")
+    monkeypatch.setenv("GITHUB_RUN_ID", "9")
+    monkeypatch.setenv("TBT_DATA_REPOSITORY", "mock")
+    monkeypatch.setenv("BLINQ_API_AUTOFILL_STOP_AT_UTC", STOP.isoformat())
+    monkeypatch.setattr(runner, "deadline", lambda *_: STOP)
+    monkeypatch.setattr(cdb_global_writer_lock, "verify", lambda *_: None)
+    def unavailable():
+        raise media_storage.MediaStorageUnavailable("Media storage is not configured")
+    monkeypatch.setattr(media_storage, "_blob_service", unavailable)
+    def never(*args):
+        pytest.fail("Missing durable state must not start a paid cohort")
+    monkeypatch.setattr(runner, "collect", never)
+    with pytest.raises(media_storage.MediaStorageUnavailable):
+        runner.main()
+    receipt = runner.read(root, "historical_collection.json")
+    assert receipt["attempts"] == 0
+    assert receipt["phases"]["historical_state"]["verified"] is False
+    assert runner.read(root, "download_report.json") == download

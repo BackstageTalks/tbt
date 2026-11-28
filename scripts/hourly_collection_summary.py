@@ -19,6 +19,9 @@ def main():
     )
     path = args.dir / "hourly_collection_summary.json"
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    # Aggregate-only evidence is visible in the private Actions log even if
+    # the independent Admin storage publication subsequently fails.
+    print(json.dumps({"hourly_collection_summary": report}, sort_keys=True), flush=True)
     publish_run(report)
 
 

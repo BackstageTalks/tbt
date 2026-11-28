@@ -85,6 +85,10 @@ def test_primary_and_fallback_readbacks_are_reconciled(tmp_path):
     assert run["totals"]["verified_attempts"] == 5
     assert run["totals"]["incomplete_runs"] == 0
     assert run["totals"]["extras_markers_per_1000"] == 400
+    assert run["totals"]["statistics_paid_fields_per_1000"] == 500
+    assert run["totals"]["extras_markers_per_1000_extras_attempts"] == pytest.approx(2000/3)
+    assert run["totals"]["by_phase"]["primary"]["verified_attempts"] == 2
+    assert run["totals"]["by_phase"]["fallback"]["verified_attempts"] == 3
     assert aggregate([])["fields_per_1000"] is None
 
 

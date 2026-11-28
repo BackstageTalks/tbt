@@ -148,6 +148,12 @@ def main():
                       "excluded_ambiguous_provider_rows": result["excluded_ambiguous_provider_rows"],
                       "year_tour_groups": len(result["year_tour"]),
                       "production_mutated": False, "api_requests": 0}, sort_keys=True))
+    # The artifact remains the authoritative aggregate. Emit the same privacy-
+    # safe counts in the private run log so operators can inspect them without
+    # downloading a binary archive or exposing individual matches.
+    print(json.dumps({"aggregate_2016_2026": result["aggregate_2016_2026"]}, sort_keys=True))
+    for row in result["year_tour"]:
+        print(json.dumps({"year_tour_coverage": row}, sort_keys=True))
 
 
 if __name__ == "__main__":

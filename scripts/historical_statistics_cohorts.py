@@ -54,14 +54,18 @@ def family(match):
 
 def keys(match, oldest_primary_year):
     level = family(match)
-    year = match.scheduled_at.year
+    year = match.scheduled_at.astimezone(timezone.utc).year
+    if not 2016 <= year <= 2026:
+        return
     missing_serve = any((match.stats or {}).get(k) is None for k in SERVE)
     if level in ("challenger", "wta125") and missing_serve:
         yield f"serve:{level}:{year}"
     if level in ("atp", "wta"):
         if 2016 <= year <= 2021 and missing_serve:
             yield f"serve:{level}:{year}"
-        if year <= oldest_primary_year and missing_fields(match, break_points_focus=True):
+        # Primary statistics do not target BP. Its lookback must not exclude
+        # newer BP gaps (or allow pre-2016 BP spending).
+        if missing_fields(match, break_points_focus=True):
             yield f"bp:{level}:{year}"
 
 
@@ -92,7 +96,8 @@ def allowance(download, proof, evidence, limit, run_id):
 def choose(counts, state, visited, now):
     def rank(key):
         kind, level, year = key.split(":")
-        tier = 2 if kind == "bp" else int(level in ("atp", "wta"))
+        # Prefer the owner-prioritized ATP/WTA main-tour data before lower tiers.
+        tier = (1 if kind == "bp" else 0) if level in ("atp", "wta") else 2
         return tier, -(state.get(key, {}).get("yield") or 0), -int(year), level
     for key in sorted(counts, key=rank):
         until = state.get(key, {}).get("cooldown_until")
@@ -158,13 +163,14 @@ def inventory(root, now, oldest):
     counts = Counter()
     for path in sorted(root.glob("history-*.parquet")):
         year = int(path.stem.split("-")[-1])
+        if not 2016 <= year <= 2026:
+            continue
         for level in ("challenger","wta125"):
             counts[f"serve:{level}:{year}"] = 0
         for level in ("atp","wta"):
             if 2016 <= year <= 2021:
                 counts[f"serve:{level}:{year}"] = 0
-            if year <= oldest:
-                counts[f"bp:{level}:{year}"] = 0
+            counts[f"bp:{level}:{year}"] = 0
         for match in load_snapshot(path):
             if not match.is_completed or match.scheduled_at.date() >= now.date() or not event_id(match):
                 continue
@@ -224,15 +230,21 @@ def main():
         return
     oldest = (now().date()-timedelta(days=int(os.environ.get("LOOKBACK_DAYS") or 1095))).year
     verify(os.environ["TBT_DATA_REPOSITORY"], ROOT/".cdb-global-writer-lock.json")
-    counts = inventory(root, now(), oldest)
-    phases, visited = {}, set()
+    # Persist an explicit incomplete receipt before accessing durable state.
+    # Missing storage must not silently look like a successful zero-gain phase
+    # or authorize paid probes without the cross-run cooldown evidence.
+    phases = {"historical_state": {"verified": False, "attempts": 0,
+                                   "reason": "historical_state_not_verified"}}
+    visited = set()
     bp_remaining = 500
     # Preserve the primary evidence consumed by the existing extras planner and quality report.
     names = ("download_report.json","statistics_readback.json","statistics_expected.json","statistics_gap_plan.json")
     primary = {name:(root/name).read_bytes() for name in names}
     log = {"phases":phases, "attempts":0, "run_id":os.environ["GITHUB_RUN_ID"]}
     path = root/"historical_collection.json"
+    path.write_text(json.dumps(log), encoding="utf-8")
     with _blob_service() as service:
+        counts = inventory(root, now(), oldest)
         blob = service.get_blob_client(_container_name(), STATE_BLOB)
         try:
             state = json.loads(blob.download_blob().readall())
@@ -249,6 +261,7 @@ def main():
                 raise ValueError("Historical cohort state readback failed")
             path.write_text(json.dumps(log),encoding="utf-8")
         try:
+            phases.pop("historical_state")
             save()
             while remaining and (stop := deadline(now(),cutoff)):
                 key = choose(counts,state,visited,now())
@@ -258,7 +271,9 @@ def main():
                 if key.startswith("bp:"):
                     cap = min(cap,bp_remaining)
                     if not cap:
-                        break
+                        # The BP cap is not a cap on other eligible cohorts.
+                        visited.update(k for k in counts if k.startswith("bp:"))
+                        continue
                 label = f"historical_{len(phases)+1}"
                 phases[label] = {"verified":False}
                 path.write_text(json.dumps(log),encoding="utf-8")

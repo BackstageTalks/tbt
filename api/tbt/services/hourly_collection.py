@@ -61,10 +61,14 @@ def aggregate(runs):
     endpoints = defaultdict(Counter)
     fields, conflicts, rejections, totals = (Counter() for _ in range(4))
     incomplete = 0
+    by_phase = defaultdict(Counter)
     for run in runs:
-        phases = run["phases"].values()
-        incomplete += any(not phase["verified"] for phase in phases)
-        for phase in phases:
+        phases = run["phases"]
+        incomplete += any(not phase["verified"] for phase in phases.values())
+        for name, phase in phases.items():
+            kind = "historical" if name.startswith("historical_") else name
+            bucket = by_phase[kind]
+            bucket["attempts"] += phase.get("attempts", 0)
             totals["attempts"] += phase.get("attempts", 0)
             conflicts.update(phase.get("conflicts", {}))
             rejections.update(phase.get("rejections", {}))
@@ -73,15 +77,27 @@ def aggregate(runs):
             if phase["verified"]:
                 gain = phase["gain"]
                 totals["verified_attempts"] += phase["attempts"]
+                bucket["verified_attempts"] += phase["attempts"]
+                bucket["fields"] += sum(gain["fields"].values())
+                bucket["paid_fields"] += gain["paid_fields"]
+                bucket["extras_markers"] += gain["extras_markers"]
                 fields.update(gain["fields"])
                 for key in ("new_matches", "enriched_matches", "extras_markers", "paid_fields"):
                     totals[key] += gain[key]
     denominator = totals["verified_attempts"]
+    statistics_attempts = sum(by_phase[k]["verified_attempts"] for k in ("primary", "historical"))
+    extras_attempts = by_phase["fallback"]["verified_attempts"]
+    phase_totals = {k: {**dict(v), "paid_fields_per_1000":
+                        1000 * v["paid_fields"] / v["verified_attempts"] if v["verified_attempts"] else None}
+                    for k, v in by_phase.items()}
     return {
         "runs": len(runs), "incomplete_runs": incomplete,
         **{key: totals[key] for key in ("attempts", "verified_attempts", "new_matches",
                                         "enriched_matches", "extras_markers", "paid_fields")},
         "fields": dict(fields), "conflicts": dict(conflicts), "rejections": dict(rejections),
+        "by_phase": phase_totals,
+        "statistics_paid_fields_per_1000": 1000 * totals["paid_fields"] / statistics_attempts if statistics_attempts else None,
+        "extras_markers_per_1000_extras_attempts": 1000 * totals["extras_markers"] / extras_attempts if extras_attempts else None,
         "endpoints": {endpoint: dict(counts) for endpoint, counts in endpoints.items()},
         "fields_per_1000": 1000 * sum(fields.values()) / denominator if denominator else None,
         "paid_fields_per_1000": 1000 * totals["paid_fields"] / denominator if denominator else None,
