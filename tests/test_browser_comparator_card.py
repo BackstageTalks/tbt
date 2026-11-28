@@ -58,4 +58,15 @@ def test_match_card(width):
             document.querySelector('#routePanel').innerHTML=cardTest.comparatorResultHtml(window.fixture);
         }""")
         assert facts.locator("dd").all_text_contents() == ["--"] * 4
+        assert card.locator(".point-analysis").count() == 0
+        page.evaluate("""() => {
+            fixture.match_context.analysis_v2={players:['22','11'],favorite:{matches:[10,22],
+                value:{player_id:'22',probabilities:[.55,.45]}}};
+            document.querySelector('#routePanel').innerHTML=cardTest.comparatorResultHtml(fixture);
+        }""")
+        analysis = card.locator(".point-analysis")
+        assert analysis.locator("section").count() == 13
+        assert "Player Two" in analysis.inner_text() and "55.0 %" in analysis.inner_text()
+        assert "10 / 22" in analysis.inner_text() and "--" in analysis.inner_text()
+        assert analysis.evaluate("node=>node.scrollWidth <= node.clientWidth")
         browser.close()

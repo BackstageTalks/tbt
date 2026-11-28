@@ -684,7 +684,7 @@ def comparator_players(req):
 @app.route(route="v1/comparator/compare", methods=["POST"])
 def comparator_compare(req):
     feature = "bracket_analysis" if str(req.params.get("context") or "") == "bracket" else "comparator"
-    _, denied = _comparator_user(req, feature)
+    user, denied = _comparator_user(req, feature)
     if denied:
         return denied
     try:
@@ -718,8 +718,14 @@ def comparator_compare(req):
             # account-specific offer values outside the pair-result cache.
             try:
                 authorized = _authorized_feed_payload(req)
+                from tbt.services import point_model_shadow
+                opts = {}
+                if point_model_shadow.enabled() and os.getenv("BLINQ_POINT_MODEL_CARD", "").lower() == "true":
+                    account = public_account(user, cfg=settings, profile=_profile_for(user, required=False))
+                    runtime_ui, _, _ = load_effective_ui_config()
+                    opts["point_analysis"] = _comparator_access(account, runtime_ui, "bracket_analysis")[0]
                 out["match_context"] = match_card_context(
-                    result, feed=authorized, event_id=fixture_id, now=datetime.now(timezone.utc),
+                    result, feed=authorized, event_id=fixture_id, now=datetime.now(timezone.utc), **opts,
                 )
             except Exception:
                 logging.exception("Comparator fixture context unavailable")
