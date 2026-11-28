@@ -27,7 +27,7 @@ def test_primary_first_and_empty_fallback():
         allowance(*evidence(0,0,0),5000,"other")
     counts = {"serve:challenger:2023":0,"serve:wta125:2022":3,"bp:atp:2019":99}
     key = choose(counts,{},set(),NOW)
-    assert key == "serve:wta125:2022" and batch_limit(key,{},4000) == 100
+    assert key == "bp:atp:2019" and batch_limit(key,{},4000) == 100
 
 
 def test_yield_and_boundary_cooldown():
@@ -36,8 +36,8 @@ def test_yield_and_boundary_cooldown():
         state = {key:measure({},calls,fields,bad,observed,NOW)}
         assert choose({key:8},state,set(),NOW+timedelta(days=6,hours=23)) is None
         assert choose({key:8},state,set(),NOW+timedelta(days=7)) == key
-    assert measure({},100,299,50,100,NOW)["status"]=="pilot_next_run"
-    assert measure({},100,300,50,100,NOW)["status"]=="productive"
+    assert measure({},100,199,50,100,NOW)["status"]=="pilot_next_run"
+    assert measure({},100,200,50,100,NOW)["status"]=="productive"
 
 
 def test_bp_pilot_and_capped_continuations():
@@ -101,7 +101,7 @@ def test_hourly_controller_runs_readback_batches_and_restores_primary(tmp_path, 
     monkeypatch.setenv("BLINQ_API_AUTOFILL_STOP_AT_UTC",STOP.isoformat())
     monkeypatch.setattr(runner,"deadline",lambda *_: STOP)
     monkeypatch.setattr(cdb_global_writer_lock,"verify",lambda *args: None)
-    first, second = "serve:challenger:2021", "bp:wta:2020"
+    first, second = "serve:atp:2021", "bp:wta:2020"
     monkeypatch.setattr(runner,"inventory",lambda *args: {first:400,second:2000})
     blob = MagicMock()
     saved = []
@@ -120,7 +120,7 @@ def test_hourly_controller_runs_readback_batches_and_restores_primary(tmp_path, 
         (root/"download_report.json").write_text("{}")
         return ({"historical_paid_bad":0,"historical_paid_responses":cap,
                  "statistics_candidate_rows":2000,"historical_processed":cap},
-                {"attempts":cap,"verified":True,"paid_statistic_values":0 if key==first else 3*cap})
+                {"attempts":cap,"verified":True,"paid_by_purpose":{"bp":3*cap}, "paid_statistic_values":0 if key==first else 3*cap})
     monkeypatch.setattr(runner,"collect",collect)
     runner.main()
     assert batches == [(first,100),(second,100),(second,400)]
@@ -137,3 +137,12 @@ def test_2023_quarantine_uses_coverage_without_inventing_identity_conflicts():
     assert state["bp:atp:2023"]["responses"] == 107
     assert choose({"bp:wta:2023":42},state,set(),NOW+timedelta(days=1)) is None
     assert choose({"bp:wta:2023":42},state,set(),NOW+timedelta(days=8)) == "bp:wta:2023"
+
+
+def test_2016_floor_and_main_tour_priority():
+    assert list(keys(match(2015), 2023)) == []
+    assert list(keys(match(2015, "atp", "Challenger", 72), 2023)) == []
+    assert "serve:atp:2026" in keys(match(2026), 2023)
+    assert choose({"serve:challenger:2025":9, "serve:atp:2016":1}, {}, set(), NOW) == "serve:atp:2016"
+    assert measure({},100,100,0,100,NOW,"bp")["status"] == "productive"
+    assert measure({},100,100,0,100,NOW,"serve")["status"] == "pilot_next_run"

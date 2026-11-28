@@ -303,7 +303,7 @@ def parse_statistics(payload: dict, *, home_is_player1: bool,
                     if count is None:
                         continue
                     field = f"{prefix}_{count_name}"
-                    if field in values and abs(values[field] - count) > 1e-6:
+                    if field in values and values[field] != count:
                         if only_fields is not None and field not in only_fields:
                             continue
                         raise ConflictingStatisticsError(field)

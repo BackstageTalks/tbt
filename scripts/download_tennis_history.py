@@ -424,6 +424,7 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
     in_window = [
         match for match in matches
         if (match.is_completed and start <= match.scheduled_at.date() <= end
+            and (not break_points_focus or match.scheduled_at.year >= 2016)
             and (target_tour is None or str(match.tour or "").lower() == target_tour))
     ]
     bucket_total = Counter()
@@ -791,6 +792,12 @@ def main():
         provider.http_metrics = HourlyHttpMetrics()
     provider.request_limit = allocation
     report = Counter()
+    from tbt.services.collection_yield import STATS, MARKETS, PBP, TARGETS, paid_units
+    endpoint_gains = {}
+    def endpoint_calls(endpoint):
+        metrics = getattr(provider, "http_metrics", None)
+        return sum(metrics.endpoints.get(endpoint, {}).values()) if metrics else 0
+
     statistics_value = Counter()
     statistics_segments = {}
     statistics_adaptive_queue = None
@@ -905,6 +912,7 @@ def main():
             for index, match in enumerate(pending, 1):
                 before = dict(match.provider_payload or {})
                 before_calls = provider.request_count
+                endpoint_before = {key: endpoint_calls(key) for key in (MARKETS, PBP)}
                 try:
                     outcome = enrich_event_extras(match, provider)
                     report["extras_" + outcome["status"]] += 1
@@ -938,7 +946,16 @@ def main():
                                     if key in raw and before.get(key) != raw[key]}
                         if observed:
                             extras_expected[str(match.match_id)] = observed
+                            for field, marker in observed.items():
+                                endpoint = PBP if field.endswith("_pbp") else MARKETS
+                                if marker.get("status") == "available" and endpoint_calls(endpoint) > endpoint_before[endpoint]:
+                                    endpoint_gains.setdefault(endpoint, Counter())["extras"] += 1
                     report["extras_requests"] += provider.request_count - before_calls
+                if hourly_phase == "fallback" and report["extras_requests"] >= 100:
+                    positive = sum(values.get("extras", 0) for values in endpoint_gains.values())
+                    if positive < TARGETS["extras"] * report["extras_requests"]:
+                        report["extras_low_yield_stop"] = 1
+                        break
                 if index % 40 == 0:
                     checkpoint(changed, True)
                     changed.clear()
@@ -992,7 +1009,10 @@ def main():
                 stats_before = dict(match.stats or {})
                 per_set_before = (match.provider_payload or {}).get("_tbt_statistics_by_set")
                 requests_before = provider.request_count
+                prior_stats_calls = endpoint_calls(STATS)
                 status = enricher.enrich(match)
+                if endpoint_calls(STATS) > prior_stats_calls:
+                    endpoint_gains.setdefault(STATS, Counter()).update(paid_units(stats_before, match.stats or {}))
                 if historical_key:
                     report["historical_processed"] += 1
                     if provider.request_count > requests_before:
@@ -1148,6 +1168,8 @@ def main():
             if getattr(provider, "http_metrics", None) is not None:
                 write_json(directory / f"hourly_{hourly_phase}_collection.json", {
                     **provider.http_metrics.snapshot(),
+                    "endpoint_gains": endpoint_gains,
+                    "paid_by_purpose": dict(endpoint_gains.get(STATS, {})),
                     "attempts": provider.request_count,
                     "paid_statistic_values": output_report.get("statistics_data_value", {}).get(
                         "api_new_statistic_values", 0
@@ -1156,6 +1178,7 @@ def main():
                         "statistics": output_report.get("statistics_conflict_diagnostics", {}).get(
                             "rejected_responses", 0
                         ),
+                        "statistics_partial": output_report.get("statistics_conflict_diagnostics", {}).get("partial_responses", 0),
                         "extras_rejected": output_report.get("extras_rejected", 0),
                     },
                 })
