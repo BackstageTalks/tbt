@@ -713,6 +713,18 @@ def comparator_compare(req):
         from tbt.services.comparator_card import match_card_context
 
         out = {key: value for key, value in result.items() if key != "_court_speed_display"}
+        if out.get("markets"):
+            from tbt.services.offer_flags import load_offer_flags, as_env
+            from tbt.services.ace_selection import minimum_stat_matches
+            try:
+                minimum = minimum_stat_matches(as_env(load_offer_flags()))
+            except AdminStorageUnavailable:
+                minimum = 201  # Cannot confirm the active publication threshold.
+            out["markets"] = dict(out["markets"])
+            for key in ("aces", "double_faults"):
+                item = out["markets"].get(key) or {}
+                if min(int((item.get(side) or {}).get("samples") or 0) for side in ("player1", "player2")) < minimum:
+                    out["markets"][key] = {"data_quality": "low_data"}
         if fixture_id:
             # The same entitlement filter as the user's Dashboard. Keep
             # account-specific offer values outside the pair-result cache.

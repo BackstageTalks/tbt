@@ -983,6 +983,7 @@ def _publish_predictions(
                 offer_shadow = build_offer_shadow(
                     predictions, observed_at=now, public_offer_day=public_offer_day,
                     extra_variants={"aces_all_levels": ace_shadow_rows or [],
+                                    "df_main_draw_paused": [r for r in ace_shadow_rows or [] if r.get("paused_main_draw")],
                                     "aces_line_first": line_first_shadow_rows or []})
                 if offer_shadow is not None:
                     candidate_snapshot["offer_shadow"] = offer_shadow

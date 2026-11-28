@@ -50,6 +50,7 @@ VARIANT_LABELS = {
     "calibrated_model": "TOP + Value · kalibrovaný model",
     "aces_all_levels": "Viac es / Dvojchyby · všetky súťaže",
     "aces_line_first": "Esá · line-first (Prop-Line)",
+    "df_main_draw_paused": "Dvojchyby · hlavný pavúk ATP/WTA · kontrola po 100",
 }
 
 
@@ -153,7 +154,7 @@ def build_ace_shadow(history, predictions, *, now, live_picks) -> list[dict]:
         others, _ = ace_selection.select_ace_picks(
             history, predictions, now=now, per_market_limit=universe,
             total_limit=2 * universe, target_count=universe,
-            available_markets_by_event=None, allow_local_aces_fallback=False)
+            available_markets_by_event=None, allow_local_aces_fallback=False, shadow=True)
     rows = []
     for card in list(winners) + [c for c in others if c.get("market") == "double_faults"]:
         p1 = str((card.get("player1") or {}).get("id") or "")
@@ -164,6 +165,8 @@ def build_ace_shadow(history, predictions, *, now, live_picks) -> list[dict]:
             continue
         market = str(card.get("market"))
         rows.append({
+            "paused_main_draw": market == "double_faults" and not ace_selection.eligible_projection(
+                card, market, tuple(card["projection_samples"][side] for side in ("player1", "player2"))),
             "section": market, "category": category(card), "event_id": event,
             "match_id": str(card.get("id") or ""), "selected_player_id": sel,
             "player1_id": p1, "player2_id": p2,
