@@ -260,10 +260,11 @@ def test_combined_scorecard_daily_win_loss_void_pending_and_roi():
     assert message.count("📅")==0  # date lives inside the Results title
     assert "✅ WIN 2 | ❌ LOSS 1" in message
     assert "🟪 VOID 1 | ⏳ PENDING 1" in message
-    assert "🏆 Víťazi TOP+VALUE 1/2 | 50.0% | -0.20u | ROI -10.0%" in message
-    assert "🎾 ESÁ 1/1 | 100.0% | +0.80u | ROI +80.0%" in message
-    assert "🎯 Úspešnosť 66.7%" in message
-    assert "💰 Zisk +0.60u | 📈 ROI +20.0%" in message
+    assert "Víťazi TOP+VALUE" not in message and "🎾 ESÁ" not in message
+    assert "Celkom TOP+VALUE+ESÁ" not in message
+    assert "🎯 66.7% | 💰 +0.60u | ROI +20.0%" in message
+    assert message.count("ROI ") == 1
+    assert "Priebežné vyhodnotenie" not in message
     assert "📊 Denný súhrn" not in message
     assert "TOP · WIN" not in message
     assert "VALUE · WIN" not in message
@@ -272,8 +273,8 @@ def test_combined_scorecard_daily_win_loss_void_pending_and_roi():
     assert tg.telegram_link_entities(message)[0]["url"] == tg.BRAND_URL
     assert "🅃 Surname | 1.80 | +0.80u ✅" in message
     assert "🅅 Surname | 2.05 | -1.00u ❌" in message
-    assert "🅃 Surname | 1.65 | +0.00u 🟪 VOID" in message
-    assert "🄰 Surname | — | — ⏳" in message
+    assert "🅃 Surname | 1.65 | 🟪 VOID" in message
+    assert "🄰 Surname | — | ⏳ PENDING" in message
     assert "🄰 Surname | 1.80 | +0.80u ✅" in message
     assert all(icon not in message for icon in tg.NUMBER_EMOJIS)
     assert "13:30" not in message  # no match time in compact ELITE results
@@ -295,15 +296,14 @@ def test_winner_only_accounting_2026_11_19_style_does_not_hide_loss():
         graded.append(settled(ref, correct))
     frozen = [dict(entry) for entry in entries]
     evidence = [dict(entry) for entry in graded]
-    posts = r.combined_daily_report(entries, graded, DAY, tg.branded_footer())
+    posts = r.combined_daily_report(entries, graded, DAY, tg.branded_footer(), include_market_breakdown=True)
     assert len(posts) == 1 and posts[0]["counts"] == {
         "won": 12, "lost": 5, "void": 0, "pending": 0,
     }
     msg = posts[0]["text"]
     assert "🏆 Víťazi TOP+VALUE 3/8 | 37.5% | -3.13u | ROI -39.1%" in msg
     assert "🎾 ESÁ 9/9 | 100.0% | +6.17u | ROI +68.6%" in msg
-    assert "🎯 Úspešnosť 70.6%" in msg
-    assert "💰 Zisk +3.04u | 📈 ROI +17.9%" in msg
+    assert "🎯 70.6% | 💰 +3.04u | ROI +17.9%" in msg
     assert entries == frozen and graded == evidence
 
 
@@ -315,7 +315,7 @@ def test_winner_summary_never_converts_pending_or_void_to_losses():
                settled(winners[1], True, void=True),
                settled(priced_ace, True)]
     msg = r.combined_daily_report(winners + [priced_ace], archive,
-                                  DAY, tg.branded_footer())[0]["text"]
+                                  DAY, tg.branded_footer(), include_market_breakdown=True)[0]["text"]
     assert "🏆 Víťazi TOP+VALUE 0/1 | 0.0% | -1.00u | ROI -100.0%" in msg
     assert "🎾 ESÁ 1/1 | 100.0% | +0.70u | ROI +70.0%" in msg
     assert "PENDING 1" in msg and "VOID 1" in msg
@@ -346,14 +346,14 @@ def test_elite_seven_picks_with_postponed_and_purple_void_are_not_fabricated():
     assert all(entry in body for entry in expected)
     assert all(body.index(first)<body.index(second) for first,second in zip(expected,expected[1:]))
     assert report[0]["counts"]=={"won":4,"lost":3,"void":0,"pending":0}
-    assert "Zisk +0.16u" in body and "ROI +2.3%" in body
+    assert "🎯 57.1% | 💰 +0.16u | ROI +2.3%" in body
     assert tg.telegram_link_entities(body)[0]["url"]==tg.BRAND_URL
 
     # Explicit verified VOID is neutral for units/ROI, not an invented loss.
     void_rows=list(archive_rows)
     void_rows[4]=settled(rows[4],void=True,correct=None)
     void_post=r.combined_daily_report(rows,void_rows,DAY,tg.branded_footer())[0]
-    assert "🄰 Fritz | 2.00 | +0.00u 🟪 VOID" in void_post["text"]
+    assert "🄰 Fritz | 2.00 | 🟪 VOID" in void_post["text"]
     assert void_post["counts"]=={"won":4,"lost":2,"void":1,"pending":0}
     assert void_post["priced_decisions"]==6
 
@@ -361,7 +361,7 @@ def test_elite_seven_picks_with_postponed_and_purple_void_are_not_fabricated():
     # Automatic ELITE delivery must wait; it cannot infer a VOID from a delay.
     postponed=list(void_rows[:-1])
     waiting=r.combined_daily_report(rows,postponed,DAY,tg.branded_footer())[0]
-    assert "🄰 Zverev | 2.00 | — ⏳" in waiting["text"]
+    assert "🄰 Zverev | 2.00 | ⏳ PENDING" in waiting["text"]
     assert waiting["counts"]=={"won":4,"lost":1,"void":1,"pending":1}
     assert not r.all_settled(rows,postponed)
 
@@ -396,7 +396,7 @@ def test_elite_preview_is_clearly_synthetic_and_uses_the_real_formatter():
     assert "🅃 Hanfmann | 1.66 | +0.66u ✅" in text
     assert "🄰 Zverev | 2.00 | -1.00u ❌" in text
     assert "🟪 VOID" in text and "⏳" in text
-    assert "Zisk +0.16u" in text and "ROI +2.3%" in text
+    assert "🎯 57.1% | 💰 +0.16u | ROI +2.3%" in text
     assert "ℹ️ Analytical preview by BlinQ Stat Engine" in text
     assert tg.telegram_link_entities(text)[0]["url"]==tg.BRAND_URL
 

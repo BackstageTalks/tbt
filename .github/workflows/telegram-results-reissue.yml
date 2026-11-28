@@ -21,6 +21,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Test compact report and verified reissue before sending
+        run: |
+          python -m pip install pytest
+          python -m pytest -q tests/test_telegram_daily_results.py tests/test_telegram_results_reissue.py
       - name: Checkout confirmed private Telegram ledger
         uses: actions/checkout@v4
         with:
@@ -40,8 +44,18 @@ jobs:
           set -euo pipefail
           test -s .private-telegram/ops/telegram-bot-state.json
           test -n "$BLINQ_LIVE_WORKER_TOKEN"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          request = json.loads(Path(".github/telegram-results-reissue-tick.json").read_text())
+          assert request["day"] == "2026-11-28" and request["revision"] == "compact-three-lines-v2"
+          ledger = json.loads(Path(".private-telegram/ops/telegram-bot-state.json").read_text())
+          original = ledger["attempts"]["results:2026-11-28"]
+          assert original["status"] == "sent" and original["message_ids"] == [802]
+          assert original["counts"] == {"won":2,"lost":0,"void":1,"pending":0}
+          PY
           python scripts/telegram_results_reissue.py prepare \
-            --day 2026-10-31 --revision compact-four-lines-v1 \
+            --day 2026-11-28 --revision compact-three-lines-v2 \
             --api-url "$BLINQ_PRODUCTION_URL" \
             --config-url "$BLINQ_PRODUCTION_URL/api/v1/ui-config"
           if test -s /tmp/blinq-telegram/ready; then
@@ -87,10 +101,10 @@ jobs:
           import json
           from pathlib import Path
           d=json.loads(Path('.private-telegram/ops/telegram-bot-state.json').read_text())
-          key='results-reissue:2026-10-31:compact-four-lines-v1'
+          key='results-reissue:2026-11-28:compact-three-lines-v2'
           x=d.get('reposts',{}).get(key,{})
           assert x.get('status')=='sent'
           assert len(x.get('message_ids',[]))==1 and x['message_ids'][0]>0
-          assert x.get('counts')=={'won':5,'lost':2,'void':0,'pending':0}
+          assert x.get('counts')=={'won':2,'lost':0,'void':1,'pending':0}
           print('Confirmed verified Telegram results reissue message_id='+str(x['message_ids'][0]))
           PY
