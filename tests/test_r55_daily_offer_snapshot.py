@@ -94,12 +94,15 @@ def test_r55_carries_only_issued_rows_and_preserves_morning_order():
 
     merged, report = carry_forward_betting_day_market_rows(current, prior, ledger, now=now)
     rows = merged["top_daily_picks"]
-    assert [row["event_id"] for row in rows] == ["a", "b", "c"]
+    # An already-issued TOP ledger locks new TOP even without confirmed_only.
+    assert [row["event_id"] for row in rows] == ["a", "b"]
     # The already-issued morning choice must win over a later model/provider flip.
     assert rows[1]["selection"] == "Alpha"
     assert rows[1]["odds"] == 1.80
     assert report["carried"]["top_daily_picks"] == 2
-    assert report["new"]["top_daily_picks"] == 1
+    assert report["new"]["top_daily_picks"] == 0
+    assert report["skipped_post_confirmation"]["top_daily_picks"] == 1
+    assert validate_no_late_telegram_offer_rows(merged, ledger, now=now)["locked"]
 
 
 def test_r55_does_not_carry_yesterday_after_six_am_boundary():
@@ -184,9 +187,10 @@ def test_r55_empty_snapshot_cannot_hide_published_rows_from_prior_feed():
         ledger,
         now=now,
     )
-    assert [row["event_id"] for row in merged["top_daily_picks"]] == ["old", "fresh"]
+    assert [row["event_id"] for row in merged["top_daily_picks"]] == ["old"]
     assert report["carried"]["top_daily_picks"] == 1
-    assert report["new"]["top_daily_picks"] == 1
+    assert report["new"]["top_daily_picks"] == 0
+    assert report["skipped_post_confirmation"]["top_daily_picks"] == 1
 
 
 def test_r55_new_pick_inside_five_minute_cutoff_is_not_added():
@@ -271,7 +275,9 @@ def test_top_six_published_core_prevent_new_65_percent_fallback():
     )
     assert len(merged["top_daily_picks"]) == 6
     assert report["top_core_available"]["top_daily_picks"] == 6
-    assert report["skipped_top_fallback"]["top_daily_picks"] == 4
+    # Issuance finality is checked before the legacy fallback rule.
+    assert report["skipped_post_confirmation"]["top_daily_picks"] == 4
+    assert report["skipped_top_fallback"]["top_daily_picks"] == 0
 
 
 def test_confirmed_snapshot_freezes_only_effective_membership_access_rules():
@@ -477,3 +483,39 @@ def test_unconfirmed_offer_does_not_freeze_before_first_morning_publication():
     assert [r["event_id"] for r in merged["top_daily_picks"]] == ["first"]
     assert report["skipped_post_confirmation"]["top_daily_picks"] == 0
     assert not validate_no_late_telegram_offer_rows(raw, ledger, now=now)["locked"]
+
+
+def test_issued_ledger_locks_morning_categories_even_without_prior_snapshot():
+    now = datetime(2026, 11, 29, 8, 0, tzinfo=timezone.utc)
+    day = "2026-11-29"
+    rows = {
+        name: winner_row(name, f"{day}T18:00:00+00:00", selection="Alpha",
+                         odds=odds, day=day)
+        for name, odds in (("issued", 1.7), ("late", 1.8), ("value", 1.9),
+                           ("prime", 1.4), ("ace", 1.7))
+    }
+    rows["ace"]["market"] = rows["ace"]["betting"]["market"] = "aces"
+    issued = publication_for(rows["issued"], "top_daily")
+    issued["issued_at"] = f"{day}T06:30:00+00:00"
+    ledger = [{"event_id": "issued", "market_publications": [issued]}]
+    feed = {
+        "top_daily_picks": [rows["issued"], rows["late"]],
+        "value_picks": [rows["value"]],
+        "ace_picks": [rows["ace"]],
+        "prime_picks": [rows["prime"]],
+        "upcoming": [{"event_id": "unpriced", "probability": .72}],
+    }
+    frozen_ledger = deepcopy(ledger)
+    original_feed = deepcopy(feed)
+    merged, report = carry_forward_betting_day_market_rows(
+        feed, [], ledger, now=now,
+    )
+    assert merged["top_daily_picks"] == [rows["issued"]]
+    assert merged["value_picks"] == merged["ace_picks"] == []
+    assert merged["prime_picks"] == [rows["prime"]]
+    assert merged["upcoming"] == original_feed["upcoming"]
+    assert ledger == frozen_ledger
+    assert feed == original_feed
+    for key in ("top_daily_picks", "value_picks", "ace_picks"):
+        assert report["skipped_post_confirmation"][key] == 1
+    assert validate_no_late_telegram_offer_rows(merged, ledger, now=now)["locked"]

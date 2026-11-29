@@ -837,6 +837,27 @@ DAILY_TELEGRAM_MARKET_KEYS = ("top_daily_picks", "value_picks", "ace_picks")
 DAILY_TELEGRAM_SECTIONS = frozenset(("top_daily", "value", "ace", "ace_winner", "double_faults"))
 
 
+def daily_telegram_offer_locked(
+    ledger, *, now=None, timezone_name="Europe/Bratislava", start_hour=6,
+):
+    """Use immutable issued ledger evidence even if the prior snapshot is stale."""
+    if not isinstance(ledger, list):
+        raise ValueError("Invalid frozen offer ledger")
+    now = now or datetime.now(timezone.utc)
+    day = _current_betting_day(now, timezone_name=timezone_name, start_hour=start_hour)
+    return any(
+        isinstance(source, dict)
+        and isinstance(publication, dict)
+        and publication.get("issued_at")
+        and publication.get("publication_status") == "published"
+        and publication.get("section") in DAILY_TELEGRAM_SECTIONS
+        and (str(publication.get("betting_day") or "")
+             or _row_betting_day(source, timezone_name=timezone_name, start_hour=start_hour)) == day
+        for source in ledger
+        for publication in ((source.get("market_publications") or []) if isinstance(source, dict) else [])
+    )
+
+
 def validate_no_late_telegram_offer_rows(
     feed, ledger, *, now=None, timezone_name="Europe/Bratislava", start_hour=6,
 ):
@@ -849,16 +870,8 @@ def validate_no_late_telegram_offer_rows(
         raise ValueError("Invalid frozen offer inputs")
     now = now or datetime.now(timezone.utc)
     day = _current_betting_day(now, timezone_name=timezone_name, start_hour=start_hour)
-    locked = any(
-        isinstance(source, dict)
-        and isinstance(publication, dict)
-        and publication.get("issued_at")
-        and publication.get("publication_status") == "published"
-        and publication.get("section") in DAILY_TELEGRAM_SECTIONS
-        and (str(publication.get("betting_day") or "")
-             or _row_betting_day(source, timezone_name=timezone_name, start_hour=start_hour)) == day
-        for source in ledger
-        for publication in ((source.get("market_publications") or []) if isinstance(source, dict) else [])
+    locked = daily_telegram_offer_locked(
+        ledger, now=now, timezone_name=timezone_name, start_hour=start_hour,
     )
     if not locked:
         return {"locked": False, "betting_day": day, "new": 0}
@@ -917,7 +930,8 @@ def carry_forward_betting_day_market_rows(
 
     Old rows are carried only when immutable ledger evidence proves they were
     already published. New rows append only while they are safely before the
-    publish cutoff. Existing rows never disappear merely because an event starts.
+    publish cutoff and the category is not locked by the confirmed daily offer.
+    Existing rows never disappear merely because an event starts.
     """
     if not isinstance(feed, dict) or not isinstance(ledger, list):
         raise ValueError("Invalid daily snapshot artifacts")
@@ -932,7 +946,9 @@ def carry_forward_betting_day_market_rows(
     day = _current_betting_day(now, timezone_name=timezone_name, start_hour=start_hour)
     result = deepcopy(feed)
     ledger_index = _market_ledger_index(ledger)
-    frozen_after_confirmation = any(
+    frozen_after_confirmation = daily_telegram_offer_locked(
+        ledger, now=now, timezone_name=timezone_name, start_hour=start_hour,
+    ) or any(
         source.get("confirmed_only") is True and source.get("betting_day") == day
         for source in prior_sources
     )

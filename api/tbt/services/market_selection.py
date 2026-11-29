@@ -1123,16 +1123,6 @@ ENV_VALUE_SERVE_RETURN = "TBT_VALUE_SERVE_RETURN"
 
 
 def _low_odds_fill_floor() -> float | None:
-    """TBT_TOP_LOW_ODDS_FILL (e.g. 1.40): admit 1.40-1.49 TOP picks ONLY when
-    fewer than the TOP minimum qualify at >=1.50. Empty/0 = off."""
-    try:
-        v = float(os.environ.get("TBT_TOP_LOW_ODDS_FILL", "") or 0)
-    except ValueError:
-        return None
-    return v if 1.01 <= v < 1.50 else None
-
-
-def _low_odds_fill_floor() -> float | None:
     """Conditional TOP fill below 1.50. The admin 'Ponuka' key
     TBT_TOP_LOW_ODDS_FILL wins; TBT_TOP_LOW_ODDS_FLOOR is the workflow default."""
     for key in ("TBT_TOP_LOW_ODDS_FILL", "TBT_TOP_LOW_ODDS_FLOOR"):
@@ -1337,7 +1327,6 @@ def select_market_sections(
     top_fallback: list[dict[str, Any]] = []
     top_rejection_counts: dict[str, int] = {}
     top_emergency_pool: list[dict[str, Any]] = []
-    top_low_odds_pool: list[dict[str, Any]] = []
     top_low_odds_pool: list[dict[str, Any]] = []
     # Daily TOP minimum: champion 3, or owner-approved TBT_TOP_MIN_PICKS (3-10).
     _top_min = top_min_picks(TOP_MIN_COUNT)
