@@ -728,7 +728,9 @@
     panel.append(header);
     const summary = view.analysisAllowed !== false ? predictionSummary(current.prediction_summary) : null;
     if (summary) panel.append(summary);
-    tournamentStatsButton(panel, current.tournament_stats, summary?.querySelector('.bracket-summary-actions'));
+    if (view.analysisAllowed !== false) {
+      tournamentStatsButton(panel, current.tournament_stats, summary?.querySelector('.bracket-summary-actions'));
+    }
     if (!draw) {
       panel.append(element('p', copy(
         'Žreb zatiaľ nie je dostupný.',
@@ -831,7 +833,10 @@
           analysis.dataset.bracketFocus = 'analysis-' + (match.id || '');
           analysis.setAttribute('aria-haspopup', 'dialog');
           analysis.setAttribute('aria-label', analysis.textContent + ' · ' + match.players.map(player => player.name).join(' – '));
-          analysis.addEventListener('click', () => analysisPanel(analysis, match, view.comparison));
+          analysis.addEventListener('click', () => {
+            if (view.analysisAllowed === false || !view.comparison) return;
+            analysisPanel(analysis, match, view.comparison);
+          });
           const actions = element('div', '', 'bracket-match-actions');
           actions.append(analysis);
           slot.append(actions);
@@ -889,35 +894,40 @@
       view.tournaments = tournaments;
       const dialog = root.querySelector('dialog[open]');
       if (dialog) {
-        // Keep a comparison form intact during background refresh. Apply the
-        // newest feed after closing; a server-side denial takes effect now.
-        if (!view.pendingRender) {
-          view.pendingRender = true;
-          dialog.addEventListener('close', () => {
-            view.pendingRender = false;
-            if (activeView === view && root.isConnected) {
-              render(view, view.tournaments);
-              if (view.focusAfterRefresh) {
-                root.querySelector('.bracket-panel')?.focus({ preventScroll: true });
-                view.focusAfterRefresh = false;
-              }
-            }
-          }, { once: true });
-        }
         if (!view.analysisAllowed) {
           const privateMatchDetail = Boolean(dialog.querySelector('.bracket-forecast-details'));
           root.querySelectorAll('.bracket-match-actions, .bracket-stats-trigger, .bracket-forecast, .bracket-prediction-summary').forEach(node => node.remove());
           if (privateMatchDetail || dialog.matches('.bracket-analysis-panel, .bracket-stats-dialog')) {
-            view.focusAfterRefresh = true;
+            // close queues an event; revoke private DOM and stale deferred work
+            // now instead of waiting for that later event to remove the dialog.
+            view.pendingRender = null;
             dialog.close();
+            dialog.remove();
+            render(view, tournaments);
+            root.querySelector('.bracket-panel')?.focus({ preventScroll: true });
+            return;
           }
+        }
+        // Keep a comparison form intact during background refresh. Apply the
+        // newest feed after closing; a server-side denial takes effect now.
+        if (view.pendingRender !== dialog) {
+          view.pendingRender = dialog;
+          dialog.addEventListener('close', () => {
+            if (view.pendingRender !== dialog) return;
+            view.pendingRender = null;
+            if (activeView === view && root.isConnected) {
+              render(view, view.tournaments);
+            }
+          }, { once: true });
         }
         return;
       }
+      view.pendingRender = null;
       render(view, tournaments);
     } catch {
       if (activeView === view && request === view.request && root.isConnected) {
         if (root.querySelector('dialog[open]')) return;
+        view.pendingRender = null;
         view.lines?.disconnect();
         view.navigation?.disconnect();
         root.replaceChildren();

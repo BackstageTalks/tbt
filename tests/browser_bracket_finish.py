@@ -427,10 +427,24 @@ def access_case(browser, out):
         assert panel.get_by_role('heading', name='Uložená predikcia', exact=True).count() == 0
         page.evaluate('window.openBracket()')
         page.keyboard.press('Escape')
+        page.locator('dialog.bracket-match-panel').wait_for(state='detached')
         assert page.locator('.bracket-analysis-action').count() == 0, 'Reopening a denied draw must not restore comparison access'
+        assert page.locator('.bracket-forecast, .bracket-prediction-summary, .bracket-stats-trigger').count() == 0
+
+        # Statistics follow the same server permission, both when first
+        # rendered from a stale payload and when an open dialog is revoked.
+        page.evaluate('window.fixture.analysis_allowed=true; window.openBracket()')
+        page.get_by_role('button', name='Štatistiky turnaja', exact=True).click()
+        stats = page.get_by_role('dialog', name='Štatistiky turnaja', exact=True)
+        stats.get_by_text('3 z 4 vyhodnotených', exact=True).wait_for(state='visible')
+        page.evaluate('window.fixture.analysis_allowed=false; window.openBracket()')
+        page.locator('dialog.bracket-stats-dialog').wait_for(state='detached')
+        assert page.locator('.bracket-analysis-action').count() == 0
+        assert page.locator('.bracket-forecast, .bracket-prediction-summary, .bracket-stats-trigger').count() == 0
         assert page.evaluate('window.compareCalls') == 0
         check_no_errors(errors, network)
-        return {"server_denial_preserved": True, "saved_prediction_hidden": True, "analysis_calls": 0}
+        return {"server_denial_preserved": True, "saved_prediction_hidden": True,
+                "revoked_statistics_removed": True, "analysis_calls": 0}
     finally:
         context.close()
 
@@ -445,15 +459,22 @@ def refresh_open_dialog_case(browser, out):
         assert match_panel.is_visible(), 'A normal data refresh must preserve the open match dialog'
         page.keyboard.press('Escape')
         page.get_by_role('tab', name='Obnovený žreb').wait_for(state='visible')
+        page.evaluate("window.staleAnalysisAction=document.querySelector('.bracket-match-slot .bracket-analysis-action')")
         page.locator('.bracket-match-slot .bracket-analysis-action').first.click()
         analysis = page.get_by_role('dialog', name='Analýza zápasu', exact=True)
         analysis.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
         page.evaluate("window.fixture.analysis_allowed=false; window.openBracket()")
-        analysis.wait_for(state='detached')
+        # A role locator stops matching as soon as a dialog closes. Inspect
+        # the actual DOM so queued close handlers cannot hide a stale form.
+        page.locator('dialog.bracket-analysis-panel').wait_for(state='detached')
         assert page.locator('.bracket-analysis-action').count() == 0, 'Refreshed server denial must remove analysis actions immediately'
+        assert page.locator('.bracket-forecast, .bracket-prediction-summary, .bracket-stats-trigger').count() == 0
+        page.evaluate('window.staleAnalysisAction.click()')
+        assert page.locator('dialog.bracket-analysis-panel').count() == 0, 'A stale action must not reopen denied analysis'
         assert page.evaluate('window.compareCalls') == 1
         check_no_errors(errors, network)
-        return {'normal_refresh_deferred': True, 'revoked_analysis_closed': True}
+        return {'normal_refresh_deferred': True, 'revoked_analysis_closed': True,
+                'stale_analysis_action_blocked': True}
     finally:
         context.close()
 
@@ -466,7 +487,7 @@ def revoke_saved_prediction_case(browser, out):
         panel = page.get_by_role('dialog', name='Zápas', exact=True)
         panel.locator('.bracket-forecast-details').wait_for(state='visible')
         page.evaluate('window.fixture.analysis_allowed=false; window.openBracket()')
-        panel.wait_for(state='detached')
+        page.locator('dialog.bracket-match-panel').wait_for(state='detached')
         assert page.locator('.bracket-forecast, .bracket-prediction-summary, .bracket-stats-trigger').count() == 0
         assert page.locator('.bracket-match-slot .bracket-analysis-action').count() == 0
         assert page.get_by_role('tabpanel').evaluate('node=>document.activeElement===node')

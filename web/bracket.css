@@ -164,6 +164,9 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
   .bracket-summary-count dt { font-size: .62rem; }
   .bracket-summary-footer { gap: .25rem .5rem; }
 }
+@media (max-width: 360px) {
+  .bracket-summary-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (prefers-reduced-motion: reduce) { .bracket-tournament { transition: none; } }
 .bracket-match-panel {
   --bracket-top: clamp(1rem, var(--bracket-y, 1rem), calc(100dvh - 22rem));
