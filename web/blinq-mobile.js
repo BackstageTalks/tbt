@@ -8,6 +8,10 @@
   window.__blinqMobileInstalled = true;
   const mq = matchMedia('(max-width: 900px)');
   const byId = id => document.getElementById(id);
+  const uiText = (en, sk, cz) => {
+    const lang = (document.documentElement.lang || 'sk').toLowerCase();
+    return lang.startsWith('sk') ? sk : lang.startsWith('cs') || lang.startsWith('cz') ? cz : en;
+  };
   const button = (text, action) => {
     const node = document.createElement('button');
     node.type = 'button'; node.textContent = text;
@@ -15,7 +19,7 @@
   };
   const toggle = button('☰', () => openMenu());
   toggle.id = 'bqm-toggle'; toggle.className = 'bqm-toggle';
-  toggle.setAttribute('aria-label', 'Otvoriť menu');
+  toggle.setAttribute('aria-label', uiText('Open menu', 'Otvoriť menu', 'Otevřít menu'));
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', 'bqm-dialog');
   header.prepend(toggle);
@@ -30,7 +34,7 @@
       brand.setAttribute('aria-haspopup', 'dialog');
       brand.setAttribute('aria-controls', 'bqm-dialog');
       brand.setAttribute('aria-expanded', String(dialog.open));
-      brand.setAttribute('aria-label', 'Otvoriť hlavné menu BlinQ');
+      brand.setAttribute('aria-label', uiText('Open BlinQ main menu', 'Otvoriť hlavné menu BlinQ', 'Otevřít hlavní menu BlinQ'));
       brand.classList.add('brand-menu-trigger');
     } else {
       brand.removeAttribute('role');
@@ -70,8 +74,8 @@
   projectSymbol.innerHTML = '<path d="M12.6 21.1 10.9 17.5 14.8 11.7C18.1 7.1 22.4 5.2 27 5c-.2 4.6-2.1 8.9-6.7 12.2l-5.8 3.9-3.6-1.7Z"/><circle cx="21.7" cy="10.7" r="2.35"/><path d="M10.9 17.5 6.1 17.9 3.9 23l8.7-1.9M14.5 21.1 13.4 29l5-2.4 1.9-9.4M7.4 24.6l-3 3"/>';
   projects.append(projectSymbol);
   projects.id = 'bqm-projects';
-  projects.setAttribute('aria-label', 'Moje projektové skupiny');
-  projects.dataset.navTooltip = 'Moje skupiny';
+  projects.setAttribute('aria-label', uiText('My project groups', 'Moje projektové skupiny', 'Moje projektové skupiny'));
+  projects.dataset.navTooltip = uiText('My groups', 'Moje skupiny', 'Moje skupiny');
   header.querySelector('.header-actions').prepend(projects);
   function joinedControls() {
     return Array.from(document.querySelectorAll('#projectGroupBar [data-project-group-open]')).filter(available);
@@ -82,7 +86,7 @@
     const unread = groups.reduce((sum, node) => sum + (Number(node.querySelector('b')?.textContent) || 0), 0);
     const displayUnread = unread > 99 ? '99+' : String(unread);
     projects.dataset.unread = unread ? displayUnread : '';
-    projects.setAttribute('aria-label', 'Moje projektové skupiny' + (unread ? ', ' + displayUnread + ' neprečítaných' : ''));
+    projects.setAttribute('aria-label', uiText('My project groups', 'Moje projektové skupiny', 'Moje projektové skupiny') + (unread ? ', ' + displayUnread + uiText(' unread', ' neprečítaných', ' nepřečtených') : ''));
     projects.classList.toggle('has-unread', unread > 0);
     document.body.classList.toggle('bqm-project-admin', available(byId('profileAdminLink')));
   }
@@ -91,7 +95,7 @@
   scrim.hidden = true;
   scrim.setAttribute('aria-hidden', 'true');
   const dialog = document.createElement('dialog');
-  dialog.id = 'bqm-dialog'; dialog.setAttribute('aria-label', 'Hlavné menu BlinQ');
+  dialog.id = 'bqm-dialog'; dialog.setAttribute('aria-label', uiText('BlinQ main menu', 'Hlavné menu BlinQ', 'Hlavní menu BlinQ'));
   dialog.setAttribute('aria-modal', 'false');
   // HTMLDialogElement.close() updates the open state before dispatching
   // its asynchronous 'close' event. Reflect the actual state in ARIA and
@@ -106,19 +110,19 @@
     syncAvatarMenu();
   }
   const top = document.createElement('div'); top.className = 'bqm-top';
-  const close = button('×', () => closeMenu()); close.setAttribute('aria-label', 'Zavrieť menu');
+  const close = button('×', () => closeMenu()); close.setAttribute('aria-label', uiText('Close menu', 'Zavrieť menu', 'Zavřít menu'));
   const logo = document.createElement('img');
   logo.src = header.querySelector('.brand img')?.getAttribute('src') || '/assets/blinq_logo.svg';
   logo.alt = 'BlinQ';
   const home = document.createElement('a');
   home.href = '#predictions';
   home.dataset.route = 'predictions';
-  home.setAttribute('aria-label', 'BlinQ · hlavná stránka');
+  home.setAttribute('aria-label', uiText('BlinQ · home', 'BlinQ · hlavná stránka', 'BlinQ · hlavní stránka'));
   home.style.justifySelf = 'center';
   home.append(logo);
   home.addEventListener('click', () => closeMenu());
   top.append(close, home);
-  const nav = document.createElement('nav'); nav.setAttribute('aria-label', 'Mobilná navigácia');
+  const nav = document.createElement('nav'); nav.setAttribute('aria-label', uiText('Mobile navigation', 'Mobilná navigácia', 'Mobilní navigace'));
   const note = document.createElement('p'); note.className = 'bqm-note'; note.setAttribute('role', 'status');
   dialog.append(top, nav, note); document.body.append(scrim, dialog);
   scrim.addEventListener('click', () => { if (dialog.open) closeMenu(); });
@@ -189,7 +193,7 @@
   function available(node) { return node && !node.hidden && !node.disabled && node.getAttribute('aria-disabled') !== 'true'; }
   function finish(node) {
     // Resolve and use the original control: its access checks and listeners remain authoritative.
-    if (!available(node)) { note.textContent = 'Táto položka momentálne nie je dostupná.'; return; }
+    if (!available(node)) { note.textContent = uiText('This item is currently unavailable.', 'Táto položka momentálne nie je dostupná.', 'Tato položka momentálně není dostupná.'); return; }
     closeMenu(); node.click();
   }
   function proxy(label, resolve) {
@@ -199,28 +203,28 @@
   function section(label, level) { nav.append(button(label + ' ›', () => render(level))); }
   function render(level) {
     currentLevel = level; nav.replaceChildren(); note.textContent = '';
-    if (level !== 'root') nav.append(button(level === 'community' || level === 'language' ? '← Môj účet' : '← Hlavné menu', () => {
+    if (level !== 'root') nav.append(button(level === 'community' || level === 'language' ? uiText('← My account', '← Môj účet', '← Můj účet') : uiText('← Main menu', '← Hlavné menu', '← Hlavní menu'), () => {
       if (level === 'community' || level === 'language') accountExpanded = true;
       render('root');
     }));
     if (level === 'root') {
       const navHeading = document.createElement('p');
       navHeading.className = 'bqm-section-label';
-      navHeading.textContent = 'NAVIGÁCIA';
+      navHeading.textContent = uiText('NAVIGATION', 'NAVIGÁCIA', 'NAVIGACE');
       nav.append(navHeading);
-      nav.append(button('Domov', () => {
+      nav.append(button(uiText('Home', 'Domov', 'Domů'), () => {
         closeMenu();
         document.querySelector('.reference-navigation [data-route="predictions"]')?.click();
       }));
-      section('Predikcie', 'predictions');
+      section(uiText('Predictions', 'Predikcie', 'Predikce'), 'predictions');
       const compareLocked = document.querySelector('.reference-navigation [data-route="compare"]')?.classList.contains('comparator-nav-locked');
-      nav.append(button('Porovnávač' + (compareLocked ? ' 🔒' : ''), () => {
+      nav.append(button(uiText('Compare', 'Porovnávač', 'Porovnávač') + (compareLocked ? ' 🔒' : ''), () => {
         closeMenu();
         document.querySelector('.reference-navigation [data-route="compare"]')?.click();
       }));
       const resultsSource = document.querySelector('.reference-navigation [data-route="results"]');
       const resultsLocked = resultsSource?.classList.contains('access-nav-locked');
-      nav.append(button('Výsledky' + (resultsLocked ? ' 🔒' : ''), () => {
+      nav.append(button(uiText('Results', 'Výsledky', 'Výsledky') + (resultsLocked ? ' 🔒' : ''), () => {
         closeMenu();
         // The desktop link may be hidden by presentation settings; its original
         // route handler still enforces the account's results access.
@@ -240,7 +244,7 @@
       if (available(liveSource)) {
         nav.append(button('Live radar' + (liveLocked ? ' 🔒' : ''), () => finish(byId('insightShortcut'))));
       }
-      if (joinedControls().length) section('Moje skupiny', 'projects');
+      if (joinedControls().length) section(uiText('My groups', 'Moje skupiny', 'Moje skupiny'), 'projects');
       proxy('Info', () => byId('insightBell'));
       const divider = document.createElement('div');
       divider.className = 'bqm-menu-divider';
@@ -249,7 +253,7 @@
       const accountPanel = document.createElement('div');
       accountPanel.id = 'bqm-account-panel';
       accountPanel.className = 'bqm-account-panel';
-      const accountToggle = button('Môj účet', () => {
+      const accountToggle = button(uiText('My account', 'Môj účet', 'Můj účet'), () => {
         accountExpanded = !accountExpanded;
         accountPanel.hidden = !accountExpanded;
         accountToggle.setAttribute('aria-expanded', String(accountExpanded));
@@ -273,12 +277,12 @@
         if (!available(source)) return;
         accountPanel.append(button(label, () => finish(resolve())));
       }
-      accountAction('Profil a členstvo', () => byId('profileAccountLink'));
+      accountAction(uiText('Profile and membership', 'Profil a členstvo', 'Profil a členství'), () => byId('profileAccountLink'));
       accountAction('Upgrade', () => byId('topUpgradeButton'));
-      if (available(byId('telegramGroupsPanel'))) accountPanel.append(button('Komunita', () => render('community')));
-      accountPanel.append(button('Jazyk', () => render('language')));
+      if (available(byId('telegramGroupsPanel'))) accountPanel.append(button(uiText('Community', 'Komunita', 'Komunita'), () => render('community')));
+      accountPanel.append(button(uiText('Language', 'Jazyk', 'Jazyk'), () => render('language')));
       accountAction('Admin', () => byId('profileAdminLink'));
-      accountAction('Odhlásiť sa', () => byId('headerLogoutButton'));
+      accountAction(uiText('Sign out', 'Odhlásiť sa', 'Odhlásit se'), () => byId('headerLogoutButton'));
       accountPanel.hidden = !accountExpanded;
       nav.append(accountPanel);
 
@@ -289,11 +293,11 @@
       navigationPanel.id = 'bqm-navigation-panel';
       navigationPanel.className = 'bqm-navigation-panel';
       navigationPanel.setAttribute('role', 'group');
-      navigationPanel.setAttribute('aria-label', 'Navigácia');
+      navigationPanel.setAttribute('aria-label', uiText('Navigation', 'Navigácia', 'Navigace'));
       navHeading.remove();
       while (nav.firstChild !== divider) navigationPanel.append(nav.firstChild);
       divider.remove();
-      const navigationToggle = button('Navigácia', () => {
+      const navigationToggle = button(uiText('Navigation', 'Navigácia', 'Navigace'), () => {
         navigationExpanded = !navigationExpanded;
         navigationPanel.hidden = !navigationExpanded;
         navigationToggle.setAttribute('aria-expanded', String(navigationExpanded));
@@ -320,7 +324,7 @@
         nav.prepend(navigationToggle, navigationPanel);
       }
     } else if (level === 'predictions') {
-      proxy('Všetky predikcie', () => document.querySelector('.reference-navigation [data-route="predictions"]'));
+      proxy(uiText('All predictions', 'Všetky predikcie', 'Všechny predikce'), () => document.querySelector('.reference-navigation [data-route="predictions"]'));
       document.querySelectorAll('#dailyHubTabs [data-daily-hub-tab]').forEach(source => {
         const key = source.dataset.dailyHubTab;
         const label = source.querySelector('.daily-hub-tab-copy > span')?.textContent || source.textContent;
@@ -342,11 +346,11 @@
         const fresh = joinedControls().find(node => node.dataset.projectGroupOpen === id);
         if (fresh) finish(fresh); else render('projects');
       })));
-      if (!joinedControls().length) note.textContent = 'Zatiaľ nie si členom projektovej skupiny.';
+      if (!joinedControls().length) note.textContent = uiText('You have not joined a project group yet.', 'Zatiaľ nie si členom projektovej skupiny.', 'Zatím nejsi členem projektové skupiny.');
     } else if (level === 'account') {
-      proxy('Môj účet', () => byId('profileAccountLink'));
+      proxy(uiText('My account', 'Môj účet', 'Můj účet'), () => byId('profileAccountLink'));
       proxy('Admin', () => byId('profileAdminLink'));
-      proxy('Odhlásiť sa', () => byId('headerLogoutButton'));
+      proxy(uiText('Sign out', 'Odhlásiť sa', 'Odhlásit se'), () => byId('headerLogoutButton'));
     } else if (level === 'language') {
       document.querySelectorAll('#footerLanguages a').forEach(source => proxy(source.textContent.trim(), () => source));
     } else if (level === 'community') {
@@ -354,7 +358,7 @@
         const label = card.querySelector('.tg-group-copy strong')?.textContent || 'Telegram';
         const action = card.querySelector('a.tg-group-cta,button.tg-group-cta');
         if (action) proxy(label, () => action);
-        else { const unavailable = button(label + ' · nedostupné', () => {}); unavailable.disabled = true; nav.append(unavailable); }
+        else { const unavailable = button(label + uiText(' · unavailable', ' · nedostupné', ' · nedostupné'), () => {}); unavailable.disabled = true; nav.append(unavailable); }
       });
     }
     if (level === 'root' && accountExpanded) {
@@ -421,12 +425,13 @@
   // Reuse the governed menu and its original controls; no duplicated access logic.
   const mobileAccount = document.querySelector('#mobileTabs [data-route="account"]');
   if (mobileAccount) {
-    const more = button('Viac', () => openMenu('root', false, more));
+    const more = button(uiText('More', 'Viac', 'Více'), () => openMenu('root', false, more));
     more.id = 'bqm-more';
     more.setAttribute('aria-haspopup', 'dialog');
     more.setAttribute('aria-controls', 'bqm-dialog');
     more.setAttribute('aria-expanded', 'false');
     more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg><span>Viac</span>';
+    more.querySelector('span').textContent = uiText('More', 'Viac', 'Více');
     mobileAccount.replaceWith(more);
     new MutationObserver(() => more.setAttribute('aria-expanded', String(dialog.open && lastOpener === more)))
       .observe(dialog, {attributes:true, attributeFilter:['open']});

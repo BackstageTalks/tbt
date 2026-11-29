@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from scripts.check_live_ui_revision import FRONTEND_FILES, STAMPED_FILES, original_index, revision_files, sha256, verify_once
+from scripts.stamp_web_deployment import stamp
 
 SHA = "a" * 40
 
@@ -87,6 +88,8 @@ class UiWatchdogTests(unittest.TestCase):
         original = revision_files(web, deployed_sha)
         (web / "app.js").write_text("newer main release")
         (web / "index.html").write_text("<html>new main</html>")
+        # HEAD equality must not make uncommitted work trusted release evidence.
+        self.assertEqual(revision_files(web, deployed_sha), original)
         git("add", "web")
         git("commit", "-qm", "later checkout revision")
         checked = revision_files(web, deployed_sha)
@@ -179,6 +182,89 @@ class UiWatchdogTests(unittest.TestCase):
         html = '<meta name="blinq-deployment-sha" content="' + SHA + '" />\n<script src="/app.js?v=1&deploy=' + SHA[:12] + '&other=1"></script>'
         self.assertIn("v=1&other=1", original_index(html))
         self.assertNotIn(SHA, original_index(html))
+
+    def complete_site(self):
+        """Publish an isolated three-entrypoint v2 fixture from pinned source."""
+        html = '<head>\n  <title>BlinQ</title>\n' + "\n".join(
+            f'<link rel="stylesheet" href="/{name}?v=1">' if name.endswith(".css")
+            else f'<script src="/{name}?v=1"></script>' for name in STAMPED_FILES)
+        html += '\n<link rel="stylesheet" href="/blinq-unified-skin.css">\n</head>'
+        (self.web / "index.html").write_text(html)
+        (self.web / "blinq-unified-skin.css").write_bytes(b"body{color:green}")
+        (self.web / "match-popout.html").write_text('<head><title>Popup</title><script src="/match-popout.js"></script></head>')
+        (self.web / "match-popout.js").write_bytes(b"/* popup */")
+        (self.web / "auth/action").mkdir(parents=True)
+        (self.web / "auth/action/index.html").write_text('<head><title>Account</title><script src="action.js"></script></head>')
+        (self.web / "auth/action/action.js").write_bytes(b"/* account */")
+        source = {str(path.relative_to(self.web)): path.read_bytes()
+                  for path in self.web.rglob("*") if path.is_file()}
+        source["__deployment_manifest_version__"] = b"2"
+        stamp(self.web, SHA)
+        self.files = {"/" + str(path.relative_to(self.web)): path.read_bytes()
+                      for path in self.web.rglob("*") if path.is_file()}
+        self.files["/"] = self.files["/index.html"]
+        self.files["/follow-the-data/"] = self.files["/index.html"]
+        self.files["/auth/action"] = self.files["/auth/action/index.html"]
+        return lambda _web, _sha: source
+
+    def test_complete_manifest_verifies_new_assets_and_all_entrypoints(self):
+        loader = self.complete_site()
+        self.assertEqual(verify_once(self.web, "https://test.invalid", self.fetch,
+                                    source_loader=loader), SHA)
+        self.files["/blinq-unified-skin.css"] = b"stale styles"
+        # Forging a matching live hash does not hide divergence from Git.
+        meta = json.loads(self.files["/deployment.json"])
+        meta["files_sha256"]["blinq-unified-skin.css"] = sha256(self.files["/blinq-unified-skin.css"])
+        self.files["/deployment.json"] = json.dumps(meta).encode()
+        with self.assertRaisesRegex(ValueError, "blinq-unified-skin.css"):
+            verify_once(self.web, "https://test.invalid", self.fetch, source_loader=loader)
+
+    def test_complete_manifest_cannot_omit_an_asset_or_downgrade(self):
+        loader = self.complete_site()
+        original = self.files["/deployment.json"]
+        meta = json.loads(original)
+        del meta["files_sha256"]["blinq-unified-skin.css"]
+        self.files["/deployment.json"] = json.dumps(meta).encode()
+        with self.assertRaisesRegex(ValueError, "every source script/stylesheet"):
+            verify_once(self.web, "https://test.invalid", self.fetch, source_loader=loader)
+        meta = json.loads(original)
+        del meta["asset_manifest_version"]
+        self.files["/deployment.json"] = json.dumps(meta).encode()
+        with self.assertRaisesRegex(ValueError, "complete asset manifest required by its source"):
+            verify_once(self.web, "https://test.invalid", self.fetch, source_loader=loader)
+
+    def test_popup_and_account_action_must_match_exact_stamped_html(self):
+        loader = self.complete_site()
+        for path in ("/match-popout.html", "/auth/action"):
+            with self.subTest(path=path):
+                original = self.files[path]
+                self.files[path] = original.replace(b"?deploy=" + SHA[:12].encode(), b"?deploy=" + b"b" * 12)
+                with self.assertRaisesRegex(ValueError, "modified HTML"):
+                    verify_once(self.web, "https://test.invalid", self.fetch, source_loader=loader)
+                self.files[path] = original
+
+    def test_manifest_requirement_and_asset_inventory_are_pinned_to_source_commit(self):
+        root = self.web / "checkout"
+        web = root / "web"
+        web.mkdir(parents=True)
+        for name in (*FRONTEND_FILES, "index.html"):
+            shutil.copy2(self.web / name, web / name)
+        (web / "index.html").write_text(self.html.replace("</head>", '<link rel="stylesheet" href="/extra.css">\n</head>'))
+        (web / "extra.css").write_bytes(b"extra-css")
+        (root / "scripts").mkdir()
+        (root / "scripts/web_deploy_contract.py").write_text("DEPLOYMENT_MANIFEST_VERSION = 2\n")
+        def git(*args):
+            return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True).stdout.decode().strip()
+        git("init", "-q")
+        git("config", "user.email", "ci@example.test")
+        git("config", "user.name", "CI")
+        git("add", ".")
+        git("commit", "-qm", "complete deployment contract")
+        sha = git("rev-parse", "HEAD")
+        (root / "scripts/web_deploy_contract.py").write_text("DEPLOYMENT_MANIFEST_VERSION = 1\n")
+        files = revision_files(web, sha)
+        self.assertEqual(files["__deployment_manifest_version__"], b"2")
+        self.assertEqual(files["extra.css"], b"extra-css")
 
 
 if __name__ == "__main__":

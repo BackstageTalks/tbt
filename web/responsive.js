@@ -92,12 +92,16 @@
     cancelAnimationFrame(viewportRaf);
     viewportRaf=requestAnimationFrame(()=>{
       const vv=window.visualViewport;
-      const width=Math.round(vv?.width||window.innerWidth||document.documentElement.clientWidth||0);
-      const height=Math.round(vv?.height||window.innerHeight||document.documentElement.clientHeight||0);
+      // Pinch zoom shrinks the visual viewport without changing CSS breakpoints.
+      // Normalize its height before detecting the keyboard; zoom alone must not
+      // hide mobile navigation or switch a desktop page to a mobile layout.
+      const width=Math.round(document.documentElement.clientWidth||window.innerWidth||0);
+      const scale=Number(vv?.scale)||1;
+      const height=Math.round(vv ? vv.height*scale : window.innerHeight||document.documentElement.clientHeight||0);
       const mobile=width<=900;
       document.documentElement.style.setProperty('--bq-viewport-height',`${height}px`);
       document.body.classList.toggle('blinq-mobile-layout',mobile);
-      const keyboardOpen=Boolean(mobile&&vv&&window.innerHeight&&vv.height<window.innerHeight*.78);
+      const keyboardOpen=Boolean(mobile&&vv&&window.innerHeight&&height<window.innerHeight*.78);
       document.body.classList.toggle('blinq-mobile-keyboard-open',keyboardOpen);
     });
   }

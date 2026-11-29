@@ -456,7 +456,10 @@ def _comparator_access(account: dict, runtime_ui: dict, feature: str = "comparat
 
 
 def _comparator_user(req, feature: str = "comparator"):
-    user = _verified_user(req)
+    try:
+        user = _verified_user(req)
+    except AuthUnavailable:
+        return None, response({"error": "auth_unavailable"}, 503)
     if not user:
         return None, response({"error": "unauthorized"}, 401)
     if not bool(user.get("email_verified", False)):
@@ -1955,7 +1958,10 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
 
 @app.route(route="v1/brackets", methods=["GET"])
 def tournament_brackets(req):
-    user = _verified_user(req)
+    try:
+        user = _verified_user(req)
+    except AuthUnavailable:
+        return response({"error": "auth_unavailable"}, 503)
     if user is None:
         return response({"error": "unauthorized"}, 401)
     try:

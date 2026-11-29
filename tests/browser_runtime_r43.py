@@ -107,6 +107,9 @@ def main() -> int:
         finally:
             browser.close()
     print("BlinQ r43 real-browser contract: PASS")
+    # Keep the login/menu/zoom regression in this existing CI browser entrypoint.
+    from browser_ui_accessibility_20261129 import main as check_ui_accessibility
+    check_ui_accessibility()
     return 0
 
 
