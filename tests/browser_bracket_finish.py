@@ -1,0 +1,590 @@
+"""Offline Chromium checks for the completed tournament bracket.
+
+Run directly: python tests/browser_bracket_finish.py --out /tmp/blinq-bracket-qa
+Every request is intercepted; the synthetic draw never calls Azure, Firebase,
+the canonical database, or a paid provider. Screenshots are internal QA evidence.
+"""
+from __future__ import annotations
+
+import argparse
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import traceback
+from urllib.parse import urlparse
+
+from playwright.sync_api import sync_playwright
+
+from browser_runtime_r43 import ORIGIN, WEB, browser_path, static_route
+
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures/bracket/knockout.json").read_text())
+SETUP = """data => {
+    window.fixture = data;
+    window.apiCalls = 0;
+    window.compareCalls = 0;
+    window.detailCalls = 0;
+    window.BlinqAuth = {tournamentBrackets: async () => {
+        window.apiCalls += 1;
+        return structuredClone(window.fixture);
+    }};
+    window.comparison = {
+        allowed: () => true,
+        accessMessage: () => 'Analýza nie je dostupná.',
+        context: () => ({tour:'atp', surface:'hard', bestOf:3}),
+        load: async () => { window.compareCalls += 1; return {message:'Testovacia analýza'}; },
+        render: (host, result) => { host.textContent = result.message; }
+    };
+    window.openBracket = () => window.BlinqBracket.open(document.querySelector('#host'),
+        [{event_id:'9001', market:'match_winner', selection:'Jannik Sinner'}],
+        () => { window.detailCalls += 1; }, window.comparison);
+    return window.openBracket();
+}"""
+
+
+def page_for(browser, width=1440, *, skin=False, lang="sk"):
+    context = browser.new_context(viewport={"width": width, "height": 1000},
+                                  device_scale_factor=1, reduced_motion="reduce")
+    styles = '<link rel="stylesheet" href="/bracket.css">'
+    if skin:
+        index = (WEB / "index.html").read_text()
+        styles = "\n".join(re.findall(r'<link\b[^>]*rel="stylesheet"[^>]*>', index))
+    html = f"""<!doctype html><html lang="{lang}"><head>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        {styles}
+        <style>
+          *{{box-sizing:border-box}}body{{margin:0;font:14px/1.45 system-ui;color:#ebfff7;
+          background:#031a14 url('/assets/blinq_page_background.webp') center/cover fixed}}
+          .qa-shell{{width:calc(100% - 32px);max-width:1160px;margin:24px auto;min-width:0}}
+          #host{{min-width:0;width:100%;padding:16px}}
+          @media(max-width:600px){{.qa-shell{{width:calc(100% - 16px);margin:8px auto}}#host{{padding:8px}}}}
+        </style></head><body id="blinqPremium" class="blinq-route" data-current-route="bracket">
+        <main class="qa-shell"><section id="host" class="route-panel"></section></main>
+        <script src="/bracket.js"></script></body></html>"""
+    network = []
+
+    def route_request(route):
+        url = route.request.url
+        if url == ORIGIN + "/bracket-finish-test":
+            return route.fulfill(content_type="text/html; charset=utf-8", body=html)
+        if urlparse(url).netloc != urlparse(ORIGIN).netloc:
+            network.append(url)
+            return route.fulfill(status=403, body="External requests disabled in bracket QA")
+        return static_route(route)
+
+    context.route("**/*", route_request)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(ORIGIN + "/bracket-finish-test")
+    page.set_default_timeout(3000)
+    return context, page, errors, network
+
+
+def render(page, fixture=None):
+    page.evaluate(SETUP, deepcopy(FIXTURE if fixture is None else fixture))
+    page.wait_for_function("!document.querySelector('.bracket-status[role=status]') || document.querySelector('.bracket-panel')")
+
+
+def box_center(box):
+    return box["y"] + box["height"] / 2
+
+
+def check_no_errors(errors, network):
+    assert not errors, errors
+    assert not network, network
+
+
+def normalized_text(locator):
+    return re.sub(r'\s+', ' ', locator.inner_text()).strip()
+
+
+def slot_for(page, match_id):
+    return page.locator(f'.bracket-match-slot[data-match-id="{match_id}"]')
+
+
+def assert_prediction_times(saved, frozen_at, first_persisted_at=None):
+    """The application freeze and storage receipt are distinct provenance facts."""
+    frozen = saved.locator('time[data-prediction-time="frozen"]')
+    assert frozen.count() == 1
+    assert frozen.get_attribute('datetime') == frozen_at
+    assert saved.get_by_text('Uzamknuté', exact=True).is_visible()
+    persisted = saved.locator('time[data-prediction-time="persisted"]')
+    if first_persisted_at is None:
+        assert persisted.count() == 0, 'A missing persistence receipt must not inherit the frozen time'
+        assert saved.get_by_text('Uložené', exact=True).count() == 0
+    else:
+        assert persisted.count() == 1
+        assert persisted.get_attribute('datetime') == first_persisted_at
+        assert saved.get_by_text('Uložené', exact=True).is_visible()
+
+
+def layout_case(browser, width, out, skin=False):
+    context, page, errors, network = page_for(browser, width, skin=skin)
+    try:
+        render(page)
+        assert page.locator('.bracket-round').count() == 3
+        assert page.locator('.bracket-match-slot').count() == 7
+        page.wait_for_function("document.querySelectorAll('.bracket-link').length === 6")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Page overflows horizontally"
+        names = page.locator('.bracket-round h2').all_text_contents()
+        assert any('Štvrťfinále' in name for name in names), names
+        assert any('Semifinále' in name for name in names), names
+        assert any('Finále' in name for name in names), names
+        if width == 1440:
+            viewport = page.locator('.bracket-viewport').bounding_box()
+            for box in page.locator('.bracket-round').evaluate_all("nodes=>nodes.map(n=>{let r=n.getBoundingClientRect();return {x:r.x,right:r.right}})"):
+                assert box['x'] >= viewport['x'] - 1 and box['right'] <= viewport['x'] + viewport['width'] + 1, (viewport, box)
+        else:
+            actions = page.locator('.bracket-match-slot .bracket-analysis-action')
+            assert actions.count() == 7
+            assert all(height >= 44 for height in actions.evaluate_all('nodes=>nodes.map(n=>n.getBoundingClientRect().height)'))
+            nav = page.locator('.bracket-round-nav')
+            final = nav.get_by_role('button', name=re.compile('Finále'))
+            final.click()
+            page.wait_for_function("document.querySelector('.bracket-viewport').scrollLeft > 100")
+            viewport = page.locator('.bracket-viewport').bounding_box()
+            last = page.locator('.bracket-round').last.bounding_box()
+            assert last['x'] >= viewport['x'] - 2 and last['x'] + last['width'] <= viewport['x'] + viewport['width'] + 2, (last, viewport)
+            final.press('Home')
+            assert nav.get_by_role('button').first.evaluate('node=>document.activeElement===node'), 'Home must focus first round'
+            nav.get_by_role('button').first.press('ArrowRight')
+            assert nav.get_by_role('button').nth(1).evaluate('node=>document.activeElement===node'), 'ArrowRight must focus next round'
+        page.screenshot(path=str(out / f'bracket-{width}{"-skin" if skin else ""}.png'), full_page=True)
+        check_no_errors(errors, network)
+        return {"width": width, "skin": skin, "matches": 7, "explicit_connections": 6, "body_overflow": 0}
+    finally:
+        context.close()
+
+
+def geometry_case(browser, out):
+    context, page, errors, network = page_for(browser)
+    try:
+        render(page)
+        page.wait_for_function("document.querySelectorAll('.bracket-link').length === 6")
+        edges = page.locator('.bracket-link').evaluate_all("nodes=>nodes.map(n=>[n.dataset.from,n.dataset.to])")
+        expected = [(match['id'], match['parent_id'])
+                    for round_ in FIXTURE['tournaments'][0]['draws'][0]['rounds']
+                    for match in round_['matches'] if match['parent_id']]
+        assert sorted(map(tuple, edges)) == sorted(expected), edges
+        columns = page.locator('.bracket-round')
+        boxes = [column.locator('.bracket-match').all() for column in columns.all()]
+        centers = [[box_center(card.bounding_box()) for card in cards] for cards in boxes]
+        for parent, children in [(centers[1][0], centers[0][:2]), (centers[1][1], centers[0][2:]), (centers[2][0], centers[1])]:
+            assert abs(parent - sum(children) / len(children)) <= 3, centers
+        row = page.locator('.bracket-winner').first
+        colors = row.evaluate("node => ({name:getComputedStyle(node.firstElementChild).color,score:getComputedStyle(node.querySelector('.bracket-score')).color})")
+        assert colors['name'] == colors['score'], colors
+        assert colors['name'] != page.locator('.bracket-player:not(.bracket-winner)').first.evaluate('node=>getComputedStyle(node).color')
+        assert re.sub(r'\s+', ' ', row.locator('.bracket-score').inner_text()).strip() == '6 7'
+        check_no_errors(errors, network)
+        return {"parent_alignment_max_error_px": 3, "winner_name_and_score": colors['name']}
+    finally:
+        context.close()
+
+
+def partial_case(browser, out):
+    context, page, errors, network = page_for(browser)
+    try:
+        fixture = deepcopy(FIXTURE)
+        draw = fixture['tournaments'][0]['draws'][0]
+        draw['partial'] = True
+        for round_ in draw['rounds']:
+            for match in round_['matches']:
+                match['parent_id'] = ''
+        render(page, fixture)
+        assert page.locator('.bracket-link').count() == 0, 'Unknown advancement must never be inferred by index'
+        assert page.locator('.bracket-partial').is_visible()
+        draw['rounds'] = draw['rounds'][1:]
+        final = draw['rounds'][1]['matches'][0]
+        final.update(id='final-slot', event_id='', pending_slot=True, players=[{}, {}])
+        final.pop('prediction', None)
+        for match in draw['rounds'][0]['matches']:
+            match['parent_id'] = 'final-slot'
+        # This reduced test draw now contains one recorded semifinal, one
+        # without a prediction, and an unassigned final slot (not a match).
+        fixture['tournaments'][0]['prediction_summary'] = {
+            'correct': 1, 'incorrect': 0, 'evaluated': 1, 'pending': 0,
+            'excluded': 0, 'recorded': 1, 'without_prediction': 1, 'rate': 1,
+            'first_frozen_at': '2026-11-28T08:05:00+00:00',
+            'last_frozen_at': '2026-11-28T08:05:00+00:00',
+        }
+        fixture['tournaments'][0]['tournament_stats'] = []
+        render(page, fixture)
+        assert page.locator('.bracket-link').count() == 2
+        assert page.locator('.bracket-match-pending').count() == 1
+        assert page.locator('.bracket-match-pending').evaluate("node=>node.tagName!=='BUTTON'")
+        assert page.locator('.bracket-match-slot .bracket-analysis-action').count() == 2
+        assert slot_for(page, 'final-slot').locator('.bracket-forecast').count() == 0
+        check_no_errors(errors, network)
+        return {"unknown_connections": 0, "verified_pending_connections": 2}
+    finally:
+        context.close()
+
+
+def predictions_case(browser, width, out):
+    context, page, errors, network = page_for(browser, width)
+    try:
+        render(page)
+        summary = page.get_by_role('region', name='Úspešnosť predikcií v turnaji')
+        summary.wait_for(state='visible')
+        assert normalized_text(summary.locator('.bracket-summary-rate')) == '75,0 %'
+        assert summary.get_by_text('3 z 4 vyhodnotených', exact=True).is_visible()
+        assert summary.get_by_text('Uložené tipy · všetky žreby turnaja', exact=True).is_visible()
+        assert summary.get_by_text('Zobrazené zápasy bez predikcie: 1', exact=True).is_visible()
+        for outcome, count in [('correct', 3), ('incorrect', 1), ('pending', 1), ('excluded', 1)]:
+            assert summary.locator(f'.bracket-summary-count.bracket-outcome-{outcome} dd').inner_text() == str(count)
+
+        assert page.locator('.bracket-match-slot .bracket-forecast-probability').count() == 6
+        first = slot_for(page, 'qf1')
+        assert first.locator('.bracket-forecast-name').inner_text() == 'Jannik Sinner'
+        assert normalized_text(first.locator('.bracket-forecast-probability')) == '72,4 %'
+        assert first.get_by_text('✓ Správny tip', exact=True).is_visible()
+        incorrect = slot_for(page, 'qf2')
+        assert incorrect.locator('.bracket-forecast-name').inner_text() == 'Alex de Minaur'
+        assert incorrect.locator('.bracket-winner .bracket-player-name').inner_text() == 'Taylor Fritz'
+        assert incorrect.get_by_text('× Nesprávny tip', exact=True).is_visible()
+        assert incorrect.locator('.bracket-forecast-name').evaluate('node=>getComputedStyle(node).color') != \
+            incorrect.locator('.bracket-winner .bracket-player-name').evaluate('node=>getComputedStyle(node).color'), \
+            'The predicted player must not borrow the actual winner highlight'
+        excluded = slot_for(page, 'qf3').locator('.bracket-forecast-state')
+        assert excluded.inner_text() == 'Nezapočítané'
+        assert 'skrečom' in excluded.get_attribute('title')
+        pending = slot_for(page, 'final')
+        assert pending.get_by_text('Čaká na výsledok', exact=True).is_visible()
+        assert normalized_text(pending.locator('.bracket-forecast-probability')) == '57,2 %'
+        missing = slot_for(page, 'sf2')
+        assert missing.get_by_text('Bez predikcie', exact=True).is_visible()
+        assert missing.locator('.bracket-forecast-probability').count() == 0
+        assert page.evaluate('window.compareCalls') == 0, 'Saved predictions must render without a current comparator request'
+
+        # Opening today's comparator on a completed match never creates or
+        # replaces a missing historical prediction.
+        missing.locator('.bracket-analysis-action').click()
+        analysis = page.get_by_role('dialog', name='Analýza zápasu', exact=True)
+        analysis.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
+        page.keyboard.press('Escape')
+        analysis.wait_for(state='detached')
+        assert missing.get_by_text('Bez predikcie', exact=True).is_visible()
+        assert missing.locator('.bracket-forecast-probability').count() == 0
+        assert page.evaluate('window.fixture.tournaments[0].draws[0].rounds[1].matches[1].prediction === undefined')
+        assert page.evaluate('window.compareCalls') == 1
+
+        page.get_by_role('button', name='Štatistiky turnaja', exact=True).click()
+        stats = page.get_by_role('dialog', name='Štatistiky turnaja', exact=True)
+        stats.wait_for(state='visible')
+        assert stats.get_by_text('3 z 4 vyhodnotených', exact=True).is_visible()
+        assert '75,0 %' in normalized_text(stats)
+        page.keyboard.press('Escape')
+        stats.wait_for(state='detached')
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+        check_no_errors(errors, network)
+        return {'width': width, 'frozen_records': 6, 'correct': 3, 'evaluated': 4,
+                'accuracy': .75, 'excluded': 1, 'pending': 1, 'without_prediction': 1,
+                'current_analysis_does_not_backfill': True}
+    finally:
+        context.close()
+
+
+def pending_and_zero_sample_case(browser, out):
+    context, page, errors, network = page_for(browser, 320)
+    try:
+        fixture = deepcopy(FIXTURE)
+        tournament = fixture['tournaments'][0]
+        first = tournament['draws'][0]['rounds'][0]['matches'][0]
+        first['prediction'].update(outcome='pending', outcome_reason='awaiting_start_evidence')
+        tournament['prediction_summary'].update(correct=2, evaluated=3, pending=2, rate=2 / 3)
+        tournament['tournament_stats'] = []
+        render(page, fixture)
+        waiting = slot_for(page, 'qf1').locator('.bracket-forecast-state')
+        assert waiting.inner_text() == 'Čaká na overenie'
+        assert 'chýba potvrdenie' in waiting.get_attribute('title')
+        assert slot_for(page, 'final').get_by_text('Čaká na výsledok', exact=True).is_visible()
+        assert normalized_text(page.locator('.bracket-summary-rate')) == '66,7 %'
+        assert page.get_by_text('2 z 3 vyhodnotených', exact=True).is_visible()
+
+        # A frozen timestamp alone is not evidence of durable pre-match storage.
+        first['prediction'].pop('first_persisted_at')
+        first['prediction']['outcome_reason'] = 'awaiting_persistence_evidence'
+        render(page, fixture)
+        waiting = slot_for(page, 'qf1').locator('.bracket-forecast-state')
+        assert waiting.inner_text() == 'Čaká na overenie'
+        assert 'overený čas prvého uloženia' in waiting.get_attribute('title')
+        assert page.get_by_text('2 z 3 vyhodnotených', exact=True).is_visible()
+        slot_for(page, 'qf1').locator('button.bracket-match').click()
+        panel = page.get_by_role('dialog', name='Zápas', exact=True)
+        saved = panel.locator('.bracket-forecast-details')
+        assert_prediction_times(saved, '2026-11-27T08:05:00.000Z')
+        assert saved.get_by_text(re.compile('Zatiaľ chýba overený čas prvého uloženia')).is_visible()
+        page.keyboard.press('Escape')
+        panel.wait_for(state='detached')
+
+        # Even an earlier freeze cannot make a post-start storage receipt eligible.
+        # The backend owns this settlement; the browser presents its outcome.
+        first['prediction'].update(
+            outcome='excluded', outcome_reason='late_publication',
+            first_persisted_at='2026-11-27T10:01:00+00:00')
+        tournament['prediction_summary'].update(pending=1, excluded=2)
+        render(page, fixture)
+        excluded = slot_for(page, 'qf1').locator('.bracket-forecast-state')
+        assert excluded.inner_text() == 'Nezapočítané'
+        assert 'trvalo uložená až po začiatku' in excluded.get_attribute('title')
+        assert normalized_text(page.locator('.bracket-summary-rate')) == '66,7 %'
+        assert page.get_by_text('2 z 3 vyhodnotených', exact=True).is_visible()
+        assert page.locator('.bracket-summary-count.bracket-outcome-excluded dd').inner_text() == '2'
+        slot_for(page, 'qf1').locator('button.bracket-match').click()
+        panel = page.get_by_role('dialog', name='Zápas', exact=True)
+        saved = panel.locator('.bracket-forecast-details')
+        assert_prediction_times(saved, '2026-11-27T08:05:00.000Z', '2026-11-27T10:01:00.000Z')
+        assert saved.get_by_text(re.compile('Predikcia bola trvalo uložená až po začiatku')).is_visible()
+        page.keyboard.press('Escape')
+        panel.wait_for(state='detached')
+
+        for draw in tournament['draws']:
+            for round_ in draw['rounds']:
+                for match in round_['matches']:
+                    match.pop('prediction', None)
+        tournament['prediction_summary'] = {
+            'correct': 0, 'incorrect': 0, 'evaluated': 0, 'pending': 0,
+            'excluded': 0, 'recorded': 0, 'without_prediction': 7, 'rate': None,
+            'first_frozen_at': None, 'last_frozen_at': None,
+        }
+        render(page, fixture)
+        assert page.locator('.bracket-summary-rate').inner_text() == '—'
+        assert page.get_by_text('Zatiaľ bez vyhodnotených predikcií', exact=True).is_visible()
+        assert page.get_by_text('Zobrazené zápasy bez predikcie: 7', exact=True).is_visible()
+        assert page.locator('.bracket-match-slot .bracket-forecast-empty').count() == 7
+        assert page.locator('.bracket-match-slot .bracket-forecast-probability').count() == 0
+        assert page.evaluate('window.compareCalls') == 0
+        check_no_errors(errors, network)
+        return {'verification_pending_distinct': True, 'missing_persistence_pending': True,
+                'late_publication_excluded': True, 'zero_sample_accuracy': None,
+                'missing_predictions': 7, 'retroactive_comparator_calls': 0}
+    finally:
+        context.close()
+
+
+def dialogs_case(browser, width, out):
+    context, page, errors, network = page_for(browser, width)
+    try:
+        render(page)
+        first = page.locator('button.bracket-match').first
+        first.click()
+        panel = page.get_by_role('dialog', name='Zápas', exact=True)
+        panel.wait_for(state='visible')
+        assert panel.get_by_text('Jannik Sinner', exact=True).count() >= 1
+        assert panel.get_by_role('heading', name='Uložená predikcia', exact=True).is_visible()
+        assert panel.get_by_role('heading', name='Vydané tipy', exact=True).is_visible()
+        saved = panel.locator('.bracket-forecast-details')
+        assert normalized_text(saved.locator('.bracket-forecast-probability')) == '72,4 %'
+        assert_prediction_times(saved, '2026-11-27T08:05:00.000Z', '2026-11-27T08:06:00.000Z')
+        assert saved.get_by_text('demo-7.2.1', exact=True).is_visible()
+        assert saved.get_by_text('✓ Správny tip', exact=True).is_visible()
+        assert saved.get_by_text('Pôvodný uložený odhad. Dnešná analýza tento tip neprepisuje.', exact=True).is_visible()
+        box = panel.bounding_box()
+        assert box['x'] >= 0 and box['x'] + box['width'] <= width + 1
+        assert panel.evaluate('node=>node.scrollWidth<=node.clientWidth+1')
+        page.keyboard.press('Escape')
+        panel.wait_for(state='detached')
+        assert first.evaluate('node=>document.activeElement===node')
+        action = page.locator('.bracket-match-slot .bracket-analysis-action').first
+        action.click()
+        analysis = page.get_by_role('dialog', name='Analýza zápasu', exact=True)
+        analysis.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
+        assert page.evaluate('window.compareCalls') == 1
+        assert analysis.evaluate('node=>node.scrollWidth<=node.clientWidth+1')
+        box = analysis.bounding_box()
+        assert box['x'] >= 0 and box['x'] + box['width'] <= width + 1
+        assert box['y'] >= 0 and box['y'] + box['height'] <= 1001
+        page.keyboard.press('Escape')
+        analysis.wait_for(state='detached')
+        assert action.evaluate('node=>document.activeElement===node')
+        check_no_errors(errors, network)
+        return {"width": width, "analysis_calls": 1, "focus_return": True,
+                "saved_probability": .724, "frozen_at": '2026-11-27T08:05:00.000Z',
+                "first_persisted_at": '2026-11-27T08:06:00.000Z',
+                "model_version": 'demo-7.2.1'}
+    finally:
+        context.close()
+
+
+def access_case(browser, out):
+    context, page, errors, network = page_for(browser)
+    try:
+        fixture = deepcopy(FIXTURE)
+        fixture['analysis_allowed'] = False
+        # Deliberately retain private fields in this denied test payload: the
+        # client must not reveal them even if a stale response includes them.
+        render(page, fixture)
+        assert page.locator('.bracket-analysis-action').count() == 0
+        assert page.locator('.bracket-forecast, .bracket-prediction-summary, .bracket-stats-trigger').count() == 0
+        page.locator('button.bracket-match').first.click()
+        panel = page.get_by_role('dialog', name='Zápas', exact=True)
+        assert panel.locator('.bracket-forecast-details').count() == 0
+        assert panel.get_by_role('heading', name='Uložená predikcia', exact=True).count() == 0
+        page.evaluate('window.openBracket()')
+        page.keyboard.press('Escape')
+        assert page.locator('.bracket-analysis-action').count() == 0, 'Reopening a denied draw must not restore comparison access'
+        assert page.evaluate('window.compareCalls') == 0
+        check_no_errors(errors, network)
+        return {"server_denial_preserved": True, "saved_prediction_hidden": True, "analysis_calls": 0}
+    finally:
+        context.close()
+
+
+def refresh_open_dialog_case(browser, out):
+    context, page, errors, network = page_for(browser)
+    try:
+        render(page)
+        page.locator('button.bracket-match').first.click()
+        match_panel = page.get_by_role('dialog', name='Zápas', exact=True)
+        page.evaluate("window.fixture.tournaments[0].name='Obnovený žreb'; window.openBracket()")
+        assert match_panel.is_visible(), 'A normal data refresh must preserve the open match dialog'
+        page.keyboard.press('Escape')
+        page.get_by_role('tab', name='Obnovený žreb').wait_for(state='visible')
+        page.locator('.bracket-match-slot .bracket-analysis-action').first.click()
+        analysis = page.get_by_role('dialog', name='Analýza zápasu', exact=True)
+        analysis.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
+        page.evaluate("window.fixture.analysis_allowed=false; window.openBracket()")
+        analysis.wait_for(state='detached')
+        assert page.locator('.bracket-analysis-action').count() == 0, 'Refreshed server denial must remove analysis actions immediately'
+        assert page.evaluate('window.compareCalls') == 1
+        check_no_errors(errors, network)
+        return {'normal_refresh_deferred': True, 'revoked_analysis_closed': True}
+    finally:
+        context.close()
+
+
+def revoke_saved_prediction_case(browser, out):
+    context, page, errors, network = page_for(browser, 390)
+    try:
+        render(page)
+        slot_for(page, 'qf1').locator('button.bracket-match').click()
+        panel = page.get_by_role('dialog', name='Zápas', exact=True)
+        panel.locator('.bracket-forecast-details').wait_for(state='visible')
+        page.evaluate('window.fixture.analysis_allowed=false; window.openBracket()')
+        panel.wait_for(state='detached')
+        assert page.locator('.bracket-forecast, .bracket-prediction-summary, .bracket-stats-trigger').count() == 0
+        assert page.locator('.bracket-match-slot .bracket-analysis-action').count() == 0
+        assert page.get_by_role('tabpanel').evaluate('node=>document.activeElement===node')
+        # The result itself remains inspectable after access is revoked, while
+        # a fresh dialog must not reopen the stale saved prediction.
+        slot_for(page, 'qf1').locator('button.bracket-match').click()
+        reopened = page.get_by_role('dialog', name='Zápas', exact=True)
+        reopened.wait_for(state='visible')
+        assert reopened.locator('.bracket-forecast-details').count() == 0
+        assert reopened.get_by_role('heading', name='Uložená predikcia', exact=True).count() == 0
+        page.keyboard.press('Escape')
+        reopened.wait_for(state='detached')
+        assert page.evaluate('window.compareCalls') == 0
+        check_no_errors(errors, network)
+        return {'revoked_saved_prediction_closed': True, 'private_data_removed': True,
+                'reopened_result_is_public_only': True, 'focus_return_to_panel': True}
+    finally:
+        context.close()
+
+
+def text_and_empty_case(browser, out):
+    context, page, errors, network = page_for(browser, 320)
+    try:
+        fixture = deepcopy(FIXTURE)
+        payload = '<img src=x onerror="window.injected=true">'
+        fixture['tournaments'][0]['draws'][0]['rounds'][0]['matches'][0]['players'][0]['name'] = payload
+        render(page, fixture)
+        assert page.locator('.bracket-player').first.inner_text().startswith(payload)
+        assert page.locator('.bracket-player img').count() == 0
+        assert page.locator('.bracket-forecast-name').first.inner_text() == payload
+        assert page.locator('.bracket-forecast-name img').count() == 0
+        assert page.evaluate('window.injected === undefined')
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+        page.evaluate("window.fixture={schema:1,analysis_allowed:false,tournaments:[]};window.openBracket()")
+        assert page.locator('.bracket-status').inner_text() == 'Dnes nie je dostupný žiadny pavúk.'
+        assert page.locator('.bracket-round').count() == 0
+        fixture = deepcopy(FIXTURE)
+        fixture['tournaments'][0]['draws'] = []
+        render(page, fixture)
+        assert page.get_by_text('Žreb zatiaľ nie je dostupný.', exact=True).is_visible()
+        check_no_errors(errors, network)
+        return {"escaped_player_text": True, "empty_feed_and_missing_draw": True}
+    finally:
+        context.close()
+
+
+def races_and_retry_case(browser, out):
+    context, page, errors, network = page_for(browser)
+    try:
+        page.evaluate(SETUP, deepcopy(FIXTURE))
+        page.evaluate("""() => {
+          window.pending = [];
+          window.BlinqAuth.tournamentBrackets = () => new Promise(resolve => pending.push(resolve));
+          window.firstOpen = window.openBracket();
+          window.secondOpen = window.openBracket();
+          window.pending[1]({...window.fixture,tournaments:[{...window.fixture.tournaments[0],name:'Novší výsledok'}]});
+        }""")
+        page.get_by_role('tab', name='Novší výsledok').wait_for(state='visible')
+        page.evaluate("window.pending[0]({...window.fixture,tournaments:[{...window.fixture.tournaments[0],name:'Starý výsledok'}]})")
+        page.evaluate('Promise.all([window.firstOpen,window.secondOpen])')
+        assert page.get_by_role('tab', name='Novší výsledok').is_visible()
+        assert page.get_by_role('tab', name='Starý výsledok').count() == 0
+        page.evaluate("window.BlinqAuth.tournamentBrackets=async()=>{throw new Error('offline fixture failure')}; window.openBracket()")
+        retry = page.get_by_role('button', name='Skúsiť znova')
+        retry.wait_for(state='visible')
+        page.evaluate('window.BlinqAuth.tournamentBrackets=async()=>window.fixture')
+        retry.click()
+        page.locator('.bracket-round').first.wait_for(state='visible')
+        check_no_errors(errors, network)
+        return {"stale_response_ignored": True, "retry_recovers": True}
+    finally:
+        context.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--out', type=Path, default=Path('/tmp/blinq-bracket-qa'))
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    cases = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, executable_path=browser_path())
+        definitions = [(f'layout-{width}', lambda w=width: layout_case(browser, w, args.out)) for width in (1440, 390, 320)]
+        definitions += [(f'full-skin-{width}', lambda w=width: layout_case(browser, w, args.out, skin=True)) for width in (1440, 390)]
+        definitions += [('connections-and-winners', lambda: geometry_case(browser, args.out)),
+                        ('partial-draw', lambda: partial_case(browser, args.out)),
+                        ('frozen-predictions-desktop', lambda: predictions_case(browser, 1440, args.out)),
+                        ('frozen-predictions-mobile', lambda: predictions_case(browser, 320, args.out)),
+                        ('pending-and-zero-sample', lambda: pending_and_zero_sample_case(browser, args.out)),
+                        ('dialogs-desktop', lambda: dialogs_case(browser, 1440, args.out)),
+                        ('dialogs-mobile', lambda: dialogs_case(browser, 320, args.out)),
+                        ('access-denial', lambda: access_case(browser, args.out)),
+                        ('refresh-open-dialog', lambda: refresh_open_dialog_case(browser, args.out)),
+                        ('revoke-saved-prediction', lambda: revoke_saved_prediction_case(browser, args.out)),
+                        ('escaping-and-empty', lambda: text_and_empty_case(browser, args.out)),
+                        ('race-and-retry', lambda: races_and_retry_case(browser, args.out))]
+        try:
+            for name, run in definitions:
+                try:
+                    details = run()
+                    cases.append({'name': name, 'result': 'PASS', 'details': details})
+                    print(f'PASS {name}', flush=True)
+                except Exception as error:
+                    cases.append({'name': name, 'result': 'FAIL', 'error': str(error), 'traceback': traceback.format_exc()})
+                    print(f'FAIL {name}: {error}', flush=True)
+        finally:
+            browser.close()
+    report = {
+        'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=WEB.parent, text=True).strip(),
+        'source_sha256': {name: hashlib.sha256((WEB / name).read_bytes()).hexdigest() for name in ['bracket.js', 'bracket.css']},
+        'cases': cases,
+        'passed': sum(case['result'] == 'PASS' for case in cases),
+        'total': len(cases),
+    }
+    (args.out / 'results.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+    print(json.dumps({'passed': report['passed'], 'total': report['total'], 'report': str(args.out / 'results.json')}))
+    return int(report['passed'] != report['total'])
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

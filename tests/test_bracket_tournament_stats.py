@@ -21,10 +21,14 @@ def test_tournament_accuracy_dedup_and_exclude_walkover_and_late_freeze():
                        "scheduled_at": start, "status": {"type": "notstarted"}} for i in (1, 2, 3, 4, 6)}
     def predict(pair, context):
         return {"predicted_winner_id": "10", "probability": .6, "quality": {"band": "medium"},
-                "model_version": "fixture", "source": "comparator"}
+                "model_version": "fixture", "source": "comparator", "generated_at": now.isoformat(),
+                "artifact": {"generated_at": now.replace(hour=9).isoformat(),
+                             "cutoff_utc": now.replace(hour=0).isoformat()}}
     for _ in range(2):
         update_bracket_predictions(snapshot, {}, events, {}, predict, lambda: now, lambda: True)
     assert len(entry["predictions"]) == 5
+    from tbt.services.bracket import _bind_persistence_receipts
+    _bind_persistence_receipts(snapshot, now, '"fixture-etag"')
     witness = {"provider_home_id": "10", "provider_away_id": "20", "actual_started_at": start}
     statuses = {
         "1": {**witness, "status": "win", "winner_id": "10"},
@@ -32,7 +36,8 @@ def test_tournament_accuracy_dedup_and_exclude_walkover_and_late_freeze():
         "4": {**witness, "status": "void"},
         "6": {**witness, "actual_started_at": now.isoformat(), "status": "win", "winner_id": "10"},
     }
-    update_bracket_predictions(snapshot, {}, {}, statuses, predict, lambda: now, lambda: True)
+    ended = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
+    update_bracket_predictions(snapshot, {}, {}, statuses, predict, lambda: ended, lambda: True)
     result = public_brackets(snapshot, DAY, analysis_allowed=True)["tournaments"][0]["tournament_stats"]
     assert result[0]["items"][0]["value"] == "50,0 %"
     assert result[0]["items"][0]["hint"] == "1 z 2 vyhodnotených"
@@ -70,6 +75,8 @@ def test_standalone_fixture_uses_confirmed_offer_before_local_comparator():
     update_bracket_predictions(snapshot, feed, {"7": event}, {}, predict, lambda: now, lambda: True)
     frozen = entry["predictions"]["7:10:20"]
     assert (frozen["source"], frozen["predicted_winner_id"], frozen["odds"]) == ("offer", "20", 1.85)
+    from tbt.services.bracket import _bind_persistence_receipts
+    _bind_persistence_receipts(snapshot, now, '"fixture-etag"')
 
     # A scheduled timestamp in a terminal payload is insufficient to score.
     finished = {**event, "status": {"type": "finished"}, "winnerCode": 2}

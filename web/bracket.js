@@ -5,6 +5,161 @@
     document.documentElement.lang.startsWith('cs') ? cs : en;
   const title = () => copy('Pavúk turnaja', 'Tournament draw', 'Pavouk turnaje');
 
+  function percent(value) {
+    return new Intl.NumberFormat(document.documentElement.lang || 'sk', {
+      style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1,
+    }).format(value);
+  }
+
+  function frozenPrediction(match) {
+    const record = match.prediction;
+    if (!record || match.pending_slot || record.event_id == null ||
+        String(record.event_id) !== String(match.event_id)) return null;
+    const players = Array.isArray(match.players) ? match.players : [];
+    const ids = players.map(player => String(player?.id || '')).sort();
+    const recordedIds = Array.isArray(record.player_ids) ? record.player_ids.map(String).sort() : [];
+    if (ids.length !== 2 || !ids[0] || ids[0] === ids[1] || recordedIds.length !== 2 ||
+        ids.some((id, index) => id !== recordedIds[index]) ||
+        typeof record.probability !== 'number' || !Number.isFinite(record.probability) ||
+        record.probability < 0 || record.probability > 1 ||
+        typeof record.frozen_at !== 'string' || !Number.isFinite(Date.parse(record.frozen_at)) ||
+        typeof record.model_version !== 'string' || !record.model_version.trim() ||
+        !['pending', 'correct', 'incorrect', 'excluded'].includes(record.outcome)) return null;
+    const player = players.find(item => item && String(item.id) === String(record.predicted_winner_id));
+    if (!player?.name) return null;
+    return { ...record, player };
+  }
+
+  function predictionState(record) {
+    if (record.outcome === 'correct') return copy('✓ Správny tip', '✓ Correct pick', '✓ Správný tip');
+    if (record.outcome === 'incorrect') return copy('× Nesprávny tip', '× Incorrect pick', '× Nesprávný tip');
+    if (record.outcome === 'excluded') return copy('Nezapočítané', 'Not counted', 'Nezapočítáno');
+    if (['awaiting_start_evidence', 'invalid_start_evidence', 'awaiting_persistence_evidence'].includes(record.outcome_reason)) {
+      return copy('Čaká na overenie', 'Awaiting verification', 'Čeká na ověření');
+    }
+    return copy('Čaká na výsledok', 'Awaiting result', 'Čeká na výsledek');
+  }
+
+  function predictionReason(record) {
+    const reasons = {
+      retired: ['Zápas sa skončil skrečom; do úspešnosti sa nezapočítava.', 'Retired match; excluded from accuracy.', 'Zápas skončil skrečí; do úspěšnosti se nezapočítává.'],
+      void: ['Zápas sa nevyhodnocuje; do úspešnosti sa nezapočítava.', 'Void match; excluded from accuracy.', 'Zápas se nevyhodnocuje; do úspěšnosti se nezapočítává.'],
+      late_freeze: ['Predikcia nebola uložená pred začiatkom zápasu.', 'The prediction was not frozen before the match started.', 'Predikce nebyla uložena před začátkem zápasu.'],
+      late_publication: ['Predikcia bola trvalo uložená až po začiatku zápasu; do úspešnosti sa nezapočítava.', 'The prediction was persisted after the match started; excluded from accuracy.', 'Predikce byla trvale uložena až po začátku zápasu; do úspěšnosti se nezapočítává.'],
+      participant_change: ['Účastníci zápasu sa nezhodujú s uloženou predikciou.', 'The participants do not match the saved prediction.', 'Účastníci zápasu neodpovídají uložené predikci.'],
+      conflicting_result_evidence: ['Zdrojové údaje uvádzajú rozdielnych víťazov. Predikcia sa zatiaľ nezapočítava.', 'Source evidence reports conflicting winners. The prediction is excluded from accuracy.', 'Zdrojové údaje uvádějí různé vítěze. Predikce se zatím nezapočítává.'],
+      conflicting_start_evidence: ['Zdrojové údaje uvádzajú rozdielne časy začiatku. Predikcia sa nezapočítava.', 'Source evidence reports conflicting start times. The prediction is excluded from accuracy.', 'Zdrojové údaje uvádějí různé časy začátku. Predikce se nezapočítává.'],
+      conflicting_prediction_record: ['Uložené záznamy predikcie sa nezhodujú. Do úspešnosti sa nezapočítava.', 'Saved prediction records conflict. This pick is excluded from accuracy.', 'Uložené záznamy predikce se neshodují. Do úspěšnosti se nezapočítává.'],
+      invalid_prediction_record: ['Uložený záznam neobsahuje dostatočné údaje na overenie.', 'The saved record lacks sufficient evidence for evaluation.', 'Uložený záznam neobsahuje dostatečné údaje k ověření.'],
+      awaiting_start_evidence: ['Výsledok je známy. Ešte chýba potvrdenie, že predikcia bola uložená pred začiatkom zápasu.', 'The result is known. Confirmation that this prediction was frozen before the match is still missing.', 'Výsledek je známý. Ještě chybí potvrzení, že predikce byla uložena před začátkem zápasu.'],
+      invalid_start_evidence: ['Časové údaje zatiaľ neumožňujú spoľahlivé vyhodnotenie.', 'Timing evidence does not yet allow reliable evaluation.', 'Časové údaje zatím neumožňují spolehlivé vyhodnocení.'],
+      awaiting_persistence_evidence: ['Zatiaľ chýba overený čas prvého uloženia predikcie. Do úspešnosti sa ešte nezapočítava.', 'The time of first persistence is not yet verified. This prediction is not counted in accuracy yet.', 'Zatím chybí ověřený čas prvního uložení predikce. Do úspěšnosti se ještě nezapočítává.'],
+    };
+    return Object.hasOwn(reasons, record.outcome_reason) ? copy(...reasons[record.outcome_reason]) :
+      record.outcome === 'excluded' ? copy('Táto predikcia sa nezapočítava do úspešnosti.', 'This prediction is excluded from accuracy.', 'Tato predikce se nezapočítává do úspěšnosti.') : predictionState(record);
+  }
+
+  function predictionBlock(match, details = false) {
+    if (match.pending_slot) return null;
+    const record = frozenPrediction(match);
+    const block = element('div', '', 'bracket-forecast' + (details ? ' bracket-forecast-details' : ''));
+    if (!record) {
+      block.classList.add('bracket-forecast-empty');
+      block.append(element('span', copy('Bez predikcie', 'No saved prediction', 'Bez predikce')));
+      block.title = copy('K tomuto zápasu nie je uložená predzápasová predikcia.', 'No pre-match prediction is saved for this match.', 'K tomuto zápasu není uložena předzápasová predikce.');
+      return block;
+    }
+    const line = element('div', '', 'bracket-forecast-pick');
+    const label = element('div', '', 'bracket-forecast-selection');
+    label.append(element('span', copy('BlinQ tip', 'BlinQ pick', 'BlinQ tip'), 'bracket-forecast-label'),
+      element('strong', record.player.name, 'bracket-forecast-name'));
+    const probability = element('strong', percent(record.probability), 'bracket-forecast-probability');
+    probability.title = copy('Pôvodná pravdepodobnosť modelu', 'Original model probability', 'Původní pravděpodobnost modelu');
+    line.append(label, probability);
+    const status = element('span', predictionState(record), 'bracket-forecast-state bracket-outcome-' + record.outcome);
+    status.title = predictionReason(record);
+    block.append(line, status);
+    if (details) {
+      const provenance = element('dl', '', 'bracket-forecast-provenance');
+      const frozen = new Date(record.frozen_at);
+      const time = element('time', frozen.toLocaleString(document.documentElement.lang || 'sk', {
+        dateStyle: 'medium', timeStyle: 'short',
+      }));
+      time.dateTime = frozen.toISOString();
+      time.dataset.predictionTime = 'frozen';
+      const timestamp = element('dd');
+      timestamp.append(time);
+      provenance.append(element('dt', copy('Uzamknuté', 'Frozen', 'Uzamčeno')), timestamp,
+        element('dt', copy('Model', 'Model')), element('dd', String(record.model_version)));
+      if (typeof record.first_persisted_at === 'string' && Number.isFinite(Date.parse(record.first_persisted_at))) {
+        const persisted = new Date(record.first_persisted_at);
+        const receipt = element('time', persisted.toLocaleString(document.documentElement.lang || 'sk', {
+          dateStyle: 'medium', timeStyle: 'short',
+        }));
+        receipt.dateTime = persisted.toISOString();
+        receipt.dataset.predictionTime = 'persisted';
+        const saved = element('dd');
+        saved.append(receipt);
+        provenance.append(element('dt', copy('Uložené', 'Persisted', 'Uloženo')), saved);
+      }
+      if (record.source === 'offer' || record.source === 'comparator') {
+        provenance.append(element('dt', copy('Zdroj', 'Source', 'Zdroj')), element('dd', record.source === 'offer'
+          ? copy('Vydaný tip', 'Published pick', 'Vydaný tip')
+          : copy('Model pre tento zápas', 'Model for this match', 'Model pro tento zápas')));
+      }
+      block.append(provenance);
+      if (record.outcome === 'excluded' || ['awaiting_start_evidence', 'invalid_start_evidence', 'awaiting_persistence_evidence'].includes(record.outcome_reason)) {
+        block.append(element('p', predictionReason(record), 'bracket-forecast-note'));
+      }
+      block.append(element('p', copy('Pôvodný uložený odhad. Dnešná analýza tento tip neprepisuje.',
+        'Original saved forecast. A current analysis does not overwrite this pick.',
+        'Původní uložený odhad. Dnešní analýza tento tip nepřepisuje.'), 'bracket-forecast-note'));
+    }
+    return block;
+  }
+
+  function validPredictionSummary(summary) {
+    const fields = ['correct', 'incorrect', 'evaluated', 'pending', 'excluded', 'recorded', 'without_prediction'];
+    if (!summary || fields.some(key => !Number.isSafeInteger(summary[key]) || summary[key] < 0) ||
+        summary.evaluated !== summary.correct + summary.incorrect ||
+        summary.recorded !== summary.evaluated + summary.pending + summary.excluded) return false;
+    return summary.evaluated === 0 ? summary.rate === null :
+      typeof summary.rate === 'number' && Number.isFinite(summary.rate) &&
+      Math.abs(summary.rate - summary.correct / summary.evaluated) <= .00001;
+  }
+
+  function predictionSummary(summary) {
+    if (!validPredictionSummary(summary)) return null;
+    const panel = element('section', '', 'bracket-prediction-summary');
+    panel.setAttribute('aria-label', copy('Úspešnosť predikcií v turnaji', 'Tournament prediction accuracy', 'Úspěšnost predikcí v turnaji'));
+    const main = element('div', '', 'bracket-summary-main');
+    const result = element('div');
+    result.append(element('p', copy('Úspešnosť v turnaji', 'Tournament accuracy', 'Úspěšnost v turnaji'), 'bracket-summary-label'),
+      element('strong', summary.rate === null ? '—' : percent(summary.rate), 'bracket-summary-rate'));
+    const sample = element('div', '', 'bracket-summary-sample');
+    sample.append(element('strong', summary.evaluated ? copy(
+      `${summary.correct} z ${summary.evaluated} vyhodnotených`, `${summary.correct} of ${summary.evaluated} evaluated`, `${summary.correct} z ${summary.evaluated} vyhodnocených`,
+    ) : copy('Zatiaľ bez vyhodnotených predikcií', 'No evaluated predictions yet', 'Zatím bez vyhodnocených predikcí')),
+    element('span', copy('Uložené tipy · všetky žreby turnaja', 'Saved picks · all tournament draws', 'Uložené tipy · všechny losy turnaje')));
+    main.append(result, sample);
+    const counts = element('dl', '', 'bracket-summary-counts');
+    const labels = [
+      ['correct', copy('Správne', 'Correct', 'Správně')], ['incorrect', copy('Nesprávne', 'Incorrect', 'Nesprávně')],
+      ['pending', copy('Čaká', 'Pending', 'Čeká')], ['excluded', copy('Nezapočítané', 'Not counted', 'Nezapočítáno')],
+    ];
+    for (const [key, label] of labels) {
+      const item = element('div', '', 'bracket-summary-count bracket-outcome-' + (key === 'pending' ? 'pending' : key === 'excluded' ? 'excluded' : key));
+      item.append(element('dt', label), element('dd', String(summary[key])));
+      counts.append(item);
+    }
+    const footer = element('div', '', 'bracket-summary-footer');
+    footer.append(element('span', copy(`Zobrazené zápasy bez predikcie: ${summary.without_prediction}`,
+      `Displayed matches without a prediction: ${summary.without_prediction}`, `Zobrazené zápasy bez predikce: ${summary.without_prediction}`)),
+    element('div', '', 'bracket-summary-actions'));
+    panel.append(main, counts, footer);
+    return panel;
+  }
+
   function element(tag, text, className) {
     const node = document.createElement(tag);
     if (text) node.textContent = text;
@@ -16,6 +171,33 @@
   let selectedDraw = '';
   let activeView = null;
 
+  function roundName(round) {
+    const name = String(round.name || '').trim();
+    const key = name.toLowerCase().replace(/[\s_-]+/g, '');
+    const names = {
+      final: ['Finále', 'Final'], finals: ['Finále', 'Final'], f: ['Finále', 'Final'],
+      semifinal: ['Semifinále', 'Semifinals'], semifinals: ['Semifinále', 'Semifinals'], sf: ['Semifinále', 'Semifinals'],
+      quarterfinal: ['Štvrťfinále', 'Quarterfinals', 'Čtvrtfinále'],
+      quarterfinals: ['Štvrťfinále', 'Quarterfinals', 'Čtvrtfinále'], qf: ['Štvrťfinále', 'Quarterfinals', 'Čtvrtfinále'],
+      roundof16: ['Osemfinále', 'Round of 16', 'Osmifinále'], r16: ['Osemfinále', 'Round of 16', 'Osmifinále'],
+      roundof32: ['1/16 finále', 'Round of 32'], r32: ['1/16 finále', 'Round of 32'],
+      roundof64: ['1/32 finále', 'Round of 64'], r64: ['1/32 finále', 'Round of 64'],
+      roundof128: ['1/64 finále', 'Round of 128'], r128: ['1/64 finále', 'Round of 128'],
+      qualification: ['Kvalifikácia', 'Qualifying', 'Kvalifikace'], qualifying: ['Kvalifikácia', 'Qualifying', 'Kvalifikace'],
+      roundrobin: ['Skupinová fáza', 'Round robin', 'Skupinová fáze'],
+    };
+    return Object.hasOwn(names, key) ? copy(...names[key]) : name || copy('Kolo', 'Round');
+  }
+
+  function dismissOutside(dialog) {
+    dialog.addEventListener('click', event => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right ||
+          event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+    });
+  }
+
   function bracketTabs(view, tournaments, current, panel) {
     const tabs = element('div', '', 'bracket-tournaments');
     tabs.setAttribute('role', 'tablist');
@@ -23,6 +205,7 @@
     const select = index => {
       selectedTournament = tournaments[index].id;
       selectedDraw = '';
+      view.position = null;
       render(view, tournaments);
       view.root.querySelector('[aria-selected="true"]')?.focus();
     };
@@ -30,6 +213,7 @@
       const tab = element('button', item.name || copy('Turnaj', 'Tournament'), 'bracket-tournament');
       tab.type = 'button';
       tab.id = 'bracket-tab-' + index;
+      tab.dataset.bracketFocus = 'tournament-' + item.id;
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-controls', panel.id);
       tab.setAttribute('aria-selected', String(item === current));
@@ -54,21 +238,66 @@
 
   function connectMatches(board, cards) {
     const links = [];
-    for (const { card, parentId } of cards.values()) {
-      const parent = cards.get(parentId)?.card;
-      if (!parent) continue;
+    const rounds = [...board.querySelectorAll('.bracket-round-matches')];
+    for (const [id, entry] of cards) {
+      const target = cards.get(entry.parentId);
+      // Only explicit, forward progression is authoritative. Partial feeds may
+      // deliberately omit parent_id; never invent a path from array indices.
+      if (!target || target.roundIndex <= entry.roundIndex) continue;
       const line = element('span', '', 'bracket-link');
       line.setAttribute('aria-hidden', 'true');
+      line.dataset.from = id;
+      line.dataset.to = entry.parentId;
       board.append(line);
-      links.push({ card, parent, line });
+      links.push({ source: entry, target, line });
     }
-    if (!links.length) return;
+    let scheduled = 0;
+    let disconnected = false;
     const layout = () => {
+      scheduled = 0;
+      if (disconnected || !board.isConnected) return;
+      const gap = 16;
+      const groups = rounds.map(round => [...round.children]);
+      const boardTop = board.getBoundingClientRect().top;
+      const origins = rounds.map(round => round.getBoundingClientRect().top - boardTop);
+      const heights = new Map(groups.flat().map(slot => [slot, slot.getBoundingClientRect().height]));
+      const baseHeight = Math.max(0, ...groups.map(slots =>
+        slots.reduce((total, slot) => total + heights.get(slot), 0) + Math.max(0, slots.length - 1) * gap));
+      const centers = new Map();
+      const entries = new Map([...cards.values()].map(entry => [entry.slot, entry]));
+      let totalHeight = baseHeight;
+      // Position each parent against its actual incoming matches. Variable
+      // names, scores and missing rounds cannot make cards overlap.
+      for (const [roundIndex, slots] of groups.entries()) {
+        const usedHeight = slots.reduce((total, slot) => total + heights.get(slot), 0);
+        const freeSpace = Math.max(0, baseHeight - usedHeight) / Math.max(1, slots.length);
+        let naturalTop = freeSpace / 2;
+        let cursor = 0;
+        for (const slot of slots) {
+          const entry = entries.get(slot);
+          const card = entry?.card || slot.querySelector('.bracket-match');
+          const slotBox = slot.getBoundingClientRect();
+          const cardBox = card.getBoundingClientRect();
+          const offset = cardBox.top - slotBox.top + cardBox.height / 2;
+          const incoming = links.filter(link => link.target === entry)
+            .map(link => centers.get(link.source)).filter(Number.isFinite);
+          const desired = incoming.length
+            ? incoming.reduce((sum, center) => sum + center, 0) / incoming.length - origins[roundIndex] - offset
+            : naturalTop;
+          const top = Math.max(cursor, desired);
+          slot.style.top = top + 'px';
+          if (entry) centers.set(entry, origins[roundIndex] + top + offset);
+          cursor = top + heights.get(slot) + gap;
+          naturalTop += heights.get(slot) + freeSpace;
+          totalHeight = Math.max(totalHeight, cursor - gap);
+        }
+      }
+      for (const round of rounds) round.style.height = Math.ceil(totalHeight) + 'px';
       const frame = board.getBoundingClientRect();
       const boxes = new Map([...cards.values()].map(({ card }) => [card, card.getBoundingClientRect()]));
-      for (const { card, parent, line } of links) {
-        const from = boxes.get(card);
-        const to = boxes.get(parent);
+      for (const { source, target, line } of links) {
+        const from = boxes.get(source.card);
+        const to = boxes.get(target.card);
         const y1 = from.top + from.height / 2;
         const y2 = to.top + to.height / 2;
         line.style.left = (from.right - frame.left) + 'px';
@@ -78,9 +307,85 @@
         line.classList.toggle('bracket-link-up', y2 < y1);
       }
     };
-    const observer = new ResizeObserver(layout);
+    const schedule = () => {
+      if (!scheduled && !disconnected) scheduled = requestAnimationFrame(layout);
+    };
+    const observer = new ResizeObserver(schedule);
     observer.observe(board);
-    for (const { card } of cards.values()) observer.observe(card);
+    for (const slots of rounds) for (const slot of slots.children) observer.observe(slot);
+    layout();
+    return { disconnect() {
+      disconnected = true;
+      cancelAnimationFrame(scheduled);
+      observer.disconnect();
+    } };
+  }
+
+  function roundNavigation(view, panel, viewport, columns, rounds) {
+    const nav = element('nav', '', 'bracket-round-nav');
+    nav.setAttribute('aria-label', copy('Kolá turnaja', 'Tournament rounds', 'Kola turnaje'));
+    let selected = Math.min(view.position?.round || 0, rounds.length - 1);
+    let pinned = true;
+    const buttons = [];
+    const select = index => {
+      selected = index;
+      buttons.forEach((button, i) => {
+        if (i === index) button.setAttribute('aria-current', 'step');
+        else button.removeAttribute('aria-current');
+      });
+      const active = buttons[index];
+      if (active) {
+        const box = active.getBoundingClientRect();
+        const frame = nav.getBoundingClientRect();
+        if (box.left < frame.left) nav.scrollLeft -= frame.left - box.left;
+        else if (box.right > frame.right) nav.scrollLeft += box.right - frame.right;
+      }
+      view.position = { key: selectedTournament + '/' + selectedDraw, round: index, left: viewport.scrollLeft };
+    };
+    const go = index => {
+      pinned = true;
+      const target = columns.children[index];
+      viewport.scrollTo({ left: Math.max(0, target.offsetLeft - columns.children[0].offsetLeft), behavior: 'instant' });
+      select(index);
+    };
+    rounds.forEach((round, index) => {
+      const button = element('button', roundName(round), 'bracket-round-jump');
+      button.type = 'button';
+      button.setAttribute('aria-controls', columns.children[index].id);
+      button.dataset.bracketFocus = 'round-' + index;
+      button.addEventListener('click', () => go(index));
+      button.addEventListener('keydown', event => {
+        const targets = { ArrowLeft: Math.max(0, index - 1), ArrowRight: Math.min(rounds.length - 1, index + 1), Home: 0, End: rounds.length - 1 };
+        if (!Object.hasOwn(targets, event.key)) return;
+        event.preventDefault();
+        go(targets[event.key]);
+        buttons[targets[event.key]].focus({ preventScroll: true });
+      });
+      buttons.push(button);
+      nav.append(button);
+    });
+    const unpin = () => { pinned = false; };
+    for (const name of ['pointerdown', 'wheel', 'touchstart', 'keydown']) viewport.addEventListener(name, unpin, { passive: true });
+    viewport.addEventListener('scroll', () => {
+      if (!pinned) {
+        const starts = [...columns.querySelectorAll('.bracket-round')].map(column => column.offsetLeft - columns.children[0].offsetLeft);
+        let nearest = 0;
+        starts.forEach((start, index) => { if (Math.abs(start - viewport.scrollLeft) < Math.abs(starts[nearest] - viewport.scrollLeft)) nearest = index; });
+        if (viewport.scrollLeft > 0 && viewport.scrollLeft + viewport.clientWidth >= viewport.scrollWidth - 2) nearest = rounds.length - 1;
+        select(nearest);
+      } else if (view.position) view.position.left = viewport.scrollLeft;
+    }, { passive: true });
+    panel.insertBefore(nav, viewport);
+    const savedLeft = view.position?.left || 0;
+    viewport.scrollLeft = savedLeft;
+    select(selected);
+    let previousWidth = viewport.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (viewport.clientWidth === previousWidth || !viewport.isConnected) return;
+      previousWidth = viewport.clientWidth;
+      go(selected);
+    });
+    observer.observe(viewport);
     return observer;
   }
 
@@ -100,12 +405,25 @@
 
   function playerLine(player, won) {
     const line = element('span', '', 'bracket-player');
-    const name = element('span', player?.name || copy('Zatiaľ neurčený', 'To be determined', 'Zatím neurčený'));
+    const name = element('span', player?.name || copy('Zatiaľ neurčený', 'To be determined', 'Zatím neurčený'), 'bracket-player-name');
+    if (!player?.name) line.classList.add('bracket-player-unknown');
+    name.title = name.textContent;
     if (won) {
       line.classList.add('bracket-winner');
       name.setAttribute('aria-label', copy('Víťaz: ', 'Winner: ', 'Vítěz: ') + name.textContent);
     }
-    line.append(name, element('span', String(player?.score ?? ''), 'bracket-score'));
+    const score = element('span', '', 'bracket-score');
+    const value = String(player?.score ?? '').trim();
+    // A provider score may be a match total or a set sequence. Split only a
+    // recognised numeric sequence; preserve every other supplied format.
+    if (/^\d+(?:\(\d+\))?(?:\s+\d+(?:\(\d+\))?)+$/.test(value)) {
+      for (const [index, token] of value.split(/\s+/).entries()) {
+        if (index) score.append(document.createTextNode(' '));
+        score.append(element('span', token, 'bracket-set-score'));
+      }
+      score.setAttribute('aria-label', value);
+    } else score.textContent = value;
+    line.append(name, score);
     return line;
   }
 
@@ -115,7 +433,7 @@
     }
   }
 
-  function matchPanel(button, match, predictions, openDetail) {
+  function matchPanel(button, match, predictions, openDetail, analysisAllowed = false) {
     const dialog = element('dialog', '', 'bracket-match-panel');
     dialog.setAttribute('aria-label', copy('Zápas', 'Match'));
     const close = element('button', '×', 'bracket-close');
@@ -124,9 +442,14 @@
     close.addEventListener('click', () => dialog.close());
     dialog.append(close, element('h2', copy('Zápas', 'Match')));
     matchLines(dialog, match);
+    const recorded = analysisAllowed ? frozenPrediction(match) : null;
+    if (recorded) {
+      dialog.append(element('h3', copy('Uložená predikcia', 'Saved prediction', 'Uložená predikce')),
+        predictionBlock(match, true));
+    }
 
     const rows = match.event_id ? predictions.filter(row =>
-      String(row?.event_id || row?.id || '') === match.event_id &&
+      String(row?.event_id || row?.id || '') === String(match.event_id) &&
       !row.locked && !row.blurred && !row.redacted) : [];
     const markets = new Map([
       ['match_winner', copy('Víťaz', 'Winner', 'Vítěz')],
@@ -146,7 +469,8 @@
       list.append(element('dt', markets.get(market)), element('dd', selection));
       if (shown.size === 4) break;
     }
-    if (shown.size) dialog.append(element('h3', copy('Predikcie', 'Predictions', 'Predikce')), list);
+    if (shown.size) dialog.append(element('h3', recorded
+      ? copy('Vydané tipy', 'Published picks', 'Vydané tipy') : copy('Predikcie', 'Predictions', 'Predikce')), list);
     if (rows.length && openDetail) {
       const detail = element('button', copy('Detail zápasu', 'Match details'), 'btn btn-ghost');
       detail.type = 'button';
@@ -161,12 +485,7 @@
     const anchor = button.getBoundingClientRect();
     dialog.style.setProperty('--bracket-x', Math.round(anchor.right) + 'px');
     dialog.style.setProperty('--bracket-y', Math.round(anchor.top) + 'px');
-    dialog.addEventListener('click', event => {
-      if (event.target !== dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right ||
-          event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
-    });
+    dismissOutside(dialog);
     dialog.addEventListener('close', () => {
       dialog.remove();
       if (!document.querySelector('#matchDialog[open]')) button.focus();
@@ -234,6 +553,9 @@
     close.addEventListener('click', () => dialog.close());
     dialog.append(close, element('h2', heading));
     matchLines(dialog, match);
+    dialog.append(element('p', copy('Aktuálna analýza. Uložená predikcia a jej vyhodnotenie zostávajú zachované.',
+      'Current analysis. The saved prediction and its evaluation remain unchanged.',
+      'Aktuální analýza. Uložená predikce a její vyhodnocení zůstávají zachovány.'), 'bracket-forecast-note'));
     const [p1, p2] = match.players;
     const status = element('p', '', 'bracket-status');
     status.setAttribute('role', 'status');
@@ -320,6 +642,7 @@
       });
     }
     button.closest('.bracket-view').append(dialog);
+    dismissOutside(dialog);
     dialog.addEventListener('close', () => {
       dialog.remove();
       button.focus();
@@ -329,11 +652,16 @@
     if (form?.checkValidity()) form.requestSubmit();
   }
 
-  function tournamentStatsButton(panel, sections) {
+  function tournamentStatsButton(panel, sections, inlineHost) {
     if (!Array.isArray(sections) || !sections.length) return;
     const accuracy = sections.find(section => section.id === 'accuracy')?.items?.[0]?.value;
     const button = element('button', '🎯 ' + (accuracy ?? '—'), 'bracket-stats-trigger');
     button.type = 'button';
+    button.dataset.bracketFocus = 'statistics';
+    if (inlineHost) {
+      button.classList.add('bracket-stats-trigger-inline');
+      button.textContent = copy('Podľa kôl', 'By round', 'Podle kol');
+    }
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-label', copy('Štatistiky turnaja', 'Tournament statistics', 'Statistiky turnaje'));
     button.addEventListener('click', () => {
@@ -366,11 +694,17 @@
       panel.append(dialog);
       dialog.showModal();
     });
-    panel.append(button);
+    (inlineHost || panel).append(button);
   }
 
   function render(view, tournaments) {
+    const focusKey = view.root.contains(document.activeElement) ? document.activeElement.dataset.bracketFocus : null;
+    const restoreFocus = () => {
+      if (focusKey) [...view.root.querySelectorAll('[data-bracket-focus]')]
+        .find(node => node.dataset.bracketFocus === focusKey)?.focus({ preventScroll: true });
+    };
     view.lines?.disconnect();
+    view.navigation?.disconnect();
     view.root.replaceChildren();
     const current = tournaments.find(item => item.id === selectedTournament) || tournaments[0];
     if (!current) {
@@ -383,17 +717,30 @@
     panel.id = 'bracket-active-tournament';
     panel.setAttribute('role', 'tabpanel');
     panel.tabIndex = 0;
+    panel.dataset.bracketFocus = 'tournament-panel';
     view.root.append(bracketTabs(view, tournaments, current, panel), panel);
-    tournamentStatsButton(panel, current.tournament_stats);
+    const header = element('header', '', 'bracket-heading');
+    const intro = element('div');
+    intro.append(element('p', title(), 'bracket-eyebrow'), element('h1', current.name || copy('Turnaj', 'Tournament')));
+    header.append(intro);
+    const legend = element('span', copy('Víťaz zápasu', 'Match winner', 'Vítěz zápasu'), 'bracket-legend');
+    header.append(legend);
+    panel.append(header);
+    const summary = view.analysisAllowed !== false ? predictionSummary(current.prediction_summary) : null;
+    if (summary) panel.append(summary);
+    tournamentStatsButton(panel, current.tournament_stats, summary?.querySelector('.bracket-summary-actions'));
     if (!draw) {
       panel.append(element('p', copy(
         'Žreb zatiaľ nie je dostupný.',
         'The draw is not available yet.',
         'Los zatím není dostupný.',
       ), 'bracket-status'));
+      restoreFocus();
       return;
     }
     selectedDraw = draw.id;
+    const positionKey = selectedTournament + '/' + selectedDraw;
+    if (view.position?.key !== positionKey) view.position = null;
     if (draw.partial) {
       panel.append(element('p', copy(
         'Dostupné zápasy podľa kôl. Ďalšie kolá sa zobrazia po zverejnení.',
@@ -409,20 +756,36 @@
       const controls = element('div', '', 'bracket-controls');
       controls.append(choice(copy('Žreb', 'Draw', 'Los'), draws, draw.id, id => {
         selectedDraw = id;
+        view.position = null;
         render(view, tournaments);
         view.root.querySelector('select')?.focus();
       }));
+      controls.querySelector('select').dataset.bracketFocus = 'draw-choice';
       panel.append(controls);
+    }
+    if (!draw.rounds.length) {
+      panel.append(element('p', copy('Zápasy ešte neboli zverejnené.', 'Matches have not been published yet.', 'Zápasy ještě nebyly zveřejněny.'), 'bracket-status'));
+      restoreFocus();
+      return;
     }
     const viewport = element('div', '', 'bracket-viewport');
     viewport.tabIndex = 0;
+    viewport.dataset.bracketFocus = 'viewport';
     viewport.setAttribute('role', 'region');
     viewport.setAttribute('aria-label', title());
     const columns = element('div', '', 'bracket-rounds');
     const matchCards = new Map();
-    for (const round of draw.rounds) {
+    for (const [roundIndex, round] of draw.rounds.entries()) {
       const column = element('section', '', 'bracket-round');
-      column.append(element('h2', (round.name === 'Final' ? copy('Finále', 'Final') : round.name) || copy('Kolo', 'Round')));
+      column.id = 'bracket-round-' + roundIndex;
+      const heading = element('h2', roundName(round));
+      heading.id = column.id + '-title';
+      const count = round.matches.filter(match => !match.pending_slot).length;
+      const badge = element('span', String(count), 'bracket-round-count');
+      badge.setAttribute('aria-label', copy('Zverejnené zápasy: ', 'Published matches: ', 'Zveřejněné zápasy: ') + count);
+      heading.append(badge);
+      column.setAttribute('aria-labelledby', heading.id);
+      column.append(heading);
       const cards = element('div', '', 'bracket-round-matches');
       for (const match of round.matches) {
         const card = element(match.pending_slot ? 'div' : 'button', '', 'bracket-match');
@@ -430,22 +793,51 @@
           card.classList.add('bracket-match-pending');
         } else {
           card.type = 'button';
-          card.addEventListener('click', () => matchPanel(card, match, view.predictions, view.openDetail));
+          card.setAttribute('aria-haspopup', 'dialog');
+          card.addEventListener('click', () => matchPanel(card, match, view.predictions, view.openDetail,
+            view.analysisAllowed !== false));
         }
+        card.dataset.matchId = match.id || '';
+        card.dataset.bracketFocus = 'match-' + (match.id || '');
         matchLines(card, match);
         const slot = element('div', '', 'bracket-match-slot');
-        slot.append(card);
+        slot.dataset.matchId = match.id || '';
+        if (match.pending_slot) slot.classList.add('bracket-slot-pending');
+        const meta = element('div', '', 'bracket-match-meta');
+        meta.append(element('span', match.pending_slot
+          ? copy('Čaká na postupujúcich', 'Awaiting qualifiers', 'Čeká na postupující')
+          : match.winner_id ? copy('Ukončené', 'Completed', 'Ukončeno') : copy('Zápas', 'Match'),
+        match.winner_id ? 'bracket-match-state bracket-match-complete' : 'bracket-match-state'));
+        const scheduledAt = match.analysis_context?.scheduled_at;
+        if (!match.pending_slot && scheduledAt && Number.isFinite(Date.parse(scheduledAt))) {
+          const date = new Date(scheduledAt);
+          const time = element('time', new Intl.DateTimeFormat(document.documentElement.lang || 'sk', {
+            day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit',
+          }).format(date));
+          time.dateTime = date.toISOString();
+          time.title = date.toLocaleString(document.documentElement.lang || 'sk');
+          meta.append(time);
+        }
+        slot.append(meta, card);
+        if (view.analysisAllowed !== false) {
+          const forecast = predictionBlock(match);
+          if (forecast) slot.append(forecast);
+        }
         if (!match.pending_slot && view.comparison && match.players.length === 2 &&
             match.players.every(player => player?.id && player.name) &&
             match.players[0].id !== match.players[1].id) {
           const analysis = element('button', copy('Analýza', 'Analysis', 'Analýza'), 'bracket-analysis-action');
           analysis.type = 'button';
+          analysis.dataset.bracketFocus = 'analysis-' + (match.id || '');
+          analysis.setAttribute('aria-haspopup', 'dialog');
           analysis.setAttribute('aria-label', analysis.textContent + ' · ' + match.players.map(player => player.name).join(' – '));
           analysis.addEventListener('click', () => analysisPanel(analysis, match, view.comparison));
-          slot.append(analysis);
+          const actions = element('div', '', 'bracket-match-actions');
+          actions.append(analysis);
+          slot.append(actions);
         }
         cards.append(slot);
-        if (match.id) matchCards.set(match.id, { card, parentId: match.parent_id });
+        if (match.id) matchCards.set(match.id, { card, slot, parentId: match.parent_id, roundIndex });
       }
       column.append(cards);
       columns.append(column);
@@ -453,39 +845,88 @@
     viewport.append(columns);
     panel.append(viewport);
     view.lines = connectMatches(columns, matchCards);
+    view.navigation = roundNavigation(view, panel, viewport, columns, draw.rounds);
+    const hint = element('p', copy('Posuňte pavúka alebo vyberte kolo.', 'Scroll the draw or choose a round.', 'Posuňte pavouka nebo vyberte kolo.'), 'bracket-scroll-hint');
+    panel.append(hint);
+    restoreFocus();
   }
 
-  async function open(host, predictions, openDetail, comparison) {
-    if (activeView?.root.parentNode === host && activeView.root.querySelector('dialog[open]')) {
-      activeView.predictions = predictions;
-      activeView.openDetail = openDetail;
-      activeView.comparison = comparison;
-      return;
+  async function open(host, predictions = [], openDetail, comparison) {
+    let view = activeView?.root.parentNode === host && activeView.root.isConnected ? activeView : null;
+    if (!view) {
+      activeView?.lines?.disconnect();
+      activeView?.navigation?.disconnect();
+      const root = element('div', '', 'bracket-view');
+      const status = element('p', copy('Načítavam pavúky…', 'Loading draws…', 'Načítám pavouky…'), 'bracket-status');
+      status.setAttribute('role', 'status');
+      root.append(status);
+      host.replaceChildren(root);
+      view = { root, request: 0 };
+      activeView = view;
     }
-    activeView?.lines?.disconnect();
-    const root = element('div', '', 'bracket-view');
-    const status = element('p', copy('Načítavam pavúky…', 'Loading draws…', 'Načítám pavouky…'), 'bracket-status');
-    status.setAttribute('role', 'status');
-    root.append(status);
-    host.replaceChildren(root);
-    const view = { root, predictions, openDetail, comparison };
-    activeView = view;
+    const { root } = view;
+    const request = ++view.request;
+    view.predictions = Array.isArray(predictions) ? predictions : [];
+    view.openDetail = openDetail;
+    view.comparison = view.analysisAllowed === false ? null : comparison;
     try {
       const data = await window.BlinqAuth.tournamentBrackets();
-      if (activeView !== view || !root.isConnected) return;
+      if (activeView !== view || request !== view.request || !root.isConnected) return;
       if (data.schema !== 1 || !Array.isArray(data.tournaments)) throw new Error('Invalid bracket feed');
+      for (const tournament of data.tournaments) {
+        if (!tournament || !Array.isArray(tournament.draws)) throw new Error('Invalid tournament');
+        for (const draw of tournament.draws) {
+          if (!draw || !Array.isArray(draw.rounds) || draw.rounds.some(round => !round || !Array.isArray(round.matches) ||
+            round.matches.some(match => !match || !Array.isArray(match.players) ||
+              match.players.some(player => !player || typeof player !== 'object')))) throw new Error('Invalid draw');
+        }
+      }
       // Server decides per level (Admin → Zobrazenie → Analýza v pavúku).
-      if (data.analysis_allowed === false) view.comparison = null;
+      view.analysisAllowed = data.analysis_allowed !== false;
+      view.comparison = view.analysisAllowed ? comparison : null;
       const tournaments = data.tournaments.slice().sort((a, b) =>
-        Number(Boolean(b.draws.length)) - Number(Boolean(a.draws.length)) || a.name.localeCompare(b.name));
+        Number(Boolean(b.draws.length)) - Number(Boolean(a.draws.length)) || String(a.name || '').localeCompare(String(b.name || '')));
+      view.tournaments = tournaments;
+      const dialog = root.querySelector('dialog[open]');
+      if (dialog) {
+        // Keep a comparison form intact during background refresh. Apply the
+        // newest feed after closing; a server-side denial takes effect now.
+        if (!view.pendingRender) {
+          view.pendingRender = true;
+          dialog.addEventListener('close', () => {
+            view.pendingRender = false;
+            if (activeView === view && root.isConnected) {
+              render(view, view.tournaments);
+              if (view.focusAfterRefresh) {
+                root.querySelector('.bracket-panel')?.focus({ preventScroll: true });
+                view.focusAfterRefresh = false;
+              }
+            }
+          }, { once: true });
+        }
+        if (!view.analysisAllowed) {
+          const privateMatchDetail = Boolean(dialog.querySelector('.bracket-forecast-details'));
+          root.querySelectorAll('.bracket-match-actions, .bracket-stats-trigger, .bracket-forecast, .bracket-prediction-summary').forEach(node => node.remove());
+          if (privateMatchDetail || dialog.matches('.bracket-analysis-panel, .bracket-stats-dialog')) {
+            view.focusAfterRefresh = true;
+            dialog.close();
+          }
+        }
+        return;
+      }
       render(view, tournaments);
     } catch {
-      if (activeView === view && status.isConnected) {
-        status.textContent = copy('Pavúky sú dočasne nedostupné.', 'Draws are temporarily unavailable.', 'Pavouci jsou dočasně nedostupní.');
+      if (activeView === view && request === view.request && root.isConnected) {
+        if (root.querySelector('dialog[open]')) return;
+        view.lines?.disconnect();
+        view.navigation?.disconnect();
+        root.replaceChildren();
+        const status = element('p', copy('Pavúky sú dočasne nedostupné.', 'Draws are temporarily unavailable.', 'Pavouci jsou dočasně nedostupní.'), 'bracket-status');
+        status.setAttribute('role', 'status');
         const retry = element('button', copy('Skúsiť znova', 'Retry', 'Zkusit znovu'), 'btn btn-ghost');
         retry.type = 'button';
         retry.addEventListener('click', () => open(host, predictions, openDetail, comparison));
-        root.append(retry);
+        root.append(status, retry);
       }
     }
   }

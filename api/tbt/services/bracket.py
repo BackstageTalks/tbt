@@ -127,7 +127,7 @@ def observed_draws(matches):
                 if not winner:
                     continue
                 parents = [parent for parent in following["matches"]
-                           if winner in {player["id"] for player in parent["players"]}]
+                           if winner in {player.get("id") for player in parent["players"]}]
                 if len(parents) == 1:
                     match["parent_id"] = parents[0]["id"]
         draws.append({
@@ -279,6 +279,9 @@ def build_feed(feed, evidence, previous, day, fetch, limit):
         if key_round:
             rounds.add(key_round)
 
+    # Archive only compact prediction records before pruning presentation data.
+    # A tournament leaving the current draw must not erase its measured history.
+    prediction_history = _sync_prediction_history(previous)
     cutoff = (day - timedelta(days=7)).isoformat()
     entries = {item["id"]: item for item in previous.get("tournaments", []) if item["last_seen"] >= cutoff}
     today = day.isoformat()
@@ -338,7 +341,10 @@ def build_feed(feed, evidence, previous, day, fetch, limit):
                 entry["draws"] = draws
                 entry["seen_rounds"] = sorted(set(entry["seen_rounds"]) | set(rounds))
 
-    snapshot = {"schema": 1, "date": day.isoformat(), "tournaments": list(entries.values())}
+    snapshot = {"schema": 1, "date": day.isoformat(), "tournaments": list(entries.values()),
+                "prediction_history": prediction_history,
+                "prediction_cursor": str(previous.get("prediction_cursor") or "")}
+    _sync_prediction_history(snapshot)
     settle_draws(snapshot, statuses, events)
     verified_at = datetime.now(BRATISLAVA)
     for entry in snapshot["tournaments"]:
@@ -384,7 +390,7 @@ def settle_draws(snapshot, statuses, events):
                 apply_settlement(match, statuses[event_id], events.get(event_id, {}))
 
 
-def load_bracket_snapshot(*, with_revision=False):
+def load_bracket_snapshot(*, with_revision=False, bind_persistence=True):
     from azure.core.exceptions import ResourceNotFoundError
 
     with _blob_service() as service:
@@ -392,20 +398,73 @@ def load_bracket_snapshot(*, with_revision=False):
         try:
             reader = blob.download_blob()
             snapshot = json.loads(reader.readall())
+            if bind_persistence:
+                _bind_persistence_receipts(
+                    snapshot, getattr(reader.properties, "last_modified", None),
+                    getattr(reader.properties, "etag", None),
+                )
             return (snapshot, reader.properties.etag) if with_revision else snapshot
         except ResourceNotFoundError:
             return ({}, None) if with_revision else {}
 
 
-def save_bracket_snapshot(snapshot, *, revision):
+def save_bracket_snapshot(snapshot, *, revision, new_prediction_keys=(), clock=None):
     from azure.core import MatchConditions
 
+    # Preparation freezes the decision in memory. Only this boundary publishes
+    # it, and a slow status/archive write must not create a new late comparator
+    # contract. Keys supplied by preparation distinguish genuinely new records
+    # from previously persisted history with incomplete audit evidence.
+    payload = deepcopy(snapshot)
+    checked = (clock or (lambda: datetime.now(timezone.utc)))()
+    discarded_late = 0
+    history = _sync_prediction_history(payload)
+    for edition, key in new_prediction_keys:
+        records = (history.get(edition) or {}).get("predictions") or {}
+        record = records.get(key)
+        if not isinstance(record, dict) or record.get("source") != "comparator":
+            continue
+        scheduled = _instant(record.get("scheduled_at"))
+        if not scheduled or not isinstance(checked, datetime) or not checked.tzinfo or checked >= scheduled:
+            del records[key]
+            discarded_late += 1
     options = ({"overwrite": False} if revision is None else
                {"overwrite": True, "etag": revision, "match_condition": MatchConditions.IfNotModified})
+    encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False)
     with _container() as container:
         container.get_blob_client("feeds/bracket.json").upload_blob(
-            json.dumps(snapshot, ensure_ascii=False), **options,
+            encoded, **options,
         )
+    # The independent reader creates a separate client and reads persisted bytes.
+    # A successful upload alone is not evidence that the public snapshot exists.
+    persisted = load_bracket_snapshot(bind_persistence=False)
+    if persisted != json.loads(encoded):
+        raise ValueError("Bracket snapshot read-back mismatch")
+    history = persisted.get("prediction_history") or {}
+    return {"persisted": True, "readback_verified": True,
+            "recorded": sum(len(entry.get("predictions") or {}) for entry in history.values()),
+            "editions": sum(bool(entry.get("predictions")) for entry in history.values()),
+            "discarded_late": discarded_late}
+
+
+def _bind_persistence_receipts(snapshot, modified, etag):
+    if (not isinstance(snapshot, dict) or not isinstance(modified, datetime)
+            or not modified.tzinfo or not isinstance(etag, str) or not etag.strip()):
+        return
+    # Azure Last-Modified has second precision. Its upper boundary is a
+    # conservative proof that these bytes already existed, including when the
+    # first independent reader arrives after the match. Never advance a stored
+    # per-record receipt when a later snapshot is read or republished.
+    modified = modified.astimezone(timezone.utc)
+    for edition, archive in _sync_prediction_history(snapshot).items():
+        for key, record in archive["predictions"].items():
+            if (isinstance(record, dict) and record.get("audit_version") == 2
+                    and "first_persisted_at" not in record and "persistence_evidence" not in record
+                    and _valid_prediction(record, key, edition)):
+                record["first_persisted_at"] = (modified + timedelta(seconds=1)).isoformat()
+                record["persistence_evidence"] = {
+                    "source": "azure_blob_readback", "blob_last_modified": modified.isoformat(), "etag": etag,
+                }
 
 
 def display_draws(entry):
@@ -438,8 +497,245 @@ def _instant(value):
 
 
 def _pair(match):
-    ids = sorted(native_id(p.get("id")) for p in match.get("players", []))
+    players = match.get("players") or []
+    if not isinstance(players, list) or any(not isinstance(player, dict) for player in players):
+        return []
+    ids = sorted(native_id(p.get("id")) for p in players)
     return ids if len(ids) == 2 and all(ids) and ids[0] != ids[1] else []
+
+
+_PREDICTION_CORE = (
+    "audit_version", "event_id", "edition_id", "player_ids", "predicted_winner_id",
+    "probability", "quality", "model_version", "source", "odds", "round",
+    "generated_at", "generated_at_basis", "issued_at", "frozen_at", "scheduled_at",
+    "artifact", "prematch_evidence",
+)
+
+
+def _record_key(event_id, pair):
+    return ":".join((event_id, *pair))
+
+
+def _set_outcome(record, outcome, reason, *, evidence=None):
+    record["outcome"] = outcome
+    record["outcome_reason"] = reason
+    if evidence is not None:
+        record["settlement_evidence"] = evidence
+        record["settled_at"] = evidence["checked_at"]
+
+
+def _merge_records(target, source):
+    for key, candidate in source.items():
+        if key not in target:
+            target[key] = candidate
+            continue
+        current = target[key]
+        if current is candidate or current == candidate:
+            continue
+        if not isinstance(current, dict) or not isinstance(candidate, dict):
+            continue  # Preserve malformed historical evidence; never replace it with a new pick.
+        if any(current.get(field) != candidate.get(field) for field in _PREDICTION_CORE):
+            _set_outcome(current, "excluded", "conflicting_prediction_record")
+            continue
+        if current.get("outcome_reason") == "conflicting_prediction_record":
+            continue
+        receipt_fields = ("first_persisted_at", "persistence_evidence")
+        if any(field in current for field in receipt_fields) and any(field in candidate for field in receipt_fields):
+            if any(current.get(field) != candidate.get(field) for field in receipt_fields):
+                _set_outcome(current, "excluded", "conflicting_prediction_record")
+                continue
+        elif not any(field in current for field in receipt_fields):
+            for field in receipt_fields:
+                if field in candidate:
+                    current[field] = deepcopy(candidate[field])
+        # Only result/confirmation metadata may be reconciled. The prediction
+        # itself is immutable, including when active and archived copies meet.
+        current_at = _instant(current.get("settled_at"))
+        candidate_at = _instant(candidate.get("settled_at"))
+        if candidate_at and (current_at is None or candidate_at > current_at):
+            for field in ("outcome", "outcome_reason", "settlement_evidence", "settled_at"):
+                if field in candidate:
+                    current[field] = deepcopy(candidate[field])
+        if not current.get("prematch_confirmation") and candidate.get("prematch_confirmation"):
+            current["prematch_confirmation"] = deepcopy(candidate["prematch_confirmation"])
+
+
+def _sync_prediction_history(snapshot):
+    history = snapshot.setdefault("prediction_history", {})
+    if not isinstance(history, dict):
+        raise ValueError("Invalid bracket prediction history")
+    for entry in snapshot.get("tournaments", []):
+        edition = str(entry.get("id") or "")
+        records = entry.get("predictions", {})
+        if not isinstance(records, dict):
+            raise ValueError("Invalid bracket prediction records")
+        if not edition or not records and edition not in history:
+            continue
+        archive = history.setdefault(edition, {"id": edition, "name": entry.get("name", ""),
+                                               "last_seen": entry.get("last_seen", ""), "predictions": {}})
+        if not isinstance(archive, dict) or not isinstance(archive.get("predictions"), dict):
+            raise ValueError("Invalid bracket prediction archive")
+        archive["name"] = str(entry.get("name") or archive.get("name") or "")[:160]
+        archive["last_seen"] = max(str(archive.get("last_seen") or ""), str(entry.get("last_seen") or ""))
+        _merge_records(archive["predictions"], records)
+        entry["predictions"] = archive["predictions"]
+    return history
+
+
+def _entry_records(entry, history=None):
+    archive = (history or {}).get(entry.get("id"), {})
+    records = archive.get("predictions", {}) if isinstance(archive, dict) else {}
+    result = dict(records) if isinstance(records, dict) else {}
+    current = entry.get("predictions")
+    if isinstance(current, dict):
+        # A public read must not mutate the durable archive while merging views.
+        result = deepcopy(result)
+        _merge_records(result, deepcopy(current))
+    return result
+
+
+def _persistence_instant(record):
+    evidence = record.get("persistence_evidence")
+    if not isinstance(evidence, dict) or evidence.get("source") != "azure_blob_readback":
+        return None
+    persisted = _instant(record.get("first_persisted_at"))
+    modified = _instant(evidence.get("blob_last_modified"))
+    frozen = _instant(record.get("frozen_at"))
+    etag = evidence.get("etag")
+    if (persisted is None or modified is None or frozen is None
+            or not isinstance(etag, str) or not etag.strip()
+            or persisted != modified + timedelta(seconds=1) or persisted < frozen):
+        return None
+    return persisted
+
+
+def _publication_deadline_missed(record):
+    persisted = _persistence_instant(record)
+    scheduled = _instant(record.get("scheduled_at"))
+    return bool(record.get("audit_version") == 2 and record.get("source") == "comparator"
+                and persisted and scheduled and persisted >= scheduled)
+
+
+def _valid_prediction(record, key, edition):
+    if not isinstance(record, dict):
+        return False
+    event_id = native_id(record.get("event_id"))
+    pair = record.get("player_ids")
+    if not isinstance(pair, list) or len(pair) != 2 or any(native_id(value) != value for value in pair):
+        return False
+    if not event_id or pair != sorted(set(pair)) or _record_key(event_id, pair) != key:
+        return False
+    probability = record.get("probability")
+    version = record.get("model_version")
+    frozen = _instant(record.get("frozen_at"))
+    if (record.get("predicted_winner_id") not in pair
+            or type(probability) not in (int, float) or not math.isfinite(probability)
+            or not 0 <= probability <= 1 or not isinstance(version, str) or not version.strip()
+            or record.get("source") not in {"offer", "comparator"} or frozen is None):
+        return False
+    if record.get("audit_version") != 2:
+        return record.get("audit_version") in (None, 1)
+    generated = _instant(record.get("generated_at"))
+    scheduled = _instant(record.get("scheduled_at"))
+    witness = record.get("prematch_evidence") or {}
+    checked = _instant(witness.get("snapshot_checked_at")) if isinstance(witness, dict) else None
+    if (record.get("edition_id") != edition or generated is None or scheduled is None
+            or not generated <= frozen < scheduled or checked is None or not checked <= frozen < scheduled
+            or witness.get("event_id") != event_id or witness.get("edition_id") != edition
+            or witness.get("player_ids") != pair or witness.get("status") != "notstarted"
+            or _instant(witness.get("scheduled_at")) != scheduled):
+        return False
+    artifact = record.get("artifact")
+    if record.get("source") == "comparator" and artifact is None:
+        return False
+    if artifact is not None:
+        if not isinstance(artifact, dict):
+            return False
+        produced = _instant(artifact.get("generated_at"))
+        cutoff = _instant(artifact.get("cutoff_utc"))
+        if produced is None or cutoff is None or not cutoff <= produced <= generated:
+            return False
+    issued = record.get("issued_at")
+    if record.get("source") == "offer" and issued is None:
+        return False
+    if issued is not None:
+        published = _instant(issued)
+        if published is None or not generated <= published <= frozen:
+            return False
+    if ("first_persisted_at" in record or "persistence_evidence" in record) and _persistence_instant(record) is None:
+        return False
+    return True
+
+
+def _valid_confirmation(record, edition, checked_at):
+    witness = record.get("prematch_confirmation") or {}
+    if record.get("audit_version") != 2 or not isinstance(witness, dict):
+        return False
+    observed = _instant(witness.get("observed_at"))
+    capture_started = _instant(witness.get("capture_started_at"))
+    scheduled = _instant(witness.get("scheduled_at"))
+    frozen = _instant(record.get("frozen_at"))
+    persisted = _persistence_instant(record)
+    return bool(observed and capture_started and scheduled and frozen and persisted
+                and frozen <= persisted < capture_started <= observed < scheduled
+                and observed <= checked_at
+                and witness.get("event_id") == record.get("event_id")
+                and witness.get("edition_id") == edition
+                and witness.get("player_ids") == record.get("player_ids")
+                and witness.get("status") == "notstarted"
+                and witness.get("source") == "fresh_provider_response")
+
+
+def _effective_outcome(record, key, edition):
+    if not _valid_prediction(record, key, edition):
+        return "excluded"
+    if _publication_deadline_missed(record):
+        return "excluded"
+    outcome = record.get("outcome")
+    if outcome not in {"correct", "incorrect", "pending", "excluded"}:
+        return "excluded"
+    if record.get("audit_version") != 2 or outcome not in {"correct", "incorrect"}:
+        return outcome
+    evidence = record.get("settlement_evidence") or {}
+    if not isinstance(evidence, dict):
+        return "excluded"
+    checked = _instant(evidence.get("checked_at"))
+    winner = evidence.get("winner_id")
+    pair = record["player_ids"]
+    if (checked is None or winner not in pair or evidence.get("event_id") != record["event_id"]
+            or evidence.get("edition_id") != edition or evidence.get("player_ids") != pair
+            or evidence.get("status") not in {"win", "loss"}
+            or outcome != ("correct" if winner == record["predicted_winner_id"] else "incorrect")):
+        return "excluded"
+    actual = _instant(evidence.get("actual_started_at"))
+    frozen = _instant(record["frozen_at"])
+    persisted = _persistence_instant(record)
+    if persisted is None:
+        return "excluded"
+    if evidence.get("prematch_basis") == "actual_start":
+        return outcome if actual and frozen <= persisted < actual <= checked else "excluded"
+    if evidence.get("prematch_basis") == "later_notstarted_observation" and actual is None:
+        return outcome if _valid_confirmation(record, edition, checked) else "excluded"
+    return "excluded"
+
+
+def prediction_summary(entry, draws, *, records=None):
+    records = _entry_records(entry) if records is None else records
+    edition = entry["id"]
+    outcomes = [_effective_outcome(record, key, edition) for key, record in records.items()]
+    correct, incorrect = outcomes.count("correct"), outcomes.count("incorrect")
+    evaluated = correct + incorrect
+    current = {_record_key(eid, pair) for node in draw_matches(draws)
+               if not node.get("pending_slot") and (eid := native_id(node.get("event_id")))
+               and (pair := _pair(node))}
+    times = [_instant(record.get("frozen_at")) for key, record in records.items()
+             if _valid_prediction(record, key, edition)]
+    return {"correct": correct, "incorrect": incorrect, "evaluated": evaluated,
+            "pending": outcomes.count("pending"), "excluded": outcomes.count("excluded"),
+            "recorded": len(records), "without_prediction": len(current.difference(records)),
+            "rate": correct / evaluated if evaluated else None,
+            "first_frozen_at": min(times).astimezone(timezone.utc).isoformat() if times else None,
+            "last_frozen_at": max(times).astimezone(timezone.utc).isoformat() if times else None}
 
 
 def _comparison_context(event):
@@ -462,40 +758,226 @@ def _comparison_context(event):
 def _offer_prediction(rows, pair):
     candidates = []
     for row in rows:
-        ids = sorted(native_id((row.get(side) or {}).get("id")) for side in ("player1", "player2"))
+        source_ids = [native_id((row.get(side) or {}).get("id")) for side in ("player1", "player2")]
+        ids = sorted(source_ids)
         winner = native_id(row.get("winner_id") or row.get("selection_id"))
         probability = row.get("blinq_probability")
         version = row.get("model_version")
         raw_quality = row.get("quality") or {}
+        raw_quality = raw_quality if isinstance(raw_quality, dict) else {}
         p1, p2 = (raw_quality.get(side) or {} for side in ("player1", "player2"))
+        p1, p2 = (value if isinstance(value, dict) else {} for value in (p1, p2))
+        if source_ids != pair:
+            p1, p2 = p2, p1
         sample_values = [p1.get("matches"), p2.get("matches"),
                          p1.get("surface_matches"), p2.get("surface_matches")]
-        quality = None
+        quality = {"band": "unknown"}
         if all(type(value) is int and value >= 0 for value in sample_values):
             a, b, sa, sb = sample_values
             band = ("high" if min(a, b) >= 25 and min(sa, sb) >= 10 else
                     "medium" if min(a, b) >= 10 and min(sa, sb) >= 4 else "low")
             quality = dict(band=band, player1_matches=a, player2_matches=b,
                            player1_surface_matches=sa, player2_surface_matches=sb)
+        issued = _instant(row.get("issued_at"))
+        raw_generated = row.get("generated_at")
+        generated = _instant(raw_generated) if raw_generated is not None else issued
         if (ids == pair and winner in pair and type(probability) in (float, int)
-                and 0 <= probability <= 1 and version and quality is not None):
+                and math.isfinite(probability) and 0 <= probability <= 1
+                and isinstance(version, str) and version.strip()
+                and issued is not None and generated is not None and generated <= issued):
             raw_odds = row.get("odds")
             odds = raw_odds if type(raw_odds) in (float, int) and math.isfinite(raw_odds) and raw_odds > 1 else None
             candidates.append({"predicted_winner_id": winner, "probability": probability,
                                "quality": quality, "model_version": version,
-                               "source": "offer", "odds": odds})
+                               "source": "offer", "odds": odds, "issued_at": issued.isoformat(),
+                               "generated_at": generated.isoformat(),
+                               "generated_at_basis": "source_timestamp" if raw_generated is not None
+                               else "publication_upper_bound"})
     if candidates and all(item == candidates[0] for item in candidates):
         return candidates[0]
     return None
 
 
+def _confirm_prematch(record, edition, event, events, checked):
+    if record.get("audit_version") != 2 or record.get("prematch_confirmation"):
+        return
+    persisted = _persistence_instant(record)
+    if persisted is None:
+        return
+    observation = getattr(events, "get_observed_at", None)
+    observed = observation(record["event_id"]) if callable(observation) else None
+    capture_started = getattr(events, "capture_started_at", None)
+    scheduled = provider_event_schedule(event)
+    frozen = _instant(record["frozen_at"])
+    status = event.get("status") or {}
+    if (not isinstance(observed, datetime) or not observed.tzinfo
+            or not isinstance(capture_started, datetime) or not capture_started.tzinfo or not scheduled
+            or not frozen <= persisted < capture_started <= observed < scheduled or observed > checked
+            or not isinstance(status, dict) or status.get("type") != "notstarted"
+            or _event_has_start(event) or _event_has_winner(event)
+            or native_id(event.get("id")) != record["event_id"] or tournament_key(event) != edition
+            or sorted(native_id((event.get(side) or {}).get("id")) for side in ("homeTeam", "awayTeam"))
+            != record["player_ids"]):
+        return
+    record["prematch_confirmation"] = {
+        "event_id": record["event_id"], "edition_id": edition, "player_ids": list(record["player_ids"]),
+        "status": "notstarted", "source": "fresh_provider_response",
+        "capture_started_at": capture_started.isoformat(),
+        "observed_at": observed.isoformat(), "scheduled_at": scheduled.isoformat(),
+    }
+
+
+def _event_has_winner(event):
+    return str(event.get("winnerCode") or "") in {"1", "2"} or any(
+        event.get(field) not in (None, "", 0) for field in ("winnerId", "winner_id", "winnerTeamId")
+    )
+
+
+def _event_has_start(event):
+    return any(event.get(field) not in (None, "", 0) for field in ("actual_started_at", "actualStartTimestamp"))
+
+
+def _settle_prediction(record, key, edition, events, statuses, checked):
+    if not _valid_prediction(record, key, edition):
+        if isinstance(record, dict):
+            _set_outcome(record, "excluded", "invalid_prediction_record")
+        return
+    if record.get("outcome_reason") in {"conflicting_prediction_record", "conflicting_result_evidence",
+                                         "participant_change", "late_freeze", "late_publication"}:
+        return
+    if _publication_deadline_missed(record):
+        _set_outcome(record, "excluded", "late_publication")
+        return
+    eid, pair = record["event_id"], record["player_ids"]
+    event = events.get(eid) or {}
+    verified = native_id(event.get("id")) == eid and tournament_key(event) == edition
+    if event and not verified:
+        return
+    if verified:
+        observed_pair = sorted(native_id((event.get(side) or {}).get("id")) for side in ("homeTeam", "awayTeam"))
+        if observed_pair != pair:
+            _set_outcome(record, "excluded", "participant_change")
+            return
+    terminal = statuses.get(eid) or {}
+    if verified and (not terminal or not terminal.get("actual_started_at")):
+        terminal = classify_finished_event(
+            {"player1": {"id": pair[0]}, "player2": {"id": pair[1]}, "winner_id": pair[0]},
+            event, checked_at=checked,
+        ) or terminal
+    if not terminal:
+        if verified:
+            _confirm_prematch(record, edition, event, events, checked)
+        return
+    if sorted(native_id(terminal.get(side)) for side in ("provider_home_id", "provider_away_id")) != pair:
+        return
+    status = terminal.get("status")
+    evidence = {"event_id": eid, "edition_id": edition, "player_ids": list(pair),
+                "status": status, "checked_at": checked.isoformat()}
+    if status in {"retired", "void"}:
+        _set_outcome(record, "excluded", status, evidence=evidence)
+        return
+    winner = native_id(terminal.get("winner_id"))
+    if status not in {"win", "loss"} or winner not in pair:
+        return
+    # An explicit actual start always outranks the alternative notstarted witness.
+    raw_start = terminal.get("actual_started_at")
+    explicit = explicit_actual_start(event) if verified else None
+    if verified and _event_has_start(event) and explicit is None:
+        if record.get("outcome") not in {"correct", "incorrect", "excluded"}:
+            _set_outcome(record, "pending", "invalid_start_evidence")
+        return
+    actual = _instant(raw_start)
+    frozen = _instant(record["frozen_at"])
+    if any(value is not None and value <= frozen for value in (actual, explicit)):
+        early_start = min(value for value in (actual, explicit) if value is not None)
+        _set_outcome(record, "excluded", "late_freeze", evidence={**evidence, "winner_id": winner,
+                                                                 "actual_started_at": early_start.isoformat()})
+        return
+    if actual is not None and explicit is not None and actual != explicit:
+        _set_outcome(record, "excluded", "conflicting_start_evidence")
+        return
+    if raw_start is None and explicit is not None:
+        actual, raw_start = explicit, explicit.isoformat()
+    if raw_start is not None and (actual is None or actual > checked):
+        if record.get("outcome") not in {"correct", "incorrect", "excluded"}:
+            _set_outcome(record, "pending", "invalid_start_evidence")
+        return
+    if record.get("audit_version") == 2:
+        persisted = _persistence_instant(record)
+        if persisted is None:
+            if record.get("outcome") != "excluded":
+                _set_outcome(record, "pending", "awaiting_persistence_evidence")
+            return
+        if actual is not None and persisted >= actual:
+            _set_outcome(record, "excluded", "late_publication", evidence={
+                **evidence, "winner_id": winner, "actual_started_at": actual.isoformat(),
+            })
+            return
+    if actual:
+        basis = "actual_start"
+        evidence["actual_started_at"] = actual.isoformat()
+    elif _valid_confirmation(record, edition, checked):
+        basis = "later_notstarted_observation"
+    else:
+        if record.get("outcome") not in {"correct", "incorrect", "excluded"}:
+            _set_outcome(record, "pending", "awaiting_start_evidence")
+        return
+    outcome = "correct" if winner == record["predicted_winner_id"] else "incorrect"
+    if record.get("outcome") == outcome and _effective_outcome(record, key, edition) == outcome:
+        return
+    if (record.get("outcome") in {"correct", "incorrect"}
+            and _effective_outcome(record, key, edition) in {"correct", "incorrect"}):
+        record["conflicting_result_evidence"] = {**evidence, "winner_id": winner, "prematch_basis": basis}
+        _set_outcome(record, "excluded", "conflicting_result_evidence")
+        return
+    _set_outcome(record, outcome, "confirmed_result", evidence={**evidence, "winner_id": winner, "prematch_basis": basis})
+
+
+def _freeze_prediction(candidate, selected, frozen):
+    entry, key, match, eid, pair, checked, scheduled, _ = candidate
+    if key in entry["predictions"] or not isinstance(selected, dict) or frozen >= scheduled:
+        return
+    # A direct callback without its own timestamp was observed completing now.
+    # This is not a timestamp inferred from an old provider event payload.
+    generated = selected.get("generated_at")
+    record = {field: deepcopy(selected[field]) for field in (
+        "predicted_winner_id", "probability", "quality", "model_version", "source", "odds", "issued_at", "artifact",
+    ) if field in selected}
+    record.update({
+        "audit_version": 2, "event_id": eid, "edition_id": entry["id"], "player_ids": pair,
+        "round": str(match.get("round_name") or ""),
+        "generated_at": generated if generated is not None else frozen.isoformat(),
+        "generated_at_basis": selected.get("generated_at_basis") or
+        ("source_timestamp" if generated is not None else "inference_completed_at"),
+        "frozen_at": frozen.isoformat(), "scheduled_at": scheduled.isoformat(),
+        "outcome": "pending", "outcome_reason": "awaiting_result",
+        "prematch_evidence": {
+            "event_id": eid, "edition_id": entry["id"], "player_ids": list(pair),
+            "status": "notstarted", "snapshot_checked_at": checked.isoformat(), "scheduled_at": scheduled.isoformat(),
+        },
+    })
+    if _valid_prediction(record, key, entry["id"]):
+        entry["predictions"][key] = record
+        return True
+    return False
+
+
 def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock, can_compare):
+    history = _sync_prediction_history(snapshot)
+    new_prediction_keys = set()
+    # Settle archived editions independently of the current presentation tree.
+    # Confirmation runs before new freezes, so the same observation cannot be
+    # backdated into proof that a newly generated prediction already existed.
+    for edition, archived in history.items():
+        for key, record in archived["predictions"].items():
+            _settle_prediction(record, key, edition, events, statuses, clock())
     offers = {}
     for field in ("top_daily_picks", "daily_picks", "prime_picks", "value_picks"):
         for row in feed.get(field) or []:
             if (str(row.get("market") or "match_winner") == "match_winner"
                     and row.get("publication_status") == "published" and row.get("issued_at")):
                 offers.setdefault(native_id(row.get("event_id")), []).append(row)
+    fallback = {}
     for entry in snapshot["tournaments"]:
         records = entry.setdefault("predictions", {})
         for draw in display_draws(entry):
@@ -504,73 +986,69 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                     eid, pair = native_id(match["event_id"]), _pair(match)
                     if not eid or not pair:
                         continue
-                    key = ":".join((eid, *pair))  # edition scopes the enclosing records
-                    record = records.get(key)
+                    key = _record_key(eid, pair)  # edition scopes the enclosing records
+                    if key in records:
+                        continue  # Never regenerate an existing contract, even an invalid one.
                     event = events.get(eid) or {}
                     event_verified = native_id(event.get("id")) == eid and tournament_key(event) == entry["id"]
-                    if event and not event_verified:
+                    if not event_verified:
                         continue
                     terminal = statuses.get(eid) or {}
-                    if event_verified and (not terminal or not terminal.get("actual_started_at")):
+                    if not terminal:
                         terminal = classify_finished_event(
                             {"player1": {"id": pair[0]}, "player2": {"id": pair[1]},
                              "winner_id": pair[0]},
                             event, checked_at=clock(),
                         ) or terminal
-                    if record is not None:
-                        if sorted(native_id(terminal.get(side)) for side in
-                                  ("provider_home_id", "provider_away_id")) != pair:
-                            continue
-                        status = terminal.get("status")
-                        if status in {"retired", "void"}:
-                            record["outcome"] = "excluded"
-                            continue
-                        started = _instant(terminal.get("actual_started_at"))
-                        winner = native_id(terminal.get("winner_id"))
-                        if status not in {"win", "loss"} or winner not in pair or started is None:
-                            continue
-                        frozen_at = _instant(record.get("frozen_at"))
-                        if frozen_at is None:
-                            continue
-                        record["outcome"] = (
-                            "excluded" if frozen_at >= started else
-                            "correct" if winner == record["predicted_winner_id"] else "incorrect"
-                        )
-                        continue
-                    if not event_verified:
-                        continue
                     context = match.get("analysis_context") or _comparison_context(event)
                     scheduled = provider_event_schedule(event)
                     event_pair = sorted(native_id((event.get(side) or {}).get("id")) for side in ("homeTeam", "awayTeam"))
                     state = (event.get("status") or {}).get("type")
                     checked = clock()
                     if (terminal or match.get("winner_id") or not scheduled or scheduled <= checked
-                            or explicit_actual_start(event) is not None
+                            or _event_has_start(event) or _event_has_winner(event)
                             or event_pair != pair or state != "notstarted"):
                         continue
                     candidates = [row for row in offers.get(eid, [])
                                   if (issued := _instant(row["issued_at"])) is not None and issued <= checked]
                     selected = _offer_prediction(candidates, pair)
-                    if selected is None and context and can_compare():
-                        selected = predict(pair, context)
-                    frozen = clock()
-                    if selected is None or frozen >= scheduled or selected["predicted_winner_id"] not in pair:
-                        continue
-                    records[key] = {**selected, "event_id": eid, "player_ids": pair,
-                                    "round": str(round_row.get("name") or ""),
-                                    "frozen_at": frozen.isoformat(), "outcome": "pending"}
+                    candidate = (entry, key, {"round_name": round_row.get("name")}, eid, pair, checked, scheduled, context)
+                    if selected is not None:
+                        if _freeze_prediction(candidate, selected, clock()):
+                            new_prediction_keys.add((entry["id"], key))
+                    elif context:
+                        fallback.setdefault(entry["id"] + "/" + key, candidate)
+    # A bounded worker must not retry the same unavailable first four pairs
+    # forever. Only a real fallback attempt advances this persisted cursor.
+    cursor = str(snapshot.get("prediction_cursor") or "")
+    ordered = sorted(fallback)
+    start = next((index for index, key in enumerate(ordered) if key > cursor), 0)
+    for cursor_key in ordered[start:] + ordered[:start]:
+        if not can_compare():
+            break
+        candidate = fallback[cursor_key]
+        entry, key, _, _, pair, _, scheduled, context = candidate
+        if key in entry["predictions"] or clock() >= scheduled:
+            continue
+        snapshot["prediction_cursor"] = cursor_key
+        selected = predict(pair, context)
+        if _freeze_prediction(candidate, selected, clock()):
+            new_prediction_keys.add((entry["id"], key))
+    _sync_prediction_history(snapshot)
+    return new_prediction_keys
 
 
-def tournament_stats(entry, draws):
-    keys = {":".join((eid, *pair)) for node in draw_matches(draws)
-            if (eid := native_id(node["event_id"])) and (pair := _pair(node))}
-    rows = [record for key, record in (entry.get("predictions") or {}).items() if key in keys]
+def tournament_stats(entry, draws, *, records=None):
+    records = _entry_records(entry) if records is None else records
+    summary = prediction_summary(entry, draws, records=records)
+    rows = [(record, _effective_outcome(record, key, entry["id"])) for key, record in records.items()
+            if isinstance(record, dict)]
     def score(items):
-        correct = sum(row["outcome"] == "correct" for row in items)
-        incorrect = sum(row["outcome"] == "incorrect" for row in items)
+        correct = sum(outcome == "correct" for _, outcome in items)
+        incorrect = sum(outcome == "incorrect" for _, outcome in items)
         return correct, incorrect
-    good, bad = score(rows)
-    waiting = sum(row["outcome"] == "pending" for row in rows)
+    good, bad = summary["correct"], summary["incorrect"]
+    waiting = summary["pending"]
     total = good + bad
     percent = f"{100 * good / total:.1f}".replace(".", ",") + " %" if total else "—"
     return [
@@ -583,8 +1061,16 @@ def tournament_stats(entry, draws):
         ]},
         {"id": "rounds", "title": "Podľa kôl", "items": [
             {"label": name, "value": f"{hits} z {hits + misses}", "hint": "Správne z vyhodnotených"}
-            for name in sorted({row["round"] for row in rows if row["round"]})
-            for hits, misses in [score([row for row in rows if row["round"] == name])]
+            for name in sorted({str(row.get("round") or "") for row, _ in rows if row.get("round")})
+            for hits, misses in [score([(row, outcome) for row, outcome in rows if row.get("round") == name])]
+        ]},
+        {"id": "measurement", "title": "Rozsah merania", "items": [
+            {"label": label, "value": value, "hint": hint}
+            for label, value, hint in (
+                ("Zaznamenané predikcie", summary["recorded"], "Celá edícia turnaja vrátane starších kôl"),
+                ("Nezapočítané", summary["excluded"], "Skreč, walkover alebo neúplný či rozporný dôkaz"),
+                ("Bez predikcie", summary["without_prediction"], "Aktuálne zápasy bez uloženého záznamu"),
+            )
         ]},
     ]
 
@@ -597,15 +1083,23 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
             continue
         draws = display_draws(entry)
         item = {"id": entry["id"], "name": entry["name"], "draws": draws}
+        records = _entry_records(entry, snapshot.get("prediction_history")) if analysis_allowed else {}
         for match in draw_matches(draws):
+            # Public content always comes from the canonical recorded contract,
+            # never a stale prediction embedded in presentation-only draw data.
+            match.pop("prediction", None)
             if analysis_allowed:
                 key = ":".join((match["event_id"], *_pair(match)))
-                prediction = (entry.get("predictions") or {}).get(key)
-                if prediction:
+                prediction = records.get(key)
+                if prediction and _valid_prediction(prediction, key, entry["id"]):
                     match["prediction"] = {k: deepcopy(v) for k, v in prediction.items() if k != "odds"}
+                    match["prediction"]["outcome"] = _effective_outcome(prediction, key, entry["id"])
+                    if _publication_deadline_missed(prediction):
+                        match["prediction"]["outcome_reason"] = "late_publication"
             else:
                 match.pop("analysis_context", None)
         if analysis_allowed:
-            item["tournament_stats"] = tournament_stats(entry, draws)
+            item["prediction_summary"] = prediction_summary(entry, draws, records=records)
+            item["tournament_stats"] = tournament_stats(entry, draws, records=records)
         tournaments.append(item)
     return {"schema": 1, "date": today, "tournaments": tournaments}
