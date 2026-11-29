@@ -1007,6 +1007,16 @@ def _publish_predictions(
                                   "error_type": type(exc).__name__,
                                   "detail": str(exc)[:280],
                                   "production_modified": False}), flush=True)
+        if os.getenv("BLINQ_SELECTION_V2_SHADOW", "false").strip().lower() == "true":
+            try:
+                from selection_v2_shadow import FIELD, capture
+                frozen_v2 = capture(candidate_snapshot, candidate_history, public_offer_day)
+                if frozen_v2 is not None:
+                    candidate_snapshot[FIELD] = frozen_v2
+                    print(json.dumps({"selection_v2_shadow_prepared": len(frozen_v2["picks"]),
+                                      "betting_day": public_offer_day}), flush=True)
+            except Exception as exc:
+                print(json.dumps({"selection_v2_shadow_failed": type(exc).__name__}), flush=True)
         # Offer SHADOW testing: virtual, never-published picks in categories the
         # admin 'Ponuka' excludes. Frozen once per betting day; research only.
         if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):

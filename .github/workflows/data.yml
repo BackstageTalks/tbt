@@ -188,9 +188,11 @@ jobs:
       TBT_GAMES_SUSPENDED: ${{ vars.TBT_GAMES_SUSPENDED == 'false' && 'false' || 'true' }}
       TBT_SETS_SUSPENDED: ${{ vars.TBT_SETS_SUSPENDED == 'false' && 'false' || 'true' }}
       TBT_ACES_MIN_GAP: ${{ vars.TBT_ACES_MIN_GAP_OWNER_APPROVED == 'true' && vars.TBT_ACES_MIN_GAP || '' }}
+      BLINQ_ACES_V2_SHADOW: ${{ vars.BLINQ_ACES_V2_SHADOW || 'false' }}
       TBT_ACES_REAL_LINE_STRICT: ${{ vars.TBT_ACES_REAL_LINE_STRICT_OWNER_APPROVED == 'true' && vars.TBT_ACES_REAL_LINE_STRICT == 'true' && 'true' || 'false' }}
       TBT_ACES_LINE_FIRST_CANDIDATE: ${{ vars.TBT_ACES_LINE_FIRST_CANDIDATE_OWNER_APPROVED == 'true' && vars.TBT_ACES_LINE_FIRST_CANDIDATE == 'true' && 'true' || 'false' }}
       TBT_ACES_CUSHION_RULE: ${{ vars.TBT_ACES_CUSHION_RULE_OWNER_APPROVED == 'true' && vars.TBT_ACES_CUSHION_RULE == 'true' && 'true' || 'false' }}
+      BLINQ_SELECTION_V2_SHADOW: ${{ vars.BLINQ_SELECTION_V2_SHADOW || 'false' }}
       TBT_VALUE_SERVE_RETURN: ${{ vars.TBT_VALUE_SERVE_RETURN == 'false' && 'false' || 'true' }}
       TBT_VALUE_LEVELS: ${{ vars.TBT_VALUE_LEVELS || 'ATP,ITF-M' }}
       TBT_TOP_LOW_ODDS_FLOOR: ${{ vars.TBT_TOP_LOW_ODDS_FLOOR || '1.40' }}
