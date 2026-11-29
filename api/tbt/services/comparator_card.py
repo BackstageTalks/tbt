@@ -80,6 +80,8 @@ def match_card_context(result, *, feed=None, event_id="", now, point_analysis=Fa
             keys = ("players", "favorite", "set_score", "scenarios", "exact_score", "serve_return",
                     "predicted_stats", "other_projections", "form_vs_elo", "head_to_head", "opponent_style", "court_speed")
             context["analysis_v2"] = {k: cards[0].get(k) for k in keys}
+            if cards[0].get("weather"):
+                context["analysis_v2"]["weather"] = cards[0]["weather"]
     if len(quotes) == 1:
         context["selection_id"], context["blinq_probability"], context["odds"] = quotes.pop()
     known_settings = {row[2] for row in witnesses if row[2] is not None}

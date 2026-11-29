@@ -118,6 +118,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 210
     env:
+      BLINQ_WEATHER_SHADOW: ${{ vars.BLINQ_WEATHER_SHADOW || 'false' }}
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
@@ -1456,6 +1457,7 @@ jobs:
       cancel-in-progress: false
     env:
       PYTHONPATH: api:scripts
+      BLINQ_WEATHER_SHADOW: ${{ vars.BLINQ_WEATHER_SHADOW || 'false' }}
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}

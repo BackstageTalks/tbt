@@ -9288,7 +9288,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       block('form_vs_elo','Forma oproti Elo',['Elo · '+two(form?.elo_probability,percent),'Odchýlka · '+two(form?.recent_win_rate_minus_expected,v=>typeof v==='number'?number(v*100)+' p. b.':'--')]),
       block('head_to_head','Vzájomné zápasy',[two(value('head_to_head'),String)]),
       block('opponent_style','Štýl súpera',[two(value('opponent_style'),String)]),
-      block('court_speed','Rýchlosť kurtu',[number(value('court_speed'))])
+      block('court_speed','Rýchlosť kurtu',[number(value('court_speed'))]),
+      ...(card.weather?['<section><h5>Počasie · Open-Meteo</h5><p>'+escapeHtml(card.weather.status==='indoor'?'⌂ Hala':('☁ '+number(card.weather.temperature_c)+' °C · vietor '+number(card.weather.wind_speed_kmh)+' km/h'))+'</p></section>']:[])
     ].join('')}</div></article>`;
   }
   function comparatorResultHtml(result){

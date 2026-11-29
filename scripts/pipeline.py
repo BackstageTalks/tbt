@@ -1178,7 +1178,7 @@ def _require_training_backup_gate(*, read_only_frozen: bool = False) -> dict:
         ) from exc
 
 
-def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history_dir, sg_context=None):
+def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history_dir, sg_context=None, weather=None):
     if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() == "true":
         try:
             from build_point_model_shadow import capture_morning
@@ -1186,7 +1186,8 @@ def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, cha
             use_champion = sha256(champion.read_bytes()).hexdigest() == MODEL_SHA
             counts = capture_morning(upcoming, predictions if use_champion else challenger_predictions,
                                      champion if use_champion else candidate_path, history_dir,
-                                     **({"sg_context": sg_context} if sg_context else {}))
+                                     **({"sg_context": sg_context} if sg_context else {}),
+                                     **({"weather": weather} if weather else {}))
             message = {"point_model_shadow": counts}
             if counts["computed_before_start"] < counts["eligible"]:
                 message["warning"] = "point_model_shadow_partial"
@@ -2595,11 +2596,18 @@ def main():
     target.parent.mkdir(parents=True, exist_ok=True)
     write_json(target, feed)
     if args.morning_refresh:
+        weather = {}
+        if os.getenv("BLINQ_WEATHER_SHADOW", "").lower()=="true":
+            try:
+                from forecast_shadow import morning
+                weather=morning(upcoming,predictions,matches)
+            except Exception as exc:
+                print(json.dumps({"warning":"weather_shadow_failed","type":type(exc).__name__}),flush=True)
         _point_shadow_after_offer(upcoming, predictions, challenger_predictions, model_dir / "model.joblib",
                                   candidate_dir / "model.joblib", history_dir,
                                   (feed.get("sg_picks", []), sg_picks, projection_market_cache, prop_market_payloads,
                                    (sg_report or {}).get("adaptive_confidence_floor", {}))
-                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None)
+                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather)
     refresh_report = {
         "row_quarantine": {"count": len(row_quarantine), "rows": row_quarantine},
         "requests": provider.request_count,
