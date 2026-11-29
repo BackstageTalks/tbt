@@ -6,13 +6,13 @@ import hashlib
 import json
 import os
 from urllib.request import Request, urlopen
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from _bootstrap import ROOT
 from release_store import ReleaseStore
-from tbt.services.feed import empty_feed, sanitize_public_results
+from tbt.services.feed import _betting_day_key, empty_feed, sanitize_public_results
 from prepare_feed import _read_confirmed_telegram_state
 from telegram_offer_publisher import verify_frozen_daily_offer
 from tbt.services.issued_authority import build_confirmed_authority
@@ -27,6 +27,15 @@ from tbt.services.publication import (
 
 
 PREDICTION_ASSETS = {"feed.json", "ledger.json"}
+
+
+def parity_probe_days(now: datetime) -> tuple[str, str]:
+    """Previous/current eligible betting dates, including across DST changes."""
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("Parity probe clock must be timezone-aware")
+    current = date.fromisoformat(_betting_day_key(now))
+    # Subtract a calendar date, not 24 elapsed hours across a clock change.
+    return (current - timedelta(days=1)).isoformat(), current.isoformat()
 
 
 _PLAYER_PRESENTATION_KEYS = {
@@ -386,12 +395,9 @@ def main(argv=None):
         try:
             from audit_telegram_web_parity import _fetch_site
             from issued_web_parity_77 import compare
-            from datetime import timedelta
-            from zoneinfo import ZoneInfo
             base = (os.getenv("TBT_PRODUCTION_URL") or os.getenv("BLINQ_BASE_URL") or "").rstrip("/")
-            local_day = datetime.now(ZoneInfo("Europe/Bratislava")).date()
-            for day in (local_day-timedelta(days=1), local_day):
-                day = day.isoformat()
+            # Confirmation/upload may cross 06:00; sample the probe clock now.
+            for day in parity_probe_days(datetime.now(timezone.utc)):
                 try:
                     site = _fetch_site(base, day)
                     result = compare(confirmed, deployed_feed.get("results") or [], site["rows"], day)
