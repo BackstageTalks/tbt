@@ -3757,6 +3757,25 @@ def _feed_asset_health(raw_feed: dict) -> dict:
     }
 
 
+@app.route(route="v1/internal/itf-import-status", methods=["POST"])
+def internal_itf_import_status(req):
+    """Signed aggregate-only status from the guarded ITF workflows."""
+    if not str(os.getenv("BLINQ_LIVE_WORKER_TOKEN") or "").strip():
+        return response({"error": "itf_worker_not_configured"}, 503)
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    if len(req.get_body()) > 4096:
+        return response({"error": "payload_too_large"}, 413)
+    from tbt.services.itf_import_status import save
+    try:
+        saved = save(req.get_json())
+        return response({"stored": True, "observed_at": saved["observed_at"]}, 200)
+    except (ValueError, TypeError, KeyError):
+        return response({"error": "invalid_itf_status"}, 400)
+    except AdminStorageUnavailable:
+        return response({"error": "itf_status_unavailable"}, 503)
+
+
 @app.route(route="v1/internal/model-calibration-snapshot", methods=["GET", "POST"])
 def internal_model_calibration_snapshot(req):
     """Receive signed read-only calibration evidence from GitHub Actions."""
@@ -3910,6 +3929,11 @@ def admin_diagnostics(req):
             hourly_collection = load_overview()
         except Exception:
             hourly_collection = {"available": False}
+        from tbt.services.itf_import_status import load as load_itf_status
+        try:
+            itf_staging = load_itf_status()
+        except AdminStorageUnavailable:
+            itf_staging = {"available": False, "status": "unavailable"}
         storage = admin_storage_diagnostics()
         storage_ok = storage.get("backend") != "unavailable"
         media = media_storage_diagnostics()
@@ -4157,6 +4181,7 @@ def admin_diagnostics(req):
             "provider": provider_health,
             "api_budget": api_budget,
             "hourly_collection_14d": hourly_collection,
+            "itf_staging": itf_staging,
             "ops": ops,
             "problems": problems,
             "actor_id": actor.get("id"),

@@ -6231,6 +6231,7 @@ function adminActivityRows(){
       ['MATCH STATUS',Boolean(matchWorker.healthy),matchWorker.healthy?`EXT · ${Math.max(0,Number(matchWorker.age_seconds)||0)}s · 30m cadence`:(matchWorker.configured?'STALE':'TOKEN MISSING')],
       ['ACCOUNT CHECK',accountPolicy.enabled===false||Boolean(accountWorker.healthy),accountPolicy.enabled===false?'OFF':(accountWorker.healthy?`DAILY · ${Number(accountWorker.inactive||0)} inactive · ${Number(accountWorker.subscription_7||0)}/${Number(accountWorker.subscription_3||0)} expiry mail`:(accountWorker.configured?'STALE':'TOKEN MISSING'))],
       ['EMAIL / SMTP',accountPolicy.enabled===false||Boolean(smtp.configured),accountPolicy.enabled===false?'NOT NEEDED':(smtp.configured?(smtp.admin_recipient_configured?`READY · ${Number(smtp.admin_recipient_count||1)} admin`:'ADMIN EMAIL MISSING'):'NOT CONFIGURED')],
+      ['ITF STAGING',d.itf_staging?.available===true&&d.itf_staging?.status!=='blocked',d.itf_staging?.available===true?`${d.itf_staging.status==='blocked'?'STOP ≥48h':d.itf_staging.status==='clear'?'CLEAR':'PENDING'} · ${Number(d.itf_staging.pending_assets)} balíkov · AUTO ${d.itf_staging.auto_enabled?'ON':'OFF'}`:'NEDOSTUPNÉ / STALE'],
       ['DATA PROVIDER',Boolean(provider.configured),provider.configured?'CONFIGURED':'MISSING KEY'],
       ['ERRORS · 24H',ops.available!==false&&Number(counts.error||0)===0,ops.available===false?'NEDOSTUPNÉ':String(counts.error||0)],
     ];
