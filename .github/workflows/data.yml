@@ -1346,7 +1346,6 @@ jobs:
       - name: Alert admin if morning publication finished late
         if: (inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
         continue-on-error: true
-        env:
         run: |
           PYTHONPATH=scripts python - <<'PY'
           from datetime import datetime, time

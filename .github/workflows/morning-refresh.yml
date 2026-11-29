@@ -263,5 +263,4 @@ jobs:
       - name: Notify admin of morning supervision failure
         if: failure()
         continue-on-error: true
-        env:
         run: python scripts/morning_recovery.py alert supervision "Check child run and 06:50 recovery"
