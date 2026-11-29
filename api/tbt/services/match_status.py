@@ -22,6 +22,7 @@ import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from tbt.services.bracket_observations import collect_bracket_events
 
 TERMINAL_STATUSES = {"win", "loss", "retired", "void"}
 
@@ -1691,6 +1692,10 @@ def scan_match_statuses(
     schedule_verified_this_run = 0
     def observed_rows(payload):
         candidates = _provider_rows(payload)
+        # Share the fresh response with the independent draw tracker. Generic
+        # fixtures remain outside issued-pick settlement and its KPI cohort.
+        if bracket_events is not None:
+            collect_bracket_events(bracket_events, candidates)
         if point_events is not None:
             for candidate in candidates:
                 key = _provider_event_id(candidate)
