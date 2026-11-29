@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 from pathlib import Path
 import subprocess
 import time
@@ -95,29 +94,22 @@ def acquire(repository: str, state_file: Path, *, wait_seconds: int = 1800,
     if not tag_sha:
         raise RuntimeError("Cannot create independently owned CDB lock tag")
     deadline = time.monotonic() + max(0, wait_seconds)
-    for attempt in range(3):
+    while True:
         try:
             _api(repository, "git/refs", method="POST",
                  data={"ref": LOCK_REF, "sha": tag_sha})
-        except RuntimeError as exc:
-            if not re.search(r"HTTP (?:409|422|5\d{2})\b", str(exc)):
-                raise
+        except RuntimeError:
             remote = _remote_lock(repository)
             if remote is None:
-                if attempt == 2:
-                    raise RuntimeError("CDB lock ref creation failed after 3 attempts") from exc
-                time.sleep(2 ** (attempt + 1))
-                continue
-            if remote.get("object", {}).get("sha") != tag_sha:
-                while remote is not None:
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError("CDB global writer busy; inspect the lock owner")
-                    time.sleep(max(1, interval_seconds))
-                    remote = _remote_lock(repository)
-                if attempt == 2:
-                    raise RuntimeError("CDB lock contention after 3 attempts")
-                continue
-            # GitHub committed the POST but returned an error. Verify the exact tag below.
+                # A failed create not explained by an existing lock is fatal.
+                raise
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    "CDB global writer busy; refusing concurrent release writes. "
+                    "Inspect the lock tag and owner before manual cleanup."
+                )
+            time.sleep(max(1, interval_seconds))
+            continue
         state = {"schema": 1, "repository": repository,
                  "owner": owner, "tag_sha": tag_sha}
         state_file.parent.mkdir(parents=True, exist_ok=True)
