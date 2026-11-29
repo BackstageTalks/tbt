@@ -18,7 +18,7 @@ def route_request(route):
         assert source.count(marker) == 1
         source = source.replace(
             marker,
-            "  window.mobileAudit={positionAccessHint};\n" + marker,
+            "  window.mobileAudit={positionAccessHint,timeDateHtml,state,renderDashboardKpis};\n" + marker,
         )
         route.fulfill(content_type="application/javascript", body=source)
     else:
@@ -53,9 +53,22 @@ FIXTURE = """() => {
   hero.hidden=false;
   hero.innerHTML='<article class="dashboard-hero is-active"><div class="hero-slide-image" style="background:#08251f"></div><div class="dashboard-hero-copy"><small>BLINQ</small><h2>Každý zápas má príbeh, BlinQ má dáta.</h2><p>Mobilný audit.</p></div></article>';
 
-  document.querySelector('#dashboardKpis').innerHTML=[
-    ['DNEŠNÉ PREDIKCIE','60'],['ÚSPEŠNOSŤ','76.7%'],['PRIEMERNÝ KURZ','1.50']
-  ].map(([label,value])=>'<article class="dashboard-kpi"><span>↗</span><div><small>'+label+'</small><strong>'+value+'</strong></div></article>').join('');
+  // Render the real configured three-card variant. Replacing only children
+  // leaves data-kpi-count=4 from boot and falsely suggests a broken tablet grid.
+  const kpiState=mobileAudit.state;
+  kpiState.ui.dashboard={...kpiState.ui.dashboard,fourth_card_enabled:false,
+    kpi_cards:[
+      {metric:'today_picks',period:'today'}, {metric:'model_success',period:'auto'},
+      {metric:'avg_odds',period:'30'}, {metric:'results_roi',period:'30'}
+    ]};
+  kpiState.feed.entitlements={...kpiState.feed.entitlements,daily_pick_count:60,member_daily_pick_count:60};
+  kpiState.feed.dashboard_kpi_cards=[
+    {metric:'today_picks',period:'today',value:60},
+    {metric:'model_success',period:'auto',value:.767},
+    {metric:'avg_odds',period:'30',value:1.50},
+    {metric:'results_roi',period:'30',value:.12}
+  ];
+  mobileAudit.renderDashboardKpis();
 
   const hub=document.querySelector('#dailyHub'); hub.hidden=false;
   document.querySelector('#dailyHubTabs').innerHTML=
@@ -64,7 +77,7 @@ FIXTURE = """() => {
   const body=document.querySelector('#dailyHubBody');
   body.innerHTML=Array.from({length:10},(_,i)=>'<tr>'+
     '<td class="hub-rank">'+(i+1)+'</td>'+
-    '<td class="hub-time"><strong>'+(12+i)+':20</strong><small>28.09.26</small></td>'+
+    '<td class="hub-time">'+mobileAudit.timeDateHtml('2026-09-28T'+String(10+i).padStart(2,'0')+':20:00Z')+'</td>'+
     '<td class="hub-tournament-cell"><div class="hub-tournament"><span class="hub-tournament-logo"></span><span class="hub-tournament-copy"><b>ITF W35 Reims Women Qualification</b><small>WTA · QUALIFICATIONS · HARD</small></span></div></td>'+
     '<td class="hub-match-cell"><div class="hub-match"><span class="hub-player"><span class="hub-avatar"></span><span class="hub-player-copy"><b>Long Player Name '+i+'</b></span></span><span>vs</span><span class="hub-player"><span class="hub-avatar"></span><span class="hub-player-copy"><b>Second Player Name '+i+'</b></span></span></div></td>'+
     '<td class="hub-pick"><span class="hub-pick-stack"><small>PREDIKCIA</small><strong>Second Player With Long Surname '+i+'</strong></span></td>'+
@@ -147,11 +160,51 @@ def main():
                     header:rect('.reference-topbar'),brand:rect('.reference-topbar .brand'),
                     actions,projects:rect('#projectGroupBar'),projectChips:[...document.querySelectorAll('#projectGroupBar .project-group-chip')].map(rect),hero:rect('#dashboardHero'),last,footer,nav,hint,status,langs,
                     navVisible:visible('#mobileTabs'),
+                    scheduleCells:[...document.querySelectorAll('#dailyHubBody .hub-time')].map(cell=>({
+                      cell:rect(cell),clock:rect(cell.querySelector('.hub-time-stack strong')),
+                      date:rect(cell.querySelector('.hub-time-stack small'))
+                    })),
                     tableMaxHeight:getComputedStyle(document.querySelector('.table-scroller')).maxHeight,
                     lockTop:lockStyle.top,lockLeft:lockStyle.left,
                   };
                 }""")
                 assert report["docOverflow"] <= 2, (label, report)
+                if width == 768:
+                    # The real Admin toggle supports three or four KPI slots.
+                    # Verify actual renderer output and geometry for both modes.
+                    kpis = page.evaluate("""() => {
+                      const read=()=>{
+                        const host=document.getElementById('dashboardKpis');
+                        return {count:host.dataset.kpiCount,cards:[...host.children].map(node=>{
+                          const r=node.getBoundingClientRect();
+                          return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};
+                        })};
+                      };
+                      const three=read();
+                      mobileAudit.state.ui.dashboard.fourth_card_enabled=true;
+                      mobileAudit.renderDashboardKpis();
+                      const four=read();
+                      mobileAudit.state.ui.dashboard.fourth_card_enabled=false;
+                      mobileAudit.renderDashboardKpis();
+                      return {three,four};
+                    }""")
+                    three, four = kpis["three"], kpis["four"]
+                    assert three["count"] == "3" and len(three["cards"]) == 3, kpis
+                    assert max(c["top"] for c in three["cards"]) - min(c["top"] for c in three["cards"]) <= 1, kpis
+                    assert four["count"] == "4" and len(four["cards"]) == 4, kpis
+                    a, b, c, d = four["cards"]
+                    assert abs(a["top"]-b["top"]) <= 1 and abs(c["top"]-d["top"]) <= 1, kpis
+                    assert c["top"] >= a["bottom"]-1 and c["top"] > a["top"], kpis
+                    assert all(0 <= card["left"] < card["right"] <= width+1 for group in (three, four) for card in group["cards"]), kpis
+                # Use the production schedule renderer: the former fixture
+                # omitted .hub-time-stack and showed a spurious clock/date overlap.
+                assert len(report["scheduleCells"]) == 10, (label, report)
+                for schedule in report["scheduleCells"]:
+                    assert schedule["clock"] and schedule["date"], (label, schedule)
+                    assert schedule["clock"]["bottom"] <= schedule["date"]["top"] + 1, (label, schedule)
+                    for part in ("clock", "date"):
+                        assert schedule[part]["left"] >= schedule["cell"]["left"] - 1, (label, schedule)
+                        assert schedule[part]["right"] <= schedule["cell"]["right"] + 1, (label, schedule)
                 assert report["brand"]["right"] <= width + 1, (label, report)
                 assert report["projects"]["left"] >= -1 and report["projects"]["right"] <= width + 1, (label, report)
                 if width > 900:

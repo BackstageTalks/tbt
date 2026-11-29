@@ -18,10 +18,13 @@ def main():
         datetime.now(timezone.utc), os.getenv("FALLBACK_EXPECTED") == "true",
     )
     path = args.dir / "hourly_collection_summary.json"
-    path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    # Aggregate-only evidence is visible in the private Actions log even if
-    # the independent Admin storage publication subsequently fails.
-    print(json.dumps({"hourly_collection_summary": report}, sort_keys=True), flush=True)
+    # Actions runs and uploaded artifacts are not private. Keep any match keys,
+    # source details and cohort state solely in the existing private Admin store.
+    count_fields = ("attempts", "verified_attempts", "incomplete_runs",
+                    "statistics_paid_fields_per_1000", "extras_markers_per_1000_extras_attempts")
+    summary = {key: report["totals"][key] for key in count_fields}
+    path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(json.dumps({"hourly_collection_summary": summary}, sort_keys=True), flush=True)
     publish_run(report)
 
 

@@ -82,7 +82,7 @@ from tbt.services.backtest_service import walk_forward_backtest
 from tbt.services.shadow_evaluation import update_shadow_ledger, build_shadow_report
 
 
-def _memory_checkpoint(phase: str) -> None:
+def _memory_checkpoint(phase: str) -> int:
     """Free unreachable objects and log process memory at a phase boundary.
 
     25.11.2026 the morning runner was lost after 69 min (suspected OOM); these
@@ -97,8 +97,18 @@ def _memory_checkpoint(phase: str) -> None:
                 if line.startswith(("VmRSS", "VmHWM")))}
         print(json.dumps({"memory_checkpoint": phase, "rss_mib": mem.get("VmRSS"),
                           "peak_mib": mem.get("VmHWM")}), flush=True)
+        return mem.get("VmHWM", 0)
     except (OSError, ValueError):
-        pass
+        return 0
+
+
+def _optional_allowed(phase):
+    if os.getenv("MORNING_REFRESH", "").lower() != "true":
+        return True
+    if _memory_checkpoint(phase) > 10 * 1024:
+        print(json.dumps({"warning": "morning_memory_budget", "skipped": phase}), flush=True)
+        return False
+    return True
 
 
 def _today_offer_predictions(predictions, now):
@@ -306,13 +316,21 @@ def _refresh_history(provider, matches, history_dir, history_store, start, end):
             day_failed = False
             for tour in ("atp", "wta"):
                 try:
-                    incoming = [
-                        match
-                        for match in provider.matches_for_day(
-                            tour, day, historical=True
-                        )
-                        if match.is_completed
-                    ]
+                    previous_limit = getattr(provider, "request_limit", None)
+                    optional_cap = getattr(provider, "historical_request_limit", None)
+                    if day < end and optional_cap is not None:
+                        provider.request_limit = optional_cap
+                    try:
+                        incoming = [
+                            match
+                            for match in provider.matches_for_day(
+                                tour, day, historical=True
+                            )
+                            if match.is_completed
+                        ]
+                    finally:
+                        if optional_cap is not None:
+                            provider.request_limit = previous_limit
                 except ProviderError as exc:
                     # A historical provider hole must not destroy an otherwise valid
                     # refresh. Do not apply this to today: current-day discovery is
@@ -387,7 +405,7 @@ def _load_prediction_ledger(store):
     extra_names = ["feed.json", "ledger.json"]
     if optional_snapshot:
         extra_names.append(optional_snapshot)
-    if candidate_month_asset in assets:
+    if candidate_month_asset in assets and os.getenv("MORNING_REFRESH", "").lower() != "true":
         extra_names.append(candidate_month_asset)
     store.download(
         extra_names=tuple(extra_names),
@@ -833,7 +851,8 @@ def _publish_predictions(
         doubles_picks=doubles_picks, doubles_report=doubles_report,
         public_offer_day=public_offer_day,
     )
-    paired_shadow_enabled = os.getenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "").lower() == "true"
+    paired_shadow_enabled = (os.getenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "").lower() == "true"
+                             and _optional_allowed("paired_capture"))
     paired_sections = {
         key: feed.get(key, []) for key in ("top_daily_picks", "prime_picks", "value_picks")
     } if paired_shadow_enabled else {}
@@ -925,104 +944,135 @@ def _publish_predictions(
     # Persist the complete pre-match singles selector universe for chronological
     # replay. Monthly gzip partitions keep release asset count bounded while
     # preserving every generated snapshot. Outcomes are deliberately absent.
-    candidate_snapshot = clean(build_selection_candidate_snapshot(
-        predictions, generated_at=now, public_offer_day=public_offer_day,
-    ))
-    candidate_month_path = store.directory / f"selection_candidates_{now:%Y-%m}.json.gz"
-    candidate_history = {"schema": 1, "month": f"{now:%Y-%m}", "snapshots": []}
-    if candidate_month_path.exists():
-        with gzip.open(candidate_month_path, "rt", encoding="utf-8") as handle:
-            existing = json.load(handle)
-        if not isinstance(existing, dict) or not isinstance(existing.get("snapshots"), list):
-            raise ValueError("Invalid selection candidate history; refusing to overwrite replay evidence")
-        candidate_history = existing
-    # The owner approved prospective selector shadow, NOT public champion
-    # promotion. Reuse the existing single-writer private monthly candidate
-    # partition instead of creating a new ledger, scheduler, API or writer.
-    new_market_rank_shadow = None
-    if os.getenv("TBT_MARKET_RANK_SHADOW_ENABLED", "").lower() == "true":
-        try:
-            from tbt.services.market_rank_shadow import (
-                build_market_rank_shadow, first_day_shadow)
-            frozen = first_day_shadow(candidate_history, public_offer_day=public_offer_day)
-            if frozen is None:
-                new_market_rank_shadow, shadow_counts = build_market_rank_shadow(
-                    predictions, observed_at=now,
-                    public_offer_day=public_offer_day,
-                    champion_sha256=champion_sha256,
-                )
-                if new_market_rank_shadow is not None:
-                    candidate_snapshot["market_rank_shadow"] = new_market_rank_shadow
-                print(json.dumps({"market_rank_shadow_capture": {
-                    "status": "FIRST_CAPTURE_PREPARED" if new_market_rank_shadow else "NO_PRESTART_SINGLES",
-                    "counts": shadow_counts, "public_offer_day": public_offer_day,
-                    "incremental_provider_requests": 0,
-                    "production_modified": False,
-                }}), flush=True)
+    archive_ready = False
+    try:
+        if not _optional_allowed("selection_diagnostics"):
+            raise MemoryError("morning memory budget")
+        candidate_snapshot = clean(build_selection_candidate_snapshot(
+            predictions, generated_at=now, public_offer_day=public_offer_day,
+        ))
+        candidate_month_path = store.directory / f"selection_candidates_{now:%Y-%m}.json.gz"
+        candidate_history = {"schema": 1, "month": f"{now:%Y-%m}", "snapshots": []}
+        if morning_refresh and os.getenv("MORNING_REFRESH", "").lower() == "true":
+            if candidate_month_path.name in store._asset_names():
+                from tempfile import TemporaryDirectory
+                with TemporaryDirectory() as directory:
+                    reader = ReleaseStore(store.repository, store.tag, Path(directory))
+                    reader.download(extra_names=(candidate_month_path.name,), required_names=(candidate_month_path.name,))
+                    import shutil
+                    shutil.copyfile(reader.directory / candidate_month_path.name, candidate_month_path)
             else:
-                print(json.dumps({"market_rank_shadow_capture": {
-                    "status": "FROZEN_DAY_UNCHANGED",
-                    "public_offer_day": public_offer_day,
-                    "original_sha256": frozen["sha256"],
-                    "incremental_provider_requests": 0,
-                    "production_modified": False,
-                }}), flush=True)
-        except Exception as exc:
-            # Report research failure; do not block a valid public prediction
-            # transaction or silently mark a failed shadow capture as success.
-            print(json.dumps({"warning": "market_rank_shadow_capture_failed",
-                              "error_type": type(exc).__name__,
-                              "detail": str(exc)[:280],
-                              "production_modified": False}), flush=True)
-    # Offer SHADOW testing: virtual, never-published picks in categories the
-    # admin 'Ponuka' excludes. Frozen once per betting day; research only.
-    if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true":
-        try:
-            from tbt.services.offer_shadow import build_offer_shadow, first_day_capture
-            if first_day_capture(candidate_history, public_offer_day=public_offer_day) is None:
-                offer_shadow = build_offer_shadow(
-                    predictions, observed_at=now, public_offer_day=public_offer_day,
-                    extra_variants={"aces_all_levels": ace_shadow_rows or [],
-                                    "aces_line_first": line_first_shadow_rows or []})
-                if offer_shadow is not None:
-                    candidate_snapshot["offer_shadow"] = offer_shadow
-                    print(json.dumps({"offer_shadow_capture": {
-                        k: len(v) for k, v in offer_shadow["variants"].items()}}), flush=True)
-        except Exception as exc:
-            print(json.dumps({"warning": "offer_shadow_capture_failed",
-                              "error_type": type(exc).__name__,
-                              "detail": str(exc)[:280]}), flush=True)
-    paired_capture = None
-    if paired_shadow_enabled:
-        try:
-            from paired_market_shadow import FIELD, build_capture
-            if paired_candidate_predictions:
-                paired_capture, counts = build_capture(
-                    candidate_history, predictions, paired_candidate_predictions, paired_sections,
-                    observed_at=now, public_offer_day=public_offer_day,
-                    champion_sha256=champion_sha256,
-                    candidate_sha256=sha256(paired_candidate_path.read_bytes()).hexdigest(),
-                )
-                if paired_capture is not None:
-                    candidate_snapshot[FIELD] = paired_capture
-                status = "PREPARED" if paired_capture else "NO_NEW_VERIFIED_PRICE_PAIRS"
-            else:
-                status, counts = "NO_ACTIVE_CANDIDATE_PREDICTIONS", {}
-            print(json.dumps({"paired_market_capture": {"status": status, "counts": counts}}),
-                  flush=True)
-        except Exception as exc:
-            print(json.dumps({"warning": "paired_market_capture_failed",
-                              "error_type": type(exc).__name__}), flush=True)
-    candidate_history["snapshots"].append(candidate_snapshot)
-    with gzip.open(candidate_month_path, "wt", encoding="utf-8", compresslevel=6) as handle:
-        json.dump(clean(candidate_history), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+                candidate_month_path.unlink(missing_ok=True)
+        if candidate_month_path.exists():
+            with gzip.open(candidate_month_path, "rt", encoding="utf-8") as handle:
+                existing = json.load(handle)
+            if not isinstance(existing, dict) or not isinstance(existing.get("snapshots"), list):
+                raise ValueError("Invalid selection candidate history; refusing to overwrite replay evidence")
+            candidate_history = existing
+        # The owner approved prospective selector shadow, NOT public champion
+        # promotion. Reuse the existing single-writer private monthly candidate
+        # partition instead of creating a new ledger, scheduler, API or writer.
+        new_market_rank_shadow = None
+        if os.getenv("TBT_MARKET_RANK_SHADOW_ENABLED", "").lower() == "true" and _optional_allowed("market_rank_shadow"):
+            try:
+                from tbt.services.market_rank_shadow import (
+                    build_market_rank_shadow, first_day_shadow)
+                frozen = first_day_shadow(candidate_history, public_offer_day=public_offer_day)
+                if frozen is None:
+                    new_market_rank_shadow, shadow_counts = build_market_rank_shadow(
+                        predictions, observed_at=now,
+                        public_offer_day=public_offer_day,
+                        champion_sha256=champion_sha256,
+                    )
+                    if new_market_rank_shadow is not None:
+                        candidate_snapshot["market_rank_shadow"] = new_market_rank_shadow
+                    print(json.dumps({"market_rank_shadow_capture": {
+                        "status": "FIRST_CAPTURE_PREPARED" if new_market_rank_shadow else "NO_PRESTART_SINGLES",
+                        "counts": shadow_counts, "public_offer_day": public_offer_day,
+                        "incremental_provider_requests": 0,
+                        "production_modified": False,
+                    }}), flush=True)
+                else:
+                    print(json.dumps({"market_rank_shadow_capture": {
+                        "status": "FROZEN_DAY_UNCHANGED",
+                        "public_offer_day": public_offer_day,
+                        "original_sha256": frozen["sha256"],
+                        "incremental_provider_requests": 0,
+                        "production_modified": False,
+                    }}), flush=True)
+            except Exception as exc:
+                # Report research failure; do not block a valid public prediction
+                # transaction or silently mark a failed shadow capture as success.
+                print(json.dumps({"warning": "market_rank_shadow_capture_failed",
+                                  "error_type": type(exc).__name__,
+                                  "detail": str(exc)[:280],
+                                  "production_modified": False}), flush=True)
+        if os.getenv("BLINQ_SELECTION_V2_SHADOW", "false").strip().lower() == "true":
+            try:
+                from selection_v2_shadow import FIELD, capture
+                frozen_v2 = capture(candidate_snapshot, candidate_history, public_offer_day)
+                if frozen_v2 is not None:
+                    candidate_snapshot[FIELD] = frozen_v2
+                    print(json.dumps({"selection_v2_shadow_prepared": len(frozen_v2["picks"]),
+                                      "betting_day": public_offer_day}), flush=True)
+            except Exception as exc:
+                print(json.dumps({"selection_v2_shadow_failed": type(exc).__name__}), flush=True)
+        # Offer SHADOW testing: virtual, never-published picks in categories the
+        # admin 'Ponuka' excludes. Frozen once per betting day; research only.
+        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
+            try:
+                from tbt.services.offer_shadow import build_offer_shadow, first_day_capture
+                if first_day_capture(candidate_history, public_offer_day=public_offer_day) is None:
+                    offer_shadow = build_offer_shadow(
+                        predictions, observed_at=now, public_offer_day=public_offer_day,
+                        extra_variants={"aces_all_levels": ace_shadow_rows or [],
+                                        "df_main_draw_paused": [r for r in ace_shadow_rows or [] if r.get("paused_main_draw")],
+                                        "aces_line_first": line_first_shadow_rows or []})
+                    if offer_shadow is not None:
+                        candidate_snapshot["offer_shadow"] = offer_shadow
+                        print(json.dumps({"offer_shadow_capture": {
+                            k: len(v) for k, v in offer_shadow["variants"].items()}}), flush=True)
+            except Exception as exc:
+                print(json.dumps({"warning": "offer_shadow_capture_failed",
+                                  "error_type": type(exc).__name__,
+                                  "detail": str(exc)[:280]}), flush=True)
+        paired_capture = None
+        if paired_shadow_enabled:
+            try:
+                from paired_market_shadow import FIELD, build_capture
+                if paired_candidate_predictions:
+                    paired_capture, counts = build_capture(
+                        candidate_history, predictions, paired_candidate_predictions, paired_sections,
+                        observed_at=now, public_offer_day=public_offer_day,
+                        champion_sha256=champion_sha256,
+                        candidate_sha256=sha256(paired_candidate_path.read_bytes()).hexdigest(),
+                    )
+                    if paired_capture is not None:
+                        candidate_snapshot[FIELD] = paired_capture
+                    status = "PREPARED" if paired_capture else "NO_NEW_VERIFIED_PRICE_PAIRS"
+                else:
+                    status, counts = "NO_ACTIVE_CANDIDATE_PREDICTIONS", {}
+                print(json.dumps({"paired_market_capture": {"status": status, "counts": counts}}),
+                      flush=True)
+            except Exception as exc:
+                print(json.dumps({"warning": "paired_market_capture_failed",
+                                  "error_type": type(exc).__name__}), flush=True)
+        candidate_history["snapshots"].append(candidate_snapshot)
+        with gzip.open(candidate_month_path, "wt", encoding="utf-8", compresslevel=6) as handle:
+            json.dump(clean(candidate_history), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        archive_ready = True
+    except Exception as exc:
+        if not morning_refresh:
+            raise
+        print(json.dumps({"warning": "selection_diagnostics_skipped", "error_type": type(exc).__name__}), flush=True)
 
     bundle = [
         store.directory / "ledger.json",
         store.directory / "feed.json",
         store.directory / "daily_offer_snapshot.json",
-        candidate_month_path,
     ]
+    if archive_ready and not morning_refresh:
+        bundle.append(candidate_month_path)
     if isinstance(comparator_artifact, dict):
         comparator_path = store.directory / "comparator.json.gz"
         with gzip.open(comparator_path, "wt", encoding="utf-8", compresslevel=6) as handle:
@@ -1046,6 +1096,14 @@ def _publish_predictions(
         before_upload=_telegram_offer_before_upload,
         remove_names=("comparator.json.gz",) if not isinstance(comparator_artifact, dict) else (),
     )
+    if not archive_ready:
+        return feed
+    if morning_refresh:
+        try:
+            store.upload_bundle([candidate_month_path])
+        except Exception as exc:
+            print(json.dumps({"warning": "selection_archive_upload_failed", "error_type": type(exc).__name__}), flush=True)
+            return feed
     if paired_shadow_enabled:
         try:
             from paired_market_shadow import compare, verified_captures
@@ -1080,14 +1138,14 @@ def _publish_predictions(
         except Exception as exc:
             print(json.dumps({"warning": "paired_market_readback_or_evaluation_failed",
                               "error_type": type(exc).__name__}), flush=True)
-    if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true":
+    if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
         try:
             _publish_offer_shadow(candidate_history, settlement_source, now)
         except Exception as exc:
             print(json.dumps({"warning": "offer_shadow_publish_failed",
                               "error_type": type(exc).__name__,
                               "detail": str(exc)[:280]}), flush=True)
-    if os.getenv("TBT_MARKET_RANK_SHADOW_ENABLED", "").lower() == "true":
+    if os.getenv("TBT_MARKET_RANK_SHADOW_ENABLED", "").lower() == "true" and _optional_allowed("market_rank_shadow"):
         try:
             from tbt.services.market_rank_shadow import (
                 first_day_shadow, settled_comparison, markdown_summary)
@@ -1177,21 +1235,24 @@ def _require_training_backup_gate(*, read_only_frozen: bool = False) -> dict:
         ) from exc
 
 
-def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history_dir, sg_context=None):
-    if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() == "true":
-        try:
-            from build_point_model_shadow import capture_morning
-            from tbt.models.point_anchor import MODEL_SHA
-            use_champion = sha256(champion.read_bytes()).hexdigest() == MODEL_SHA
-            counts = capture_morning(upcoming, predictions if use_champion else challenger_predictions,
-                                     champion if use_champion else candidate_path, history_dir,
-                                     **({"sg_context": sg_context} if sg_context else {}))
-            message = {"point_model_shadow": counts}
-            if counts["computed_before_start"] < counts["eligible"]:
-                message["warning"] = "point_model_shadow_partial"
-            print(json.dumps(message), flush=True)
-        except Exception as exc:
-            print(json.dumps({"warning": "point_model_shadow_failed", "error_type": type(exc).__name__}), flush=True)
+def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history, sg_context=None, weather=None):
+    if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() != "true" or not _optional_allowed("point_handoff"):
+        print("::notice::Point shadow handoff skipped")
+        return
+    try:
+        from hashlib import file_digest
+        from point_shadow_job import stage
+        from tbt.models.point_anchor import MODEL_SHA
+        with champion.open("rb") as source:
+            champion_sha = file_digest(source, "sha256").hexdigest()
+        if champion_sha != MODEL_SHA:
+            with candidate_path.open("rb") as source:
+                if file_digest(source, "sha256").hexdigest() != MODEL_SHA:
+                    raise ValueError("Frozen candidate unavailable")
+        rows = predictions if champion_sha == MODEL_SHA else challenger_predictions
+        stage(upcoming, rows, history, sg_context, weather, MODEL_SHA)
+    except Exception as exc:
+        print(json.dumps({"warning": "point_model_shadow_failed", "error_type": type(exc).__name__}), flush=True)
 
 
 def main():
@@ -1232,6 +1293,8 @@ def main():
     parser.add_argument("--frozen-backed-compute", action="store_true",
                         help="Protected training only: fit from immutable local snapshot without writer lock")
     args = parser.parse_args()
+    if args.morning_refresh:
+        os.environ["MORNING_REFRESH"] = "true"
     # Issue #405: the metric flag alone is NOT operator approval or rollback proof.
     # Fail before any canonical/model release read or write, or provider request.
     if args.promote:
@@ -1584,8 +1647,10 @@ def main():
     shadow_ledger = []
     shadow_report = {}
     shadow_enabled = False
+    candidate_dir = cache / "candidate-shadow"
     try:
-        candidate_dir = cache / "candidate-shadow"
+        if not _optional_allowed("challenger_load"):
+            raise MemoryError("morning memory budget")
         candidate_store = ReleaseStore(
             args.data_repository, "tbt-model-candidate-v1", candidate_dir
         )
@@ -1717,11 +1782,20 @@ def main():
     budget = LocalRequestBudget(history_dir / "local_request_budget.sqlite", duration_seconds=7200)
     provider = RapidTennisClient(request_budget=budget)
     provider.request_limit = allowance
+    if args.morning_refresh:
+        provider.retry_attempts = 3
+        if os.getenv("BLINQ_ODDS_RECOVERY") == "true":
+            provider.odds_attempt_limit = 150
+    from morning_prices import reserved_for_winners
+    odds_reserve = reserved_for_winners(allowance) if args.morning_refresh else 0
+    if odds_reserve:
+        provider.historical_request_limit = allowance - odds_reserve
     now = datetime.now(timezone.utc)
     refresh_error = None
     upcoming = []
     row_quarantine = []
     odds_report = None
+    prop_client = None
     ace_picks = []
     ace_report = None
     propline_aces_shadow_result = {"status": "NOT_ENABLED"}
@@ -1797,18 +1871,30 @@ def main():
         # Owner 27.11: pending ACES/DF bets whose match is older than the
         # refresh window are retried by re-reading their own day (max 10 days,
         # in-memory only, canonical history stays read-only).
-        matches, ace_backfill_report = _backfill_pending_ace_df_days(
-            provider, prediction_ledger, matches, now
-        )
-        print(json.dumps({"ace_df_settlement_backfill": ace_backfill_report}), flush=True)
-        # Settlement has priority over fresh market discovery: fetch whole-match
-        # Aces/DF counts only for already-issued, still-pending ACES/DF bets.
-        ace_df_settlement_stats_report = _enrich_pending_ace_df_settlement_stats(
-            provider, prediction_ledger, matches, now=now
-        )
-        print(json.dumps({
-            "ace_df_settlement_statistics": ace_df_settlement_stats_report
-        }, ensure_ascii=False), flush=True)
+        # This is a local cap for optional collection. The shared budget is charged per request.
+        provider.request_limit = max(provider.request_count, allowance - odds_reserve)
+        try:
+            if not _optional_allowed("settlement_statistics"):
+                raise MemoryError("morning memory budget")
+            matches, ace_backfill_report = _backfill_pending_ace_df_days(
+                provider, prediction_ledger, matches, now
+            )
+            print(json.dumps({"ace_df_settlement_backfill": ace_backfill_report}), flush=True)
+            # Settlement has priority over fresh market discovery: fetch whole-match
+            # Aces/DF counts only for already-issued, still-pending ACES/DF bets.
+            ace_df_settlement_stats_report = _enrich_pending_ace_df_settlement_stats(
+                provider, prediction_ledger, matches, now=now
+            )
+            print(json.dumps({
+                "ace_df_settlement_statistics": ace_df_settlement_stats_report
+            }, ensure_ascii=False), flush=True)
+        except Exception as exc:
+            if not args.morning_refresh:
+                raise
+            ace_df_settlement_stats_report = {"deferred": True, "error_type": type(exc).__name__}
+            print(json.dumps({"warning": "settlement_statistics_deferred", **ace_df_settlement_stats_report}), flush=True)
+        finally:
+            provider.request_limit = allowance
         for tour in ("atp", "wta"):
             upcoming.extend(provider.upcoming(tour, now.date(), now.date() + timedelta(days=3)))
 
@@ -1871,16 +1957,9 @@ def main():
         doubles_predictions, doubles_model_report = build_doubles_predictions(
             doubles_history, doubles_upcoming, now=now
         )
+        del doubles_history
         _memory_checkpoint("doubles_built")
         doubles_odds_report = {}
-        if args.doubles_odds_max_events and doubles_predictions:
-            doubles_predictions, doubles_odds_report = enrich_current_betting_day_odds(
-                provider, doubles_predictions, now=selection_now,
-                max_events=args.doubles_odds_max_events, provider_id=1,
-                timezone_name="Europe/Bratislava", start_hour=args.betting_day_start_hour,
-                candidate_min_probability=0.55, candidate_min_data_depth=0.35,
-                candidate_min_surface_matches=2,
-            )
         # Odds-first for ACES/DF/GAMES/SETS: obtain actual available offers
         # BEFORE evaluating their projection models. Match Winner continues to
         # use its independent qualification rules and shares cached payloads.
@@ -1928,60 +2007,64 @@ def main():
         # Only the first snapshot for a model-pair/fixture is retained. Results
         # are settled later from canonical completed history.
         challenger_predictions = []
-        if shadow_store is not None:
-            challenger_predictions = (
-                predict(
-                    challenger_model, matches, upcoming, now=prediction_now,
-                    atp_leaderboards=atp_leaderboards,
-                    atp_rank_history=atp_rank_history,
-                    wta_rank_history=wta_rank_history,
-                    wta_season_stats=wta_season_stats,
+        try:
+            if shadow_store is not None and _optional_allowed("challenger_capture"):
+                challenger_predictions = (
+                    predict(
+                        challenger_model, matches, upcoming, now=prediction_now,
+                        atp_leaderboards=atp_leaderboards,
+                        atp_rank_history=atp_rank_history,
+                        wta_rank_history=wta_rank_history,
+                        wta_season_stats=wta_season_stats,
+                    )
+                    if shadow_enabled else []
                 )
-                if shadow_enabled else []
-            )
-            from active_shadow_capture import update_active_shadow
-            # Do not backdate a captured prediction to inference start: the
-            # challenger and comparator may have taken minutes to finish.
-            # A fixture which began during inference must fail the pre-match
-            # guard in update_shadow_ledger instead of entering the cohort.
-            shadow_capture_now = datetime.now(timezone.utc)
-            shadow_ledger = update_active_shadow(
-                shadow_ledger,
-                production_predictions=predictions,
-                challenger_predictions=challenger_predictions,
-                completed_matches=matches,
-                production_model_version=str(getattr(model, "version", "") or ""),
-                challenger_model_version=challenger_version if shadow_enabled else "",
-                now=shadow_capture_now,
-            )
-            if shadow_enabled:
-                shadow_report = build_shadow_report(
+                from active_shadow_capture import update_active_shadow
+                # Do not backdate a captured prediction to inference start: the
+                # challenger and comparator may have taken minutes to finish.
+                # A fixture which began during inference must fail the pre-match
+                # guard in update_shadow_ledger instead of entering the cohort.
+                shadow_capture_now = datetime.now(timezone.utc)
+                shadow_ledger = update_active_shadow(
                     shadow_ledger,
+                    production_predictions=predictions,
+                    challenger_predictions=challenger_predictions,
+                    completed_matches=matches,
                     production_model_version=str(getattr(model, "version", "") or ""),
-                    challenger_model_version=challenger_version,
+                    challenger_model_version=challenger_version if shadow_enabled else "",
+                    now=shadow_capture_now,
                 )
-                shadow_report["generated_at_utc"] = shadow_capture_now.isoformat()
-                write_json(shadow_dir / "shadow_ledger.json", shadow_ledger)
-                write_json(shadow_dir / "shadow_report.json", clean(shadow_report))
-                shadow_store.upload_bundle([
-                    shadow_dir / "shadow_ledger.json",
-                    shadow_dir / "shadow_report.json",
-                ])
-                print(json.dumps({
-                    "shadow_evaluation": {
-                        "production": str(getattr(model, "version", "") or ""),
-                        "challenger": challenger_version,
-                        "captured": shadow_report.get("cohort", {}).get("captured", 0),
-                        "settled": shadow_report.get("cohort", {}).get("settled", 0),
-                        "minimum_for_review": shadow_report.get("cohort", {}).get("minimum_for_review", 200),
-                        "ready_for_promotion_review": shadow_report.get("gate", {}).get("ready_for_promotion_review", False),
-                    }
-                }, ensure_ascii=False), flush=True)
+                if shadow_enabled:
+                    shadow_report = build_shadow_report(
+                        shadow_ledger,
+                        production_model_version=str(getattr(model, "version", "") or ""),
+                        challenger_model_version=challenger_version,
+                    )
+                    shadow_report["generated_at_utc"] = shadow_capture_now.isoformat()
+                    write_json(shadow_dir / "shadow_ledger.json", shadow_ledger)
+                    write_json(shadow_dir / "shadow_report.json", clean(shadow_report))
+                    shadow_store.upload_bundle([
+                        shadow_dir / "shadow_ledger.json",
+                        shadow_dir / "shadow_report.json",
+                    ])
+                    print(json.dumps({
+                        "shadow_evaluation": {
+                            "production": str(getattr(model, "version", "") or ""),
+                            "challenger": challenger_version,
+                            "captured": shadow_report.get("cohort", {}).get("captured", 0),
+                            "settled": shadow_report.get("cohort", {}).get("settled", 0),
+                            "minimum_for_review": shadow_report.get("cohort", {}).get("minimum_for_review", 200),
+                            "ready_for_promotion_review": shadow_report.get("gate", {}).get("ready_for_promotion_review", False),
+                        }
+                    }, ensure_ascii=False), flush=True)
+        except Exception as exc:
+            challenger_predictions = []
+            print(json.dumps({"warning": "challenger_capture_failed", "error_type": type(exc).__name__}), flush=True)
 
         # Optional v7.2.1 shadow is isolated from the existing challenger.
         # Scores already-discovered fixtures using local model/history only:
         # no second provider sweep, no effect on the public feed or LIVE radar.
-        if os.getenv("BLINQ_FROZEN_721_SHADOW_ENABLED", "").strip().lower() == "true":
+        if os.getenv("BLINQ_FROZEN_721_SHADOW_ENABLED", "").strip().lower() == "true" and _optional_allowed("frozen_shadow"):
             try:
                 from frozen_721_shadow_capture import capture_frozen_721_shadow
                 frozen_shadow_result = capture_frozen_721_shadow(
@@ -2060,7 +2143,7 @@ def main():
         ace_winner_picks, ace_winner_report = select_ace_winner_picks(
             matches, ace_predictions, now=selection_now,
         )
-        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true":
+        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
             try:
                 from tbt.services.offer_shadow import build_ace_shadow
                 _memory_checkpoint("before_ace_shadow")
@@ -2084,24 +2167,35 @@ def main():
         # public market coverage must not be reduced merely to save requests.
         projection_odds_report = {}
         projection_market_cache = {}
+        projection_market_capture_times = {}
         available_projection_markets = {}
         projection_discovery_report = {}
         bookmaker_lines_by_event = {}
         prop_market_payloads = {}
+        market_guard_references = {}
+        if args.morning_refresh and projection_odds_cap:
+            wait = morning_publication_delay(datetime.now(timezone.utc), start_hour=args.betting_day_start_hour)
+            if wait > 15 * 60:
+                time.sleep(wait - 15 * 60)
+            selection_now = morning_selection_now(datetime.now(timezone.utc), start_hour=args.betting_day_start_hour)
         if projection_odds_cap:
-            # Both market discovery and Match Winner share the SAME global
-            # RapidAPI limit. Reserve a third of the available quota (up to 40
-            # requests) for otherwise-unpriced Match Winner candidates; the
-            # prefetch cache already covers overlapping events at zero cost.
-            remaining_total = (max(0, int(provider.request_limit) - int(provider.request_count))
-                               if provider.request_limit is not None else 2 * projection_odds_cap)
-            reserved_match_winner = min(40, remaining_total // 3)
-            remaining = max(0, remaining_total - reserved_match_winner)
-            available_odds_calls = min(projection_odds_cap, remaining)
+            # Price eligible singles first. The prop scan reuses the exact same payloads.
+            remaining_total = max(0, allowance - provider.request_count)
+            reserved_match_winner = min(remaining_total, odds_reserve)
+            predictions, odds_report = enrich_current_betting_day_odds(
+                provider, predictions, now=selection_now,
+                max_events=projection_odds_cap, provider_id=1,
+                timezone_name="Europe/Bratislava",
+                start_hour=args.betting_day_start_hour,
+                quarantine=row_quarantine if args.morning_refresh else None,
+                prefetched_payloads=projection_market_cache,
+                prefetched_at=projection_market_capture_times,
+            )
+            available_odds_calls = projection_odds_cap
             (projection_market_cache, available_projection_markets,
              projection_discovery_report) = prefetch_projection_market_board(
                 provider, predictions, now=selection_now, max_events=available_odds_calls,
-                provider_id=1,
+                provider_id=1, captured_times=projection_market_capture_times, initial_payloads=projection_market_cache,
             )
             projection_discovery_report["remaining_request_budget_at_start"] = remaining_total
             projection_discovery_report["reserved_match_winner_requests"] = reserved_match_winner
@@ -2118,18 +2212,11 @@ def main():
             # API PRO contract first, then exact PropLine fallback only.
             projection_discovery_report["ace_df_real_odds_policy"] = "rapidapi_first_propline_fallback"
 
-            # Primary Match Winner enrichment runs first. PropLine is a true
-            # fallback: it may fill only contracts that provider 1 did not price.
-            # The same PropLine event/odds calls also cover Aces/DF/Sets/Games,
-            # so adding h2h fallback does not create a second board sweep.
-            predictions, odds_report = enrich_current_betting_day_odds(
-                provider, predictions, now=selection_now,
-                max_events=projection_odds_cap, provider_id=1,
-                timezone_name="Europe/Bratislava",
-                start_hour=args.betting_day_start_hour,
-                quarantine=row_quarantine if args.morning_refresh else None,
-                prefetched_payloads=projection_market_cache,
-            )
+            print(json.dumps({"primary_match_winner_enrichment": odds_report,
+                              "primary_odds_prefetch": projection_discovery_report,
+                              "primary_request_count": provider.request_count,
+                              "primary_request_limit": provider.request_limit,
+                              "primary_rate_limit_remaining": getattr(provider, "rate_limit_remaining", None)}, default=str), flush=True)
 
             # Paid/API requests only run as part of an explicitly authorized
             # refresh (the existing workflow auto-refresh gate is unchanged).
@@ -2160,7 +2247,7 @@ def main():
 
                 prop_client = PropLineClient(
                     prop_key,
-                    max_calls=PROVIDER_DAILY_PLAN_LIMIT - MIN_PROVIDER_REMAINING,
+                    max_calls=(150 if os.getenv("BLINQ_ODDS_RECOVERY") == "true" else PROVIDER_DAILY_PLAN_LIMIT - MIN_PROVIDER_REMAINING),
                     min_remaining=MIN_PROVIDER_REMAINING,
                 )
                 prop_market_payloads, prop_report = discover_propline_fallback(
@@ -2170,7 +2257,7 @@ def main():
 
                 match_winner_fallback_attached = 0
                 doubles_match_winner_fallback_attached = 0
-                for target_predictions in (predictions, doubles_predictions):
+                for target_predictions in (predictions,):
                     for index, row in enumerate(target_predictions):
                         event_id = str(row.get("event_id") or "").strip()
                         if not event_id:
@@ -2195,26 +2282,14 @@ def main():
                                 str(quote.get("captured_at") or "").replace("Z", "+00:00")
                             )
                             if captured_at.tzinfo is None:
-                                captured_at = captured_at.replace(tzinfo=timezone.utc)
+                                continue
                         except (TypeError, ValueError):
-                            captured_at = selection_now
+                            continue
+                        market.update(quote.get("provenance") or {})
                         enriched = attach_match_winner_market(
                             row, market, captured_at=captured_at,
                             provider_id=2, betting_day=odds_report.get("betting_day"),
                         )
-                        provenance = {
-                            "source": "propline",
-                            "bookmaker": quote.get("bookmaker"),
-                            "provider_event_id": quote.get("provider_event_id"),
-                        }
-                        if isinstance(enriched.get("match_winner_market"), dict):
-                            enriched["match_winner_market"].update(provenance)
-                        if isinstance(enriched.get("betting"), dict):
-                            enriched["betting"].update({
-                                "odds_source": "propline",
-                                "odds_bookmaker": quote.get("bookmaker"),
-                                "odds_provider_event_id": quote.get("provider_event_id"),
-                            })
                         target_predictions[index] = enriched
                         if row.get("prediction_family") == "doubles":
                             doubles_match_winner_fallback_attached += 1
@@ -2240,6 +2315,7 @@ def main():
                     "propline_aces_df_sets_games",
                 ]
                 prop_report["clv_followup"] = "published_offer_priority"
+                market_guard_references = prop_report.pop("match_winner_shadow_references", {})
                 projection_discovery_report["propline"] = prop_report
                 print(json.dumps({"propline_market_audit": prop_report}, ensure_ascii=False), flush=True)
             else:
@@ -2251,7 +2327,7 @@ def main():
         # Read-only model/market shadow capture; shares the existing guarded
         # provider refresh, canonical writer lock and private shadow release.
         # No new API calls, model promotion, or public prediction mutation.
-        if os.getenv("BLINQ_MARKET_A0_SHADOW_ENABLED", "").strip().lower() == "true":
+        if os.getenv("BLINQ_MARKET_A0_SHADOW_ENABLED", "").strip().lower() == "true" and _optional_allowed("market_shadow"):
             if shadow_store is None:
                 print(json.dumps({"market_a0_private_shadow": {
                     "status": "BLOCKED_EXISTING_SHADOW_STORE_UNAVAILABLE",
@@ -2282,6 +2358,14 @@ def main():
 
         # Doubles selection is performed only after both trusted H2H providers
         # have had the chance to price an otherwise eligible fixture.
+        if args.doubles_odds_max_events and doubles_predictions:
+            doubles_predictions, doubles_odds_report = enrich_current_betting_day_odds(
+                provider, doubles_predictions, now=selection_now,
+                max_events=args.doubles_odds_max_events, provider_id=1,
+                timezone_name="Europe/Bratislava", start_hour=args.betting_day_start_hour,
+                candidate_min_probability=0.55, candidate_min_data_depth=0.35,
+                candidate_min_surface_matches=2, prefetched_at={},
+            )
         doubles_picks, doubles_selection_report = select_doubles_picks(doubles_predictions)
         doubles_report = {
             "history": doubles_history_state,
@@ -2311,7 +2395,7 @@ def main():
         # Aces line-first candidate (PR #1798): virtual Shadow-testing rows only.
         # Reuses already captured Prop-Line offers and the RapidAPI cache
         # (0 new provider requests); never feeds the champion or TOP/Value.
-        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true":
+        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
             try:
                 _memory_checkpoint("before_line_first_shadow")
                 from aces_line_first import project_candidates, select_candidate
@@ -2373,7 +2457,7 @@ def main():
         # Owner-approved research only. Model probability/EV is attached to
         # archived N+ bookmaker quotes in the EXISTING private shadow release;
         # production ESÁ/O-U selector, published feed and KPI never see it.
-        if (args.morning_refresh and os.getenv(
+        if (args.morning_refresh and _optional_allowed("propline_capture") and os.getenv(
                 "BLINQ_PROPLINE_ACES_SHADOW_ENABLED", "").strip().lower() == "true"):
             if shadow_store is None:
                 propline_aces_shadow_result = {
@@ -2506,6 +2590,27 @@ def main():
                 "published_selected": len(sg_picks),
                 "priced_selection_policy": "odds_first_exact_market_then_model_independent_top10",
             }
+        if args.morning_refresh:
+            # A single job waits without spending provider requests, then publishes.
+            delay = morning_publication_delay(
+                datetime.now(timezone.utc), start_hour=args.betting_day_start_hour
+            )
+            if delay:
+                print(json.dumps({"morning_publish_wait_seconds": round(delay, 1)}), flush=True)
+                time.sleep(delay)
+            # Reuse the already-authorized PropLine client; no new board discovery,
+            # no fresh client/quota reset, no requests in deploy-only recovery.
+            if prop_client is not None:
+                from tbt.services.match_winner_quote import refresh_stale_h2h
+                predictions, freshness = refresh_stale_h2h(
+                    prop_client, predictions, prediction_ledger, prior_feed,
+                    now=datetime.now(timezone.utc), attach=attach_match_winner_market,
+                    extract=extract_match_winner_odds, max_calls=150,
+                )
+                print(json.dumps({"match_winner_prepublish_freshness": freshness}), flush=True)
+            from morning_prices import refresh_stale_primary
+            predictions = refresh_stale_primary(provider, predictions, prediction_ledger, prior_feed,
+                                                datetime.now(timezone.utc), clock=lambda: datetime.now(timezone.utc))
     except Exception as exc:
         refresh_error = exc
     finally:
@@ -2518,14 +2623,15 @@ def main():
         # Partial completed history is checkpointed, but no new prediction
         # feed is published from an incomplete refresh.
         raise refresh_error
-    if args.morning_refresh:
-        # A single job waits without spending provider requests, then publishes.
-        delay = morning_publication_delay(
-            datetime.now(timezone.utc), start_hour=args.betting_day_start_hour
-        )
-        if delay:
-            print(json.dumps({"morning_publish_wait_seconds": round(delay, 1)}), flush=True)
-            time.sleep(delay)
+    # Keep supplementary observations private; no PropLine winner price enters the serving feed.
+    observed_predictions = predictions
+    # BLINQ_PROPLINE_WINNER_FALLBACK (default true): until the primary API
+    # prices >=80 % of matches for 3 days in a row, PropLine median may still
+    # price Match Winner. Set to false for primary-only winner prices.
+    if os.getenv("BLINQ_PROPLINE_WINNER_FALLBACK", "true").strip().lower() == "false":
+        predictions = [({k: v for k, v in row.items() if k not in ("betting", "match_winner_market")}
+                        if (row.get("betting") or {}).get("provider_id") == 2 else row)
+                       for row in predictions]
     settlement_history = matches
     if current_only:
         settlement_cutoff = now - timedelta(days=14)
@@ -2590,15 +2696,35 @@ def main():
             else None
         ),
     )
+    if args.morning_refresh:
+        from morning_prices import source_summary
+        from morning_recovery import alert
+        summary = source_summary(observed_predictions, odds_report, feed.get("top_daily_picks", []), market_guard_references)
+        print(json.dumps({"morning_winner_sources": summary}), flush=True)
+        if summary["alerts"]:
+            alert("winner prices", ", ".join(summary["alerts"]))
+    if os.getenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "").strip().lower() == "true":
+        from tbt.services.match_winner_quote import shadow_record
+        references = market_guard_references
+        rows = [shadow_record(card, references.get(str(card.get("event_id") or "")))
+                for key in ("top_daily_picks", "value_picks") for card in feed.get(key, [])]
+        print(json.dumps({"match_winner_market_guard_shadow": [r for r in rows if r is not None]}), flush=True)
     target = ROOT / "api/data/feed.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     write_json(target, feed)
     if args.morning_refresh:
+        weather = {}
+        if os.getenv("BLINQ_WEATHER_SHADOW", "").lower()=="true" and _optional_allowed("weather"):
+            try:
+                from forecast_shadow import morning
+                weather=morning(upcoming,predictions,matches)
+            except Exception as exc:
+                print(json.dumps({"warning":"weather_shadow_failed","type":type(exc).__name__}),flush=True)
         _point_shadow_after_offer(upcoming, predictions, challenger_predictions, model_dir / "model.joblib",
-                                  candidate_dir / "model.joblib", history_dir,
+                                  candidate_dir / "model.joblib", matches,
                                   (feed.get("sg_picks", []), sg_picks, projection_market_cache, prop_market_payloads,
                                    (sg_report or {}).get("adaptive_confidence_floor", {}))
-                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None)
+                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather)
     refresh_report = {
         "row_quarantine": {"count": len(row_quarantine), "rows": row_quarantine},
         "requests": provider.request_count,

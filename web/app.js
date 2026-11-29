@@ -267,6 +267,11 @@
       'ČAS':'TIME','TURNAJ':'TOURNAMENT','ZÁPAS':'MATCH','PREDIKCIA':'PREDICTION','KURZ':'ODDS','PROJEKCIA':'PROJECTION','ISTOTA':'CONFIDENCE'
     },
     sk: {
+      'Your session changed. Please sign in again.':'Tvoja relácia sa zmenila. Prihlás sa znova.',
+      'The service returned an unreadable response. Please try again.':'Odpoveď služby sa nepodarilo načítať. Skús to znova.',
+      'Authentication response is invalid. Please try again.':'Prihlásenie sa nepodarilo overiť. Skús to znova.',
+      'Authentication request timed out.':'Čas na prihlásenie vypršal. Skús to znova.',
+      'Network request failed.':'Pripojenie sa nepodarilo. Skontroluj internet a skús to znova.',
       'Skip to content':'Preskočiť na obsah','Close navigation':'Zavrieť navigáciu','Open navigation':'Otvoriť navigáciu',
       'Main navigation':'Hlavná navigácia','Quick navigation':'Rýchla navigácia','Language versions':'Jazykové verzie',
       'Dashboard':'Prehľad','Prime Predictions':'ACCA','Comebacks':'ACCA','ACCA':'ACCA','TOP Predictions':'TOP','Value Predictions':'Value','Doubles':'Štvorhra','Ace Predictions':'Esá','S/G Predictions':'Sety / hry','Results':'Výsledky',
@@ -294,6 +299,11 @@
       'TBA':'Bude určené','ending':'končí'
     },
     cz: {
+      'Your session changed. Please sign in again.':'Tvoje relace se změnila. Přihlas se znovu.',
+      'The service returned an unreadable response. Please try again.':'Odpověď služby se nepodařilo načíst. Zkus to znovu.',
+      'Authentication response is invalid. Please try again.':'Přihlášení se nepodařilo ověřit. Zkus to znovu.',
+      'Authentication request timed out.':'Čas pro přihlášení vypršel. Zkus to znovu.',
+      'Network request failed.':'Připojení se nezdařilo. Zkontroluj internet a zkus to znovu.',
       'Preskočiť na obsah':'Přeskočit na obsah','BlinQ potrebuje JavaScript.':'BlinQ potřebuje JavaScript.','Dostupné od ELITE':'Dostupné od ELITE','Upgrade pre plný prístup.':'Upgrade pro plný přístup.',
       'Načítavam BlinQ Intelligence':'Načítám BlinQ Intelligence','Načítavam model · dáta · dnešné predikcie':'Načítám model · data · dnešní predikce','Hlavná navigácia':'Hlavní navigace','Rýchla navigácia':'Rychlá navigace',
       'Predikcie':'Predikce','Účet':'Účet','Člen':'Člen','Aktívne':'Aktivní','Admin centrum':'Admin centrum','Otvoriť menu účtu':'Otevřít menu účtu','Odhlásiť sa':'Odhlásit se','Ukončiť reláciu':'Ukončit relaci','TENISOVÁ ANALYTIKA':'TENISOVÁ ANALYTIKA','Prehľad':'Přehled','BlinQ prehľad':'BlinQ přehled',
@@ -6163,10 +6173,11 @@ function adminActivityRows(){
     const endpoints=Object.entries(report.endpoints||{}).map(([endpoint,results])=>`<tr><td>${escapeHtml(endpoint)}</td><td>${breakdown(results)}</td></tr>`).join('');
     const recent=(report.recent||[]).map(run=>`<li>${escapeHtml(new Date(run.ended_at).toLocaleString('sk-SK',{timeZone:'Europe/Bratislava'}))} · ${count(run.attempts)} pokusov${run.incomplete_runs?' · neúplná evidencia':''}</li>`).join('');
     return `<div class="admin-form-section">${title}<p>${count(report.runs)} behov · ${count(report.incomplete_runs)} s neúplnou evidenciou · ${count(report.attempts)} HTTP pokusov (${count(report.verified_attempts)} s overeným prínosom)</p>
-    <p>Overené nové zápasy ${count(report.new_matches)} · doplnenia zápasov podľa fáz ${count(report.enriched_matches)} · značky extras ${count(report.extras_markers)}</p>
+    <p>Overené nové zápasy ${count(report.new_matches)} · unikátne doplnené zápasy ${rate(report.unique_enriched_matches)} · značky extras ${count(report.extras_markers)}</p>
     <p>Doplnené polia · ${breakdown(report.fields)}</p><p>Konflikty a zamietnutia · ${breakdown(report.conflicts)} · ${breakdown(report.rejections)}</p>
     <p>Na 1 000 verifikovaných pokusov · polia ${rate(report.fields_per_1000)} · polia z API ${rate(report.paid_fields_per_1000)} · značky extras ${rate(report.extras_markers_per_1000)}</p>
     <div class="admin-table-wrap"><table class="admin-analytics-table"><thead><tr><th>Endpoint</th><th>HTTP výsledky</th></tr></thead><tbody>${endpoints}</tbody></table></div>
+    ${report.endpoint_yield?.length?`<details><summary>Výnos podľa endpointu a účelu</summary><div class="admin-table-wrap"><table class="admin-analytics-table"><thead><tr><th>Endpoint / účel</th><th>Význam</th><th>Volania</th><th>Prírastky</th><th>Na volanie / prah</th></tr></thead><tbody>${report.endpoint_yield.map(v=>`<tr><td>${escapeHtml(v.endpoint)} · ${escapeHtml(({serve:'Podanie/return',bp:'Brejkbaly',ace_df:'Esá/DF',extras:'Extras',identity:'Identita'})[v.purpose]||v.purpose)}</td><td>${escapeHtml(v.importance||'—')}</td><td>${count(v.calls)}</td><td>${count(v.units)}</td><td>${rate(v.yield)} / ${rate(v.target)}</td></tr>`).join('')}</tbody></table></div></details>`:''}
     ${Object.keys(report.cohorts||{}).length ? `<details><summary>Historické kohorty</summary><div class="admin-table-wrap"><table class="admin-analytics-table"><thead><tr><th>Kohorta</th><th>Kandidáti</th><th>Hodnoty/volanie</th><th>Stav</th><th>Obnoviť od (UTC)</th></tr></thead><tbody>${Object.entries(report.cohorts).map(([key,v])=>`<tr><td>${escapeHtml(key)}</td><td>${count(v.candidates)}</td><td>${rate(v.yield)}</td><td>${escapeHtml(v.candidates===0?'vyčerpaná':({productive:'pokračovanie',cooldown:'prestávka',pilot:'pilot',pilot_next_run:'nový pilot'}[v.status]||'čaká na pilot'))}</td><td>${escapeHtml(v.cooldown_until||'—')}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     <details><summary>Posledné behy</summary><ul>${recent}</ul></details></div>`;
   }
@@ -6230,6 +6241,7 @@ function adminActivityRows(){
       ['MATCH STATUS',Boolean(matchWorker.healthy),matchWorker.healthy?`EXT · ${Math.max(0,Number(matchWorker.age_seconds)||0)}s · 30m cadence`:(matchWorker.configured?'STALE':'TOKEN MISSING')],
       ['ACCOUNT CHECK',accountPolicy.enabled===false||Boolean(accountWorker.healthy),accountPolicy.enabled===false?'OFF':(accountWorker.healthy?`DAILY · ${Number(accountWorker.inactive||0)} inactive · ${Number(accountWorker.subscription_7||0)}/${Number(accountWorker.subscription_3||0)} expiry mail`:(accountWorker.configured?'STALE':'TOKEN MISSING'))],
       ['EMAIL / SMTP',accountPolicy.enabled===false||Boolean(smtp.configured),accountPolicy.enabled===false?'NOT NEEDED':(smtp.configured?(smtp.admin_recipient_configured?`READY · ${Number(smtp.admin_recipient_count||1)} admin`:'ADMIN EMAIL MISSING'):'NOT CONFIGURED')],
+      ['ITF STAGING',d.itf_staging?.available===true&&d.itf_staging?.status!=='blocked',d.itf_staging?.available===true?`${d.itf_staging.status==='blocked'?'STOP ≥48h':d.itf_staging.status==='clear'?'CLEAR':'PENDING'} · ${Number(d.itf_staging.pending_assets)} balíkov · AUTO ${d.itf_staging.auto_enabled?'ON':'OFF'}`:'NEDOSTUPNÉ / STALE'],
       ['DATA PROVIDER',Boolean(provider.configured),provider.configured?'CONFIGURED':'MISSING KEY'],
       ['ERRORS · 24H',ops.available!==false&&Number(counts.error||0)===0,ops.available===false?'NEDOSTUPNÉ':String(counts.error||0)],
     ];
@@ -9257,6 +9269,39 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return ids.size===1?[...ids][0]:'';
   }
 
+  function pointAnalysisHtml(result){
+    const card=result.match_context?.analysis_v2;
+    if(!card)return '';
+    const names=Object.fromEntries([result.player1,result.player2].map(p=>[p.player_id,p.name]));
+    const pair=card.players.map(id=>names[id]||'--');
+    const number=v=>typeof v==='number'?v.toFixed(1):'--';
+    const percent=v=>typeof v==='number'?number(v*100)+' %':'--';
+    const two=(v,format)=>Array.isArray(v)?v.map(format).join(' / '):'--';
+    const entries=(obj,format)=>obj&&typeof obj==='object'?Object.entries(obj).map(([k,v])=>k+' · '+format(v)):['--'];
+    const block=(key,label,lines)=>{
+      const n=card[key]?.matches;
+      return `<section><h5>${escapeHtml(label)}</h5><small>Zápasy · ${escapeHtml(Array.isArray(n)?n.join(' / '):String(n??'--'))}</small>${lines.map(line=>'<p>'+escapeHtml(String(line))+'</p>').join('')}</section>`;
+    };
+    const value=k=>card[k]?.value;
+    const f=value('favorite'),s=value('scenarios'),o=value('other_projections'),form=value('form_vs_elo');
+    const sides=(key,fn)=>Array.isArray(value(key))?value(key).map((v,i)=>pair[i]+' · '+fn(v)):['--'];
+    return `<article class="point-analysis"><h4>Analýza zápasu v2</h4><p>${escapeHtml(pair.join(' / '))}</p><div>${[
+      block('favorite','Favorit',[names[f?.player_id]||'--','Bodový model · '+two(f?.probabilities,percent),'BlinQ % · '+(names[result.match_context.selection_id]||'--')+' · '+percent(result.match_context.blinq_probability)]),
+      block('set_score','Skóre na sety',entries(value('set_score'),percent)),
+      block('scenarios','Scenáre',['Aspoň set · '+two(s?.at_least_one_set,percent),'Prvý set · '+two(s?.first_set,percent),'Obrat po strate setu · '+two(s?.comeback_given_first_set_loss,percent)]),
+      block('exact_score','Najpravdepodobnejšie skóre',[...(value('exact_score')?.match_top3?.slice(0,3).map(x=>x.scores.join(', ')+' · '+percent(x.probability))||['--']),...(value('exact_score')?.by_set||[]).map(x=>x.set+'. set · '+x.top.slice(0,3).map(v=>v.score+' ('+percent(v.probability_if_played)+')').join(', '))]),
+      block('serve_return','Podanie / return',sides('serve_return',v=>percent(v.serve_point)+' / '+percent(v.return_point))),
+      block('predicted_stats','Esá / dvojchyby / brejky',sides('predicted_stats',v=>[v.aces,v.double_faults,v.breaks].map(x=>number(x?.value)).join(' / '))),
+      block('other_projections','Gemy · over / under',entries(o?.totals,v=>percent(v.over)+' / '+percent(v.under))),
+      block('other_projections','Handicap gemov',entries(o?.handicap,v=>two(v,percent))),
+      block('other_projections','Aspoň jeden tiebreak',[percent(o?.tiebreak)]),
+      block('form_vs_elo','Forma oproti Elo',['Elo · '+two(form?.elo_probability,percent),'Odchýlka · '+two(form?.recent_win_rate_minus_expected,v=>typeof v==='number'?number(v*100)+' p. b.':'--')]),
+      block('head_to_head','Vzájomné zápasy',[two(value('head_to_head'),String)]),
+      block('opponent_style','Štýl súpera',[two(value('opponent_style'),String)]),
+      block('court_speed','Rýchlosť kurtu',[number(value('court_speed'))]),
+      ...(card.weather?['<section><h5>Počasie · Open-Meteo</h5><p>'+escapeHtml(card.weather.status==='indoor'?'⌂ Hala':('☁ '+number(card.weather.temperature_c)+' °C · vietor '+number(card.weather.wind_speed_kmh)+' km/h'))+'</p></section>']:[])
+    ].join('')}</div></article>`;
+  }
   function comparatorResultHtml(result){
     if(!result)return '';
     const p1=result.player1||{},p2=result.player2||{},a=p1.stats||{},b=p2.stats||{},h=result.h2h||{},fresh=result.artifact||{};
@@ -9279,7 +9324,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       ['BlinQ %',valid(context.blinq_probability)?pct(context.blinq_probability):'--'],
       [lcopy('Offer odds','Kurz z ponuky','Kurz z nabídky'),valid(context.odds)?num(context.odds,2):'--'],
     ];
-    const stat=(label,v1,v2,hint='')=>`<div class="comparator-stat-row"><span>${escapeHtml(label)}${hint?`<small>${escapeHtml(hint)}</small>`:''}</span><strong>${escapeHtml(String(v1))}</strong><strong>${escapeHtml(String(v2))}</strong></div>`;
+    const better=(a,b)=>valid(a)&&valid(b)&&Number(a)!==Number(b)?(Number(a)>Number(b)?1:2):0;
+    const stat=(label,v1,v2,hint='',best=0)=>`<div class="comparator-stat-row"><span>${escapeHtml(label)}${hint?`<small>${escapeHtml(hint)}</small>`:''}</span><strong class="${best===1?'compare-better':''}">${escapeHtml(String(v1))}</strong><strong class="${best===2?'compare-better':''}">${escapeHtml(String(v2))}</strong></div>`;
     const strip=x=>(x.recent_results||[]).length?(x.recent_results||[]).map(item=>`<span class="comparator-form-chip ${item.result==='W'?'won':'lost'}" title="${escapeHtml((item.result==='W'?lcopy('Win','Výhra','Výhra'):lcopy('Loss','Prehra','Prohra'))+' · '+String(item.surface||''))}">${item.result==='W'?'W':'L'}</span>`).join(''):`<small>${escapeHtml(lcopy('No verified results','Bez dostupných výsledkov','Bez dostupných výsledků'))}</small>`;
     const winRate=x=>Number(x?.matches)>0&&Number.isFinite(Number(x?.wins))?Math.max(0,Math.min(100,100*Number(x.wins)/Number(x.matches))):null;
     const bar=x=>winRate(x)===null?'':`<div class="comparator-win-meter" role="img" aria-label="${escapeHtml(lcopy('Win rate','Úspešnosť','Úspěšnost')+' '+num(winRate(x))+' %')}"><span style="width:${winRate(x).toFixed(1)}%"></span></div>`;
@@ -9354,6 +9400,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     };
     const marketRows=(key,label)=>{
       const data=result.markets?.[key],v1=data?.player1,v2=data?.player2;
+      if(data?.data_quality==='low_data')return `<article class="comparator-market-card"><h5>${escapeHtml(label)}</h5><p>-- · ${escapeHtml(lcopy('Insufficient data','Málo dát','Málo dat'))}</p></article>`;
       const estimate=x=>valid(x?.estimate)?num(x.estimate,1)+' · n='+num(x.samples)+' ('+lcopy('effective','efekt.','efekt.')+' '+num(x.effective_samples,1)+')':'—';
       const total=valid(data?.total_estimate)?num(data.total_estimate,1):'—';
       const maxEstimate=Math.max(Number(v1?.estimate)||0,Number(v2?.estimate)||0);
@@ -9372,7 +9419,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         <p>${escapeHtml(lcopy('Projected combined total','Projekcia spolu','Projekce celkem'))}: <b>${escapeHtml(total)}</b></p>
         <p>${escapeHtml(p1.name||'—')}: <small>${escapeHtml(evidence(v1))}</small></p>
         <p>${escapeHtml(p2.name||'—')}: <small>${escapeHtml(evidence(v2))}</small></p>
-        <small>${escapeHtml(lcopy('Historical estimate, not a bookmaker line. Minimum 6 recorded matches per player.','Odhad z histórie, nie vypísaná stávková hranica. Min. 6 zápasov so štatistikou na hráča.','Odhad z historie, ne sázková hranice. Min. 6 zápasů se statistikou na hráče.'))}</small>
+        <small>${escapeHtml(lcopy('Historical estimate, not a bookmaker line. Verified historical samples.','Odhad z histórie, nie vypísaná stávková hranica. Overená história hráčov.','Odhad z historie, ne sázková hranice. Ověřená historie hráčů.'))}</small>
       </article>`;
     };
     const marketCards=marketRows('aces',lcopy('Aces','Esá','Esa'))+
@@ -9386,8 +9433,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return `<section class="comparator-result comparator-analytics" aria-live="polite">
       <header class="comparator-result-head"><small>${escapeHtml(lcopy('MATCH ANALYSIS','ANALÝZA ZÁPASU','ANALÝZA ZÁPASU'))}</small><h3>${escapeHtml(p1.name||'—')} <em>vs</em> ${escapeHtml(p2.name||'—')}</h3><p>${escapeHtml(lcopy('Model favourite','Favorit modelu','Favorit modelu'))}: <b>${escapeHtml(result.winner?.name||'—')}</b></p></header>
       <div class="comparator-prob-grid">
-        <article><small>${escapeHtml(p1.name||'—')}</small><strong>${escapeHtml(pct(p1.probability))}</strong><span>${escapeHtml(lcopy('Fair odds','Férový kurz','Férový kurz'))} ${escapeHtml(num(p1.fair_odds,2))}</span></article>
-        <article><small>${escapeHtml(p2.name||'—')}</small><strong>${escapeHtml(pct(p2.probability))}</strong><span>${escapeHtml(lcopy('Fair odds','Férový kurz','Férový kurz'))} ${escapeHtml(num(p2.fair_odds,2))}</span></article>
+        ${[p1,p2].map(player=>`<article><small>${escapeHtml(player.name||'—')}</small><span>BlinQ · ${escapeHtml(lcopy('model probability','pravdepodobnosť modelu','pravděpodobnost modelu'))}</span><strong>${escapeHtml(pct(player.probability))}</strong><span>${escapeHtml(lcopy('Offer odds','Kurz v ponuke','Kurz v nabídce'))} <b>${player===offerPlayer&&valid(context.odds)?escapeHtml(num(context.odds,2)):'--'}</b></span><span>${escapeHtml(lcopy('Fair odds','Férový kurz','Férový kurz'))} ${escapeHtml(num(player.fair_odds,2))}</span></article>`).join('')}
       </div>
       <div class="comparator-prob-meter" role="img" aria-label="${escapeHtml(`${p1.name}: ${pct(p1.probability)}, ${p2.name}: ${pct(p2.probability)}`)}"><span style="width:${left.toFixed(2)}%"></span></div>
       <div class="comparator-quality"><b>${escapeHtml(sample)}</b><span>${escapeHtml(String(result.tour||'').toUpperCase())} · ${escapeHtml(String(result.surface||'').replace('_',' '))} · ${escapeHtml(lcopy('max sets','max. setov','max. setů'))} ${escapeHtml(String(result.best_of||3))}</span></div>
@@ -9422,8 +9468,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         <div class="comparator-stats">
           <div class="comparator-stat-row comparator-stat-head"><span></span><strong>${escapeHtml(p1.name||'—')}</strong><strong>${escapeHtml(p2.name||'—')}</strong></div>
           ${stat(lcopy('Ranking','Rebríček','Žebříček'),valid(p1.rank)&&Number(p1.rank)>0?'#'+num(p1.rank):'—',valid(p2.rank)&&Number(p2.rank)>0?'#'+num(p2.rank):'—')}
-          ${stat(lcopy('Overall Elo','Celkové Elo','Celkové Elo'),num(a.overall_elo,1),num(b.overall_elo,1))}
-          ${stat(lcopy('Surface Elo','Povrchové Elo','Povrchové Elo'),num(a.surface_elo,1),num(b.surface_elo,1))}
+          ${stat(lcopy('Overall Elo','Celkové Elo','Celkové Elo'),num(a.overall_elo,1),num(b.overall_elo,1),'',better(a.overall_elo,b.overall_elo))}
+          ${stat(lcopy('Surface Elo','Povrchové Elo','Povrchové Elo'),num(a.surface_elo,1),num(b.surface_elo,1),'',better(a.surface_elo,b.surface_elo))}
           ${stat(lcopy('Wins · last 5','Výhry · posledných 5','Výhry · posledních 5'),form(a.recent_5),form(b.recent_5))}
           ${stat(lcopy('Wins · last 10','Výhry · posledných 10','Výhry · posledních 10'),form(a.recent_10),form(b.recent_10))}
           ${stat(lcopy('Wins · last 20','Výhry · posledných 20','Výhry · posledních 20'),form(a.recent_20),form(b.recent_20))}
@@ -9439,6 +9485,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         ${signals?`<div class="comparator-section-head"><h4>${escapeHtml(lcopy('Supporting signals','Podporné signály','Podpůrné signály'))}</h4><small>${escapeHtml(lcopy('Direction of evidence, not causal model attribution','Smer signálov, nie vyčíslený vplyv na model','Směr signálů, ne vyčíslený vliv na model'))}</small></div><div class="comparator-factors">${signals}</div>`:''}
         <p class="comparator-analytics-note">${escapeHtml(lcopy('Model probabilities are estimates, not guaranteed results. Missing or limited samples are marked —. Only completed historical data before the UTC-day cutoff are used; no live odds.','Pravdepodobnosti sú odhady modelu, nie garancia. Chýbajúce alebo malé vzorky sú označené —. Používa sa len história pred dennou UTC uzávierkou, bez LIVE kurzov.','Pravděpodobnosti jsou odhady modelu, ne záruka. Chybějící nebo malé vzorky jsou označené —. Použita je jen historie před denní UTC uzávěrkou, bez LIVE kurzů.'))}</p>
       </div>
+      ${pointAnalysisHtml(result)}
       <footer><span>${escapeHtml(lcopy('Model','Model','Model'))}: ${escapeHtml(shortModelVersion(result.model_version)||'—')}</span><span>${escapeHtml(lcopy('Snapshot','Snapshot','Snapshot'))}: ${escapeHtml(String(fresh.generated_at||'—').replace('T',' ').slice(0,16))} UTC</span></footer>
     </section>`;
   }
@@ -9492,7 +9539,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         ${s.error?`<div class="comparator-inline-message" role="alert">${escapeHtml(s.error)}</div>`:''}
         <div class="comparator-actions"><button class="btn btn-primary" type="submit" ${s.loading?'disabled':''}>${escapeHtml(s.loading?lcopy('Comparing…','Porovnávam…','Porovnávám…'):lcopy('Compare','Porovnať','Porovnat'))}</button></div>
       </form>
-      ${comparatorResultHtml(s.result)}
+      ${s.loading?'<div class="compare-skeleton" role="status" aria-label="Načítavanie"></div>':comparatorResultHtml(s.result)}
     </section>`;
   }
   function wireComparator(){
@@ -9821,7 +9868,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       ?uiCopyTemplate('upgrade.requires',lcopy(`Requires ${requiredName}`,`Vyžaduje ${requiredName}`,`Vyžaduje ${requiredName}`),{plan:requiredName})
       :uiCopy('upgrade.generic_badge',lcopy('Membership upgrade','Upgrade členstva','Upgrade členství'));
     const summaryLabel=isAdmin?'ADMIN':(currentLabel||'FREE');
-    host.innerHTML=`<div class="upgrade-dialog-head"><div class="upgrade-dialog-intro"><span class="upgrade-dialog-eyebrow">${escapeHtml(uiCopy('upgrade.eyebrow',lcopy('BLINQ MEMBERSHIP','BLINQ ČLENSTVO','BLINQ ČLENSTVÍ')))}</span>${lockedContext?`<span class="upgrade-requires-pill is-required-context">▣ ${escapeHtml(badge)}</span>`:''}<h2 id="upgradeDialogTitle" class="upgrade-dialog-title">${escapeHtml(lcopy('Unlock higher access','Odomknúť ','Odemknout '))}<span class="accent">${escapeHtml(lcopy('higher access','vyšší prístup','vyšší přístup'))}</span></h2><p class="upgrade-dialog-copy"><strong>${escapeHtml(availability)}</strong></p></div><div class="upgrade-account-summary"><span class="upgrade-account-avatar">${avatar?`<img src="${escapeHtml(avatar)}" alt="">`:escapeHtml(accountAvatarFallback(a))}</span><div class="upgrade-account-copy"><small>${escapeHtml(lcopy('Your account','Tvoj účet','Tvůj účet'))}</small><strong>${escapeHtml(accountName)}</strong><b>${escapeHtml(summaryLabel)}</b></div></div></div><div class="upgrade-tier-heading"><div><h3>${escapeHtml(lcopy('Choose your level','Vyber si svoju úroveň','Vyber si svou úroveň'))}</h3></div></div><div class="upgrade-plan-grid">${upgradePlans.map(id=>renderUpgradeTierCard(id,state.ui?.plans?.[id]||{},requiredIndex,lockedContext,membershipHierarchy.indexOf(currentPlan))).join('')}</div>`;
+    host.innerHTML=`<div class="upgrade-dialog-head"><div class="upgrade-dialog-intro"><span class="upgrade-dialog-eyebrow">${escapeHtml(uiCopy('upgrade.eyebrow',lcopy('BLINQ MEMBERSHIP','BLINQ ČLENSTVO','BLINQ ČLENSTVÍ')))}</span>${lockedContext?`<span class="upgrade-requires-pill is-required-context">▣ ${escapeHtml(badge)}</span>`:''}<h2 id="upgradeDialogTitle" class="upgrade-dialog-title">${escapeHtml(lcopy('Unlock ','Odomknúť ','Odemknout '))}<span class="accent">${escapeHtml(lcopy('higher access','vyšší prístup','vyšší přístup'))}</span></h2><p class="upgrade-dialog-copy"><strong>${escapeHtml(availability)}</strong></p></div><div class="upgrade-account-summary"><span class="upgrade-account-avatar">${avatar?`<img src="${escapeHtml(avatar)}" alt="">`:escapeHtml(accountAvatarFallback(a))}</span><div class="upgrade-account-copy"><small>${escapeHtml(lcopy('Your account','Tvoj účet','Tvůj účet'))}</small><strong>${escapeHtml(accountName)}</strong><b>${escapeHtml(summaryLabel)}</b></div></div></div><div class="upgrade-tier-heading"><div><h3>${escapeHtml(lcopy('Choose your level','Vyber si svoju úroveň','Vyber si svou úroveň'))}</h3></div></div><div class="upgrade-plan-grid">${upgradePlans.map(id=>renderUpgradeTierCard(id,state.ui?.plans?.[id]||{},requiredIndex,lockedContext,membershipHierarchy.indexOf(currentPlan))).join('')}</div>`;
     host.querySelectorAll('[data-upgrade-account-route]').forEach(button=>button.onclick=()=>{if(dialog.open)dialog.close();setRoute('account',true);});
     if(locale!=='en')translatePublicDom(dialog);if(!dialog.open)dialog.showModal();
     $('upgradeDialogClose')?.focus({preventScroll:true});
@@ -10295,7 +10342,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     document.addEventListener('click',event=>{const open=event.target.closest('[data-public-content]');if(open){event.preventDefault();showPublicContentDialog(open.dataset.publicContent);return;}const choice=event.target.closest('[data-cookie-choice]');if(choice){saveCookieConsent(choice.dataset.cookieChoice==='analytics'?'analytics':'essential');$('publicContentDialog')?.close();}});
     if($('cookieEssentialOnly'))$('cookieEssentialOnly').onclick=()=>saveCookieConsent('essential');
     if($('cookieAcceptAnalytics'))$('cookieAcceptAnalytics').onclick=()=>saveCookieConsent('analytics');
-    $('resendVerification').onclick=async()=>{const node=$('authMessage');node.textContent=publicText('Sending verification email…');try{await BlinqAuth.resendVerification();node.textContent=publicText('Verification email sent again. Check your inbox and spam folder.');}catch(error){node.textContent=error.message;}};
+    $('resendVerification').onclick=async()=>{const node=$('authMessage');node.textContent=publicText('Sending verification email…');try{await BlinqAuth.resendVerification();node.textContent=publicText('Verification email sent again. Check your inbox and spam folder.');}catch(error){node.textContent=publicText(error.message);}};
     $('authPasswordToggle').onclick=()=>{const input=$('authPassword'),button=$('authPasswordToggle'),show=input.type==='password';input.type=show?'text':'password';button.textContent=publicText(show?'Hide':'Show');button.setAttribute('aria-pressed',show?'true':'false');button.setAttribute('aria-label',publicText(show?'Hide password':'Show password'));};
     $('refreshButton').onclick=()=>refreshWorkspace(true).catch(()=>{});$('syncRefresh').onclick=()=>refreshWorkspace(false).catch(()=>{}); ['tourFilter','tournamentFilter','surfaceFilter','confidenceFilter'].forEach(id=>$(id).addEventListener('change',()=>{state.page=0;state.showAll=false;renderPredictions()})); $('searchInput').addEventListener('input',()=>{state.page=0;state.showAll=false;renderPredictions()}); const headerSearch=$('headerSearchInput'); if(headerSearch)headerSearch.addEventListener('input',()=>{$('searchInput').value=headerSearch.value;state.page=0;state.showAll=false;renderPredictions();renderDailyHub();});
     $('prevPick').onclick=()=>{state.page=Math.max(0,state.page-1);renderPredictions()}; $('nextPick').onclick=()=>{state.page+=1;renderPredictions()}; $('dialogClose').onclick=()=>$('matchDialog').close(); $('matchDialog').addEventListener('click',e=>{if(e.target===$('matchDialog'))$('matchDialog').close()}); const accountDialog=$('accountDialog'); if($('accountDialogClose'))$('accountDialogClose').onclick=()=>accountDialog.close(); if(accountDialog)accountDialog.addEventListener('click',e=>{if(e.target===accountDialog)accountDialog.close()}); $('profileButton').onclick=e=>{e.stopPropagation();if(window.matchMedia('(max-width:900px)').matches){toggleProfileMenu();return;}closeProfileMenu();openAccountDialog();};

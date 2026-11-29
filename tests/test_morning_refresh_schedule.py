@@ -13,12 +13,12 @@ def test_morning_refresh_uses_native_cron_and_existing_pipeline():
     assert "timezone: Europe/Bratislava" in MORNING
     assert 'run.get("event") in ("workflow_dispatch", "schedule")' in MORNING
     assert "  schedule:" not in DATA
-    assert "gh workflow run data.yml" in MORNING
-    assert "-f mode=refresh" in MORNING
-    assert "-f morning_refresh=true" in MORNING
+    assert "morning_recovery.py dispatch data.yml" in MORNING
+    assert "mode=refresh" in MORNING
+    assert "morning_refresh=true" in MORNING
     assert "Prevent a second paid morning dispatch" in MORNING
     assert "steps.daily_guard.outputs.dispatch == 'true'" in MORNING
-    assert "-f betting_day_start_hour=6" in MORNING
+    assert "betting_day_start_hour=6" in MORNING
     assert "github.event_name == 'workflow_dispatch'" in MORNING
 
 
@@ -45,9 +45,9 @@ def test_pre_dawn_completion_does_not_wait_for_optional_artwork():
 
 
 def test_morning_odds_event_caps_are_disabled_but_daily_quota_is_hard():
-    assert "-f market_odds_max_events=-1" in MORNING
-    assert "-f doubles_odds_max_events=-1" in MORNING
-    assert "-f propline_max_events=-1" in MORNING
+    assert "market_odds_max_events=-1" in MORNING
+    assert "doubles_odds_max_events=-1" in MORNING
+    assert "propline_max_events=-1" in MORNING
     assert "default: 14500" in MORNING
     assert "10#$MORNING_MAX_REQUESTS > 14500" in MORNING
     assert "default: -1" in DATA
@@ -58,4 +58,4 @@ def test_morning_odds_event_caps_are_disabled_but_daily_quota_is_hard():
 def test_external_request_override_is_ignored():
     assert "MORNING_MAX_REQUESTS: '14500'" in MORNING
     assert "Ignoring legacy external max_requests" in MORNING
-    assert '-f max_requests="$MORNING_MAX_REQUESTS"' in MORNING
+    assert 'max_requests="$MORNING_MAX_REQUESTS"' in MORNING

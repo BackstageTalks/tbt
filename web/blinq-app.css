@@ -1621,6 +1621,7 @@ body#blinqPremium#blinqPremium .boot-tennis-track{display:none!important}
 body#blinqPremium .auth-dialog[open]{
   display:grid!important;
   place-items:center!important;
+  align-items:safe center!important;
   position:fixed!important;
   inset:0!important;
   width:100vw!important;
@@ -1736,7 +1737,7 @@ body#blinqPremium .auth-card input:focus{
   box-shadow:0 0 0 3px rgba(56,227,160,.10)!important;
 }
 body#blinqPremium .password-row{display:block!important;position:relative!important}
-body#blinqPremium .password-row input{padding-right:78px!important}
+body#blinqPremium .password-row input{padding-right:6.5rem!important}
 body#blinqPremium .password-row button{
   position:absolute!important;
   right:8px!important;
@@ -1764,7 +1765,7 @@ body#blinqPremium .auth-card .primary-button{
   box-shadow:0 9px 26px rgba(40,225,153,.16)!important;
 }
 body#blinqPremium .auth-card .primary-button:hover{filter:brightness(1.05)!important;transform:translateY(-1px)!important}
-body#blinqPremium #authMessage{min-height:0!important;margin:8px 0 0!important;color:#ffb6b6!important;font-size:11.5px!important}
+body#blinqPremium #authMessage{min-height:0!important;margin:8px 0 0!important;color:#ffb6b6!important;font-size:.875rem!important}
 body#blinqPremium #authMessage:empty{display:none!important}
 body#blinqPremium .auth-links{
   display:flex!important;
@@ -1785,9 +1786,9 @@ body#blinqPremium .auth-links button{
 body#blinqPremium .auth-links button:hover{color:#47e7aa!important}
 body#blinqPremium .auth-card .languages{display:flex!important;gap:7px!important}
 body#blinqPremium .auth-card .languages a{
-  min-width:28px!important;height:25px!important;display:grid!important;place-items:center!important;
+  min-width:44px!important;height:44px!important;display:grid!important;place-items:center!important;
   border:1px solid rgba(70,111,128,.46)!important;border-radius:7px!important;
-  color:#8ea7b3!important;background:rgba(5,22,31,.48)!important;font-size:9.5px!important;font-weight:850!important;text-decoration:none!important;
+  color:#8ea7b3!important;background:rgba(5,22,31,.48)!important;font-size:.875rem!important;font-weight:850!important;text-decoration:none!important;
 }
 body#blinqPremium .auth-card .languages a.active{
   color:#052018!important;border-color:#3ce7a4!important;background:#3ce7a4!important;box-shadow:0 0 18px rgba(60,231,164,.12)!important;
@@ -4069,7 +4070,7 @@ body#blinqPremium .auth-copy p{display:none!important}
 body#blinqPremium .auth-card label{
   margin:14px 0 0!important;
   color:#d3e0e5!important;
-  font-size:12.5px!important;
+  font-size:.875rem!important;
   line-height:1.25!important;
 }
 body#blinqPremium .auth-field-label{
@@ -4096,14 +4097,17 @@ body#blinqPremium .auth-telegram-icon{
 body#blinqPremium .auth-card input{
   min-height:49px!important;
   margin-top:7px!important;
-  font-size:14px!important;
+  font-size:1rem!important;
 }
 body#blinqPremium .password-row button{
-  top:15px!important;
-  font-size:10.5px!important;
+  top:9px!important;
+  right:3px!important;
+  min-height:44px!important;
+  min-width:44px!important;
+  font-size:.875rem!important;
 }
 
-/* Keep the terms confirmation intentionally small and secondary. */
+/* Keep consent readable while retaining the secondary visual treatment. */
 body#blinqPremium .auth-card label.auth-consent{
   display:flex!important;
   align-items:flex-start!important;
@@ -4113,19 +4117,20 @@ body#blinqPremium .auth-card label.auth-consent{
   border:1px solid rgba(76,136,151,.22)!important;
   border-radius:9px!important;
   background:rgba(4,22,30,.48)!important;
-  color:#91a7b1!important;
-  font-size:10px!important;
-  line-height:1.42!important;
+  color:#a8bdc6!important;
+  font-size:.875rem!important;
+  line-height:1.5!important;
   font-weight:560!important;
 }
 body#blinqPremium .auth-card label.auth-consent[hidden]{display:none!important}
 body#blinqPremium .auth-card label.auth-consent input[type="checkbox"]{
   appearance:none!important;
   -webkit-appearance:none!important;
-  width:15px!important;
-  min-width:15px!important;
-  height:15px!important;
-  min-height:15px!important;
+  width:20px!important;
+  min-width:20px!important;
+  height:20px!important;
+  min-height:20px!important;
+  flex:0 0 20px!important;
   margin:1px 0 0!important;
   padding:0!important;
   border:1px solid rgba(82,169,153,.72)!important;
@@ -4163,14 +4168,18 @@ body#blinqPremium .auth-card label.auth-consent button:hover{color:#75f1c1!impor
 body#blinqPremium .auth-card .primary-button{
   min-height:49px!important;
   margin-top:17px!important;
-  font-size:14px!important;
+  font-size:1rem!important;
 }
 body#blinqPremium .auth-links{
-  margin:16px 0 17px!important;
+  margin:8px 0!important;
+  flex-wrap:wrap!important;
+  gap:4px 12px!important;
 }
 body#blinqPremium .auth-links button{
-  font-size:11.5px!important;
-  color:#91a9b4!important;
+  min-height:44px!important;
+  min-width:44px!important;
+  font-size:.875rem!important;
+  color:#a8bdc6!important;
 }
 body#blinqPremium .auth-card .languages{
   justify-content:center!important;
@@ -4180,9 +4189,9 @@ body#blinqPremium .auth-card .languages{
   body#blinqPremium .auth-card{padding:25px 20px 20px!important}
   body#blinqPremium .auth-logo{width:118px!important;margin-bottom:23px!important}
   body#blinqPremium .auth-copy h2{font-size:25px!important;max-width:310px!important}
-  body#blinqPremium .auth-card label{font-size:12px!important}
-  body#blinqPremium .auth-card input{min-height:47px!important;font-size:13.5px!important}
-  body#blinqPremium .auth-card label.auth-consent{font-size:9.5px!important;padding:8px 9px!important}
+  body#blinqPremium .auth-card label{font-size:.875rem!important}
+  body#blinqPremium .auth-card input{min-height:49px!important;font-size:1rem!important}
+  body#blinqPremium .auth-card label.auth-consent{font-size:.875rem!important;padding:8px 9px!important}
 }
 
 /* SOURCE: admin-polish-687.css */
@@ -6312,7 +6321,7 @@ body#blinqPremium .admin-inactivity-danger>small{font-size:12px!important;line-h
   body#blinqPremium .account-dialog,
   body#blinqPremium .match-dialog,
   body#blinqPremium .upgrade-dialog{max-width:calc(100vw - 10px)!important;max-height:calc(var(--bq-viewport-height,100dvh) - 10px)!important;margin:auto!important;overflow:auto!important}
-  body#blinqPremium .auth-card{width:min(430px,calc(100vw - 28px))!important;max-width:calc(100vw - 28px)!important;margin-inline:auto!important;padding:20px 16px!important;border-radius:16px!important;box-sizing:border-box!important}
+  body#blinqPremium .auth-card{width:min(430px,100%)!important;max-width:100%!important;min-width:0!important;margin-inline:auto!important;padding:20px 16px!important;border-radius:16px!important;box-sizing:border-box!important}
   body#blinqPremium .insight-drawer{width:min(100vw,430px)!important;max-width:100vw!important;height:var(--bq-viewport-height,100dvh)!important;max-height:var(--bq-viewport-height,100dvh)!important;border-radius:0!important}
   body#blinqPremium .upgrade-plan-grid{grid-template-columns:1fr!important}
 

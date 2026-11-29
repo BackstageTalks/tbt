@@ -175,6 +175,9 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
                         if mean is not None else None)
                 ev = prob * float(price) - 1 if prob is not None else None
                 status = _selection_status(prob, ev)
+                if projection and (projection["samples"] < 10 or projections.get(1-selected_slot) is None
+                                   or projections[1-selected_slot]["samples"] < 10):
+                    status = "insufficient_player_history"
                 record = {
                     "event_id": ident, "match_id": str(match.get("id")) if match else None,
                     "scheduled_at": start.isoformat(), "players": list(event["players"]),
@@ -184,7 +187,9 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
                     "player": player, "player_id": (
                         str(match["player1" if selected_slot == 0 else "player2"]["id"])
                         if selected_slot is not None else None),
-                    "player_slot": selected_slot,
+                    "player_slot": selected_slot, "tennis_event_id": str(match.get("event_id") or "") if match else None,
+                    "fixture_player_ids": list(player_ids) if match else None,
+                    "opponent_samples": projections[1-selected_slot]["samples"] if projection and projections.get(1-selected_slot) else None,
                     "threshold": threshold, "line": threshold - 0.5,
                     "selection": str(threshold) + "+ Aces",
                     "odds": round(float(price), 6),
@@ -216,7 +221,7 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
     for i, row in enumerate(rows):
         if row["status"] != "qualified" or row["match_id"] is None:
             continue
-        key = row["match_id"]
+        key = (row["match_id"],row["player_id"])
         priority = (row["expected_value"], row["model_probability"], row["odds"],
                     -row["threshold"], row["player"], row["bookmaker"])
         if key not in best or priority > best[key][0]:
@@ -226,14 +231,19 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
         if row["status"] == "qualified":
             row["status"] = "shadow_pick" if i in chosen else "qualified_not_selected"
     counts["shadow_picks"] = len(chosen)
+    v2_shadow = {}
+    if os.getenv("BLINQ_ACES_V2_SHADOW", "false").strip().lower() == "true":
+        from aces_v2_shadow import analyze
+        v2_shadow = {"aces_v2_shadow": analyze(rows)}
     return {
+        **v2_shadow,
         "schema": 1, "experiment": EXPERIMENT,
         "betting_day": target_day, "observed_at": now.isoformat(),
         "source_snapshot_sha256": sha256(
             json.dumps(report, ensure_ascii=False, sort_keys=True,
                        separators=(",", ":")).encode("utf-8")).hexdigest(),
         "serving_model_sha256": model_sha256,
-        "model_selection_policy": "one_best_per_match_probability_60pct_ev_nonnegative",
+        "model_selection_policy": "one_best_per_player_probability_60pct_ev_nonnegative",
         "odds_minimum": None, "model_probability_calibrated": False,
         "source_provider_requests": report["provider_requests"],
         "incremental_provider_requests": 0,
@@ -245,26 +255,43 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
 def _settle_research(captures, existing, matches, *, now):
     """Append-only count-based research outcomes; never grade official bets."""
     settled = list(existing)
-    known = {(r["betting_day"], r["event_id"]) for r in settled}
+    known = {(r["betting_day"], r["event_id"], r["player_id"]) for r in settled}
+    from tbt.services.statistics_gapfill import event_id
+    by_native = {}
     by_id = {}
     for match in matches:
         key = str(getattr(match, "match_id", "") or "")
+        native = event_id(match) if hasattr(match,"provider_payload") else None
+        if native:
+            by_native.setdefault(native, []).append(match)
         if key:
             by_id.setdefault(key, []).append(match)
     for capture in captures:
         for quote in capture.get("quotes", []):
             if quote.get("status") != "shadow_pick":
                 continue
-            key = (capture["betting_day"], quote["event_id"])
+            key = (capture["betting_day"], quote["event_id"], quote["player_id"])
             if key in known:
                 continue
             linked = by_id.get(quote["match_id"], [])
+            native = quote.get("tennis_event_id")
+            pair = set(quote.get("fixture_player_ids") or [])
+            alternate = by_native.get(native, [])
+            if alternate and linked and {id(m) for m in linked} != {id(m) for m in alternate}:
+                continue
+            if not linked and len(pair) == 2:
+                linked = alternate
             if len(linked) != 1:
                 continue
             match = linked[0]
             if (not getattr(match, "is_completed", False)
                     or str(getattr(match, "status", "")).lower() not in {"finished", "completed"}
-                    or _stamp(getattr(match, "scheduled_at", None)) != _stamp(quote["scheduled_at"])
+                    or (pair and pair != {str(match.player1_id), str(match.player2_id)})
+                    or (getattr(match,"provider_payload",{}) or {}).get("_tbt_termination")
+                    or (native and getattr(match,"provider_payload",None) and event_id(match) not in (None,native))
+                    or (_stamp(match.scheduled_at) != _stamp(quote["scheduled_at"])
+                        and not (len(pair)==2 and native and len(alternate)==1
+                                 and _stamp(match.scheduled_at).date()==_stamp(quote["scheduled_at"]).date()))
                     or now <= _stamp(quote["scheduled_at"])):
                 continue
             first, second = str(match.player1_id), str(match.player2_id)
@@ -273,15 +300,20 @@ def _settle_research(captures, existing, matches, *, now):
             if slot is None:
                 continue
             stat = (match.stats if isinstance(match.stats, dict) else {}).get(f"p{slot}_aces")
-            if isinstance(stat, bool) or not isinstance(stat, (float, int)) or stat < 0:
+            if isinstance(stat, bool) or not isinstance(stat, (float, int)) or not math.isfinite(stat) or stat < 0 or int(stat) != stat:
                 continue
-            is_win = stat >= quote["threshold"]
+            side = quote.get("side","over")
+            if side not in ("over","under"):
+                continue
+            line = quote["line"]
+            push = stat == line
+            is_win = stat > line if side == "over" else stat < line
             settled.append({
                 "betting_day": capture["betting_day"], "event_id": quote["event_id"],
                 "match_id": quote["match_id"], "player_id": quote["player_id"],
                 "actual_aces": int(stat), "threshold": quote["threshold"],
-                "status": "win" if is_win else "loss",
-                "roi_per_unit": round(quote["odds"] - 1 if is_win else -1, 6),
+                "status": "push" if push else "win" if is_win else "loss",
+                "roi_per_unit": round(0 if push else quote["odds"] - 1 if is_win else -1, 6),
                 "evidence": "canonical_cdb_completed_match_count_research_proxy",
                 "settled_at": now.isoformat(),
                 "official_results_modified": False,
@@ -298,11 +330,8 @@ def capture_in_existing_store(
     if os.environ.get("GITHUB_ACTIONS") == "true":
         from cdb_global_writer_lock import verify
         verify(store.repository, Path(".cdb-global-writer-lock.json"))
-    if report is None:
-        return {"status": "NO_VALID_ARCHIVE", "provider_requests": 0,
-                "public_modified": False}
-    snapshot = build_snapshot(
-        history, predictions, report, now=observed_at, model_sha256=model_sha256)
+    snapshot = (build_snapshot(history, predictions, report, now=observed_at, model_sha256=model_sha256)
+                if report is not None else None)
     assets = store._asset_names()
     if ASSET in assets:
         store.download(extra_names=(ASSET,), required_names=(ASSET,),
@@ -314,8 +343,10 @@ def capture_in_existing_store(
             raise ValueError("Incompatible prior immutable PropLine shadow evidence")
     else:
         previous = {"schema": 1, "experiment": EXPERIMENT, "captures": [], "settlements": []}
+    if snapshot is None and not previous["captures"]:
+        return {"status":"NO_VALID_ARCHIVE","provider_requests":0,"public_modified":False}
     captures = list(previous["captures"])
-    if snapshot["betting_day"] not in {c["betting_day"] for c in captures}:
+    if snapshot is not None and snapshot["betting_day"] not in {c["betting_day"] for c in captures}:
         captures.append(snapshot)
     settled = _settle_research(captures, previous["settlements"], history,
                                now=observed_at.astimezone(timezone.utc))
@@ -343,6 +374,6 @@ def capture_in_existing_store(
         raise RuntimeError("PropLine shadow remote semantic readback mismatch")
     return {**summary, "status": "PRIVATE_READBACK_VERIFIED",
             "sha256": sha256(path.read_bytes()).hexdigest(),
-            "current_day": snapshot["betting_day"],
-            "current_day_quotes": len(snapshot["quotes"]),
-            "current_day_picks": snapshot["counts"]["shadow_picks"]}
+            "current_day": snapshot["betting_day"] if snapshot else None,
+            "current_day_quotes": len(snapshot["quotes"]) if snapshot else 0,
+            "current_day_picks": snapshot["counts"]["shadow_picks"] if snapshot else 0}

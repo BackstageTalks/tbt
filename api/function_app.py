@@ -21,8 +21,9 @@ import azure.functions as func
 from tbt.config import settings
 from tbt.services.bracket import (
     BRATISLAVA, build_feed as build_bracket_feed, load_bracket_snapshot,
-    public_brackets, save_bracket_snapshot, settle_draws, update_bracket_predictions,
+    prediction_summary, public_brackets, save_bracket_snapshot, settle_draws, update_bracket_predictions,
 )
+from tbt.services.bracket_observations import ObservedBracketEvents
 from tbt.errors import ConfigurationError, ProviderError
 from tbt.services.auth import (
     AuthUnavailable,
@@ -456,7 +457,10 @@ def _comparator_access(account: dict, runtime_ui: dict, feature: str = "comparat
 
 
 def _comparator_user(req, feature: str = "comparator"):
-    user = _verified_user(req)
+    try:
+        user = _verified_user(req)
+    except AuthUnavailable:
+        return None, response({"error": "auth_unavailable"}, 503)
     if not user:
         return None, response({"error": "unauthorized"}, 401)
     if not bool(user.get("email_verified", False)):
@@ -606,6 +610,44 @@ def internal_serving_readback(req):
         return response({"error": "serving_readback_unavailable"}, 503)
 
 
+@app.route(route="v1/internal/bracket-readback", methods=["GET"])
+def internal_bracket_readback(req):
+    """Read persisted bracket aggregates; never infer, collect or write."""
+    if not str(os.getenv("BLINQ_LIVE_WORKER_TOKEN") or "").strip():
+        return response({"error": "live_worker_not_configured"}, 503)
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    try:
+        snapshot = load_bracket_snapshot()
+        if not isinstance(snapshot, dict):
+            raise ValueError("Invalid bracket snapshot")
+        history = snapshot.get("prediction_history", {})
+        if not isinstance(history, dict):
+            raise ValueError("Invalid bracket prediction history")
+        summary = {name: 0 for name in ("correct", "incorrect", "evaluated", "pending", "excluded")}
+        recorded, editions = 0, 0
+        for edition, archived in history.items():
+            if not isinstance(archived, dict) or not isinstance(archived.get("predictions"), dict):
+                raise ValueError("Invalid bracket prediction archive")
+            records = archived["predictions"]
+            counts = prediction_summary({"id": edition}, [], records=records)
+            recorded += counts["recorded"]
+            editions += bool(records)
+            for name in summary:
+                summary[name] += counts[name]
+        day = snapshot.get("date")
+        if day is not None and (not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)):
+            raise ValueError("Invalid bracket snapshot date")
+        return response({
+            "ok": True, "implementation": "frozen_tracking_v2_persisted",
+            "snapshot_available": bool(day or snapshot.get("tournaments") or history),
+            "date": day, "editions": editions, "recorded": recorded, "summary": summary,
+        })
+    except Exception as error:
+        logging.warning("Private bracket readback unavailable: %s", type(error).__name__)
+        return response({"error": "bracket_readback_unavailable"}, 503)
+
+
 
 @app.route(route="v1/internal/issued-offer-authority", methods=["GET", "POST"])
 def internal_issued_offer_authority(req):
@@ -684,7 +726,7 @@ def comparator_players(req):
 @app.route(route="v1/comparator/compare", methods=["POST"])
 def comparator_compare(req):
     feature = "bracket_analysis" if str(req.params.get("context") or "") == "bracket" else "comparator"
-    _, denied = _comparator_user(req, feature)
+    user, denied = _comparator_user(req, feature)
     if denied:
         return denied
     try:
@@ -713,13 +755,31 @@ def comparator_compare(req):
         from tbt.services.comparator_card import match_card_context
 
         out = {key: value for key, value in result.items() if key != "_court_speed_display"}
+        if out.get("markets"):
+            from tbt.services.offer_flags import load_offer_flags, as_env
+            from tbt.services.ace_selection import minimum_stat_matches
+            try:
+                minimum = minimum_stat_matches(as_env(load_offer_flags()))
+            except AdminStorageUnavailable:
+                minimum = 201  # Cannot confirm the active publication threshold.
+            out["markets"] = dict(out["markets"])
+            for key in ("aces", "double_faults"):
+                item = out["markets"].get(key) or {}
+                if min(int((item.get(side) or {}).get("samples") or 0) for side in ("player1", "player2")) < minimum:
+                    out["markets"][key] = {"data_quality": "low_data"}
         if fixture_id:
             # The same entitlement filter as the user's Dashboard. Keep
             # account-specific offer values outside the pair-result cache.
             try:
                 authorized = _authorized_feed_payload(req)
+                from tbt.services import point_model_shadow
+                opts = {}
+                if point_model_shadow.enabled() and os.getenv("BLINQ_POINT_MODEL_CARD", "").lower() == "true":
+                    account = public_account(user, cfg=settings, profile=_profile_for(user, required=False))
+                    runtime_ui, _, _ = load_effective_ui_config()
+                    opts["point_analysis"] = _comparator_access(account, runtime_ui, "bracket_analysis")[0]
                 out["match_context"] = match_card_context(
-                    result, feed=authorized, event_id=fixture_id, now=datetime.now(timezone.utc),
+                    result, feed=authorized, event_id=fixture_id, now=datetime.now(timezone.utc), **opts,
                 )
             except Exception:
                 logging.exception("Comparator fixture context unavailable")
@@ -915,9 +975,10 @@ def auth_email(req):
         # valid addresses receive the same public response whether the account
         # exists, Firebase is transiently unavailable, SMTP fails, or abuse
         # protection suppresses delivery. Operational failures remain in logs.
-        if not _auth_email_request_allowed(req):
-            return response({"ok": True, "accepted": True})
         try:
+            from tbt.services.reset_budget import claim
+            if not _auth_email_request_allowed(req) or not claim(_anonymous_client_key(req)):
+                return response({"ok": True, "accepted": True})
             if not claim_auth_email_slot(recipient, "reset", window_seconds=90):
                 return response({"ok": True, "accepted": True})
             existing = firebase_get_user_by_email(settings, recipient)
@@ -1661,11 +1722,29 @@ def _gzip_feed_response(payload):
     )
 
 
+# Cache only digests. A correction to an older result, row order or entitlement
+# must invalidate a snapshot even when its count and latest settlement agree.
+_RESULTS_REVISIONS = {}
+_RESULTS_REVISION_LOCK = Lock()
+
+
 def _authorized_results_revision(rows):
-    """Fingerprint the exact account-authorized, settled Results ledger."""
-    return hashlib.sha256(
+    import marshal
+    # C-level binary encoding is an internal change detector only. Keep the
+    # existing canonical JSON hash for both cold results and public cursors.
+    key = hashlib.sha256(marshal.dumps(rows, 2)).digest()
+    with _RESULTS_REVISION_LOCK:
+        cached = _RESULTS_REVISIONS.get(key)
+    if cached is not None:
+        return cached
+    digest = hashlib.sha256(
         json.dumps(rows, ensure_ascii=False, sort_keys=True, allow_nan=False).encode("utf-8")
     ).hexdigest()[:24]
+    with _RESULTS_REVISION_LOCK:
+        if len(_RESULTS_REVISIONS) >= 128:
+            _RESULTS_REVISIONS.pop(next(iter(_RESULTS_REVISIONS)))
+        _RESULTS_REVISIONS[key] = digest
+    return digest
 
 
 @app.route(route="v1/feed", methods=["GET"])
@@ -1918,7 +1997,10 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
 
 @app.route(route="v1/brackets", methods=["GET"])
 def tournament_brackets(req):
-    user = _verified_user(req)
+    try:
+        user = _verified_user(req)
+    except AuthUnavailable:
+        return response({"error": "auth_unavailable"}, 503)
     if user is None:
         return response({"error": "unauthorized"}, 401)
     try:
@@ -2842,9 +2924,12 @@ def internal_match_status_worker(req):
         worker_started = time.monotonic()
         from tbt.services import point_model_shadow
         point_events = {} if point_model_shadow.enabled() else None
-        bracket_events = {}
+        bracket_events = ObservedBracketEvents(lambda: datetime.now(timezone.utc))
         bracket_snapshot = None
-        bracket_report = None
+        bracket_report = {"status": "pending", "readback_verified": False}
+        bracket_prepared = False
+        bracket_inference_attempts = 0
+        bracket_new_prediction_keys = set()
         try:
             phase = "scan_match_statuses"
             snapshot = scan_match_statuses(
@@ -2952,10 +3037,66 @@ def internal_match_status_worker(req):
                     1 if remaining and not quota_paused and not snapshot.get("budget_paused")
                     and time.monotonic() - worker_started < 17.0 else 0,
                 )
-            except Exception:
+            except Exception as error:
+                bracket_report = {
+                    "status": "error", "phase": "refresh", "error": type(error).__name__,
+                    "readback_verified": False,
+                }
                 logging.exception("Tournament bracket refresh failed")
             else:
                 snapshot["provider_requests"] += client.request_count - before_draw_requests
+                # Prepare bounded local predictions while the provider phase is
+                # still fresh. Azure status/archive latency must not consume the
+                # existing inference allowance. Nothing is published here.
+                remaining_evaluations = 4
+                try:
+                    settle_draws(bracket_snapshot, snapshot.get("statuses") or {}, bracket_events)
+                    before_inference = time.monotonic()
+                    directory = None
+
+                    def can_compare():
+                        return (remaining_evaluations > 0 and time.monotonic() - before_inference < 2
+                                and time.monotonic() - worker_started < 17)
+
+                    def predict_bracket_pair(pair, context):
+                        nonlocal directory, remaining_evaluations
+                        remaining_evaluations -= 1
+                        try:
+                            if directory is None:
+                                directory = _load_comparator_players()
+                            args = dict(player1=pair[0], player2=pair[1], tour=context["tour"])
+                            artifact = load_pair_artifact(COMPARATOR_INDEX, directory, **args)
+                            compared = compare_from_artifact(
+                                artifact, **args, surface=context["surface"], best_of=context["best_of"],
+                            )
+                        except Exception as error:
+                            logging.warning("Bracket pair inference unavailable: %s", type(error).__name__)
+                            return None
+                        return {
+                            "predicted_winner_id": compared["winner"]["player_id"],
+                            "probability": compared["confidence"]["model_probability"],
+                            "quality": compared["quality"], "model_version": compared["model_version"],
+                            "generated_at": compared.get("generated_at"),
+                            "artifact": {
+                                key: (compared.get("artifact") or {}).get(key)
+                                for key in ("generated_at", "cutoff_utc")
+                            },
+                            "source": "comparator", "odds": None,
+                        }
+
+                    bracket_new_prediction_keys = update_bracket_predictions(
+                        bracket_snapshot, feed_payload, bracket_events, snapshot.get("statuses") or {},
+                        predict_bracket_pair, lambda: datetime.now(timezone.utc), can_compare,
+                    )
+                    bracket_prepared = True
+                except Exception as error:
+                    bracket_report = {
+                        **bracket_report, "status": "error", "phase": "prepare",
+                        "error": type(error).__name__, "readback_verified": False,
+                    }
+                    logging.exception("Tournament bracket prediction preparation failed")
+                finally:
+                    bracket_inference_attempts = 4 - remaining_evaluations
         finally:
             try:
                 client.close()
@@ -3026,45 +3167,36 @@ def internal_match_status_worker(req):
         saved["results_archive"]["category_readback"] = read_only_archive_category_counts(
             load_settled_results_archive()
         )
-        if bracket_snapshot is not None:
+        saved["brackets"] = {**bracket_report, "inference_attempts": bracket_inference_attempts}
+        saved["brackets_readback_verified"] = False
+        if bracket_prepared:
             try:
                 settle_draws(bracket_snapshot, persisted.get("statuses") or {}, bracket_events)
-                before_inference = time.monotonic()
-                directory = None
-                remaining_evaluations = 4
-
-                def can_compare():
-                    return (remaining_evaluations > 0 and time.monotonic() - before_inference < 2
-                            and time.monotonic() - worker_started < 17)
-
-                def predict_bracket_pair(pair, context):
-                    nonlocal directory, remaining_evaluations
-                    remaining_evaluations -= 1
-                    try:
-                        if directory is None:
-                            directory = _load_comparator_players()
-                        args = dict(player1=pair[0], player2=pair[1], tour=context["tour"])
-                        artifact = load_pair_artifact(COMPARATOR_INDEX, directory, **args)
-                        compared = compare_from_artifact(
-                            artifact, **args, surface=context["surface"], best_of=context["best_of"],
-                        )
-                    except Exception as error:
-                        logging.warning("Bracket pair inference unavailable: %s", type(error).__name__)
-                        return None
-                    return {
-                        "predicted_winner_id": compared["winner"]["player_id"],
-                        "probability": compared["confidence"]["model_probability"],
-                        "quality": compared["quality"], "model_version": compared["model_version"],
-                        "source": "comparator", "odds": None,
-                    }
-
+                # Reconcile only existing records with independently reloaded
+                # statuses. No second inference or late creation from the feed.
                 update_bracket_predictions(
-                    bracket_snapshot, feed_payload, bracket_events, persisted.get("statuses") or {},
-                    predict_bracket_pair, lambda: datetime.now(timezone.utc), can_compare,
+                    bracket_snapshot, {}, bracket_events, persisted.get("statuses") or {},
+                    lambda *_: None, lambda: datetime.now(timezone.utc), lambda: False,
                 )
-                save_bracket_snapshot(bracket_snapshot, revision=bracket_revision)
-                saved["brackets"] = bracket_report
-            except Exception:
+                publication = save_bracket_snapshot(
+                    bracket_snapshot, revision=bracket_revision,
+                    new_prediction_keys=bracket_new_prediction_keys,
+                    clock=lambda: datetime.now(timezone.utc),
+                )
+                if (not isinstance(publication, dict) or publication.get("persisted") is not True
+                        or publication.get("readback_verified") is not True):
+                    raise ValueError("Bracket publication has no verified readback")
+                saved["brackets"] = {
+                    **bracket_report, **publication, "status": "verified",
+                    "inference_attempts": bracket_inference_attempts,
+                }
+                saved["brackets_readback_verified"] = True
+            except Exception as error:
+                saved["brackets"] = {
+                    **bracket_report, "status": "error", "phase": "publish",
+                    "error": type(error).__name__, "readback_verified": False,
+                    "inference_attempts": bracket_inference_attempts,
+                }
                 logging.exception("Tournament bracket snapshot publication failed")
         live_results = {"saved": 0, "comeback": 0, "set2": 0}
         try:
@@ -3100,6 +3232,7 @@ def internal_match_status_worker(req):
                 "provider_requests": saved.get("provider_requests"),
                 "provider_errors": saved.get("provider_errors"),
                 "newly_resolved": saved.get("newly_resolved"),
+                "brackets": saved["brackets"],
             }, 503)
         return response({**saved, "autonomous": True, "live_results": live_results})
     except AdminStorageUnavailable:
@@ -3720,6 +3853,25 @@ def _feed_asset_health(raw_feed: dict) -> dict:
     }
 
 
+@app.route(route="v1/internal/itf-import-status", methods=["POST"])
+def internal_itf_import_status(req):
+    """Signed aggregate-only status from the guarded ITF workflows."""
+    if not str(os.getenv("BLINQ_LIVE_WORKER_TOKEN") or "").strip():
+        return response({"error": "itf_worker_not_configured"}, 503)
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    if len(req.get_body()) > 4096:
+        return response({"error": "payload_too_large"}, 413)
+    from tbt.services.itf_import_status import save
+    try:
+        saved = save(req.get_json())
+        return response({"stored": True, "observed_at": saved["observed_at"]}, 200)
+    except (ValueError, TypeError, KeyError):
+        return response({"error": "invalid_itf_status"}, 400)
+    except AdminStorageUnavailable:
+        return response({"error": "itf_status_unavailable"}, 503)
+
+
 @app.route(route="v1/internal/model-calibration-snapshot", methods=["GET", "POST"])
 def internal_model_calibration_snapshot(req):
     """Receive signed read-only calibration evidence from GitHub Actions."""
@@ -3873,6 +4025,11 @@ def admin_diagnostics(req):
             hourly_collection = load_overview()
         except Exception:
             hourly_collection = {"available": False}
+        from tbt.services.itf_import_status import load as load_itf_status
+        try:
+            itf_staging = load_itf_status()
+        except AdminStorageUnavailable:
+            itf_staging = {"available": False, "status": "unavailable"}
         storage = admin_storage_diagnostics()
         storage_ok = storage.get("backend") != "unavailable"
         media = media_storage_diagnostics()
@@ -4120,6 +4277,7 @@ def admin_diagnostics(req):
             "provider": provider_health,
             "api_budget": api_budget,
             "hourly_collection_14d": hourly_collection,
+            "itf_staging": itf_staging,
             "ops": ops,
             "problems": problems,
             "actor_id": actor.get("id"),

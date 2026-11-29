@@ -712,6 +712,24 @@ def aces_preferred_gap(env: dict[str, str] | None = None) -> float | None:
     return value if lo <= value <= hi else None
 
 
+def minimum_stat_matches(env=None):
+    value = (os.environ if env is None else env).get("TBT_ACE_MIN_STAT_MATCHES", "10")
+    try:
+        return max(0, min(200, int(value)))
+    except (ValueError, TypeError):
+        return 10
+
+
+def eligible_projection(row, market, samples, *, shadow=False):
+    from .top_policy import competition_group
+    if min(samples) < minimum_stat_matches():
+        return False
+    qualifying = any("qual" in str(row.get(key) or "").lower() for key in ("round_name", "round", "tournament"))
+    return (market != "double_faults" or shadow or qualifying
+            or os.getenv("TBT_DF_ATP_WTA_ENABLED", "").lower() == "true"
+            or competition_group(row) not in {"ATP", "WTA"})
+
+
 def select_ace_picks(
     history,
     predictions: list[dict[str, Any]],
@@ -722,6 +740,7 @@ def select_ace_picks(
     target_count: int = 10,
     available_markets_by_event: dict[str, set[str]] | None = None,
     allow_local_aces_fallback: bool = False,
+    shadow: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Keep odds-first selection; optionally allow model-qualified local Aces."""
     if now.tzinfo is None:
@@ -774,6 +793,8 @@ def select_ace_picks(
                 surface=surface, best_of=best_of,
             )
             if p1_projection is None or p2_projection is None:
+                continue
+            if not eligible_projection(row, market, (p1_projection["samples"], p2_projection["samples"]), shadow=shadow):
                 continue
             card = _card(row, market, p1_projection, p2_projection, calibration=calibration)
             if card is not None:

@@ -116,10 +116,13 @@ def test_frontend_rejects_protocol_relative_links_and_catches_common_email_typo(
 
 def test_failed_login_clears_prior_local_session_before_new_credential_attempt():
     auth_js = (ROOT / "web/auth.js").read_text(encoding="utf-8")
-    marker = "async function signInFirebase(email, password) {"
-    pos = auth_js.index(marker)
-    nearby = auth_js[pos:pos + 700]
-    assert "clear();" in nearby
+    # The identity boundary now starts in the public action, before the async
+    # config probe; clearing inside Firebase alone would miss that logout race.
+    action = auth_js.split("async function signIn(", 1)[1].split("async function signUpFirebase", 1)[0]
+    assert action.index("clear();") < action.index("const signInEpoch = epoch();")
+    assert action.index("const signInEpoch = epoch();") < action.index("await ensureReady();")
+    assert action.index("await ensureReady();") < action.index("requireSessionEpoch(signInEpoch);")
+    assert action.index("requireSessionEpoch(signInEpoch);") < action.index("return signInFirebase(")
 
 
 def test_release_and_asset_versions_are_consistent():

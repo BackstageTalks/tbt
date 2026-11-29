@@ -1,5 +1,7 @@
 name: BlinQ morning prediction refresh
 
+run-name: ${{ inputs.recovery_key && format('BlinQ forced morning {0}', inputs.recovery_key) || 'BlinQ morning prediction refresh' }}
+
 on:
   schedule:
     - cron: '15 5 * * *'
@@ -11,6 +13,10 @@ on:
         type: number
         required: false
         default: 14500
+      recovery_key:
+        description: Local business day correlation for the deadline watchdog
+        type: string
+        required: false
       force:
         description: Explicit manual override of the once-per-Bratislava-day guard
         type: boolean
@@ -22,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: blinq-morning-refresh-dispatch
+  group: blinq-morning-refresh-dispatch-${{ inputs.recovery_key || 'regular' }}
   cancel-in-progress: false
 
 jobs:
@@ -37,8 +43,12 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       # Legacy cron-job.org callers may still send 750. Never let that old
       # per-run input override the shared RapidAPI daily 14500 ceiling.
+      PRICE_RECOVERY: ${{ inputs.recovery_key && 'true' || 'false' }}
       MORNING_MAX_REQUESTS: '14500'
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Validate daily request cap
         shell: bash
         env:
@@ -110,9 +120,9 @@ jobs:
             gh api "$workflow_runs_api" --jq '.workflow_runs[].id' > "$before"
 
             if [[ "$attempt" == 2 ]]; then
-              gh workflow run data.yml --repo "$GITHUB_REPOSITORY" --ref main -f morning_parent_run_id="$GITHUB_RUN_ID" -f mode=deploy-current -f max_requests=1
+              python scripts/morning_recovery.py dispatch data.yml "BlinQ morning refresh $GITHUB_RUN_ID" "$before" morning_parent_run_id="$GITHUB_RUN_ID" mode=deploy-current max_requests=1
             else
-              gh workflow run data.yml --repo "$GITHUB_REPOSITORY" --ref main -f morning_parent_run_id="$GITHUB_RUN_ID" -f mode=refresh -f morning_refresh=true -f max_requests="$MORNING_MAX_REQUESTS" -f market_odds_max_events=-1 -f doubles_odds_max_events=-1 -f propline_max_events=-1 -f betting_day_start_hour=6
+              python scripts/morning_recovery.py dispatch data.yml "BlinQ morning refresh $GITHUB_RUN_ID" "$before" morning_parent_run_id="$GITHUB_RUN_ID" mode=refresh odds_recovery="$PRICE_RECOVERY" morning_refresh=true max_requests="$MORNING_MAX_REQUESTS" market_odds_max_events=-1 doubles_odds_max_events=-1 propline_max_events=-1 betting_day_start_hour=6
             fi
 
             CHILD_RUN_ID=""
@@ -249,3 +259,8 @@ jobs:
           path: .cache/tbt/morning/supervision.json
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Notify admin of morning supervision failure
+        if: failure()
+        continue-on-error: true
+        run: python scripts/morning_recovery.py alert supervision "Check child run and 06:50 recovery"

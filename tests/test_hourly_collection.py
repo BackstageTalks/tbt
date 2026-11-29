@@ -145,3 +145,50 @@ def test_private_storage_deduplicates_attempts_and_bounds_14_day_window(monkeypa
     assert overview["attempts"] == 4
     assert overview["incomplete_runs"] == 2
     assert [row["attempt"] for row in overview["recent"]] == [2, 1]
+
+
+def test_unique_matches_across_phases_and_runs_and_endpoint_yield():
+    from tbt.services.collection_yield import STATS, paid_units, verified_ids
+    ids = verified_ids({"one": {}, "two": {}}, 2)
+    phase = {"verified": True, "attempts": 2, "match_keys": ids,
+             "endpoints": {ENDPOINT: {"200_data": 1}, "/api/tennis/event/{id}": {"200_data": 1}},
+             "endpoint_gains": {STATS: {"bp": 1}},
+             "gain": {"new_matches":0,"enriched_matches":2,"fields":{},"extras_markers":0,"paid_fields":1}}
+    run = {"phases":{"primary":phase,"historical_1":phase}}
+    out = aggregate([run,run])
+    assert out["unique_enriched_matches"] == out["enriched_matches"] == 2
+    bp = next(x for x in out["endpoint_yield"] if x["purpose"] == "bp")
+    assert (bp["units"],bp["calls"],bp["yield"]) == (4,4,1)
+    assert paid_units({}, {"p1_break_points_won":0.5, "p1_break_point_return_win":0.5}) == {"bp":1}
+    assert not paid_units({"p1_break_points_won":0.5},{"p1_break_points_won":0.5,"p1_break_point_return_win":0.5})
+    phase.pop("match_keys")
+    assert aggregate([run])["unique_enriched_matches"] is None
+
+
+def test_actions_evidence_is_aggregate_only_even_when_admin_publish_fails(
+    tmp_path, monkeypatch, capsys,
+):
+    import hourly_collection_summary as script
+
+    totals = {
+        "attempts": 8,
+        "verified_attempts": 5,
+        "incomplete_runs": 1,
+        "statistics_paid_fields_per_1000": 1250,
+        "extras_markers_per_1000_extras_attempts": None,
+    }
+    private = {"totals": totals, "phases": {"primary": {"match_keys": ["private-fixture"]}}}
+    monkeypatch.setattr(script, "build_run", lambda *_: private)
+    monkeypatch.setattr("sys.argv", ["hourly_collection_summary", "--dir", str(tmp_path)])
+    monkeypatch.setenv("GITHUB_RUN_ID", "1")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+
+    def publish(report):
+        assert report == private
+        raise RuntimeError("fixture: Admin storage unavailable")
+
+    monkeypatch.setattr(script, "publish_run", publish)
+    with pytest.raises(RuntimeError, match="Admin storage unavailable"):
+        script.main()
+    assert json.loads(capsys.readouterr().out) == {"hourly_collection_summary": totals}
+    assert json.loads((tmp_path / "hourly_collection_summary.json").read_text()) == totals

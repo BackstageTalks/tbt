@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from _bootstrap import ROOT
 from release_store import ReleaseStore
-from tbt.services.feed import empty_feed
+from tbt.services.feed import empty_feed, sanitize_public_results
 from prepare_feed import _read_confirmed_telegram_state
 from telegram_offer_publisher import verify_frozen_daily_offer
 from tbt.services.issued_authority import build_confirmed_authority
@@ -311,6 +311,7 @@ def main(argv=None):
     if not isinstance(ledger, list) or not isinstance(feed, dict):
         raise ValueError("Invalid prediction publication artifacts")
 
+    sanitize_public_results(feed)
     released_feed = feed
     if (feed.get("market_selection") or {}).get("publication_schema") == 1:
         feed = restore_published_market_snapshots(feed, ledger)
@@ -379,6 +380,26 @@ def main(argv=None):
     )
     if args.sync_serving_authority and authority_readback is None:
         raise RuntimeError("Exact deployed feed required for issued authority sync")
+    if args.sync_serving_authority:
+        # Research diagnostics only: never block a confirmed issuance or change
+        # a result. Reuse existing authenticated website result readback.
+        try:
+            from audit_telegram_web_parity import _fetch_site
+            from issued_web_parity_77 import compare
+            from datetime import timedelta
+            from zoneinfo import ZoneInfo
+            base = (os.getenv("TBT_PRODUCTION_URL") or os.getenv("BLINQ_BASE_URL") or "").rstrip("/")
+            local_day = datetime.now(ZoneInfo("Europe/Bratislava")).date()
+            for day in (local_day-timedelta(days=1), local_day):
+                day = day.isoformat()
+                try:
+                    site = _fetch_site(base, day)
+                    result = compare(confirmed, deployed_feed.get("results") or [], site["rows"], day)
+                    print("BLINQ_ISSUED_WEB_PARITY", json.dumps(result, sort_keys=True), flush=True)
+                except Exception as exc:
+                    print("BLINQ_ISSUED_WEB_PARITY", json.dumps({"day": day, "status": "UNVERIFIED", "reason": type(exc).__name__}), flush=True)
+        except Exception as exc:
+            print("BLINQ_ISSUED_WEB_PARITY", json.dumps({"status": "UNVERIFIED", "reason": type(exc).__name__}), flush=True)
     print(json.dumps({
         "status": "confirmed",
         "newly_confirmed": after - before,

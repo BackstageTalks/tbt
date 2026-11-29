@@ -8,6 +8,7 @@ commits; actual frontend bytes and the Azure deployment stamp must agree.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import re
@@ -17,6 +18,11 @@ import time
 import tempfile
 import urllib.request
 from pathlib import Path
+
+if __package__:
+    from scripts.web_deploy_contract import ENTRYPOINTS, asset_references, stamp_html
+else:
+    from web_deploy_contract import ENTRYPOINTS, asset_references, stamp_html
 
 FRONTEND_FILES = (
     "app.js",
@@ -66,18 +72,34 @@ def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
     prior release. Git fetch changes only this disposable CI checkout, never
     production or CDB. A missing historical commit fails closed.
     """
-    names = (*FRONTEND_FILES, "index.html")
     root = web.resolve().parent
+
+    def collect(read, exists, contract=b""):
+        names = set(FRONTEND_FILES)
+        pages = {name: read(name) for name in ENTRYPOINTS if exists(name)}
+        if "index.html" not in pages:
+            raise ValueError("Missing source index.html")
+        for name, html in pages.items():
+            names.update(ref[2] for ref in asset_references(html.decode("utf-8"), name))
+        files = {**{name: read(name) for name in sorted(names)}, **pages}
+        # Pin required manifest coverage to immutable source, not the live
+        # manifest's self-reported version (which could omit newer assets).
+        version = 1
+        for node in ast.parse(contract.decode("utf-8")).body:
+            if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name)
+                    and t.id == "DEPLOYMENT_MANIFEST_VERSION" for t in node.targets)
+                    and isinstance(node.value, ast.Constant)):
+                version = int(node.value.value)
+        files["__deployment_manifest_version__"] = str(version).encode("ascii")
+        return files
+
     if not (root / ".git").exists():
         # Explicit offline fixtures (tests) have no repository metadata.
-        return {name: (web / name).read_bytes() for name in names}
+        contract = root / "scripts" / "web_deploy_contract.py"
+        return collect(lambda name: (web / name).read_bytes(),
+                       lambda name: (web / name).is_file(),
+                       contract.read_bytes() if contract.is_file() else b"")
     try:
-        head = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--verify", "HEAD"],
-            check=True, capture_output=True, timeout=10,
-        ).stdout.decode().strip()
-        if head == deployed_sha:
-            return {name: (web / name).read_bytes() for name in names}
         present = subprocess.run(
             ["git", "-C", str(root), "cat-file", "-e", deployed_sha + "^{commit}"],
             capture_output=True, timeout=10,
@@ -88,13 +110,24 @@ def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
                  "origin", deployed_sha],
                 check=True, capture_output=True, timeout=60,
             )
-        return {
-            name: subprocess.run(
-                ["git", "-C", str(root), "show", f"{deployed_sha}:web/{name}"],
+        tracked = set(subprocess.run(
+            ["git", "-C", str(root), "ls-tree", "-r", "--name-only", deployed_sha,
+             "--", "web", "scripts/web_deploy_contract.py"],
+            check=True, capture_output=True, timeout=20,
+        ).stdout.decode().splitlines())
+
+        def read(path):
+            return subprocess.run(
+                ["git", "-C", str(root), "show", f"{deployed_sha}:{path}"],
                 check=True, capture_output=True, timeout=20,
             ).stdout
-            for name in names
-        }
+
+        contract = "scripts/web_deploy_contract.py"
+        # Even when HEAD matches, use committed bytes; a dirty checkout is not
+        # independent evidence of what was deployed.
+        return collect(lambda name: read("web/" + name),
+                       lambda name: "web/" + name in tracked,
+                       read(contract) if contract in tracked else b"")
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise ValueError("Cannot verify exact deployed revision from Git history") from exc
 
@@ -144,7 +177,29 @@ def verify_once(
     if deployed.get("visual_revision") != release.get("visual_revision"):
         raise ValueError("live visual revision differs from repository release")
 
-    actual_files = {name: get("/" + name) for name in FRONTEND_FILES}
+    manifest_version = deployed.get("asset_manifest_version", 1)
+    required_version = int(expected_files.get("__deployment_manifest_version__", b"1"))
+    if type(manifest_version) is not int or manifest_version not in (1, 2):
+        raise ValueError("unsupported deployment asset manifest version")
+    if required_version >= 2 and manifest_version != required_version:
+        raise ValueError("deployment is missing the complete asset manifest required by its source")
+    if not isinstance(deployed.get("files_sha256"), dict):
+        raise ValueError("invalid deployment asset checksum map")
+    entrypoints = {name: expected_files[name].decode("utf-8")
+                   for name in ENTRYPOINTS if name in expected_files}
+    stamped_files = set(STAMPED_FILES)
+    checked_files = set(FRONTEND_FILES)
+    if manifest_version == 2:
+        if not isinstance(deployed.get("entrypoints_sha256"), dict):
+            raise ValueError("invalid deployment entrypoint checksum map")
+        stamped_files = {ref[2] for name, html in entrypoints.items()
+                         for ref in asset_references(html, name)}
+        if set(deployed.get("files_sha256") or {}) != stamped_files:
+            raise ValueError("deployment asset manifest does not cover every source script/stylesheet")
+        if set(deployed.get("entrypoints_sha256") or {}) != set(entrypoints):
+            raise ValueError("deployment entrypoint manifest differs from source")
+        checked_files.update(stamped_files)
+    actual_files = {name: get("/" + name) for name in sorted(checked_files)}
     asset_names = ("app.js", "blinq-app.css")
     mismatch = any(sha256(actual_files[name]) != sha256(expected_files[name])
                    for name in asset_names)
@@ -167,20 +222,29 @@ def verify_once(
             except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
                 raise ValueError("Cannot independently rebuild optimized frontend") from exc
 
-    for name in FRONTEND_FILES:
+    for name in sorted(checked_files):
         expected = expected_files[name]
         actual = actual_files[name]
         if sha256(actual) != sha256(expected):
             raise ValueError(f"outdated or modified frontend file: {name}")
-        if name in STAMPED_FILES and (deployed.get("files_sha256") or {}).get(name) != sha256(actual):
+        if name in stamped_files and (deployed.get("files_sha256") or {}).get(name) != sha256(actual):
             raise ValueError(f"invalid deployment stamp checksum: {name}")
 
-    expected_html = expected_files["index.html"].decode("utf-8")
-    for route in ("/", "/follow-the-data/"):
+    routes = [("/", "index.html"), ("/follow-the-data/", "index.html")]
+    if manifest_version == 2:
+        routes.extend(("/" + name, name) for name in entrypoints if name != "index.html")
+        if "auth/action/index.html" in entrypoints:
+            routes.append(("/auth/action", "auth/action/index.html"))
+    for route, name in routes:
         actual_html = get(route).decode("utf-8")
         if f'name="blinq-deployment-sha" content="{live_sha}"' not in actual_html:
             raise ValueError(f"missing deployment SHA marker on {route}")
-        if original_index(actual_html) != expected_html:
+        if manifest_version == 2:
+            if actual_html != stamp_html(entrypoints[name], live_sha, name):
+                raise ValueError(f"outdated or modified HTML on {route}")
+            if sha256(actual_html.encode("utf-8")) != deployed["entrypoints_sha256"][name]:
+                raise ValueError(f"invalid deployment entrypoint checksum: {name}")
+        elif original_index(actual_html) != entrypoints[name]:
             raise ValueError(f"outdated or modified HTML on {route}")
     return live_sha
 

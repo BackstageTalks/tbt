@@ -104,9 +104,12 @@ def test_conflicting_bp_value_quarantines_entire_provider_response(match_factory
     old=dict(m.stats)
     e=StatisticsEnricher(Provider(),tmp_path/"cache.sqlite",targeted=True,break_points_focus=True)
     try:
-        assert e.enrich(m)=="conflict"
-        assert m.stats == old
-        assert m.provider_payload["_tbt_statistics"]["status"]=="conflict"
+        # 28.11 policy: a RATE disagreement (>0.01) drops only its field family;
+        # the existing value is never overwritten, independent NULLs still fill.
+        assert e.enrich(m)=="enriched"
+        assert m.stats["p1_break_point_serve_win"] == .9
+        assert all(m.stats.get(k) == v for k, v in old.items())
+        assert m.stats.get("p1_break_point_return_win") is not None
     finally:
         e.close()
 
@@ -310,16 +313,15 @@ def test_diagnostics_do_not_weaken_existing_conflict_quarantine(match_factory, t
     e = StatisticsEnricher(provider, tmp_path/"conflict.sqlite",
                            targeted=True, break_points_focus=True)
     try:
-        assert e.enrich(m) == "conflict"
-        assert m.stats == before
+        # 28.11 policy (#1903): the conflicting field family is excluded and the
+        # existing value kept; independent NULL fields are still imported.
+        assert e.enrich(m) == "enriched"
+        assert all(m.stats.get(k) == v for k, v in before.items())
         d = e.conflict_diagnostics()
-        assert d["rejected_responses"] == 1
         assert d["by_conflicting_field"] == {"p1_aces": 1}
-        assert d["rejected_null_field_candidates"]["p1_break_point_return_win"] == 1
-        assert d["rejected_null_field_candidates"]["p2_break_point_serve_win"] == 1
         assert d["numeric_difference_buckets"]["gte_0.05"] == 1
         assert "conflict-audit" not in str(d) and '"homeValue"' not in str(d)
-        assert "Diagnostic only" in d["policy"]
+        assert "NULL-only" in d["policy"]
         assert e.enrich(m) == "cached"  # no second paid attempt
         assert provider.calls == 1
     finally:

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from _bootstrap import ROOT
 from release_store import ReleaseStore
-from tbt.services.feed import empty_feed, read_feed
+from tbt.services.feed import empty_feed, read_feed, sanitize_public_results
 from tbt.services.comparator_index import build_comparator_index
 from tbt.services.countries import normalize_country_code
 from tbt.services.publication import (
@@ -639,6 +639,14 @@ def _read_confirmed_telegram_state(repository: str) -> dict | None:
         return None
 
 
+def _drop_void_only_rows_without_result(path) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    removed = sanitize_public_results(data)
+    if removed:
+        print(json.dumps({"deploy_quarantined_result_rows": removed}), flush=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+
+
 def main() -> None:
     target = ROOT / "api/data/feed.json"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -679,6 +687,7 @@ def main() -> None:
                 else {"available": False, "reason": "release_asset_missing"}
             )
             print("Comparator serving artifact:", json.dumps(comparator_status, ensure_ascii=False))
+            _drop_void_only_rows_without_result(cache / "feed.json")
             payload = read_feed(cache / "feed.json")
             ledger = json.loads((cache / "ledger.json").read_text(encoding="utf-8"))
             validate_publication_candidate(payload, ledger)

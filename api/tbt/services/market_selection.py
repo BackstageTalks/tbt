@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from ..providers.budget import RequestBudgetExceeded
 from ..providers.odds_quality import odds_unavailable
+from .match_winner_quote import PROVENANCE_FIELDS, provenance, quote_time, oldest_time
 from .price_integrity import (
     extreme_winner_price_inversion, post_start_winner_quote,
     unsubstantiated_high_confidence_winner,
@@ -252,6 +253,14 @@ def _match_side(label: str, player1: str, player2: str) -> int | None:
 
 def extract_match_winner_odds(payload: Any, player1_name: str, player2_name: str) -> dict[str, Any] | None:
     """Extract a two-way Full time / Match Winner market from provider payload."""
+    from ..providers.native_winner import winner_markets
+    native = winner_markets(payload)
+    if native is not None:
+        # An explicit native marketId is authoritative. Parse each complete
+        # market separately; conflicting or multiple valid pairs fail closed.
+        valid = [quote for item in native
+                 if (quote := extract_match_winner_odds(item, player1_name, player2_name)) is not None]
+        return valid[0] if len(valid) == 1 else None
     prices: dict[int, dict[str, Any]] = {}
     for row, market_name in _walk_market_rows(payload):
         if not _is_match_winner_market(market_name):
@@ -275,6 +284,8 @@ def extract_match_winner_odds(payload: Any, player1_name: str, player2_name: str
                 "opening_odds": _opening_price(row),
                 "change": row.get("change"),
                 "source_id": row.get("sourceId", row.get("source_id")),
+                "price_at": quote_time(row),
+                "bookmaker": row.get("bookmakerName") or row.get("bookmaker_name"),
             },
         )
 
@@ -303,6 +314,15 @@ def extract_match_winner_odds(payload: Any, player1_name: str, player2_name: str
         "player2_change": prices[2].get("change"),
         "source_id": source1 if known1 else None,
         "source_id_known": known1 and known2,
+        "odds_source_id": source1 if known1 else None,
+        "odds_price_at": oldest_time(prices[i].get("price_at") for i in (1, 2)),
+        "odds_bookmaker": (prices[1].get("bookmaker") if prices[1].get("bookmaker")
+                           and prices[1].get("bookmaker") == prices[2].get("bookmaker") else None),
+        "odds_bookmakers": ([prices[1]["bookmaker"]] if prices[1].get("bookmaker")
+                             and prices[1].get("bookmaker") == prices[2].get("bookmaker") else None),
+        "odds_bookmaker_count": (1 if (prices[1].get("bookmaker") and
+                                   prices[1].get("bookmaker") == prices[2].get("bookmaker")) else None),
+        "odds_price_basis": "primary_single_source_pair",
     }
 
 
@@ -692,14 +712,16 @@ def attach_match_winner_market(
     blinq_probability = 0.5 + (model_probability - 0.5) * _depth(result)
     edge = model_probability - implied
     expected_value = model_probability * odds - 1.0
+    quote_provenance = provenance(market, int(provider_id))
     result["match_winner_market"] = {
-        **market,
+        **market, **quote_provenance,
         "provider_id": int(provider_id),
-        "source": "tennisapi_provider_1",
+        "source": "propline" if int(provider_id) == 2 else "tennisapi_provider_1",
         "captured_at": captured_at.astimezone(timezone.utc).isoformat(),
         "betting_day": betting_day,
     }
     result["betting"] = {
+        **quote_provenance,
         "market": "match_winner",
         "selection": selection,
         "selection_id": winner_id,
@@ -740,6 +762,7 @@ def enrich_current_betting_day_odds(
     candidate_min_surface_matches: int = VALUE_MIN_SURFACE_MATCHES,
     quarantine=None,
     prefetched_payloads: dict[str, Any] | None = None,
+    prefetched_at: dict[str, datetime] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Fetch provider-1 odds only for plausible published betting candidates.
 
@@ -804,6 +827,8 @@ def enrich_current_betting_day_odds(
         "odds_unavailable": 0,
         "errors": 0,
         "error_types": {},
+        "unavailable_reasons": {},
+        "failed_prefetch_retried": 0,
         "provider_call_attempts": 0,
         "cache_hits": 0,
         "stopped_on_budget": False,
@@ -827,7 +852,10 @@ def enrich_current_betting_day_odds(
             continue
         p1 = row.get("player1") if isinstance(row.get("player1"), dict) else {}
         p2 = row.get("player2") if isinstance(row.get("player2"), dict) else {}
-        cached = prefetched_payloads is not None and event_id in prefetched_payloads
+        # A failed projection prefetch stores None, not a valid negative market.
+        # One ordinary guarded winner request may recover it; no unmetered retry.
+        has_prefetch = prefetched_payloads is not None and event_id in prefetched_payloads
+        cached = has_prefetch and prefetched_payloads[event_id] is not None
         if report["stopped_on_budget"] and not cached:
             report["skipped_budget"] += 1
             continue
@@ -839,10 +867,21 @@ def enrich_current_betting_day_odds(
                 report["cache_hits"] += 1
                 payload = prefetched_payloads[event_id]
             else:
+                if has_prefetch:
+                    report["failed_prefetch_retried"] += 1
                 report["provider_call_attempts"] += 1
                 payload = provider.event_odds(event_id, provider_id=provider_id)
                 if prefetched_payloads is not None:
                     prefetched_payloads[event_id] = payload
+                if prefetched_at is not None:
+                    prefetched_at[event_id] = datetime.now(timezone.utc)
+            # If the provider echoes the event identity, it must match the
+            # requested fixture. Do not treat a wrong-event response as a price.
+            if isinstance(payload, dict) and payload.get("eventId", payload.get("event_id")) is not None and str(payload.get("eventId", payload.get("event_id"))) != event_id:
+                report["odds_unavailable"] += 1
+                reasons = report["unavailable_reasons"]
+                reasons["provider_event_identity_mismatch"] = reasons.get("provider_event_identity_mismatch", 0) + 1
+                continue
             market = extract_match_winner_odds(
                 payload,
                 str(p1.get("name") or ""),
@@ -855,6 +894,8 @@ def enrich_current_betting_day_odds(
             report["skipped_budget"] += 1
             continue
         except Exception as exc:
+            if prefetched_payloads is not None:
+                prefetched_payloads[event_id] = None
             report["errors"] += 1
             # Aggregate categories only: never put provider response bodies or
             # potentially sensitive exception text into published diagnostics.
@@ -864,12 +905,38 @@ def enrich_current_betting_day_odds(
             continue
         if market is None:
             report["odds_unavailable"] += 1
+            if payload is None:
+                reason = "empty_response"
+            elif isinstance(payload, dict) and odds_unavailable(payload):
+                reason = "suspended_payload"
+            elif isinstance(payload, dict) and isinstance(payload.get("markets"), list) and any(isinstance(m, dict) and "marketId" in m for m in payload["markets"]):
+                reason = ("invalid_or_incomplete_native_winner" if any(isinstance(m, dict) and str(m.get("marketId")) == "1" for m in payload["markets"]) else "no_native_winner_market")
+            elif not any(_is_match_winner_market(name) for _, name in _walk_market_rows(payload)):
+                reason = "no_match_winner_market"
+            else:
+                reason = "invalid_or_incomplete_two_way_quote"
+            reasons = report["unavailable_reasons"]
+            reasons[reason] = reasons.get(reason, 0) + 1
+            continue
+        # Runtime passes the real fetch clock separately from the betting-day
+        # selection clock. Legacy pure callers retain their supplied clock;
+        # odds_price_at remains NULL unless the provider supplies evidence.
+        capture = prefetched_at.get(event_id) if prefetched_at is not None else now
+        if capture is None:
+            report["odds_unavailable"] += 1
+            reasons = report["unavailable_reasons"]
+            reasons["missing_fetch_timestamp"] = reasons.get("missing_fetch_timestamp", 0) + 1
+            continue
+        if capture >= _prediction_time(row):
+            report["odds_unavailable"] += 1
+            reasons = report["unavailable_reasons"]
+            reasons["post_start_fetch"] = reasons.get("post_start_fetch", 0) + 1
             continue
         try:
             indexed[event_id] = attach_match_winner_market(
                 row,
                 market,
-                captured_at=now,
+                captured_at=capture,
                 provider_id=provider_id,
                 betting_day=day_key,
             )
@@ -893,6 +960,15 @@ def enrich_current_betting_day_odds(
 def _market_card(row: dict[str, Any]) -> dict[str, Any] | None:
     betting = row.get("betting") if isinstance(row.get("betting"), dict) else {}
     if betting.get("market") != "match_winner":
+        return None
+    # Only authenticated primary prices enter new Match Winner selections.
+    market = row.get("match_winner_market") or {}
+    import os as _os
+    primary_only = _os.getenv("BLINQ_PROPLINE_WINNER_FALLBACK", "true").strip().lower() == "false"
+    if primary_only and (not isinstance(market, dict) or str(betting.get("provider_id")) != "1"
+            or str(market.get("provider_id", 1)) != "1"
+            or betting.get("odds_source") not in (None, "primary")
+            or market.get("source") not in (None, "tennisapi_provider_1", "primary")):
         return None
     card = deepcopy(row)
     # Publication candidates are private ledger state and must never be exposed
@@ -1646,6 +1722,7 @@ def build_selection_candidate_snapshot(
                 "fair_implied_probability": betting.get("fair_implied_probability"),
                 "edge": betting.get("edge"),
                 "expected_value": betting.get("expected_value"),
+                **{key: deepcopy(betting.get(key)) for key in PROVENANCE_FIELDS},
                 "provider_id": betting.get("provider_id"),
                 "captured_at": betting.get("captured_at"),
                 "betting_day": betting.get("betting_day"),
@@ -1772,6 +1849,7 @@ def annotate_market_publication_candidates(
                     "model_probability": betting.get("model_probability"),
                     "edge": betting.get("edge"),
                     "expected_value": betting.get("expected_value"),
+                    **{key: deepcopy(betting.get(key)) for key in PROVENANCE_FIELDS},
                     "provider_id": betting.get("provider_id"),
                     "captured_at": betting.get("captured_at"),
                     "betting_day": betting_day or None,
@@ -1905,6 +1983,7 @@ def annotate_market_publication_candidates(
                 "model_probability": betting.get("model_probability") if betting else card.get("probability"),
                 "edge": betting.get("edge") if betting else card.get("edge"),
                 "expected_value": betting.get("expected_value") if betting else card.get("expected_value"),
+                **({key: deepcopy((betting or card).get(key)) for key in PROVENANCE_FIELDS} if market == "match_winner" else {}),
                 "provider_id": betting.get("provider_id") if betting else card.get("provider_id"),
                 "captured_at": betting.get("captured_at") if betting else card.get("captured_at"),
                 "betting_day": betting_day or None,

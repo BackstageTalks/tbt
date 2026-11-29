@@ -64,7 +64,7 @@ def test_targeted_collector_fills_ace_df_when_service_rates_are_ready(match_fact
         enricher.close()
 
 
-def test_conflicting_response_never_overwrites_or_adds_other_fields(match_factory, tmp_path):
+def test_conflicting_count_never_overwritten_but_independent_fields_added(match_factory, tmp_path):
     class Provider:
         calls = 0
         def _get(self, path, **kwargs):
@@ -79,8 +79,8 @@ def test_conflicting_response_never_overwrites_or_adds_other_fields(match_factor
     provider = Provider()
     enricher = StatisticsEnricher(provider, tmp_path/'cache.sqlite')
     try:
-        assert enricher.enrich(m) == 'conflict'
-        assert m.stats == {'p1_aces': 4}
+        assert enricher.enrich(m) == 'enriched'
+        assert m.stats == {'p1_aces': 4,'p2_aces':3,'p1_double_faults':2,'p2_double_faults':1}
         assert enricher.enrich(m) == 'cached'
         assert provider.calls == 1
     finally:

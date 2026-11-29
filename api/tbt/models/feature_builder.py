@@ -1155,6 +1155,15 @@ class FeatureBuilder:
         str,
         float | None,
     ]:
+        import os
+        if os.environ.get("BLINQ_FORECAST_FEATURES", "").lower() == "true":
+            from .forecast_features import forecast_features
+            row = (match.provider_payload or {}).get("_tbt_pre_match_forecast") or {}
+            try:
+                cutoff = datetime.fromisoformat(row["decision_at"])
+            except (KeyError, TypeError, ValueError):
+                return {}
+            return forecast_features(row, match.scheduled_at, cutoff)
         env = cls._environment(
             match
         )

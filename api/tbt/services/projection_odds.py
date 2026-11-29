@@ -424,7 +424,8 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
 
 def prefetch_projection_market_board(
     provider: Any, predictions: list[dict[str, Any]], *, now: datetime,
-    max_events: int, provider_id: int = 1,
+    max_events: int, provider_id: int = 1, captured_times: dict | None = None,
+    initial_payloads: dict | None = None,
 ) -> tuple[dict[str, Any], dict[str, set[str]], dict[str, Any]]:
     """Discover REAL available projection contracts BEFORE running projection models.
 
@@ -457,6 +458,7 @@ def prefetch_projection_market_board(
     payloads: dict[str, Any] = {}
     markets_by_event: dict[str, set[str]] = {}
     errors = 0
+    error_types = {}
     stopped_on_budget = False
     counts = {key: 0 for key in ("aces", "double_faults", "games", "sets")}
     for _scheduled, event_id, row in requested:
@@ -464,20 +466,28 @@ def prefetch_projection_market_board(
         # of retries or falsely report unavailable bookmaker markets.
         limit = getattr(provider, "request_limit", None)
         spent = getattr(provider, "request_count", 0)
-        if ((limit is not None and spent >= limit)
+        cached = initial_payloads is not None and event_id in initial_payloads
+        if not cached and ((limit is not None and spent >= limit)
             or getattr(provider, "rate_limit_remaining", None) == 0):
             stopped_on_budget = True
-            break
+            continue
         try:
-            payload = provider.event_odds(event_id, provider_id=provider_id)
+            payload = initial_payloads[event_id] if cached else provider.event_odds(event_id, provider_id=provider_id)
         except RequestBudgetExceeded:
             stopped_on_budget = True
             break
-        except Exception:
+        except Exception as exc:
             errors += 1
-            payloads[event_id] = None
+            status = re.search(r"HTTP\s+(\d{3})\b", str(exc))
+            category = "http_" + status.group(1) if status else type(exc).__name__
+            error_types[category] = error_types.get(category, 0) + 1
+            # Permanent authorization / unsupported-route errors are not a
+            # reason to issue another identical guarded request in this run.
+            payloads[event_id] = {} if category in {"http_401", "http_403", "http_404", "http_429"} else None
             continue
         payloads[event_id] = payload
+        if not cached and captured_times is not None:
+            captured_times[event_id] = datetime.now(timezone.utc)
         supported = set()
         for metric in ("games", "sets"):
             if extract_match_total_odds(payload, metric):
@@ -504,7 +514,7 @@ def prefetch_projection_market_board(
         "events_with_projection_markets": len(markets_by_event),
         "events_without_projection_markets": max(
             0, len(payloads) - len(markets_by_event) - errors),
-        "request_errors": errors, "stopped_on_budget": stopped_on_budget,
+        "request_errors": errors, "request_error_types": error_types, "stopped_on_budget": stopped_on_budget,
         "provider_payloads_fetched": len(payloads) - errors,
         "complete_markets_by_type": counts,
         "provider_id": int(provider_id),

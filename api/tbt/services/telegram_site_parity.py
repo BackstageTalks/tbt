@@ -73,6 +73,7 @@ def site_day_projection(feed: dict, day: str, excluded_ids: set[str] | None = No
                 "market_line": pub.get("market_line"),
                 "projection_direction": str(pub.get("ou_side") or pub.get("projection_direction") or ""),
                 "odds": pub.get("odds"),
+                "blinq_probability": ((pub.get("issued_snapshot") or {}).get("blinq_probability") if isinstance(pub.get("issued_snapshot"), dict) else None),
                 "price_status": pub.get("price_status"),
                 "result": {k: deepcopy(result.get(k)) for k in _FIELDS},
             })

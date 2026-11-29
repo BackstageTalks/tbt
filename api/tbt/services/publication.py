@@ -655,6 +655,13 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
             if isinstance(betting, dict):
                 for field in ("odds", "model_probability", "edge", "expected_value", "fair_implied_probability", "captured_at", "provider_id", "selection"):
                     betting[field] = deepcopy(snapshot.get(field))
+                # Never label a frozen legacy quote with a later candidate's book.
+                if snapshot.get("market") == "match_winner":
+                    from .match_winner_quote import PROVENANCE_FIELDS
+                    for field in PROVENANCE_FIELDS:
+                        betting.pop(field, None)
+                        if field in snapshot:
+                            betting[field] = deepcopy(snapshot[field])
             for field, source in (("probability", "model_probability"), ("odds", "odds"), ("edge", "edge"), ("expected_value", "expected_value"), ("fair_implied_probability", "fair_implied_probability"), ("pick", "selection"), ("selection", "selection")):
                 if field in row or not betting:
                     row[field] = deepcopy(snapshot.get(source))

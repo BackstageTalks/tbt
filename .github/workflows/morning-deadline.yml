@@ -1,0 +1,32 @@
+name: BlinQ 06:50 morning recovery
+on:
+  schedule:
+    - cron: '50 6 * * *'
+      timezone: Europe/Bratislava
+    - cron: '30 7 * * *'
+      timezone: Europe/Bratislava
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: blinq-morning-deadline
+  cancel-in-progress: false
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check issued offer and recover
+        env:
+          CHECK_MODE: ${{ github.event.schedule == '30 7 * * *' && 'deadline' || 'watchdog' }}
+          PYTHONPATH: api:scripts
+          GH_TOKEN: ${{ github.token }}
+          PUBLIC_BASE: ${{ vars.TBT_PRODUCTION_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
+          WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+          DATA_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          DATA_REPO: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+        run: python scripts/morning_recovery.py "$CHECK_MODE"

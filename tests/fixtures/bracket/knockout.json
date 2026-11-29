@@ -1,0 +1,431 @@
+{
+  "schema": 1,
+  "date": "2026-11-29",
+  "analysis_allowed": true,
+  "tournaments": [
+    {
+      "id": "synthetic-open-2026",
+      "name": "BlinQ Open · testovací žreb",
+      "draws": [
+        {
+          "id": "singles-main",
+          "name": "Dvojhra",
+          "partial": false,
+          "rounds": [
+            {
+              "name": "Quarterfinals",
+              "matches": [
+                {
+                  "id": "qf1",
+                  "event_id": "9001",
+                  "parent_id": "sf1",
+                  "players": [
+                    {
+                      "id": "101",
+                      "name": "Jannik Sinner",
+                      "score": "6 7"
+                    },
+                    {
+                      "id": "102",
+                      "name": "Alexander Bublik",
+                      "score": "3 6"
+                    }
+                  ],
+                  "winner_id": "101",
+                  "analysis_context": {
+                    "tour": "atp",
+                    "surface": "hard",
+                    "best_of": 3,
+                    "scheduled_at": "2026-11-27T10:00:00+00:00"
+                  },
+                  "prediction": {
+                    "event_id": "9001",
+                    "player_ids": [
+                      "101",
+                      "102"
+                    ],
+                    "predicted_winner_id": "101",
+                    "probability": 0.724,
+                    "generated_at": "2026-11-27T08:00:00+00:00",
+                    "generated_at_basis": "source_timestamp",
+                    "frozen_at": "2026-11-27T08:05:00+00:00",
+                  "first_persisted_at": "2026-11-27T08:06:00+00:00",
+                    "scheduled_at": "2026-11-27T10:00:00+00:00",
+                    "audit_version": 2,
+                    "model_version": "demo-7.2.1",
+                    "source": "offer",
+                    "quality": {
+                      "band": "high",
+                      "player1_matches": 54,
+                      "player2_matches": 48,
+                      "player1_surface_matches": 22,
+                      "player2_surface_matches": 19
+                    },
+                    "outcome": "correct"
+                  }
+                },
+                {
+                  "id": "qf2",
+                  "event_id": "9002",
+                  "parent_id": "sf1",
+                  "players": [
+                    {
+                      "id": "103",
+                      "name": "Taylor Fritz",
+                      "score": "6 6"
+                    },
+                    {
+                      "id": "104",
+                      "name": "Alex de Minaur",
+                      "score": "4 4"
+                    }
+                  ],
+                  "winner_id": "103",
+                  "analysis_context": {
+                    "tour": "atp",
+                    "surface": "hard",
+                    "best_of": 3,
+                    "scheduled_at": "2026-11-27T11:00:00+00:00"
+                  },
+                  "prediction": {
+                    "event_id": "9002",
+                    "player_ids": [
+                      "103",
+                      "104"
+                    ],
+                    "predicted_winner_id": "104",
+                    "probability": 0.618,
+                    "generated_at": "2026-11-27T09:00:00+00:00",
+                    "generated_at_basis": "source_timestamp",
+                    "frozen_at": "2026-11-27T09:05:00+00:00",
+                  "first_persisted_at": "2026-11-27T09:06:00+00:00",
+                    "scheduled_at": "2026-11-27T11:00:00+00:00",
+                    "audit_version": 2,
+                    "model_version": "demo-7.2.1",
+                    "source": "offer",
+                    "quality": {
+                      "band": "high",
+                      "player1_matches": 54,
+                      "player2_matches": 48,
+                      "player1_surface_matches": 22,
+                      "player2_surface_matches": 19
+                    },
+                    "outcome": "incorrect"
+                  }
+                },
+                {
+                  "id": "qf3",
+                  "event_id": "9003",
+                  "parent_id": "sf2",
+                  "players": [
+                    {
+                      "id": "105",
+                      "name": "Carlos Alcaraz",
+                      "score": "4 2"
+                    },
+                    {
+                      "id": "106",
+                      "name": "Karen Khachanov",
+                      "score": "6 1 RET"
+                    }
+                  ],
+                  "winner_id": "105",
+                  "analysis_context": {
+                    "tour": "atp",
+                    "surface": "hard",
+                    "best_of": 3,
+                    "scheduled_at": "2026-11-27T12:00:00+00:00"
+                  },
+                  "prediction": {
+                    "event_id": "9003",
+                    "player_ids": [
+                      "105",
+                      "106"
+                    ],
+                    "predicted_winner_id": "105",
+                    "probability": 0.683,
+                    "generated_at": "2026-11-27T10:00:00+00:00",
+                    "generated_at_basis": "source_timestamp",
+                    "frozen_at": "2026-11-27T10:05:00+00:00",
+                  "first_persisted_at": "2026-11-27T10:06:00+00:00",
+                    "scheduled_at": "2026-11-27T12:00:00+00:00",
+                    "audit_version": 2,
+                    "model_version": "demo-7.2.1",
+                    "source": "offer",
+                    "quality": {
+                      "band": "high",
+                      "player1_matches": 54,
+                      "player2_matches": 48,
+                      "player1_surface_matches": 22,
+                      "player2_surface_matches": 19
+                    },
+                    "outcome": "excluded",
+                    "outcome_reason": "retired"
+                  }
+                },
+                {
+                  "id": "qf4",
+                  "event_id": "9004",
+                  "parent_id": "sf2",
+                  "players": [
+                    {
+                      "id": "107",
+                      "name": "Novak Djokovic",
+                      "score": "6 4 7"
+                    },
+                    {
+                      "id": "108",
+                      "name": "Alexander Zverev",
+                      "score": "4 6 5"
+                    }
+                  ],
+                  "winner_id": "107",
+                  "analysis_context": {
+                    "tour": "atp",
+                    "surface": "hard",
+                    "best_of": 3,
+                    "scheduled_at": "2026-11-27T13:00:00+00:00"
+                  },
+                  "prediction": {
+                    "event_id": "9004",
+                    "player_ids": [
+                      "107",
+                      "108"
+                    ],
+                    "predicted_winner_id": "107",
+                    "probability": 0.667,
+                    "generated_at": "2026-11-27T11:00:00+00:00",
+                    "generated_at_basis": "source_timestamp",
+                    "frozen_at": "2026-11-27T11:05:00+00:00",
+                  "first_persisted_at": "2026-11-27T11:06:00+00:00",
+                    "scheduled_at": "2026-11-27T13:00:00+00:00",
+                    "audit_version": 2,
+                    "model_version": "demo-7.2.1",
+                    "source": "comparator",
+                    "quality": {
+                      "band": "high",
+                      "player1_matches": 54,
+                      "player2_matches": 48,
+                      "player1_surface_matches": 22,
+                      "player2_surface_matches": 19
+                    },
+                    "outcome": "correct"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Semifinals",
+              "matches": [
+                {
+                  "id": "sf1",
+                  "event_id": "9005",
+                  "parent_id": "final",
+                  "players": [
+                    {
+                      "id": "101",
+                      "name": "Jannik Sinner",
+                      "score": "6 6"
+                    },
+                    {
+                      "id": "103",
+                      "name": "Taylor Fritz",
+                      "score": "4 3"
+                    }
+                  ],
+                  "winner_id": "101",
+                  "analysis_context": {
+                    "tour": "atp",
+                    "surface": "hard",
+                    "best_of": 3,
+                    "scheduled_at": "2026-11-28T10:00:00+00:00"
+                  },
+                  "prediction": {
+                    "event_id": "9005",
+                    "player_ids": [
+                      "101",
+                      "103"
+                    ],
+                    "predicted_winner_id": "101",
+                    "probability": 0.591,
+                    "generated_at": "2026-11-28T08:00:00+00:00",
+                    "generated_at_basis": "source_timestamp",
+                    "frozen_at": "2026-11-28T08:05:00+00:00",
+                  "first_persisted_at": "2026-11-28T08:06:00+00:00",
+                    "scheduled_at": "2026-11-28T10:00:00+00:00",
+                    "audit_version": 2,
+                    "model_version": "demo-7.2.1",
+                    "source": "comparator",
+                    "quality": {
+                      "band": "high",
+                      "player1_matches": 54,
+                      "player2_matches": 48,
+                      "player1_surface_matches": 22,
+                      "player2_surface_matches": 19
+                    },
+                    "outcome": "correct"
+                  }
+                },
+                {
+                  "id": "sf2",
+                  "event_id": "9006",
+                  "parent_id": "final",
+                  "players": [
+                    {
+                      "id": "105",
+                      "name": "Carlos Alcaraz",
+                      "score": "6 7"
+                    },
+                    {
+                      "id": "107",
+                      "name": "Novak Djokovic",
+                      "score": "4 6"
+                    }
+                  ],
+                  "winner_id": "105",
+                  "analysis_context": {
+                    "tour": "atp",
+                    "surface": "hard",
+                    "best_of": 3
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Final",
+              "matches": [
+                {
+                  "id": "final",
+                  "event_id": "9007",
+                  "parent_id": "",
+                  "players": [
+                    {
+                      "id": "101",
+                      "name": "Jannik Sinner",
+                      "score": ""
+                    },
+                    {
+                      "id": "105",
+                      "name": "Carlos Alcaraz",
+                      "score": ""
+                    }
+                  ],
+                  "winner_id": "",
+                  "analysis_context": {
+                    "tour": "atp",
+                    "surface": "hard",
+                    "best_of": 3,
+                    "scheduled_at": "2026-11-29T10:00:00+00:00"
+                  },
+                  "prediction": {
+                    "event_id": "9007",
+                    "player_ids": [
+                      "101",
+                      "105"
+                    ],
+                    "predicted_winner_id": "105",
+                    "probability": 0.572,
+                    "generated_at": "2026-11-29T08:00:00+00:00",
+                    "generated_at_basis": "source_timestamp",
+                    "frozen_at": "2026-11-29T08:05:00+00:00",
+                  "first_persisted_at": "2026-11-29T08:06:00+00:00",
+                    "scheduled_at": "2026-11-29T10:00:00+00:00",
+                    "audit_version": 2,
+                    "model_version": "demo-7.2.1",
+                    "source": "offer",
+                    "quality": {
+                      "band": "high",
+                      "player1_matches": 54,
+                      "player2_matches": 48,
+                      "player1_surface_matches": 22,
+                      "player2_surface_matches": 19
+                    },
+                    "outcome": "pending",
+                    "outcome_reason": "awaiting_result"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "tournament_stats": [
+        {
+          "id": "accuracy",
+          "title": "Úspešnosť",
+          "items": [
+            {
+              "label": "Správne predikcie",
+              "value": "75,0 %",
+              "hint": "3 z 4 vyhodnotených"
+            }
+          ]
+        },
+        {
+          "id": "state",
+          "title": "Stav",
+          "items": [
+            {
+              "label": "Správne",
+              "value": 3,
+              "hint": ""
+            },
+            {
+              "label": "Nesprávne",
+              "value": 1,
+              "hint": ""
+            },
+            {
+              "label": "Čaká",
+              "value": 1,
+              "hint": ""
+            },
+            {
+              "label": "Nezapočítané",
+              "value": 1,
+              "hint": ""
+            },
+            {
+              "label": "Bez predikcie",
+              "value": 1,
+              "hint": ""
+            }
+          ]
+        },
+        {
+          "id": "rounds",
+          "title": "Podľa kôl",
+          "items": [
+            {
+              "label": "Štvrťfinále",
+              "value": "2 z 3",
+              "hint": "Správne z vyhodnotených"
+            },
+            {
+              "label": "Semifinále",
+              "value": "1 z 1",
+              "hint": "Správne z vyhodnotených"
+            },
+            {
+              "label": "Finále",
+              "value": "0 z 0",
+              "hint": "Správne z vyhodnotených"
+            }
+          ]
+        }
+      ],
+      "prediction_summary": {
+        "correct": 3,
+        "incorrect": 1,
+        "evaluated": 4,
+        "pending": 1,
+        "excluded": 1,
+        "recorded": 6,
+        "without_prediction": 1,
+        "rate": 0.75,
+        "first_frozen_at": "2026-11-27T08:05:00+00:00",
+        "last_frozen_at": "2026-11-29T08:05:00+00:00"
+      }
+    }
+  ]
+}

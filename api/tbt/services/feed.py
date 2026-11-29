@@ -449,3 +449,37 @@ def serving_artifact_readback(path, *, now=None):
         "visible_market_counts": market_counts,
         "surface_eligible_market_counts": surface_counts,
     }
+
+
+def is_void_only_without_match_result(row):
+    """Seven-day voids remain in the issuance ledger for audit."""
+    if not isinstance(row, dict) or isinstance(row.get("result"), dict):
+        return False
+    pubs = row.get("market_publications")
+    return isinstance(pubs, list) and bool(pubs) and all(
+        isinstance(pub, dict) and isinstance(pub.get("result"), dict)
+        and pub["result"].get("reason") in ("match_not_found_7d", "stats_unavailable_7d")
+        for pub in pubs
+    )
+
+
+def sanitize_public_results(feed):
+    rows = feed.get("results")
+    if not isinstance(rows, list):
+        return 0
+    kept = []
+    for index, row in enumerate(rows):
+        try:
+            if is_void_only_without_match_result(row):
+                raise ValueError("seven_day_void_without_result")
+            _validate_prediction_row(row, require_result=True)
+        except ValueError as exc:
+            identity = row.get("event_id") or row.get("id") if isinstance(row, dict) else None
+            print(json.dumps({"result_quarantine": {"id": str(identity or "")[:100],
+                                                    "index": index, "reason": str(exc)}}), flush=True)
+        else:
+            kept.append(row)
+    removed = len(rows) - len(kept)
+    if removed:
+        feed["results"] = kept
+    return removed

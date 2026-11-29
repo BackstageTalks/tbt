@@ -83,11 +83,12 @@ const healthy = {
     model_version: 'v201', upcoming: 489, results: 711,
   },
   ops: { available: true, counts: { error: 0 }, items: [] },
+  itf_staging: { available: true, status: 'clear', pending_assets: 0, auto_import: false },
 };
 
 const allGood = render(healthy);
 assert.match(allGood, /Všetky kontroly v poriadku/);
-assert.match(allGood, /<b>12<\/b> v poriadku/);
+assert.match(allGood, /<b>13<\/b> v poriadku/);
 assert.match(allGood, /admin-health-ok-details" open/);
 assert.match(allGood, /API ROZPOČET · PROVIDER DEŇ/);
 assert.match(allGood, /LIVE využité/);
@@ -108,7 +109,7 @@ warnings.live_worker = { configured: true, healthy: false, age_seconds: 500 };
 warnings.match_status_worker = { configured: true, healthy: false, age_seconds: 4000 };
 const degraded = render(warnings);
 assert.match(degraded, /Funguje s upozorneniami/);
-assert.match(degraded, /<b>10<\/b> v poriadku/);
+assert.match(degraded, /<b>11<\/b> v poriadku/);
 assert.match(degraded, /<b>2<\/b> na kontrolu/);
 assert.match(degraded, /Treba skontrolovať/);
 assert.ok(degraded.includes('104/147 deployed · 43 fallback'));

@@ -12,7 +12,7 @@ Owner requested all six follow-ups. Scope: read-only coverage, shared-quota evid
 ## Prepared changes
 - Limit historical scope to 2016–2026; include newer BP gaps independently of primary lookback; ATP/WTA main tour precedes Challenger/WTA125; retain existing 500 BP cap without starving other cohorts. No budget increases.
 - Record an incomplete historical state receipt before touching private Azure; fail closed if storage is unavailable. Preserve aggregate log evidence even when Admin publish fails. Separate statistics and extras paid-yield denominators while preserving legacy counters.
-- Existing read-only CDB gap audit emits aggregate counts in private workflow log; no new audit writer or data exposure.
+- Keep the existing read-only CDB audit and its output unchanged. Hourly diagnostics log and artifact contain only selected aggregate counters; the full receipt goes only to existing private Admin storage.
 
 ## Remaining gates
 - CI and review, then actual post-merge scheduled run and independent CDB readback. Actual Azure media secret must be provisioned by an authorized operator; do not bypass cooldown storage or invent credentials. No new historical paid runs without that prerequisite.

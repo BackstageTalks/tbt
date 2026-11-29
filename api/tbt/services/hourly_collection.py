@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
 
+from .collection_yield import verified_ids, verified_stat_ids, TARGETS, IMPORTANCE, STATS, MARKETS, PBP
 from azure.core.exceptions import ResourceExistsError
 from tbt.services.media_storage import _blob_service, _container_name
 
@@ -30,7 +31,12 @@ def build_run(root, run_id, attempt, ended_at, fallback_expected):
             and attempts == sum(sum(counts.values()) for counts in endpoints.values())
             and readback.get("status") in VERIFIED
         )
+        if phase == "primary":
+            ids = verified_stat_ids(read("statistics_expected.json"), readback)
+        else:
+            ids = verified_ids(read("extras_expected.json").get("markers"), readback.get("persisted_matches"))
         phases[phase] = {
+            "match_keys": ids,
             **observed,
             "verified": verified,
             "gain": ({
@@ -60,6 +66,9 @@ def build_run(root, run_id, attempt, ended_at, fallback_expected):
 def aggregate(runs):
     endpoints = defaultdict(Counter)
     fields, conflicts, rejections, totals = (Counter() for _ in range(4))
+    match_keys = set()
+    ids_complete = True
+    yield_counts = defaultdict(Counter)
     incomplete = 0
     by_phase = defaultdict(Counter)
     for run in runs:
@@ -76,6 +85,17 @@ def aggregate(runs):
                 endpoints[endpoint].update(counts)
             if phase["verified"]:
                 gain = phase["gain"]
+                keys = phase.get("match_keys")
+                if keys is None and gain["enriched_matches"]:
+                    ids_complete = False
+                match_keys.update(keys or [])
+                if "endpoint_gains" in phase:
+                    for endpoint, counts in phase.get("endpoints", {}).items():
+                        purposes = ("serve", "bp", "ace_df") if endpoint == STATS else ("extras",) if endpoint in (PBP, MARKETS) else ("identity",)
+                        for name in purposes:
+                            item = yield_counts[endpoint, name]
+                            item["calls"] += sum(counts.values())
+                            item["units"] += phase["endpoint_gains"].get(endpoint, {}).get(name, 0)
                 totals["verified_attempts"] += phase["attempts"]
                 bucket["verified_attempts"] += phase["attempts"]
                 bucket["fields"] += sum(gain["fields"].values())
@@ -85,19 +105,27 @@ def aggregate(runs):
                 for key in ("new_matches", "enriched_matches", "extras_markers", "paid_fields"):
                     totals[key] += gain[key]
     denominator = totals["verified_attempts"]
-    statistics_attempts = sum(by_phase[k]["verified_attempts"] for k in ("primary", "historical"))
-    extras_attempts = by_phase["fallback"]["verified_attempts"]
+    statistics = by_phase.get("primary", Counter()) + by_phase.get("historical", Counter())
+    extras = by_phase.get("fallback", Counter())
+    statistics_attempts = statistics["verified_attempts"]
+    extras_attempts = extras["verified_attempts"]
     phase_totals = {k: {**dict(v), "paid_fields_per_1000":
                         1000 * v["paid_fields"] / v["verified_attempts"] if v["verified_attempts"] else None}
                     for k, v in by_phase.items()}
     return {
+        "unique_enriched_matches": len(match_keys) if ids_complete else None,
+        "enriched_matches": len(match_keys) if ids_complete else None,
+        "endpoint_yield": [{"endpoint": ep, "purpose": name, **v,
+                            "yield": v["units"]/v["calls"] if v["calls"] else None,
+                            "target": TARGETS.get(name), "importance": IMPORTANCE.get(name)}
+                           for (ep, name), v in sorted(yield_counts.items())],
         "runs": len(runs), "incomplete_runs": incomplete,
         **{key: totals[key] for key in ("attempts", "verified_attempts", "new_matches",
-                                        "enriched_matches", "extras_markers", "paid_fields")},
+                                        "extras_markers", "paid_fields")},
         "fields": dict(fields), "conflicts": dict(conflicts), "rejections": dict(rejections),
         "by_phase": phase_totals,
-        "statistics_paid_fields_per_1000": 1000 * totals["paid_fields"] / statistics_attempts if statistics_attempts else None,
-        "extras_markers_per_1000_extras_attempts": 1000 * totals["extras_markers"] / extras_attempts if extras_attempts else None,
+        "statistics_paid_fields_per_1000": 1000 * statistics["paid_fields"] / statistics_attempts if statistics_attempts else None,
+        "extras_markers_per_1000_extras_attempts": 1000 * extras["extras_markers"] / extras_attempts if extras_attempts else None,
         "endpoints": {endpoint: dict(counts) for endpoint, counts in endpoints.items()},
         "fields_per_1000": 1000 * sum(fields.values()) / denominator if denominator else None,
         "paid_fields_per_1000": 1000 * totals["paid_fields"] / denominator if denominator else None,

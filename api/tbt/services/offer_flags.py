@@ -16,6 +16,12 @@ PARTITION = "offer-flags-v1"
 
 # key, type, label, help, default, (min, max) for numbers
 FLAGS: list[dict] = [
+    {"key": "TBT_ACE_MIN_STAT_MATCHES", "type": "number", "group": "Esá",
+     "label": "Esá / DF: minimum zápasov na hráča", "help": "Počíta sa história s príslušnou štatistikou.",
+     "default": 10, "min": 0, "max": 200, "step": 1},
+    {"key": "TBT_DF_ATP_WTA_ENABLED", "type": "bool", "group": "Esá",
+     "label": "Dvojchyby v hlavnom pavúku ATP/WTA", "help": "Pri vypnutí pokračuje shadow. Kontrola po 100 tipoch.",
+     "default": False},
     {"key": "TBT_VALUE_SERVE_RETURN", "type": "bool", "group": "Value",
      "label": "Value: podanie + príjem",
      "help": "Value len na stranu s lepšou formou podania a príjmu (min. rozdiel nižšie).",
@@ -83,6 +89,8 @@ def _validate(key: str, value):
             raise ValueError("invalid_number")
         if not spec["min"] <= float(value) <= spec["max"]:
             raise ValueError("number_out_of_range")
+        if key == "TBT_ACE_MIN_STAT_MATCHES" and not float(value).is_integer():
+            raise ValueError("invalid_number")
         return float(value)
     if kind == "choice_multi":
         items = [v.strip() for v in str(value).split(",") if v.strip()]
@@ -157,7 +165,7 @@ def as_env(saved: dict) -> dict[str, str]:
         elif isinstance(v, bool):
             env[key] = "true" if v else "false"
         elif isinstance(v, float):
-            env[key] = "" if v == 0 else f"{v:g}"
+            env[key] = "" if v == 0 and key != "TBT_ACE_MIN_STAT_MATCHES" else f"{v:g}"
         else:
             env[key] = str(v)
     return env

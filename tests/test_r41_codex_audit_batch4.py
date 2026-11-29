@@ -62,10 +62,15 @@ def test_b18_news_does_not_block_authenticated_workspace_commit():
 def test_b19_signup_persists_new_identity_before_profile_side_effect():
     auth = _text("web/auth.js")
     block = auth.split("async function signUpFirebase", 1)[1].split("async function signUp(", 1)[0]
-    assert block.index("replaceSession(data, 'firebase')") < block.index("syncPendingRegistrationProfile")
+    # Persist before profile/SMTP work, but only for the still-current signup.
+    # Unconditional replaceSession would overwrite a newer account selection.
+    save = block.index("save(data, signUpEpoch, 'firebase')")
+    assert block.index("requireSessionEpoch(signUpEpoch);") < save
+    assert save < block.index("syncPendingRegistrationProfile")
     assert "savePendingRegistrationProfile(normalizedEmail,profilePayload)" in block
     assert "profile_pending: !profileSynced" in block
     assert "if(profileSynced&&!emailDeliveryError) clear();" in block
+    assert block.rindex("requireSessionEpoch(signUpEpoch);") < block.index("if(profileSynced&&!emailDeliveryError) clear();")
     assert "email_delivery_failed: Boolean(emailDeliveryError)" in block
 
 
@@ -74,9 +79,15 @@ def test_b19_pending_profile_has_reload_and_signin_recovery():
     assert "PENDING_PROFILE_KEY = 'blinq_v4_pending_registration_profile'" in auth
     assert "async function syncPendingRegistrationProfile" in auth
     signin = auth.split("async function signInFirebase", 1)[1].split("async function signIn(", 1)[0]
-    assert "await syncPendingRegistrationProfile(data.idToken,email)" in signin
+    assert "await syncPendingRegistrationProfile(data.idToken,email,signInEpoch)" in signin
     resend = auth.split("async function resendVerification", 1)[1].split("async function resetFirebase", 1)[0]
-    assert "syncPendingRegistrationProfile(s.access_token)" in resend
+    recovery = "syncPendingRegistrationProfile(s.access_token,lookup?.users?.[0]?.email||'',resendEpoch)"
+    assert recovery in resend
+    assert resend.index("firebaseEndpoint('lookup')") < resend.index(recovery)
+    sync = auth.split("async function syncPendingRegistrationProfile", 1)[1].split("function provider()", 1)[0]
+    assert "if(!normalized||pending.email!==normalized)return true;" in sync
+    assert sync.index("requireSessionEpoch(expectedEpoch);") < sync.index("await json(")
+    assert sync.rindex("requireSessionEpoch(expectedEpoch);") < sync.index("clearPendingRegistrationProfile(pending.email,pending)")
 
 
 def test_b20_popout_uses_external_csp_safe_runtime_and_asset_fallbacks():

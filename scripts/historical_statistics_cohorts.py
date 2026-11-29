@@ -58,11 +58,9 @@ def keys(match, oldest_primary_year):
     if not 2016 <= year <= 2026:
         return
     missing_serve = any((match.stats or {}).get(k) is None for k in SERVE)
-    if level in ("challenger", "wta125") and missing_serve:
+    if level in ("atp", "wta", "challenger", "wta125") and missing_serve:
         yield f"serve:{level}:{year}"
     if level in ("atp", "wta"):
-        if 2016 <= year <= 2021 and missing_serve:
-            yield f"serve:{level}:{year}"
         # Primary statistics do not target BP. Its lookback must not exclude
         # newer BP gaps (or allow pre-2016 BP spending).
         if missing_fields(match, break_points_focus=True):
@@ -96,8 +94,7 @@ def allowance(download, proof, evidence, limit, run_id):
 def choose(counts, state, visited, now):
     def rank(key):
         kind, level, year = key.split(":")
-        # Prefer the owner-prioritized ATP/WTA main-tour data before lower tiers.
-        tier = (1 if kind == "bp" else 0) if level in ("atp", "wta") else 2
+        tier = (0 if kind == "serve" else 1) if level in ("atp", "wta") else 2
         return tier, -(state.get(key, {}).get("yield") or 0), -int(year), level
     for key in sorted(counts, key=rank):
         until = state.get(key, {}).get("cooldown_until")
@@ -112,7 +109,9 @@ def batch_limit(key, record, remaining):
     return min(remaining, 100 - record.get("pilot_calls", 0))
 
 
-def measure(prior, calls, paid_fields, bad, responses, now):
+def measure(prior, calls, paid_fields, bad, responses, now, purpose="serve"):
+    from tbt.services.collection_yield import TARGETS
+    target = TARGETS[purpose]
     if not 0 <= bad <= responses <= calls or paid_fields < 0:
         raise ValueError("Invalid paid outcome counters")
     pilot = prior.get("status") != "productive"
@@ -121,14 +120,14 @@ def measure(prior, calls, paid_fields, bad, responses, now):
     bad += prior.get("pilot_bad", 0) if pilot else 0
     responses += prior.get("pilot_responses", 0) if pilot else 0
     rate = fields/total if total else None
-    row = {"yield":rate, "calls":total, "paid_fields":fields, "bad_responses":bad,
+    row = {"purpose":purpose, "target":target, "yield":rate, "calls":total, "paid_fields":fields, "bad_responses":bad,
            "responses":responses, "measured_at":now.isoformat(), "cooldown_until":None}
     if (total and rate < 1) or 2*bad > responses:
         row.update(status="cooldown", cooldown_until=(now+timedelta(days=7)).isoformat())
     elif pilot and total < 100:
         row.update(status="pilot", pilot_calls=total, pilot_fields=fields, pilot_bad=bad, pilot_responses=responses)
     else:
-        row["status"] = "productive" if total and rate >= 3 else "pilot_next_run"
+        row["status"] = "productive" if total and rate >= target else "pilot_next_run"
     return row
 
 
@@ -140,7 +139,7 @@ def seed_november_cooldown(state, now):
         for level, calls in (("wta",393),("atp",107)):
             key = f"bp:{level}:2023"
             if not state.get(key, {}).get("measured_at"):
-                state[key] = {**measure({},calls,0,calls,calls,observed),
+                state[key] = {**measure({},calls,0,calls,calls,observed,"bp"),
                               "source_run":"46057600627"}
 
 
@@ -165,11 +164,9 @@ def inventory(root, now, oldest):
         year = int(path.stem.split("-")[-1])
         if not 2016 <= year <= 2026:
             continue
-        for level in ("challenger","wta125"):
+        for level in ("atp", "wta", "challenger", "wta125"):
             counts[f"serve:{level}:{year}"] = 0
-        for level in ("atp","wta"):
-            if 2016 <= year <= 2021:
-                counts[f"serve:{level}:{year}"] = 0
+        for level in ("atp", "wta"):
             counts[f"bp:{level}:{year}"] = 0
         for match in load_snapshot(path):
             if not match.is_completed or match.scheduled_at.date() >= now.date() or not event_id(match):
@@ -210,7 +207,9 @@ def collect(root, key, cap, cutoff, oldest):
             or proof["persisted_new_statistic_values"] != report["statistics_data_value"].get("new_statistic_values",0)
             or not 0 <= http["paid_statistic_values"] <= proof["persisted_new_statistic_values"]):
         raise ValueError("Historical batch readback mismatch")
-    phase = {**http, "verified":True, "gain":{"fields":proof["persisted_new_values_by_field"],
+    from tbt.services.collection_yield import verified_stat_ids
+    identifiers = verified_stat_ids(read(root, "statistics_expected.json"), proof)
+    phase = {**http, "verified":True, "match_keys": identifiers, "gain":{"fields":proof["persisted_new_values_by_field"],
              "paid_fields":http["paid_statistic_values"], "new_matches":0, "extras_markers":0,
              "enriched_matches":proof["persisted_enriched_matches"]}}
     return report, phase
@@ -252,7 +251,11 @@ def main():
             state = {}
         seed_november_cooldown(state,now())
         for key in counts.keys() | state.keys():
-            state.setdefault(key,{})["candidates"] = counts.get(key,0)
+            record = state.setdefault(key,{})
+            if record and not record.get("purpose") and record.get("status") != "cooldown":
+                # Pre-v2 pilots measured all fields, not the cohort's intended gain.
+                state[key] = record = {}
+            record["candidates"] = counts.get(key,0)
         log["cohorts"] = state
         def save():
             body = json.dumps(state)
@@ -285,8 +288,10 @@ def main():
                 if key.startswith("bp:"):
                     bp_remaining -= calls
                 log["attempts"] += calls
-                row = measure(state[key],calls,phase["paid_statistic_values"],
-                              report.get("historical_paid_bad",0),report.get("historical_paid_responses",0),now())
+                purpose = key.split(":")[0]
+                target_fields = phase["paid_by_purpose"].get(purpose, 0)
+                row = measure(state[key],calls,target_fields,
+                              report.get("historical_paid_bad",0),report.get("historical_paid_responses",0),now(),purpose)
                 counts[key] = max(0, report["statistics_candidate_rows"] - report.get("historical_processed",0))
                 row["candidates"] = counts[key]
                 state[key] = row

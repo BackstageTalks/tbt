@@ -238,9 +238,23 @@ def test_private_shadow_capture_uses_existing_writer_with_fresh_remote_readback(
 def test_publication_integration_is_optin_existing_morning_refresh_only():
     pipeline = (ROOT / "scripts/pipeline.py").read_text()
     workflow = (ROOT / ".github/workflows/data.yml").read_text()
-    assert 'if (args.morning_refresh and os.getenv(' in pipeline
+    assert 'if (args.morning_refresh and _optional_allowed("propline_capture") and os.getenv(' in pipeline
     assert "BLINQ_PROPLINE_ACES_SHADOW_ENABLED" in pipeline
     assert "capture_in_existing_store" in pipeline
     assert '\"propline_aces_shadow\": propline_aces_shadow_result' in pipeline
     assert "inputs.morning_refresh == true" in workflow
     assert "BLINQ_PROPLINE_ACES_SHADOW_ENABLED:" in workflow
+
+
+def test_settle_native_bridge_under_and_push():
+    r = snapshot()
+    q = next(x for x in r["quotes"] if x["status"] == "shadow_pick")
+    m = SimpleNamespace(match_id="moved", is_completed=True, status="finished",
+                        scheduled_at=START, player1_id="p1", player2_id="p2",
+                        provider_payload={"id":"123"},stats={"p1_aces":4,"p2_aces":4})
+    q.update(tennis_event_id="123",fixture_player_ids=["p1","p2"],side="under",line=4)
+    assert _settle_research([r],[],[m],now=START+timedelta(days=1))[0]["status"]=="push"
+    q["line"]=4.5
+    assert _settle_research([r],[],[m],now=START+timedelta(days=1))[0]["status"]=="win"
+    q["fixture_player_ids"]=["p1","stranger"]
+    assert not _settle_research([r],[],[m],now=START+timedelta(days=1))

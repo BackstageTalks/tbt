@@ -10,6 +10,10 @@ on:
       - '.github/data-operation-request.json'
   workflow_dispatch:
     inputs:
+      odds_recovery:
+        description: Bound fresh recovery odds attempts per provider
+        type: boolean
+        default: false
       morning_parent_run_id:
         description: Exact morning orchestrator run ID; no provider semantics
         type: string
@@ -118,6 +122,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 210
     env:
+      BLINQ_ODDS_RECOVERY: ${{ inputs.odds_recovery && 'true' || 'false' }}
+      BLINQ_ODDS_MARKET_GUARD_SHADOW: ${{ inputs.morning_refresh && 'true' || 'false' }}
+      POINT_INPUT_ATTEMPT: ${{ github.run_attempt }}
+      BLINQ_WEATHER_SHADOW: ${{ vars.BLINQ_WEATHER_SHADOW || 'false' }}
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
@@ -142,10 +150,10 @@ jobs:
       MARKET_ODDS_MAX_EVENTS: ${{ github.event_name == 'workflow_dispatch' && inputs.market_odds_max_events == 0 && '0' || inputs.market_odds_max_events || -1 }}
       PROPLINE_MAX_EVENTS: ${{ github.event_name == 'workflow_dispatch' && inputs.propline_max_events == 0 && '0' || inputs.propline_max_events || -1 }}
       DOUBLES_ODDS_MAX_EVENTS: ${{ github.event_name == 'workflow_dispatch' && inputs.doubles_odds_max_events == 0 && '0' || inputs.doubles_odds_max_events || -1 }}
-      BLINQ_POINT_SG_SHADOW: ${{ vars.BLINQ_POINT_SG_SHADOW || 'true' }}
+      BLINQ_POINT_SG_SHADOW: ${{ vars.BLINQ_POINT_SG_SHADOW || 'false' }}
       BLINQ_POINT_SG_MIN_EDGE: ${{ vars.BLINQ_POINT_SG_MIN_EDGE || '0' }}
       BLINQ_POINT_MODEL_SHADOW: ${{ vars.BLINQ_POINT_MODEL_SHADOW || 'true' }}
-      BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ inputs.morning_refresh && secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || '' }}
+      BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ inputs.morning_refresh && (secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING) || '' }}
       BLINQ_POINT_BLOB_WRITE_URL: ${{ inputs.morning_refresh && secrets.BLINQ_POINT_BLOB_WRITE_URL || '' }}
       MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
       HOURLY_AUTOFILL: ${{ inputs.hourly_autofill && 'true' || 'false' }}
@@ -180,9 +188,11 @@ jobs:
       TBT_GAMES_SUSPENDED: ${{ vars.TBT_GAMES_SUSPENDED == 'false' && 'false' || 'true' }}
       TBT_SETS_SUSPENDED: ${{ vars.TBT_SETS_SUSPENDED == 'false' && 'false' || 'true' }}
       TBT_ACES_MIN_GAP: ${{ vars.TBT_ACES_MIN_GAP_OWNER_APPROVED == 'true' && vars.TBT_ACES_MIN_GAP || '' }}
+      BLINQ_ACES_V2_SHADOW: ${{ vars.BLINQ_ACES_V2_SHADOW || 'false' }}
       TBT_ACES_REAL_LINE_STRICT: ${{ vars.TBT_ACES_REAL_LINE_STRICT_OWNER_APPROVED == 'true' && vars.TBT_ACES_REAL_LINE_STRICT == 'true' && 'true' || 'false' }}
       TBT_ACES_LINE_FIRST_CANDIDATE: ${{ vars.TBT_ACES_LINE_FIRST_CANDIDATE_OWNER_APPROVED == 'true' && vars.TBT_ACES_LINE_FIRST_CANDIDATE == 'true' && 'true' || 'false' }}
       TBT_ACES_CUSHION_RULE: ${{ vars.TBT_ACES_CUSHION_RULE_OWNER_APPROVED == 'true' && vars.TBT_ACES_CUSHION_RULE == 'true' && 'true' || 'false' }}
+      BLINQ_SELECTION_V2_SHADOW: ${{ vars.BLINQ_SELECTION_V2_SHADOW || 'false' }}
       TBT_VALUE_SERVE_RETURN: ${{ vars.TBT_VALUE_SERVE_RETURN == 'false' && 'false' || 'true' }}
       TBT_VALUE_LEVELS: ${{ vars.TBT_VALUE_LEVELS || 'ATP,ITF-M' }}
       TBT_TOP_LOW_ODDS_FLOOR: ${{ vars.TBT_TOP_LOW_ODDS_FLOOR || '1.40' }}
@@ -194,7 +204,11 @@ jobs:
       TBT_MARKET_RANK_SHADOW_ENABLED: ${{ vars.TBT_MARKET_RANK_SHADOW_DISABLED != 'true' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-now]')) || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh'))) && 'true' || 'false' }}
       TBT_PAIRED_MARKET_SHADOW_ENABLED: ${{ vars.TBT_PAIRED_MARKET_SHADOW_ENABLED == 'true' && ((github.event_name == 'workflow_dispatch' && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh')) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-now]'))) && 'true' || 'false' }}
       PYTHONPATH: api:scripts
+    outputs:
+      point_input_attempt: ${{ steps.point_attempt.outputs.attempt }}
     steps:
+      - id: point_attempt
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Enforce per-run Tennis API hard cap
@@ -705,7 +719,7 @@ jobs:
       - name: Probe historical statistics cohorts under the existing writer lock
         if: ${{ success() && env.MODE == 'statistics' && inputs.hourly_autofill == true }}
         env:
-          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING }}
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
           BLINQ_MEDIA_CONTAINER: ${{ vars.BLINQ_MEDIA_CONTAINER }}
         run: python scripts/historical_statistics_cohorts.py
 
@@ -821,6 +835,7 @@ jobs:
           retention-days: 14
 
       - name: Save morning refresh budget evidence
+        continue-on-error: true
         if: env.MODE == 'refresh' && env.MORNING_REFRESH == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -954,7 +969,7 @@ jobs:
         continue-on-error: true
         env:
           FALLBACK_EXPECTED: ${{ steps.verified_extras_fallback.outputs.allowed }}
-          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING }}
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
           BLINQ_MEDIA_CONTAINER: ${{ vars.BLINQ_MEDIA_CONTAINER }}
         run: python scripts/hourly_collection_summary.py
 
@@ -1066,7 +1081,7 @@ jobs:
         shell: bash
         env:
           BLINQ_POINT_BLOB_READ_URL: ${{ secrets.BLINQ_POINT_BLOB_READ_URL }}
-          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING }}
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
         run: |
           set -euo pipefail
           python scripts/prepare_feed.py
@@ -1099,6 +1114,7 @@ jobs:
         run: python scripts/cdb_orphan_lock_release.py
 
   readiness:
+    continue-on-error: ${{ inputs.morning_refresh == true }}
     name: Update model promotion readiness
     needs: pipeline
     if: >-
@@ -1215,7 +1231,7 @@ jobs:
         shell: bash
         env:
           BLINQ_POINT_BLOB_READ_URL: ${{ secrets.BLINQ_POINT_BLOB_READ_URL }}
-          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING }}
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo 'Missing TBT_DATA_GH_TOKEN'; exit 1; }
@@ -1232,9 +1248,9 @@ jobs:
           python - <<'PY'
           from datetime import datetime
           from pathlib import Path
-          from morning_reliability import ZONE, visible_offer
+          from morning_recovery import ZONE, current_candidate
           from tbt.services.feed import serving_artifact_readback
-          if not visible_offer(serving_artifact_readback(Path("api/data/feed.json")), datetime.now(ZONE).date().isoformat()):
+          if not current_candidate(serving_artifact_readback(Path("api/data/feed.json")), datetime.now(ZONE)):
               raise SystemExit("No complete current-day cached offer for morning recovery")
           PY
 
@@ -1243,18 +1259,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
-            if python scripts/prepare_prediction_publication.py \
+          python scripts/prepare_prediction_publication.py \
               --data-repository "$TBT_DATA_REPOSITORY" \
-              --prepared-feed api/data/feed.json; then
-              break
-            fi
-            if [[ "$attempt" == "3" ]]; then
-              echo "::error::Pre-deploy issuance evidence could not be persisted; refusing public deploy."
-              exit 1
-            fi
-            sleep $((attempt * 5))
-          done
+              --prepared-feed api/data/feed.json
 
       - name: Sanitize generated artifacts before deploy
         if: env.BLINQ_SKIP_STALE_DEPLOY != 'true'
@@ -1276,6 +1283,10 @@ jobs:
           else
             python scripts/stamp_web_deployment.py --web web --sha "$GITHUB_SHA"
           fi
+
+      - name: Reject stale morning candidate immediately before Azure upload
+        if: (inputs.mode == 'deploy-current' || inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        run: python scripts/morning_recovery.py fresh api/data/feed.json
 
       - name: Deploy refreshed feed and application
         if: env.BLINQ_SKIP_STALE_DEPLOY != 'true'
@@ -1328,20 +1339,37 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
-            if python scripts/confirm_prediction_publication.py \
+          python scripts/confirm_prediction_publication.py \
               --data-repository "$TBT_DATA_REPOSITORY" \
               --deployed-feed api/data/feed.json \
               --sync-serving-authority \
-              --require-prepared-evidence; then
-              break
-            fi
-            if [[ "$attempt" == "3" ]]; then
-              echo "Prediction publication confirmation failed after 3 attempts" >&2
-              exit 1
-            fi
-            sleep $((attempt * 10))
-          done
+              --require-prepared-evidence
+
+      - name: Alert admin if morning publication finished late
+        if: (inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        continue-on-error: true
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          from datetime import datetime, time
+          from morning_recovery import ZONE, alert
+          if datetime.now(ZONE).time() > time(7, 30):
+              alert("confirm", "morning offer published after 07:30")
+          PY
+      - name: Identify confirmed morning generation
+        id: morning_receipt
+        if: (inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        continue-on-error: true
+        run: |
+          sha256sum api/data/feed.json | cut -d' ' -f1 > "$RUNNER_TEMP/morning-confirmed.sha256"
+          echo "sha=$(cat "$RUNNER_TEMP/morning-confirmed.sha256")" >> "$GITHUB_OUTPUT"
+      - name: Record confirmed feed digest for the deadline watchdog
+        if: steps.morning_receipt.outputs.sha != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: morning-confirmed-${{ steps.morning_receipt.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/morning-confirmed.sha256
+          retention-days: 2
 
       - name: Capture market immediately after publication
         # The zero-provider handoff only republishes an existing candidate.
@@ -1365,6 +1393,41 @@ jobs:
         run: |
           echo "::error::deploy-current was superseded before publication; no verified serving release"
           exit 1
+
+  morning_failure_alert:
+    needs: [pipeline, deploy]
+    if: always() && (inputs.morning_refresh || inputs.morning_parent_run_id != '') && (needs.pipeline.result == 'failure' || needs.deploy.result == 'failure' || needs.pipeline.result == 'cancelled' || needs.deploy.result == 'cancelled')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - env:
+          FAILED_STAGE: ${{ needs.pipeline.result == 'success' && 'deploy / evidence / confirm' || 'pipeline / lock' }}
+        run: python scripts/morning_recovery.py alert "$FAILED_STAGE" "06:50 watchdog checks today's feed; see morning-recovery runbook"
+
+  point_shadow:
+    name: Post-deploy point model and SG shadow
+    continue-on-error: true
+    needs: [deploy, pipeline]
+    if: inputs.morning_refresh && needs.deploy.outputs.stale_skip != 'true' && vars.BLINQ_POINT_MODEL_SHADOW != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: api:scripts
+      POINT_INPUT_ATTEMPT: ${{ needs.pipeline.outputs.point_input_attempt }}
+      BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
+      BLINQ_POINT_BLOB_WRITE_URL: ${{ secrets.BLINQ_POINT_BLOB_WRITE_URL }}
+      BLINQ_POINT_SG_SHADOW: ${{ vars.BLINQ_POINT_SG_SHADOW || 'false' }}
+      BLINQ_POINT_SG_MIN_EDGE: ${{ vars.BLINQ_POINT_SG_MIN_EDGE || '0' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r api/requirements-train.txt
+      - run: /usr/bin/time -v python scripts/point_shadow_job.py
 
   stale_deploy_handoff:
     name: Recover superseded prediction deploy without paid providers
@@ -1442,6 +1505,7 @@ jobs:
           exit 1
 
   morning_presentation:
+    continue-on-error: true
     name: Optional photos and profiles after morning publish
     needs: [pipeline, deploy]
     if: >-
@@ -1456,6 +1520,7 @@ jobs:
       cancel-in-progress: false
     env:
       PYTHONPATH: api:scripts
+      BLINQ_WEATHER_SHADOW: ${{ vars.BLINQ_WEATHER_SHADOW || 'false' }}
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}

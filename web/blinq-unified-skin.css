@@ -452,3 +452,9 @@ body#blinqPremium.blinq-route:not(.blinq-admin) .results-category-options {
     scroll-snap-align:start;
   }
 }
+
+.point-analysis { padding: 1rem; border: 1px solid #43806b; border-radius: 1rem; background: linear-gradient(145deg,#163e34ed,#09291fea); color: #effbf4; }
+.point-analysis > div { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .75rem; }
+.point-analysis section { min-width: 0; padding: .8rem; background: #ffffff09; border-radius: .65rem; overflow-wrap: anywhere; }
+.point-analysis section p { margin: .35rem 0; }
+.point-analysis small { color: #bddbca; }

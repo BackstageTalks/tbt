@@ -58,7 +58,7 @@ def test_ace_projection_uses_prior_history_and_publishes_both_market_types():
 def test_same_utc_day_statistics_are_excluded_from_projection():
     now = datetime(2026, 9, 7, 12, tzinfo=timezone.utc)
     rows = []
-    for i in range(8):
+    for i in range(10):
         when = now - timedelta(days=10 + i * 7)
         rows.append(historical(f"a{i}", when, "A", f"X{i}", 10, 2, 1, 2))
         rows.append(historical(f"b{i}", when, "B", f"Y{i}", 2, 9, 4, 2))
