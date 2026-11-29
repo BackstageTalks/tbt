@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from tbt.services.market_selection import extract_match_winner_odds
+from tbt.services.match_winner_quote import representative_h2h
+import os
 from tbt.services.projection_odds import (
     aces_cushion_rule_enabled, extract_match_total_odds, extract_player_total_ou,
 )
@@ -367,8 +369,9 @@ def discover_propline_fallback(
     """Map PropLine event IDs safely to RapidAPI fixtures; return parsed payloads.
 
     Caller only merges valid categories that are missing from the primary
-    provider. PropLine h2h is accepted only as a complete two-player quote from
-    one bookmaker. API failures fail closed.
+    provider. Match Winner uses a representative median of complete named
+    two-way classical book pairs; other markets retain their existing policy.
+    API failures fail closed.
     """
     report: dict[str, Any] = {"enabled": True, "calls": 0, "matched_events": 0,
                               "events_queried": 0, "priced_by_market": {
@@ -388,6 +391,8 @@ def discover_propline_fallback(
                               "sample_offers": {
                                   "match_winner": [], "aces": [], "double_faults": [],
                                   "sets": [], "games": []}}
+    report["match_winner_rejections"] = {}
+    report["match_winner_shadow_references"] = {}
     fetched: dict[str, dict[str, dict]] = {}
     try:
         board = _events(client.get("/sports/tennis/events"))
@@ -429,11 +434,45 @@ def discover_propline_fallback(
                 consecutive_transport_errors = 0
                 continue
             report["events_with_any_target_market"] += 1
+            shadow = os.getenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "").strip().lower() == "true"
+            if shadow and "h2h" in available and "h2h" not in wanted:
+                wanted.append("h2h")  # same existing odds request, no extra call
             payload = client.get(f"/sports/tennis/events/{prop_id}/odds",
                                  {"markets": ",".join(wanted)})
+            captured = datetime.now(timezone.utc)
             if not isinstance(payload, dict):
                 continue
             report["odds_payload_events"] += 1
+            if "h2h" in wanted:
+                quote, reason = representative_h2h(payload, row, captured_at=captured,
+                                                    provider_event_id=prop_id)
+                if quote is None:
+                    counts = report["match_winner_rejections"]
+                    counts[reason] = counts.get(reason, 0) + 1
+                else:
+                    if shadow:
+                        report["match_winner_shadow_references"][rapid_id] = {
+                            "by_player_id": {str((row.get(side) or {}).get("id") or ""):
+                                             quote["provenance"]["odds_market_median"][side]
+                                             for side in ("player1", "player2")},
+                            "captured_at": quote["captured_at"],
+                            "odds_price_at": quote["provenance"]["odds_price_at"],
+                        }
+                    if "match_winner" in missing:
+                        fetched.setdefault(rapid_id, {})["match_winner"] = quote
+                        report["priced_by_market"]["match_winner"] += 1
+                        counts = report["bookmakers_priced_by_market"]["match_winner"]
+                        label = quote["bookmaker"]
+                        counts[label] = counts.get(label, 0) + 1
+                        samples = report["sample_offers"]["match_winner"]
+                        if len(samples) < 8:
+                            p1, p2 = _players(row)
+                            offer = extract_match_winner_odds(quote["payload"], p1, p2)
+                            samples.append({"provider_event_id": prop_id, "bookmaker": label,
+                                            "player1": p1, "player2": p2,
+                                            "player1_odds": offer["player1_odds"],
+                                            "player2_odds": offer["player2_odds"],
+                                            **quote["provenance"]})
             for book in payload.get("bookmakers") or []:
                 if not isinstance(book, dict):
                     continue
@@ -441,6 +480,8 @@ def discover_propline_fallback(
                 if parsed:
                     report["bookmakers_with_target_market"] += 1
                 for metric, normalized in parsed.items():
+                    if metric == "match_winner":
+                        continue  # representative policy already handled winner
                     if metric in fetched.get(rapid_id, {}):
                         # Keep every additional bookmaker for player props so a
                         # player missing at the first book can still be priced.

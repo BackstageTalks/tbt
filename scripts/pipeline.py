@@ -1724,6 +1724,7 @@ def main():
     upcoming = []
     row_quarantine = []
     odds_report = None
+    prop_client = None
     ace_picks = []
     ace_report = None
     propline_aces_shadow_result = {"status": "NOT_ENABLED"}
@@ -1881,7 +1882,7 @@ def main():
                 max_events=args.doubles_odds_max_events, provider_id=1,
                 timezone_name="Europe/Bratislava", start_hour=args.betting_day_start_hour,
                 candidate_min_probability=0.55, candidate_min_data_depth=0.35,
-                candidate_min_surface_matches=2,
+                candidate_min_surface_matches=2, prefetched_at={},
             )
         # Odds-first for ACES/DF/GAMES/SETS: obtain actual available offers
         # BEFORE evaluating their projection models. Match Winner continues to
@@ -2086,10 +2087,12 @@ def main():
         # public market coverage must not be reduced merely to save requests.
         projection_odds_report = {}
         projection_market_cache = {}
+        projection_market_capture_times = {}
         available_projection_markets = {}
         projection_discovery_report = {}
         bookmaker_lines_by_event = {}
         prop_market_payloads = {}
+        market_guard_references = {}
         if projection_odds_cap:
             # Both market discovery and Match Winner share the SAME global
             # RapidAPI limit. Reserve a third of the available quota (up to 40
@@ -2103,7 +2106,7 @@ def main():
             (projection_market_cache, available_projection_markets,
              projection_discovery_report) = prefetch_projection_market_board(
                 provider, predictions, now=selection_now, max_events=available_odds_calls,
-                provider_id=1,
+                provider_id=1, captured_times=projection_market_capture_times,
             )
             projection_discovery_report["remaining_request_budget_at_start"] = remaining_total
             projection_discovery_report["reserved_match_winner_requests"] = reserved_match_winner
@@ -2131,7 +2134,13 @@ def main():
                 start_hour=args.betting_day_start_hour,
                 quarantine=row_quarantine if args.morning_refresh else None,
                 prefetched_payloads=projection_market_cache,
+                prefetched_at=projection_market_capture_times,
             )
+            print(json.dumps({"primary_match_winner_enrichment": odds_report,
+                              "primary_odds_prefetch": projection_discovery_report,
+                              "primary_request_count": provider.request_count,
+                              "primary_request_limit": provider.request_limit,
+                              "primary_rate_limit_remaining": getattr(provider, "rate_limit_remaining", None)}, default=str), flush=True)
 
             # Paid/API requests only run as part of an explicitly authorized
             # refresh (the existing workflow auto-refresh gate is unchanged).
@@ -2197,26 +2206,14 @@ def main():
                                 str(quote.get("captured_at") or "").replace("Z", "+00:00")
                             )
                             if captured_at.tzinfo is None:
-                                captured_at = captured_at.replace(tzinfo=timezone.utc)
+                                continue
                         except (TypeError, ValueError):
-                            captured_at = selection_now
+                            continue
+                        market.update(quote.get("provenance") or {})
                         enriched = attach_match_winner_market(
                             row, market, captured_at=captured_at,
                             provider_id=2, betting_day=odds_report.get("betting_day"),
                         )
-                        provenance = {
-                            "source": "propline",
-                            "bookmaker": quote.get("bookmaker"),
-                            "provider_event_id": quote.get("provider_event_id"),
-                        }
-                        if isinstance(enriched.get("match_winner_market"), dict):
-                            enriched["match_winner_market"].update(provenance)
-                        if isinstance(enriched.get("betting"), dict):
-                            enriched["betting"].update({
-                                "odds_source": "propline",
-                                "odds_bookmaker": quote.get("bookmaker"),
-                                "odds_provider_event_id": quote.get("provider_event_id"),
-                            })
                         target_predictions[index] = enriched
                         if row.get("prediction_family") == "doubles":
                             doubles_match_winner_fallback_attached += 1
@@ -2242,6 +2239,7 @@ def main():
                     "propline_aces_df_sets_games",
                 ]
                 prop_report["clv_followup"] = "published_offer_priority"
+                market_guard_references = prop_report.pop("match_winner_shadow_references", {})
                 projection_discovery_report["propline"] = prop_report
                 print(json.dumps({"propline_market_audit": prop_report}, ensure_ascii=False), flush=True)
             else:
@@ -2528,6 +2526,16 @@ def main():
         if delay:
             print(json.dumps({"morning_publish_wait_seconds": round(delay, 1)}), flush=True)
             time.sleep(delay)
+        # Reuse the already-authorized PropLine client; no new board discovery,
+        # no fresh client/quota reset, no requests in deploy-only recovery.
+        if prop_client is not None:
+            from tbt.services.match_winner_quote import refresh_stale_h2h
+            predictions, freshness = refresh_stale_h2h(
+                prop_client, predictions, prediction_ledger, prior_feed,
+                now=datetime.now(timezone.utc), attach=attach_match_winner_market,
+                extract=extract_match_winner_odds, max_calls=150,
+            )
+            print(json.dumps({"match_winner_prepublish_freshness": freshness}), flush=True)
     settlement_history = matches
     if current_only:
         settlement_cutoff = now - timedelta(days=14)
@@ -2592,6 +2600,12 @@ def main():
             else None
         ),
     )
+    if os.getenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "").strip().lower() == "true":
+        from tbt.services.match_winner_quote import shadow_record
+        references = market_guard_references
+        rows = [shadow_record(card, references.get(str(card.get("event_id") or "")))
+                for key in ("top_daily_picks", "value_picks") for card in feed.get(key, [])]
+        print(json.dumps({"match_winner_market_guard_shadow": [r for r in rows if r is not None]}), flush=True)
     target = ROOT / "api/data/feed.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     write_json(target, feed)
