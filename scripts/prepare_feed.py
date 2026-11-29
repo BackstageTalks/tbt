@@ -639,6 +639,28 @@ def _read_confirmed_telegram_state(repository: str) -> dict | None:
         return None
 
 
+_SEVEN_DAY_VOID = {"match_not_found_7d", "stats_unavailable_7d"}
+
+
+def _drop_void_only_rows_without_result(path) -> None:
+    """Feeds generated before #1911 can hold winner-less rows whose only
+    publications were voided after 7 days; they never count in KPIs. Drop
+    exactly those so an already-built generation stays deployable."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return
+    kept = [r for r in rows if not (
+        isinstance(r, dict) and not isinstance(r.get("result"), dict)
+        and r.get("market_publications")
+        and all(str(((p or {}).get("result") or {}).get("reason") or "") in _SEVEN_DAY_VOID
+                for p in r["market_publications"] if isinstance(p, dict)))]
+    if len(kept) != len(rows):
+        print(json.dumps({"deploy_dropped_void_only_rows": len(rows) - len(kept)}), flush=True)
+        data["results"] = kept
+        path.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+
+
 def main() -> None:
     target = ROOT / "api/data/feed.json"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -679,6 +701,7 @@ def main() -> None:
                 else {"available": False, "reason": "release_asset_missing"}
             )
             print("Comparator serving artifact:", json.dumps(comparator_status, ensure_ascii=False))
+            _drop_void_only_rows_without_result(cache / "feed.json")
             payload = read_feed(cache / "feed.json")
             ledger = json.loads((cache / "ledger.json").read_text(encoding="utf-8"))
             validate_publication_candidate(payload, ledger)
