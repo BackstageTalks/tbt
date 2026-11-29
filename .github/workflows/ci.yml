@@ -212,6 +212,24 @@ jobs:
           test -n "$GH_TOKEN" || { echo 'Missing private release read token'; exit 1; }
           timeout 300s python scripts/audit_current_publication_readonly.py
 
+      - name: Prove pinned issued-offer correction without writes (scoped PR)
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/web-quality-audit-20261129' }}
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api:scripts
+          TBT_GH_TIMEOUT_SECONDS: '30'
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s python - <<'PYRECONCILE'
+          import json
+          from pathlib import Path
+          from reconcile_current_published_offer import main
+          pins = json.loads(Path('ops/reconcile-issued-offer-20261129.json').read_text())
+          args = [part for key, value in pins.items() for part in ('--' + key.replace('_', '-'), str(value))]
+          raise SystemExit(main(args))
+          PYRECONCILE
+
       - name: Audit comparator names second pass (PR only)
         if: ${{ github.event_name == 'pull_request' }}
         run: python scripts/audit_comparator_names_second_pass.py
@@ -510,6 +528,35 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
+
+      # One incident only. The reviewed PR must first prove the candidate hash;
+      # the main merge message must explicitly pin that exact hash. This job
+      # already holds tbt-production-deploy, shared by prediction writers.
+      - name: Reconcile explicitly pinned already-issued TOP offer
+        if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[reconcile-issued-offer-20261129]') }}
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api:scripts
+          TBT_GH_TIMEOUT_SECONDS: '30'
+          BLINQ_PUBLICATION_RECONCILE_LOCK: tbt-production-deploy:${{ github.run_id }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main --depth=1
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA" || { echo 'Refusing stale incident repair'; exit 42; }
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || { echo 'Refusing mismatched incident checkout'; exit 42; }
+          timeout 600s python - <<'PYRECONCILE'
+          import json, os, re
+          from pathlib import Path
+          from reconcile_current_published_offer import main
+          approved = re.findall(r'^BlinQ-Reconcile-Candidate-SHA256: ([0-9a-f]{64})$', os.environ['COMMIT_MESSAGE'], re.MULTILINE)
+          if len(approved) != 1:
+              raise SystemExit('Exactly one independently verified candidate SHA trailer is required')
+          pins = json.loads(Path('ops/reconcile-issued-offer-20261129.json').read_text())
+          args = [part for key, value in pins.items() for part in ('--' + key.replace('_', '-'), str(value))]
+          raise SystemExit(main(args + ['--apply', '--expected-candidate-sha256', approved[0]]))
+          PYRECONCILE
 
       - name: Prepare private serving feed
         env:

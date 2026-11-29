@@ -18,7 +18,7 @@ def route_request(route):
         assert source.count(marker) == 1
         source = source.replace(
             marker,
-            "  window.mobileAudit={positionAccessHint,timeDateHtml};\n" + marker,
+            "  window.mobileAudit={positionAccessHint,timeDateHtml,state,renderDashboardKpis};\n" + marker,
         )
         route.fulfill(content_type="application/javascript", body=source)
     else:
@@ -53,9 +53,22 @@ FIXTURE = """() => {
   hero.hidden=false;
   hero.innerHTML='<article class="dashboard-hero is-active"><div class="hero-slide-image" style="background:#08251f"></div><div class="dashboard-hero-copy"><small>BLINQ</small><h2>Každý zápas má príbeh, BlinQ má dáta.</h2><p>Mobilný audit.</p></div></article>';
 
-  document.querySelector('#dashboardKpis').innerHTML=[
-    ['DNEŠNÉ PREDIKCIE','60'],['ÚSPEŠNOSŤ','76.7%'],['PRIEMERNÝ KURZ','1.50']
-  ].map(([label,value])=>'<article class="dashboard-kpi"><span>↗</span><div><small>'+label+'</small><strong>'+value+'</strong></div></article>').join('');
+  // Render the real configured three-card variant. Replacing only children
+  // leaves data-kpi-count=4 from boot and falsely suggests a broken tablet grid.
+  const kpiState=mobileAudit.state;
+  kpiState.ui.dashboard={...kpiState.ui.dashboard,fourth_card_enabled:false,
+    kpi_cards:[
+      {metric:'today_picks',period:'today'}, {metric:'model_success',period:'auto'},
+      {metric:'avg_odds',period:'30'}, {metric:'results_roi',period:'30'}
+    ]};
+  kpiState.feed.entitlements={...kpiState.feed.entitlements,daily_pick_count:60,member_daily_pick_count:60};
+  kpiState.feed.dashboard_kpi_cards=[
+    {metric:'today_picks',period:'today',value:60},
+    {metric:'model_success',period:'auto',value:.767},
+    {metric:'avg_odds',period:'30',value:1.50},
+    {metric:'results_roi',period:'30',value:.12}
+  ];
+  mobileAudit.renderDashboardKpis();
 
   const hub=document.querySelector('#dailyHub'); hub.hidden=false;
   document.querySelector('#dailyHubTabs').innerHTML=
@@ -156,6 +169,33 @@ def main():
                   };
                 }""")
                 assert report["docOverflow"] <= 2, (label, report)
+                if width == 768:
+                    # The real Admin toggle supports three or four KPI slots.
+                    # Verify actual renderer output and geometry for both modes.
+                    kpis = page.evaluate("""() => {
+                      const read=()=>{
+                        const host=document.getElementById('dashboardKpis');
+                        return {count:host.dataset.kpiCount,cards:[...host.children].map(node=>{
+                          const r=node.getBoundingClientRect();
+                          return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};
+                        })};
+                      };
+                      const three=read();
+                      mobileAudit.state.ui.dashboard.fourth_card_enabled=true;
+                      mobileAudit.renderDashboardKpis();
+                      const four=read();
+                      mobileAudit.state.ui.dashboard.fourth_card_enabled=false;
+                      mobileAudit.renderDashboardKpis();
+                      return {three,four};
+                    }""")
+                    three, four = kpis["three"], kpis["four"]
+                    assert three["count"] == "3" and len(three["cards"]) == 3, kpis
+                    assert max(c["top"] for c in three["cards"]) - min(c["top"] for c in three["cards"]) <= 1, kpis
+                    assert four["count"] == "4" and len(four["cards"]) == 4, kpis
+                    a, b, c, d = four["cards"]
+                    assert abs(a["top"]-b["top"]) <= 1 and abs(c["top"]-d["top"]) <= 1, kpis
+                    assert c["top"] >= a["bottom"]-1 and c["top"] > a["top"], kpis
+                    assert all(0 <= card["left"] < card["right"] <= width+1 for group in (three, four) for card in group["cards"]), kpis
                 # Use the production schedule renderer: the former fixture
                 # omitted .hub-time-stack and showed a spurious clock/date overlap.
                 assert len(report["scheduleCells"]) == 10, (label, report)

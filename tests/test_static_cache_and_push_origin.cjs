@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
@@ -16,7 +17,30 @@ for (const path of ['/app.js', '/auth.js', '/responsive.js', '/blinq-app.css']) 
 for (const path of ['/', '/index.html', '/ui-config.json', '/release.json', '/deployment.json']) {
   assert.match(cache[path], /no-store/, path);
 }
-assert.match(fs.readFileSync('scripts/stamp_web_deployment.py', 'utf8'), /&deploy=/);
+// Verify the deployed URLs, independently of which Python module owns the
+// stamping helper. A source substring stopped testing this after extraction.
+const deployment = JSON.parse(execFileSync('python', ['-c', `
+import json, tempfile
+from pathlib import Path
+from scripts.stamp_web_deployment import stamp
+with tempfile.TemporaryDirectory(prefix='blinq-cache-contract-') as directory:
+    web = Path(directory)
+    for name in ['app.js', 'auth.js', 'responsive.js', 'blinq-app.css', 'extra.css']:
+        (web / name).write_text('/* fixture */')
+    (web / 'release.json').write_text(json.dumps({'patch': 'fixture', 'visual_revision': 'fixture'}))
+    (web / 'index.html').write_text('<title>Fixture</title>'
+        '<script src="/app.js?v=1"></script><script src="/auth.js?v=1"></script>'
+        '<script src="/responsive.js?v=1"></script>'
+        '<link rel="stylesheet" href="/blinq-app.css?v=1">'
+        '<link rel="stylesheet" href="/extra.css">')
+    marker = stamp(web, 'a' * 40)
+    print(json.dumps({'html': (web / 'index.html').read_text(), 'files': sorted(marker['files_sha256'])}))
+`], {encoding: 'utf8'}));
+for (const asset of ['/app.js', '/auth.js', '/responsive.js', '/blinq-app.css']) {
+  assert.ok(deployment.html.includes(asset + '?v=1&deploy=aaaaaaaaaaaa'), asset);
+}
+assert.ok(deployment.html.includes('/extra.css?deploy=aaaaaaaaaaaa'));
+assert.deepEqual(deployment.files, ['app.js', 'auth.js', 'blinq-app.css', 'extra.css', 'responsive.js']);
 
 async function click(url, existingWindow = false) {
   const handlers = {};

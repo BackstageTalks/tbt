@@ -1,0 +1,9 @@
+{
+  "expected_day": "2026-11-29",
+  "expected_late_top_count": 3,
+  "expected_feed_sha256": "da85e7944584e3d5754e0c8ecf5b1343eeabec30d99c1e3d16f59f1c8d2bad02",
+  "expected_ledger_sha256": "950b7e1311b451b9ee6aa49a0ecbe075933a31e6584937bae07907b38916dc72",
+  "expected_snapshot_sha256": "6564f4d69921358adc77de10b6cd6ab22b5262bed208d335fafa34ed5f75d2ea",
+  "expected_manifest_sha256": "ae6fe0fe1aa2f372e66e548ec1c7b3301d7aad5cc1fa1b10b6151a0d82d7bece",
+  "expected_state_sha256": "e7f2f235988084fd9014ab76b2e26aa2e67c994557dd27fdf4793339d9e5231d"
+}
