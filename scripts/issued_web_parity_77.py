@@ -1,12 +1,34 @@
-"""Aggregate log-only issued/results/site comparison, no writes or provider calls."""
+"""Aggregate log-only issued/results/site comparison, no writes or provider calls.
+
+Existing counts retain their meaning: ``compared`` counts joined identities,
+not proven agreement; missing-result counts mean unmatched comparable evidence,
+not proof that a row is absent from a member's screen. Additive status, fully
+proven count and missing-field aggregates describe this settled backend scope.
+Explicitly pending issued-only records do not expand the settled comparison
+cohort; a missing identity without settlement evidence remains unresolved.
+"""
 from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
 
 
+def identity_fields(event,pub):
+    return {'event_id':event,'publication_key':pub.get('publication_key'),
+            'section':pub.get('section'),'market':pub.get('market'),
+            'selection_id':pub.get('selection_id')}
+
+
+def _missing_identity_value(value):
+    return value is None or (isinstance(value,str) and not value.strip())
+
+
+def missing_fields(event,pub):
+    return [name for name,value in identity_fields(event,pub).items() if _missing_identity_value(value)]
+
+
 def key(event,pub):
     # Use frozen publication key to distinguish multiple O/U lines.
-    fields=(event,pub.get('publication_key'),pub.get('section'),pub.get('market'),pub.get('selection_id'))
-    return tuple(map(str,fields)) if all(v not in (None,'') for v in fields) else None
+    fields=tuple(identity_fields(event,pub).values())
+    return tuple(map(str,fields)) if not any(_missing_identity_value(v) for v in fields) else None
 
 
 def display_probability(pub):
@@ -24,11 +46,17 @@ def decimal(v):
 
 def compare(ledger, results, site, day):
     c=Counter(); issued=defaultdict(list); local=defaultdict(list); remote=defaultdict(list)
-    for entries,index,require_issued in ((ledger,issued,True),(results,local,False)):
+    missing={source:Counter() for source in ('issued','local_result','site_result')}
+    fully_proven=0
+    unresolved_issued_identity=0
+    for entries,index,require_issued,source in ((ledger,issued,True,'issued'),(results,local,False,'local_result')):
         for r in entries:
             if not isinstance(r,dict): continue
             for p in r.get('market_publications') or []:
-                if not isinstance(p,dict) or p.get('section') not in ('top_daily','value','ace'): continue
+                if not isinstance(p,dict): continue
+                # A missing section is an identity gap; an explicit other
+                # section is outside this diagnostic's premium scope.
+                if p.get('section') not in ('top_daily','value','ace') and not _missing_identity_value(p.get('section')): continue
                 if p.get('betting_day')!=day or p.get('publication_status')!='published' or p.get('excluded_reason'): continue
                 if require_issued and not p.get('issued_at'): continue
                 if not require_issued:
@@ -36,11 +64,26 @@ def compare(ledger, results, site, day):
                     if not isinstance(result,dict) or (type(result.get('correct')) is not bool and result.get('void') is not True):
                         continue
                 k=key(r.get('event_id'),p)
-                if k is None: c['missing_identity']+=1;continue
+                if k is None:
+                    c['missing_identity']+=1
+                    missing[source].update(missing_fields(r.get('event_id'),p))
+                    result=p.get('result')
+                    explicitly_pending=(isinstance(result,dict) and result.get('status')=='pending'
+                                        and result.get('correct') is None
+                                        and (result.get('void') is None or result.get('void') is False))
+                    if require_issued and not explicitly_pending:unresolved_issued_identity+=1
+                    continue
                 index[k].append(p)
     for p in site:
+        if not isinstance(p,dict):c['invalid_site_row']+=1;continue
         k=key(p.get('event_id'),p)
-        if k is None:c['missing_site_identity']+=1;continue
+        if k is None:
+            c['missing_site_identity']+=1
+            missing['site_result'].update(missing_fields(p.get('event_id'),p))
+            continue
+        result=p.get('result')
+        if not isinstance(result,dict) or (type(result.get('correct')) is not bool and result.get('void') is not True):
+            c['unverified_site_result']+=1;continue
         remote[k].append(p)
     # Pending issued bets are not absent settled results. Only observed settled keys enter comparison.
     for k in local.keys() | remote.keys():
@@ -51,13 +94,27 @@ def compare(ledger, results, site, day):
                 if not g:c['missing_'+label]+=1
             continue
         a,b,w=(g[0] for g in groups)
+        proven=True
         for label,vals in [('odds',[a.get('odds'),b.get('odds'),w.get('odds')]),
                            ('blinq_probability',[display_probability(a),display_probability(b),w.get('blinq_probability')])]:
             nums=[decimal(v) for v in vals]
-            if None in nums:c['unverified_'+label]+=1
-            elif len(set(nums))!=1:c['mismatch_'+label]+=1
+            if None in nums:c['unverified_'+label]+=1;proven=False
+            # A missing third value cannot erase a disagreement already
+            # observed between the other two independent sources.
+            if len({value for value in nums if value is not None})>1:c['mismatch_'+label]+=1;proven=False
         for field in ('correct','void'):
             lv=(b.get('result') or {}).get(field);rv=(w.get('result') or {}).get(field)
-            if lv!=rv:c['mismatch_result_'+field]+=1
+            if lv!=rv:c['mismatch_result_'+field]+=1;proven=False
         c['compared']+=1
-    return {'day':day,'counts':dict(c),'provider_requests':0,'member_render_verified':False}
+        if proven:fully_proven+=1
+    if any(name.startswith('mismatch_') and count for name,count in c.items()):status='MISMATCH'
+    elif not fully_proven:status='UNVERIFIED'
+    # Only explicit pending evidence can put an unkeyed issued row outside
+    # settled coverage. Unknown/settled rows remain incomplete; a required
+    # missing counterpart also increments missing_issued in the settled join.
+    elif unresolved_issued_identity or missing['local_result'] or any(name not in ('compared','missing_identity') and count for name,count in c.items()):status='INCOMPLETE'
+    else:status='VERIFIED'
+    return {'day':day,'counts':dict(c),'provider_requests':0,'member_render_verified':False,
+            'status':status,'comparison_scope':'settled_backend_results_pre_entitlement',
+            'fully_proven_comparisons':fully_proven,
+            'missing_identity_fields':{source:dict(sorted(fields.items())) for source,fields in missing.items()}}
