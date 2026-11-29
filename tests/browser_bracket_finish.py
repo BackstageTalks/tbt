@@ -153,6 +153,24 @@ def layout_case(browser, width, out, skin=False):
             assert nav.get_by_role('button').first.evaluate('node=>document.activeElement===node'), 'Home must focus first round'
             nav.get_by_role('button').first.press('ArrowRight')
             assert nav.get_by_role('button').nth(1).evaluate('node=>document.activeElement===node'), 'ArrowRight must focus next round'
+            compact = page.locator('.bracket-round').nth(1)
+            metrics = compact.evaluate('''round => {
+                const list = round.querySelector('.bracket-round-matches').getBoundingClientRect();
+                const [a,b] = [...round.querySelectorAll('.bracket-match-slot')].map(x => x.getBoundingClientRect());
+                const frame = round.closest('.bracket-viewport').getBoundingClientRect();
+                return {firstGap:a.top-list.top, secondGap:b.top-a.bottom, bottomGap:frame.bottom-b.bottom};
+            }''')
+            assert 0 <= metrics['firstGap'] <= 1, metrics
+            assert 8 <= metrics['secondGap'] <= 18, metrics
+            assert 0 <= metrics['bottomGap'] <= 22, metrics
+            assert page.locator('.bracket-link').first.is_hidden(), 'Desktop alignment lines hide in phone round view'
+            nav.get_by_role('button').last.click()
+            assert page.locator('.bracket-round').last.locator('.bracket-match').is_visible()
+            first_card = page.locator('.bracket-round').first.locator('.bracket-match').first
+            first_card.focus()
+            assert nav.get_by_role('button').first.get_attribute('aria-current') == 'step'
+            assert page.locator('.bracket-viewport').evaluate('node=>node.scrollTop') == 0
+            nav.get_by_role('button').nth(1).click()
         page.screenshot(path=str(out / f'bracket-{width}{"-skin" if skin else ""}.png'), full_page=True)
         check_no_errors(errors, network)
         return {"width": width, "skin": skin, "matches": 7, "explicit_connections": 6, "body_overflow": 0}
@@ -263,6 +281,9 @@ def predictions_case(browser, width, out):
 
         # Opening today's comparator on a completed match never creates or
         # replaces a missing historical prediction.
+        if width <= 600:
+            page.get_by_role('button', name='Semifinále', exact=True).click()
+            page.wait_for_function("document.querySelector('.bracket-viewport').scrollLeft > 100")
         missing.locator('.bracket-analysis-action').click()
         analysis = page.get_by_role('dialog', name='Analýza zápasu', exact=True)
         analysis.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
