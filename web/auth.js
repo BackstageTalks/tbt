@@ -83,6 +83,13 @@
     const nextEpoch = mutateEpoch();
     return save(value, nextEpoch, provider);
   }
+  function requireSessionEpoch(expectedEpoch) {
+    if (epoch() !== expectedEpoch) {
+      throw Object.assign(new Error('Your session changed. Please sign in again.'), {
+        code: 'AUTH_SESSION_CHANGED',
+      });
+    }
+  }
 
   function errorMessage(data, status) {
     let raw = data?.error_description || data?.msg || data?.message || data?.error || `HTTP ${status}`;
@@ -148,24 +155,42 @@
         cache: 'no-store',
         signal: nativeTimeout || controller?.signal,
       });
+      let data;
+      try {
+        data = await response.json();
+      } catch (cause) {
+        if (cause?.name === 'TimeoutError' || cause?.name === 'AbortError'
+            || nativeTimeout?.aborted || controller?.signal.aborted) throw cause;
+        if (response.ok) {
+          throw Object.assign(new Error('The service returned an unreadable response. Please try again.'), {
+            status: response.status, code: 'AUTH_DECODE_ERROR', cause,
+          });
+        }
+        // Gateway error pages may be HTML. Keep their HTTP status so callers
+        // still distinguish throttling/server failure from invalid credentials.
+        data = {};
+      }
+      if (!response.ok) {
+        const error = new Error(errorMessage(data, response.status));
+        error.status = response.status;
+        error.code = typeof data?.error === 'object' ? data.error.message : data?.error;
+        throw error;
+      }
+      return data;
     } catch (cause) {
-      const timeout = cause?.name === 'TimeoutError' || cause?.name === 'AbortError';
+      if (typeof cause?.status === 'number') throw cause;
+      const timeout = cause?.name === 'TimeoutError' || cause?.name === 'AbortError'
+        || nativeTimeout?.aborted || controller?.signal.aborted;
       const error = new Error(timeout ? 'Authentication request timed out.' : 'Network request failed.');
       error.status = 0;
       error.code = timeout ? 'AUTH_TIMEOUT' : 'AUTH_NETWORK_ERROR';
       error.cause = cause;
       throw error;
     } finally {
+      // Headers can arrive well before the body. The mobile fallback deadline
+      // must cover both fetch and JSON decoding, just like AbortSignal.timeout.
       if (timer !== null) clearTimeout(timer);
     }
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(errorMessage(data, response.status));
-      error.status = response.status;
-      error.code = typeof data?.error === 'object' ? data.error.message : data?.error;
-      throw error;
-    }
-    return data;
   }
 
   function pendingRegistrationProfile() {
@@ -183,23 +208,26 @@
     }
     localStorage.setItem(PENDING_PROFILE_KEY,JSON.stringify({email:normalized,payload,created_at:Date.now()}));
   }
-  function clearPendingRegistrationProfile(email='') {
+  function clearPendingRegistrationProfile(email='',expected=null) {
     const pending=pendingRegistrationProfile();
+    if(expected&&JSON.stringify(pending)!==JSON.stringify(expected))return;
     const normalized=String(email||'').trim().toLowerCase();
     if(!pending||!normalized||pending.email===normalized)localStorage.removeItem(PENDING_PROFILE_KEY);
   }
-  async function syncPendingRegistrationProfile(accessToken,email='') {
+  async function syncPendingRegistrationProfile(accessToken,email='',expectedEpoch=epoch()) {
+    requireSessionEpoch(expectedEpoch);
     const pending=pendingRegistrationProfile();
     if(!pending)return true;
-    const normalized=String(email||pending.email||'').trim().toLowerCase();
-    if(normalized&&pending.email!==normalized)return true;
+    const normalized=String(email||'').trim().toLowerCase();
+    if(!normalized||pending.email!==normalized)return true;
     await json('/api/v1/auth/profile',{
       method:'PUT',
       headers:{'X-Blinq-Access-Token':accessToken},
       body:JSON.stringify(pending.payload||{}),
       timeoutMs:12000,
     });
-    clearPendingRegistrationProfile(pending.email);
+    requireSessionEpoch(expectedEpoch);
+    clearPendingRegistrationProfile(pending.email,pending);
     return true;
   }
 
@@ -350,19 +378,24 @@
     return lookup?.users?.[0]?.emailVerified === true;
   }
 
-  async function signInFirebase(email, password) {
-    // A failed sign-in must never leave an unrelated previous session available
-    // for resend/profile actions. Clear first; an unverified successful sign-in
-    // is persisted again below specifically to support verification resend.
-    clear();
+  async function signInFirebase(email, password, signInEpoch) {
     const data = await json(firebaseEndpoint('signInWithPassword'), {
       method: 'POST',
       body: JSON.stringify({email, password, returnSecureToken: true}),
     });
     // Persist the Firebase session before every downstream side effect. This is
     // the durable recovery anchor if profile storage or verification SMTP fails.
-    replaceSession(data, 'firebase');
+    // A response from an older login must never undo a logout or overwrite the
+    // account selected by a newer login in another tab.
+    requireSessionEpoch(signInEpoch);
+    if (!save(data, signInEpoch, 'firebase')) {
+      requireSessionEpoch(signInEpoch);
+      throw Object.assign(new Error('Authentication response is invalid. Please try again.'), {
+        code: 'AUTH_SCHEMA_ERROR',
+      });
+    }
     const verified = await firebaseEmailVerified(data.idToken);
+    requireSessionEpoch(signInEpoch);
     if (!verified) {
       const error = new Error('Verify your email before opening the BlinQ workspace.');
       error.code = 'EMAIL_NOT_VERIFIED';
@@ -370,22 +403,30 @@
       throw error;
     }
     try {
-      await syncPendingRegistrationProfile(data.idToken,email);
+      await syncPendingRegistrationProfile(data.idToken,email,signInEpoch);
     } catch (cause) {
+      requireSessionEpoch(signInEpoch);
       const error=new Error('Your account exists, but profile setup is temporarily unavailable. Please try signing in again.');
       error.code='PROFILE_SETUP_PENDING';
       error.status=503;
       error.cause=cause;
       throw error;
     }
+    requireSessionEpoch(signInEpoch);
     return session();
   }
   async function signIn(email, password) {
+    // Start the identity boundary before even the optional config probe. A
+    // failed sign-in must not leave an unrelated prior account available for
+    // resend/profile actions; a later logout must cancel this whole attempt.
+    clear();
+    const signInEpoch = epoch();
     await ensureReady();
-    return signInFirebase(String(email || '').trim().toLowerCase(), password);
+    requireSessionEpoch(signInEpoch);
+    return signInFirebase(String(email || '').trim().toLowerCase(), password, signInEpoch);
   }
 
-  async function signUpFirebase(email, password, telegramNick, legalConsent = {}) {
+  async function signUpFirebase(email, password, telegramNick, legalConsent = {}, signUpEpoch) {
     const normalizedEmail=String(email||'').trim().toLowerCase();
     const data = await json(firebaseEndpoint('signUp'), {
       method: 'POST',
@@ -393,8 +434,15 @@
     });
     // The Firebase account is already durable at this point, so persist the new
     // identity immediately. No later profile/SMTP failure may make the client
-    // forget which account it just created.
-    replaceSession(data, 'firebase');
+    // forget which account it just created. An intervening logout or newer
+    // login still takes precedence over this older registration response.
+    requireSessionEpoch(signUpEpoch);
+    if (!save(data, signUpEpoch, 'firebase')) {
+      requireSessionEpoch(signUpEpoch);
+      throw Object.assign(new Error('Authentication response is invalid. Please try again.'), {
+        code: 'AUTH_SCHEMA_ERROR',
+      });
+    }
 
     const nick = String(telegramNick || '').trim();
     const legalVersion = String(legalConsent?.version || '').trim();
@@ -409,9 +457,10 @@
 
     let profileSynced=true;
     if (Object.keys(profilePayload).length) {
-      try { await syncPendingRegistrationProfile(data.idToken,normalizedEmail); }
-      catch { profileSynced=false; }
+      try { await syncPendingRegistrationProfile(data.idToken,normalizedEmail,signUpEpoch); }
+      catch { requireSessionEpoch(signUpEpoch); profileSynced=false; }
     }
+    requireSessionEpoch(signUpEpoch);
 
     // Firebase has already created the identity at this point. Verification
     // delivery is therefore a recoverable post-create step: SMTP failure must
@@ -430,6 +479,7 @@
     // Keep the unverified Firebase session when either profile sync or mail
     // delivery needs recovery. The protected feed still rejects unverified
     // identities, while Resend can reuse this session without another signup.
+    requireSessionEpoch(signUpEpoch);
     if(profileSynced&&!emailDeliveryError) clear();
     return {
       verification_required: true,
@@ -441,20 +491,36 @@
   }
 
   async function signUp(email, password, telegramNick, legalConsent = {}) {
+    clear();
+    const signUpEpoch = epoch();
     await ensureReady();
-    return signUpFirebase(String(email || '').trim().toLowerCase(), password, telegramNick, legalConsent);
+    requireSessionEpoch(signUpEpoch);
+    return signUpFirebase(String(email || '').trim().toLowerCase(), password, telegramNick, legalConsent, signUpEpoch);
   }
 
   async function resendVerification() {
+    const resendEpoch = epoch();
     await ensureReady();
     const s = await restore();
+    requireSessionEpoch(resendEpoch);
     if (!s) throw new Error('Sign in once more, then resend the verification email.');
-    try { await syncPendingRegistrationProfile(s.access_token); } catch {}
+    try {
+      if (pendingRegistrationProfile()) {
+        // Pending metadata may belong to a different account on a shared
+        // browser. Resolve ownership from the current Firebase identity.
+        const lookup = await json(firebaseEndpoint('lookup'), {
+          method: 'POST', body: JSON.stringify({idToken:s.access_token}),
+        });
+        requireSessionEpoch(resendEpoch);
+        await syncPendingRegistrationProfile(s.access_token,lookup?.users?.[0]?.email||'',resendEpoch);
+      }
+    } catch { requireSessionEpoch(resendEpoch); }
     await json('/api/v1/auth/email', {
       method: 'POST',
       headers: {'X-Blinq-Access-Token': s.access_token},
       body: JSON.stringify({type: 'verify'}),
     });
+    requireSessionEpoch(resendEpoch);
     return true;
   }
 

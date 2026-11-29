@@ -12,7 +12,16 @@ import json
 import re
 from pathlib import Path
 
-from web_deploy_contract import DEPLOYED_ASSETS, read_release
+if __package__:
+    from .web_deploy_contract import (
+        DEPLOYED_ASSETS, DEPLOYMENT_MANIFEST_VERSION, ENTRYPOINTS,
+        asset_references, read_release, stamp_html,
+    )
+else:
+    from web_deploy_contract import (
+        DEPLOYED_ASSETS, DEPLOYMENT_MANIFEST_VERSION, ENTRYPOINTS,
+        asset_references, read_release, stamp_html,
+    )
 
 ASSETS = DEPLOYED_ASSETS
 
@@ -20,40 +29,36 @@ ASSETS = DEPLOYED_ASSETS
 def stamp(web: Path, sha: str) -> dict:
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Expected full Git commit SHA")
-    index = web / "index.html"
-    html = index.read_text(encoding="utf-8")
-    # Do not permit twice-stamped checkouts or silently missing dependencies.
-    html = re.sub(r'^[ \t]*<meta name="blinq-deployment-sha" content="[0-9a-f]+"[ \t]*/>[ \t]*\n?', "", html, flags=re.MULTILINE)
-    html = html.replace(
-        '  <title>BlinQ · Tennis Intelligence</title>',
-        f'  <meta name="blinq-deployment-sha" content="{sha}" />\n'
-        '  <title>BlinQ · Tennis Intelligence</title>',
-        1,
-    )
-    if html.count('name="blinq-deployment-sha"') != 1:
-        raise ValueError("Missing or duplicated deployment marker")
+    pages = {name: (web / name).read_text(encoding="utf-8")
+             for name in ENTRYPOINTS if (web / name).is_file()}
+    if "index.html" not in pages:
+        raise ValueError("Missing index.html")
+    primary_assets = {ref[2] for ref in asset_references(pages["index.html"])}
+    if set(ASSETS) - primary_assets:
+        raise ValueError("Missing required index assets: " + ", ".join(sorted(set(ASSETS) - primary_assets)))
+    assets = {ref[2] for name, html in pages.items() for ref in asset_references(html, name)}
     hashes = {}
-    for name in ASSETS:
+    for name in sorted(assets):
         path = web / name
+        if not path.resolve().is_relative_to(web.resolve()):
+            raise ValueError(f"Asset outside the static web root: {name}")
         hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
-        pattern = re.compile(r"(/" + re.escape(name) + r'\?[^"]+)(?=")')
-        found = pattern.findall(html)
-        if len(found) != 1:
-            raise ValueError(f"Expected exactly one {name} HTML reference; found {len(found)}")
-        html = pattern.sub(
-            lambda match: re.sub(r"&deploy=[0-9a-f]+", "", match.group(1))
-            + f"&deploy={sha[:12]}",
-            html,
-        )
+    stamped = {name: stamp_html(html, sha, name) for name, html in pages.items()}
     release = read_release(web)
     marker = {
+        "asset_manifest_version": DEPLOYMENT_MANIFEST_VERSION,
         "git_sha": sha,
         "patch": release["patch"],
         "visual_revision": release["visual_revision"],
         "files_sha256": hashes,
+        "entrypoints_sha256": {
+            name: hashlib.sha256(html.encode("utf-8")).hexdigest()
+            for name, html in stamped.items()
+        },
     }
     # Generate these files only after the checkout has been verified as latest main.
-    index.write_text(html, encoding="utf-8")
+    for name, html in stamped.items():
+        (web / name).write_text(html, encoding="utf-8")
     (web / "deployment.json").write_text(
         json.dumps(marker, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

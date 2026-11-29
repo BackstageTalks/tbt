@@ -359,6 +359,7 @@ jobs:
           node tests/live_aces_price_verification.cjs web/app.js
           node --check web/auth.js
           node --check web/responsive.js
+          node tests/test_responsive_viewport.cjs
           node tests/test_projection_display.cjs
           node tests/test_match_detail_clv.cjs
           node tests/test_frontend_runtime_contract.js

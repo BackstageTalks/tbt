@@ -105,7 +105,7 @@ html body#blinqPremium#blinqPremium#blinqPremium:not(.blinq-admin) .hub-data-dep
 
 /* Footer and header meta */
 html body#blinqPremium#blinqPremium#blinqPremium:not(.blinq-admin) :is(
-  .footer-left > span, .footer-left nav a, .languages span, .languages a,
+  .footer-left > span, .footer-left nav a, .site-footer .languages span, .site-footer .languages a,
   .reference-topbar .profile-copy small, .membership-badge) {
   font-size: 11px !important;
 }

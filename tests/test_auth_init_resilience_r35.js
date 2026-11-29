@@ -176,6 +176,58 @@ function createContext(fetchImpl) {
     assert.strictEqual(cfg.degraded, true, 'only transient config outage may degrade');
   }
 
+  // 7) A successful HTTP status with an invalid response body is not a
+  // successful recovery-email request. Never show success from a decoded {}.
+  {
+    const context = createContext(async (url) => {
+      if (url === '/api/v1/auth/config')
+        return response(200, {enabled:true,provider:'firebase',project_id:'blinq-182'});
+      assert.strictEqual(url, '/api/v1/auth/email');
+      return {ok:true,status:200,json:async()=>{throw new SyntaxError('Invalid JSON');}};
+    });
+    await context.BlinqAuth.init();
+    await assert.rejects(context.BlinqAuth.reset('member@example.com'),
+      error => error.code === 'AUTH_DECODE_ERROR' && error.status === 200);
+  }
+
+  // 8) Older mobile browsers need the abort timer until the response body
+  // finishes, not just until response headers arrive.
+  {
+    const timers = new Map();
+    let nextTimer = 0, bodyDeadlineActive = false;
+    const context = createContext(async (url, options) => {
+      if (url === '/api/v1/auth/config')
+        return response(200, {enabled:true,provider:'firebase',project_id:'blinq-182'});
+      assert.strictEqual(url, '/api/v1/auth/email');
+      return {ok:true,status:200,json:async()=>{
+        bodyDeadlineActive = timers.size === 1;
+        for (const callback of timers.values()) callback();
+        const error = new Error('body interrupted');
+        error.name = options.signal.aborted ? 'AbortError' : 'SyntaxError';
+        throw error;
+      }};
+    });
+    context.AbortController = AbortController;
+    context.setTimeout = callback => { const id = ++nextTimer; timers.set(id, callback); return id; };
+    context.clearTimeout = id => timers.delete(id);
+    await context.BlinqAuth.init();
+    await assert.rejects(context.BlinqAuth.reset('member@example.com'),
+      error => error.code === 'AUTH_TIMEOUT' && error.status === 0);
+    assert.strictEqual(bodyDeadlineActive, true, 'response parsing must remain inside the mobile deadline');
+    assert.strictEqual(timers.size, 0, 'the deadline timer must be released after failure');
+  }
+
+  // 9) Malformed HTTP error bodies must keep their real status, including 429.
+  {
+    const context = createContext(async (url) => {
+      if (url === '/api/v1/auth/config')
+        return response(200, {enabled:true,provider:'firebase',project_id:'blinq-182'});
+      return {ok:false,status:429,json:async()=>{throw new SyntaxError('HTML error page');}};
+    });
+    await context.BlinqAuth.init();
+    await assert.rejects(context.BlinqAuth.reset('member@example.com'), error => error.status === 429);
+  }
+
   console.log('auth init resilience r35: PASS');
 })().catch(error => {
   console.error(error);

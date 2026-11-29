@@ -18,7 +18,7 @@ def route_request(route):
         assert source.count(marker) == 1
         source = source.replace(
             marker,
-            "  window.mobileAudit={positionAccessHint};\n" + marker,
+            "  window.mobileAudit={positionAccessHint,timeDateHtml};\n" + marker,
         )
         route.fulfill(content_type="application/javascript", body=source)
     else:
@@ -64,7 +64,7 @@ FIXTURE = """() => {
   const body=document.querySelector('#dailyHubBody');
   body.innerHTML=Array.from({length:10},(_,i)=>'<tr>'+
     '<td class="hub-rank">'+(i+1)+'</td>'+
-    '<td class="hub-time"><strong>'+(12+i)+':20</strong><small>28.09.26</small></td>'+
+    '<td class="hub-time">'+mobileAudit.timeDateHtml('2026-09-28T'+String(10+i).padStart(2,'0')+':20:00Z')+'</td>'+
     '<td class="hub-tournament-cell"><div class="hub-tournament"><span class="hub-tournament-logo"></span><span class="hub-tournament-copy"><b>ITF W35 Reims Women Qualification</b><small>WTA · QUALIFICATIONS · HARD</small></span></div></td>'+
     '<td class="hub-match-cell"><div class="hub-match"><span class="hub-player"><span class="hub-avatar"></span><span class="hub-player-copy"><b>Long Player Name '+i+'</b></span></span><span>vs</span><span class="hub-player"><span class="hub-avatar"></span><span class="hub-player-copy"><b>Second Player Name '+i+'</b></span></span></div></td>'+
     '<td class="hub-pick"><span class="hub-pick-stack"><small>PREDIKCIA</small><strong>Second Player With Long Surname '+i+'</strong></span></td>'+
@@ -147,11 +147,24 @@ def main():
                     header:rect('.reference-topbar'),brand:rect('.reference-topbar .brand'),
                     actions,projects:rect('#projectGroupBar'),projectChips:[...document.querySelectorAll('#projectGroupBar .project-group-chip')].map(rect),hero:rect('#dashboardHero'),last,footer,nav,hint,status,langs,
                     navVisible:visible('#mobileTabs'),
+                    scheduleCells:[...document.querySelectorAll('#dailyHubBody .hub-time')].map(cell=>({
+                      cell:rect(cell),clock:rect(cell.querySelector('.hub-time-stack strong')),
+                      date:rect(cell.querySelector('.hub-time-stack small'))
+                    })),
                     tableMaxHeight:getComputedStyle(document.querySelector('.table-scroller')).maxHeight,
                     lockTop:lockStyle.top,lockLeft:lockStyle.left,
                   };
                 }""")
                 assert report["docOverflow"] <= 2, (label, report)
+                # Use the production schedule renderer: the former fixture
+                # omitted .hub-time-stack and showed a spurious clock/date overlap.
+                assert len(report["scheduleCells"]) == 10, (label, report)
+                for schedule in report["scheduleCells"]:
+                    assert schedule["clock"] and schedule["date"], (label, schedule)
+                    assert schedule["clock"]["bottom"] <= schedule["date"]["top"] + 1, (label, schedule)
+                    for part in ("clock", "date"):
+                        assert schedule[part]["left"] >= schedule["cell"]["left"] - 1, (label, schedule)
+                        assert schedule[part]["right"] <= schedule["cell"]["right"] + 1, (label, schedule)
                 assert report["brand"]["right"] <= width + 1, (label, report)
                 assert report["projects"]["left"] >= -1 and report["projects"]["right"] <= width + 1, (label, report)
                 if width > 900:
