@@ -83,7 +83,7 @@ def build(history_path, fixtures_path, output):
             "compute_seconds": finished - prepared, "total_seconds": perf_counter() - start}
 
 
-def capture_morning(upcoming, predictions, candidate_path, history_dir, sg_context=None):
+def capture_morning(upcoming, predictions, candidate_path, history_dir, sg_context=None, weather=None):
     """Use only the already downloaded model, schedule, predictions and history."""
     from datetime import datetime, timedelta, timezone
     from hashlib import sha256
@@ -137,6 +137,9 @@ def capture_morning(upcoming, predictions, candidate_path, history_dir, sg_conte
                        source_commit=os.getenv("GITHUB_SHA"),
                        model_version="point-model-v2:" + CANDIDATE, calibration_version=calibration)
              for key, card in cards.items() if timestamp(card["scheduled_at"]) > frozen}
+    if weather:
+        for key in cards.keys() & weather.keys():
+            cards[key]["weather"] = weather[key]
     if sg_context:
         from tbt.services.point_sg import freeze
         offer, fresh, primary, alternatives, floors = sg_context
