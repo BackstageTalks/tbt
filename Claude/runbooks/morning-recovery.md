@@ -10,7 +10,6 @@ Všetky časy sú Europe/Bratislava. Výsledok over v krokoch „Verify actual s
 | Zlyhanie upcoming/TOP, checksum alebo evidence | Zastav opakovanie rovnakej generácie. Preskúmaj presnú chybu a porovnaj ledger s feedom. Po oprave vytvor nový platný feed. |
 | Peak nad 10 GiB alebo chyba shadow | Skontroluj warning a ďalej sleduj potvrdenie hlavnej ponuky. Pri ukončení procesu operačným systémom rozhodne watchdog podľa posledného pripraveného feedu. |
 | 07:30 bez platnej ponuky | Otvor URL z admin alertu, over výsledok deployu a dostupnosť Azure, GitHubu, tokenov a zámku. Pri dostupnom dnešnom feede uprednostni deploy-current. Inak po kontrole bežiacich recovery runov spusti jeden force refresh. Vydanie over cez readback a striktné confirm. |
-| Telegram admin nedostupný | Skontroluj Actions warning a konfiguráciu secrets TELEGRAM_ADMIN_BOT_TOKEN a TELEGRAM_ADMIN_CHAT_ID (súkromný admin chat). Primárna publikácia na odoslanie alertu nečaká. |
 
 Na návrat odstráň zmeny úlohy 68 alebo použi opačný patch na rovnakom základe. Úpravy #1915 sú v kumulatívnej verzii pre main zahrnuté. Pre samostatný návrat 68 nad #1915 použi postup v sprievodnom reporte.
 

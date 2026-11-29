@@ -40,26 +40,9 @@ def action(now, live, cached):
     return "force-refresh"
 
 
-def send_alert(step, recovery):
-    # Only code-owned labels and GitHub runner identifiers enter the message.
-    url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}"
-    body = json.dumps({"chat_id": os.environ["TELEGRAM_ADMIN_CHAT_ID"],
-                       "text": f"BlinQ | {step} | {recovery} | {url}"}).encode()
-    request = Request("https://api.telegram.org/bot" + os.environ["TELEGRAM_ADMIN_BOT_TOKEN"] + "/sendMessage",
-                      data=body, headers={"Content-Type": "application/json"})
-    try:
-        with urlopen(request, timeout=10) as response:
-            if json.load(response).get("ok") is not True:
-                raise ValueError("admin alert rejected")
-    except Exception:
-        raise RuntimeError("Admin alert delivery failed") from None
-
-
 def alert(step, recovery):
-    try:
-        send_alert(step, recovery)
-    except (KeyError, RuntimeError, ValueError):
-        print("::warning::Admin Telegram alert unavailable", file=sys.stderr)
+    # Owner decision 29.11: no Telegram alerts; log-only warning in the run.
+    print(f"::warning::BlinQ morning | {step} | {recovery}", file=sys.stderr)
 
 
 def runs(workflow):

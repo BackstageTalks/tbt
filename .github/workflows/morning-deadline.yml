@@ -29,6 +29,4 @@ jobs:
           WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
           DATA_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           DATA_REPO: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
-          TELEGRAM_ADMIN_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
-          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
         run: python scripts/morning_recovery.py "$CHECK_MODE"

@@ -124,8 +124,6 @@ jobs:
     env:
       BLINQ_ODDS_RECOVERY: ${{ inputs.odds_recovery && 'true' || 'false' }}
       BLINQ_ODDS_MARKET_GUARD_SHADOW: ${{ inputs.morning_refresh && 'true' || 'false' }}
-      TELEGRAM_ADMIN_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
-      TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
       POINT_INPUT_ATTEMPT: ${{ github.run_attempt }}
       BLINQ_WEATHER_SHADOW: ${{ vars.BLINQ_WEATHER_SHADOW || 'false' }}
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
@@ -1349,8 +1347,6 @@ jobs:
         if: (inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
         continue-on-error: true
         env:
-          TELEGRAM_ADMIN_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
-          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
         run: |
           PYTHONPATH=scripts python - <<'PY'
           from datetime import datetime, time
@@ -1408,8 +1404,6 @@ jobs:
           persist-credentials: false
       - env:
           FAILED_STAGE: ${{ needs.pipeline.result == 'success' && 'deploy / evidence / confirm' || 'pipeline / lock' }}
-          TELEGRAM_ADMIN_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
-          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
         run: python scripts/morning_recovery.py alert "$FAILED_STAGE" "06:50 watchdog checks today's feed; see morning-recovery runbook"
 
   point_shadow:
