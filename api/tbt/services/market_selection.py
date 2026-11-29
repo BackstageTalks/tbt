@@ -879,6 +879,8 @@ def enrich_current_betting_day_odds(
             report["skipped_budget"] += 1
             continue
         except Exception as exc:
+            if prefetched_payloads is not None:
+                prefetched_payloads[event_id] = None
             report["errors"] += 1
             # Aggregate categories only: never put provider response bodies or
             # potentially sensitive exception text into published diagnostics.
@@ -941,6 +943,15 @@ def enrich_current_betting_day_odds(
 def _market_card(row: dict[str, Any]) -> dict[str, Any] | None:
     betting = row.get("betting") if isinstance(row.get("betting"), dict) else {}
     if betting.get("market") != "match_winner":
+        return None
+    # Only authenticated primary prices enter new Match Winner selections.
+    market = row.get("match_winner_market") or {}
+    import os as _os
+    primary_only = _os.getenv("BLINQ_PROPLINE_WINNER_FALLBACK", "true").strip().lower() == "false"
+    if primary_only and (not isinstance(market, dict) or str(betting.get("provider_id")) != "1"
+            or str(market.get("provider_id", 1)) != "1"
+            or betting.get("odds_source") not in (None, "primary")
+            or market.get("source") not in (None, "tennisapi_provider_1", "primary")):
         return None
     card = deepcopy(row)
     # Publication candidates are private ledger state and must never be exposed

@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 _TRANSIENT_GH_ERROR = re.compile(
-    r"(?:HTTP\s+(?:429|500|502|503|504)\b|connection reset|timed? out|timeout|temporary failure|TLS handshake|unexpected EOF|EOF)",
+    r"(?:HTTP\s+(?:429|5[0-9]{2})\b|connection reset|timed? out|timeout|temporary failure|TLS handshake|unexpected EOF|EOF)",
     re.IGNORECASE,
 )
 
@@ -26,7 +26,7 @@ def _redact(text):
     return _URL.sub("<url>", str(text or ""))
 
 
-def _run_gh(args, *, max_attempts=5):
+def _run_gh(args, *, max_attempts=3):
     """Run gh with bounded retries for transient GitHub/API failures.
 
     Release asset replacement is idempotent in our callers (uploads use
@@ -46,6 +46,8 @@ def _run_gh(args, *, max_attempts=5):
             return result
         stderr = result.stderr.strip()
         transient = bool(_TRANSIENT_GH_ERROR.search(stderr))
+        if list(args[:2]) == ["release", "upload"]:
+            transient |= bool(re.search(r"HTTP (?:409|422)\b", stderr, re.I))
         if not transient or attempt + 1 >= max_attempts:
             return result
         delay = min(2 ** (attempt + 1), 16)

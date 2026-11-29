@@ -295,6 +295,11 @@ class RapidTennisClient:
                 raise RequestBudgetExceeded(
                     f"Provider reserve reached; keeping {provider_reserve} requests unused"
                 )
+            if "/odds/" in path and getattr(self, "odds_attempt_limit", None) is not None:
+                used = getattr(self, "odds_attempt_count", 0)
+                if used >= self.odds_attempt_limit:
+                    raise RequestBudgetExceeded("Recovery odds request cap reached")
+                self.odds_attempt_count = used + 1
             if self.request_budget is not None:
                 self.request_budget(self.client, self.cfg, enrichment=enrichment)
 

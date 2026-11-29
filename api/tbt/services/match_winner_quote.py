@@ -224,13 +224,7 @@ def shadow_record(row, reference=None):
             "comparable": comparable}
 
 
-def refresh_stale_h2h(client, predictions, ledger, prior_feed, *, now, attach, extract, max_calls=150, clock=None):
-    """Refresh only new, known PropLine IDs with stale prices, before candidate creation.
-
-    Reuses the same client and its remaining/day reserve. Never touches issued or
-    prepared records (including prior visible rows). No refresh for primary.
-    Caller owns deployment/recovery; this routine never writes a ledger.
-    """
+def frozen_winner_events(ledger, prior_feed):
     frozen = set()
     for row in ledger or []:
         if not isinstance(row, dict):
@@ -240,6 +234,17 @@ def refresh_stale_h2h(client, predictions, ledger, prior_feed, *, now, attach, e
             frozen.add(str(row.get("event_id") or ""))
     for key in ("top_daily_picks", "value_picks", "prime_picks"):
         frozen.update(str(row.get("event_id") or "") for row in (prior_feed or {}).get(key, []) if isinstance(row, dict))
+    return frozen
+
+
+def refresh_stale_h2h(client, predictions, ledger, prior_feed, *, now, attach, extract, max_calls=150, clock=None):
+    """Refresh only new, known PropLine IDs with stale prices, before candidate creation.
+
+    Reuses the same client and its remaining/day reserve. Never touches issued or
+    prepared records (including prior visible rows). No refresh for primary.
+    Caller owns deployment/recovery; this routine never writes a ledger.
+    """
+    frozen = frozen_winner_events(ledger, prior_feed)
     report = {"eligible": 0, "attempts": 0, "refreshed": 0, "removed_stale": 0, "reasons": {}}
     out = []
     initial_calls = client.calls

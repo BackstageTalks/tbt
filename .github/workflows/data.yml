@@ -10,6 +10,10 @@ on:
       - '.github/data-operation-request.json'
   workflow_dispatch:
     inputs:
+      odds_recovery:
+        description: Bound fresh recovery odds attempts per provider
+        type: boolean
+        default: false
       morning_parent_run_id:
         description: Exact morning orchestrator run ID; no provider semantics
         type: string
@@ -118,6 +122,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 210
     env:
+      BLINQ_ODDS_RECOVERY: ${{ inputs.odds_recovery && 'true' || 'false' }}
+      BLINQ_ODDS_MARKET_GUARD_SHADOW: ${{ inputs.morning_refresh && 'true' || 'false' }}
+      TELEGRAM_ADMIN_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
+      TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
       POINT_INPUT_ATTEMPT: ${{ github.run_attempt }}
       BLINQ_WEATHER_SHADOW: ${{ vars.BLINQ_WEATHER_SHADOW || 'false' }}
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
@@ -827,6 +835,7 @@ jobs:
           retention-days: 14
 
       - name: Save morning refresh budget evidence
+        continue-on-error: true
         if: env.MODE == 'refresh' && env.MORNING_REFRESH == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -1105,6 +1114,7 @@ jobs:
         run: python scripts/cdb_orphan_lock_release.py
 
   readiness:
+    continue-on-error: ${{ inputs.morning_refresh == true }}
     name: Update model promotion readiness
     needs: pipeline
     if: >-
@@ -1238,9 +1248,9 @@ jobs:
           python - <<'PY'
           from datetime import datetime
           from pathlib import Path
-          from morning_reliability import ZONE, visible_offer
+          from morning_recovery import ZONE, current_candidate
           from tbt.services.feed import serving_artifact_readback
-          if not visible_offer(serving_artifact_readback(Path("api/data/feed.json")), datetime.now(ZONE).date().isoformat()):
+          if not current_candidate(serving_artifact_readback(Path("api/data/feed.json")), datetime.now(ZONE)):
               raise SystemExit("No complete current-day cached offer for morning recovery")
           PY
 
@@ -1249,18 +1259,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
-            if python scripts/prepare_prediction_publication.py \
+          python scripts/prepare_prediction_publication.py \
               --data-repository "$TBT_DATA_REPOSITORY" \
-              --prepared-feed api/data/feed.json; then
-              break
-            fi
-            if [[ "$attempt" == "3" ]]; then
-              echo "::error::Pre-deploy issuance evidence could not be persisted; refusing public deploy."
-              exit 1
-            fi
-            sleep $((attempt * 5))
-          done
+              --prepared-feed api/data/feed.json
 
       - name: Sanitize generated artifacts before deploy
         if: env.BLINQ_SKIP_STALE_DEPLOY != 'true'
@@ -1282,6 +1283,10 @@ jobs:
           else
             python scripts/stamp_web_deployment.py --web web --sha "$GITHUB_SHA"
           fi
+
+      - name: Reject stale morning candidate immediately before Azure upload
+        if: (inputs.mode == 'deploy-current' || inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        run: python scripts/morning_recovery.py fresh api/data/feed.json
 
       - name: Deploy refreshed feed and application
         if: env.BLINQ_SKIP_STALE_DEPLOY != 'true'
@@ -1334,20 +1339,40 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
-            if python scripts/confirm_prediction_publication.py \
+          python scripts/confirm_prediction_publication.py \
               --data-repository "$TBT_DATA_REPOSITORY" \
               --deployed-feed api/data/feed.json \
               --sync-serving-authority \
-              --require-prepared-evidence; then
-              break
-            fi
-            if [[ "$attempt" == "3" ]]; then
-              echo "Prediction publication confirmation failed after 3 attempts" >&2
-              exit 1
-            fi
-            sleep $((attempt * 10))
-          done
+              --require-prepared-evidence
+
+      - name: Alert admin if morning publication finished late
+        if: (inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        continue-on-error: true
+        env:
+          TELEGRAM_ADMIN_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+        run: |
+          PYTHONPATH=scripts python - <<'PY'
+          from datetime import datetime, time
+          from morning_recovery import ZONE, alert
+          if datetime.now(ZONE).time() > time(7, 30):
+              alert("confirm", "morning offer published after 07:30")
+          PY
+      - name: Identify confirmed morning generation
+        id: morning_receipt
+        if: (inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        continue-on-error: true
+        run: |
+          sha256sum api/data/feed.json | cut -d' ' -f1 > "$RUNNER_TEMP/morning-confirmed.sha256"
+          echo "sha=$(cat "$RUNNER_TEMP/morning-confirmed.sha256")" >> "$GITHUB_OUTPUT"
+      - name: Record confirmed feed digest for the deadline watchdog
+        if: steps.morning_receipt.outputs.sha != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: morning-confirmed-${{ steps.morning_receipt.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/morning-confirmed.sha256
+          retention-days: 2
 
       - name: Capture market immediately after publication
         # The zero-provider handoff only republishes an existing candidate.
@@ -1371,6 +1396,21 @@ jobs:
         run: |
           echo "::error::deploy-current was superseded before publication; no verified serving release"
           exit 1
+
+  morning_failure_alert:
+    needs: [pipeline, deploy]
+    if: always() && (inputs.morning_refresh || inputs.morning_parent_run_id != '') && (needs.pipeline.result == 'failure' || needs.deploy.result == 'failure' || needs.pipeline.result == 'cancelled' || needs.deploy.result == 'cancelled')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - env:
+          FAILED_STAGE: ${{ needs.pipeline.result == 'success' && 'deploy / evidence / confirm' || 'pipeline / lock' }}
+          TELEGRAM_ADMIN_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+        run: python scripts/morning_recovery.py alert "$FAILED_STAGE" "06:50 watchdog checks today's feed; see morning-recovery runbook"
 
   point_shadow:
     name: Post-deploy point model and SG shadow
@@ -1470,6 +1510,7 @@ jobs:
           exit 1
 
   morning_presentation:
+    continue-on-error: true
     name: Optional photos and profiles after morning publish
     needs: [pipeline, deploy]
     if: >-

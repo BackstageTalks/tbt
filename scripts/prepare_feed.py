@@ -643,7 +643,7 @@ def _drop_void_only_rows_without_result(path) -> None:
     data = json.loads(path.read_text(encoding="utf-8"))
     removed = sanitize_public_results(data)
     if removed:
-        print(json.dumps({"deploy_dropped_void_only_rows": removed}), flush=True)
+        print(json.dumps({"deploy_quarantined_result_rows": removed}), flush=True)
         path.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
 
 

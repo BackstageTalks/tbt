@@ -425,6 +425,7 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
 def prefetch_projection_market_board(
     provider: Any, predictions: list[dict[str, Any]], *, now: datetime,
     max_events: int, provider_id: int = 1, captured_times: dict | None = None,
+    initial_payloads: dict | None = None,
 ) -> tuple[dict[str, Any], dict[str, set[str]], dict[str, Any]]:
     """Discover REAL available projection contracts BEFORE running projection models.
 
@@ -465,12 +466,13 @@ def prefetch_projection_market_board(
         # of retries or falsely report unavailable bookmaker markets.
         limit = getattr(provider, "request_limit", None)
         spent = getattr(provider, "request_count", 0)
-        if ((limit is not None and spent >= limit)
+        cached = initial_payloads is not None and event_id in initial_payloads
+        if not cached and ((limit is not None and spent >= limit)
             or getattr(provider, "rate_limit_remaining", None) == 0):
             stopped_on_budget = True
-            break
+            continue
         try:
-            payload = provider.event_odds(event_id, provider_id=provider_id)
+            payload = initial_payloads[event_id] if cached else provider.event_odds(event_id, provider_id=provider_id)
         except RequestBudgetExceeded:
             stopped_on_budget = True
             break
@@ -484,7 +486,7 @@ def prefetch_projection_market_board(
             payloads[event_id] = {} if category in {"http_401", "http_403", "http_404", "http_429"} else None
             continue
         payloads[event_id] = payload
-        if captured_times is not None:
+        if not cached and captured_times is not None:
             captured_times[event_id] = datetime.now(timezone.utc)
         supported = set()
         for metric in ("games", "sets"):

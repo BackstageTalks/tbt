@@ -15,7 +15,34 @@ import numpy as np
 import pytest
 
 
-def test_dry_morning(tmp_path, monkeypatch, match_factory):
+@pytest.mark.parametrize("failure", ["normal", "peak_rss", "shadow_oom", "lock_422", "primary_budget", "primary_error", "market_outlier", "late_start"])
+def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
+    import pipeline
+    from scripts import cdb_global_writer_lock as lock
+    if failure == "lock_422":
+        from test_cdb_global_writer_lock import configure
+        configure(monkeypatch)
+        original_api = lock._api
+        attempts = []
+        def flaky(repo, endpoint, **kwargs):
+            if endpoint == "git/refs":
+                attempts.append(endpoint)
+                if len(attempts) == 1:
+                    raise RuntimeError("HTTP 422 transient")
+            return original_api(repo, endpoint, **kwargs)
+        monkeypatch.setattr(lock, "_api", flaky)
+        monkeypatch.setattr(lock.time, "sleep", lambda _: None)
+        lock.acquire(lock.DEFAULT_REPOSITORY, tmp_path / "lock")
+        assert len(attempts) == 2
+    monkeypatch.setenv("MORNING_REFRESH", "true")
+    def oom(*args, **kwargs):
+        raise MemoryError()
+    if failure == "peak_rss":
+        monkeypatch.setattr(pipeline, "_memory_checkpoint", lambda _: 11000)
+        monkeypatch.setattr(pipeline, "build_selection_candidate_snapshot",
+                            lambda *a, **kw: pytest.fail("diagnostics ran above budget"))
+    if failure == "shadow_oom":
+        monkeypatch.setattr(pipeline, "build_selection_candidate_snapshot", oom)
     clock = datetime.now(timezone.utc)
     void = {"event_id": "void-aces", "scheduled_at": clock.isoformat(),
             "market_publications": [{"market": "aces", "section": "aces",
@@ -24,6 +51,46 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory):
     model = SimpleNamespace(version="smoke", predict_proba=lambda frame: np.full(len(frame), .7))
     fixture = replace(match_factory("offer", "A", "B", None), scheduled_at=clock + timedelta(days=1))
     predictions = predict(model, [], [fixture], clock)
+    if failure in {"primary_budget", "primary_error", "market_outlier", "late_start"}:
+        from tbt.providers.budget import RequestBudgetExceeded
+        from tbt.services.market_selection import enrich_current_betting_day_odds
+        from morning_prices import source_summary
+        from morning_recovery import action, ZONE
+        from test_match_winner_quote import book
+        from tbt.services.match_winner_quote import representative_h2h
+        if failure == "late_start":
+            late = clock.astimezone(ZONE).replace(hour=6, minute=51)
+            assert action(late, {}, {}) == "force-refresh"
+        target = predictions[0]
+        target["quality"] = {"player1": {"matches": 40, "surface_matches": 12},
+                             "player2": {"matches": 40, "surface_matches": 12}}
+        target["data_depth"] = 1.
+        target["blinq_probability"] = .7
+        class Prices:
+            def event_odds(self, event_id, provider_id):
+                if failure == "primary_budget":
+                    raise RequestBudgetExceeded("fixture")
+                if failure == "primary_error":
+                    raise RuntimeError("HTTP 503")
+                return {"markets": [{"marketName": "Full time", "choices": [
+                    {"choiceName": fixture.player1_name, "fractionalValue": "4/5"},
+                    {"choiceName": fixture.player2_name, "fractionalValue": "3/2"}]}]}
+        prices_now = fixture.scheduled_at - timedelta(hours=1)
+        predictions, diag = enrich_current_betting_day_odds(Prices(), predictions, now=prices_now,
+                                                             start_hour=prices_now.astimezone(ZONE).hour)
+        if failure.startswith("primary_"):
+            assert diag["stopped_on_budget"] or diag["errors"] == 1
+            assert "primary coverage below 20%" in source_summary(predictions, {}, [], {})["alerts"]
+        else:
+            assert predictions[0]["betting"]["provider_id"] == 1
+            assert predictions[0]["betting"]["odds"] == 1.8
+            if failure == "market_outlier":
+                books = [book("polymarket_us", target, 4., 1.20, when=clock),
+                         book("pinnacle", target, 1.81, 2.40, when=clock),
+                         book("betmgm", target, 1.79, 2.50, when=clock)]
+                quote, why = representative_h2h({"bookmakers": books}, target,
+                                                captured_at=clock, provider_event_id="123")
+                assert why is None and quote["provenance"]["odds_market_median"]["player1"] == 1.8
     assets = {}
 
     class LocalRelease:
@@ -54,7 +121,7 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory):
     _publish_predictions(store, [void], predictions, [], model, {}, [fixture], morning_refresh=True)
     feed = json.loads(assets["feed.json"])
     assert feed["results"] == [] and len(feed["upcoming"]) == 1
-    feed["results"].append(void)
+    feed["results"].extend([void, {"event_id": "broken", "result": {}}])
     assets["feed.json"] = json.dumps(feed)
     package.main()
     assert read_feed(path)["results"] == []

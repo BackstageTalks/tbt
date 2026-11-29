@@ -109,6 +109,16 @@ class PropLineClient:
         self.remaining: int | None = None
 
     def get(self, path: str, params: dict | None = None) -> Any:
+        import time
+        for attempt in range(3):
+            try:
+                return self._get_once(path, params)
+            except RuntimeError as exc:
+                if attempt == 2 or not re.fullmatch(r"PropLine HTTP 5[0-9]{2}", str(exc)):
+                    raise
+                time.sleep(2 ** attempt)
+
+    def _get_once(self, path: str, params: dict | None = None) -> Any:
         if self.calls >= self.max_calls:
             raise RuntimeError("PropLine local request cap reached")
         if self.remaining is not None and self.remaining <= self.min_remaining:
@@ -413,10 +423,11 @@ def discover_propline_fallback(
     # authoritative RapidAPI prediction publication. One isolated timeout
     # is tolerated; three consecutive transport failures open the breaker.
     consecutive_transport_errors = 0
+    shadow = os.getenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "").strip().lower() == "true"
     for row, event in candidates:
         rapid_id, prop_id = str(row["event_id"]), str(event["id"])
         missing = set(("match_winner", "aces", "double_faults", "games", "sets")) - existing.get(rapid_id, set())
-        if not missing or client.calls + 2 > client.max_calls:
+        if (not missing and not shadow) or client.calls + 2 > client.max_calls:
             continue
         report["events_queried"] += 1
         try:
@@ -429,14 +440,13 @@ def discover_propline_fallback(
             for market_name in advertised:
                 report["markets_advertised_by_type"][market_name] += 1
             wanted = [key for key in KEYS if key in available and METRIC[key] in missing]
+            if shadow and "h2h" in available and "h2h" not in wanted:
+                wanted.append("h2h")
             if not wanted:
                 report["events_skipped_no_target_market"] += 1
                 consecutive_transport_errors = 0
                 continue
             report["events_with_any_target_market"] += 1
-            shadow = os.getenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "").strip().lower() == "true"
-            if shadow and "h2h" in available and "h2h" not in wanted:
-                wanted.append("h2h")  # same existing odds request, no extra call
             payload = client.get(f"/sports/tennis/events/{prop_id}/odds",
                                  {"markets": ",".join(wanted)})
             captured = datetime.now(timezone.utc)

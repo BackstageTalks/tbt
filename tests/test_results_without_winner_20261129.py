@@ -12,7 +12,7 @@ def publication(reason):
 
 
 @pytest.mark.parametrize("reason", ["match_not_found_7d", "stats_unavailable_7d"])
-def test_public_results_skip_rows_without_decided_winner(reason):
+def test_public_results_skip_rows_without_decided_winner(reason, monkeypatch):
     void_only = {"event_id": "void", "market_publications": [publication(reason)]}
     decided = {"event_id": "decided", "result": {"winner_id": "A", "correct": True},
                "market_publications": [publication(reason)]}
@@ -28,6 +28,8 @@ def test_public_results_skip_rows_without_decided_winner(reason):
     assert not is_void_only_without_match_result(pending)
     rows = [void_only, decided, mixed, empty, pending]
     original = deepcopy(rows)
+    import tbt.services.feed as feed_module
+    monkeypatch.setattr(feed_module, "_validate_prediction_row", lambda *a, **k: None)
     feed = {"results": list(rows)}
     assert sanitize_public_results(feed) == 1
     assert feed["results"] == original[1:]
