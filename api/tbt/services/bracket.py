@@ -343,7 +343,8 @@ def build_feed(feed, evidence, previous, day, fetch, limit):
 
     snapshot = {"schema": 1, "date": day.isoformat(), "tournaments": list(entries.values()),
                 "prediction_history": prediction_history,
-                "prediction_cursor": str(previous.get("prediction_cursor") or "")}
+                "prediction_cursor": str(previous.get("prediction_cursor") or ""),
+                "discovery_state": deepcopy(previous.get("discovery_state") or {})}
     _sync_prediction_history(snapshot)
     settle_draws(snapshot, statuses, events)
     verified_at = datetime.now(BRATISLAVA)

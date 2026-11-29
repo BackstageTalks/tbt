@@ -24,6 +24,7 @@ from tbt.services.bracket import (
     prediction_summary, public_brackets, save_bracket_snapshot, settle_draws, update_bracket_predictions,
 )
 from tbt.services.bracket_observations import ObservedBracketEvents
+from tbt.services.bracket_discovery import discover_bracket_events
 from tbt.errors import ConfigurationError, ProviderError
 from tbt.services.auth import (
     AuthUnavailable,
@@ -639,7 +640,7 @@ def internal_bracket_readback(req):
         if day is not None and (not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)):
             raise ValueError("Invalid bracket snapshot date")
         return response({
-            "ok": True, "implementation": "frozen_tracking_v2_persisted",
+            "ok": True, "implementation": "frozen_tracking_v2_discovery",
             "snapshot_available": bool(day or snapshot.get("tournaments") or history),
             "date": day, "editions": editions, "recorded": recorded, "summary": summary,
         })
@@ -3020,8 +3021,22 @@ def internal_match_status_worker(req):
             snapshot["projection_statistics_budget_paused"] = quota_paused
 
             try:
-                day = datetime.now(BRATISLAVA).date()
+                bracket_now = datetime.now(timezone.utc)
+                day = bracket_now.astimezone(BRATISLAVA).date()
                 previous_brackets, bracket_revision = load_bracket_snapshot(with_revision=True)
+
+                # Generic draw fixtures need their own bounded discovery path:
+                # the issued-pick settlement cohort may already be all terminal.
+                # Reuse any fresh responses collected above and keep the same
+                # shared quota, per-run request cap and inference deadline.
+                before_draw_requests = client.request_count
+                discovery = discover_bracket_events(
+                    feed_payload, previous_brackets, bracket_events, bracket_now, client,
+                    lambda: (not quota_paused and not snapshot.get("budget_paused")
+                             and client.request_count < client.request_limit
+                             and time.monotonic() - worker_started < 11.0),
+                    max_category_requests=2,
+                )
 
                 def fetch_draw(tournament, season):
                     try:
@@ -3029,14 +3044,15 @@ def internal_match_status_worker(req):
                     except (ProviderError, SharedBudgetExhausted, SharedBudgetUnavailable) as exc:
                         raise ValueError(type(exc).__name__) from exc
 
-                before_draw_requests = client.request_count
-                remaining = client.request_count < client.request_limit
+                remaining = (client.request_count < client.request_limit
+                             and discovery.get("status") != "budget_paused")
                 bracket_snapshot, bracket_report = build_bracket_feed(
                     feed_payload, {"events": list(bracket_events.values())},
                     previous_brackets, day, fetch_draw,
                     1 if remaining and not quota_paused and not snapshot.get("budget_paused")
-                    and time.monotonic() - worker_started < 17.0 else 0,
+                    and time.monotonic() - worker_started < 11.0 else 0,
                 )
+                bracket_report["discovery"] = discovery
             except Exception as error:
                 bracket_report = {
                     "status": "error", "phase": "refresh", "error": type(error).__name__,
