@@ -35,7 +35,8 @@ def load_targets(history_dir: str, start: date, end: date) -> dict[date, list[di
     for year in range(start.year, end.year + 1):
         for f in glob.glob(f"{history_dir}/history-{year}.parquet"):
             d = pd.read_parquet(f, columns=["match_id", "scheduled_at", "player1_name",
-                                            "player2_name", "tournament_level", "stats_json"])
+                                            "player2_name", "player1_id", "player2_id",
+                                            "winner_id", "tournament", "tournament_level", "stats_json"])
             # Never pay for a match the CDB already holds under a native
             # provider row (2022+ hist-js ITF is ~95 % duplicated there).
             iso = lambda t: date.fromisoformat(str(t)[:10]).isocalendar()[:2]
@@ -45,12 +46,18 @@ def load_targets(history_dir: str, start: date, end: date) -> dict[date, list[di
             d = d[d.match_id.astype(str).str.startswith("hist-js")
                   & d.tournament_level.astype(str).str.lower().str.contains("itf")
                   & ~d.stats_json.fillna("").str.contains("p1_service_points_won")]
-            for mid, t, a, b in zip(d.match_id, d.scheduled_at, d.player1_name, d.player2_name):
+            for row in d.itertuples(index=False):
+                mid, t, a, b = row.match_id, row.scheduled_at, row.player1_name, row.player2_name
                 day = date.fromisoformat(str(t)[:10])
                 if (iso(t), tuple(sorted((norm_last(a), norm_last(b))))) in native_keys:
                     continue
                 if start <= day <= end:
-                    weeks[day].append({"match_id": mid, "p1": a, "p2": b})
+                    identity = {"match_id": str(mid), "week": day.isoformat(),
+                                "player1_id": str(row.player1_id), "player2_id": str(row.player2_id),
+                                "player1_name": str(a), "player2_name": str(b),
+                                "winner_id": str(row.winner_id or ""), "tournament": str(row.tournament or ""),
+                                "tournament_level": str(row.tournament_level or "")}
+                    weeks[day].append({"match_id": mid, "p1": a, "p2": b, "identity": identity})
     return dict(sorted(weeks.items()))
 
 
@@ -111,6 +118,8 @@ def run(client, weeks: dict, out: Path, max_requests: int) -> dict:
                                      "week": start.isoformat(), "stats": stats,
                                      "home_is_player1": home_last == norm_last(t["p1"]),
                                      "raw_statistics": payload,
+                                     "canonical_identity": t.get("identity"),
+                                     "source_event": raw,
                                      "provider_context": {
                                          "_tbt_provider_event_id": str(eid),
                                          "_tbt_statistics": {
