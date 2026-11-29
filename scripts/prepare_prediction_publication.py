@@ -9,7 +9,7 @@ from pathlib import Path
 
 from _bootstrap import ROOT
 from release_store import ReleaseStore
-from tbt.services.feed import empty_feed
+from tbt.services.feed import empty_feed, sanitize_public_results
 from tbt.services.publication import (
     prepare_market_publication_evidence,
     prepare_publication_evidence,
@@ -130,15 +130,7 @@ def main(argv=None):
     if (private_feed.get("market_selection") or {}).get("publication_schema") == 1:
         private_feed = restore_published_market_snapshots(private_feed, ledger)
 
-    # Same deterministic cleanup the deploy applies (#1912): winner-less rows
-    # whose only publications were voided after 7 days never reach the public feed.
-    if isinstance(private_feed.get("results"), list):
-        private_feed["results"] = [r for r in private_feed["results"] if not (
-            isinstance(r, dict) and not isinstance(r.get("result"), dict)
-            and r.get("market_publications")
-            and all(str(((x or {}).get("result") or {}).get("reason") or "")
-                    in {"match_not_found_7d", "stats_unavailable_7d"}
-                    for x in r["market_publications"] if isinstance(x, dict)))]
+    sanitize_public_results(private_feed)
     if _publication_candidate_view(prepared_feed) != _publication_candidate_view(private_feed):
         raise RuntimeError(
             "Prepared deploy feed differs from private candidate; refusing evidence write"

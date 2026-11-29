@@ -1178,22 +1178,23 @@ def _require_training_backup_gate(*, read_only_frozen: bool = False) -> dict:
         ) from exc
 
 
-def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history_dir, sg_context=None, weather=None):
-    if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() == "true":
-        try:
-            from build_point_model_shadow import capture_morning
-            from tbt.models.point_anchor import MODEL_SHA
-            use_champion = sha256(champion.read_bytes()).hexdigest() == MODEL_SHA
-            counts = capture_morning(upcoming, predictions if use_champion else challenger_predictions,
-                                     champion if use_champion else candidate_path, history_dir,
-                                     **({"sg_context": sg_context} if sg_context else {}),
-                                     **({"weather": weather} if weather else {}))
-            message = {"point_model_shadow": counts}
-            if counts["computed_before_start"] < counts["eligible"]:
-                message["warning"] = "point_model_shadow_partial"
-            print(json.dumps(message), flush=True)
-        except Exception as exc:
-            print(json.dumps({"warning": "point_model_shadow_failed", "error_type": type(exc).__name__}), flush=True)
+def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history, sg_context=None, weather=None):
+    if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() != "true":
+        return
+    try:
+        from hashlib import file_digest
+        from point_shadow_job import stage
+        from tbt.models.point_anchor import MODEL_SHA
+        with champion.open("rb") as source:
+            champion_sha = file_digest(source, "sha256").hexdigest()
+        if champion_sha != MODEL_SHA:
+            with candidate_path.open("rb") as source:
+                if file_digest(source, "sha256").hexdigest() != MODEL_SHA:
+                    raise ValueError("Frozen candidate unavailable")
+        rows = predictions if champion_sha == MODEL_SHA else challenger_predictions
+        stage(upcoming, rows, history, sg_context, weather, MODEL_SHA)
+    except Exception as exc:
+        print(json.dumps({"warning": "point_model_shadow_failed", "error_type": type(exc).__name__}), flush=True)
 
 
 def main():
@@ -1874,6 +1875,7 @@ def main():
         doubles_predictions, doubles_model_report = build_doubles_predictions(
             doubles_history, doubles_upcoming, now=now
         )
+        del doubles_history
         _memory_checkpoint("doubles_built")
         doubles_odds_report = {}
         if args.doubles_odds_max_events and doubles_predictions:
@@ -2618,7 +2620,7 @@ def main():
             except Exception as exc:
                 print(json.dumps({"warning":"weather_shadow_failed","type":type(exc).__name__}),flush=True)
         _point_shadow_after_offer(upcoming, predictions, challenger_predictions, model_dir / "model.joblib",
-                                  candidate_dir / "model.joblib", history_dir,
+                                  candidate_dir / "model.joblib", matches,
                                   (feed.get("sg_picks", []), sg_picks, projection_market_cache, prop_market_payloads,
                                    (sg_report or {}).get("adaptive_confidence_floor", {}))
                                   if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather)

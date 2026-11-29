@@ -9,6 +9,7 @@ import re
 import numpy as np
 import pandas as pd
 
+from tbt.services.feed import is_void_only_without_match_result
 from ..data.atp_leaderboards import ATP_LEADERBOARD_FEATURE_NAMES
 from ..data.atp_rank_history import ATP_RANK_HISTORY_FEATURE_NAMES
 from ..data.wta_rank_history import WTA_RANK_HISTORY_FEATURE_NAMES
@@ -1442,7 +1443,8 @@ def serving_feed(ledger, model, history, report, upcoming, now=None):
             continue
         row = deepcopy(source)
         row["market_publications"] = publications
-        results.append(row)
+        if not is_void_only_without_match_result(row):
+            results.append(row)
 
     # The public Results page is intentionally narrower than the internal model
     # ledger. Only predictions that were actually published in a named BlinQ
@@ -1451,13 +1453,6 @@ def serving_feed(ledger, model, history, report, upcoming, now=None):
     # or the "all published" Results table.
     public_results = []
     for row in results:
-        # The serving contract requires a decided match result. A projection
-        # voided because its match was never found (match_not_found_7d) has no
-        # winner and must stay out of public results (it never counts in KPIs).
-        if not isinstance(row.get("result"), dict) and row.get("market_publications") and all(
-                str((p.get("result") or {}).get("reason") or "") in {"match_not_found_7d", "stats_unavailable_7d"}
-                for p in row.get("market_publications") or [] if isinstance(p, dict)):
-            continue
         publications = [
             deepcopy(p) for p in row.get("market_publications", []) or []
             if isinstance(p, dict) and str(p.get("section") or "").strip().lower() in PUBLIC_RESULT_SECTIONS

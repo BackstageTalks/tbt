@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from sys import intern
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -69,7 +70,7 @@ def _validate_stats(stats: dict[str, Any]) -> dict[str, Any]:
     validated: dict[str, Any] = {}
     for key, value in stats.items():
         if value in (None, ""):
-            validated[key] = None
+            validated[intern(key)] = None
             continue
         if isinstance(value, bool) or not isinstance(value, Real):
             raise ValueError(f"Invalid statistic value for {key}: {value!r}")
@@ -78,7 +79,7 @@ def _validate_stats(stats: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"Non-finite statistic value for {key}: {value!r}")
         if is_rate_stat_field(key) and not 0.0 <= numeric <= 1.0:
             raise ValueError(f"Rate statistic out of range for {key}: {value!r}")
-        validated[key] = numeric
+        validated[intern(key)] = numeric
     return validated
 
 
@@ -243,7 +244,10 @@ def load_snapshot(path: str | Path, before: datetime | None = None) -> list[Matc
         frame = frame.loc[scheduled < cutoff]
 
     matches: list[MatchRecord] = []
-    for row_number, row in enumerate(frame.to_dict(orient="records"), start=1):
+    # Preserve whole-column pandas dtypes while bounding temporary row dictionaries.
+    columns = list(frame.columns)
+    for row_number, values in enumerate(frame.itertuples(index=False, name=None), start=1):
+        row = dict(zip(columns, values))
         scheduled_at = _dt(row.get("scheduled_at"))
         match_id = _text_or_empty(row.get("match_id"))
         player1_id = _text_or_empty(row.get("player1_id"))
@@ -881,23 +885,25 @@ def merge_matches(*groups: Iterable[MatchRecord]) -> list[MatchRecord]:
             if provider:
                 by_provider.setdefault(provider, []).append(index)
 
+    del by_match, by_provider
     buckets = {}
     for i, match in enumerate(records):
         buckets.setdefault(_signature(match), []).append(i)
-    neighbors = {i: [] for i in range(len(records))}
+    neighbors = {}
     for indices in buckets.values():
         for offset, i in enumerate(indices):
             for j in indices[offset + 1:]:
                 if _merge_identity(records[i], records[j], fallback=True):
-                    neighbors[i].append(j)
-                    neighbors[j].append(i)
+                    neighbors.setdefault(i, []).append(j)
+                    neighbors.setdefault(j, []).append(i)
     # Only mutually unambiguous pairs qualify. A missing-ID record between two
     # conflicting provider events must not be assigned by input order.
+    del buckets
     consumed, result = set(), []
     for i, match in enumerate(records):
         if i in consumed:
             continue
-        choices = neighbors[i]
+        choices = neighbors.get(i, ())
         if len(choices) == 1 and neighbors[choices[0]] == [i]:
             j = choices[0]
             match = _merge_record(match, records[j])

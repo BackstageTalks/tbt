@@ -449,3 +449,26 @@ def serving_artifact_readback(path, *, now=None):
         "visible_market_counts": market_counts,
         "surface_eligible_market_counts": surface_counts,
     }
+
+
+def is_void_only_without_match_result(row):
+    """Seven-day voids remain in the issuance ledger for audit."""
+    if not isinstance(row, dict) or isinstance(row.get("result"), dict):
+        return False
+    pubs = row.get("market_publications")
+    return isinstance(pubs, list) and bool(pubs) and all(
+        isinstance(pub, dict) and isinstance(pub.get("result"), dict)
+        and pub["result"].get("reason") in ("match_not_found_7d", "stats_unavailable_7d")
+        for pub in pubs
+    )
+
+
+def sanitize_public_results(feed):
+    rows = feed.get("results")
+    if not isinstance(rows, list):
+        return 0
+    kept = [row for row in rows if not is_void_only_without_match_result(row)]
+    removed = len(rows) - len(kept)
+    if removed:
+        feed["results"] = kept
+    return removed
