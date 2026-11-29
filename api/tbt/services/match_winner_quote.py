@@ -192,6 +192,15 @@ def shadow_record(row, reference=None):
         return None
     selected = str(bet.get("selection_id") or "")
     sides = [s for s in ("player1", "player2") if selected and str((row.get(s) or {}).get("id") or "") == selected]
+    source = bet.get("odds_source") or ("primary" if bet.get("provider_id") == 1 else "propline" if bet.get("provider_id") == 2 else None)
+    # A refresh replaces the original PropLine capture. Do not compare its
+    # new price with the superseded median from initial market discovery.
+    # Independent primary references and later observations remain intact.
+    if source == "propline" and isinstance(reference, dict) and isinstance(bet.get("odds_market_median"), dict):
+        captured = aware_time(bet.get("captured_at"))
+        reference_at = aware_time(reference.get("captured_at"))
+        if captured is not None and reference_at is not None and reference_at < captured:
+            reference = None
     ref = reference if isinstance(reference, dict) else bet.get("odds_market_median")
     price = bet.get("odds")
     ref_price = None
@@ -200,7 +209,6 @@ def shadow_record(row, reference=None):
             ref_price = ref["by_player_id"].get(selected)
         else:
             ref_price = ref.get(sides[0])
-    source = bet.get("odds_source") or ("primary" if bet.get("provider_id") == 1 else "propline" if bet.get("provider_id") == 2 else None)
     same_capture = isinstance(reference, dict) and reference.get("captured_at") == bet.get("captured_at")
     basis = ("same_quote_classical_median" if reference is None or (source == "propline" and same_capture)
              else "propline_observation")

@@ -151,3 +151,48 @@ def test_stale_refresh_success_and_reserve_preservation():
     assert row["betting"]["odds"] == 1.72
     assert report["attempts"] == report["refreshed"] == 1
     assert client.remaining == 150
+
+
+def test_shadow_after_refresh_compares_the_new_capture(monkeypatch):
+    monkeypatch.setenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "true")
+    row = fixture("Beta", "Alpha", "123")
+    row["betting"] = {
+        "market": "match_winner", "selection_id": "b", "provider_id": 2,
+        "odds": 1.8, "captured_at": NOW.isoformat(),
+        "odds_market_median": {"player1": 2.1, "player2": 1.8},
+        "odds_price_at": NOW.isoformat(),
+    }
+    old = {"by_player_id": {"a": 7.0, "b": 1.08},
+           "captured_at": (NOW - timedelta(hours=4)).isoformat()}
+    original = deepcopy(row)
+    result = shadow_record(row, old)
+    assert result["reference"] == 1.8
+    assert result["reference_captured_at"] == NOW.isoformat()
+    assert result["would_block_top"] is False
+    assert row == original
+
+
+def test_shadow_preserves_independent_primary_reference(monkeypatch):
+    monkeypatch.setenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "true")
+    row = fixture("Beta", "Alpha", "123")
+    row["betting"] = {"market": "match_winner", "selection_id": "b", "provider_id": 1,
+                      "odds": 1.72, "captured_at": NOW.isoformat()}
+    reference = {"by_player_id": {"a": 7.0, "b": 1.08}, "captured_at": NOW.isoformat()}
+    result = shadow_record(row, reference)
+    assert result["reference"] == 1.08
+    assert result["would_block_top"] is True
+    assert result["reference_basis"] == "propline_observation"
+
+
+def test_shadow_keeps_later_independent_propline_observation(monkeypatch):
+    monkeypatch.setenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "true")
+    row = fixture("Beta", "Alpha", "123")
+    row["betting"] = {"market": "match_winner", "selection_id": "b", "provider_id": 2,
+                      "odds": 1.8, "captured_at": NOW.isoformat(),
+                      "odds_market_median": {"player1": 2.1, "player2": 1.8}}
+    later = {"by_player_id": {"a": 7.0, "b": 1.08},
+             "captured_at": (NOW + timedelta(hours=1)).isoformat()}
+    result = shadow_record(row, later)
+    assert result["reference"] == 1.08
+    assert result["would_block_top"] is True
+    assert result["reference_basis"] == "propline_observation"
