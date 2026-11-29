@@ -82,6 +82,15 @@ _CHALLENGER_LABEL = re.compile(r"\bchallengers?\b", re.I)
 _WTA125_LABEL = re.compile(r"\bwta[\s_-]*125\b", re.I)
 
 
+def team_cup_tour(*labels) -> str | None:
+    text = re.sub(r"[\s_-]+", " ", " ".join(str(x or "") for x in labels).casefold())
+    if re.search(r"\b(?:billie jean king cup|bjk cup|fed cup)\b", text):
+        return "wta"
+    if re.search(r"\bdavis cup\b", text):
+        return "atp"
+    return None
+
+
 def is_match_winner_offer_scope(tour: str, *, category_id=None, labels=()) -> bool:
     """Allow ATP/WTA 250+, ATP Challenger 50+, WTA 125 and team-cup singles.
 
@@ -106,8 +115,4 @@ def is_match_winner_offer_scope(tour: str, *, category_id=None, labels=()) -> bo
         return True
     if category in {72, 871, 213, 785}:
         return False
-    if tour == "atp" and "davis cup" in label:
-        return True
-    if tour == "wta" and ("billie jean king cup" in label or "fed cup" in label):
-        return True
-    return False
+    return team_cup_tour(label) == tour

@@ -18,7 +18,7 @@ from ..errors import ConfigurationError, ProviderError
 from .budget import RequestBudgetExceeded
 from .score import parse_event_score
 from ..schemas import MatchRecord
-from ..tour_scope import is_250_plus, is_match_winner_offer_scope
+from ..tour_scope import is_250_plus, is_match_winner_offer_scope, team_cup_tour
 from ..match_format import exact_best_of_from_score_stats, explicit_best_of_from_event, infer_best_of
 from ..utils import (
     deterministic_id,
@@ -1067,10 +1067,9 @@ class RapidTennisClient:
     ) -> str | None:
         category_id = cls._category_id(category)
         name = " ".join(str(first_present(category, key) or "") for key in ("name", "slug", "title")).casefold()
-        if "billie jean king cup" in name or "fed cup" in name:
-            return "wta"
-        if "davis cup" in name:
-            return "atp"
+        cup = team_cup_tour(name)
+        if cup is not None:
+            return cup
 
         if category_id in cls._ATP_CATEGORY_IDS:
             return "atp"
@@ -1136,11 +1135,9 @@ class RapidTennisClient:
         source_category_id: int | None,
         source_category_name: str = "",
     ) -> str | None:
-        cup_text = cls._event_text(raw) + " " + str(source_category_name or "").casefold()
-        if "billie jean king cup" in cup_text or "fed cup" in cup_text:
-            return "wta"
-        if "davis cup" in cup_text:
-            return "atp"
+        cup = team_cup_tour(cls._event_text(raw), source_category_name)
+        if cup is not None:
+            return cup
         if source_category_id in cls._ATP_CATEGORY_IDS:
             return "atp"
         if source_category_id in cls._WTA_CATEGORY_IDS:
@@ -1186,6 +1183,54 @@ class RapidTennisClient:
                 return False
 
         return True
+
+    @classmethod
+    def _cup_singles_players(cls, raw: dict[str, Any]):
+        """Only explicit individual participants, never country IDs or rosters."""
+        if not cls._is_singles_event(raw):
+            return None
+        kind = str(first_present(raw, "matchType", "eventType") or "").casefold()
+        if kind in {"team", "tie", "doubles", "double", "mixed doubles"}:
+            return None
+        # A country-vs-country card may carry nominees without being a rubber.
+        # Require an explicit singles marker when the outer sides are teams.
+        if kind not in {"singles", "single"} and any(
+            isinstance(raw.get(key), dict) and (
+                raw[key].get("national") is True
+                or str(raw[key].get("type") or "").casefold() in {"team", "country", "national", "2"}
+            ) for key in ("homeTeam", "awayTeam")
+        ):
+            return None
+        players = []
+        for number, team_key in ((1, "homeTeam"), (2, "awayTeam")):
+            side = first_present(raw, f"player{number}", f"participant{number}", f"player_{number}")
+            if not isinstance(side, dict):
+                explicit_id = first_present(raw, f"player{number}Id", f"player{number}_id", f"participant{number}Id")
+                explicit_name = first_present(raw, f"player{number}Name", f"player{number}_name", f"participant{number}Name")
+                if explicit_id and explicit_name:
+                    side = {"id": explicit_id, "name": explicit_name}
+            if not isinstance(side, dict):
+                side = raw.get(team_key)
+                # Tennis event sides can be named homeTeam/awayTeam even for
+                # individuals. Require positive player evidence for cup ties.
+                if not isinstance(side, dict) or not (
+                    isinstance(side.get("playerTeamInfo"), dict)
+                    or str(side.get("type") or "").casefold() in {"player", "individual"}
+                ):
+                    return None
+            if side.get("national") is True or str(side.get("type") or "").casefold() in {"team", "country", "national", "2"}:
+                return None
+            if any(isinstance(side.get(k), list) and len(side[k]) > 1
+                   for k in ("players", "members", "subTeams")):
+                return None
+            # Isolate the selected participant from top-level team aliases.
+            identity = cls._player({f"player{number}": side}, number)
+            if not identity[0] or not identity[1] or "/" in identity[1]:
+                return None
+            players.append(identity)
+        if players[0][0] == players[1][0]:
+            return None
+        return tuple(players)
 
     def prefetch_calendar_categories(self, days: Iterable[date]) -> int:
         """Use a validated up-to-five-day monthly calendar as a cache only.
@@ -1383,6 +1428,9 @@ class RapidTennisClient:
                 if not eligible(tour, category_id=category_id,
                                 labels=(category_name, self._event_text(raw))):
                     continue
+                if (not historical and team_cup_tour(category_name, self._event_text(raw))
+                        and self._cup_singles_players(raw) is None):
+                    continue
 
                 event = self._annotate_event(
                     raw,
@@ -1464,6 +1512,8 @@ class RapidTennisClient:
                 if self._is_singles_event(raw):
                     continue
                 text = self._event_text(raw)
+                if not historical and team_cup_tour(category_name, text):
+                    continue
                 if "mixed double" in text or "mixed doubles" in text:
                     # Mixed doubles needs a separate gender-aware calibration.
                     continue
@@ -2203,23 +2253,14 @@ class RapidTennisClient:
         tour: str,
         historical: bool,
     ) -> MatchRecord:
-        (
-            p1_id,
-            p1_name,
-            p1_rank,
-        ) = cls._player(
-            raw,
-            1,
-        )
-
-        (
-            p2_id,
-            p2_name,
-            p2_rank,
-        ) = cls._player(
-            raw,
-            2,
-        )
+        if not historical and team_cup_tour(cls._event_text(raw), raw.get("_tbt_source_category_name")):
+            players = cls._cup_singles_players(raw)
+            if players is None:
+                raise ValueError("Missing individual team-cup singles identity")
+            (p1_id, p1_name, p1_rank), (p2_id, p2_name, p2_rank) = players
+        else:
+            p1_id, p1_name, p1_rank = cls._player(raw, 1)
+            p2_id, p2_name, p2_rank = cls._player(raw, 2)
 
         if not p1_id or not p2_id:
             raise ValueError("Missing required player identity")
