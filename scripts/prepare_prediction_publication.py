@@ -130,6 +130,15 @@ def main(argv=None):
     if (private_feed.get("market_selection") or {}).get("publication_schema") == 1:
         private_feed = restore_published_market_snapshots(private_feed, ledger)
 
+    # Same deterministic cleanup the deploy applies (#1912): winner-less rows
+    # whose only publications were voided after 7 days never reach the public feed.
+    if isinstance(private_feed.get("results"), list):
+        private_feed["results"] = [r for r in private_feed["results"] if not (
+            isinstance(r, dict) and not isinstance(r.get("result"), dict)
+            and r.get("market_publications")
+            and all(str(((x or {}).get("result") or {}).get("reason") or "")
+                    in {"match_not_found_7d", "stats_unavailable_7d"}
+                    for x in r["market_publications"] if isinstance(x, dict)))]
     if _publication_candidate_view(prepared_feed) != _publication_candidate_view(private_feed):
         raise RuntimeError(
             "Prepared deploy feed differs from private candidate; refusing evidence write"
