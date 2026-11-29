@@ -21,8 +21,9 @@ import azure.functions as func
 from tbt.config import settings
 from tbt.services.bracket import (
     BRATISLAVA, build_feed as build_bracket_feed, load_bracket_snapshot,
-    public_brackets, save_bracket_snapshot, settle_draws, update_bracket_predictions,
+    prediction_summary, public_brackets, save_bracket_snapshot, settle_draws, update_bracket_predictions,
 )
+from tbt.services.bracket_observations import ObservedBracketEvents
 from tbt.errors import ConfigurationError, ProviderError
 from tbt.services.auth import (
     AuthUnavailable,
@@ -607,6 +608,44 @@ def internal_serving_readback(req):
     except (OSError, ValueError, TypeError):
         logging.exception("Private production serving artifact readback unavailable")
         return response({"error": "serving_readback_unavailable"}, 503)
+
+
+@app.route(route="v1/internal/bracket-readback", methods=["GET"])
+def internal_bracket_readback(req):
+    """Read persisted bracket aggregates; never infer, collect or write."""
+    if not str(os.getenv("BLINQ_LIVE_WORKER_TOKEN") or "").strip():
+        return response({"error": "live_worker_not_configured"}, 503)
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    try:
+        snapshot = load_bracket_snapshot()
+        if not isinstance(snapshot, dict):
+            raise ValueError("Invalid bracket snapshot")
+        history = snapshot.get("prediction_history", {})
+        if not isinstance(history, dict):
+            raise ValueError("Invalid bracket prediction history")
+        summary = {name: 0 for name in ("correct", "incorrect", "evaluated", "pending", "excluded")}
+        recorded, editions = 0, 0
+        for edition, archived in history.items():
+            if not isinstance(archived, dict) or not isinstance(archived.get("predictions"), dict):
+                raise ValueError("Invalid bracket prediction archive")
+            records = archived["predictions"]
+            counts = prediction_summary({"id": edition}, [], records=records)
+            recorded += counts["recorded"]
+            editions += bool(records)
+            for name in summary:
+                summary[name] += counts[name]
+        day = snapshot.get("date")
+        if day is not None and (not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)):
+            raise ValueError("Invalid bracket snapshot date")
+        return response({
+            "ok": True, "implementation": "frozen_tracking_v2_persisted",
+            "snapshot_available": bool(day or snapshot.get("tournaments") or history),
+            "date": day, "editions": editions, "recorded": recorded, "summary": summary,
+        })
+    except Exception as error:
+        logging.warning("Private bracket readback unavailable: %s", type(error).__name__)
+        return response({"error": "bracket_readback_unavailable"}, 503)
 
 
 
@@ -2885,9 +2924,12 @@ def internal_match_status_worker(req):
         worker_started = time.monotonic()
         from tbt.services import point_model_shadow
         point_events = {} if point_model_shadow.enabled() else None
-        bracket_events = {}
+        bracket_events = ObservedBracketEvents(lambda: datetime.now(timezone.utc))
         bracket_snapshot = None
-        bracket_report = None
+        bracket_report = {"status": "pending", "readback_verified": False}
+        bracket_prepared = False
+        bracket_inference_attempts = 0
+        bracket_new_prediction_keys = set()
         try:
             phase = "scan_match_statuses"
             snapshot = scan_match_statuses(
@@ -2995,10 +3037,66 @@ def internal_match_status_worker(req):
                     1 if remaining and not quota_paused and not snapshot.get("budget_paused")
                     and time.monotonic() - worker_started < 17.0 else 0,
                 )
-            except Exception:
+            except Exception as error:
+                bracket_report = {
+                    "status": "error", "phase": "refresh", "error": type(error).__name__,
+                    "readback_verified": False,
+                }
                 logging.exception("Tournament bracket refresh failed")
             else:
                 snapshot["provider_requests"] += client.request_count - before_draw_requests
+                # Prepare bounded local predictions while the provider phase is
+                # still fresh. Azure status/archive latency must not consume the
+                # existing inference allowance. Nothing is published here.
+                remaining_evaluations = 4
+                try:
+                    settle_draws(bracket_snapshot, snapshot.get("statuses") or {}, bracket_events)
+                    before_inference = time.monotonic()
+                    directory = None
+
+                    def can_compare():
+                        return (remaining_evaluations > 0 and time.monotonic() - before_inference < 2
+                                and time.monotonic() - worker_started < 17)
+
+                    def predict_bracket_pair(pair, context):
+                        nonlocal directory, remaining_evaluations
+                        remaining_evaluations -= 1
+                        try:
+                            if directory is None:
+                                directory = _load_comparator_players()
+                            args = dict(player1=pair[0], player2=pair[1], tour=context["tour"])
+                            artifact = load_pair_artifact(COMPARATOR_INDEX, directory, **args)
+                            compared = compare_from_artifact(
+                                artifact, **args, surface=context["surface"], best_of=context["best_of"],
+                            )
+                        except Exception as error:
+                            logging.warning("Bracket pair inference unavailable: %s", type(error).__name__)
+                            return None
+                        return {
+                            "predicted_winner_id": compared["winner"]["player_id"],
+                            "probability": compared["confidence"]["model_probability"],
+                            "quality": compared["quality"], "model_version": compared["model_version"],
+                            "generated_at": compared.get("generated_at"),
+                            "artifact": {
+                                key: (compared.get("artifact") or {}).get(key)
+                                for key in ("generated_at", "cutoff_utc")
+                            },
+                            "source": "comparator", "odds": None,
+                        }
+
+                    bracket_new_prediction_keys = update_bracket_predictions(
+                        bracket_snapshot, feed_payload, bracket_events, snapshot.get("statuses") or {},
+                        predict_bracket_pair, lambda: datetime.now(timezone.utc), can_compare,
+                    )
+                    bracket_prepared = True
+                except Exception as error:
+                    bracket_report = {
+                        **bracket_report, "status": "error", "phase": "prepare",
+                        "error": type(error).__name__, "readback_verified": False,
+                    }
+                    logging.exception("Tournament bracket prediction preparation failed")
+                finally:
+                    bracket_inference_attempts = 4 - remaining_evaluations
         finally:
             try:
                 client.close()
@@ -3069,45 +3167,36 @@ def internal_match_status_worker(req):
         saved["results_archive"]["category_readback"] = read_only_archive_category_counts(
             load_settled_results_archive()
         )
-        if bracket_snapshot is not None:
+        saved["brackets"] = {**bracket_report, "inference_attempts": bracket_inference_attempts}
+        saved["brackets_readback_verified"] = False
+        if bracket_prepared:
             try:
                 settle_draws(bracket_snapshot, persisted.get("statuses") or {}, bracket_events)
-                before_inference = time.monotonic()
-                directory = None
-                remaining_evaluations = 4
-
-                def can_compare():
-                    return (remaining_evaluations > 0 and time.monotonic() - before_inference < 2
-                            and time.monotonic() - worker_started < 17)
-
-                def predict_bracket_pair(pair, context):
-                    nonlocal directory, remaining_evaluations
-                    remaining_evaluations -= 1
-                    try:
-                        if directory is None:
-                            directory = _load_comparator_players()
-                        args = dict(player1=pair[0], player2=pair[1], tour=context["tour"])
-                        artifact = load_pair_artifact(COMPARATOR_INDEX, directory, **args)
-                        compared = compare_from_artifact(
-                            artifact, **args, surface=context["surface"], best_of=context["best_of"],
-                        )
-                    except Exception as error:
-                        logging.warning("Bracket pair inference unavailable: %s", type(error).__name__)
-                        return None
-                    return {
-                        "predicted_winner_id": compared["winner"]["player_id"],
-                        "probability": compared["confidence"]["model_probability"],
-                        "quality": compared["quality"], "model_version": compared["model_version"],
-                        "source": "comparator", "odds": None,
-                    }
-
+                # Reconcile only existing records with independently reloaded
+                # statuses. No second inference or late creation from the feed.
                 update_bracket_predictions(
-                    bracket_snapshot, feed_payload, bracket_events, persisted.get("statuses") or {},
-                    predict_bracket_pair, lambda: datetime.now(timezone.utc), can_compare,
+                    bracket_snapshot, {}, bracket_events, persisted.get("statuses") or {},
+                    lambda *_: None, lambda: datetime.now(timezone.utc), lambda: False,
                 )
-                save_bracket_snapshot(bracket_snapshot, revision=bracket_revision)
-                saved["brackets"] = bracket_report
-            except Exception:
+                publication = save_bracket_snapshot(
+                    bracket_snapshot, revision=bracket_revision,
+                    new_prediction_keys=bracket_new_prediction_keys,
+                    clock=lambda: datetime.now(timezone.utc),
+                )
+                if (not isinstance(publication, dict) or publication.get("persisted") is not True
+                        or publication.get("readback_verified") is not True):
+                    raise ValueError("Bracket publication has no verified readback")
+                saved["brackets"] = {
+                    **bracket_report, **publication, "status": "verified",
+                    "inference_attempts": bracket_inference_attempts,
+                }
+                saved["brackets_readback_verified"] = True
+            except Exception as error:
+                saved["brackets"] = {
+                    **bracket_report, "status": "error", "phase": "publish",
+                    "error": type(error).__name__, "readback_verified": False,
+                    "inference_attempts": bracket_inference_attempts,
+                }
                 logging.exception("Tournament bracket snapshot publication failed")
         live_results = {"saved": 0, "comeback": 0, "set2": 0}
         try:
@@ -3143,6 +3232,7 @@ def internal_match_status_worker(req):
                 "provider_requests": saved.get("provider_requests"),
                 "provider_errors": saved.get("provider_errors"),
                 "newly_resolved": saved.get("newly_resolved"),
+                "brackets": saved["brackets"],
             }, 503)
         return response({**saved, "autonomous": True, "live_results": live_results})
     except AdminStorageUnavailable:

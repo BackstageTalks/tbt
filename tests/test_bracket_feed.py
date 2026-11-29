@@ -224,6 +224,37 @@ def test_empty_cup_tree_displays_observed_players_and_progression():
     assert "pending_slot" not in final["matches"][0]
 
 
+def test_partial_final_retains_unknown_opponent_after_only_one_semifinal_finishes():
+    first = {
+        **EVENT, "id": 100, "roundInfo": {"name": "Semifinal"},
+        "tournament": {**EVENT["tournament"], "id": 200, "name": "Example Singles"},
+        "homeTeam": {"id": 10, "name": "Player 10"},
+        "awayTeam": {"id": 20, "name": "Player 20"},
+        "status": {"type": "finished"}, "winnerCode": 2,
+    }
+    second = {
+        **first, "id": 101,
+        "homeTeam": {"id": 30, "name": "Player 30"},
+        "awayTeam": {"id": 40, "name": "Player 40"},
+        "status": {"type": "notstarted"}, "winnerCode": 0,
+        "homeScore": {}, "awayScore": {},
+    }
+    snapshot, _ = build_feed(OFFER, {"events": [first, second]}, {}, DAY, lambda *_: {}, 1)
+    tournament, = public_brackets(snapshot, DAY, analysis_allowed=True)["tournaments"]
+    draw, = tournament["draws"]
+    semifinal, final = draw["rounds"]
+    pending, = final["matches"]
+    assert draw["partial"] is True
+    assert {match["parent_id"] for match in semifinal["matches"]} == {pending["id"]}
+    assert [match["winner_id"] for match in semifinal["matches"]] == ["20", ""]
+    assert pending["pending_slot"] is True
+    assert pending["event_id"] == pending["winner_id"] == ""
+    assert [player.get("id") for player in pending["players"]] == ["20", None]
+    assert all(player["score"] == "" for player in pending["players"])
+    assert "prediction" not in pending
+    assert tournament["prediction_summary"]["without_prediction"] == 2
+
+
 def test_bracket_match_outside_offer_inherits_tournament_analysis_context(monkeypatch):
     """Owner 27.11: non-offer matches inherit tour/surface/format shared by the edition."""
     import tbt.services.bracket as bracket_mod
