@@ -311,6 +311,15 @@ def main(argv=None):
     if not isinstance(ledger, list) or not isinstance(feed, dict):
         raise ValueError("Invalid prediction publication artifacts")
 
+    # Same deterministic cleanup as deploy (#1912/#1913): winner-less rows whose
+    # only publications were voided after 7 days are never public.
+    if isinstance(feed.get("results"), list):
+        feed["results"] = [r for r in feed["results"] if not (
+            isinstance(r, dict) and not isinstance(r.get("result"), dict)
+            and r.get("market_publications")
+            and all(str(((x or {}).get("result") or {}).get("reason") or "")
+                    in {"match_not_found_7d", "stats_unavailable_7d"}
+                    for x in r["market_publications"] if isinstance(x, dict)))]
     released_feed = feed
     if (feed.get("market_selection") or {}).get("publication_schema") == 1:
         feed = restore_published_market_snapshots(feed, ledger)
