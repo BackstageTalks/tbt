@@ -41,6 +41,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
+      - name: Lint workflow schema if actionlint is installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v actionlint >/dev/null 2>&1; then
+            actionlint -color
+          else
+            echo 'actionlint unavailable; workflow YAML/empty-env regression remains mandatory'
+          fi
+
       - name: Check pending Match Status deployment request
         id: match_status_deploy_request
         shell: bash

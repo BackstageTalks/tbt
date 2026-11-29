@@ -253,6 +253,14 @@ def _match_side(label: str, player1: str, player2: str) -> int | None:
 
 def extract_match_winner_odds(payload: Any, player1_name: str, player2_name: str) -> dict[str, Any] | None:
     """Extract a two-way Full time / Match Winner market from provider payload."""
+    from ..providers.native_winner import winner_markets
+    native = winner_markets(payload)
+    if native is not None:
+        # An explicit native marketId is authoritative. Parse each complete
+        # market separately; conflicting or multiple valid pairs fail closed.
+        valid = [quote for item in native
+                 if (quote := extract_match_winner_odds(item, player1_name, player2_name)) is not None]
+        return valid[0] if len(valid) == 1 else None
     prices: dict[int, dict[str, Any]] = {}
     for row, market_name in _walk_market_rows(payload):
         if not _is_match_winner_market(market_name):
@@ -867,6 +875,13 @@ def enrich_current_betting_day_odds(
                     prefetched_payloads[event_id] = payload
                 if prefetched_at is not None:
                     prefetched_at[event_id] = datetime.now(timezone.utc)
+            # If the provider echoes the event identity, it must match the
+            # requested fixture. Do not treat a wrong-event response as a price.
+            if isinstance(payload, dict) and payload.get("eventId", payload.get("event_id")) is not None and str(payload.get("eventId", payload.get("event_id"))) != event_id:
+                report["odds_unavailable"] += 1
+                reasons = report["unavailable_reasons"]
+                reasons["provider_event_identity_mismatch"] = reasons.get("provider_event_identity_mismatch", 0) + 1
+                continue
             market = extract_match_winner_odds(
                 payload,
                 str(p1.get("name") or ""),
@@ -894,6 +909,8 @@ def enrich_current_betting_day_odds(
                 reason = "empty_response"
             elif isinstance(payload, dict) and odds_unavailable(payload):
                 reason = "suspended_payload"
+            elif isinstance(payload, dict) and isinstance(payload.get("markets"), list) and any(isinstance(m, dict) and "marketId" in m for m in payload["markets"]):
+                reason = ("invalid_or_incomplete_native_winner" if any(isinstance(m, dict) and str(m.get("marketId")) == "1" for m in payload["markets"]) else "no_native_winner_market")
             elif not any(_is_match_winner_market(name) for _, name in _walk_market_rows(payload)):
                 reason = "no_match_winner_market"
             else:

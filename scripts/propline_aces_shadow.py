@@ -231,7 +231,12 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
         if row["status"] == "qualified":
             row["status"] = "shadow_pick" if i in chosen else "qualified_not_selected"
     counts["shadow_picks"] = len(chosen)
+    v2_shadow = {}
+    if os.getenv("BLINQ_ACES_V2_SHADOW", "false").strip().lower() == "true":
+        from aces_v2_shadow import analyze
+        v2_shadow = {"aces_v2_shadow": analyze(rows)}
     return {
+        **v2_shadow,
         "schema": 1, "experiment": EXPERIMENT,
         "betting_day": target_day, "observed_at": now.isoformat(),
         "source_snapshot_sha256": sha256(
