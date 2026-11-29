@@ -50,8 +50,13 @@ def build(history_path, fixtures_path, output):
     fixtures = fixtures_from_json(payload, as_of)
     # The snapshot's own clock can never authorize using a fixture's result.
     start = perf_counter()
-    history, _ = sanitize_history_identities(load_partitions(
-        history_path, years=range(as_of.year - 3, as_of.year + 1), before=as_of))
+    if Path(history_path).is_file():
+        from point_shadow_job import read_history
+        history = read_history(history_path, as_of)
+    else:
+        history = load_partitions(
+            history_path, years=range(as_of.year - 3, as_of.year + 1), before=as_of)
+    history, _ = sanitize_history_identities(history)
     history, _ = audit_history(history, now=as_of)
     replay = PointHistory(history)
     replay.advance(as_of)
@@ -83,7 +88,7 @@ def build(history_path, fixtures_path, output):
             "compute_seconds": finished - prepared, "total_seconds": perf_counter() - start}
 
 
-def capture_morning(upcoming, predictions, candidate_path, history_dir, sg_context=None, weather=None):
+def capture_morning(upcoming, predictions, candidate_path, history_dir, sg_context=None, weather=None, *, verified_digest=None):
     """Use only the already downloaded model, schedule, predictions and history."""
     from datetime import datetime, timedelta, timezone
     from hashlib import sha256
@@ -94,7 +99,7 @@ def capture_morning(upcoming, predictions, candidate_path, history_dir, sg_conte
     from tbt.services.engine import event_id
     from point_shadow_blob import publish
 
-    if sha256(candidate_path.read_bytes()).hexdigest() != MODEL_SHA:
+    if (verified_digest or sha256(candidate_path.read_bytes()).hexdigest()) != MODEL_SHA:
         raise ValueError("Frozen candidate unavailable")
     clock = datetime.now(timezone.utc)
     zone = ZoneInfo("Europe/Bratislava")
@@ -137,6 +142,9 @@ def capture_morning(upcoming, predictions, candidate_path, history_dir, sg_conte
                        source_commit=os.getenv("GITHUB_SHA"),
                        model_version="point-model-v2:" + CANDIDATE, calibration_version=calibration)
              for key, card in cards.items() if timestamp(card["scheduled_at"]) > frozen}
+    if verified_digest:
+        for card in cards.values():
+            card["history_scope"] = "offer_players"
     if weather:
         for key in cards.keys() & weather.keys():
             cards[key]["weather"] = weather[key]

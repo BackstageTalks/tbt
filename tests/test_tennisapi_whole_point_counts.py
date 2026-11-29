@@ -136,7 +136,7 @@ def test_native_enricher_preserves_nonnull_and_only_adds_verified_missing_cells(
         enricher.close()
 
 
-def test_canonical_rate_conflict_keeps_whole_provider_response_out_of_cdb(
+def test_canonical_rate_conflict_blocks_dependent_cells_but_fills_independent_nulls(
     match_factory, tmp_path
 ):
     match = match_factory("whole-point-quarantine", "A", "B", "A")
@@ -154,11 +154,32 @@ def test_canonical_rate_conflict_keeps_whole_provider_response_out_of_cdb(
         provider, tmp_path / "quarantine.sqlite", targeted=True, break_points_focus=True
     )
     try:
-        assert enricher.enrich(match) == "conflict"
+        # PR #1903: preserve existing cells, quarantine the dependent family,
+        # and admit only independently verified NULL fields from this response.
+        assert enricher.enrich(match) == "enriched"
         assert provider.calls == 1
-        assert match.stats == before
-        assert match.provider_payload["_tbt_statistics"]["status"] == "conflict"
-        assert enricher.conflict_diagnostics()["rejected_responses"] == 1
+        assert all(match.stats[key] == value for key, value in before.items())
+        blocked = {"p1_service_points_won", "p1_service_points_total",
+                   "p2_return_points_won", "p2_return_points_total"}
+        assert not (blocked - before.keys()) & match.stats.keys()
+        assert match.stats["p2_service_points_won"] == pytest.approx(37 / 56)
+        assert match.stats["p1_return_points_won"] == pytest.approx(19 / 56)
+        assert match.stats["p2_service_points_total"] == 56
+        assert match.stats["p1_return_points_total"] == 56
+        assert match.stats["p2_aces"] == 4
+        parsed = parse_statistics(sample(), home_is_player1=True)
+        expected = {**before, **{key: value for key, value in parsed.items()
+                                 if key not in blocked and key not in before}}
+        assert match.stats == expected
+        marker = match.provider_payload["_tbt_statistics"]
+        assert marker["status"] == "available"
+        assert set(marker["conflicting_fields"]) == {"p1_service_points_won"}
+        diag = enricher.conflict_diagnostics()
+        assert diag["partial_responses"] == 1
+        assert diag["rejected_responses"] == 0
+        assert diag["by_conflicting_field"] == {"p1_service_points_won": 1}
+        assert set(diag["rejected_null_field_candidates"]) == blocked - before.keys()
+        assert all(count == 1 for count in diag["rejected_null_field_candidates"].values())
     finally:
         enricher.close()
 

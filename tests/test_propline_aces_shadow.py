@@ -238,7 +238,7 @@ def test_private_shadow_capture_uses_existing_writer_with_fresh_remote_readback(
 def test_publication_integration_is_optin_existing_morning_refresh_only():
     pipeline = (ROOT / "scripts/pipeline.py").read_text()
     workflow = (ROOT / ".github/workflows/data.yml").read_text()
-    assert 'if (args.morning_refresh and os.getenv(' in pipeline
+    assert 'if (args.morning_refresh and _optional_allowed("propline_capture") and os.getenv(' in pipeline
     assert "BLINQ_PROPLINE_ACES_SHADOW_ENABLED" in pipeline
     assert "capture_in_existing_store" in pipeline
     assert '\"propline_aces_shadow\": propline_aces_shadow_result' in pipeline

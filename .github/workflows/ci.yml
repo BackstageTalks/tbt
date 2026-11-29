@@ -166,6 +166,13 @@ jobs:
       - name: Install backend test dependencies
         run: python -m pip install -r api/requirements-train.txt pytest
 
+      - name: Dry morning offer through issuance evidence
+        if: github.event_name == 'pull_request'
+        env:
+          PYTHONPATH: api:scripts
+        run: python -m pytest -q tests/test_dry_morning_publication.py tests/test_morning_prices.py tests/test_match_winner_quote.py tests/test_match_winner_primary_recovery.py tests/test_morning_deadline.py tests/test_cdb_global_writer_lock.py tests/test_release_store_retries.py
+
+
       # Reproduce the user's comparator error using the verified private serving
       # snapshot. This job is read-only and never calls external tennis APIs.
       - name: Reproduce comparator with canonical release (PR only)

@@ -1,0 +1,85 @@
+"""Budget, freshness and source reporting for new morning winner quotes."""
+from datetime import timedelta
+
+from tbt.errors import ProviderError
+from tbt.services.match_winner_quote import MAX_PRICE_AGE, aware_time
+
+
+def reserved_for_winners(limit):
+    return min(400, max(0, limit // 3))
+
+
+def stale(quote, now):
+    stamp = aware_time(quote.get("odds_price_at")) or aware_time(quote.get("captured_at"))
+    return stamp is None or not timedelta(0) <= now - stamp <= MAX_PRICE_AGE
+
+
+def source_summary(rows, primary_report, top, references):
+    day = (primary_report or {}).get("betting_day")
+    from tbt.services.market_selection import _belongs_to_public_offer_day
+    candidates = {r["event_id"]: r for r in rows if r.get("event_id")
+                  and (not day or _belongs_to_public_offer_day(r, day))}
+    counts = dict(primary=0, propline_median=0, none=0)
+    warnings = []
+    for row in candidates.values():
+        bet = row.get("betting") or {}
+        if bet.get("market") == "match_winner" and bet.get("provider_id") == 1:
+            counts["primary"] += 1
+        elif bet.get("market") == "match_winner" and bet.get("provider_id") == 2 and bet.get("odds_market_median"):
+            counts["propline_median"] += 1
+        else:
+            counts["none"] += 1
+    priced = counts["primary"] + counts["propline_median"]
+    if not candidates or counts["primary"] < .2 * len(candidates):
+        warnings.append("primary coverage below 20%")
+    if priced and counts["propline_median"] > .8 * priced:
+        warnings.append("PropLine above 80% of priced events")
+    if not top:
+        warnings.append("zero TOP picks")
+    comparable = 0
+    for row in top:
+        ref = references.get(str(row.get("event_id"))) or {}
+        price = (row.get("betting") or {}).get("odds")
+        selected = (row.get("betting") or {}).get("selection_id")
+        median = (ref.get("by_player_id") or {}).get(str(selected))
+        if isinstance(price, (int, float)) and isinstance(median, (int, float)) and median > 1:
+            comparable += 1
+            if abs(price / median - 1) > .20 + 1e-12 and "TOP differs from market median by over 20%" not in warnings:
+                warnings.append("TOP differs from market median by over 20%")
+    if top and comparable < len(top):
+        warnings.append("TOP market median coverage incomplete")
+    return {"events": len(candidates), **counts, "top": len(top), "top_compared": comparable, "alerts": warnings}
+
+def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock):
+    from tbt.services.match_winner_quote import frozen_winner_events
+    from tbt.services.market_selection import attach_match_winner_market, extract_match_winner_odds
+    frozen = frozen_winner_events(ledger, prior_feed)
+    out = []
+    original_limit = provider.request_limit
+    before = provider.request_count
+    provider.request_limit = min(original_limit, before + 150)
+    try:
+        for row in rows:
+            bet = row.get("betting") or {}
+            event = str(row.get("event_id") or "")
+            if event in frozen or bet.get("provider_id") != 1 or not stale(bet, now):
+                out.append(row)
+                continue
+            clean = dict(row)
+            clean.pop("betting", None)
+            clean.pop("match_winner_market", None)
+            start = aware_time(row.get("scheduled_at"))
+            if start and start > clock() and provider.request_count < provider.request_limit:
+                try:
+                    payload = provider.event_odds(event, provider_id=1)
+                    market = extract_match_winner_odds(payload, row["player1"]["name"], row["player2"]["name"])
+                    captured = clock()
+                    if market and captured < start and not stale(dict(market, captured_at=captured.isoformat()), captured):
+                        clean = attach_match_winner_market(clean, market, captured_at=captured, provider_id=1,
+                                                           betting_day=bet.get("betting_day"))
+                except (ProviderError, RuntimeError, OSError, ValueError):
+                    pass
+            out.append(clean)
+    finally:
+        provider.request_limit = original_limit
+    return out
