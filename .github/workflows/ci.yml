@@ -199,6 +199,19 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         run: python scripts/audit_comparator_name_variants.py
 
+      # Diagnose the existing production publication blocker without changing
+      # private artifacts, issuing picks, sending messages or calling providers.
+      - name: Replay current publication guards (scoped read-only PR)
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/web-quality-audit-20261129' }}
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api:scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo 'Missing private release read token'; exit 1; }
+          timeout 300s python scripts/audit_current_publication_readonly.py
+
       - name: Audit comparator names second pass (PR only)
         if: ${{ github.event_name == 'pull_request' }}
         run: python scripts/audit_comparator_names_second_pass.py

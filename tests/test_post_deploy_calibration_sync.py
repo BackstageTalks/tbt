@@ -26,5 +26,8 @@ def test_watchdog_uses_immutable_deployment_revision():
     source = Path("scripts/check_live_ui_revision.py").read_text()
     assert "deployed_sha" in source
     assert '"fetch", "--no-tags", "--depth=1"' in source
-    assert '"show", f"{deployed_sha}:web/{name}"' in source
+    # The immutable reader also loads the release-contract version, so paths
+    # are now repository-relative; frontend reads must retain the web prefix.
+    assert '"show", f"{deployed_sha}:{path}"' in source
+    assert 'read("web/" + name)' in source
     assert "expected_files = source_loader(web, live_sha)" in source
