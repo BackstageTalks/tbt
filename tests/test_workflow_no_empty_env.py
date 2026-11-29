@@ -1,5 +1,5 @@
 from pathlib import Path
-import yaml
+yaml = __import__("pytest").importorskip("yaml")
 
 ROOT = Path(__file__).resolve().parents[1]
 
