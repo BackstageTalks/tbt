@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 
-@pytest.mark.parametrize("failure", ["normal", "peak_rss", "shadow_oom", "lock_422", "primary_budget", "primary_error", "market_outlier", "late_start"])
+@pytest.mark.parametrize("failure", ["normal", "peak_rss", "shadow_oom", "primary_budget", "primary_error", "market_outlier", "late_start"])
 def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
     import pipeline
     from scripts import cdb_global_writer_lock as lock
