@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from _bootstrap import ROOT
 from release_store import ReleaseStore
-from tbt.services.feed import empty_feed
+from tbt.services.feed import empty_feed, sanitize_public_results
 from prepare_feed import _read_confirmed_telegram_state
 from telegram_offer_publisher import verify_frozen_daily_offer
 from tbt.services.issued_authority import build_confirmed_authority
@@ -311,15 +311,7 @@ def main(argv=None):
     if not isinstance(ledger, list) or not isinstance(feed, dict):
         raise ValueError("Invalid prediction publication artifacts")
 
-    # Same deterministic cleanup as deploy (#1912/#1913): winner-less rows whose
-    # only publications were voided after 7 days are never public.
-    if isinstance(feed.get("results"), list):
-        feed["results"] = [r for r in feed["results"] if not (
-            isinstance(r, dict) and not isinstance(r.get("result"), dict)
-            and r.get("market_publications")
-            and all(str(((x or {}).get("result") or {}).get("reason") or "")
-                    in {"match_not_found_7d", "stats_unavailable_7d"}
-                    for x in r["market_publications"] if isinstance(x, dict)))]
+    sanitize_public_results(feed)
     released_feed = feed
     if (feed.get("market_selection") or {}).get("publication_schema") == 1:
         feed = restore_published_market_snapshots(feed, ledger)

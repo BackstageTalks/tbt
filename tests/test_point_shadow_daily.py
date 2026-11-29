@@ -101,7 +101,10 @@ def test_model_failure_does_not_interrupt_offer(tmp_path, monkeypatch, capsys):
     model.write_bytes(b"model")
     def broken(*args):
         raise RuntimeError("private detail")
-    monkeypatch.setattr(builder, "capture_morning", broken)
+    import point_shadow_job
+    from tbt.models import point_anchor
+    monkeypatch.setattr(point_anchor, "MODEL_SHA", sha256(b"model").hexdigest())
+    monkeypatch.setattr(point_shadow_job, "stage", broken)
     pipeline._point_shadow_after_offer([], [], [], model, model, tmp_path)
     log = capsys.readouterr().out
     assert "point_model_shadow_failed" in log and "private detail" not in log
