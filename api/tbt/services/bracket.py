@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from tbt.services.match_status import bracket_fixture_context
 from tbt.services.media_storage import _blob_service, _container, _container_name
-from tbt.match_format import explicit_best_of_from_event
+from tbt.match_format import explicit_best_of_from_event, infer_best_of
 from tbt.services.match_status import classify_finished_event, explicit_actual_start, provider_event_schedule
 from tbt.utils import normalize_surface
 
@@ -510,6 +510,7 @@ _PREDICTION_CORE = (
     "probability", "quality", "model_version", "source", "odds", "round",
     "generated_at", "generated_at_basis", "issued_at", "frozen_at", "scheduled_at",
     "artifact", "prematch_evidence",
+    "forecast_context",
 )
 
 
@@ -756,6 +757,103 @@ def _comparison_context(event):
     return None
 
 
+def _normalized_prediction_context(rows, event, edition, pair):
+    """Reuse a bound canonical fixture for forecasting, not analysis metadata.
+
+    Feed normalization already distinguishes provider facts from conservative
+    format inference. Validate that provenance instead of inventing bestOf in
+    a partial provider response or weakening the strict analysis contract.
+    """
+    from tbt.providers.rapidapi import RapidTennisClient
+
+    eid = native_id(event.get("id"))
+    event_pair = sorted(native_id((event.get(side) or {}).get("id")) for side in ("homeTeam", "awayTeam"))
+    if not eid or tournament_key(event) != edition or event_pair != pair:
+        return None, "identity_mismatch"
+    if not RapidTennisClient._is_singles_event(event):
+        return None, "unsupported_format"
+    tournament = event.get("tournament") or {}
+    unique = tournament.get("uniqueTournament") or {}
+    category = tournament.get("category") or unique.get("category") or {}
+    category_id = native_id(category.get("id"))
+    live_tour = RapidTennisClient._event_tour(event, int(category_id) if category_id else None)
+    live_surface = normalize_surface(event.get("groundType") or event.get("surface")
+                                     or tournament.get("groundType") or unique.get("groundType"))
+    live_format = explicit_best_of_from_event(event)
+    provider_sources = {"provider", "provider_payload", "provider_detail"}
+    inferred_sources = {"inferred_atp_standard", "inferred_wta_standard", "inferred_itf_standard",
+                        "inferred_challenger_standard", "inferred_atp_grand_slam_main"}
+    contexts = []
+    rejected = "missing_feed_context"
+    for row in rows:
+        fixture = row.get("fixture") if isinstance(row.get("fixture"), dict) else row
+        row_eid = native_id(row.get("event_id") or fixture.get("event_id") or fixture.get("match_id") or row.get("id"))
+        ids = sorted(native_id((fixture.get(side) or {}).get("id") or fixture.get(side + "_id"))
+                     for side in ("player1", "player2"))
+        if row_eid != eid or ids != pair:
+            rejected = "feed_identity_mismatch"
+            continue
+        if fixture.get("edition_id") not in (None, "", edition):
+            return None, "feed_edition_mismatch"
+        if fixture.get("season_id") not in (None, "") and native_id(fixture["season_id"]) != edition.split(":")[-1]:
+            return None, "feed_edition_mismatch"
+        if (fixture.get("tournament_logo_id") not in (None, "")
+                and native_id(fixture["tournament_logo_id"]) != edition.split(":")[0]):
+            return None, "feed_edition_mismatch"
+        tour = str(fixture.get("tour") or "").strip().casefold()
+        surface = normalize_surface(fixture.get("surface"))
+        best_of, source = fixture.get("best_of"), str(fixture.get("best_of_source") or "").strip()
+        if (tour not in {"atp", "wta"} or surface not in {"hard", "clay", "grass", "indoor_hard"}
+                or type(best_of) is not int or best_of not in (3, 5)):
+            rejected = "invalid_normalized_context"
+            continue
+        if source not in provider_sources | inferred_sources:
+            rejected = "missing_format_source"
+            continue
+        # Reject nonstandard/doubles formats even if bestOf was explicitly
+        # supplied: the singles comparator is not a team or Fast4 model.
+        supported, _ = infer_best_of(
+            tour=tour, tournament=" ".join(str(value or "") for value in (
+                fixture.get("tournament"), tournament.get("name"), unique.get("name"))),
+            tournament_level=" ".join(str(value or "") for value in (fixture.get("competition"), category.get("name"))),
+            round_name=str(fixture.get("round") or fixture.get("round_name") or ""),
+        )
+        if supported is None:
+            return None, "unsupported_format"
+        if source in inferred_sources:
+            normalized, provenance = infer_best_of(
+                tour=tour, tournament=fixture.get("tournament"),
+                tournament_level=fixture.get("competition") or fixture.get("tournament_level"),
+                round_name=fixture.get("round") or fixture.get("round_name"),
+            )
+            if (normalized, provenance) != (best_of, source):
+                return None, "invalid_format_provenance"
+            round_info = event.get("roundInfo") if isinstance(event.get("roundInfo"), dict) else {}
+            live_round = round_info.get("name") or event.get("round_name")
+            live_normalized, _ = infer_best_of(
+                tour=live_tour or tour,
+                tournament=" ".join(str(value or "") for value in (
+                    fixture.get("tournament"), tournament.get("name"), unique.get("name"))),
+                tournament_level=" ".join(str(value or "") for value in (
+                    fixture.get("competition") or fixture.get("tournament_level"), category.get("name"))),
+                round_name=live_round or fixture.get("round") or fixture.get("round_name"),
+            )
+            # A fresh qualification/main-draw distinction can change a Slam's
+            # format. Compare formats rather than round-label spelling.
+            if live_normalized != best_of:
+                return None, "conflicting_live_context"
+        if ((live_tour and live_tour != tour)
+                or (live_surface in {"hard", "clay", "grass", "indoor_hard"} and live_surface != surface)
+                or (live_format is not None and live_format != best_of)):
+            return None, "conflicting_live_context"
+        context = {"tour": tour, "surface": surface, "best_of": best_of,
+                   "source": "normalized_feed_fixture", "best_of_source": source}
+        if contexts and any(context[key] != contexts[0][key] for key in ("tour", "surface", "best_of")):
+            return None, "conflicting_feed_context"
+        contexts.append(context)
+    return (contexts[0], "") if contexts else (None, rejected)
+
+
 def _offer_prediction(rows, pair):
     candidates = []
     for row in rows:
@@ -935,7 +1033,7 @@ def _settle_prediction(record, key, edition, events, statuses, checked):
 
 
 def _freeze_prediction(candidate, selected, frozen):
-    entry, key, match, eid, pair, checked, scheduled, _ = candidate
+    entry, key, match, eid, pair, checked, scheduled, context = candidate
     if key in entry["predictions"] or not isinstance(selected, dict) or frozen >= scheduled:
         return
     # A direct callback without its own timestamp was observed completing now.
@@ -957,13 +1055,26 @@ def _freeze_prediction(candidate, selected, frozen):
             "status": "notstarted", "snapshot_checked_at": checked.isoformat(), "scheduled_at": scheduled.isoformat(),
         },
     })
+    if isinstance(context, dict):
+        record["forecast_context"] = {field: deepcopy(context[field]) for field in (
+            "tour", "surface", "best_of", "source", "best_of_source", "inherited",
+        ) if field in context}
     if _valid_prediction(record, key, entry["id"]):
         entry["predictions"][key] = record
         return True
     return False
 
 
-def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock, can_compare):
+def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock, can_compare, *, diagnostics=None):
+    def count(key, amount=1):
+        if diagnostics is not None:
+            diagnostics[key] = diagnostics.get(key, 0) + amount
+    for name in ("unique_matches", "already_recorded", "missing_provider_event", "event_identity_mismatch",
+                 "invalid_match_identity", "terminal_or_started", "missing_schedule", "schedule_not_future",
+                 "participant_mismatch", "provider_not_notstarted", "eligible", "missing_context",
+                 "normalized_context", "offer_frozen", "fallback_candidates", "fallback_attempts",
+                 "fallback_unavailable", "fallback_invalid", "fallback_frozen", "budget_skipped_candidates"):
+        count(name, 0)
     history = _sync_prediction_history(snapshot)
     new_prediction_keys = set()
     # Settle archived editions independently of the current presentation tree.
@@ -972,13 +1083,21 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
     for edition, archived in history.items():
         for key, record in archived["predictions"].items():
             _settle_prediction(record, key, edition, events, statuses, clock())
-    offers = {}
+    offers, fixtures = {}, {}
+    for field in OFFER_FIELDS:
+        for row in feed.get(field) or []:
+            if not isinstance(row, dict):
+                continue
+            fixture = row.get("fixture") if isinstance(row.get("fixture"), dict) else row
+            eid = native_id(row.get("event_id") or fixture.get("event_id") or fixture.get("match_id") or row.get("id"))
+            if eid:
+                fixtures.setdefault(eid, []).append(row)
     for field in ("top_daily_picks", "daily_picks", "prime_picks", "value_picks"):
         for row in feed.get(field) or []:
             if (str(row.get("market") or "match_winner") == "match_winner"
                     and row.get("publication_status") == "published" and row.get("issued_at")):
                 offers.setdefault(native_id(row.get("event_id")), []).append(row)
-    fallback = {}
+    fallback, seen = {}, set()
     for entry in snapshot["tournaments"]:
         records = entry.setdefault("predictions", {})
         for draw in display_draws(entry):
@@ -986,13 +1105,20 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                 for match in round_row["matches"]:
                     eid, pair = native_id(match["event_id"]), _pair(match)
                     if not eid or not pair:
+                        count("invalid_match_identity")
                         continue
                     key = _record_key(eid, pair)  # edition scopes the enclosing records
+                    if (entry["id"], key) in seen:
+                        continue
+                    seen.add((entry["id"], key))
+                    count("unique_matches")
                     if key in records:
+                        count("already_recorded")
                         continue  # Never regenerate an existing contract, even an invalid one.
                     event = events.get(eid) or {}
                     event_verified = native_id(event.get("id")) == eid and tournament_key(event) == entry["id"]
                     if not event_verified:
+                        count("missing_provider_event" if not event else "event_identity_mismatch")
                         continue
                     terminal = statuses.get(eid) or {}
                     if not terminal:
@@ -1001,15 +1127,25 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                              "winner_id": pair[0]},
                             event, checked_at=clock(),
                         ) or terminal
-                    context = match.get("analysis_context") or _comparison_context(event)
                     scheduled = provider_event_schedule(event)
                     event_pair = sorted(native_id((event.get(side) or {}).get("id")) for side in ("homeTeam", "awayTeam"))
                     state = (event.get("status") or {}).get("type")
                     checked = clock()
-                    if (terminal or match.get("winner_id") or not scheduled or scheduled <= checked
-                            or _event_has_start(event) or _event_has_winner(event)
-                            or event_pair != pair or state != "notstarted"):
+                    reason = ("terminal_or_started" if terminal or match.get("winner_id") or _event_has_start(event) or _event_has_winner(event)
+                              else "missing_schedule" if not scheduled
+                              else "schedule_not_future" if scheduled <= checked
+                              else "participant_mismatch" if event_pair != pair
+                              else "provider_not_notstarted" if state != "notstarted" else "")
+                    if reason:
+                        count(reason)
                         continue
+                    count("eligible")
+                    context = match.get("analysis_context") or _comparison_context(event)
+                    context_reason = ""
+                    if not context:
+                        context, context_reason = _normalized_prediction_context(fixtures.get(eid, []), event, entry["id"], pair)
+                        if context:
+                            count("normalized_context")
                     candidates = [row for row in offers.get(eid, [])
                                   if (issued := _instant(row["issued_at"])) is not None and issued <= checked]
                     selected = _offer_prediction(candidates, pair)
@@ -1017,24 +1153,34 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                     if selected is not None:
                         if _freeze_prediction(candidate, selected, clock()):
                             new_prediction_keys.add((entry["id"], key))
+                            count("offer_frozen")
                     elif context:
                         fallback.setdefault(entry["id"] + "/" + key, candidate)
+                    else:
+                        count("missing_context")
+                        count("context_" + (context_reason or "unavailable"))
     # A bounded worker must not retry the same unavailable first four pairs
     # forever. Only a real fallback attempt advances this persisted cursor.
     cursor = str(snapshot.get("prediction_cursor") or "")
     ordered = sorted(fallback)
+    count("fallback_candidates", len(ordered))
     start = next((index for index, key in enumerate(ordered) if key > cursor), 0)
-    for cursor_key in ordered[start:] + ordered[:start]:
+    for position, cursor_key in enumerate(ordered[start:] + ordered[:start]):
         if not can_compare():
+            count("budget_skipped_candidates", len(ordered) - position)
             break
         candidate = fallback[cursor_key]
         entry, key, _, _, pair, _, scheduled, context = candidate
         if key in entry["predictions"] or clock() >= scheduled:
             continue
         snapshot["prediction_cursor"] = cursor_key
+        count("fallback_attempts")
         selected = predict(pair, context)
         if _freeze_prediction(candidate, selected, clock()):
             new_prediction_keys.add((entry["id"], key))
+            count("fallback_frozen")
+        else:
+            count("fallback_unavailable" if selected is None else "fallback_invalid")
     _sync_prediction_history(snapshot)
     return new_prediction_keys
 

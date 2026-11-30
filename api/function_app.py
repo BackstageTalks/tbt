@@ -640,7 +640,7 @@ def internal_bracket_readback(req):
         if day is not None and (not isinstance(day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)):
             raise ValueError("Invalid bracket snapshot date")
         return response({
-            "ok": True, "implementation": "frozen_tracking_v2_discovery",
+            "ok": True, "implementation": "frozen_tracking_v2_context",
             "snapshot_available": bool(day or snapshot.get("tournaments") or history),
             "date": day, "editions": editions, "recorded": recorded, "summary": summary,
         })
@@ -3065,14 +3065,23 @@ def internal_match_status_worker(req):
                 # still fresh. Azure status/archive latency must not consume the
                 # existing inference allowance. Nothing is published here.
                 remaining_evaluations = 4
+                prediction_diagnostics = {"can_compare_calls": 0, "budget_stop_reason": None}
+                bracket_report["prediction_diagnostics"] = prediction_diagnostics
+                before_inference = None
                 try:
                     settle_draws(bracket_snapshot, snapshot.get("statuses") or {}, bracket_events)
                     before_inference = time.monotonic()
                     directory = None
 
                     def can_compare():
-                        return (remaining_evaluations > 0 and time.monotonic() - before_inference < 2
-                                and time.monotonic() - worker_started < 17)
+                        prediction_diagnostics["can_compare_calls"] += 1
+                        now = time.monotonic()
+                        reason = ("pair_limit" if remaining_evaluations <= 0 else
+                                  "worker_deadline" if now - worker_started >= 17 else
+                                  "preparation_deadline" if now - before_inference >= 2 else None)
+                        if reason:
+                            prediction_diagnostics["budget_stop_reason"] = reason
+                        return reason is None
 
                     def predict_bracket_pair(pair, context):
                         nonlocal directory, remaining_evaluations
@@ -3103,6 +3112,7 @@ def internal_match_status_worker(req):
                     bracket_new_prediction_keys = update_bracket_predictions(
                         bracket_snapshot, feed_payload, bracket_events, snapshot.get("statuses") or {},
                         predict_bracket_pair, lambda: datetime.now(timezone.utc), can_compare,
+                        diagnostics=prediction_diagnostics,
                     )
                     bracket_prepared = True
                 except Exception as error:
@@ -3113,6 +3123,10 @@ def internal_match_status_worker(req):
                     logging.exception("Tournament bracket prediction preparation failed")
                 finally:
                     bracket_inference_attempts = 4 - remaining_evaluations
+                    if before_inference is not None:
+                        prediction_diagnostics["preparation_elapsed_ms"] = round(
+                            max(0.0, time.monotonic() - before_inference) * 1000
+                        )
         finally:
             try:
                 client.close()
