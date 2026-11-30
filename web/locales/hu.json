@@ -360,6 +360,7 @@
   "BlinQ uses separated authentication, server-side access controls and operational logging. No internet service can guarantee absolute security despite reasonable safeguards.": "A BlinQ különálló hitelesítést, szerveroldalas hozzáférés-ellenőrzést és operatív naplózást használ. Az ésszerű biztosítékok ellenére egyetlen internetszolgáltatás sem garantálhatja az abszolút biztonságot.",
   "BlinQ works with tennis data available before a match begins. Depending on availability, this can include ranking, surface, recent form, match history, serve and return statistics, tournament context and other relevant signals.": "A BlinQ a meccs megkezdése előtt elérhető teniszadatokkal működik. A rendelkezésre állástól függően ez magában foglalhatja a rangsort, a felületet, a legújabb formát, a mérkőzés történetét, a kiszolgálási és visszaadási statisztikákat, a versenykontextust és más releváns jeleket.",
   "BlinQ · hlavná stránka": "BlinQ · otthon",
+  "BlinQ · Match detail": "BlinQ · A mérkőzés részletei",
   "BlinQ · home": "BlinQ · otthon",
   "Bodový model ·": "- Point model -",
   "Body": "Pontok",

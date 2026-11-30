@@ -3644,9 +3644,19 @@
     // A real same-origin document is essential: CSS links written into an
     // about:blank popup did not trigger stylesheet requests in Chromium.
     // Keep private match content in memory, never in URL or storage.
+    source.querySelector('[data-match-popout-status]')?.remove();
     const markup=source.innerHTML;
     const w=window.open('/match-popout.html?lang='+encodeURIComponent(locale),'blinq_match_detail','popup=yes,width=980,height=900,resizable=yes,scrollbars=yes');
-    if(!w){showStatus(lcopy('Popup was blocked by the browser.','Prehliadač zablokoval nové okno.','Prohlížeč zablokoval nové okno.'));return;}
+    if(!w){
+      // The global status banner is outside the active modal's top layer.
+      const status=document.createElement('div');
+      status.className='match-intelligence-status is-error';
+      status.setAttribute('data-match-popout-status','');
+      status.setAttribute('role','alert');
+      source.querySelector('.match-detail-head')?.after(status);
+      status.textContent=publicText(lcopy('Popup was blocked by the browser.','Prehliadač zablokoval nové okno.','Prohlížeč zablokoval nové okno.'));
+      return;
+    }
     let populated=false;
     const populate=()=>{
       if(populated||w.closed)return;
@@ -3656,8 +3666,6 @@
         if(!host)return;
         host.innerHTML=markup;
         host.querySelectorAll('[data-match-popout]').forEach(node=>node.remove());
-        w.document.documentElement.lang=locale==='cz'?'cs':locale;
-        w.document.title='BlinQ · '+lcopy('Match detail','Detail zápasu','Detail zápasu');
         populated=true;
         w.focus();
       }catch{

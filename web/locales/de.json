@@ -360,6 +360,7 @@
   "BlinQ uses separated authentication, server-side access controls and operational logging. No internet service can guarantee absolute security despite reasonable safeguards.": "BlinQ verwendet getrennte Authentifizierung, serverseitige Zugriffskontrollen und Betriebsprotokollierung. Kein Internetdienst kann absolute Sicherheit trotz angemessener Sicherheitsvorkehrungen garantieren.",
   "BlinQ works with tennis data available before a match begins. Depending on availability, this can include ranking, surface, recent form, match history, serve and return statistics, tournament context and other relevant signals.": "BlinQ arbeitet mit Tennisdaten, die vor Beginn eines Spiels verfügbar sind. Je nach Verfügbarkeit können dies Rangfolge, Oberfläche, aktuelle Form, Spielverlauf, Aufschlag- und Rückgabestatistiken, Turnierkontext und andere relevante Signale sein.",
   "BlinQ · hlavná stránka": "BlinQ · zu Hause",
+  "BlinQ · Match detail": "BlinQ · Spieldetails",
   "BlinQ · home": "BlinQ · zu Hause",
   "Bodový model ·": "Punktmodell ·",
   "Body": "Punkte",
