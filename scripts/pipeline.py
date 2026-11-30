@@ -2195,6 +2195,12 @@ def main():
                 prefetched_payloads=projection_market_cache,
                 prefetched_at=projection_market_capture_times,
             )
+            # TOP Istota: attach frozen ~24h-before quotes. Never blocks the run.
+            try:
+                from tbt.services.odds_t24 import attach_t24, load_for_predictions
+                odds_report["t24_attached"] = attach_t24(predictions, load_for_predictions(predictions))
+            except Exception as exc:  # noqa: BLE001
+                odds_report["t24_error"] = type(exc).__name__
             available_odds_calls = projection_odds_cap
             (projection_market_cache, available_projection_markets,
              projection_discovery_report) = prefetch_projection_market_board(

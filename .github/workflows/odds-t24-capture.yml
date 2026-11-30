@@ -1,0 +1,26 @@
+name: Odds T24 capture (TOP Istota)
+
+on:
+  schedule:
+    - cron: "17 10-16 * * *"   # 11:17-17:17 CET, inside the daytime API window
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: odds-t24
+  cancel-in-progress: false
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+      TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r api/requirements.txt
+      - run: python scripts/capture_odds_t24.py
