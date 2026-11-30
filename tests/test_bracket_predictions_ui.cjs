@@ -184,8 +184,8 @@ test('excluded outcomes explain retirement, late freezing and late publication w
   assert.match(api.predictionReason({ outcome: 'excluded', outcome_reason: 'late_publication' }), /trvalo uložená až po začiatku/);
   assert.notEqual(api.predictionReason({ outcome: 'excluded', outcome_reason: 'late_publication' }),
     api.predictionReason({ outcome: 'excluded', outcome_reason: 'late_freeze' }));
-  assert.equal(api.predictionState({ outcome: 'correct' }), '✓ Správny tip');
-  assert.equal(api.predictionState({ outcome: 'incorrect' }), '× Nesprávny tip');
+  assert.equal(api.predictionState({ outcome: 'correct' }), '✓ Správna');
+  assert.equal(api.predictionState({ outcome: 'incorrect' }), '× Nesprávna');
 });
 
 test('unknown and Object prototype reason keys never throw or render object contents', () => {
@@ -202,7 +202,7 @@ test('the state labels and percentage follow the active SK, CS and EN locale', (
   assert.equal(runtime('cs').predictionState({ outcome: 'pending', outcome_reason: 'awaiting_persistence_evidence' }), 'Čeká na ověření');
   assert.equal(runtime('en').predictionState({ outcome: 'pending', outcome_reason: 'awaiting_persistence_evidence' }), 'Awaiting verification');
   assert.match(runtime('en').predictionReason({ outcome: 'excluded', outcome_reason: 'late_publication' }), /persisted after the match started/);
-  assert.equal(runtime('en').predictionState({ outcome: 'correct' }), '✓ Correct pick');
+  assert.equal(runtime('en').predictionState({ outcome: 'correct' }), '✓ Correct');
   assert.equal(runtime('en').predictionState({ outcome: 'excluded' }), 'Not counted');
   assert.equal(runtime('en').percent(.75), '75.0%');
 });

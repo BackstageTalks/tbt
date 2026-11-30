@@ -285,3 +285,54 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
 .bracket-identity-fields:empty { display: none; }
 .bracket-player-lookup { display: grid; gap: .35rem; min-width: 0; }
 .bracket-player-lookup input, .bracket-player-lookup select { width: 100%; min-width: 0; }
+
+/* Prediction-first bracket: compact Results-style cards and a result-first sheet. */
+.bracket-view { --bracket-card: rgba(2, 17, 13, .965); --bracket-head: rgba(3, 20, 16, .94); }
+.bracket-match-slot {
+  border-radius: 12px;
+  background: var(--bracket-card);
+  box-shadow: 0 8px 22px rgba(0, 10, 7, .23);
+}
+.bracket-match-meta { padding: .48rem .72rem .2rem; background: transparent; }
+.bracket-match { padding: .15rem .72rem .35rem; }
+.bracket-player { min-height: 31px; }
+.bracket-forecast { padding: .55rem .72rem .55rem; background: rgba(5, 32, 24, .38); }
+.bracket-forecast-recorded { border-top-color: rgba(121, 242, 177, .16); }
+.bracket-forecast-label { color: #8de8bb; font-size: .67rem; font-weight: 600; }
+.bracket-forecast-name { font-size: .77rem; }
+.bracket-forecast-probability { color: #94f3c1; font-size: 1rem; }
+.bracket-match-actions { padding: .32rem .62rem .42rem; background: rgba(2, 17, 13, .45); }
+.bracket-match-actions .bracket-analysis-action { min-height: 34px; }
+.bracket-forecast-evidence { margin-top: .6rem; border-top: 1px solid rgba(153, 203, 177, .12); padding-top: .5rem; }
+.bracket-forecast-evidence > summary, .bracket-comparison-details > summary, .bracket-analysis-inputs > summary {
+  cursor: pointer; color: #a3c8b7; font-size: .75rem; font-weight: 550;
+}
+.bracket-forecast-evidence .bracket-forecast-provenance { margin: .55rem 0 0; }
+.bracket-analysis-panel { width: min(44rem, calc(100% - 2rem)); }
+.bracket-analysis-panel .bracket-analysis-match { margin: .65rem 0 1rem; }
+.bracket-current-analysis { border-top: 1px solid rgba(153, 203, 177, .14); padding-top: .6rem; }
+.bracket-current-analysis h3 { margin: .3rem 0 .7rem; color: #c0f8d9; font-size: .8rem; }
+.bracket-analysis-panel .bracket-forecast-details { margin: .7rem 0; }
+.bracket-no-forecast { color: var(--bracket-muted); font-size: .75rem; margin: .4rem 0 .8rem; }
+.bracket-preview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+.bracket-preview-player { display: grid; align-content: space-between; min-width: 0; gap: .65rem; padding: .9rem; border: 1px solid rgba(153,203,177,.15); border-radius: 10px; background: rgba(6, 29, 22, .82); }
+.bracket-preview-player.is-favourite { border-color: rgba(121,242,177,.4); background: rgba(18, 59, 42, .78); }
+.bracket-preview-name { overflow-wrap: anywhere; font-size: .79rem; }
+.bracket-preview-probability { font-size: clamp(1.45rem, 4vw, 2rem); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.bracket-preview-player.is-favourite .bracket-preview-probability { color: #8df2bc; }
+.bracket-prob-meter { height: 8px; margin: .8rem 0 .5rem; border-radius: 999px; overflow: hidden; background: #33564a; }
+.bracket-prob-meter-fill { display: block; height: 100%; background: #7ef0b5; border-radius: inherit; }
+.bracket-comparison-details { margin-top: .9rem; }
+.bracket-comparison-details > summary { padding: .65rem .25rem; }
+.bracket-analysis-inputs { margin-top: .65rem; padding-top: .55rem; border-top: 1px solid rgba(153,203,177,.12); }
+.bracket-analysis-inputs > summary { padding: .5rem .25rem; }
+.bracket-preview-skeleton { height: 110px; border-radius: 10px; background: linear-gradient(100deg, rgba(19,52,40,.65) 20%, rgba(49,105,74,.5) 45%, rgba(19,52,40,.65) 70%); background-size: 220% 100%; animation: bracket-shimmer 1.5s linear infinite; }
+@keyframes bracket-shimmer { to { background-position-x: -220%; } }
+@media (max-width: 600px) {
+  .bracket-match-actions .bracket-analysis-action { min-height: 44px; }
+  .bracket-match-panel.bracket-analysis-panel { inset: auto 0 0; max-height: 90dvh; border-radius: 18px 18px 0 0; width: 100%; max-width: none; padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+  .bracket-round-matches { gap: .6rem; }
+  .bracket-preview-player { padding: .72rem; }
+  .bracket-analysis-match { margin-bottom: .65rem; }
+}
+@media (prefers-reduced-motion: reduce) { .bracket-preview-skeleton { animation: none; } }
