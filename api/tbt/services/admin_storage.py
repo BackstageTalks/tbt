@@ -860,6 +860,11 @@ def save_match_status_snapshot(payload: object) -> dict:
                 and re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", away)):
             statuses[eid]["provider_home_id"] = home
             statuses[eid]["provider_away_id"] = away
+            from .match_status import _started_clock
+            actual_start = _started_clock(value.get("actual_started_at"))
+            observed = _started_clock(value.get("checked_at"))
+            if actual_start is not None and observed is not None and actual_start <= observed:
+                statuses[eid]["actual_started_at"] = actual_start.isoformat()
             source_p1 = str(value.get("projection_stats_p1_id") or "").strip()[:64]
             source_p2 = str(value.get("projection_stats_p2_id") or "").strip()[:64]
             if source_p1 != source_p2 and {source_p1, source_p2} == {home, away}:
@@ -956,6 +961,9 @@ def save_match_status_snapshot(payload: object) -> dict:
             "status": state,
             "source": "tennis_api_pro",
         }
+        home, away = (str(item.get(field) or "") for field in ("provider_home_id", "provider_away_id"))
+        if home != away and all(re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", p) for p in (home, away)):
+            schedule_updates[key].update(provider_home_id=home, provider_away_id=away)
     safe = {
         "schema": 1,
         "updated_at": str(data.get("updated_at") or now)[:64],
@@ -1029,96 +1037,108 @@ def save_match_status_snapshot(payload: object) -> dict:
             and isinstance(entry.get("row"), dict)
             and len(json.dumps(entry, ensure_ascii=False, separators=(",", ":"))) <= 20_000)
     ]
-    payload_json = json.dumps(safe, ensure_ascii=False, separators=(",", ":"))
-    # Azure Table limits string properties to 64 KiB (UTF-16).  Most snapshots
-    # fit in one row after gzip+base64.  A long-lived pending backlog can still
-    # exceed that ceiling, so store the encoded snapshot transactionally in
-    # versioned chunks rather than dropping unfinished matches.
-    payload_text = (_encode_runtime_ui_payload(safe)
-                    if len(payload_json.encode("utf-16-le")) > 40_000
-                    else payload_json)
+    return _save_match_status_snapshot_cas(safe, data)
+
+
+def _save_match_status_snapshot_cas(safe, incoming):
+    """A stale overlapping worker may not erase durable begun evidence."""
+    from azure.core import MatchConditions
+    from .match_status import merge_started_evidence, snapshot_started_evidence
+
     table = _table(UI_TABLE)
+    now = datetime.now(timezone.utc)
     try:
-        if len(payload_text.encode("utf-16-le")) <= 60_000:
-            table.upsert_entity({
-                "PartitionKey": "runtime",
-                "RowKey": "match-status-worker",
-                "payload": payload_text,
-                "updated_at": now,
-            }, mode="replace")
-            current_prefix = ""
-        else:
-            encoded = _encode_runtime_ui_payload(safe)
-            version = uuid.uuid4().hex[:16]
-            # 24k characters are at most 48 KiB as UTF-16, leaving generous
-            # headroom below Azure Table's per-string-property limit.
-            chunk_size = 24_000
-            chunks = [
-                encoded[offset:offset + chunk_size]
-                for offset in range(0, len(encoded), chunk_size)
-            ]
-            if not chunks:
-                raise AdminStorageUnavailable("Unable to encode match status snapshot")
-            current_prefix = f"match-status-worker-chunk-{version}-"
-            # Write all immutable versioned chunks first.  The manifest row is
-            # replaced last, so readers either see the previous complete
-            # snapshot or the new complete snapshot, never a partial write.
-            for index, chunk in enumerate(chunks):
-                table.upsert_entity({
-                    "PartitionKey": "runtime",
-                    "RowKey": f"{current_prefix}{index:04d}",
-                    "version": version,
-                    "chunk_index": index,
-                    "payload": chunk,
-                    "updated_at": now,
-                }, mode="replace")
-            manifest = {
-                "__match_status_chunks__": 1,
-                "version": version,
-                "chunks": len(chunks),
-                "updated_at": now,
-            }
-            table.upsert_entity({
-                "PartitionKey": "runtime",
-                "RowKey": "match-status-worker",
-                "payload": json.dumps(manifest, separators=(",", ":")),
-                "updated_at": now,
-            }, mode="replace")
-    except AdminStorageUnavailable:
-        raise
-    except Exception as exc:
-        raise AdminStorageUnavailable("Unable to save match status snapshot") from exc
-
-    # Best-effort cleanup happens only after the authoritative manifest/single
-    # row has been committed.  A cleanup failure cannot invalidate the snapshot.
-    try:
-        for row in table.query_entities("PartitionKey eq 'runtime'"):
-            row_key = str(row.get("RowKey") or "")
-            if not row_key.startswith("match-status-worker-chunk-"):
+        newly_seen = snapshot_started_evidence(incoming, now=now)
+    except ValueError as exc:
+        raise AdminStorageUnavailable("Invalid incoming started evidence") from exc
+    for attempt in range(5):
+        previous = _match_status_root(table)
+        try:
+            prior = _decode_match_status_entity(table, previous) if previous is not None else {}
+        except AdminStorageUnavailable:
+            # An exact old generation can be cleaned only after replacement.
+            if attempt < 4 and _match_status_root(table) != previous:
                 continue
-            if current_prefix and row_key.startswith(current_prefix):
-                continue
-            table.delete_entity(partition_key="runtime", row_key=row_key)
-    except Exception:
-        pass
-    return safe
+            raise
+        try:
+            safe["started_evidence"] = merge_started_evidence(
+                snapshot_started_evidence(prior, now=now), newly_seen, now=now,
+            )
+        except ValueError as exc:
+            raise AdminStorageUnavailable("Invalid durable started evidence") from exc
+        payload_json = json.dumps(safe, ensure_ascii=False, separators=(",", ":"))
+        payload_text = (_encode_runtime_ui_payload(safe)
+                        if len(payload_json.encode("utf-16-le")) > 40_000 else payload_json)
+        staged_keys = []
+        try:
+            if len(payload_text.encode("utf-16-le")) > 60_000:
+                encoded = _encode_runtime_ui_payload(safe)
+                version = uuid.uuid4().hex[:16]
+                chunks = [encoded[offset:offset + 24_000] for offset in range(0, len(encoded), 24_000)]
+                if not (1 <= len(chunks) <= 512):
+                    raise AdminStorageUnavailable("Match status exceeds chunk capacity")
+                for index, chunk in enumerate(chunks):
+                    key = f"match-status-worker-chunk-{version}-{index:04d}"
+                    table.upsert_entity({"PartitionKey": "runtime", "RowKey": key,
+                                         "version": version, "chunk_index": index,
+                                         "payload": chunk, "updated_at": now.isoformat()}, mode="replace")
+                    staged_keys.append(key)
+                payload_text = json.dumps({"__match_status_chunks__": 1, "version": version,
+                                           "chunks": len(chunks), "updated_at": now.isoformat()}, separators=(",", ":"))
+            entity = {"PartitionKey": "runtime", "RowKey": "match-status-worker",
+                      "payload": payload_text, "updated_at": now.isoformat()}
+            if previous is None:
+                table.create_entity(entity)
+            else:
+                etag = getattr(previous, "metadata", {}).get("etag")
+                if etag is None:
+                    raise AdminStorageUnavailable("Match status storage has no CAS ETag")
+                table.update_entity(entity, mode="merge", etag=etag,
+                                    match_condition=MatchConditions.IfNotModified)
+        except AdminStorageUnavailable:
+            raise
+        except Exception as exc:
+            if getattr(exc, "status_code", None) in (409, 412):
+                # A definite failed CAS never published this unique prefix.
+                for key in staged_keys:
+                    try:
+                        table.delete_entity(partition_key="runtime", row_key=key)
+                    except Exception:
+                        pass
+                if attempt < 4:
+                    continue
+                raise AdminStorageUnavailable("Match status CAS retry exhausted") from exc
+            # An ambiguous write failure must not delete potentially committed chunks.
+            raise AdminStorageUnavailable("Unable to save match status snapshot") from exc
+
+        # Only clean the exact committed generation replaced by this CAS.
+        # Another worker's unpublished chunks are never a cleanup candidate.
+        try:
+            old = _decode_runtime_ui_payload(str((previous or {}).get("payload") or "{}"))
+            if old.get("__match_status_chunks__") == 1:
+                for index in range(int(old["chunks"])):
+                    table.delete_entity(partition_key="runtime",
+                                        row_key=f"match-status-worker-chunk-{old['version']}-{index:04d}")
+        except Exception:
+            pass
+        return safe
+    raise AdminStorageUnavailable("Match status CAS retry exhausted")
 
 
-def load_match_status_snapshot() -> dict | None:
-    """Load the last compact hourly match-status snapshot."""
+def _match_status_root(table):
     try:
-        table = _table(UI_TABLE)
-        entity = table.get_entity(
-            partition_key="runtime", row_key="match-status-worker"
-        )
+        return table.get_entity(partition_key="runtime", row_key="match-status-worker")
     except Exception as exc:
         if _storage_not_found(exc):
             return None
         raise AdminStorageUnavailable("Unable to load match status snapshot") from exc
 
+
+def _decode_match_status_entity(table, entity):
+    """Decode the exact root whose version a CAS writer has read."""
     payload = _decode_runtime_ui_payload(str(entity.get("payload") or "{}"))
     if not isinstance(payload, dict):
-        return None
+        raise AdminStorageUnavailable("Invalid match status snapshot")
     if int(payload.get("__match_status_chunks__") or 0) != 1:
         # Accept both legacy JSON and gzip-encoded single-row snapshots.
         return payload
@@ -1150,6 +1170,21 @@ def load_match_status_snapshot() -> dict | None:
     if not isinstance(restored, dict):
         raise AdminStorageUnavailable("Invalid chunked match status snapshot")
     return restored
+
+
+def load_match_status_snapshot() -> dict | None:
+    """Read a complete generation, retrying a replaced old chunk manifest."""
+    table = _table(UI_TABLE)
+    for attempt in range(3):
+        entity = _match_status_root(table)
+        if entity is None:
+            return None
+        try:
+            return _decode_match_status_entity(table, entity)
+        except AdminStorageUnavailable:
+            if attempt < 2 and _match_status_root(table) != entity:
+                continue
+            raise
 
 
 def save_account_worker_status(payload: object) -> dict:
