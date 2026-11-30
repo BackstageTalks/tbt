@@ -245,7 +245,12 @@ def test_late_eligible_player_aces_offer_cannot_escape_frozen_telegram_receipt()
                  "projection", "opponent_projection", "projection_scope",
                  "projection_metric", "projection_confidence", "projection_label")
         published_record = dict(zip(names, commitment))
-        published_record.update(issued_at=RESERVED.isoformat(), publication_status="published")
+        # A real ACES receipt freezes the exact side and line as well as odds.
+        # Do not let the Telegram fence fixture rely on an incomplete ledger row.
+        published_record.update(
+            {key: card[key] for key in ("price_contract", "ou_side", "market_line")},
+            issued_at=RESERVED.isoformat(), publication_status="published",
+        )
         card["market_publications"][0].update(published_record)
         return card, {"event_id": str(event), "market_publications": [published_record]}
 
