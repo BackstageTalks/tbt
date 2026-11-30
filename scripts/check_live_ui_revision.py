@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check that Azure serves the current BlinQ frontend, not an obsolete snapshot.
 
-Read-only: never rebuild, deploy, authenticate, modify CDB or call tennis APIs.
+Read-only: never deploy, change CDB, or call tennis APIs. An optional Actions
+lookup can prove a bounded grace for exact release convergence.
 The last deployment's SHA can be older than main when main has backend-only
 commits; actual frontend bytes and the Azure deployment stamp must agree.
 """
@@ -11,6 +12,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -21,8 +23,10 @@ from pathlib import Path
 
 if __package__:
     from scripts.web_deploy_contract import ENTRYPOINTS, asset_references, stamp_html
+    from scripts.watchdog_deploy_grace import explicit_main_push_deploy, read_api, wait_for_exact_deploy
 else:
     from web_deploy_contract import ENTRYPOINTS, asset_references, stamp_html
+    from watchdog_deploy_grace import explicit_main_push_deploy, read_api, wait_for_exact_deploy
 
 FRONTEND_FILES = (
     "app.js",
@@ -249,17 +253,69 @@ def verify_once(
     return live_sha
 
 
-def pending_deploy_age_seconds(root: Path, live_sha: str, now: float | None = None):
-    """Age of the oldest web/api commit after the deployed SHA; None = unknown (fail closed)."""
+class StaleServingRelease(ValueError):
+    """Every live byte matches its release, but runtime content differs from HEAD."""
+    def __init__(self, sha, changed):
+        self.sha = sha
+        super().__init__("Serving release is consistent but not current: " + ", ".join(changed[:8]))
+
+
+def verify_current(web, url, *, token, require_current):
+    live_sha = verify_once(web, url, token=token)
+    if require_current:
+        changed = subprocess.check_output(
+            ["git", "-C", str(web.resolve().parent), "diff", "--name-only",
+             live_sha, "HEAD", "--", "web", "api"], text=True, timeout=20,
+        ).splitlines()
+        if changed:
+            raise StaleServingRelease(live_sha, changed)
+    return live_sha
+
+
+def recheck_cli(args, remaining):
+    """Run the same full CLI independently, with a hard remaining wall limit."""
     try:
-        stamps = subprocess.check_output(
-            ["git", "-C", str(root), "log", "--format=%ct", f"{live_sha}..HEAD", "--", "web", "api"],
-            text=True).split()
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    if not stamps:
-        return None
-    return max(0.0, (time.time() if now is None else now) - min(int(v) for v in stamps))
+        completed = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), "--web", str(args.web),
+             "--url", args.url, "--require-current", "--retries", "1",
+             "--token", f"{args.token}-grace-{time.monotonic_ns()}"],
+            check=False, capture_output=True, text=True, timeout=remaining,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "timeout", None
+    if completed.returncode == 0:
+        return "current", None
+    # Emit only the same local verifier diagnostic; it contains no GitHub auth.
+    print(completed.stdout, end="", flush=True)
+    print(completed.stderr, end="", file=sys.stderr, flush=True)
+    stamp = re.search(r"(?m)^BLINQ_WATCHDOG_STALE_VERIFIED ([0-9a-f]{40})$", completed.stdout)
+    if completed.returncode == 2 and stamp:
+        return "stale", stamp[1]
+    return "unverified", None
+
+
+def try_exact_deploy_grace(args, live_sha):
+    budget_seconds = 600
+    started = time.monotonic()
+    root = args.web.resolve().parent
+    pinned, workflow, message = (
+        subprocess.check_output(["git", "-C", str(root), *command], text=True, timeout=10)
+        for command in (
+            ("rev-parse", "HEAD"),
+            ("show", "HEAD:.github/workflows/ci.yml"),
+            ("show", "-s", "--format=%B", "HEAD"),
+        )
+    )
+    repo = os.getenv("GITHUB_REPOSITORY", "")
+    auth = os.getenv("BLINQ_WATCHDOG_GITHUB_TOKEN", "")
+    read = read_api(repo, auth, lambda: budget_seconds - (time.monotonic() - started))
+    print("Checking for a bounded, exact deployment before reporting a verified stale release.", flush=True)
+    return wait_for_exact_deploy(
+        live_sha=live_sha, expected_sha=pinned.strip(), repo=repo,
+        explicit_ci=explicit_main_push_deploy(workflow, message), read=read,
+        probe=lambda remaining: recheck_cli(args, remaining),
+        wait_seconds=budget_seconds - (time.monotonic() - started),
+    )
 
 
 def main() -> int:
@@ -271,36 +327,44 @@ def main() -> int:
     parser.add_argument("--token", default="production")
     parser.add_argument("--require-current", action="store_true",
                         help="Also reject deployed revisions with runtime differences from this checkout")
-    parser.add_argument("--current-grace-minutes", type=float, default=0.0,
-                        help="Tolerate a consistent older release while the oldest undeployed "
-                             "web/api commit is younger than this (deploy in flight)")
+    parser.add_argument("--await-exact-deploy", action="store_true",
+                        help="Wait only for proven deployment of this SHA after exact stale release checks")
     args = parser.parse_args()
 
     if args.retries < 1:
         parser.error("--retries must be >= 1")
+    if args.await_exact_deploy and not args.require_current:
+        parser.error("--await-exact-deploy requires --require-current")
+    stale_shas = []
     for attempt in range(1, args.retries + 1):
         try:
-            live_sha = verify_once(args.web, args.url, token=f"{args.token}-{attempt}")
-            if args.require_current:
-                changed = subprocess.check_output(
-                    ["git", "-C", str(args.web.resolve().parent), "diff", "--name-only",
-                     live_sha, "HEAD", "--", "web", "api"], text=True).splitlines()
-                if changed:
-                    age = pending_deploy_age_seconds(args.web.resolve().parent, live_sha)
-                    if age is not None and age < args.current_grace_minutes * 60:
-                        print(f"PENDING: consistent release {live_sha} awaits deploy of "
-                              f"{len(changed)} file(s); oldest undeployed commit {age / 60:.0f} min old",
-                              flush=True)
-                        return 0
-                    raise ValueError("Serving release is consistent but not current: " + ", ".join(changed[:8]))
-        except (OSError, ValueError, RuntimeError, json.JSONDecodeError, UnicodeError) as exc:
+            live = verify_current(args.web, args.url, token=f"{args.token}-{attempt}",
+                                  require_current=args.require_current)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            if isinstance(exc, StaleServingRelease):
+                stale_shas.append(exc.sha)
             print(f"UI revision attempt {attempt}/{args.retries}: FAIL: {type(exc).__name__}: {exc}", flush=True)
             if attempt < args.retries:
                 time.sleep(args.delay)
         else:
-            print(f"PASS: live BlinQ frontend matches repository assets and HTML; deployed SHA={live_sha}", flush=True)
+            print(f"PASS: live BlinQ frontend matches repository assets and HTML; deployed SHA={live}", flush=True)
             return 0
-    print("FAIL: live frontend drift confirmed across all checks", file=sys.stderr)
+
+    if len(stale_shas) == args.retries and len(set(stale_shas)) == 1:
+        status = "stale"
+        if args.await_exact_deploy:
+            try:
+                status = try_exact_deploy_grace(args, stale_shas[0])
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+                print(f"Exact deployment proof unavailable: {type(exc).__name__}", flush=True)
+        if status == "current":
+            print("PASS: full live release verified after the exact deployment", flush=True)
+            return 0
+        if status == "stale":
+            print(f"BLINQ_WATCHDOG_STALE_VERIFIED {stale_shas[0]}", flush=True)
+            print("FAIL: verified serving release is behind or differs from current checkout", file=sys.stderr)
+            return 2
+    print("FAIL: live release integrity or identity could not be verified", file=sys.stderr)
     return 1
 
 

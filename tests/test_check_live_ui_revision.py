@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.check_live_ui_revision import pending_deploy_age_seconds, FRONTEND_FILES, STAMPED_FILES, original_index, revision_files, sha256, verify_once
+from scripts.check_live_ui_revision import FRONTEND_FILES, STAMPED_FILES, original_index, revision_files, sha256, verify_once
 from scripts.stamp_web_deployment import stamp
 
 SHA = "a" * 40
@@ -266,24 +266,6 @@ class UiWatchdogTests(unittest.TestCase):
         self.assertEqual(files["__deployment_manifest_version__"], b"2")
         self.assertEqual(files["extra.css"], b"extra-css")
 
-
-    def test_pending_deploy_age_dates_oldest_undeployed_runtime_commit(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-                   "GIT_COMMITTER_EMAIL": "t@t", "PATH": __import__("os").environ["PATH"]}
-            run = lambda *a, **kw: subprocess.run(["git", "-C", tmp, *a], check=True,
-                                                  capture_output=True, text=True, env={**env, **kw})
-            run("init", "-q")
-            (root / "web").mkdir()
-            (root / "web/app.js").write_text("1")
-            run("add", "-A"); run("commit", "-qm", "a", GIT_COMMITTER_DATE="1000000000 +0000")
-            live = run("rev-parse", "HEAD").stdout.strip()
-            self.assertIsNone(pending_deploy_age_seconds(root, live, now=1000000100))
-            (root / "web/app.js").write_text("2")
-            run("add", "-A"); run("commit", "-qm", "b", GIT_COMMITTER_DATE="1000000600 +0000")
-            self.assertEqual(pending_deploy_age_seconds(root, live, now=1000001200), 600)
-            self.assertIsNone(pending_deploy_age_seconds(root, "0" * 40, now=1000001200))
 
 if __name__ == "__main__":
     unittest.main()

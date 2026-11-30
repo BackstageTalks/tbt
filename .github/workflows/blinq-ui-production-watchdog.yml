@@ -7,11 +7,15 @@ on:
   push:
     branches: [main]
     paths:
+      - '.github/workflows/blinq-ui-production-watchdog.yml'
       - 'scripts/check_live_ui_revision.py'
+      - 'scripts/watchdog_deploy_grace.py'
+      - 'tests/test_watchdog_deploy_grace.py'
       - 'tests/test_check_live_ui_revision.py'
 
 permissions:
   contents: read
+  actions: read
   issues: write
 
 concurrency:
@@ -21,13 +25,10 @@ concurrency:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - name: Checkout current source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          # History lets the checker date undeployed commits (deploy-in-flight grace).
-          fetch-depth: 300
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -40,41 +41,60 @@ jobs:
           node-version: '22'
 
       - name: Offline watchdog regression tests
-        run: python -m unittest discover -s tests -p 'test_check_live_ui_revision.py' -v
+        run: |
+          python -m unittest discover -s tests -p 'test_check_live_ui_revision.py' -v
+          python -m unittest discover -s tests -p 'test_watchdog_deploy_grace.py' -v
 
       - name: Verify Azure root, SPA route, exact HTML and frontend assets
         id: live
         continue-on-error: true
         env:
           BLINQ_URL: ${{ vars.TBT_PRODUCTION_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
+          BLINQ_WATCHDOG_GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
+          status=0
           python scripts/check_live_ui_revision.py \
             --url "$BLINQ_URL" \
             --web web \
-            --require-current \
-            --current-grace-minutes 90 \
+            --require-current --await-exact-deploy \
             --token "$GITHUB_SHA-$GITHUB_RUN_ID" \
             --retries 3 \
-            --delay 8
+            --delay 8 || status=$?
+          case "$status" in
+            0) kind=current ;;
+            2) kind=stale ;;
+            *) kind=unverified ;;
+          esac
+          printf 'kind=%s\n' "$kind" >> "$GITHUB_OUTPUT"
+          exit "$status"
 
       - name: Open a single actionable drift incident
         if: steps.live.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          LIVE_KIND: ${{ steps.live.outputs.kind }}
           BLINQ_URL: ${{ vars.TBT_PRODUCTION_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
         shell: bash
         run: |
           set -euo pipefail
-          gh label create production-ui-drift --color E11D48 --description "Azure BlinQ UI differs from the checked-out frontend" --force >/dev/null
+          if [[ "$LIVE_KIND" == stale ]]; then
+            title="Production BlinQ release is intact but not current"
+            detail="The watchdog verified the serving release's bytes but could not confirm convergence to current main within the exact deployment check. Inspect the writer and deployment SHA."
+          else
+            title="Production BlinQ release verification failed"
+            detail="The watchdog could not verify production bytes or deployment identity. Inspect manifest, asset, route, network and verification errors before deciding what to restore."
+          fi
+          gh label create production-ui-drift --color E11D48 --description "Azure BlinQ release freshness or integrity needs investigation" --force >/dev/null
           issue="$(gh issue list --state open --label production-ui-drift --json number --jq '.[0].number // empty')"
           if [[ -z "$issue" ]]; then
             gh issue create \
-              --title "Production BlinQ UI drift: Azure serving incorrect frontend" \
+              --title "$title" \
               --label production-ui-drift \
-              --body "The read-only production watchdog found different HTML/JS/CSS or an invalid deployment stamp on **$BLINQ_URL**. Three cache-busted checks failed. This may be a stale CDN edge, an unintended Azure overwrite, or a deployment not yet published. Examine the [failing verification run](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID) and production deployment SHA; publish only through the guarded UI workflow. No CDB/model changes were made by this checker."
+              --body "$detail Live URL: $BLINQ_URL. [Verification run](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID). No CDB/model changes were made by this checker."
           fi
-          echo "::error::Azure BlinQ UI drift confirmed. See the production-ui-drift issue and restore via guarded deployment."
+          printf '::error::%s. See the production-ui-drift issue.\n' "$title"
           exit 1
 
       - name: Close resolved drift incident
