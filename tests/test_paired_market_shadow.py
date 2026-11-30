@@ -177,10 +177,14 @@ def test_refresh_uploads_and_independently_reads_private_capture_without_changin
     baseline_bytes = bytes(assets["feed.json"])
     monkeypatch.setenv("BLINQ_POINT_SG_SHADOW", "true")
     monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "true")
+    status = {}
     enabled = pipeline._publish_predictions(
         *args, champion_sha256=HASH, paired_candidate_predictions=[candidate],
-        paired_candidate_path=artifact,
+        paired_candidate_path=artifact, paired_status_out=status,
     )
+    assert status["status"] == "PREPARED"
+    assert status["readback_status"] == "PRIVATE_READBACK_VERIFIED"
+    assert status["counts"]["new_priced_pairs"] == 1
     assert assets["feed.json"] == baseline_bytes
     assert enabled == baseline
     assert not any(FIELD in assets[name].decode() for name in ("feed.json", "ledger.json"))
@@ -188,3 +192,168 @@ def test_refresh_uploads_and_independently_reads_private_capture_without_changin
     receipt, = verified_captures(history)
     assert len(receipt["rows"]) == 1
     assert "PRIVATE_READBACK_VERIFIED" in capsys.readouterr().out
+
+
+def _offline_publish_fixture(monkeypatch, tmp_path):
+    import pipeline
+    import prepare_feed
+
+    class FrozenClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz)
+
+    monkeypatch.setattr(pipeline, "datetime", FrozenClock)
+    monkeypatch.setattr(prepare_feed, "_read_confirmed_telegram_state",
+                        lambda _: {"schema": 1, "attempts": {}})
+    monkeypatch.setenv("TBT_OFFER_SHADOW_DISABLED", "true")
+    monkeypatch.setenv("TBT_MARKET_RANK_SHADOW_ENABLED", "false")
+    monkeypatch.delenv("BLINQ_SELECTION_V2_SHADOW", raising=False)
+    champion, candidate = fixture()
+    upcoming = outcome(champion, winner_id=None, status="scheduled",
+                       provider_payload={"id": champion["event_id"]})
+    artifact = tmp_path / "candidate.joblib"
+    artifact.write_bytes(b"test candidate bytes")
+    store, assets = fake_release(monkeypatch, tmp_path)
+
+    def reader(repository, tag, directory):
+        instance = object.__new__(type(store))
+        instance.repository, instance.tag, instance.directory = repository, tag, directory
+        return instance
+
+    monkeypatch.setattr(pipeline, "ReleaseStore", reader)
+    return (store, [], [champion], [], SimpleNamespace(version=champion["model_version"]),
+            {}, [upcoming]), {"champion_sha256": HASH, "paired_candidate_predictions": [candidate],
+                              "paired_candidate_path": artifact}, assets
+
+
+def test_high_memory_morning_status_exists_without_candidate_snapshot(monkeypatch, tmp_path, capsys):
+    import paired_market_shadow
+    import pipeline
+
+    args, model_pair, assets = _offline_publish_fixture(monkeypatch, tmp_path)
+    monkeypatch.setenv("MORNING_REFRESH", "true")
+    memory_phases = []
+    def memory_peak(phase, *, collect=False):
+        memory_phases.append(phase)
+        return 13_771
+
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("high-memory handoff must not build the optional candidate archive or paired cohort")
+
+    monkeypatch.setattr(pipeline, "_memory_checkpoint", memory_peak)
+    monkeypatch.setattr(pipeline, "build_selection_candidate_snapshot", unexpected_call)
+    monkeypatch.setattr(paired_market_shadow, "build_capture", unexpected_call)
+    monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "false")
+    baseline = {}
+    pipeline._publish_predictions(*args, morning_refresh=True, paired_status_out=baseline, **model_pair)
+    orig = {name: bytes(assets[name]) for name in ("feed.json", "ledger.json", "daily_offer_snapshot.json")}
+    assert baseline["status"] == "DISABLED"
+    capsys.readouterr()
+
+    monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "true")
+    receipt = {}
+    pipeline._publish_predictions(*args, morning_refresh=True, paired_status_out=receipt, **model_pair)
+    assert receipt["status"] == receipt["candidate_archive_status"] == "SKIPPED_MORNING_MEMORY_BUDGET"
+    assert receipt["phase"] == "paired_capture" and receipt["readback_status"] == "NOT_ATTEMPTED"
+    assert receipt["counts"] == {}
+    assert memory_phases[-2:] == ["paired_capture", "selection_diagnostics"]
+    assert not any(name.startswith("selection_candidates_") for name in assets)
+    assert {name: bytes(assets[name]) for name in orig} == orig
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    captured = [x["paired_market_shadow_status"] for x in lines if "paired_market_shadow_status" in x]
+    assert captured == [receipt]
+    assert len(json.dumps(receipt)) < 500
+
+
+def test_paired_failure_never_exports_raw_exception(monkeypatch, tmp_path, capsys):
+    import paired_market_shadow
+    import pipeline
+
+    args, model_pair, assets = _offline_publish_fixture(monkeypatch, tmp_path)
+    monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "true")
+    monkeypatch.delenv("MORNING_REFRESH", raising=False)
+    sensitive = "raw-private-error-example"
+    def fail(*args, **kwargs):
+        raise RuntimeError(sensitive)
+
+    monkeypatch.setattr(paired_market_shadow, "build_capture", fail)
+    receipt = {}
+    pipeline._publish_predictions(*args, paired_status_out=receipt, **model_pair)
+    assert receipt["status"] == "FAILED"
+    assert receipt["phase"] == "paired_capture"
+    assert "detail" not in receipt
+    blob = assets["selection_candidates_2026-09.json.gz"]
+    archived = json.loads(gzip.decompress(blob))["snapshots"][-1]
+    assert archived["paired_market_shadow_status"] == {"status": "FAILED", "counts": {}}
+    assert FIELD not in archived
+    assert sensitive not in capsys.readouterr().out
+    assert sensitive.encode() not in gzip.decompress(blob)
+
+
+def test_paired_status_accepts_only_bounded_aggregate_counters(monkeypatch, tmp_path, capsys):
+    import paired_market_shadow
+    import pipeline
+
+    args, model_pair, assets = _offline_publish_fixture(monkeypatch, tmp_path)
+    monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "true")
+    monkeypatch.delenv("MORNING_REFRESH", raising=False)
+    monkeypatch.setattr(paired_market_shadow, "build_capture", lambda *a, **k: (
+        None, {"offer_day_fixtures": 8, "new_priced_pairs": 0, "invalid_probability": "unknown text",
+               "already_captured": 99_999_999_999, "missing_or_ambiguous_pair": True,
+               "untrusted_private_rows": ["test-private-data"]}))
+    receipt = {}
+    pipeline._publish_predictions(*args, paired_status_out=receipt, **model_pair)
+    assert receipt["status"] == "NO_NEW_VERIFIED_PRICE_PAIRS"
+    assert receipt["readback_status"] == "ARCHIVE_VERIFIED_NO_NEW_CAPTURE"
+    assert receipt["counts"] == {"offer_day_fixtures": 8, "new_priced_pairs": 0}
+    assert "test-private-data" not in capsys.readouterr().out
+    asset = gzip.decompress(assets["selection_candidates_2026-09.json.gz"])
+    assert b"test-private-data" not in asset
+
+
+def test_status_names_later_memory_gate_without_claiming_private_readback(monkeypatch, tmp_path, capsys):
+    import pipeline
+    import paired_market_shadow
+
+    args, model_pair, assets = _offline_publish_fixture(monkeypatch, tmp_path)
+    monkeypatch.setenv("MORNING_REFRESH", "true")
+    monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "true")
+    monkeypatch.setattr(pipeline, "_memory_checkpoint",
+                        lambda phase, **_: 12_500 if phase == "selection_diagnostics" else 10_000)
+
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("the later budget gate must still prevent capture")
+
+    monkeypatch.setattr(paired_market_shadow, "build_capture", unexpected_call)
+    receipt = {}
+    pipeline._publish_predictions(*args, morning_refresh=True, paired_status_out=receipt, **model_pair)
+    assert receipt["status"] == "SKIPPED_MORNING_MEMORY_BUDGET"
+    assert receipt["phase"] == "selection_diagnostics"
+    assert receipt["readback_status"] == "NOT_ATTEMPTED"
+    assert "feed.json" in assets and not any(x.startswith("selection_candidates_") for x in assets)
+
+
+def test_archive_upload_failure_observed_without_failing_public_bundle(monkeypatch, tmp_path, capsys):
+    import pipeline
+
+    args, model_pair, assets = _offline_publish_fixture(monkeypatch, tmp_path)
+    monkeypatch.setenv("MORNING_REFRESH", "true")
+    monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "true")
+    monkeypatch.setattr(pipeline, "_memory_checkpoint", lambda phase, **_: 4_000)
+    store = args[0]
+    real_upload = store.upload_bundle
+
+    def selective_upload(paths, **kwargs):
+        if any(p.name.startswith("selection_candidates_") for p in paths):
+            raise RuntimeError("private-storage-failure-detail")
+        return real_upload(paths, **kwargs)
+
+    monkeypatch.setattr(store, "upload_bundle", selective_upload)
+    receipt = {}
+    pipeline._publish_predictions(*args, morning_refresh=True, paired_status_out=receipt, **model_pair)
+    assert receipt["status"] == "PREPARED"
+    assert receipt["candidate_archive_status"] == "UPLOAD_FAILED"
+    assert receipt["readback_status"] == "NOT_ATTEMPTED"
+    assert "feed.json" in assets and not any(x.startswith("selection_candidates_") for x in assets)
+    assert "private-storage-failure-detail" not in capsys.readouterr().out

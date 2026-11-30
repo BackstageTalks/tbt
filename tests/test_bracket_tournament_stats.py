@@ -1,3 +1,4 @@
+from copy import deepcopy
 from datetime import date, datetime, timezone
 
 from tbt.services.bracket import public_brackets, update_bracket_predictions
@@ -42,9 +43,53 @@ def test_tournament_accuracy_dedup_and_exclude_walkover_and_late_freeze():
     assert result[0]["items"][0]["value"] == "50,0 %"
     assert result[0]["items"][0]["hint"] == "1 z 2 vyhodnotených"
     assert [item["value"] for item in result[1]["items"]] == [1, 1, 1]
+    assert result[2]["items"][0]["counts"] == {"correct": 1, "incorrect": 1, "pending": 1, "excluded": 2}
     assert "tournament_stats" not in public_brackets(snapshot, DAY)["tournaments"][0]
 
 
+
+
+def test_round_stats_cover_archived_records_and_distinguish_zero_hits_from_no_sample():
+    edition = "12:34"
+    def record(event_id, name, outcome):
+        return {"event_id": event_id, "player_ids": ["10", "20"], "predicted_winner_id": "10",
+                "probability": .6, "model_version": "fixture", "source": "comparator",
+                "frozen_at": "2026-11-25T10:00:00+00:00", "round": name, "outcome": outcome}
+
+    active = record("4", "SF", "correct")
+    snapshot = {"tournaments": [{"id": edition, "name": "Test", "last_seen": DAY.isoformat(),
+                                "draws": [], "predictions": {"4:10:20": active}}],
+                "prediction_history": {edition: {"predictions": {
+                    "1:10:20": record("1", "Final", "pending"),
+                    "2:10:20": record("2", "Qualifying Round 2", "incorrect"),
+                    "3:10:20": record("3", "Round of 16", "excluded"),
+                    "4:10:20": dict(active),
+                    "5:10:20": record("5", "Semi-finals", "incorrect"),
+                    "6:10:20": {"invalid": True},
+                }}}}
+    before = deepcopy(snapshot)
+    visible = public_brackets(snapshot, DAY, analysis_allowed=True)["tournaments"][0]
+    stats = next(section for section in visible["tournament_stats"] if section["id"] == "rounds")
+    assert stats["round_counts_version"] == 1
+    items = stats["items"]
+    assert [item["label"] for item in items] == [
+        "Qualification Round 2", "Round of 16", "Semifinals", "Final", None]
+    assert [item["value"] for item in items] == ["0 z 1", "—", "1 z 2", "—", "—"]
+    assert items[-2]["counts"]["pending"] == 1
+    assert items[-1]["counts"]["excluded"] == 1
+    for status in ("correct", "incorrect", "pending", "excluded"):
+        assert sum(item["counts"][status] for item in items) == visible["prediction_summary"][status]
+    assert visible["prediction_summary"]["rate"] == 1 / 3
+    assert "tournament_stats" not in public_brackets(snapshot, DAY)["tournaments"][0]
+    assert snapshot == before
+
+
+def test_round_stats_explicitly_return_empty_list_for_no_records():
+    snapshot = {"tournaments": [{"id": "12:34", "name": "Test", "last_seen": DAY.isoformat(), "draws": []}]}
+    visible = public_brackets(snapshot, DAY, analysis_allowed=True)["tournaments"][0]
+    rounds = next(section for section in visible["tournament_stats"] if section["id"] == "rounds")
+    assert rounds == {"id": "rounds", "title": "Podľa kôl", "round_counts_version": 1, "items": []}
+    assert visible["prediction_summary"]["rate"] is None
 
 
 def test_standalone_fixture_uses_confirmed_offer_before_local_comparator():

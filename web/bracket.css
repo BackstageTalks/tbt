@@ -246,6 +246,8 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
 }
 .bracket-stats-dialog::backdrop { background: rgba(0, 10, 8, .72); }
 .bracket-stats-dialog dl { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+.bracket-stats-dialog .bracket-round-stats { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.bracket-round-stats :is(dt, dd) { overflow-wrap: anywhere; }
 .bracket-stats-dialog dd { margin: 0; text-align: end; }
 .bracket-stats-dialog dd small { display: block; opacity: .8; }
 @media (max-width: 600px) {

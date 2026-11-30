@@ -813,6 +813,19 @@ def _projection_presentation_integrity(feed, *, ace_picks=None, sg_picks=None,
     return report
 
 
+def _bounded_paired_counts(counts):
+    """Only the fixed aggregate vocabulary; never copy rows or error strings."""
+    fields = (
+        "missing_active_candidate", "offer_day_fixtures", "missing_or_ambiguous_pair",
+        "invalid_pair_clock", "already_captured", "no_verified_two_way_quote",
+        "invalid_probability", "new_priced_pairs",
+    )
+    if not isinstance(counts, dict):
+        return {}
+    return {key: counts[key] for key in fields
+            if type(counts.get(key)) is int and 0 <= counts[key] <= 1_000_000}
+
+
 def _publish_predictions(
     store, ledger, predictions, matches, model, report, upcoming,
     *, odds_report=None, ace_picks=None, ace_report=None, ace_winner_picks=None,
@@ -821,7 +834,7 @@ def _publish_predictions(
     settlement_matches=None, comparator_artifact=None,
     betting_day_start_hour=6, morning_refresh=False,
     champion_sha256=None, ace_shadow_rows=None, line_first_shadow_rows=None,
-    paired_candidate_predictions=(), paired_candidate_path=None,
+    paired_candidate_predictions=(), paired_candidate_path=None, paired_status_out=None,
 ):
     # This stage publishes a pending deployment candidate. `issued_at` stays
     # empty until the workflow confirms a successful public Azure deployment.
@@ -855,8 +868,32 @@ def _publish_predictions(
         doubles_picks=doubles_picks, doubles_report=doubles_report,
         public_offer_day=public_offer_day,
     )
-    paired_shadow_enabled = (os.getenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "").lower() == "true"
-                             and _optional_allowed("paired_capture"))
+    paired_requested = os.getenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "").lower() == "true"
+    paired_shadow_enabled = paired_requested and _optional_allowed("paired_capture")
+    paired_status = {
+        "schema": 1,
+        "requested": paired_requested,
+        "status": ("PENDING" if paired_shadow_enabled else
+                   "SKIPPED_MORNING_MEMORY_BUDGET" if paired_requested else "DISABLED"),
+        "phase": "paired_capture" if paired_requested else None,
+        "candidate_archive_status": "NOT_ATTEMPTED",
+        "readback_status": "NOT_ATTEMPTED",
+        "counts": {},
+        "provider_requests_added": 0,
+        "production_model_or_offer_modified": False,
+    }
+
+    def emit_paired_status():
+        # This constant-size diagnostic is independent of the private monthly
+        # candidate archive (the same memory guard may deliberately skip it).
+        if paired_status_out is not None:
+            paired_status_out.update(paired_status)
+        print(json.dumps({"paired_market_shadow_status": paired_status}, sort_keys=True), flush=True)
+
+    def finish():
+        emit_paired_status()
+        return feed
+
     paired_sections = {
         key: feed.get(key, []) for key in ("top_daily_picks", "prime_picks", "value_picks")
     } if paired_shadow_enabled else {}
@@ -951,6 +988,9 @@ def _publish_predictions(
     archive_ready = False
     try:
         if not _optional_allowed("selection_diagnostics"):
+            paired_status["candidate_archive_status"] = "SKIPPED_MORNING_MEMORY_BUDGET"
+            if paired_shadow_enabled:
+                paired_status.update(status="SKIPPED_MORNING_MEMORY_BUDGET", phase="selection_diagnostics")
             raise MemoryError("morning memory budget")
         candidate_snapshot = clean(build_selection_candidate_snapshot(
             predictions, generated_at=now, public_offer_day=public_offer_day,
@@ -1056,17 +1096,29 @@ def _publish_predictions(
                     status = "PREPARED" if paired_capture else "NO_NEW_VERIFIED_PRICE_PAIRS"
                 else:
                     status, counts = "NO_ACTIVE_CANDIDATE_PREDICTIONS", {}
-                print(json.dumps({"paired_market_capture": {"status": status, "counts": counts}}),
-                      flush=True)
-            except Exception as exc:
-                print(json.dumps({"warning": "paired_market_capture_failed",
-                                  "error_type": type(exc).__name__}), flush=True)
+                paired_status.update(status=status, counts=_bounded_paired_counts(counts))
+                print(json.dumps({"paired_market_capture": {
+                    "status": status, "counts": paired_status["counts"],
+                }}), flush=True)
+            except Exception:
+                paired_status.update(status="FAILED", phase="paired_capture")
+                print(json.dumps({"warning": "paired_market_capture_failed"}), flush=True)
+        if paired_requested:
+            candidate_snapshot["paired_market_shadow_status"] = {
+                "status": paired_status["status"], "counts": paired_status["counts"],
+            }
         candidate_history["snapshots"].append(candidate_snapshot)
         with gzip.open(candidate_month_path, "wt", encoding="utf-8", compresslevel=6) as handle:
             json.dump(clean(candidate_history), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         archive_ready = True
+        paired_status["candidate_archive_status"] = "PREPARED"
     except Exception as exc:
+        if paired_status["candidate_archive_status"] != "SKIPPED_MORNING_MEMORY_BUDGET":
+            paired_status["candidate_archive_status"] = "PREPARATION_FAILED"
+            if paired_status["status"] == "PENDING":
+                paired_status.update(status="NOT_RUN", phase="selection_diagnostics")
         if not morning_refresh:
+            emit_paired_status()
             raise
         print(json.dumps({"warning": "selection_diagnostics_skipped", "error_type": type(exc).__name__}), flush=True)
 
@@ -1095,19 +1147,25 @@ def _publish_predictions(
             ), sort_keys=True,
         ))
 
-    store.upload_bundle(
-        bundle,
-        before_upload=_telegram_offer_before_upload,
-        remove_names=("comparator.json.gz",) if not isinstance(comparator_artifact, dict) else (),
-    )
+    try:
+        store.upload_bundle(
+            bundle,
+            before_upload=_telegram_offer_before_upload,
+            remove_names=("comparator.json.gz",) if not isinstance(comparator_artifact, dict) else (),
+        )
+    except Exception:
+        emit_paired_status()
+        raise
     if not archive_ready:
-        return feed
+        return finish()
     if morning_refresh:
         try:
             store.upload_bundle([candidate_month_path])
         except Exception as exc:
+            paired_status["candidate_archive_status"] = "UPLOAD_FAILED"
             print(json.dumps({"warning": "selection_archive_upload_failed", "error_type": type(exc).__name__}), flush=True)
-            return feed
+            return finish()
+    paired_status["candidate_archive_status"] = "UPLOADED_UNVERIFIED"
     if paired_shadow_enabled:
         try:
             from paired_market_shadow import compare, verified_captures
@@ -1133,15 +1191,19 @@ def _publish_predictions(
                 if paired_capture is not None:
                     if paired_capture not in list(verified_captures(histories[-1])):
                         raise RuntimeError("Paired market receipt missing from remote archive")
+                    paired_status["readback_status"] = "PRIVATE_READBACK_VERIFIED"
                     print(json.dumps({"paired_market_readback": {
                         "status": "PRIVATE_READBACK_VERIFIED", "asset_sha256": local_hash,
                         "capture_sha256": paired_capture["sha256"],
                     }}), flush=True)
+                else:
+                    paired_status["readback_status"] = "ARCHIVE_VERIFIED_NO_NEW_CAPTURE"
                 comparison = compare(histories, matches, asof=datetime.now(timezone.utc))
             print(json.dumps({"paired_market_comparison": comparison}, allow_nan=False), flush=True)
-        except Exception as exc:
-            print(json.dumps({"warning": "paired_market_readback_or_evaluation_failed",
-                              "error_type": type(exc).__name__}), flush=True)
+        except Exception:
+            if paired_status["readback_status"] == "NOT_ATTEMPTED":
+                paired_status["readback_status"] = "FAILED"
+            print(json.dumps({"warning": "paired_market_readback_or_evaluation_failed"}), flush=True)
     if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
         try:
             _publish_offer_shadow(candidate_history, settlement_source, now)
@@ -1198,7 +1260,7 @@ def _publish_predictions(
                               "error_type": type(exc).__name__,
                               "detail": str(exc)[:280],
                               "production_modified": False}), flush=True)
-    return feed
+    return finish()
 
 
 def _publish_offer_shadow(candidate_history, settlement_source, now) -> None:
@@ -2703,6 +2765,7 @@ def main():
             }
         }), flush=True)
 
+    paired_market_shadow_status = {}
     feed = _publish_predictions(
         prediction_store, prediction_ledger,
         predictions, matches, model, report, upcoming,
@@ -2718,6 +2781,7 @@ def main():
         line_first_shadow_rows=line_first_shadow_rows,
         paired_candidate_predictions=challenger_predictions,
         paired_candidate_path=candidate_dir / "model.joblib",
+        paired_status_out=paired_market_shadow_status,
         betting_day_start_hour=args.betting_day_start_hour,
         morning_refresh=args.morning_refresh,
         champion_sha256=(
@@ -2758,6 +2822,7 @@ def main():
                                    (sg_report or {}).get("adaptive_confidence_floor", {}))
                                   if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather)
     refresh_report = {
+        "paired_market_shadow_status": paired_market_shadow_status,
         "row_quarantine": {"count": len(row_quarantine), "rows": row_quarantine},
         "requests": provider.request_count,
         "upcoming": len(feed["upcoming"]),
