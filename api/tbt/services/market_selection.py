@@ -915,6 +915,10 @@ def enrich_current_betting_day_odds(
                 reason = "no_match_winner_market"
             else:
                 reason = "invalid_or_incomplete_two_way_quote"
+            if reason == "invalid_or_incomplete_native_winner":
+                samples = report.setdefault("native_winner_shape_samples", [])
+                if len(samples) < 5:
+                    samples.append(_native_winner_shape(payload))
             reasons = report["unavailable_reasons"]
             reasons[reason] = reasons.get(reason, 0) + 1
             continue
@@ -2057,3 +2061,24 @@ def attach_market_sections_to_feed(
             "doubles_report": deepcopy(doubles_report),
         }
     return result
+
+def _native_winner_shape(payload):
+    """Redacted structure of a rejected provider-1 marketId=1 market (no prices, no names)."""
+    out = {"top_keys": sorted(k for k in payload.keys())[:20],
+           "payload_isLive": payload.get("isLive"), "payload_suspended": payload.get("suspended")}
+    markets = []
+    for m in payload.get("markets") or []:
+        if not isinstance(m, dict) or str(m.get("marketId")) != "1":
+            continue
+        choices = m.get("choices") if isinstance(m.get("choices"), list) else []
+        markets.append({
+            "keys": sorted(m.keys())[:20], "isLive": m.get("isLive"),
+            "suspended": m.get("suspended"), "marketPeriod": m.get("marketPeriod"),
+            "choiceGroup": m.get("choiceGroup"), "choices": len(choices),
+            "choice_keys": sorted({k for c in choices if isinstance(c, dict) for k in c})[:20],
+            "choice_name_values": [str(c.get("name"))[:3] if str(c.get("name")) in {"1", "2", "X"} else "other"
+                                   for c in choices if isinstance(c, dict)],
+            "choice_suspended": [c.get("suspended") for c in choices if isinstance(c, dict)],
+        })
+    out["winner_markets"] = markets[:3]
+    return out
