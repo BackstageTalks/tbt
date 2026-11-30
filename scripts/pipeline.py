@@ -1037,6 +1037,11 @@ def _publish_predictions(
                                   "error_type": type(exc).__name__,
                                   "detail": str(exc)[:280]}), flush=True)
         paired_capture = None
+        if os.getenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "").lower() == "true" and not paired_shadow_enabled:
+            # Audit 2026-11-30: flag on, but 0/36 snapshots carried a receipt.
+            # Persist why the capture did not run so the archive is self-explaining.
+            candidate_snapshot["paired_market_shadow_status"] = {
+                "status": "SKIPPED_MORNING_MEMORY_BUDGET", "counts": {}}
         if paired_shadow_enabled:
             try:
                 from paired_market_shadow import FIELD, build_capture
@@ -1052,9 +1057,14 @@ def _publish_predictions(
                     status = "PREPARED" if paired_capture else "NO_NEW_VERIFIED_PRICE_PAIRS"
                 else:
                     status, counts = "NO_ACTIVE_CANDIDATE_PREDICTIONS", {}
+                candidate_snapshot["paired_market_shadow_status"] = {
+                    "status": status, "counts": counts}
                 print(json.dumps({"paired_market_capture": {"status": status, "counts": counts}}),
                       flush=True)
             except Exception as exc:
+                candidate_snapshot["paired_market_shadow_status"] = {
+                    "status": "FAILED", "error_type": type(exc).__name__,
+                    "detail": str(exc)[:280]}
                 print(json.dumps({"warning": "paired_market_capture_failed",
                                   "error_type": type(exc).__name__}), flush=True)
         candidate_history["snapshots"].append(candidate_snapshot)

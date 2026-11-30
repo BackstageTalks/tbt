@@ -169,3 +169,8 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - 2026-11-25: Admin Ponuka: názov/popis/stav pod sebou, ovládací prvok vpravo v tom istom riadku, súťaže ako čipy; ostatné stránky pixelovo bez zmeny.
 - 2026-11-25: TOP audit (149 tipov): model 73 % vs trh 56 % vs reál 50 %. Nový voliteľný strop TBT_TOP_MAX_MARKET_GAP (admin Ponuka, default vypnuté) + shadow variant top_market_guard (favorit trhu + rozdiel ≤ 0,15).
 - 2026-11-25: Admin Shadow testing: tabuľka sa na mobile posúva v karte, Obnoviť viditeľné; Ponuka aj Shadow majú „Skúsiť znova“ pri chybe načítania.
+
+## 2026-11-30 – paired market shadow: prečo 0/36 snapshotov
+- Príčina (logy run 46345937819 morning, 46359104202, 46424233868): flag `TBT_PAIRED_MARKET_SHADOW_ENABLED` je true len v ranných refresh behoch; tam `_optional_allowed` (VmHWM peak > 10 GiB, ráno ~13,8 GiB) preskočí `challenger_capture` aj `paired_capture`. Hodinové behy majú flag false. Párová vzorka preto nikdy nevzniká.
+- Zmena: snapshot kandidáta dostane `paired_market_shadow_status` (status, counts, chyba). Výstup ani ponuka sa nemenia. Rollback: revert tohto commitu.
+- Otvorené: presunúť challenger+paired capture do post-publish jobu (nesmie ohroziť ranné tipy).
