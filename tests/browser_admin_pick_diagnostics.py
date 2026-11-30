@@ -32,7 +32,9 @@ def check_width(browser, width):
                      "selection": "A", "display_probability": .619, "raw_probability": .64, "depth": .85,
                      "tier": "sports_0.60", "signals": [{"label": "Forma", "selected_side": True}]},
                     {"section": "VALUE", "competition": "ATP", "players": ["C", "D"], "selection": "D",
-                     "two_way_odds_gap": .104},
+                     "two_way_odds_gap": .104, "model_inputs": {"surface_elo_diff": 0.215, "rank": None},
+                     "selector": {"section_priority": ["value", "top_daily"],
+                                  "rule": {"applied_min_probability": .6, "min_odds_inclusive": False}}},
                 ],
             }))
         else:
@@ -58,14 +60,19 @@ def check_width(browser, width):
     else:
         page.locator('[data-admin-tab="pickdiagnostics"]').click()
     top, value = page.locator(".admin-pick-card").nth(0), page.locator(".admin-pick-card").nth(1)
-    top.locator("summary").wait_for()
-    assert "61,9" in top.locator("summary").inner_text()
-    top.locator("summary").press("Enter")
+    top.locator(":scope > summary").wait_for()
+    assert "61,9" in top.locator(":scope > summary").inner_text()
+    top.locator(":scope > summary").press("Enter")
     assert top.get_by_text("Čo ukázal model").is_visible()
     assert top.get_by_text("A <script> – B", exact=True).is_visible()
-    value.locator("summary").click()
+    value.locator(":scope > summary").click()
     assert "10,4" in value.inner_text()
+    assert "60,0" in value.inner_text()
     assert "Presné vstupy" in top.inner_text()
+    value.get_by_text("Pôvodné vstupy modelu (2)", exact=True).click()
+    assert value.get_by_text("surface_elo_diff", exact=True).is_visible()
+    assert value.get_by_text("0.215", exact=True).is_visible()
+    assert value.get_by_text("Nedostupné", exact=True).last.is_visible()
     assert not page.locator(".admin-save-bar").count()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert not errors, errors

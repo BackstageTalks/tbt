@@ -1,7 +1,7 @@
 """Small allowlisted explanation for the confirmed day's TOP and VALUE picks."""
+from .pick_evidence import SECTIONS, pick_evidence_key
 from .top_policy import competition_group, number, timestamp
 
-_SECTIONS = (("TOP", "top_daily_picks"), ("VALUE", "value_picks"))
 _TIERS = {"sports_0.60", "ranked_core", "emergency_fill", "low_odds_fill"}
 
 
@@ -84,17 +84,29 @@ def _pick(row, section):
     }
 
 
-def confirmed_pick_diagnostics(feed):
+def confirmed_pick_diagnostics(feed, *, read_evidence=None):
     """Never fabricate rule snapshots or model attribution from heuristics."""
     if feed.get("publication_authority_status") != "confirmed":
         return {"status": "unconfirmed", "betting_day": feed.get("daily_offer_day"), "items": []}
     items, seen = [], set()
-    for section, key in _SECTIONS:
+    for section, key, _ in SECTIONS:
         rows = feed.get(key)
         for row in rows if isinstance(rows, list) else []:
             item = _pick(_block(row), section)
-            if item and (identity := (section, item["event_id"])) not in seen:
-                items.append(item)
-                seen.add(identity)
+            if not item:
+                continue
+            try:
+                exact_key = pick_evidence_key(row, key)
+            except (KeyError, TypeError, ValueError):
+                exact_key = None
+            identity = exact_key or (section, item["event_id"], item["selection"], item["captured_at"])
+            if identity in seen:
+                continue
+            seen.add(identity)
+            record = read_evidence(exact_key) if read_evidence and exact_key else None
+            item["model_inputs"] = record.get("model_inputs") if record else None
+            item["missing_inputs"] = record.get("missing_inputs") if record else None
+            item["selector"] = record.get("selector") if record else None
+            items.append(item)
     return {"status": "confirmed", "betting_day": feed.get("daily_offer_day"),
             "generated_at": _iso(feed.get("generated_at")), "items": items}

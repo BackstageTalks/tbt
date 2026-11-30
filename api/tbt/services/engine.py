@@ -248,7 +248,7 @@ def predict(
     wta_rank_history=None,
     wta_season_stats=None,
     *,
-    return_context=False, quarantine=None,
+    return_context=False, quarantine=None, input_evidence=None,
 ):
     now = now or datetime.now(timezone.utc)
     # Match completion timestamps are unavailable. Use previous UTC days only,
@@ -372,6 +372,13 @@ def predict(
     if missing:
         raise ValueError(f"Model artifact requests unavailable features: {missing}")
     frame = pd.DataFrame(features, columns=feature_names)
+    input_rows = None
+    if input_evidence is not None:
+        try:
+            input_rows = frame.to_dict(orient="index")
+        except Exception:
+            pass
+    frame_indices = range(len(frame))
     try:
         probabilities = model.predict_proba(frame) if features else []
     except Exception:
@@ -379,7 +386,7 @@ def predict(
             raise
         # The batch may contain one invalid feature value. Reuse the built
         # frame and model locally; no history replay or provider call.
-        probabilities, valid_matches, valid_features = [], [], []
+        probabilities, valid_matches, valid_features, valid_indices = [], [], [], []
         for i, match in enumerate(future):
             try:
                 probability, = model.predict_proba(frame.iloc[[i]])
@@ -389,11 +396,12 @@ def predict(
             probabilities.append(probability)
             valid_matches.append(match)
             valid_features.append(features[i])
+            valid_indices.append(i)
         if not valid_matches:
             raise  # A broken model is a run failure, not an empty success.
-        future, features = valid_matches, valid_features
+        future, features, frame_indices = valid_matches, valid_features, valid_indices
     rows = []
-    for match, f, probability in zip(future, features, probabilities):
+    for match, f, probability, index in zip(future, features, probabilities, frame_indices):
         try:
             p = float(probability)
             if not np.isfinite(p) or not 0 < p < 1:
@@ -492,6 +500,14 @@ def predict(
                 "issued_at": None, "publication_status": "pending", "result": None})
         except Exception as exc:
             record_failure(match, 'prediction_row', exc)
+            continue
+        if input_rows is not None:
+            try:
+                from .pick_evidence import capture_model_input
+                capture_model_input(input_evidence, rows[-1], input_rows[index])
+            except Exception:
+                # Optional evidence must never quarantine a scored prediction.
+                pass
     if return_context:
         return rows, {"builder": builder, "cutoff": cutoff, "replay_history": replay_history}
     return rows

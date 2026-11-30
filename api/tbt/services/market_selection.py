@@ -1158,18 +1158,24 @@ def value_level_ok(card: dict[str, Any]) -> bool:
     return group in {x.strip() for x in raw.split(",") if x.strip()}
 
 
+def _value_serve_return_minimum() -> float | None:
+    if str(os.environ.get(ENV_VALUE_SERVE_RETURN, "")).strip().lower() not in {"1", "true", "yes", "on"}:
+        return None
+    try:
+        return max(0.0, float(os.environ.get("TBT_VALUE_SERVE_RETURN_MIN", "0.06")))
+    except ValueError:
+        return 0.06
+
+
 def value_serve_return_ok(card: dict[str, Any]) -> bool:
     """Owner-gated VALUE filter (default OFF): publish only the side with the
     better pre-match serve+return quality. Missing stats never pass when ON."""
-    if str(os.environ.get(ENV_VALUE_SERVE_RETURN, "")).strip().lower() not in {"1", "true", "yes", "on"}:
+    minimum = _value_serve_return_minimum()
+    if minimum is None:
         return True
     edge = _number(card.get("serve_return_edge"))
-    try:
-        minimum = float(os.environ.get("TBT_VALUE_SERVE_RETURN_MIN", "0.06"))
-    except ValueError:
-        minimum = 0.06
     # CDB 2016-2026, balanced 1.70-2.20: |edge| >= 0.06 -> 56.5 % (n=356).
-    if edge is None or edge == 0 or abs(edge) < max(0.0, minimum):
+    if edge is None or edge == 0 or abs(edge) < minimum:
         return False
     p1 = card.get("player1") if isinstance(card.get("player1"), dict) else {}
     winner = str(card.get("winner_id") or "")

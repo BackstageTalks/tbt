@@ -121,3 +121,5 @@ body#blinqPremium .admin-membership-link-row .btn{min-height:44px!important;font
 .admin-pick-body dt {font-size:.85em}
 .admin-pick-body dd {margin:0;font-weight:600}
 @media(max-width:640px) {.admin-pick-body {grid-template-columns:minmax(0,1fr)}}
+
+.admin-pick-raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; }

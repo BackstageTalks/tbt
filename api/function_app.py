@@ -3383,13 +3383,31 @@ def admin_result_test_exclusions(req):
 def admin_pick_diagnostics(req):
     """Read-only diagnostics, bound to the same confirmed rows as the member feed."""
     from tbt.services.pick_diagnostics import confirmed_pick_diagnostics
+    from tbt.services.pick_evidence import evidence_container, read_pick_evidence
 
     try:
         _, denied = _admin_user(req)
         if denied:
             return denied
         source = read_serving_source_cached(FEED)
-        return response(confirmed_pick_diagnostics(_visible_issued_feed(source)))
+        visible = _visible_issued_feed(source)
+        container = None
+        storage_available = True
+
+        def read_evidence(key):
+            nonlocal container, storage_available
+            if not storage_available:
+                return None
+            try:
+                if container is None:
+                    container = evidence_container()
+                return read_pick_evidence(container, key)
+            except Exception:
+                storage_available = False
+                logging.warning("Private pick evidence unavailable", exc_info=True)
+                return None
+
+        return response(confirmed_pick_diagnostics(visible, read_evidence=read_evidence))
     except AuthUnavailable:
         return response({"error": "admin_auth_unavailable"}, 503)
     except (OSError, ValueError, TypeError):

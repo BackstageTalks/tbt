@@ -207,6 +207,7 @@ jobs:
     outputs:
       # The producer only emits this after uploading the run-scoped blob.
       point_input_attempt: ${{ steps.execute_operation.outputs.point_input_attempt }}
+      pick_evidence_attempt: ${{ steps.stage_pick_evidence.outputs.pick_evidence_attempt }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -689,6 +690,13 @@ jobs:
             fi
             python scripts/pipeline.py "${args[@]}"
           fi
+
+      - name: Stage small pick evidence in private storage
+        id: stage_pick_evidence
+        if: success() && env.MORNING_REFRESH == 'true'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python scripts/archive_pick_evidence.py stage
 
       - name: Refresh comparator snapshot from latest canonical history
         # The paid morning refresh completed before this step. Do not introduce
@@ -1384,6 +1392,17 @@ jobs:
             -f events_per_run=12
           gh workflow run the-odds-clv.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f reason=publication
+
+      - name: Archive exact confirmed TOP and VALUE evidence
+        if: steps.morning_receipt.outputs.sha != '' && needs.pipeline.outputs.pick_evidence_attempt != ''
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
+          PICK_EVIDENCE_ATTEMPT: ${{ needs.pipeline.outputs.pick_evidence_attempt }}
+        run: |
+          python -m pip install -c api/requirements-runtime.lock 'azure-storage-blob>=12.30.2,<13'
+          python scripts/archive_pick_evidence.py archive --attempt "$PICK_EVIDENCE_ATTEMPT"
 
       # An automatic recovery must NOT report green without publishing. The
       # parent handoff job below handles stale ordinary refreshes; the bounded

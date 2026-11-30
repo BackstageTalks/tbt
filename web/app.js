@@ -7549,20 +7549,32 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     }
     const data=view.data||{};
     const esc=value=>escapeHtml(String(value??'—'));
-    const number=(value,digits=0)=>Number.isFinite(value)?value.toLocaleString('sk-SK',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'—';
-    const percent=value=>Number.isFinite(value)?number(value*100,1)+' %':'—';
-    const time=value=>value?esc(fmtDate(value)+' · '+fmtTime(value)):'—';
-    const available=value=>value===true?'Dostupné pre oboch':value===false?'Nie pre oboch':'Nezaznamenané';
+    const number=(value,digits=0)=>Number.isFinite(value)?value.toLocaleString('sk-SK',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'Nedostupné';
+    const percent=value=>Number.isFinite(value)?number(value*100,1)+' %':'Nedostupné';
+    const time=value=>value?esc(fmtDate(value)+' · '+fmtTime(value)):'Nedostupné';
+    const available=value=>value===true?'Dostupné pre oboch':value===false?'Nie pre oboch':'Nedostupné';
     const tier={ 'sports_0.60':'Štandardný TOP výber (modelové skóre od 60 %)',
       ranked_core:'Štandardný výber',emergency_fill:'Núdzové doplnenie',low_odds_fill:'Doplnenie s nižším kurzom'};
     const renderPick=r=>{
       const title=(r.players||[]).join(' – ');
       const items=(r.signals||[]).map(s=>'<li>'+esc(s.label)+' · '+(s.selected_side?'v prospech tipu':'v prospech súpera')+'</li>').join('');
+      const rules=r.selector?.rule;
       const reason=r.section==='TOP'
-        ?(Object.hasOwn(tier,r.tier)?tier[r.tier]:'Presná vetva pravidiel sa pri tomto tipe nezachovala.')
-        :'VALUE kombinuje odhad BlinQ s blízkymi kurzami na oboch hráčov. Presné nastavenia filtrov pri tomto výbere nie sú k dispozícii.';
+        ?(Object.hasOwn(tier,r.tier)?tier[r.tier]:'Vetva TOP výberu je nedostupná.')
+        :'VALUE vyberá zápasy s blízkymi kurzami na oboch hráčov.';
+      const ruleDetails=rules?'<dl>'+
+        '<div><dt>Hranica odhadu</dt><dd>'+percent(rules.applied_min_probability)+'</dd></div>'+
+        '<div><dt>Minimálne pokrytie histórie</dt><dd>'+percent(rules.applied_min_data_depth)+'</dd></div>'+
+        '<div><dt>Minimum zápasov každého hráča na povrchu</dt><dd>'+number(rules.applied_min_surface_matches_each)+'</dd></div>'+
+        '<div><dt>Hranica kurzu</dt><dd>'+esc(rules.min_odds_inclusive===false?'> ':'≥ ')+number(rules.applied_min_odds,2)+'</dd></div>'+
+        '<div><dt>Poradie sekcií</dt><dd>'+esc((r.selector.section_priority||[]).join(' → '))+'</dd></div>'+
+        '<div><dt>Pravidlá použité pri výbere</dt><dd><details><summary>Zobraziť nastavenia</summary><pre class="admin-pick-raw">'+esc(JSON.stringify(r.selector,null,2))+'</pre></details></dd></div></dl>'
+        :'<p>Presné nastavenia výberu sú nedostupné.</p>';
+      const inputs=r.model_inputs?'<details><summary>Pôvodné vstupy modelu ('+Object.keys(r.model_inputs).length+')</summary><dl>'+
+        Object.entries(r.model_inputs).map(([key,value])=>'<div><dt>'+esc(key)+'</dt><dd>'+esc(value??'Nedostupné')+'</dd></div>').join('')+
+        '</dl></details>':'<p class="admin-detail-help">Presné vstupy modelu sú nedostupné.</p>';
       return '<details class="admin-pick-card"><summary><span><small>'+esc(r.section)+' · '+esc(r.competition)+'</small><strong>'+esc(title)+'</strong><span>Tip: '+esc(r.selection)+'</span></span><b>'+percent(r.display_probability)+'</b></summary>'+
-        '<div class="admin-pick-body"><div><h3>Prečo je v '+esc(r.section)+'</h3><p>'+esc(reason)+'</p><dl>'+
+        '<div class="admin-pick-body"><div><h3>Prečo je v '+esc(r.section)+'</h3><p>'+esc(reason)+'</p>'+ruleDetails+'<dl>'+
         '<div><dt>Zaznamenaný kurz</dt><dd>'+number(r.odds,2)+' · '+esc(r.odds_source||'zdroj nezaznamenaný')+'</dd></div>'+
         (r.section==='VALUE'?'<div><dt>Rozdiel kurzov oboch hráčov</dt><dd>'+percent(r.two_way_odds_gap)+'</dd></div>':'')+
         '<div><dt>Zachytenie kurzu</dt><dd>'+time(r.captured_at)+'</dd></div>'+
@@ -7572,11 +7584,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         '<div><dt>Surový odhad → zobrazený</dt><dd>'+percent(r.raw_probability)+' → '+percent(r.display_probability)+'</dd></div>'+
         '<div><dt>Pokrytie histórie</dt><dd>'+percent(r.depth)+'</dd></div>'+
         '<div><dt>Zápasy na povrchu (v poradí hráčov)</dt><dd>'+((r.surface_matches||[]).map(n=>number(n)).join(' / ')||'—')+'</dd></div>'+
+        '<div><dt>Servis a return</dt><dd>'+available(r.feature_availability?.serve_return_known_both)+'</dd></div>'+
         '<div><dt>Servis a return na povrchu</dt><dd>'+available(r.feature_availability?.surface_serve_return_known_both)+'</dd></div>'+
+        '<div><dt>Rebríček hráčov</dt><dd>'+available(r.feature_availability?.rank_values_known_both)+'</dd></div>'+
         '<div><dt>Model a čas predikcie</dt><dd>'+esc(r.model_version||'—')+' · '+time(r.created_at)+'</dd></div></dl>'+
         (r.adjustment_consistent===false?'<p role="alert">Zachované hodnoty úpravy pravdepodobnosti sa nezhodujú.</p>':'')+
         (items?'<p><strong>Uložené signály</strong> (orientačné, nie váhy modelu)</p><ul>'+items+'</ul>':'<p>Pôvodné signály sa nezachovali.</p>')+
-        '<p class="admin-detail-help">Presné vstupy a podiel jednotlivých faktorov na odhade nie sú v tomto zázname.</p></div></div></details>';
+        inputs+'</div></div></details>';
     };
     let content;
     if(view.status==='loading')content='<p role="status">Načítava sa potvrdená ponuka…</p>';

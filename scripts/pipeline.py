@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from _bootstrap import ROOT
+from comparator_artifact_io import write_comparator_artifact
 from morning_clock import morning_selection_now, morning_publication_delay
 from download_tennis_history import read_json, write_json
 from history_download_budget import LocalRequestBudget
@@ -82,20 +83,25 @@ from tbt.services.backtest_service import walk_forward_backtest
 from tbt.services.shadow_evaluation import update_shadow_ledger, build_shadow_report
 
 
-def _memory_checkpoint(phase: str) -> int:
+_STARTED = time.monotonic()
+
+
+def _memory_checkpoint(phase: str, *, collect=False) -> int:
     """Free unreachable objects and log process memory at a phase boundary.
 
     25.11.2026 the morning runner was lost after 69 min (suspected OOM); these
     lines show where RSS peaks. Never affects outputs; failures are ignored.
     """
     import gc
-    gc.collect()
+    if collect:
+        gc.collect()
     try:
         status = Path("/proc/self/status").read_text(encoding="utf-8")
         mem = {k: int(v.split()[0]) // 1024 for k, v in
                (line.split(":", 1) for line in status.splitlines()
                 if line.startswith(("VmRSS", "VmHWM")))}
-        print(json.dumps({"memory_checkpoint": phase, "rss_mib": mem.get("VmRSS"),
+        print(json.dumps({"memory_checkpoint": phase, "elapsed_s": round(time.monotonic() - _STARTED, 3),
+                          "rss_mib": mem.get("VmRSS"),
                           "peak_mib": mem.get("VmHWM")}), flush=True)
         return mem.get("VmHWM", 0)
     except (OSError, ValueError):
@@ -105,7 +111,7 @@ def _memory_checkpoint(phase: str) -> int:
 def _optional_allowed(phase):
     if os.getenv("MORNING_REFRESH", "").lower() != "true":
         return True
-    if _memory_checkpoint(phase) > 10 * 1024:
+    if _memory_checkpoint(phase, collect=True) > 10 * 1024:
         print(json.dumps({"warning": "morning_memory_budget", "skipped": phase}), flush=True)
         return False
     return True
@@ -814,7 +820,7 @@ def _publish_predictions(
     *, odds_report=None, ace_picks=None, ace_report=None, ace_winner_picks=None,
     sg_picks=None, sg_report=None, doubles_picks=None, doubles_report=None,
     doubles_matches=None, doubles_upcoming=None, prior_feed=None, prior_snapshot=None,
-    settlement_matches=None, comparator_artifact=None,
+    settlement_matches=None, comparator_path=None, pick_inputs=None,
     betting_day_start_hour=6, morning_refresh=False,
     champion_sha256=None, ace_shadow_rows=None, line_first_shadow_rows=None,
     paired_candidate_predictions=(), paired_candidate_path=None,
@@ -851,7 +857,14 @@ def _publish_predictions(
         doubles_picks=doubles_picks, doubles_report=doubles_report,
         public_offer_day=public_offer_day,
     )
-    paired_shadow_enabled = (os.getenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "").lower() == "true"
+    pick_drafts = {}
+    if morning_refresh and pick_inputs:
+        try:
+            from tbt.services.pick_evidence import collect_selected_evidence
+            pick_drafts = collect_selected_evidence(feed, pick_inputs)
+        except Exception as exc:
+            print(json.dumps({"warning": "pick_evidence_capture", "error_type": type(exc).__name__}), flush=True)
+    paired_shadow_enabled = (not morning_refresh and os.getenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "").lower() == "true"
                              and _optional_allowed("paired_capture"))
     paired_sections = {
         key: feed.get(key, []) for key in ("top_daily_picks", "prime_picks", "value_picks")
@@ -941,28 +954,17 @@ def _publish_predictions(
     write_json(store.directory / "feed.json", feed)
     write_json(store.directory / "daily_offer_snapshot.json", snapshot)
 
-    # Persist the complete pre-match singles selector universe for chronological
-    # replay. Monthly gzip partitions keep release asset count bounded while
-    # preserving every generated snapshot. Outcomes are deliberately absent.
-    archive_ready = False
-    try:
-        if not _optional_allowed("selection_diagnostics"):
-            raise MemoryError("morning memory budget")
+    bundle = [
+        store.directory / "ledger.json",
+        store.directory / "feed.json",
+        store.directory / "daily_offer_snapshot.json",
+    ]
+    if not morning_refresh:
         candidate_snapshot = clean(build_selection_candidate_snapshot(
             predictions, generated_at=now, public_offer_day=public_offer_day,
         ))
         candidate_month_path = store.directory / f"selection_candidates_{now:%Y-%m}.json.gz"
         candidate_history = {"schema": 1, "month": f"{now:%Y-%m}", "snapshots": []}
-        if morning_refresh and os.getenv("MORNING_REFRESH", "").lower() == "true":
-            if candidate_month_path.name in store._asset_names():
-                from tempfile import TemporaryDirectory
-                with TemporaryDirectory() as directory:
-                    reader = ReleaseStore(store.repository, store.tag, Path(directory))
-                    reader.download(extra_names=(candidate_month_path.name,), required_names=(candidate_month_path.name,))
-                    import shutil
-                    shutil.copyfile(reader.directory / candidate_month_path.name, candidate_month_path)
-            else:
-                candidate_month_path.unlink(missing_ok=True)
         if candidate_month_path.exists():
             with gzip.open(candidate_month_path, "rt", encoding="utf-8") as handle:
                 existing = json.load(handle)
@@ -1060,23 +1062,8 @@ def _publish_predictions(
         candidate_history["snapshots"].append(candidate_snapshot)
         with gzip.open(candidate_month_path, "wt", encoding="utf-8", compresslevel=6) as handle:
             json.dump(clean(candidate_history), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-        archive_ready = True
-    except Exception as exc:
-        if not morning_refresh:
-            raise
-        print(json.dumps({"warning": "selection_diagnostics_skipped", "error_type": type(exc).__name__}), flush=True)
-
-    bundle = [
-        store.directory / "ledger.json",
-        store.directory / "feed.json",
-        store.directory / "daily_offer_snapshot.json",
-    ]
-    if archive_ready and not morning_refresh:
         bundle.append(candidate_month_path)
-    if isinstance(comparator_artifact, dict):
-        comparator_path = store.directory / "comparator.json.gz"
-        with gzip.open(comparator_path, "wt", encoding="utf-8", compresslevel=6) as handle:
-            json.dump(clean(comparator_artifact), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    if comparator_path is not None:
         bundle.append(comparator_path)
     # Verify the sent/reserved TG contract at the native writer boundary,
     # after computing the candidate but immediately before remote mutation.
@@ -1094,16 +1081,16 @@ def _publish_predictions(
     store.upload_bundle(
         bundle,
         before_upload=_telegram_offer_before_upload,
-        remove_names=("comparator.json.gz",) if not isinstance(comparator_artifact, dict) else (),
+        remove_names=("comparator.json.gz",) if comparator_path is None else (),
     )
-    if not archive_ready:
-        return feed
     if morning_refresh:
         try:
-            store.upload_bundle([candidate_month_path])
+            from tbt.services.pick_evidence import write_pending_evidence
+            write_pending_evidence(store.directory, feed, pick_drafts)
         except Exception as exc:
-            print(json.dumps({"warning": "selection_archive_upload_failed", "error_type": type(exc).__name__}), flush=True)
-            return feed
+            print(json.dumps({"warning": "pick_evidence_spool", "error_type": type(exc).__name__}), flush=True)
+        _memory_checkpoint("prediction_publication")
+        return feed
     if paired_shadow_enabled:
         try:
             from paired_market_shadow import compare, verified_captures
@@ -1333,7 +1320,7 @@ def main():
         history_store.download()
     matches = load_partitions(history_dir)
     matches, history_safety = sanitize_history_identities(matches)
-    _memory_checkpoint("history_loaded")
+    _memory_checkpoint("history_loaded", collect=True)
     if history_safety.get("changed"):
         print(json.dumps({"history_safety": history_safety}, ensure_ascii=False), flush=True)
 
@@ -1958,12 +1945,14 @@ def main():
             doubles_history, doubles_upcoming, now=now
         )
         del doubles_history
-        _memory_checkpoint("doubles_built")
+        _memory_checkpoint("doubles_built", collect=True)
         doubles_odds_report = {}
         # Odds-first for ACES/DF/GAMES/SETS: obtain actual available offers
         # BEFORE evaluating their projection models. Match Winner continues to
         # use its independent qualification rules and shares cached payloads.
         prediction_now = datetime.now(timezone.utc)
+        pick_inputs = {} if args.morning_refresh else None
+        _memory_checkpoint("before_prediction")
         predictions, prediction_context = predict(
             model, matches, upcoming, now=prediction_now,
             atp_leaderboards=atp_leaderboards,
@@ -1971,8 +1960,13 @@ def main():
             wta_rank_history=wta_rank_history,
             wta_season_stats=wta_season_stats,
             return_context=True, quarantine=row_quarantine if args.morning_refresh else None,
+            input_evidence=pick_inputs,
         )
+        _memory_checkpoint("prediction_context_retained")
         comparator_artifact = None
+        comparator_path = None
+        comparator_report = {"available": False, "model_version": None, "players": 0,
+                             "active_window_days": None, "provider_requests_per_user_compare": 0}
         try:
             comparator_artifact = build_serving_artifact(
                 model,
@@ -1986,15 +1980,6 @@ def main():
                 cutoff=prediction_context["cutoff"],
                 replay_history=prediction_context["replay_history"],
             )
-            print(json.dumps({
-                "comparator_artifact": {
-                    "status": "ready",
-                    "model_version": comparator_artifact["model"]["model_version"],
-                    "players": comparator_artifact["source"]["players"],
-                    "canonical_matches_replayed": comparator_artifact["source"]["canonical_matches_replayed"],
-                    "provider_requests_per_user_compare": 0,
-                }
-            }, ensure_ascii=False), flush=True)
         except Exception as exc:
             # Comparator is an isolated read-only product surface. A failure must
             # not take down the already-governed prediction publication path.
@@ -2002,6 +1987,33 @@ def main():
                 "warning": "comparator_artifact_unavailable",
                 "detail": str(exc)[:500],
             }, ensure_ascii=False), flush=True)
+        finally:
+            _memory_checkpoint("before_prediction_context_release")
+            del prediction_context
+        _memory_checkpoint("prediction_context_released", collect=True)
+        if comparator_artifact is not None:
+            try:
+                path = prediction_dir / "comparator.json.gz"
+                write_comparator_artifact(path, comparator_artifact, clean=clean)
+                comparator_path = path
+                comparator_report = {
+                    "available": True,
+                    "model_version": comparator_artifact["model"]["model_version"],
+                    "players": comparator_artifact["source"]["players"],
+                    "active_window_days": comparator_artifact["source"]["active_window_days"],
+                    "provider_requests_per_user_compare": 0,
+                }
+                print(json.dumps({"comparator_artifact": {
+                    **comparator_report, "status": "ready",
+                    "canonical_matches_replayed": comparator_artifact["source"]["canonical_matches_replayed"],
+                }}), flush=True)
+            except Exception as exc:
+                print(json.dumps({"warning": "comparator_artifact_write_failed",
+                                  "error_type": type(exc).__name__}), flush=True)
+            finally:
+                _memory_checkpoint("before_comparator_artifact_release")
+                del comparator_artifact
+            _memory_checkpoint("comparator_serialized_and_released", collect=True)
 
         # Score the exact same pre-match fixtures with the private challenger.
         # Only the first snapshot for a model-pair/fixture is retained. Results
@@ -2146,7 +2158,7 @@ def main():
         if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
             try:
                 from tbt.services.offer_shadow import build_ace_shadow
-                _memory_checkpoint("before_ace_shadow")
+                _memory_checkpoint("before_ace_shadow", collect=True)
                 ace_shadow_rows = build_ace_shadow(
                     matches, _today_offer_predictions(ace_predictions, selection_now),
                     now=selection_now,
@@ -2397,7 +2409,7 @@ def main():
         # (0 new provider requests); never feeds the champion or TOP/Value.
         if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
             try:
-                _memory_checkpoint("before_line_first_shadow")
+                _memory_checkpoint("before_line_first_shadow", collect=True)
                 from aces_line_first import project_candidates, select_candidate
                 from stage_aces_offer_cdb import load_cdb_report
                 candidate_now = datetime.now(timezone.utc)
@@ -2413,7 +2425,7 @@ def main():
                 from tbt.services.offer_shadow import line_first_rows
                 line_first_shadow_rows = line_first_rows(candidate_result["picks"], predictions)
                 del candidate_archive
-                _memory_checkpoint("after_line_first_shadow")
+                _memory_checkpoint("after_line_first_shadow", collect=True)
             except Exception as exc:
                 projection_odds_report["line_first_candidate"] = {
                     "status": "blocked", "error_type": type(exc).__name__,
@@ -2681,7 +2693,8 @@ def main():
         doubles_matches=doubles_completed, doubles_upcoming=doubles_upcoming,
         prior_feed=prior_feed, prior_snapshot=prior_snapshot,
         settlement_matches=settlement_history,
-        comparator_artifact=comparator_artifact,
+        comparator_path=comparator_path,
+        pick_inputs=pick_inputs,
         ace_shadow_rows=ace_shadow_rows,
         line_first_shadow_rows=line_first_shadow_rows,
         paired_candidate_predictions=challenger_predictions,
@@ -2763,22 +2776,7 @@ def main():
         "odds": odds_report or {},
         "settled": len(feed["results"]),
         "model": model.version,
-        "comparator": {
-            "available": isinstance(comparator_artifact, dict),
-            "model_version": (
-                (comparator_artifact.get("model") or {}).get("model_version")
-                if isinstance(comparator_artifact, dict) else None
-            ),
-            "players": (
-                (comparator_artifact.get("source") or {}).get("players", 0)
-                if isinstance(comparator_artifact, dict) else 0
-            ),
-            "active_window_days": (
-                (comparator_artifact.get("source") or {}).get("active_window_days")
-                if isinstance(comparator_artifact, dict) else None
-            ),
-            "provider_requests_per_user_compare": 0,
-        },
+        "comparator": comparator_report,
         "shadow": {
             "enabled": shadow_enabled,
             "challenger_model": challenger_version or None,
