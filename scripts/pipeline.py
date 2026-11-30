@@ -897,6 +897,26 @@ def _publish_predictions(
     paired_sections = {
         key: feed.get(key, []) for key in ("top_daily_picks", "prime_picks", "value_picks")
     } if paired_shadow_enabled else {}
+    handoff_dir = os.getenv("BLINQ_PAIRED_HANDOFF_DIR", "").strip()
+    if paired_requested and not paired_shadow_enabled and handoff_dir:
+        # Morning memory guard: defer the candidate pass to a fresh runner
+        # (post-publish job). Same champion rows, sections and clock.
+        try:
+            target = Path(handoff_dir)
+            target.mkdir(parents=True, exist_ok=True)
+            write_json(target / "handoff.json", clean({
+                "schema": 1,
+                "observed_at": now.isoformat(),
+                "public_offer_day": public_offer_day,
+                "champion_sha256": champion_sha256,
+                "champion_predictions": list(predictions),
+                "sections": {key: feed.get(key, []) for key in
+                             ("top_daily_picks", "prime_picks", "value_picks")},
+            }))
+            paired_status.update(status="DEFERRED_POST_PUBLISH", phase="paired_capture")
+        except Exception as exc:
+            print(json.dumps({"warning": "paired_handoff_write_failed",
+                              "error_type": type(exc).__name__}), flush=True)
     # Audit only aggregate publication gates: real-provider prices may exist
     # without enough model confidence, history, or a valid close-odds VALUE
     # quote. Never expose names, full provider payloads or private evidence.
@@ -2030,6 +2050,17 @@ def main():
         # BEFORE evaluating their projection models. Match Winner continues to
         # use its independent qualification rules and shares cached payloads.
         prediction_now = datetime.now(timezone.utc)
+        if args.morning_refresh and os.getenv("BLINQ_PAIRED_HANDOFF_DIR", "").strip():
+            try:
+                import pickle
+                handoff = Path(os.environ["BLINQ_PAIRED_HANDOFF_DIR"])
+                handoff.mkdir(parents=True, exist_ok=True)
+                with open(handoff / "upcoming.pkl", "wb") as handle:
+                    pickle.dump({"prediction_now": prediction_now, "upcoming": list(upcoming)},
+                                handle, protocol=5)
+            except Exception as exc:
+                print(json.dumps({"warning": "paired_upcoming_handoff_failed",
+                                  "error_type": type(exc).__name__}), flush=True)
         predictions, prediction_context = predict(
             model, matches, upcoming, now=prediction_now,
             atp_leaderboards=atp_leaderboards,

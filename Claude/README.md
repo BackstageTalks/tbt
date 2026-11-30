@@ -180,3 +180,8 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Podklad: 790 ATP/WTA 2025–26 (mm_consensus × sackmann): 1,50–1,60 = 69 %, s pohybom k favoritovi 74 %; nad 1,60 = 57 %.
 - Návrat: odstrániť variant z `VARIANTS`; produkcia sa nemení.
 - T24 kurzy: `odds_t24.py` + workflow `odds-t24-capture.yml` (11:17–17:17, 1 volanie RapidAPI/beh) zamrazí kurzy zajtrajška do tbt-data `odds_t24/DÁTUM.json` (prvý kurz vyhráva). Ranný beh ich pripojí (`player{1,2}_t24_odds`) a Istota porovná T24 vs ranný kurz. Chyba T24 nikdy nezastaví beh.
+
+## 2026-11-30 – paired shadow presunutý do post-publish jobu
+- Ranný beh (pamäťový guard) zapíše handoff: presné champion riadky, sekcie TOP/Prime/Value, hodiny, upcoming (artifact `blinq-paired-handoff-<run>`), stav `DEFERRED_POST_PUBLISH`.
+- Nový job `paired_shadow` (continue-on-error, bez provider requestov) na čerstvom runneri: kandidát predikuje rovnaké zápasy s rovnakým `prediction_now`, `build_capture`, zápis do tbt-data release `tbt-paired-shadow-v1` (`paired_market_shadow_YYYY-MM.json.gz`) + read-back hash.
+- Ranné tipy ani champion sa nemenia. Kill switch: repo var `TBT_PAIRED_MARKET_SHADOW_ENABLED` ≠ true. Rollback: revert PR.
