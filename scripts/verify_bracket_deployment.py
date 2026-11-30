@@ -16,7 +16,7 @@ import urllib.request
 
 
 ORIGIN = "https://agreeable-sky-011a7fe10.7.azurestaticapps.net"
-IMPLEMENTATION = "frozen_tracking_v2_persisted"
+IMPLEMENTATION = "frozen_tracking_v2_context"
 ASSETS = ("bracket.js", "bracket.css")
 
 

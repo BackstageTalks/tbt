@@ -10,7 +10,7 @@ import pytest
 
 import function_app as app
 from tbt.services.bracket_observations import ObservedBracketEvents
-from tbt.services import bracket as bracket_service, point_model_shadow
+from tbt.services import bracket as bracket_service, match_status, point_model_shadow
 
 
 NOW = datetime(2026, 11, 29, 10, tzinfo=timezone.utc)
@@ -194,7 +194,7 @@ def worker(monkeypatch):
         result = app.internal_match_status_worker.build().get_user_function()(request)
         return result.status_code, json.loads(result.get_body())
 
-    return SimpleNamespace(run=run, calls=calls, compared=model_result, clock=clock)
+    return SimpleNamespace(run=run, calls=calls, compared=model_result, clock=clock, status=stored_status)
 
 
 def real_bracket_storage(worker, monkeypatch):
@@ -241,6 +241,111 @@ def real_bracket_storage(worker, monkeypatch):
     return state
 
 
+@pytest.fixture
+def calendar_worker(worker, monkeypatch):
+    """Real scan/build/prediction/publication for the midnight, terminal-offer gap."""
+    now = NOW.replace(hour=23, minute=30)  # 00:30 next calendar day in Bratislava.
+    worker.clock[0] = now
+    worker.compared["generated_at"] = now.isoformat()
+    upcoming_at = (NOW + timedelta(days=1, hours=2)).isoformat()
+    upcoming = [{
+        "event_id": str(7 + index), "scheduled_at": upcoming_at,
+        "player1": {"id": str(10 + index * 2), "name": f"Upcoming A {index}"},
+        "player2": {"id": str(20 + index * 2), "name": f"Upcoming B {index}"},
+        "tour": "atp", "surface": "hard", "round_name": "Final",
+    } for index in range(79)]
+    issued = [{
+        "event_id": str(201 + index), "market": "match_winner", "publication_status": "published",
+        "scheduled_at": NOW.replace(hour=17).isoformat(),
+        "issued_at": NOW.replace(hour=7).isoformat(),
+        "player1": {"id": str(301 + index * 2), "name": f"Issued A {index}"},
+        "player2": {"id": str(302 + index * 2), "name": f"Issued B {index}"},
+        "winner_id": str(301 + index * 2), "selection_id": str(301 + index * 2),
+    } for index in range(8)]
+    feed = {"date": NOW.date().isoformat(), "top_daily_picks": issued, "upcoming": upcoming}
+    terminal = {row["event_id"]: {
+        "status": "win", "winner_id": row["winner_id"], "provider_status": "finished",
+        "provider_home_id": row["player1"]["id"], "provider_away_id": row["player2"]["id"],
+        "checked_at": NOW.replace(hour=20).isoformat(), "profit_units": .8,
+    } for row in issued}
+    worker.status.update({"statuses": deepcopy(terminal), "schedule_updates": {}})
+
+    def event(row):
+        return {
+            "id": int(row["event_id"]), "homeTeam": deepcopy(row["player1"]),
+            "awayTeam": deepcopy(row["player2"]), "status": {"type": "notstarted"},
+            "scheduled_at": row["scheduled_at"], "groundType": "Hardcourt outdoor", "bestOf": 3,
+            "tournament": {"id": 1200, "name": "Offline Calendar Open",
+                           "uniqueTournament": {"id": 12, "name": "Offline Calendar Open"},
+                           "category": {"id": 1, "name": "ATP"}},
+            "season": {"id": 34}, "roundInfo": {"name": "Final"},
+        }
+
+    state = {"feed": feed, "event": event, "events": [event(upcoming[0])], "daily_events": [],
+             "elapsed": 0.0, "after_scan_elapsed": 0.0, "scan_spent": 0,
+             "after_calendar_elapsed": None, "after_category_elapsed": None,
+             "budget_paused": False}
+    base_provider = app.RapidTennisClient
+
+    class CalendarProvider(base_provider):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.calendar_calls, self.category_calls, self.cup_calls, self.daily_calls = [], [], [], []
+
+        def request(self, name):
+            assert self.request_count < self.request_limit, "Provider headroom exceeded"
+            if name != "issued_calendar":
+                assert state["elapsed"] < 11.0, "A request started after the discovery deadline"
+            self.request_count += 1
+            worker.calls["order"].append(name)
+
+        def calendar_categories(self, day):
+            self.request("calendar")
+            self.calendar_calls.append(day)
+            if state["after_calendar_elapsed"] is not None:
+                state["elapsed"] = state["after_calendar_elapsed"]
+            return [{"id": 1, "name": "ATP"}, {"id": 2, "name": "WTA"}]
+
+        def category_events(self, category_id, day):
+            self.request("category")
+            self.category_calls.append((category_id, day))
+            if state["after_category_elapsed"] is not None:
+                state["elapsed"] = state["after_category_elapsed"]
+            return deepcopy(state["events"] if category_id == 1 else [])
+
+        def tournament_cup_trees(self, tournament, season):
+            self.request("cup")
+            self.cup_calls.append((tournament, season))
+            return {}  # Partial draw uses only observed, identified provider matches.
+
+        def events_for_status_day(self, day, **kwargs):
+            self.request("issued_calendar")
+            self.daily_calls.append((day, kwargs))
+            return deepcopy(state["daily_events"])
+
+    def real_scan(feed, provider, previous, **kwargs):
+        worker.calls["order"].append("scan")
+        worker.calls["scan"] = kwargs
+        result = match_status.scan_match_statuses(feed, provider, previous, now=worker.clock[0], **kwargs)
+        state["elapsed"] = state["after_scan_elapsed"]
+        provider.request_count += state["scan_spent"]
+        result["provider_requests"] += state["scan_spent"]
+        result["budget_paused"] = state["budget_paused"] or result["budget_paused"]
+        return result
+
+    def real_build(*args):
+        worker.calls["order"].append("build")
+        return bracket_service.build_feed(*args)
+
+    monkeypatch.setattr(app, "time", SimpleNamespace(monotonic=lambda: state["elapsed"]))
+    monkeypatch.setattr(app, "RapidTennisClient", CalendarProvider)
+    monkeypatch.setattr(app, "scan_match_statuses", real_scan)
+    monkeypatch.setattr(app, "build_bracket_feed", real_build)
+    monkeypatch.setattr(app, "_read_feed_with_confirmed_aces_ou", lambda: state["feed"])
+    state["storage"] = real_bracket_storage(worker, monkeypatch)
+    return SimpleNamespace(worker=worker, state=state, terminal=terminal)
+
+
 def test_worker_preserves_prediction_and_artifact_times_and_reports_verified_counts(worker):
     code, payload = worker.run()
     assert code == 200
@@ -253,6 +358,10 @@ def test_worker_preserves_prediction_and_artifact_times_and_reports_verified_cou
     assert payload["brackets"]["recorded"] == 1
     assert payload["brackets"]["editions"] == 1
     assert payload["brackets"]["inference_attempts"] == 1
+    diagnostics = payload["brackets"]["prediction_diagnostics"]
+    assert diagnostics["can_compare_calls"] == 1
+    assert diagnostics["budget_stop_reason"] is None
+    assert diagnostics["preparation_elapsed_ms"] == 0
     assert payload["brackets_readback_verified"] is True
     observed = worker.calls["scan"]["bracket_events"]
     assert isinstance(observed, ObservedBracketEvents)
@@ -419,6 +528,7 @@ def test_preparation_still_caps_inference_at_four_pairs(worker, monkeypatch):
     assert worker.calls["compared"] == 4
     assert payload["brackets"]["inference_attempts"] == 4
     assert payload["brackets"]["recorded"] == 4
+    assert payload["brackets"]["prediction_diagnostics"]["budget_stop_reason"] == "pair_limit"
 
 
 def test_inference_keeps_existing_wall_and_provider_limits(worker, monkeypatch):
@@ -429,10 +539,198 @@ def test_inference_keeps_existing_wall_and_provider_limits(worker, monkeypatch):
     assert worker.calls["compared"] == 0
     assert payload["brackets"]["recorded"] == 0
     assert payload["brackets"]["inference_attempts"] == 0
+    assert payload["brackets"]["prediction_diagnostics"]["budget_stop_reason"] == "worker_deadline"
     assert worker.calls["scan"]["max_wall_seconds"] == 22.0
     assert worker.calls["scan"]["max_near_checks"] == 20
     client = worker.calls["client"]
     assert (client.request_limit, client.retry_attempts, client.client.timeout) == (24, 1, 4.0)
+
+
+def test_prediction_diagnostics_distinguish_local_preparation_deadline(worker, monkeypatch):
+    elapsed = [0.0]
+    original = app.update_bracket_predictions
+
+    def update(*args, **kwargs):
+        elapsed[0] = 2.1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(app, "time", SimpleNamespace(monotonic=lambda: elapsed[0]))
+    monkeypatch.setattr(app, "update_bracket_predictions", update)
+    code, payload = worker.run()
+    assert code == 200 and worker.calls["compared"] == 0
+    diagnostics = payload["brackets"]["prediction_diagnostics"]
+    assert diagnostics["can_compare_calls"] == 1
+    assert diagnostics["budget_stop_reason"] == "preparation_deadline"
+    assert diagnostics["preparation_elapsed_ms"] == 2100
+
+
+def test_no_prediction_context_is_distinct_from_exhausted_inference_budget(worker, monkeypatch):
+    original = app.build_bracket_feed
+
+    def build(*args):
+        snapshot, report = original(*args)
+        snapshot["tournaments"][0]["draws"][0]["rounds"][0]["matches"][0].pop("analysis_context")
+        return snapshot, report
+
+    monkeypatch.setattr(app, "build_bracket_feed", build)
+    code, payload = worker.run()
+    assert code == 200 and worker.calls["compared"] == 0
+    diagnostics = payload["brackets"]["prediction_diagnostics"]
+    assert diagnostics["can_compare_calls"] == 0
+    assert diagnostics["budget_stop_reason"] is None
+    assert payload["brackets"]["recorded"] == 0
+
+
+@pytest.mark.parametrize("category,tour", [("ITF Men", "atp"), ("ITF Women", "wta")])
+def test_normalized_feed_context_reaches_persisted_forecast_without_changing_issued_cohort(
+        calendar_worker, monkeypatch, category, tour):
+    worker, state = calendar_worker.worker, calendar_worker.state
+    event = state["events"][0]
+    event.pop("bestOf")
+    event["tournament"]["category"]["name"] = category
+    row = state["feed"]["upcoming"][0]
+    row.update(tour=tour.upper(), tournament="Offline Calendar Open", tournament_logo_id="12",
+               competition="ITF", round="Final", best_of=3, best_of_source=f"inferred_{tour}_standard")
+    before = deepcopy(state["feed"])
+    compare = app.compare_from_artifact
+
+    def checked_compare(*args, **kwargs):
+        assert kwargs["tour"] == tour and kwargs["best_of"] == 3 and kwargs["surface"] == "hard"
+        return compare(*args, **kwargs)
+
+    monkeypatch.setattr(app, "compare_from_artifact", checked_compare)
+    code, payload = worker.run()
+    assert code == 200 and payload["brackets"]["recorded"] == 1
+    assert payload["brackets"]["inference_attempts"] == worker.calls["compared"] == 1
+    assert payload["brackets"]["prediction_diagnostics"]["budget_stop_reason"] is None
+    assert payload["brackets_readback_verified"] is True
+    assert payload["tracked"] == payload["terminal"] == 8
+    assert payload["statuses"] == calendar_worker.terminal and state["feed"] == before
+    record = bracket_service.load_bracket_snapshot()["prediction_history"]["12:34"]["predictions"]["7:10:20"]
+    assert record["source"] == "comparator" and record["probability"] == .67
+    assert record["outcome"] == "pending"
+
+
+def test_generic_upcoming_gets_persisted_prediction_when_all_eight_issued_picks_are_terminal(calendar_worker):
+    worker, state = calendar_worker.worker, calendar_worker.state
+    original_feed = deepcopy(state["feed"])
+    assert len(match_status.prediction_rows(state["feed"], now=worker.clock[0])) == 8
+    code, payload = worker.run()
+    assert code == 200
+    assert payload["tracked"] == payload["terminal"] == 8
+    assert payload["due"] == payload["newly_resolved"] == 0
+    assert payload["statuses"] == calendar_worker.terminal
+    assert state["feed"] == original_feed, "Bracket discovery cannot change issued offers or their KPI cohort"
+    discovery = payload["brackets"]["discovery"]
+    client = worker.calls["client"]
+    assert discovery["future_targets"] == 79
+    assert discovery["matched"] == discovery["observed"] == 1
+    assert discovery["calendar_attempts"] == len(client.calendar_calls) == 1
+    assert discovery["category_attempts"] == len(client.category_calls) == 2
+    assert client.calendar_calls == [worker.clock[0].astimezone(bracket_service.BRATISLAVA).date()]
+    assert client.daily_calls == []
+    assert payload["provider_requests"] == client.request_count == 4  # Calendar + two categories + one draw.
+    assert payload["brackets"]["inference_attempts"] == worker.calls["compared"] == 1
+    assert payload["brackets"]["recorded"] == 1
+    assert payload["brackets_readback_verified"] is True
+    assert state["storage"]["uploads"] == 1 and state["storage"]["readbacks"] >= 1
+    persisted = bracket_service.load_bracket_snapshot()
+    record = persisted["prediction_history"]["12:34"]["predictions"]["7:10:20"]
+    assert record["source"] == "comparator" and record["probability"] == .67
+    assert record["outcome"] == "pending"
+    assert datetime.fromisoformat(record["first_persisted_at"]) < datetime.fromisoformat(record["scheduled_at"])
+    assert persisted["discovery_state"]
+
+
+@pytest.mark.parametrize("gate", ["deadline", "request_cap", "shared_budget"])
+def test_discovery_budget_skip_does_not_claim_generated_predictions(calendar_worker, gate):
+    worker, state = calendar_worker.worker, calendar_worker.state
+    if gate == "deadline":
+        state["after_scan_elapsed"] = 11.0
+    elif gate == "request_cap":
+        state["scan_spent"] = 24
+    else:
+        state["budget_paused"] = True
+    code, payload = worker.run()
+    assert code == 200
+    client = worker.calls["client"]
+    assert client.calendar_calls == client.category_calls == client.cup_calls == []
+    assert payload["brackets"]["discovery"]["status"] == "budget_skipped"
+    assert payload["brackets"]["discovery"]["budget_skipped"] is True
+    assert payload["brackets"]["inference_attempts"] == worker.calls["compared"] == 0
+    assert payload["brackets"]["recorded"] == 0
+    assert payload["provider_requests"] == state["scan_spent"]
+    assert payload["tracked"] == payload["terminal"] == 8
+    assert payload["statuses"] == calendar_worker.terminal
+
+
+def test_discovery_last_request_slot_does_not_overrun_into_category_or_cup_fetch(calendar_worker):
+    worker, state = calendar_worker.worker, calendar_worker.state
+    state["scan_spent"] = 23
+    code, payload = worker.run()
+    assert code == 200
+    client = worker.calls["client"]
+    assert len(client.calendar_calls) == 1
+    assert client.category_calls == client.cup_calls == []
+    assert payload["provider_requests"] == client.request_count == 24
+    assert payload["brackets"]["discovery"]["budget_skipped"] is True
+    assert payload["brackets"]["inference_attempts"] == payload["brackets"]["recorded"] == 0
+
+
+def test_discovery_stops_requests_at_deadline_but_keeps_observed_prediction_within_inference_window(calendar_worker):
+    worker, state = calendar_worker.worker, calendar_worker.state
+    state["after_scan_elapsed"] = 10.0
+    state["after_category_elapsed"] = 14.0  # Existing four-second provider timeout budget.
+    code, payload = worker.run()
+    assert code == 200
+    client = worker.calls["client"]
+    assert len(client.calendar_calls) == len(client.category_calls) == 1
+    assert client.cup_calls == []
+    assert payload["provider_requests"] == client.request_count == 2
+    assert payload["brackets"]["discovery"]["budget_skipped"] is True
+    assert payload["brackets"]["inference_attempts"] == payload["brackets"]["recorded"] == 1
+    assert payload["brackets_readback_verified"] is True
+
+
+def test_issued_prestart_calendar_shares_generic_event_without_extra_discovery_requests(calendar_worker):
+    worker, state = calendar_worker.worker, calendar_worker.state
+    generic = deepcopy(state["feed"]["upcoming"][0])
+    issued = {
+        **deepcopy(generic), "event_id": "107", "market": "match_winner", "publication_status": "published",
+        "scheduled_at": (worker.clock[0] + timedelta(minutes=30)).isoformat(),
+        "player1": {"id": "30", "name": "Issued Upcoming A"},
+        "player2": {"id": "40", "name": "Issued Upcoming B"},
+        "winner_id": "30", "selection_id": "30", "model_version": "issued-model", "blinq_probability": .64,
+        "generated_at": (worker.clock[0] - timedelta(minutes=20)).isoformat(),
+        "issued_at": (worker.clock[0] - timedelta(minutes=15)).isoformat(),
+    }
+    state["feed"] = {"top_daily_picks": [issued], "upcoming": [generic]}
+    state["daily_events"] = [state["event"](issued), state["event"](generic)]
+    worker.status.clear()
+    worker.status.update({"statuses": {}, "schedule_updates": {}})
+    code, payload = worker.run()
+    assert code == 200
+    assert payload["tracked"] == payload["prestart_verified"] == 1
+    assert payload["terminal"] == payload["due"] == 0
+    assert set(payload["schedule_updates"]) == {"107"}
+    assert payload["statuses"] == {}
+    client = worker.calls["client"]
+    assert len(client.daily_calls) == 1
+    assert client.calendar_calls == client.category_calls == []
+    discovery = payload["brackets"]["discovery"]
+    assert discovery["status"] == "already_observed"
+    assert discovery["calendar_attempts"] == discovery["category_attempts"] == 0
+    observed = worker.calls["scan"]["bracket_events"]
+    assert set(observed) == {"7", "107"}
+    assert observed.get_observed_at("7") == observed.get_observed_at("107") == worker.clock[0]
+    assert payload["provider_requests"] == client.request_count == 2  # Existing issued calendar + one cup tree.
+    assert worker.calls["compared"] == 1
+    assert payload["brackets"]["recorded"] == 2
+    assert payload["brackets_readback_verified"] is True
+    persisted = bracket_service.load_bracket_snapshot()
+    records = persisted["prediction_history"]["12:34"]["predictions"]
+    assert records["7:10:20"]["source"] == "comparator"
+    assert records["107:30:40"]["source"] == "offer"
 
 
 @pytest.fixture
@@ -493,7 +791,7 @@ def test_bracket_readback_reports_only_validated_typed_aggregates_without_writes
     code, payload = readback.run()
     assert code == 200
     assert payload == {
-        "ok": True, "implementation": "frozen_tracking_v2_persisted", "snapshot_available": True,
+        "ok": True, "implementation": "frozen_tracking_v2_context", "snapshot_available": True,
         "date": NOW.date().isoformat(), "editions": 1, "recorded": 1,
         "summary": {"correct": 0, "incorrect": 0, "evaluated": 0, "pending": 0, "excluded": 1},
     }
@@ -507,7 +805,7 @@ def test_bracket_readback_reports_only_validated_typed_aggregates_without_writes
 def test_bracket_readback_empty_snapshot_proves_runtime_without_claiming_predictions(readback):
     code, payload = readback.run()
     assert code == 200
-    assert payload["implementation"] == "frozen_tracking_v2_persisted"
+    assert payload["implementation"] == "frozen_tracking_v2_context"
     assert payload["snapshot_available"] is False and payload["date"] is None
     assert payload["editions"] == payload["recorded"] == 0
     assert payload["summary"] == {"correct": 0, "incorrect": 0, "evaluated": 0, "pending": 0, "excluded": 0}

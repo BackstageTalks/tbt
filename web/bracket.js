@@ -255,7 +255,7 @@
     let disconnected = false;
     const layout = () => {
       scheduled = 0;
-      if (disconnected || !board.isConnected) return;
+      if (disconnected || !board.isConnected || window.matchMedia?.('(max-width: 600px)').matches) return;
       const gap = 16;
       const groups = rounds.map(round => [...round.children]);
       const boardTop = board.getBoundingClientRect().top;
@@ -327,6 +327,22 @@
     let selected = Math.min(view.position?.round || 0, rounds.length - 1);
     let pinned = true;
     const buttons = [];
+    const compact = window.matchMedia('(max-width: 600px)');
+    const fitRound = () => {
+      if (!compact.matches) {
+        viewport.style.removeProperty('--bracket-compact-height');
+        return;
+      }
+      const column = columns.children[selected];
+      if (!column) return;
+      const frame = columns.getBoundingClientRect();
+      const active = column.getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(columns).paddingBottom) || 0;
+      const height = Math.ceil(active.bottom - frame.top + pad) + 'px';
+      if (viewport.style.getPropertyValue('--bracket-compact-height') !== height) {
+        viewport.style.setProperty('--bracket-compact-height', height);
+      }
+    };
     const select = index => {
       selected = index;
       buttons.forEach((button, i) => {
@@ -341,6 +357,7 @@
         else if (box.right > frame.right) nav.scrollLeft += box.right - frame.right;
       }
       view.position = { key: selectedTournament + '/' + selectedDraw, round: index, left: viewport.scrollLeft };
+      fitRound();
     };
     const go = index => {
       pinned = true;
@@ -367,7 +384,7 @@
     const unpin = () => { pinned = false; };
     for (const name of ['pointerdown', 'wheel', 'touchstart', 'keydown']) viewport.addEventListener(name, unpin, { passive: true });
     viewport.addEventListener('scroll', () => {
-      if (!pinned) {
+      if (!pinned || compact.matches && viewport.scrollLeft !== view.position?.left) {
         const starts = [...columns.querySelectorAll('.bracket-round')].map(column => column.offsetLeft - columns.children[0].offsetLeft);
         let nearest = 0;
         starts.forEach((start, index) => { if (Math.abs(start - viewport.scrollLeft) < Math.abs(starts[nearest] - viewport.scrollLeft)) nearest = index; });
@@ -375,17 +392,29 @@
         select(nearest);
       } else if (view.position) view.position.left = viewport.scrollLeft;
     }, { passive: true });
+    viewport.addEventListener('focusin', event => {
+      if (!compact.matches) return;
+      const column = event.target.closest('.bracket-round');
+      const index = [...columns.children].indexOf(column);
+      if (index >= 0 && index < rounds.length && index !== selected) {
+        go(index);
+        viewport.scrollTop = 0;
+      }
+    });
     panel.insertBefore(nav, viewport);
     const savedLeft = view.position?.left || 0;
     viewport.scrollLeft = savedLeft;
     select(selected);
     let previousWidth = viewport.clientWidth;
     const observer = new ResizeObserver(() => {
-      if (viewport.clientWidth === previousWidth || !viewport.isConnected) return;
-      previousWidth = viewport.clientWidth;
-      go(selected);
+      if (!viewport.isConnected) return;
+      if (viewport.clientWidth !== previousWidth) {
+        previousWidth = viewport.clientWidth;
+        go(selected);
+      } else fitRound();
     });
     observer.observe(viewport);
+    for (const column of [...columns.children].slice(0, rounds.length)) observer.observe(column);
     return observer;
   }
 
