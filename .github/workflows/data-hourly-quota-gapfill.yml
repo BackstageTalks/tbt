@@ -239,8 +239,8 @@ jobs:
 
 
           # Wait for both an available canonical writer and a safe time window.
-          # An occupied writer close to reset must NOT consume the previous
-          # day's stale budget or expire before the next permitted window.
+          # An occupied writer can resume only before this run's launch
+          # deadline. The next provider day gets its own independent tick.
           # The bounded runner wait never steals/releases the CDB lock.
           retry_deadline = min(now + timedelta(hours=5, minutes=40), launch_deadline)
           if DRY_RUN:
