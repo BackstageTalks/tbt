@@ -69,7 +69,8 @@ class FortunaCapture(unittest.TestCase):
                 self.assertEqual(event["aces_markets"][0]["verified_pairs"], [])
 
     def test_rejects_live_missing_cards_ambiguous_names_and_wrong_url(self):
-        for source in (html().replace('data-id=', 'data-is-live="true" data-id=', 1),+                       html(markets=[]), html(players=("Ben Shelton", "Ben Shelton"))):
+        for source in (html().replace('data-id=', 'data-is-live="true" data-id=', 1),
+                       html(markets=[]), html(players=("Ben Shelton", "Ben Shelton"))):
             with self.assertRaises(ValueError):
                 self.parse(source)
         for url in (URL.replace('www.ifortuna.sk', 'evil.example'), URL + '?live=true',

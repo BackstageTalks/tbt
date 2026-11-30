@@ -271,7 +271,8 @@ def _pairs(card, players):
 def parse_detail(html, url, captured_at):
     if (not is_detail_url(url) or not isinstance(captured_at, datetime)
             or captured_at.tzinfo is None or not isinstance(html, str)):
-        raise ValueError("invalid_fortuna_source")+    raw = html.encode("utf-8")
+        raise ValueError("invalid_fortuna_source")
+    raw = html.encode("utf-8")
     if not 0 < len(raw) <= MAX_HTML_BYTES:
         raise ValueError("oversized_or_empty_html")
     page = _Detail()
