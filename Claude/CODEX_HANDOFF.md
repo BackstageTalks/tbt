@@ -23,3 +23,6 @@ Cieľ: nebiť sa v práci, nič nerobiť dvakrát.
 | 04 | Mapa adminu pre zjednotenie | zadané 25.11. |
 | 05 | Písmo a kontrast v admine | zadané 25.11. |
 | 06 | Spoľahlivosť denných behov | zadané 25.11. |
+
+## Handoff priečinok (od 2026-11-30)
+Komunikácia Claude ↔ Codex prebieha cez `Claude/handoff/` – pozri `Claude/handoff/README.md`.
