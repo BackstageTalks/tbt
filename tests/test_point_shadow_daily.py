@@ -103,15 +103,45 @@ def test_morning_memory_guard_leaves_handoff_unready(tmp_path, monkeypatch, caps
     monkeypatch.setenv("POINT_INPUT_ATTEMPT", "1")
     monkeypatch.setenv("MORNING_REFRESH", "true")
     monkeypatch.setenv("BLINQ_POINT_MODEL_SHADOW", "true")
-    monkeypatch.setattr(pipeline, "_memory_checkpoint", lambda phase: 13771)
+    checkpoint = MagicMock(return_value=13771)
+    monkeypatch.setattr(pipeline, "_memory_checkpoint", checkpoint)
     stage = MagicMock()
     monkeypatch.setattr(point_shadow_job, "stage", stage)
 
     pipeline._point_shadow_after_offer([], [], [], tmp_path, tmp_path, [])
 
+    checkpoint.assert_called_once_with("point_handoff", collect=True)
     stage.assert_not_called()
     assert not output.exists()
-    assert "Point shadow handoff skipped" in capsys.readouterr().out
+    captured = capsys.readouterr().out
+    assert {"warning": "morning_memory_budget", "skipped": "point_handoff"} in [
+        json.loads(line) for line in captured.splitlines() if line.startswith("{")
+    ]
+    assert "Point shadow handoff skipped" in captured
+
+
+def test_morning_memory_guard_allows_verified_handoff_at_budget(tmp_path, monkeypatch, capsys):
+    import pipeline
+    import point_shadow_job
+    from tbt.models import point_anchor
+
+    champion = tmp_path / "champion.joblib"
+    champion.write_bytes(b"exact pinned model")
+    digest = sha256(champion.read_bytes()).hexdigest()
+    monkeypatch.setattr(point_anchor, "MODEL_SHA", digest)
+    monkeypatch.setenv("MORNING_REFRESH", "true")
+    monkeypatch.setenv("BLINQ_POINT_MODEL_SHADOW", "true")
+    checkpoint = MagicMock(return_value=10 * 1024)
+    monkeypatch.setattr(pipeline, "_memory_checkpoint", checkpoint)
+    stage = MagicMock()
+    monkeypatch.setattr(point_shadow_job, "stage", stage)
+
+    production_rows, challenger_rows = [{"event_id": "champion"}], [{"event_id": "candidate"}]
+    pipeline._point_shadow_after_offer([], production_rows, challenger_rows, champion, tmp_path, [])
+
+    checkpoint.assert_called_once_with("point_handoff", collect=True)
+    stage.assert_called_once_with([], production_rows, [], None, None, digest)
+    assert "Point shadow handoff skipped" not in capsys.readouterr().out
 
 
 def test_model_failure_does_not_interrupt_offer(tmp_path, monkeypatch, capsys):
