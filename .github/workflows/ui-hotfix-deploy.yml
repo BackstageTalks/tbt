@@ -34,8 +34,8 @@ jobs:
           git fetch origin main --depth=1
           latest="$(git rev-parse origin/main)"
           current="$(git rev-parse HEAD)"
-          test "$current" = "$latest"
-          test "$GITHUB_SHA" = "$latest"
+          test "$current" = "$GITHUB_SHA"
+          test "$GITHUB_SHA" = "$latest" || bash scripts/main_equivalent.sh "$GITHUB_SHA"
 
       - name: Prepare immutable serving feed
         env:

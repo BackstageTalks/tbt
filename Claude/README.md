@@ -180,3 +180,6 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Podklad: 790 ATP/WTA 2025–26 (mm_consensus × sackmann): 1,50–1,60 = 69 %, s pohybom k favoritovi 74 %; nad 1,60 = 57 %.
 - Návrat: odstrániť variant z `VARIANTS`; produkcia sa nemení.
 - T24 kurzy: `odds_t24.py` + workflow `odds-t24-capture.yml` (11:17–17:17, 1 volanie RapidAPI/beh) zamrazí kurzy zajtrajška do tbt-data `odds_t24/DÁTUM.json` (prvý kurz vyhráva). Ranný beh ich pripojí (`player{1,2}_t24_odds`) a Istota porovná T24 vs ranný kurz. Chyba T24 nikdy nezastaví beh.
+
+## 2026-11-30 – handoff commity nespúšťajú nasadenie
+- `ci.yml` paths-ignore `Claude/handoff/**`; guardy čerstvého main (ci.yml, ui-hotfix-deploy.yml) akceptujú main, ktorý je vpred len o handoff poznámky (`scripts/main_equivalent.sh`), aby handoff commit nezrušil rozbehnuté nasadenie aplikácie. Rollback: revert PR.

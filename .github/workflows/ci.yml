@@ -22,6 +22,8 @@ on:
       - '.github/cdb-service-complements-audit-request.json'
       # One-shot CDB 2026 full integrity readback uses its own read-only workflow.
       - '.github/cdb-2026-current-identity-readback-request.json'
+      # Claude <-> Codex handoff notes: documentation only, never redeploy.
+      - 'Claude/handoff/**'
   pull_request:
   workflow_dispatch:
 
@@ -84,7 +86,7 @@ jobs:
           main_sha="$(git rev-parse origin/main)"
           echo "Workflow SHA: $GITHUB_SHA"
           echo "Current main: $main_sha"
-          if [[ "$GITHUB_SHA" != "$main_sha" ]]; then
+          if [[ "$GITHUB_SHA" != "$main_sha" ]] && ! bash scripts/main_equivalent.sh "$GITHUB_SHA"; then
             echo "::error::STALE CI RUN: this workflow is attached to $GITHUB_SHA, while current main is $main_sha. Do not use Re-run jobs on an old run; start a fresh run from current main."
             exit 42
           fi
@@ -598,7 +600,7 @@ jobs:
           git fetch origin main --depth=1
           latest="$(git rev-parse origin/main)"
           current="$(git rev-parse HEAD)"
-          if [[ "$current" != "$latest" || "$GITHUB_SHA" != "$latest" ]]; then
+          if [[ "$current" != "$GITHUB_SHA" ]] || { [[ "$GITHUB_SHA" != "$latest" ]] && ! bash scripts/main_equivalent.sh "$GITHUB_SHA"; }; then
             echo "::error::STALE DEPLOY: checkout=$current, workflow=$GITHUB_SHA, main=$latest"
             exit 42
           fi
