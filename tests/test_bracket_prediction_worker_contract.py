@@ -642,6 +642,38 @@ def test_generic_upcoming_gets_persisted_prediction_when_all_eight_issued_picks_
     assert persisted["discovery_state"]
 
 
+@pytest.mark.parametrize("category,tour", [("ITF Men", "atp"), ("ITF Women", "wta"), ("ATP Challenger", "atp")])
+def test_extra_observed_future_match_without_feed_row_reaches_persisted_forecast(calendar_worker, category, tour):
+    worker, state = calendar_worker.worker, calendar_worker.state
+    # The category response also contains a new fixture absent from the issued
+    # and upcoming feed. Its edition is already identified by the original row.
+    event = deepcopy(state["events"][0])
+    event.update(id=900, homeTeam={"id": 910, "name": "Discovered One"},
+                 awayTeam={"id": 920, "name": "Discovered Two"})
+    event.pop("bestOf")
+    event["tournament"]["category"]["name"] = category
+    state["events"][0].update(status={"type": "finished"}, winnerCode=1)
+    state["events"][0].pop("bestOf")  # No explicit edition context to inherit.
+    state["events"].append(event)
+    worker.compared["winner"]["player_id"] = "910"
+    before = deepcopy(state["feed"])
+    assert all(row["event_id"] != "900" for row in state["feed"]["upcoming"])
+
+    code, payload = worker.run()
+    assert code == 200 and payload["brackets"]["recorded"] == 1
+    assert payload["brackets"]["inference_attempts"] == worker.calls["compared"] == 1
+    assert payload["brackets"]["prediction_diagnostics"]["normalized_prematch_context"] == 1
+    assert payload["brackets_readback_verified"] is True
+    assert payload["provider_requests"] == worker.calls["client"].request_count == 4
+    assert payload["tracked"] == payload["terminal"] == 8
+    assert payload["statuses"] == calendar_worker.terminal and state["feed"] == before
+    record = bracket_service.load_bracket_snapshot()["prediction_history"]["12:34"]["predictions"]["900:910:920"]
+    assert record["source"] == "comparator" and record["probability"] == .67 and record["outcome"] == "pending"
+    assert record["forecast_context"]["source"] == "normalized_prematch_event"
+    assert record["forecast_context"]["tour"] == tour and record["forecast_context"]["best_of"] == 3
+    assert datetime.fromisoformat(record["first_persisted_at"]) < datetime.fromisoformat(record["scheduled_at"])
+
+
 @pytest.mark.parametrize("gate", ["deadline", "request_cap", "shared_budget"])
 def test_discovery_budget_skip_does_not_claim_generated_predictions(calendar_worker, gate):
     worker, state = calendar_worker.worker, calendar_worker.state
