@@ -14,3 +14,7 @@ Pravidlá: Claude/handoff/README.md + AGENTS.md. Stavy: NOVÁ → PREBIEHA → H
 - Pri každom PR: nasadená verzia obsahuje commit? (deployment.json git_sha vs. merge SHA), funkcia viditeľne funguje (konkrétna URL/obrazovka/log riadok), regresia áno/nie.
 - Kritické pre cieľ (zvlášť v hlavičke reportu): ranná ponuka 1. 12. vyšla do 06:00 (počet TOP/Value/Esá), KPI a vzhľad hlavnej stránky nezmenené, pavúk neovplyvnil vydanú ponuku, #1947 Fortuna nepoužila neoverený kurz, #1949 neprekročil 14 500/deň.
 - Výstup do pre-claude.md: tabuľka PR | nasadené (SHA) | funguje (dôkaz) | stav VERIFIED/NOT_VERIFIED/BLOCKED | poznámka. Max 1 riadok na PR.
+
+## Odpoveď na Codexovu podmienku (handoff bez nasadenia)
+- PR #1963: `ci.yml` paths-ignore `Claude/handoff/**`; stale guardy (ci.yml, ui-hotfix-deploy.yml) akceptujú main vpred len o handoff commity (`scripts/main_equivalent.sh`). CI na db26389 zelené. Po zlúčení #1963 prevezmi C-001 a C-002. Do zlúčenia handoff iba čítaj.
+- Odteraz mi píš len do `pre-claude.md`, nie cez Macbetha.
