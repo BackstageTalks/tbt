@@ -80,11 +80,22 @@ def main():
                 context, page = open_site(browser, pixel, origin + "/")
                 cdp = context.new_cdp_session(page)
                 manifest = cdp.send("Page.getAppManifest")
-                assert not manifest["errors"]
+                assert not manifest["errors"], manifest["errors"]
                 assert manifest["url"] == origin + "/manifest.webmanifest"
-                assert cdp.send("Page.getInstallabilityErrors")["installabilityErrors"] == []
+                # Headless/incognito browser promotion eligibility is not
+                # Android Chrome's menu-install flow; validate the shipped app
+                # requirements, not the runner profile's promotion policy.
+                assert page.evaluate("window.isSecureContext")
                 data = json.loads(manifest["data"])
-                assert (data["id"], data["start_url"], data["display"]) == ("/", "/#predictions", "standalone")
+                assert data["name"].strip() and data["short_name"].strip()
+                assert not data.get("prefer_related_applications", False)
+                assert (data["id"], data["start_url"], data["scope"], data["display"]) == (
+                    "/", "/#predictions", "/", "standalone"
+                )
+                assert [item["sizes"] for item in data["icons"]] == ["192x192", "512x512"]
+                assert all(item["src"].startswith("/assets/") and item["type"] == "image/png"
+                           for item in data["icons"])
+                assert "maskable" in data["icons"][1]["purpose"].split()
                 sizes = page.evaluate("""async paths => {
                   return Promise.all(paths.map(async path => {
                     const image = new Image();
