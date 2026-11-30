@@ -246,10 +246,85 @@
   const requestedLocale = String(new URLSearchParams(location.search).get('lang')||'').toLowerCase();
   // v6.5.13: the public site is Slovak-first. Czech and English are optional public mutations.
   // Internal identifiers, API payloads and Admin remain English.
-  const locale = ['sk','cz','en'].includes(requestedLocale) ? requestedLocale : 'sk';
-  const localeTag = ({sk:'sk-SK',cz:'cs-CZ',en:'en-GB'})[locale] || 'sk-SK';
+  const locale = ['sk','cz','en','de','pl','hu'].includes(requestedLocale) ? requestedLocale : 'sk';
+  const localeTag = ({sk:'sk-SK',cz:'cs-CZ',en:'en-GB',de:'de-DE',pl:'pl-PL',hu:'hu-HU'})[locale] || 'sk-SK';
   document.documentElement.lang = locale==='cz' ? 'cs' : locale;
   const PUBLIC_TRANSLATIONS = {
+    hu: {
+      "LANGUAGE": "NYELV",
+      "Predictions": "Előrejelzések",
+      "Account": "Fiók",
+      "Dashboard": "Áttekintés",
+      "Results": "Eredmények",
+      "Statistics": "Statisztikák",
+      "Password": "Jelszó",
+      "Enter your password": "Add meg a jelszavad",
+      "Enter your email": "Add meg az e-mail-címed",
+      "Sign in": "Bejelentkezés",
+      "Sign out": "Kijelentkezés",
+      "Create account": "Fiók létrehozása",
+      "Forgot password": "Elfelejtett jelszó",
+      "Close": "Bezárás",
+      "Show": "Megjelenítés",
+      "Match analysis": "Mérkőzéselemzés",
+      "TIME": "IDŐ",
+      "TOURNAMENT": "TORNA",
+      "MATCH": "MÉRKŐZÉS",
+      "PREDICTION": "ELŐREJELZÉS",
+      "ODDS": "ODDSZ",
+      "PROJECTION": "BECSLÉS",
+      "CONFIDENCE": "BIZONYOSSÁG"
+    },
+    pl: {
+      "LANGUAGE": "JĘZYK",
+      "Predictions": "Prognozy",
+      "Account": "Konto",
+      "Dashboard": "Przegląd",
+      "Results": "Wyniki",
+      "Statistics": "Statystyki",
+      "Password": "Hasło",
+      "Enter your password": "Wpisz hasło",
+      "Enter your email": "Wpisz adres e-mail",
+      "Sign in": "Zaloguj się",
+      "Sign out": "Wyloguj się",
+      "Create account": "Utwórz konto",
+      "Forgot password": "Nie pamiętam hasła",
+      "Close": "Zamknij",
+      "Show": "Pokaż",
+      "Match analysis": "Analiza meczu",
+      "TIME": "CZAS",
+      "TOURNAMENT": "TURNIEJ",
+      "MATCH": "MECZ",
+      "PREDICTION": "PROGNOZA",
+      "ODDS": "KURS",
+      "PROJECTION": "PRZEWIDYWANIE",
+      "CONFIDENCE": "PEWNOŚĆ"
+    },
+    de: {
+      "LANGUAGE": "SPRACHE",
+      "Predictions": "Prognosen",
+      "Account": "Konto",
+      "Dashboard": "Übersicht",
+      "Results": "Ergebnisse",
+      "Statistics": "Statistik",
+      "Password": "Passwort",
+      "Enter your password": "Passwort eingeben",
+      "Enter your email": "E-Mail-Adresse eingeben",
+      "Sign in": "Anmelden",
+      "Sign out": "Abmelden",
+      "Create account": "Konto erstellen",
+      "Forgot password": "Passwort vergessen",
+      "Close": "Schließen",
+      "Show": "Anzeigen",
+      "Match analysis": "Spielanalyse",
+      "TIME": "ZEIT",
+      "TOURNAMENT": "TURNIER",
+      "MATCH": "SPIEL",
+      "PREDICTION": "PROGNOSE",
+      "ODDS": "QUOTE",
+      "PROJECTION": "PROJEKTION",
+      "CONFIDENCE": "KONFIDENZ"
+    },
     // English also translates legacy Slovak release/CMS strings. This keeps old
     // published runtime content readable while new public copy uses English as
     // the neutral source language for SK/CZ translation.
@@ -334,6 +409,10 @@
       .replace('s dennym FREE','s denným FREE');
     const dict=PUBLIC_TRANSLATIONS[locale]||{};
     if(Object.prototype.hasOwnProperty.call(dict,raw))return dict[raw];
+    if (['de','pl','hu'].includes(locale)) {
+      const english = PUBLIC_TRANSLATIONS.en[raw] || raw;
+      return window.blinqPublicText?.(raw) ?? dict[english] ?? english;
+    }
     let m=raw.match(/^(\d+) picks$/);if(m)return `${m[1]} ${locale==='cz'?'predikcí':'predikcií'}`;
     m=raw.match(/^(\d+) published$/);if(m)return `${m[1]} ${locale==='cz'?'publikovaných':'publikovaných'}`;
     m=raw.match(/^(\d+) settled$/);if(m)return `${m[1]} ${locale==='cz'?'vyhodnocených':'vyhodnotených'}`;
@@ -348,7 +427,7 @@
     const keys=String(path||'').split('.').filter(Boolean);
     const read=source=>{let node=source;for(const key of keys){if(!node||typeof node!=='object')return undefined;node=node[key];}return node;};
     let node=read(state.siteContent?.ui_copy);if(node===undefined)node=read(state.ui?.ui_copy);
-    if(node&&typeof node==='object'&&!Array.isArray(node)){const localized=node[locale]??node.sk??node.en;return localized==null?String(fallback??''):String(localized);}
+    if(node&&typeof node==='object'&&!Array.isArray(node)){const localized=node[locale]??(['de','pl','hu'].includes(locale)?node.en:node.sk)??node.sk??node.en;return localized==null?String(fallback??''):String(localized);}
     return node==null?String(fallback??''):String(node);
   }
   function uiCopyTemplate(path,fallback='',values={}){
@@ -3566,7 +3645,7 @@
     // about:blank popup did not trigger stylesheet requests in Chromium.
     // Keep private match content in memory, never in URL or storage.
     const markup=source.innerHTML;
-    const w=window.open('/match-popout.html','blinq_match_detail','popup=yes,width=980,height=900,resizable=yes,scrollbars=yes');
+    const w=window.open('/match-popout.html?lang='+encodeURIComponent(locale),'blinq_match_detail','popup=yes,width=980,height=900,resizable=yes,scrollbars=yes');
     if(!w){showStatus(lcopy('Popup was blocked by the browser.','Prehliadač zablokoval nové okno.','Prohlížeč zablokoval nové okno.'));return;}
     let populated=false;
     const populate=()=>{
