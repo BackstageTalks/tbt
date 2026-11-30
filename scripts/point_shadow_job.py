@@ -2,6 +2,7 @@
 import gzip
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,6 +26,10 @@ def blob():
 def stage(upcoming, predictions, history, sg, weather, digest):
     from tbt.models.point_model import competition
     from zoneinfo import ZoneInfo
+    output_path = os.getenv("GITHUB_OUTPUT")
+    attempt = os.getenv("POINT_INPUT_ATTEMPT", "")
+    if output_path and not re.fullmatch(r"[1-9][0-9]*", attempt):
+        raise ValueError("Point shadow handoff requires a valid workflow run attempt")
     zone = ZoneInfo("Europe/Bratislava")
     now = datetime.now(timezone.utc)
     wanted = {r["id"] for r in predictions}
@@ -58,6 +63,11 @@ def stage(upcoming, predictions, history, sg, weather, digest):
                     stream.write(json.dumps(m.to_storage_dict(), allow_nan=False) + "\n")
         with path.open("rb") as source:
             blob().upload_blob(source, overwrite=True)
+    # A memory-gated or failed producer must not schedule a consumer that can
+    # only look up a nonexistent blob. Do not claim readiness before upload.
+    if output_path:
+        with Path(output_path).open("a", encoding="utf-8") as output:
+            output.write(f"point_input_attempt={attempt}\n")
 
 
 def record(data):
