@@ -124,6 +124,9 @@ def check_localized_popup(browser, origin, width, locale):
         with page.expect_popup() as info:
             button.click()
         popup = info.value
+        # The Slovak default title is also the Czech title; it alone does
+        # not prove that the deferred popup runtime has applied the locale.
+        expect(popup.locator("html")).to_have_attribute("lang", "cs" if locale == "cz" else locale)
         expect(popup).to_have_title(f"BlinQ · {title}")
         if locale in ("de", "pl", "hu"):
             metadata = popup.locator('meta[name="blinq-deployment-sha"]')
@@ -134,7 +137,6 @@ def check_localized_popup(browser, origin, width, locale):
         url = urlparse(popup.url)
         assert f"{url.scheme}://{url.netloc}" == origin
         assert (url.path, parse_qs(url.query), url.fragment) == ("/match-popout.html", {"lang": [locale]}, "")
-        assert popup.locator("html").get_attribute("lang") == ("cs" if locale == "cz" else locale)
         shell = popup.locator(".match-popout-shell")
         expect(shell.locator("h2")).to_have_text("Synthetic Player Alpha vs Synthetic Player Omega")
         expect(shell.locator('[data-match-tab="overview"]')).to_have_text(overview)
