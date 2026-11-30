@@ -303,9 +303,30 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
 .bracket-forecast-probability { color: #94f3c1; font-size: 1rem; }
 .bracket-match-actions { padding: .32rem .62rem .42rem; background: rgba(2, 17, 13, .45); }
 .bracket-match-actions .bracket-analysis-action { min-height: 34px; }
+/* Keep the empty state and action together without narrowing saved predictions. */
+.bracket-match-slot:has(> .bracket-forecast-empty + .bracket-match-actions) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.bracket-match-slot:has(> .bracket-forecast-empty + .bracket-match-actions) > :is(.bracket-match-meta, .bracket-match) {
+  grid-column: 1 / -1;
+}
+.bracket-match-slot:has(> .bracket-forecast-empty + .bracket-match-actions) > :is(.bracket-forecast-empty, .bracket-match-actions) {
+  border-top-color: rgba(153, 203, 177, .12);
+  background: rgba(5, 32, 24, .24);
+}
+.bracket-match-slot:has(> .bracket-forecast-empty + .bracket-match-actions) > .bracket-forecast-empty {
+  display: flex; align-items: center; padding-block: .4rem;
+}
+.bracket-match-slot:has(> .bracket-forecast-empty + .bracket-match-actions) > .bracket-match-actions {
+  padding-inline-start: .2rem;
+}
 .bracket-forecast-evidence { margin-top: .6rem; border-top: 1px solid rgba(153, 203, 177, .12); padding-top: .5rem; }
 .bracket-forecast-evidence > summary, .bracket-comparison-details > summary, .bracket-analysis-inputs > summary {
   cursor: pointer; color: #a3c8b7; font-size: .75rem; font-weight: 550;
+  min-height: 44px; padding-block: .75rem; line-height: 1.5;
+}
+:is(.bracket-forecast-evidence, .bracket-comparison-details, .bracket-analysis-inputs) > summary:focus-visible {
+  outline: 2px solid var(--bracket-winner); outline-offset: 2px; border-radius: 4px;
 }
 .bracket-forecast-evidence .bracket-forecast-provenance { margin: .55rem 0 0; }
 .bracket-analysis-panel { width: min(44rem, calc(100% - 2rem)); }
@@ -323,9 +344,9 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
 .bracket-prob-meter { height: 8px; margin: .8rem 0 .5rem; border-radius: 999px; overflow: hidden; background: #33564a; }
 .bracket-prob-meter-fill { display: block; height: 100%; background: #7ef0b5; border-radius: inherit; }
 .bracket-comparison-details { margin-top: .9rem; }
-.bracket-comparison-details > summary { padding: .65rem .25rem; }
+.bracket-comparison-details > summary { padding-inline: .25rem; }
 .bracket-analysis-inputs { margin-top: .65rem; padding-top: .55rem; border-top: 1px solid rgba(153,203,177,.12); }
-.bracket-analysis-inputs > summary { padding: .5rem .25rem; }
+.bracket-analysis-inputs > summary { padding-inline: .25rem; }
 .bracket-preview-skeleton { height: 110px; border-radius: 10px; background: linear-gradient(100deg, rgba(19,52,40,.65) 20%, rgba(49,105,74,.5) 45%, rgba(19,52,40,.65) 70%); background-size: 220% 100%; animation: bracket-shimmer 1.5s linear infinite; }
 @keyframes bracket-shimmer { to { background-position-x: -220%; } }
 @media (max-width: 600px) {
