@@ -97,3 +97,27 @@ body#blinqPremium .admin-membership-fields :is(input,select,textarea){min-height
 body#blinqPremium .admin-membership-switches{gap:10px!important}
 body#blinqPremium .admin-membership-switches label strong{font-size:14px!important}
 body#blinqPremium .admin-membership-link-row .btn{min-height:44px!important;font-size:13px!important;padding:0 14px!important}
+
+/* Confirmed pick diagnostics: same dark admin surface on desktop and phone. */
+.admin-pick-diagnostics .admin-pick-card {
+  border:1px solid var(--border,rgba(178,213,192,.22));
+  border-radius:12px;margin:0 0 .75rem;min-width:0;
+}
+.admin-pick-card > summary {
+  min-height:44px;cursor:pointer;display:flex;align-items:center;
+  justify-content:space-between;gap:.75rem;padding:.75rem 1rem;
+}
+.admin-pick-card > summary::marker {content:""}
+.admin-pick-card > summary::-webkit-details-marker {display:none}
+.admin-pick-card > summary > span {display:grid;gap:.25rem;min-width:0;overflow-wrap:anywhere}
+.admin-pick-card > summary > b {flex:none;white-space:nowrap}
+.admin-pick-card > summary > b::after {content:" +";margin-inline-start:.4rem}
+.admin-pick-card[open] > summary > b::after {content:" −"}
+.admin-pick-card > summary:focus-visible {outline:2px solid currentColor;outline-offset:-3px;border-radius:12px}
+.admin-pick-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;padding:0 1rem 1rem;overflow-wrap:anywhere}
+.admin-pick-body h3 {margin:.5rem 0}
+.admin-pick-body dl {margin:.6rem 0}
+.admin-pick-body dl div {margin:.35rem 0}
+.admin-pick-body dt {font-size:.85em}
+.admin-pick-body dd {margin:0;font-weight:600}
+@media(max-width:640px) {.admin-pick-body {grid-template-columns:minmax(0,1fr)}}

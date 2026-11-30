@@ -880,6 +880,16 @@
       method: 'POST', body: JSON.stringify(payload),
     } : undefined);
   }
+  async function adminPickDiagnostics() {
+    const s = await restore();
+    if (!s?.access_token) throw new Error('Sign in again.');
+    const requestedEpoch = epoch();
+    const data = await json('/api/v1/admin/pick-diagnostics', {
+      cache:'no-store', headers:{'X-Blinq-Access-Token':s.access_token},
+    });
+    requireSessionEpoch(requestedEpoch);
+    return data;
+  }
   async function adminOfferFlags(updates) {
     return apiWithSession('/api/v1/admin/offer-flags', updates ? {
       method: 'POST', body: JSON.stringify({ updates }),
@@ -1052,7 +1062,7 @@
     adminProjectGroups, adminCreateProjectGroup, adminUpdateProjectGroup, adminDeleteProjectGroup, adminAddProjectMember, adminRemoveProjectMember, adminSetProjectMemberPayment,
     adminInsights, adminCreateInsight, adminUpdateInsight, adminDeleteInsight, adminInfoResults, adminSettleInfoResult, adminDeleteInfoResult, adminInfoResultRetention, adminDeleteAllInfoResults,
     adminResultTestExclusions, adminSetResultTestExclusions,
-    adminDiagnostics, adminApiCollection, adminModelCalibration, adminModelLab, adminModelTraining, adminOfferFlags, adminOfferShadow, adminUsers, adminAccountAudit, adminAccountTelemetry, adminSetTelemetryRetention, adminClearTelemetry, adminSetAccountActivityRetention, adminClearAccountActivity, adminConfirmTelegramCleanup, adminUpdateAccess, adminUpdateMetadata, adminUpdateUserProfile, adminDeleteUser,
+    adminDiagnostics, adminApiCollection, adminModelCalibration, adminModelLab, adminModelTraining, adminPickDiagnostics, adminOfferFlags, adminOfferShadow, adminUsers, adminAccountAudit, adminAccountTelemetry, adminSetTelemetryRetention, adminClearTelemetry, adminSetAccountActivityRetention, adminClearAccountActivity, adminConfirmTelegramCleanup, adminUpdateAccess, adminUpdateMetadata, adminUpdateUserProfile, adminDeleteUser,
     runtimeUiConfig, contentNews, comparatorPlayers, comparatorCompare,
     bannerEvent, adminSaveUiConfig, adminUiSnapshots, adminUiSnapshot, pushConfig, pushSubscribe, pushUnsubscribe, adminUploadMedia, adminUploadInsightMedia, insightMedia, clear,
     sessionStorageKeys, sessionEpochKey,

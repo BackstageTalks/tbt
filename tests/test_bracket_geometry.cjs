@@ -177,6 +177,9 @@ test('known rounds are translated while unknown or prototype-like labels remain 
   const api = runtime();
   assert.equal(api.roundName({ name: 'Semi-finals' }), 'Semifinále');
   assert.equal(api.roundName({ name: 'Quarterfinals' }), 'Štvrťfinále');
+  assert.equal(api.roundName({ name: 'Qualification Round 1' }), '1. kolo kvalifikácie');
+  assert.equal(api.roundName({ name: 'Qualifying Round 3' }), '3. kolo kvalifikácie');
+  assert.equal(api.roundName({ name: 'Qualification Final' }), 'Finále kvalifikácie');
   for (const name of ['constructor', '__proto__', 'toString', '<script>alert(1)</script>', 'Regional qualifying playoff']) {
     assert.equal(api.roundName({ name }), name);
   }

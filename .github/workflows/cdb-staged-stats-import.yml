@@ -380,8 +380,7 @@ jobs:
           name: cdb-staged-stats-${{ github.run_id }}
           path: |
             .cache/tbt/cdb-staged-stats/source-snapshot.json
-            .cache/tbt/cdb-staged-stats/itf-preflight.json
-            .cache/tbt/cdb-staged-stats/itf-import-receipt-*.json
+            .cache/tbt/cdb-staged-stats/itf-preflight-summary.json
             .cache/tbt/cdb-staged-stats/stage/report.json
             .cache/tbt/cdb-staged-stats/write/report.json
             .cache/tbt/cdb-staged-stats/local-readback/report.json

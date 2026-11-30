@@ -110,6 +110,8 @@ jobs:
       - name: Dispatch and supervise prediction refresh
         if: steps.daily_guard.outputs.dispatch == 'true'
         shell: bash
+        env:
+          MORNING_STATUS_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
         run: |
           set -euo pipefail
           mkdir -p .cache/tbt/morning
@@ -144,16 +146,39 @@ jobs:
             echo "Morning data.yml child run: $CHILD_RUN_ID (attempt $attempt)"
           }
 
+          # This receipt is presentation only. Failures never block the morning job.
+          active_child=""
+          report_morning_status () {
+            local child="$1" running="$2"
+            [[ -n "$MORNING_STATUS_TOKEN" && "$child" =~ ^[0-9]+$ ]] || return 0
+            curl --disable --silent --fail --proto '=https' --max-time 3 -o /dev/null \
+              -H "X-Blinq-Worker-Token: $MORNING_STATUS_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data "{\"child_id\":$child,\"running\":$running}" \
+              "https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/morning-offer-status" || true
+          }
+          close_morning_status () {
+            [[ -z "$active_child" ]] || report_morning_status "$active_child" false
+            active_child=""
+          }
+          trap close_morning_status EXIT
+
           wait_child () {
-            local child="$1"
+            local child="$1" next_heartbeat=0
             while true; do
               payload="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$child")"
               status="$(jq -r '.status' <<<"$payload")"
               conclusion="$(jq -r '.conclusion // ""' <<<"$payload")"
               echo "data.yml run $child status=$status conclusion=$conclusion"
               if [[ "$status" == "completed" ]]; then
+                close_morning_status
                 CHILD_CONCLUSION="$conclusion"
                 return 0
+              fi
+              if [[ "$status" == "in_progress" && "$SECONDS" -ge "$next_heartbeat" ]]; then
+                active_child="$child"
+                report_morning_status "$child" true
+                next_heartbeat=$((SECONDS + 45))
               fi
               sleep 20
             done

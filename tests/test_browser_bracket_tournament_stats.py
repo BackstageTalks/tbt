@@ -106,13 +106,20 @@ def test_match_dialog_fits_mobile_and_preserves_focus():
                     draws:[{id:'main', rounds:[{name:'Final', matches:[match]}]}]
                 }]
             })};
+            window.comparisonCalls = 0;
             return window.BlinqBracket.open(document.querySelector('#host'),
-                [{event_id:'m', selection:'Player A'.repeat(40)}], null, {});
+                [{event_id:'m', selection:'Player A'.repeat(40)}], null, {
+                    allowed: () => true,
+                    accessMessage: () => '',
+                    context: () => ({}),
+                    load: async () => { window.comparisonCalls += 1; },
+                    render: () => {},
+                });
         }""")
         assert page.get_by_role("button", name="Analýza · Player A – Player B").bounding_box()["height"] >= 44
         match = page.get_by_role("button", name="Player A Player B", exact=True)
         match.click()
-        panel = page.get_by_role("dialog", name="Zápas")
+        panel = page.get_by_role("dialog", name="Predikcia")
         close = panel.get_by_role("button", name="Zavrieť")
         panel.wait_for(state="visible")
         box = panel.bounding_box()
@@ -121,6 +128,7 @@ def test_match_dialog_fits_mobile_and_preserves_focus():
         assert abs(box["y"] + box["height"] - 560) <= 1
         assert close_box["width"] >= 44 and close_box["x"] + close_box["width"] <= 390
         assert panel.evaluate("node => node.scrollWidth === node.clientWidth")
+        assert page.evaluate("window.comparisonCalls") == 0
         page.keyboard.press("Escape")
         panel.wait_for(state="detached")
         assert match.evaluate("node => document.activeElement === node")

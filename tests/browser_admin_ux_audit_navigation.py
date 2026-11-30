@@ -95,11 +95,11 @@ def test_width(browser,width):
     assert page.locator('[data-admin-subtab="layout:access"]').get_attribute('aria-pressed')=='true'
     assert page.locator('[data-admin-subtab="layout:order"]').get_attribute('aria-pressed')=='false'
 
-    # The ownership guide describes all eleven admin destinations and can
+    # The ownership guide describes all documented admin destinations and can
     # navigate without changing the underlying UI config.
     before=page.evaluate('JSON.stringify(adminAuditHarness.state.ui)')
     page.locator('[data-admin-guide-toggle]').click()
-    assert page.locator('[data-admin-guide-tab]').count()==11
+    assert page.locator('[data-admin-guide-tab]').count()==12
     assert page.locator('.admin-guide-map').is_visible()
     assert 'Publikovať' in page.locator('.admin-guide-map').inner_text()
     page.locator('[data-admin-guide-tab="layout"]').click()
@@ -162,7 +162,7 @@ def test_width(browser,width):
             guideColor:getComputedStyle(document.querySelector('.admin-nav-toolbar button')).backgroundColor
           };
         }""",tab)
-        assert style["tabCount"]==16,(width,tab,style)
+        assert style["tabCount"]==17,(width,tab,style)
         assert style["heading"] and style["active"],(width,tab,style)
         assert style["accent"]=="#70dab0",(width,tab,style)
         if width<=900:

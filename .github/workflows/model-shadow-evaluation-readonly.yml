@@ -6,6 +6,11 @@ on:
     paths:
       - .github/workflows/model-shadow-evaluation-readonly.yml
       - scripts/audit_model_shadow_readonly.py
+      - scripts/audit_711_top_value_shadow.py
+      - scripts/audit_721_top_market.py
+      - scripts/audit_top_reliability.py
+      - tests/test_audit_711_top_value_shadow.py
+      - tests/test_audit_721_top_market.py
       - scripts/audit_frozen_721_segments.py
       - tests/test_audit_frozen_721_segments.py
       - api/tbt/services/shadow_calibration_research.py

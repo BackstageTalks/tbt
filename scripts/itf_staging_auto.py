@@ -325,6 +325,26 @@ def dump(path, value):
     path.write_text(json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + '\n')
 
 
+def public_preflight(result):
+    """Keep private shard metadata, match references and raw observations off Actions."""
+    counters = ('input', 'missing_match', 'unresolved_rows', 'invalid',
+                'invalid_fields', 'conflict_fields', 'identity_review', 'raw_mismatch',
+                'nothing_new', 'candidate_values_before_identity', 'cross_shard_conflict_fields')
+    by_asset = list(result['counts_by_asset'].values())
+    stage = result['guarded_stage']
+    return {
+        'schema': 1,
+        'provider_requests': 0,
+        'production_mutated': False,
+        'batch_count': len(by_asset),
+        'batches_ready': sum(1 for b in by_asset if b.get('unresolved_rows') == 0),
+        'totals': {k: sum(b.get(k, 0) for b in by_asset) for k in counters},
+        'guarded_stage': {k: stage.get(k, 0) for k in (
+            'staged_matches', 'new_stat_values', 'invalid', 'missing_match', 'duplicate_input'
+        )},
+    }
+
+
 def prepare(root, history, *, include_all=False):
     # Imports are deferred: gate/status require no ML dependencies.
     import import_cdb_staged_stats as importer
@@ -373,15 +393,15 @@ def prepare(root, history, *, include_all=False):
     with (root / 'itf-input.jsonl').open('w') as fp:
         for row in filtered:
             fp.write(json.dumps(row, sort_keys=True, allow_nan=False) + '\n')
-    planned, exact = importer.stage(history, filtered)
+    _, exact = importer.stage(history, filtered)
     if exact['missing_match'] or exact['invalid'] or exact['duplicate_input']:
         raise ValueError('Guarded importer disagrees with ITF preflight')
     result = {'schema': 1, 'provider_requests': 0, 'production_mutated': False,
-              'pairs': pairs, 'counts_by_asset': counts, 'guarded_stage': exact,
-              'sample': [{'match_hash': hashlib.sha256(r['match_id'].encode()).hexdigest()[:12],
-                          'year': r['utc_year'], 'additions': r['additions']} for r in planned[:5]]}
+              'pairs': pairs, 'counts_by_asset': counts, 'guarded_stage': exact}
     dump(root / 'itf-preflight.json', result)
-    print(json.dumps({'guarded_stage': exact, 'counts_by_asset': counts}, sort_keys=True))
+    public = public_preflight(result)
+    dump(root / 'itf-preflight-summary.json', public)
+    print(json.dumps(public, sort_keys=True))
     return result
 
 

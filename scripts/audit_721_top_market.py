@@ -7,60 +7,19 @@ forward 7.2.1 captures have settled.
 """
 from __future__ import annotations
 
-from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
-import math
 from pathlib import Path
 
-from audit_711_top_value_shadow import evaluate
-from audit_top_reliability import issued_snapshot, number, timestamp
+from audit_711_top_value_shadow import evaluate, exact_issued_winner_quotes
 
 MIN_MATCHED_TOP = 100
 MIN_PER_TOUR = 30
 
 
 def exact_issued_top(ledger):
-    verified = []
-    reasons = Counter()
-    for row in ledger:
-        if not isinstance(row, dict):
-            continue
-        clone = {**row, "market_publications": []}
-        for pub in row.get("market_publications") or []:
-            if not isinstance(pub, dict) or pub.get("section") != "top_daily":
-                continue
-            # No late/current/closing snapshots. Require confirmed issuer proof
-            # and actual TWO-WAY market quote before the original issuance.
-            snap = issued_snapshot(pub)
-            if not snap or snap.get("source") != "pre_deploy_feed_confirmed":
-                reasons["no_exact_prematch_issuance"] += 1
-                continue
-            quote = timestamp(snap.get("market_captured_at"))
-            issued = timestamp(pub.get("issued_at"))
-            scheduled = timestamp(row.get("scheduled_at"))
-            if not quote or not issued or not scheduled or not quote <= issued < scheduled:
-                reasons["missing_quote_time_or_late"] += 1
-                continue
-            market = snap.get("two_way_match_winner") or {}
-            players = row.get("player1") or {}, row.get("player2") or {}
-            pick = str(pub.get("selection_id") or "")
-            idx = next((i for i, p in enumerate(players) if
-                        isinstance(p, dict) and str(p.get("id") or "") == pick), None)
-            odds = number(pub.get("odds"))
-            quote_odds = number(market.get("player1_odds" if idx == 0 else "player2_odds")) if idx is not None else None
-            opposite_odds = number(market.get("player2_odds" if idx == 0 else "player1_odds")) if idx is not None else None
-            # Two independently quoted sides must be present and physically valid.
-            if (odds is None or quote_odds is None or opposite_odds is None
-                    or odds < 1.50 or quote_odds <= 1 or opposite_odds <= 1
-                    or not math.isclose(odds, quote_odds, abs_tol=1e-4, rel_tol=0)):
-                reasons["unverified_selected_price"] += 1
-                continue
-            clone["market_publications"].append(pub)
-        if clone["market_publications"]:
-            verified.append(clone)
-    return verified, dict(reasons)
+    return exact_issued_winner_quotes(ledger, sections={"top_daily"})
 
 
 def evaluate_721(ledger, shadow, evidence, *, now=None):

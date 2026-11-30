@@ -39,6 +39,76 @@ def positive_odds(value):
     return x if math.isfinite(x) and x >= 1.5 else None
 
 
+
+def _snapshot_id(value):
+    return str(value if value is not None else "").strip()
+
+
+def _ordered_player_ids(container):
+    if not isinstance(container, dict):
+        return ("", "")
+    return tuple(_snapshot_id(container[side].get("id"))
+                 if isinstance(container.get(side), dict) else ""
+                 for side in ("player1", "player2"))
+
+
+def exact_issued_winner_quotes(ledger, *, sections):
+    """Bind immutable two-way prematch quotes to the exact published offer."""
+    from audit_top_reliability import issued_snapshot, number
+
+    verified = []
+    reasons = Counter()
+    for row in ledger:
+        if not isinstance(row, dict):
+            continue
+        clone = {**row, "market_publications": []}
+        for pub in row.get("market_publications") or []:
+            if not isinstance(pub, dict) or pub.get("section") not in sections:
+                continue
+            if pub.get("market") != "match_winner":
+                continue
+            if pub.get("publication_status") != "published" or pub.get("excluded_reason"):
+                reasons["not_confirmed_issued"] += 1
+                continue
+            snap = issued_snapshot(pub)
+            if not snap or snap.get("source") != "pre_deploy_feed_confirmed":
+                reasons["no_exact_prematch_issuance"] += 1
+                continue
+            quote, issued = stamp(snap.get("market_captured_at")), stamp(pub.get("issued_at"))
+            scheduled = stamp(row.get("scheduled_at"))
+            result = pub.get("result") if isinstance(pub.get("result"), dict) else {}
+            settled_schedule = stamp(result.get("scheduled_at"))
+            if not quote or not issued or not scheduled or not quote <= issued < scheduled or (
+                    settled_schedule is not None and issued >= settled_schedule):
+                reasons["missing_quote_time_or_late"] += 1
+                continue
+            event, pick = _snapshot_id(row.get("event_id")), _snapshot_id(pub.get("selection_id"))
+            pair = _ordered_player_ids(row)
+            if (not event or _snapshot_id(snap.get("event_id")) != event
+                    or snap.get("section") != pub.get("section")
+                    or snap.get("market") != pub.get("market")
+                    or pick not in pair or not all(pair) or pair[0] == pair[1]
+                    or _snapshot_id(snap.get("selection_id")) != pick
+                    or _ordered_player_ids(snap.get("players")) != pair):
+                reasons["unverified_offer_identity"] += 1
+                continue
+            market = snap["two_way_match_winner"]
+            idx = pair.index(pick)
+            odds = number(pub.get("odds"))
+            frozen = number(snap.get("odds"))
+            selected = number(market.get("player1_odds" if idx == 0 else "player2_odds"))
+            opposite = number(market.get("player2_odds" if idx == 0 else "player1_odds"))
+            if (odds is None or frozen is None or selected is None or opposite is None
+                    or odds < 1.50 or selected <= 1 or opposite <= 1
+                    or not math.isclose(odds, frozen, abs_tol=1e-4, rel_tol=0)
+                    or not math.isclose(odds, selected, abs_tol=1e-4, rel_tol=0)):
+                reasons["unverified_selected_price"] += 1
+                continue
+            clone["market_publications"].append(pub)
+        if clone["market_publications"]:
+            verified.append(clone)
+    return verified, dict(reasons)
+
 def fixed_cohort(issued_rows, cutoff, *, sections=None):
     """Deduplicate recorded, settled, real-price ATP/WTA singles winner bets."""
     picked = {}
@@ -224,7 +294,10 @@ def main():
     previous = loaded["shadow_report.json"]
     if previous.get("production_model_version") != CHAMPION or previous.get("challenger_model_version") != CANDIDATE:
         raise ValueError("Shadow report is not the exact 7.1.1/champion pair")
-    report = evaluate(loaded["ledger.json"], loaded["shadow_ledger.json"])
+    verified, exclusions = exact_issued_winner_quotes(loaded["ledger.json"], sections=SECTIONS)
+    report = evaluate(verified, loaded["shadow_ledger.json"])
+    report["quote_provenance_exclusions"] = exclusions
+    report["scope"] += " Only independently bound, exact original two-way quotes."
     report["source_sha256"] = {k[4:]: v for k, v in loaded.items() if k.startswith("sha_")}
     report["model_pair"] = {"champion": CHAMPION, "candidate": CANDIDATE}
     report["cutoff_utc"] = CUTOFF

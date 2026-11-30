@@ -426,6 +426,7 @@ jobs:
           python tests/browser_info_live_title_presets.py
           python tests/browser_comparator_search.py
           python tests/browser_runtime_r43.py
+          python tests/browser_morning_offer_status.py
           python tests/browser_daily_hub_zero_allocation.py
           python tests/browser_daily_offer_separate_aces_20261115.py
           python tests/browser_access_odds.py
@@ -436,6 +437,7 @@ jobs:
           python tests/browser_admin_account_activity_tabs.py
           python tests/browser_admin_unified_visibility.py
           python tests/browser_admin_ux_audit_navigation.py
+          python tests/browser_admin_pick_diagnostics.py
           python tests/browser_all_market_stats_exclusion.py
           python tests/browser_admin_dashboard_setting.py
           python tests/browser_info_sg_detail.py

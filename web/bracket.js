@@ -31,8 +31,8 @@
   }
 
   function predictionState(record) {
-    if (record.outcome === 'correct') return copy('✓ Správny tip', '✓ Correct pick', '✓ Správný tip');
-    if (record.outcome === 'incorrect') return copy('× Nesprávny tip', '× Incorrect pick', '× Nesprávný tip');
+    if (record.outcome === 'correct') return copy('✓ Správna', '✓ Correct', '✓ Správná');
+    if (record.outcome === 'incorrect') return copy('× Nesprávna', '× Incorrect', '× Nesprávná');
     if (record.outcome === 'excluded') return copy('Nezapočítané', 'Not counted', 'Nezapočítáno');
     if (['awaiting_start_evidence', 'invalid_start_evidence', 'awaiting_persistence_evidence'].includes(record.outcome_reason)) {
       return copy('Čaká na overenie', 'Awaiting verification', 'Čeká na ověření');
@@ -69,9 +69,10 @@
       block.title = copy('K tomuto zápasu nie je uložená predzápasová predikcia.', 'No pre-match prediction is saved for this match.', 'K tomuto zápasu není uložena předzápasová predikce.');
       return block;
     }
+    block.classList.add('bracket-forecast-recorded');
     const line = element('div', '', 'bracket-forecast-pick');
     const label = element('div', '', 'bracket-forecast-selection');
-    label.append(element('span', copy('BlinQ tip', 'BlinQ pick', 'BlinQ tip'), 'bracket-forecast-label'),
+    label.append(element('span', copy('Predikcia', 'Prediction', 'Predikce'), 'bracket-forecast-label'),
       element('strong', record.player.name, 'bracket-forecast-name'));
     const probability = element('strong', percent(record.probability), 'bracket-forecast-probability');
     probability.title = copy('Pôvodná pravdepodobnosť modelu', 'Original model probability', 'Původní pravděpodobnost modelu');
@@ -80,6 +81,8 @@
     status.title = predictionReason(record);
     block.append(line, status);
     if (details) {
+      const evidence = element('details', '', 'bracket-forecast-evidence');
+      evidence.append(element('summary', copy('Podrobnosti záznamu', 'Record details', 'Podrobnosti záznamu')));
       const provenance = element('dl', '', 'bracket-forecast-provenance');
       const frozen = new Date(record.frozen_at);
       const time = element('time', frozen.toLocaleString(document.documentElement.lang || 'sk', {
@@ -104,16 +107,14 @@
       }
       if (record.source === 'offer' || record.source === 'comparator') {
         provenance.append(element('dt', copy('Zdroj', 'Source', 'Zdroj')), element('dd', record.source === 'offer'
-          ? copy('Vydaný tip', 'Published pick', 'Vydaný tip')
+          ? copy('Publikovaná', 'Published', 'Publikovaná')
           : copy('Model pre tento zápas', 'Model for this match', 'Model pro tento zápas')));
       }
-      block.append(provenance);
+      evidence.append(provenance);
       if (record.outcome === 'excluded' || ['awaiting_start_evidence', 'invalid_start_evidence', 'awaiting_persistence_evidence'].includes(record.outcome_reason)) {
-        block.append(element('p', predictionReason(record), 'bracket-forecast-note'));
+        evidence.append(element('p', predictionReason(record), 'bracket-forecast-note'));
       }
-      block.append(element('p', copy('Pôvodný uložený odhad. Dnešná analýza tento tip neprepisuje.',
-        'Original saved forecast. A current analysis does not overwrite this pick.',
-        'Původní uložený odhad. Dnešní analýza tento tip nepřepisuje.'), 'bracket-forecast-note'));
+      block.append(evidence);
     }
     return block;
   }
@@ -140,7 +141,7 @@
     sample.append(element('strong', summary.evaluated ? copy(
       `${summary.correct} z ${summary.evaluated} vyhodnotených`, `${summary.correct} of ${summary.evaluated} evaluated`, `${summary.correct} z ${summary.evaluated} vyhodnocených`,
     ) : copy('Zatiaľ bez vyhodnotených predikcií', 'No evaluated predictions yet', 'Zatím bez vyhodnocených predikcí')),
-    element('span', copy('Uložené tipy · všetky žreby turnaja', 'Saved picks · all tournament draws', 'Uložené tipy · všechny losy turnaje')));
+    element('span', copy('Vyhodnotené predikcie', 'Evaluated predictions', 'Vyhodnocené predikce')));
     main.append(result, sample);
     const counts = element('dl', '', 'bracket-summary-counts');
     const labels = [
@@ -153,8 +154,7 @@
       counts.append(item);
     }
     const footer = element('div', '', 'bracket-summary-footer');
-    footer.append(element('span', copy(`Zobrazené zápasy bez predikcie: ${summary.without_prediction}`,
-      `Displayed matches without a prediction: ${summary.without_prediction}`, `Zobrazené zápasy bez predikce: ${summary.without_prediction}`)),
+    footer.append(element('span', copy('Bez predikcie: ', 'No prediction: ', 'Bez predikce: ') + summary.without_prediction),
     element('div', '', 'bracket-summary-actions'));
     panel.append(main, counts, footer);
     return panel;
@@ -184,6 +184,14 @@
       roundof64: ['1/32 finále', 'Round of 64'], r64: ['1/32 finále', 'Round of 64'],
       roundof128: ['1/64 finále', 'Round of 128'], r128: ['1/64 finále', 'Round of 128'],
       qualification: ['Kvalifikácia', 'Qualifying', 'Kvalifikace'], qualifying: ['Kvalifikácia', 'Qualifying', 'Kvalifikace'],
+      qualificationfinal: ['Finále kvalifikácie', 'Qualification Final', 'Finále kvalifikace'],
+      qualifyingfinal: ['Finále kvalifikácie', 'Qualifying Final', 'Finále kvalifikace'],
+      qualificationround1: ['1. kolo kvalifikácie', 'Qualification Round 1', '1. kolo kvalifikace'],
+      qualificationround2: ['2. kolo kvalifikácie', 'Qualification Round 2', '2. kolo kvalifikace'],
+      qualificationround3: ['3. kolo kvalifikácie', 'Qualification Round 3', '3. kolo kvalifikace'],
+      qualifyinground1: ['1. kolo kvalifikácie', 'Qualifying Round 1', '1. kolo kvalifikace'],
+      qualifyinground2: ['2. kolo kvalifikácie', 'Qualifying Round 2', '2. kolo kvalifikace'],
+      qualifyinground3: ['3. kolo kvalifikácie', 'Qualifying Round 3', '3. kolo kvalifikace'],
       roundrobin: ['Skupinová fáza', 'Round robin', 'Skupinová fáze'],
     };
     return Object.hasOwn(names, key) ? copy(...names[key]) : name || copy('Kolo', 'Round');
@@ -477,6 +485,21 @@
         predictionBlock(match, true));
     }
 
+    appendPublishedDetail(dialog, match, predictions, openDetail, recorded);
+
+    button.closest('.bracket-view').append(dialog);
+    const anchor = button.getBoundingClientRect();
+    dialog.style.setProperty('--bracket-x', Math.round(anchor.right) + 'px');
+    dialog.style.setProperty('--bracket-y', Math.round(anchor.top) + 'px');
+    dismissOutside(dialog);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (!document.querySelector('#matchDialog[open]')) button.focus();
+    }, { once: true });
+    dialog.showModal();
+  }
+
+  function appendPublishedDetail(dialog, match, predictions, openDetail, recorded) {
     const rows = match.event_id ? predictions.filter(row =>
       String(row?.event_id || row?.id || '') === String(match.event_id) &&
       !row.locked && !row.blurred && !row.redacted) : [];
@@ -509,17 +532,6 @@
       });
       dialog.append(detail);
     }
-
-    button.closest('.bracket-view').append(dialog);
-    const anchor = button.getBoundingClientRect();
-    dialog.style.setProperty('--bracket-x', Math.round(anchor.right) + 'px');
-    dialog.style.setProperty('--bracket-y', Math.round(anchor.top) + 'px');
-    dismissOutside(dialog);
-    dialog.addEventListener('close', () => {
-      dialog.remove();
-      if (!document.querySelector('#matchDialog[open]')) button.focus();
-    }, { once: true });
-    dialog.showModal();
   }
 
   function playerLookup(player, tour, comparison) {
@@ -572,32 +584,116 @@
     return { field, select };
   }
 
-  function analysisPanel(button, match, comparison) {
+  function renderComparisonPreview(host, result, comparison) {
+    const players = [result?.player1, result?.player2];
+    const probabilities = players.map(player => player?.probability);
+    if (!players.every(player => typeof player?.name === 'string' && player.name.trim()) ||
+        !probabilities.every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1)) {
+      comparison.render(host, result);
+      return;
+    }
+    const preview = element('div', '', 'bracket-comparison-preview');
+    const grid = element('div', '', 'bracket-preview-grid');
+    for (const [index, player] of players.entries()) {
+      const card = element('div', '', 'bracket-preview-player' + (probabilities[index] > probabilities[1 - index] ? ' is-favourite' : ''));
+      card.append(element('span', player.name, 'bracket-preview-name'),
+        element('strong', percent(probabilities[index]), 'bracket-preview-probability'));
+      grid.append(card);
+    }
+    const meter = element('div', '', 'bracket-prob-meter');
+    meter.setAttribute('role', 'img');
+    meter.setAttribute('aria-label', players.map((player, i) => player.name + ': ' + percent(probabilities[i])).join(' · '));
+    const left = element('span', '', 'bracket-prob-meter-fill');
+    left.style.width = (probabilities[0] * 100).toFixed(2) + '%';
+    meter.append(left);
+    preview.append(grid, meter);
+    const details = element('details', '', 'bracket-comparison-details');
+    details.append(element('summary', copy('Podrobnosti analýzy', 'Analysis details', 'Podrobnosti analýzy')));
+    const full = element('div', '', 'bracket-comparison');
+    details.append(full);
+    details.addEventListener('toggle', () => {
+      if (details.open && !full.hasChildNodes()) comparison.render(full, result);
+    });
+    host.replaceChildren(preview, details);
+  }
+
+  function comparisonFor(view, match) {
+    const { analysisAllowed, comparison } = view;
+    if (activeView !== view || analysisAllowed === false || !comparison || match.pending_slot ||
+        !['allowed', 'accessMessage', 'context', 'load', 'render'].every(name => typeof comparison[name] === 'function') ||
+        match.players.length !== 2 || !match.players.every(player => player?.id && player.name) ||
+        String(match.players[0].id) === String(match.players[1].id)) return null;
+    return comparison;
+  }
+
+  function analysisContext(match, known, editionId) {
+    const normalize = value => ({
+      tour: ['atp', 'wta'].includes(value?.tour) ? value.tour : '',
+      surface: ['hard', 'clay', 'grass', 'indoor_hard'].includes(value?.surface) ? value.surface : '',
+      bestOf: [3, 5].includes(value?.bestOf ?? value?.best_of) ? (value.bestOf ?? value.best_of) : null,
+    });
+    const complete = value => value.tour && value.surface && value.bestOf &&
+      !(value.tour === 'wta' && value.bestOf === 5);
+    const context = normalize(known);
+    const players = Array.isArray(match.players) ? match.players : [];
+    const ids = players.map(player => String(player?.id || '')).sort();
+    const current = match.current_analysis_context;
+    const currentIds = Array.isArray(current?.player_ids) ? current.player_ids.map(String).sort() : [];
+    const bound = current && editionId && String(current.edition_id || '') === String(editionId) &&
+      match.event_id != null && String(current.event_id || '') === String(match.event_id) &&
+      ids.length === 2 && ids[0] && ids[0] !== ids[1] && currentIds.length === 2 &&
+      ids.every((id, index) => id === currentIds[index]);
+    const currentContext = normalize(bound ? current : null);
+    // Direct event evidence takes precedence over tournament-wide inheritance.
+    if (complete(currentContext)) return currentContext;
+    if (complete(context)) return context;
+    const saved = frozenPrediction(match);
+    const savedContext = saved && editionId && String(saved.edition_id || '') === String(editionId)
+      ? saved.forecast_context : null;
+    // Each fallback is a complete, identity-bound context. Do not combine
+    // unrelated partial records or replace known facts with contradictory ones.
+    const candidate = normalize(savedContext);
+    if (complete(candidate) && Object.keys(context).every(key => !context[key] || context[key] === candidate[key])) {
+      return candidate;
+    }
+    return context;
+  }
+
+  function analysisPanel(button, match, comparison, view, editionId) {
+    // An analysis opened today is never a retroactive issued prediction.
     const dialog = element('dialog', '', 'bracket-match-panel bracket-analysis-panel');
-    const heading = copy('Analýza zápasu', 'Match analysis', 'Analýza zápasu');
+    const heading = copy('Predikcia', 'Prediction', 'Predikce');
     dialog.setAttribute('aria-label', heading);
     const close = element('button', '×', 'bracket-close');
     close.type = 'button';
     close.setAttribute('aria-label', copy('Zavrieť', 'Close', 'Zavřít'));
     close.addEventListener('click', () => dialog.close());
     dialog.append(close, element('h2', heading));
-    matchLines(dialog, match);
-    dialog.append(element('p', copy('Aktuálna analýza. Uložená predikcia a jej vyhodnotenie zostávajú zachované.',
-      'Current analysis. The saved prediction and its evaluation remain unchanged.',
-      'Aktuální analýza. Uložená predikce a její vyhodnocení zůstávají zachovány.'), 'bracket-forecast-note'));
-    const [p1, p2] = match.players;
+    const matchHeader = element('div', '', 'bracket-analysis-match');
+    matchLines(matchHeader, match);
+    dialog.append(matchHeader);
+    const stored = frozenPrediction(match);
+    if (stored) dialog.append(predictionBlock(match, true));
+    else dialog.append(element('p', copy('Bez predikcie', 'No saved prediction', 'Bez predikce'), 'bracket-no-forecast'));
+    const current = element('section', '', 'bracket-current-analysis');
+    current.append(element('h3', copy('Aktuálna analýza', 'Current analysis', 'Aktuální analýza')));
     const status = element('p', '', 'bracket-status');
     status.setAttribute('role', 'status');
-    const output = element('div');
+    const output = element('div', '', 'bracket-analysis-results');
+    const [p1, p2] = match.players;
+    let start;
     if (!comparison.allowed()) {
       status.textContent = comparison.accessMessage();
-      dialog.append(status);
+      current.append(status);
     } else {
-      const context = comparison.context(match);
+      const context = analysisContext(match, comparison.context(match), editionId);
+      const inputs = element('details', '', 'bracket-analysis-inputs');
+      inputs.append(element('summary', copy('Upraviť vstupy', 'Edit inputs', 'Upravit vstupy')));
       const form = element('form', '', 'bracket-analysis-form');
       const fields = element('div', '', 'bracket-analysis-fields');
       const identities = element('div', '', 'bracket-analysis-fields bracket-identity-fields');
       let selected = null;
+      let sequence = 0;
       const option = (id, name = id) => ({ id, name });
       const unknown = option('', copy('Vyberte…', 'Select…', 'Vyberte…'));
       const tour = choice(copy('Okruh', 'Tour'), [unknown, option('atp', 'ATP'), option('wta', 'WTA')], context.tour, updateFormat);
@@ -615,70 +711,105 @@
         identities.replaceChildren();
         selected = null;
         formatSelect.options[2].disabled = tourSelect.value !== 'atp';
-        if (tourSelect.value === 'wta') formatSelect.value = '3';
+        if (tourSelect.value === 'wta' && formatSelect.value === '5') formatSelect.value = '';
       }
       updateFormat();
       fields.append(tour, surface, format);
-      const submit = element('button', copy('Porovnať', 'Compare', 'Porovnat'), 'bracket-analysis-action');
+      const submit = element('button', copy('Aktualizovať', 'Update', 'Aktualizovat'), 'bracket-analysis-action');
       submit.type = 'submit';
       form.append(fields, identities, submit);
-      if (match.winner_id || match.players.some(player => player.score)) {
-        dialog.append(element('p', copy(
-          'Porovnanie používa aktuálny snapshot Porovnávača.',
-          'This comparison uses the current comparator snapshot.',
-          'Porovnání používá aktuální snapshot Porovnávače.',
-        ), 'bracket-status'));
-      }
-      dialog.append(form, status, output);
+      inputs.append(form);
+      current.append(status, output, inputs);
+      const sameRequest = token => dialog.open && dialog.isConnected && sequence === token &&
+        activeView === view && view.analysisAllowed !== false && comparison.allowed();
       form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (selected && selected.some(lookup => !lookup.select.value)) {
-          status.textContent = copy('Potvrďte oboch hráčov.', 'Confirm both players.', 'Potvrďte oba hráče.');
+        if (submit.disabled || !sameRequest(sequence)) return;
+        if (!form.checkValidity()) {
+          inputs.open = true;
           return;
         }
+        if (selected && selected.some(lookup => !lookup.select.value)) {
+          inputs.open = true;
+          status.textContent = copy('Potvrďte hráčov.', 'Confirm players.', 'Potvrďte hráče.');
+          return;
+        }
+        const token = ++sequence;
         submit.disabled = true;
-        identities.inert = true;
         fields.inert = true;
-        output.replaceChildren();
-        status.textContent = copy('Načítavam porovnanie…', 'Loading comparison…', 'Načítám porovnání…');
+        identities.inert = true;
+        output.replaceChildren(element('div', '', 'bracket-preview-skeleton'));
+        status.textContent = copy('Načítavam…', 'Loading…', 'Načítám…');
+        const args = [tourSelect.value, surfaceSelect.value, Number(formatSelect.value), match.event_id];
+        const identity = (withIds) => [p1, p2].map((player, index) => ({
+          name: player.name,
+          player_id: selected ? selected[index].select.value : withIds ? String(player.id || '') : '',
+        }));
         try {
-          const [left, right] = [p1, p2].map((player, index) => ({
-            name: player.name, player_id: selected?.[index].select.value,
-          }));
-          const result = await comparison.load(left, right, tourSelect.value, surfaceSelect.value, Number(formatSelect.value), match.event_id);
-          if (!dialog.open) return;
-          comparison.render(output, result);
+          let result;
+          try {
+            const [left, right] = identity(true);
+            result = await comparison.load(left, right, ...args);
+          } catch (error) {
+            if (!sameRequest(token)) return;
+            if (![404, 409].includes(error?.status) || selected) throw error;
+            // Native fixture ids can differ from the comparator directory.
+            // Retry by names, never choose an ambiguous identity by similarity.
+            const [left, right] = identity(false);
+            result = await comparison.load(left, right, ...args);
+          }
+          if (!sameRequest(token)) return;
+          renderComparisonPreview(output, result, comparison);
           status.textContent = '';
+          if (!inputs.contains(document.activeElement)) inputs.open = false;
         } catch (error) {
-          if (!dialog.open) return;
+          if (!sameRequest(token)) return;
+          output.replaceChildren();
           if ([404, 409].includes(error?.status) && comparison.search && !selected) {
             selected = [p1, p2].map(player => playerLookup(player, tourSelect.value, comparison));
             identities.append(...selected.map(lookup => lookup.field));
+            inputs.open = true;
           }
           status.textContent = [400, 404, 409].includes(error?.status)
-            ? copy('Pre túto dvojicu a okruh sa nepodarilo nájsť jednoznačné údaje.',
-              'No unambiguous data were found for this pair and tour.',
-              'Pro tuto dvojici a okruh se nepodařilo najít jednoznačné údaje.')
+            ? copy('Skontrolujte hráčov a vstupy.', 'Check players and inputs.', 'Zkontrolujte hráče a vstupy.')
             : error?.status === 403 ? comparison.accessMessage()
-              : copy('Porovnanie sa nepodarilo načítať. Skúste znova.',
-                'The comparison could not be loaded. Try again.',
-                'Porovnání se nepodařilo načíst. Zkuste znovu.');
+              : copy('Analýzu sa nepodarilo načítať.', 'Could not load analysis.', 'Analýzu se nepodařilo načíst.');
+          inputs.open = true;
         } finally {
-          submit.disabled = false;
-          fields.inert = false;
-          identities.inert = false;
+          if (sameRequest(token)) {
+            submit.disabled = false;
+            fields.inert = false;
+            identities.inert = false;
+          }
         }
       });
+      dialog.addEventListener('close', () => { sequence++; }, { once: true });
+      const showMissing = () => {
+        const missing = [
+          !tourSelect.value && copy('okruh', 'tour', 'okruh'),
+          !surfaceSelect.value && copy('povrch', 'surface', 'povrch'),
+          !formatSelect.value && copy('formát zápasu', 'match format', 'formát zápasu'),
+        ].filter(Boolean);
+        if (missing.length) {
+          inputs.open = true;
+          status.textContent = copy('Doplňte: ', 'Select: ', 'Doplňte: ') + missing.join(', ') + '.';
+        }
+      };
+      start = () => {
+        if (form.checkValidity()) form.requestSubmit();
+        else showMissing();
+      };
     }
+    dialog.append(current);
+    appendPublishedDetail(dialog, match, view.predictions, view.openDetail, stored);
     button.closest('.bracket-view').append(dialog);
     dismissOutside(dialog);
     dialog.addEventListener('close', () => {
       dialog.remove();
-      button.focus();
+      if (button.isConnected && !document.querySelector('#matchDialog[open]')) button.focus();
     }, { once: true });
     dialog.showModal();
-    const form = dialog.querySelector('form');
-    if (form?.checkValidity()) form.requestSubmit();
+    start?.();
   }
 
   function tournamentStatsButton(panel, sections, inlineHost) {
@@ -774,9 +905,7 @@
     if (view.position?.key !== positionKey) view.position = null;
     if (draw.partial) {
       panel.append(element('p', copy(
-        'Dostupné zápasy podľa kôl. Ďalšie kolá sa zobrazia po zverejnení.',
-        'Available matches by round. Later rounds appear when published.',
-        'Dostupné zápasy podle kol. Další kola se zobrazí po zveřejnění.',
+        'Neúplný žreb', 'Partial draw', 'Neúplný los',
       ), 'bracket-status bracket-partial'));
     }
 
@@ -825,8 +954,11 @@
         } else {
           card.type = 'button';
           card.setAttribute('aria-haspopup', 'dialog');
-          card.addEventListener('click', () => matchPanel(card, match, view.predictions, view.openDetail,
-            view.analysisAllowed !== false));
+          card.addEventListener('click', () => {
+            const comparison = comparisonFor(view, match);
+            if (comparison) analysisPanel(card, match, comparison, view, current.id);
+            else matchPanel(card, match, view.predictions, view.openDetail, view.analysisAllowed !== false);
+          });
         }
         card.dataset.matchId = match.id || '';
         card.dataset.bracketFocus = 'match-' + (match.id || '');
@@ -854,17 +986,15 @@
           const forecast = predictionBlock(match);
           if (forecast) slot.append(forecast);
         }
-        if (!match.pending_slot && view.comparison && match.players.length === 2 &&
-            match.players.every(player => player?.id && player.name) &&
-            match.players[0].id !== match.players[1].id) {
+        if (comparisonFor(view, match)) {
           const analysis = element('button', copy('Analýza', 'Analysis', 'Analýza'), 'bracket-analysis-action');
           analysis.type = 'button';
           analysis.dataset.bracketFocus = 'analysis-' + (match.id || '');
           analysis.setAttribute('aria-haspopup', 'dialog');
           analysis.setAttribute('aria-label', analysis.textContent + ' · ' + match.players.map(player => player.name).join(' – '));
           analysis.addEventListener('click', () => {
-            if (view.analysisAllowed === false || !view.comparison) return;
-            analysisPanel(analysis, match, view.comparison);
+            const comparison = comparisonFor(view, match);
+            if (comparison) analysisPanel(analysis, match, comparison, view, current.id);
           });
           const actions = element('div', '', 'bracket-match-actions');
           actions.append(analysis);
@@ -880,8 +1010,6 @@
     panel.append(viewport);
     view.lines = connectMatches(columns, matchCards);
     view.navigation = roundNavigation(view, panel, viewport, columns, draw.rounds);
-    const hint = element('p', copy('Posuňte pavúka alebo vyberte kolo.', 'Scroll the draw or choose a round.', 'Posuňte pavouka nebo vyberte kolo.'), 'bracket-scroll-hint');
-    panel.append(hint);
     restoreFocus();
   }
 

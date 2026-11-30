@@ -3,13 +3,14 @@
 Synthetic rows only. No private data, provider calls, CDB writes or publication.
 Checks the rendered winner tabs, market detail tiles and desktop pop-out.
 """
+import json
 import os
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from browser_runtime_r43 import WEB, static_route, browser_path
 
 
@@ -41,6 +42,12 @@ class StaticWebHandler(SimpleHTTPRequestHandler):
             self.requested_paths.append(self.path)
         super().do_GET()
 
+    def end_headers(self):
+        if urlparse(self.path).path == "/match-popout.html":
+            csp = json.loads((WEB / "staticwebapp.config.json").read_text(encoding="utf-8"))
+            self.send_header("Content-Security-Policy", csp["globalHeaders"]["Content-Security-Policy"])
+        super().end_headers()
+
     def log_message(self, *_args):
         pass
 
@@ -59,6 +66,117 @@ def main():
         http.shutdown()
         http.server_close()
         thread.join(timeout=5)
+
+
+def open_fixture_match(page):
+    page.evaluate("""() => {
+      document.querySelector('#bootSplash')?.remove();
+      document.querySelector('#cookieConsent')?.remove();
+      document.querySelectorAll('dialog[open]').forEach(el=>el.close());
+      const h=detailSkinHarness,s=h.state;
+      s.feed.account={is_admin:true,role:'admin',plan:'admin',status:'active'};
+      s.ui.dashboard.match_detail.plans.rookie=true;
+      for(const key of ['overview','statistics','radar','history']) {
+        s.ui.dashboard.match_detail.sections[key]='rookie';
+      }
+      const match={
+        event_id:'synthetic-popup-fixture',
+        tour:'ATP',tournament:'Synthetic Tournament',surface:'hard',
+        scheduled_at:'2026-11-17T18:50:00Z',
+        player1:{id:'101',name:'Synthetic Player Alpha',ranking:165,country:'IT'},
+        player2:{id:'102',name:'Synthetic Player Omega',ranking:203,country:'SE'},
+        p1:'Synthetic Player Alpha',p2:'Synthetic Player Omega',
+        pick:'Synthetic Player Alpha',selection_id:'101',
+        probability:.755,model_probability:.755,
+        section:'top_daily',market:'match_winner',signals:[],
+        __liveIntelligenceLoaded:true
+      };
+      window.detailSkinRow=match;
+      h.openMatch(match,'daily',match,true);
+    }""")
+
+
+def check_localized_popup(browser, origin, width, locale):
+    expected = {
+        "sk": ("Detail zápasu", "Prehľad", "Prehliadač zablokoval nové okno."),
+        "cz": ("Detail zápasu", "Přehled", "Prohlížeč zablokoval nové okno."),
+        "en": ("Match detail", "Overview", "Popup was blocked by the browser."),
+        "de": ("Spieldetails", "Übersicht", "Popup wurde vom Browser blockiert."),
+        "pl": ("Szczegóły meczu", "Przegląd", "Popup został zablokowany przez przeglądarkę."),
+        "hu": ("A mérkőzés részletei", "Áttekintés", "A böngésző blokkolta a Popupot."),
+    }
+    title, overview, blocked = expected[locale]
+    context = browser.new_context(viewport={"width": width, "height": 950})
+    try:
+        context.route("**/app.js*", route_request)
+        context.route("**/api/**", static_route)
+        context.route("https://**", lambda route: route.abort())
+        errors = []
+        context.on("page", lambda page: page.on("pageerror", lambda error: errors.append(str(error))))
+        page = context.new_page()
+        page.goto(f"{origin}/index.html?lang={locale}", wait_until="networkidle")
+        page.wait_for_function("window.detailSkinHarness && detailSkinHarness.state.ui")
+        open_fixture_match(page)
+        button = page.locator("#matchDialog [data-match-popout]")
+        popup_catalogs = []
+        context.on("request", lambda request: popup_catalogs.append(urlparse(request.url))
+                   if urlparse(request.url).path.startswith("/locales/") else None)
+        with page.expect_popup() as info:
+            button.click()
+        popup = info.value
+        # The Slovak default title is also the Czech title; it alone does
+        # not prove that the deferred popup runtime has applied the locale.
+        expect(popup.locator("html")).to_have_attribute("lang", "cs" if locale == "cz" else locale)
+        expect(popup).to_have_title(f"BlinQ · {title}")
+        if locale in ("de", "pl", "hu"):
+            metadata = popup.locator('meta[name="blinq-deployment-sha"]')
+            sha = metadata.get_attribute("content") if metadata.count() else None
+            expected_query = {"deploy": [sha[:12]]} if sha else {}
+            assert any(request.path == f"/locales/{locale}.json" and
+                       parse_qs(request.query) == expected_query for request in popup_catalogs), popup_catalogs
+        url = urlparse(popup.url)
+        assert f"{url.scheme}://{url.netloc}" == origin
+        assert (url.path, parse_qs(url.query), url.fragment) == ("/match-popout.html", {"lang": [locale]}, "")
+        shell = popup.locator(".match-popout-shell")
+        expect(shell.locator("h2")).to_have_text("Synthetic Player Alpha vs Synthetic Player Omega")
+        expect(shell.locator('[data-match-tab="overview"]')).to_have_text(overview)
+        expect(shell.locator("[data-match-popout]")).to_have_count(0)
+        statistics = shell.locator('[data-match-tab="statistics"]')
+        statistics.click()
+        expect(statistics).to_have_attribute("aria-pressed", "true")
+        expect(shell.locator('[data-match-panel="statistics"]')).to_be_visible()
+        expect(shell.locator('[data-match-panel="overview"]')).to_be_hidden()
+        popup.close()
+
+        # Deterministic representation of a native popup blocker; the genuine
+        # browser above already exercised a user click and real window.open.
+        page.evaluate("() => { window.fixtureOpen = window.open; window.open = () => null; }")
+        button.click()
+        alert = page.locator("#matchDialog [data-match-popout-status]")
+        expect(alert).to_be_visible()
+        expect(alert).to_have_attribute("role", "alert")
+        expect(alert).to_have_text(blocked)
+        assert len(context.pages) == 1 and not errors, (locale, width, errors)
+        page.evaluate("() => { window.open = window.fixtureOpen; delete window.fixtureOpen; }")
+
+        if (width, locale) == (1440, "en"):
+            # A redirected localhost fixture is a different origin even on
+            # the same test server. Nothing from the match may populate it.
+            foreign_url = f"http://localhost:{urlparse(origin).port}/match-popout.html?lang=en"
+            context.route(f"{origin}/match-popout.html?lang=en", lambda route: route.fulfill(
+                status=302, headers={"Location": foreign_url}
+            ))
+            with context.expect_page() as info:
+                button.click()
+            foreign = info.value
+            expect(foreign).to_have_url(foreign_url)
+            foreign.wait_for_load_state("load")
+            expect(foreign.locator(".match-popout-shell")).to_be_empty()
+            expect(alert).to_have_count(0)
+            assert not errors, errors
+    finally:
+        context.close()
+    print(f"PASS localized same-origin popup / blocked popup / {width}px / {locale}")
 
 
 def _run_browser(origin):
@@ -94,31 +212,7 @@ def _run_browser(origin):
                 page.wait_for_function(
                     "window.detailSkinHarness && detailSkinHarness.state.ui"
                 )
-                page.evaluate("""() => {
-                  document.querySelector('#bootSplash')?.remove();
-                  document.querySelector('#cookieConsent')?.remove();
-                  document.querySelectorAll('dialog[open]').forEach(el=>el.close());
-                  const h=detailSkinHarness,s=h.state;
-                  s.feed.account={is_admin:true,role:'admin',plan:'admin',status:'active'};
-                  s.ui.dashboard.match_detail.plans.rookie=true;
-                  for(const key of ['overview','statistics','radar','history']) {
-                    s.ui.dashboard.match_detail.sections[key]='rookie';
-                  }
-                  const match={
-                    event_id:'synthetic-helsinki-visual',
-                    tour:'ATP',tournament:'Helsinki, Finland',surface:'hard',
-                    scheduled_at:'2026-11-17T18:50:00Z',
-                    player1:{id:'101',name:'Andrea Guerrieri',ranking:165,country:'IT'},
-                    player2:{id:'102',name:'Elias Ymer',ranking:203,country:'SE'},
-                    p1:'Andrea Guerrieri',p2:'Elias Ymer',
-                    pick:'Andrea Guerrieri',selection_id:'101',
-                    probability:.755,model_probability:.755,
-                    section:'top_daily',market:'match_winner',signals:[],
-                    __liveIntelligenceLoaded:true
-                  };
-                  window.detailSkinRow=match;
-                  h.openMatch(match,'daily',match,true);
-                }""")
+                open_fixture_match(page)
                 dialog = page.locator("#matchDialog")
                 assert dialog.evaluate("(el)=>el.open"), width
                 tabs = page.locator("#matchDialog [data-match-tab]")
@@ -241,6 +335,9 @@ def _run_browser(origin):
                 assert not errors, (width, errors)
                 context.close()
                 print("PASS premium match detail / all markets / popup", width)
+            for width in (390, 1440):
+                for locale in ("sk", "cz", "en", "de", "pl", "hu"):
+                    check_localized_popup(browser, origin, width, locale)
         finally:
             browser.close()
 

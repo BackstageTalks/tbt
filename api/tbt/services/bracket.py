@@ -52,6 +52,12 @@ KNOCKOUT_ROUNDS = {
     "semifinal": 5, "semifinals": 5,
     "final": 6,
 }
+QUALIFICATION_ROUND_ORDER = {
+    "qualificationround1": 1, "qualifyinground1": 1, "qualifying1": 1,
+    "qualificationround2": 2, "qualifyinground2": 2, "qualifying2": 2,
+    "qualificationround3": 3, "qualifyinground3": 3, "qualifying3": 3,
+    "qualificationfinal": 4, "qualifyingfinal": 4, "finalqualifyinground": 4,
+}
 
 
 def tournament_key(event):
@@ -115,7 +121,12 @@ def observed_draws(matches):
             for match in semifinals:
                 match["parent_id"] = "final-slot"
 
-        ordered = sorted(rounds, key=lambda slot: (slot[0] is not None, slot[0] or 0, slot[1]))
+        # Qualifying labels are presentation order only, not knockout stages:
+        # knowing their order is not evidence of which winners meet next.
+        ordered = sorted(rounds, key=lambda slot: (
+            slot[0] is not None, slot[0] or 0,
+            f"qualification{QUALIFICATION_ROUND_ORDER[slot[1]]}" if slot[1] in QUALIFICATION_ROUND_ORDER else slot[1],
+        ))
         for stage, label in ordered:
             if stage is None:
                 continue
@@ -348,6 +359,15 @@ def build_feed(feed, evidence, previous, day, fetch, limit):
     _sync_prediction_history(snapshot)
     settle_draws(snapshot, statuses, events)
     verified_at = datetime.now(BRATISLAVA)
+    analysis_rows = {}
+    for field in OFFER_FIELDS:
+        for row in feed.get(field) or []:
+            if not isinstance(row, dict):
+                continue
+            fixture = row.get("fixture") if isinstance(row.get("fixture"), dict) else row
+            eid = native_id(row.get("event_id") or fixture.get("event_id") or fixture.get("match_id") or row.get("id"))
+            if eid:
+                analysis_rows.setdefault(eid, []).append(row)
     for entry in snapshot["tournaments"]:
         matches = [item[3] for item in entry.get("observed_matches", {}).values()]
         matches.extend(draw_matches(entry["draws"]))
@@ -357,10 +377,16 @@ def build_feed(feed, evidence, previous, day, fetch, limit):
             if event is None and event_id not in ambiguous:
                 continue  # retain previously verified context for the same node
             match.pop("analysis_context", None)
+            match.pop("current_analysis_context", None)
             if event is not None and tournament_key(event) == entry["id"]:
                 context = bracket_fixture_context(event, match, verified_at)
                 if context is not None:
                     match["analysis_context"] = context
+                current = _current_analysis_context(
+                    analysis_rows.get(event_id, []), event, entry["id"], match, verified_at,
+                )
+                if current is not None:
+                    match["current_analysis_context"] = current
         # Owner 27.11: matches outside the offer inherit tour/surface (and
         # format) only when every verified match of this edition agrees.
         verified = [m["analysis_context"] for m in matches if m.get("analysis_context")
@@ -486,6 +512,9 @@ def display_draws(entry):
             player["name"] = player["name"] or source["name"]
             player["score"] = player["score"] or source["score"]
         match["winner_id"] = match["winner_id"] or fixture["winner_id"]
+        current = _bound_current_analysis_context(fixture.get("current_analysis_context"), match, entry["id"])
+        if current is not None:
+            match["current_analysis_context"] = current
     return draws
 
 
@@ -852,6 +881,113 @@ def _normalized_prediction_context(rows, event, edition, pair):
             return None, "conflicting_feed_context"
         contexts.append(context)
     return (contexts[0], "") if contexts else (None, rejected)
+
+
+_CURRENT_ANALYSIS_FORMAT_SOURCES = {
+    "provider", "provider_payload", "provider_detail", "structured_finished_score",
+    "inferred_atp_standard", "inferred_wta_standard", "inferred_itf_standard",
+    "inferred_challenger_standard", "inferred_atp_grand_slam_main",
+}
+
+
+def _bound_current_analysis_context(context, match, edition):
+    """Presentation metadata must still belong to this exact fixture."""
+    eid, pair = native_id(match.get("event_id")), _pair(match)
+    if (not isinstance(context, dict) or not eid or not pair
+            or context.get("event_id") != eid or context.get("edition_id") != edition
+            or context.get("player_ids") != pair
+            or context.get("tour") not in {"atp", "wta"}
+            or context.get("surface") not in {"hard", "clay", "grass", "indoor_hard"}
+            or type(context.get("best_of")) is not int or context["best_of"] not in (3, 5)
+            or context["tour"] == "wta" and context["best_of"] != 3
+            or context.get("source") not in {"normalized_feed_fixture", "normalized_provider_event"}
+            or context.get("best_of_source") not in _CURRENT_ANALYSIS_FORMAT_SOURCES):
+        return None
+    return {field: deepcopy(context[field]) for field in (
+        "event_id", "edition_id", "player_ids", "tour", "surface", "best_of", "best_of_source", "source",
+    )}
+
+
+def _current_analysis_context(rows, event, edition, match, checked_at):
+    """Reuse known fixture facts for today's on-demand comparison only.
+
+    This field is deliberately separate from analysis_context: the forecasting
+    worker must never consume a format learned from a finished match's score.
+    Both normalizers below are pure helpers over evidence already in memory.
+    """
+    from tbt.providers.rapidapi import RapidTennisClient
+
+    eid, pair = native_id(event.get("id")), _pair(match)
+    event_pair = sorted(native_id((event.get(side) or {}).get("id")) for side in ("homeTeam", "awayTeam"))
+    if (not eid or eid != native_id(match.get("event_id")) or not pair or event_pair != pair
+            or tournament_key(event) != edition or not RapidTennisClient._is_singles_event(event)):
+        return None
+    bound_rows = []
+    for row in rows:
+        fixture = row.get("fixture") if isinstance(row.get("fixture"), dict) else row
+        ids = sorted(native_id((fixture.get(side) or {}).get("id") or fixture.get(side + "_id"))
+                     for side in ("player1", "player2"))
+        if any(ids) and ids != pair:
+            return None
+        if ids == pair:
+            bound_rows.append(row)
+    context, reason = _normalized_prediction_context(bound_rows, event, edition, pair)
+    if reason in {
+        "identity_mismatch", "feed_identity_mismatch", "feed_edition_mismatch", "unsupported_format",
+        "invalid_format_provenance", "conflicting_live_context", "conflicting_feed_context",
+    }:
+        return None
+
+    tournament = event.get("tournament") or {}
+    unique = tournament.get("uniqueTournament") or {}
+    category = tournament.get("category") or unique.get("category") or {}
+    category_id = native_id(category.get("id"))
+    tour = RapidTennisClient._event_tour(event, int(category_id) if category_id else None)
+    provider_context = None
+    if tour in {"atp", "wta"}:
+        supported, _ = infer_best_of(
+            tour=tour, tournament=" ".join(str(value or "") for value in (
+                tournament.get("name"), unique.get("name"))),
+            tournament_level=category.get("name"), round_name=(event.get("roundInfo") or {}).get("name"),
+        )
+        if supported is None:
+            return None
+        try:
+            normalized = RapidTennisClient.normalize_match(event, tour, historical=False)
+        except (ValueError, TypeError, AttributeError, OverflowError, OSError):
+            normalized = None
+        if normalized is not None:
+            marker = normalized.provider_payload.get("_tbt_match_format") or {}
+            source = marker.get("source")
+            if (marker.get("status") == "conflict"
+                    or sorted((normalized.player1_id, normalized.player2_id)) != pair):
+                return None
+            if source == "structured_finished_score":
+                terminal = classify_finished_event({
+                    "player1": {"id": pair[0]}, "player2": {"id": pair[1]},
+                    "winner_id": pair[0], "best_of": normalized.best_of,
+                }, event, checked_at=checked_at)
+                # A retired BO5 match can stop after two completed sets. Only
+                # a normal, identity-bound full result can prove its format.
+                if (not terminal or terminal.get("status") not in {"win", "loss"}
+                        or not terminal.get("projection_stats")):
+                    return None
+            if (normalized.surface in {"hard", "clay", "grass", "indoor_hard"}
+                    and type(normalized.best_of) is int and normalized.best_of in (3, 5)
+                    and (not str(source).startswith("inferred_") or normalized.best_of == supported)
+                    and source in _CURRENT_ANALYSIS_FORMAT_SOURCES):
+                provider_context = {
+                    "tour": tour, "surface": normalized.surface, "best_of": normalized.best_of,
+                    "source": "normalized_provider_event", "best_of_source": source,
+                }
+    if context and provider_context and any(context[key] != provider_context[key] for key in ("tour", "surface", "best_of")):
+        return None
+    context = provider_context or context
+    if context is None:
+        return None
+    return _bound_current_analysis_context({
+        **context, "event_id": eid, "edition_id": edition, "player_ids": pair,
+    }, match, edition)
 
 
 def _offer_prediction(rows, pair):
@@ -1236,6 +1372,10 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
             # never a stale prediction embedded in presentation-only draw data.
             match.pop("prediction", None)
             if analysis_allowed:
+                current = _bound_current_analysis_context(match.get("current_analysis_context"), match, entry["id"])
+                match.pop("current_analysis_context", None)
+                if current is not None:
+                    match["current_analysis_context"] = current
                 key = ":".join((match["event_id"], *_pair(match)))
                 prediction = records.get(key)
                 if prediction and _valid_prediction(prediction, key, entry["id"]):
@@ -1245,6 +1385,7 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                         match["prediction"]["outcome_reason"] = "late_publication"
             else:
                 match.pop("analysis_context", None)
+                match.pop("current_analysis_context", None)
         if analysis_allowed:
             item["prediction_summary"] = prediction_summary(entry, draws, records=records)
             item["tournament_stats"] = tournament_stats(entry, draws, records=records)

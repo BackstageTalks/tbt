@@ -131,6 +131,7 @@ from tbt.services.most_aces_pricing import annotate_most_aces_offer
 from tbt.services.issued_authority import (
     filter_unissued_offers, load_authority, persist_authority, validate_authority,
 )
+from tbt.services.morning_offer_status import offer_is_preparing, prior_offer_was_served, record_refresh
 from tbt.services.dashboard_kpis import selected_dashboard_cards
 from tbt.services.result_exclusions import (
     result_candidates, load_result_exclusions, set_result_exclusions,
@@ -229,12 +230,21 @@ def _read_feed_with_confirmed_aces_ou(*, reuse_source=False):
 def _visible_issued_feed(payload):
     """One issued-only authorization boundary for feed and match detail."""
     public = visible_feed(payload)
+    public.pop("morning_offer_preparing", None)  # only live workflow evidence may set this
     try:
         authority = load_authority(public["daily_offer_day"])
     except AdminStorageUnavailable:
         logging.exception("Publication authority unavailable; withholding active offers")
-        authority = None
-    return filter_unissued_offers(public, authority)
+        return filter_unissued_offers(public, None)
+    filtered = filter_unissued_offers(public, authority)
+    if authority is None:
+        try:
+            if offer_is_preparing(payload, filtered, now=datetime.now(timezone.utc)):
+                filtered["morning_offer_preparing"] = True
+        except (AdminStorageUnavailable, OSError, ValueError, TypeError, OverflowError):
+            # Presentation failure must not interrupt the issued feed or Results.
+            logging.warning("Morning offer status unavailable")
+    return filtered
 
 
 # Lightweight abuse guard for the anonymous banner telemetry endpoint. This is intentionally
@@ -648,6 +658,32 @@ def internal_bracket_readback(req):
         logging.warning("Private bracket readback unavailable: %s", type(error).__name__)
         return response({"error": "bracket_readback_unavailable"}, 503)
 
+
+
+@app.route(route="v1/internal/morning-offer-status", methods=["POST"])
+def internal_morning_offer_status(req):
+    """Bounded, presentation-only workflow liveness; never publish an offer."""
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    try:
+        payload = req.get_json()
+    except ValueError:
+        payload = None
+    if (not isinstance(payload, dict) or set(payload) != {"child_id", "running"}
+            or type(payload["child_id"]) is not int or not 0 < payload["child_id"] < 10**17
+            or type(payload["running"]) is not bool):
+        return response({"error": "invalid_morning_status"}, 400)
+    now = datetime.now(timezone.utc)
+    try:
+        record_refresh(
+            **payload, now=now, prior_offer_verified=lambda: prior_offer_was_served(
+                _read_feed_with_confirmed_aces_ou(reuse_source=True), now, load_authority,
+            ),
+        )
+    except (AdminStorageUnavailable, OSError, ValueError, TypeError):
+        logging.warning("Morning workflow status update unavailable")
+        return response({"error": "morning_status_unavailable"}, 503)
+    return response({"ok": True})
 
 
 @app.route(route="v1/internal/issued-offer-authority", methods=["GET", "POST"])
@@ -1797,6 +1833,9 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             trace_stage("account_public")
             source_feed = issued_future.result()
             trace_stage("issued_feed")
+            if results_only and "morning_offer_preparing" in source_feed:
+                source_feed = dict(source_feed)
+                source_feed.pop("morning_offer_preparing")
             # The current issued ESÁ cards may predate the separate VIAC ES market.
             # Display their frozen pre-match ball signal without inventing an issuance.
             source_feed = with_issued_ace_leader_signals(source_feed)
@@ -3377,6 +3416,24 @@ def admin_result_test_exclusions(req):
     except AdminStorageUnavailable:
         logging.exception("Admin result exclusion storage unavailable")
         return response({"error": "result_exclusion_storage_unavailable"}, 503)
+
+
+@app.route(route="v1/admin/pick-diagnostics", methods=["GET"])
+def admin_pick_diagnostics(req):
+    """Read-only diagnostics, bound to the same confirmed rows as the member feed."""
+    from tbt.services.pick_diagnostics import confirmed_pick_diagnostics
+
+    try:
+        _, denied = _admin_user(req)
+        if denied:
+            return denied
+        source = read_serving_source_cached(FEED)
+        return response(confirmed_pick_diagnostics(_visible_issued_feed(source)))
+    except AuthUnavailable:
+        return response({"error": "admin_auth_unavailable"}, 503)
+    except (OSError, ValueError, TypeError):
+        logging.exception("Confirmed pick diagnostics unavailable")
+        return response({"error": "pick_diagnostics_unavailable"}, 503)
 
 
 @app.route(route="v1/admin/offer-flags", methods=["GET", "POST"])
