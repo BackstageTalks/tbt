@@ -154,7 +154,12 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
   .bracket-legend { font-size: .68rem; }
   .bracket-round-jump { min-height: 44px; }
   .bracket-round { width: calc(100cqw - .5rem); scroll-snap-align: start; scroll-snap-stop: always; }
-  .bracket-viewport { scroll-snap-type: x mandatory; scroll-padding-inline: .25rem; }
+  .bracket-viewport { scroll-snap-type: x mandatory; scroll-padding-inline: .25rem; overflow-y: hidden; height: var(--bracket-compact-height, auto); }
+  /* Phones see a single round; desktop progression geometry remains intact. */
+  .bracket-rounds { align-items: flex-start; }
+  .bracket-round-matches { display: grid; gap: .75rem; height: auto !important; }
+  .bracket-match-slot { position: relative; top: auto !important; }
+  .bracket-link { display: none; }
   .bracket-match { font-size: .85rem; }
   .bracket-player { min-height: 35px; }
   .bracket-prediction-summary { padding: .85rem; }
