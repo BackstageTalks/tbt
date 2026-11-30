@@ -525,7 +525,21 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
                     and str(p.get("publication_status") or "") == "published"
                 ]
                 if len(issued_exact) == 1:
-                    row["market_publications"] = [deepcopy(issued_exact[0])]
+                    frozen = issued_exact[0]
+                    row["market_publications"] = [deepcopy(frozen)]
+                    if section == "ace" and (
+                            row.get("odds_source") == "fortuna_sk" or frozen.get("odds_source") == "fortuna_sk"):
+                        # The commitment may match while the current capture
+                        # has changed. Keep the provenance of the issued price.
+                        for field in (
+                            "provider_id", "captured_at", "odds_market_name", "odds_source",
+                            "odds_bookmaker", "odds_provider_event_id", "odds_contract_version",
+                            "odds_market_id", "odds_source_url", "odds_source_sha256",
+                            "odds_scheduled_at", "odds_pair", "odds_over_option_id", "odds_under_option_id",
+                        ):
+                            row.pop(field, None)
+                            if field in frozen:
+                                row[field] = deepcopy(frozen[field])
                 restored_rows.append(row)
                 continue
 
@@ -689,6 +703,15 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
                 ):
                     if field in snapshot:
                         row[field] = deepcopy(snapshot.get(field))
+                # Restore the exact issued Fortuna evidence, never leave a
+                # newer archive's provenance on a frozen older price.
+                for field in (
+                    "odds_market_id", "odds_source_url", "odds_source_sha256",
+                    "odds_scheduled_at", "odds_pair", "odds_over_option_id", "odds_under_option_id",
+                ):
+                    row.pop(field, None)
+                    if field in snapshot:
+                        row[field] = deepcopy(snapshot[field])
             restored_rows.append(row)
 
         if key_present:

@@ -246,10 +246,85 @@
   const requestedLocale = String(new URLSearchParams(location.search).get('lang')||'').toLowerCase();
   // v6.5.13: the public site is Slovak-first. Czech and English are optional public mutations.
   // Internal identifiers, API payloads and Admin remain English.
-  const locale = ['sk','cz','en'].includes(requestedLocale) ? requestedLocale : 'sk';
-  const localeTag = ({sk:'sk-SK',cz:'cs-CZ',en:'en-GB'})[locale] || 'sk-SK';
+  const locale = ['sk','cz','en','de','pl','hu'].includes(requestedLocale) ? requestedLocale : 'sk';
+  const localeTag = ({sk:'sk-SK',cz:'cs-CZ',en:'en-GB',de:'de-DE',pl:'pl-PL',hu:'hu-HU'})[locale] || 'sk-SK';
   document.documentElement.lang = locale==='cz' ? 'cs' : locale;
   const PUBLIC_TRANSLATIONS = {
+    hu: {
+      "LANGUAGE": "NYELV",
+      "Predictions": "Előrejelzések",
+      "Account": "Fiók",
+      "Dashboard": "Áttekintés",
+      "Results": "Eredmények",
+      "Statistics": "Statisztikák",
+      "Password": "Jelszó",
+      "Enter your password": "Add meg a jelszavad",
+      "Enter your email": "Add meg az e-mail-címed",
+      "Sign in": "Bejelentkezés",
+      "Sign out": "Kijelentkezés",
+      "Create account": "Fiók létrehozása",
+      "Forgot password": "Elfelejtett jelszó",
+      "Close": "Bezárás",
+      "Show": "Megjelenítés",
+      "Match analysis": "Mérkőzéselemzés",
+      "TIME": "IDŐ",
+      "TOURNAMENT": "TORNA",
+      "MATCH": "MÉRKŐZÉS",
+      "PREDICTION": "ELŐREJELZÉS",
+      "ODDS": "ODDSZ",
+      "PROJECTION": "BECSLÉS",
+      "CONFIDENCE": "BIZONYOSSÁG"
+    },
+    pl: {
+      "LANGUAGE": "JĘZYK",
+      "Predictions": "Prognozy",
+      "Account": "Konto",
+      "Dashboard": "Przegląd",
+      "Results": "Wyniki",
+      "Statistics": "Statystyki",
+      "Password": "Hasło",
+      "Enter your password": "Wpisz hasło",
+      "Enter your email": "Wpisz adres e-mail",
+      "Sign in": "Zaloguj się",
+      "Sign out": "Wyloguj się",
+      "Create account": "Utwórz konto",
+      "Forgot password": "Nie pamiętam hasła",
+      "Close": "Zamknij",
+      "Show": "Pokaż",
+      "Match analysis": "Analiza meczu",
+      "TIME": "CZAS",
+      "TOURNAMENT": "TURNIEJ",
+      "MATCH": "MECZ",
+      "PREDICTION": "PROGNOZA",
+      "ODDS": "KURS",
+      "PROJECTION": "PRZEWIDYWANIE",
+      "CONFIDENCE": "PEWNOŚĆ"
+    },
+    de: {
+      "LANGUAGE": "SPRACHE",
+      "Predictions": "Prognosen",
+      "Account": "Konto",
+      "Dashboard": "Übersicht",
+      "Results": "Ergebnisse",
+      "Statistics": "Statistik",
+      "Password": "Passwort",
+      "Enter your password": "Passwort eingeben",
+      "Enter your email": "E-Mail-Adresse eingeben",
+      "Sign in": "Anmelden",
+      "Sign out": "Abmelden",
+      "Create account": "Konto erstellen",
+      "Forgot password": "Passwort vergessen",
+      "Close": "Schließen",
+      "Show": "Anzeigen",
+      "Match analysis": "Spielanalyse",
+      "TIME": "ZEIT",
+      "TOURNAMENT": "TURNIER",
+      "MATCH": "SPIEL",
+      "PREDICTION": "PROGNOSE",
+      "ODDS": "QUOTE",
+      "PROJECTION": "PROJEKTION",
+      "CONFIDENCE": "KONFIDENZ"
+    },
     // English also translates legacy Slovak release/CMS strings. This keeps old
     // published runtime content readable while new public copy uses English as
     // the neutral source language for SK/CZ translation.
@@ -334,6 +409,10 @@
       .replace('s dennym FREE','s denným FREE');
     const dict=PUBLIC_TRANSLATIONS[locale]||{};
     if(Object.prototype.hasOwnProperty.call(dict,raw))return dict[raw];
+    if (['de','pl','hu'].includes(locale)) {
+      const english = PUBLIC_TRANSLATIONS.en[raw] || raw;
+      return window.blinqPublicText?.(raw) ?? dict[english] ?? english;
+    }
     let m=raw.match(/^(\d+) picks$/);if(m)return `${m[1]} ${locale==='cz'?'predikcí':'predikcií'}`;
     m=raw.match(/^(\d+) published$/);if(m)return `${m[1]} ${locale==='cz'?'publikovaných':'publikovaných'}`;
     m=raw.match(/^(\d+) settled$/);if(m)return `${m[1]} ${locale==='cz'?'vyhodnocených':'vyhodnotených'}`;
@@ -348,7 +427,7 @@
     const keys=String(path||'').split('.').filter(Boolean);
     const read=source=>{let node=source;for(const key of keys){if(!node||typeof node!=='object')return undefined;node=node[key];}return node;};
     let node=read(state.siteContent?.ui_copy);if(node===undefined)node=read(state.ui?.ui_copy);
-    if(node&&typeof node==='object'&&!Array.isArray(node)){const localized=node[locale]??node.sk??node.en;return localized==null?String(fallback??''):String(localized);}
+    if(node&&typeof node==='object'&&!Array.isArray(node)){const localized=node[locale]??(['de','pl','hu'].includes(locale)?node.en:node.sk)??node.sk??node.en;return localized==null?String(fallback??''):String(localized);}
     return node==null?String(fallback??''):String(node);
   }
   function uiCopyTemplate(path,fallback='',values={}){
@@ -2992,16 +3071,41 @@
   }
   // Reuse the provider-verified Aces contract; never infer a quote from odds alone.
   // API Pro has precedence over PropLine upstream; this is presentation only.
+  function verifiedFortunaAceContract(row){
+    if(row?.price_contract!=='player_total_ou'||row?.odds_bookmaker!=='Fortuna SK'
+      ||!/^ufo:mtch:[A-Za-z0-9-]+$/.test(String(row?.odds_provider_event_id||''))
+      ||!/^ufo:mkt:[A-Za-z0-9-]+$/.test(String(row?.odds_market_id||''))
+      ||!/^[a-f0-9]{64}$/.test(String(row?.odds_source_sha256||'')))return false;
+    const pair=row?.odds_pair,side=row?.ou_side;
+    if(!pair||typeof pair!=='object'||Array.isArray(pair)
+      ||Object.keys(pair).sort().join(',')!=='over,under'||!['over','under'].includes(side)
+      ||typeof row?.odds_over_option_id!=='string'||!row.odds_over_option_id.trim()
+      ||typeof row?.odds_under_option_id!=='string'||!row.odds_under_option_id.trim()
+      ||row.odds_over_option_id===row.odds_under_option_id)return false;
+    const source=String(row?.odds_source_url||'');
+    if(!/^https:\/\/www\.ifortuna\.sk\/stavkovanie\/tenis\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_/-]+\/?$/.test(source)
+      ||source.includes('..'))return false;
+    const raw=[row?.market_line,row?.odds,pair.over,pair.under];
+    if(raw.some(v=>v==null||typeof v==='boolean'||String(v).trim()===''))return false;
+    const [line,odds,over,under]=raw.map(Number);
+    const captured=String(row?.captured_at||''),scheduled=String(row?.odds_scheduled_at||'');
+    if(!/(Z|[+-]\d\d:\d\d)$/.test(captured)||!/(Z|[+-]\d\d:\d\d)$/.test(scheduled))return false;
+    return raw.map(Number).every(Number.isFinite)&&line>=0.5&&line<=99.5&&line%1===0.5
+      &&over>=1.01&&over<=100&&under>=1.01&&under<=100
+      &&Math.abs(odds-(side==='over'?over:under))<=1e-9
+      &&Number.isFinite(Date.parse(captured))&&Number.isFinite(Date.parse(scheduled))
+      &&Date.parse(captured)<Date.parse(scheduled);
+  }
   function verifiedAceProviderOdds(row){
     if(String(row?.market||row?.projection_metric||'').toLowerCase()!=='aces')return NaN;
     if(row?.price_status!=='priced_projection'||row?.odds_contract_version!=='ace_df_real_api_v1')return NaN;
     const odds=row?.odds==null?NaN:Number(row.odds);
     if(!Number.isFinite(odds)||odds<1.50||odds>100||!row?.captured_at||acePlaceholderOdds(row))return NaN;
     const source=String(row?.odds_source||'').toLowerCase(),id=Number(row?.provider_id);
+    if(source==='fortuna_sk'&&odds===2)return NaN;
     const verified=(source==='rapidapi'&&id===1)
       ||(source==='propline'&&id===2&&Boolean(row?.odds_bookmaker))
-      ||(source==='fortuna_sk'&&id===4&&row?.odds_bookmaker==='Fortuna SK'
-        &&String(row?.odds_provider_event_id||'').startsWith('ufo:mtch:'));
+      ||(source==='fortuna_sk'&&id===4&&verifiedFortunaAceContract(row));
     if(!verified)return NaN;
     if(row?.price_contract==='player_total_ou'){
       const line=Number(row?.market_line);
@@ -3565,9 +3669,19 @@
     // A real same-origin document is essential: CSS links written into an
     // about:blank popup did not trigger stylesheet requests in Chromium.
     // Keep private match content in memory, never in URL or storage.
+    source.querySelector('[data-match-popout-status]')?.remove();
     const markup=source.innerHTML;
-    const w=window.open('/match-popout.html','blinq_match_detail','popup=yes,width=980,height=900,resizable=yes,scrollbars=yes');
-    if(!w){showStatus(lcopy('Popup was blocked by the browser.','Prehliadač zablokoval nové okno.','Prohlížeč zablokoval nové okno.'));return;}
+    const w=window.open('/match-popout.html?lang='+encodeURIComponent(locale),'blinq_match_detail','popup=yes,width=980,height=900,resizable=yes,scrollbars=yes');
+    if(!w){
+      // The global status banner is outside the active modal's top layer.
+      const status=document.createElement('div');
+      status.className='match-intelligence-status is-error';
+      status.setAttribute('data-match-popout-status','');
+      status.setAttribute('role','alert');
+      source.querySelector('.match-detail-head')?.after(status);
+      status.textContent=publicText(lcopy('Popup was blocked by the browser.','Prehliadač zablokoval nové okno.','Prohlížeč zablokoval nové okno.'));
+      return;
+    }
     let populated=false;
     const populate=()=>{
       if(populated||w.closed)return;
@@ -3577,8 +3691,6 @@
         if(!host)return;
         host.innerHTML=markup;
         host.querySelectorAll('[data-match-popout]').forEach(node=>node.remove());
-        w.document.documentElement.lang=locale==='cz'?'cs':locale;
-        w.document.title='BlinQ · '+lcopy('Match detail','Detail zápasu','Detail zápasu');
         populated=true;
         w.focus();
       }catch{

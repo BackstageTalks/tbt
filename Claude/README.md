@@ -174,3 +174,9 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Príčina (logy run 46345937819 morning, 46359104202, 46424233868): flag `TBT_PAIRED_MARKET_SHADOW_ENABLED` je true len v ranných refresh behoch; tam `_optional_allowed` (VmHWM peak > 10 GiB, ráno ~13,8 GiB) preskočí `challenger_capture` aj `paired_capture`. Hodinové behy majú flag false. Párová vzorka preto nikdy nevzniká.
 - Zmena: snapshot kandidáta dostane `paired_market_shadow_status` (status, counts, chyba). Výstup ani ponuka sa nemenia. Rollback: revert tohto commitu.
 - Otvorené: presunúť challenger+paired capture do post-publish jobu (nesmie ohroziť ranné tipy).
+## 2026-11-30 · TOP „Istota“ (shadow)
+- Nové voliteľné kľúče (predvolene VYPNUTÉ): `TBT_TOP_MAX_ODDS`, `TBT_TOP_REQUIRE_STEAM`, `TBT_TOP_MIN_MARKET_GAP` v `market_anchored_rank.py` (TOP veto).
+- Shadow variant `top_istota`: kurz 1,40–1,60, kurz sa od otvorenia skrátil o ≥0,02, favorit trhu, model − trh 0,01–0,15.
+- Podklad: 790 ATP/WTA 2025–26 (mm_consensus × sackmann): 1,50–1,60 = 69 %, s pohybom k favoritovi 74 %; nad 1,60 = 57 %.
+- Návrat: odstrániť variant z `VARIANTS`; produkcia sa nemení.
+- T24 kurzy: `odds_t24.py` + workflow `odds-t24-capture.yml` (11:17–17:17, 1 volanie RapidAPI/beh) zamrazí kurzy zajtrajška do tbt-data `odds_t24/DÁTUM.json` (prvý kurz vyhráva). Ranný beh ich pripojí (`player{1,2}_t24_odds`) a Istota porovná T24 vs ranný kurz. Chyba T24 nikdy nezastaví beh.

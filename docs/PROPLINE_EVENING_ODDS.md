@@ -55,6 +55,11 @@ their Fortuna-only tests are retired. The morning pipeline already uses
 Tennis API Pro -> PropLine fallback where contracts match;
 this collector is research-only and does not override that live enrichment.
 
+The new [Fortuna player-aces fallback](FORTUNA_ACES_FALLBACK.md) restores only
+replay-verified player O/U quotes after PropLine. It uses a separate schema 2
+private archive and reuses the evening/morning clocks. The retired schema 1
+Fortuna consumer and unverified Most Aces settlement are not restored.
+
 ## Morning attachment from the nightly PropLine archive (17 Nov 2026)
 - The live priority is Tennis API Pro -> live PropLine, followed by
   the approved statistical ESÁ fallback.

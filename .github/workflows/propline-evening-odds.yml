@@ -32,6 +32,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  fortuna:
+    uses: ./.github/workflows/fortuna-aces.yml
+    with:
+      target_day: ${{ github.event.client_payload.target_day || inputs.target_day || '' }}
+      allow_same_day: ${{ github.event.client_payload.allow_same_day == true || inputs.allow_same_day == true }}
+      optional: true
+    secrets: inherit
   capture:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
