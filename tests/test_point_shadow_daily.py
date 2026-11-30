@@ -94,6 +94,26 @@ def test_blob_first_freeze_wins(tmp_path, monkeypatch):
     assert len(writes) == 1 and store == {"one":first}
 
 
+def test_morning_memory_guard_leaves_handoff_unready(tmp_path, monkeypatch, capsys):
+    import pipeline
+    import point_shadow_job
+
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("POINT_INPUT_ATTEMPT", "1")
+    monkeypatch.setenv("MORNING_REFRESH", "true")
+    monkeypatch.setenv("BLINQ_POINT_MODEL_SHADOW", "true")
+    monkeypatch.setattr(pipeline, "_memory_checkpoint", lambda phase: 13771)
+    stage = MagicMock()
+    monkeypatch.setattr(point_shadow_job, "stage", stage)
+
+    pipeline._point_shadow_after_offer([], [], [], tmp_path, tmp_path, [])
+
+    stage.assert_not_called()
+    assert not output.exists()
+    assert "Point shadow handoff skipped" in capsys.readouterr().out
+
+
 def test_model_failure_does_not_interrupt_offer(tmp_path, monkeypatch, capsys):
     import pipeline
     monkeypatch.setenv("BLINQ_POINT_MODEL_SHADOW", "true")
