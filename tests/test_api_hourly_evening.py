@@ -50,7 +50,9 @@ def test_queued_gapfill_waits_for_safe_dispatch_slot_across_utc_reset(date):
     assert hourly_wait_window_open(at("17:08")) is False
     assert hourly_wait_window_open(at("17:10")) is True
     assert hourly_wait_window_open(at("17:13")) is True
-    assert hourly_wait_window_open(at("17:14")) is False
+    assert hourly_wait_window_open(at("17:14")) is True
+    assert hourly_wait_window_open(at("17:29")) is True
+    assert hourly_wait_window_open(at("17:30")) is False
     assert hourly_wait_window_open(at("17:54")) is True
     assert hourly_wait_window_open(at("23:09")) is False
 
