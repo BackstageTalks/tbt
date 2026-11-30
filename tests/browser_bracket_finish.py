@@ -34,7 +34,7 @@ SETUP = """data => {
     window.comparison = {
         allowed: () => true,
         accessMessage: () => 'Analýza nie je dostupná.',
-        context: () => ({tour:'atp', surface:'hard', bestOf:3}),
+        context: match => ({tour:match.analysis_context?.tour, surface:match.analysis_context?.surface, bestOf:match.analysis_context?.best_of}),
         load: async () => { window.compareCalls += 1; return {message:'Testovacia analýza'}; },
         render: (host, result) => { host.textContent = result.message; }
     };
@@ -126,6 +126,8 @@ def layout_case(browser, width, out, skin=False):
     context, page, errors, network = page_for(browser, width, skin=skin)
     try:
         render(page)
+        assert page.evaluate('window.apiCalls') == 1
+        assert page.evaluate('window.compareCalls') == 0
         assert page.locator('.bracket-round').count() == 3
         assert page.locator('.bracket-match-slot').count() == 7
         page.wait_for_function("document.querySelectorAll('.bracket-link').length === 6")
@@ -251,20 +253,22 @@ def predictions_case(browser, width, out):
         summary.wait_for(state='visible')
         assert normalized_text(summary.locator('.bracket-summary-rate')) == '75,0 %'
         assert summary.get_by_text('3 z 4 vyhodnotených', exact=True).is_visible()
-        assert summary.get_by_text('Uložené tipy · všetky žreby turnaja', exact=True).is_visible()
+        assert summary.get_by_text('Uložené predikcie · všetky žreby turnaja', exact=True).is_visible()
         assert summary.get_by_text('Zobrazené zápasy bez predikcie: 1', exact=True).is_visible()
         for outcome, count in [('correct', 3), ('incorrect', 1), ('pending', 1), ('excluded', 1)]:
             assert summary.locator(f'.bracket-summary-count.bracket-outcome-{outcome} dd').inner_text() == str(count)
 
         assert page.locator('.bracket-match-slot .bracket-forecast-probability').count() == 6
         first = slot_for(page, 'qf1')
+        assert first.locator('.bracket-forecast-label').inner_text() == 'Predikcia'
+        assert not page.get_by_text('BlinQ tip', exact=True).count()
         assert first.locator('.bracket-forecast-name').inner_text() == 'Jannik Sinner'
         assert normalized_text(first.locator('.bracket-forecast-probability')) == '72,4 %'
-        assert first.get_by_text('✓ Správny tip', exact=True).is_visible()
+        assert first.get_by_text('✓ Správna', exact=True).is_visible()
         incorrect = slot_for(page, 'qf2')
         assert incorrect.locator('.bracket-forecast-name').inner_text() == 'Alex de Minaur'
         assert incorrect.locator('.bracket-winner .bracket-player-name').inner_text() == 'Taylor Fritz'
-        assert incorrect.get_by_text('× Nesprávny tip', exact=True).is_visible()
+        assert incorrect.get_by_text('× Nesprávna', exact=True).is_visible()
         assert incorrect.locator('.bracket-forecast-name').evaluate('node=>getComputedStyle(node).color') != \
             incorrect.locator('.bracket-winner .bracket-player-name').evaluate('node=>getComputedStyle(node).color'), \
             'The predicted player must not borrow the actual winner highlight'
@@ -379,11 +383,11 @@ def pending_and_zero_sample_case(browser, out):
         assert page.get_by_text('Zobrazené zápasy bez predikcie: 7', exact=True).is_visible()
         assert page.locator('.bracket-match-slot .bracket-forecast-empty').count() == 7
         assert page.locator('.bracket-match-slot .bracket-forecast-probability').count() == 0
-        assert page.evaluate('window.compareCalls') == 0
+        assert page.evaluate('window.compareCalls') == 0, 'Rendering the new draw must not start current analysis'
         check_no_errors(errors, network)
         return {'verification_pending_distinct': True, 'missing_persistence_pending': True,
                 'late_publication_excluded': True, 'zero_sample_accuracy': None,
-                'missing_predictions': 7, 'retroactive_comparator_calls': 0}
+                'missing_predictions': 7, 'background_comparator_calls': 0}
     finally:
         context.close()
 
@@ -403,8 +407,11 @@ def dialogs_case(browser, width, out):
         assert normalized_text(saved.locator('.bracket-forecast-probability')) == '72,4 %'
         assert_prediction_times(saved, '2026-11-27T08:05:00.000Z', '2026-11-27T08:06:00.000Z')
         assert saved.get_by_text('demo-7.2.1', exact=True).is_visible()
-        assert saved.get_by_text('✓ Správny tip', exact=True).is_visible()
-        assert saved.get_by_text('Pôvodný uložený odhad. Dnešná analýza tento tip neprepisuje.', exact=True).is_visible()
+        assert saved.get_by_text('✓ Správna', exact=True).is_visible()
+        assert saved.get_by_text('Pôvodný uložený odhad. Dnešná analýza predikciu neprepisuje.', exact=True).is_visible()
+        panel.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
+        assert not panel.locator('details.bracket-analysis-settings').get_attribute('open')
+        assert page.evaluate('window.compareCalls') == 1
         box = panel.bounding_box()
         assert box['x'] >= 0 and box['x'] + box['width'] <= width + 1
         assert panel.evaluate('node=>node.scrollWidth<=node.clientWidth+1')
@@ -415,7 +422,7 @@ def dialogs_case(browser, width, out):
         action.click()
         analysis = page.get_by_role('dialog', name='Analýza zápasu', exact=True)
         analysis.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
-        assert page.evaluate('window.compareCalls') == 1
+        assert page.evaluate('window.compareCalls') == 2, 'The card and the analysis button each send one request'
         assert analysis.evaluate('node=>node.scrollWidth<=node.clientWidth+1')
         box = analysis.bounding_box()
         assert box['x'] >= 0 and box['x'] + box['width'] <= width + 1
@@ -424,10 +431,141 @@ def dialogs_case(browser, width, out):
         analysis.wait_for(state='detached')
         assert action.evaluate('node=>document.activeElement===node')
         check_no_errors(errors, network)
-        return {"width": width, "analysis_calls": 1, "focus_return": True,
+        return {"width": width, "analysis_calls": 2, "focus_return": True,
                 "saved_probability": .724, "frozen_at": '2026-11-27T08:05:00.000Z',
                 "first_persisted_at": '2026-11-27T08:06:00.000Z',
                 "model_version": 'demo-7.2.1'}
+    finally:
+        context.close()
+
+
+def automatic_analysis_fallback_case(browser, out):
+    context, page, errors, network = page_for(browser, 390, skin=True)
+    try:
+        fixture = deepcopy(FIXTURE)
+        first = fixture['tournaments'][0]['draws'][0]['rounds'][0]['matches'][0]
+        first['analysis_context'].update(tour='wta', surface='', best_of=5)
+        render(page, fixture)
+        card = slot_for(page, 'qf1').locator('button.bracket-match')
+        card.click()
+        dialog = page.get_by_role('dialog', name='Zápas', exact=True)
+        assert dialog.get_by_text('Doplňte: povrch, formát zápasu.', exact=True).is_visible()
+        assert page.evaluate('window.compareCalls') == 0, 'Missing surface or unsupported format must never be guessed'
+        assert dialog.locator('details.bracket-analysis-settings[open]').is_visible()
+        fields = dialog.locator('.bracket-analysis-fields').first
+        fields.locator('select').nth(1).select_option('clay')
+        fields.locator('select').nth(2).select_option('3')
+        page.evaluate("""() => {
+          window.comparison.load = (...args) => {
+            window.compareCalls++;
+            window.analysisArgs = args;
+            return new Promise((resolve, reject) => {
+              window.completeAnalysis = resolve;
+              window.failAnalysis = reject;
+            });
+          };
+        }""")
+        dialog.get_by_role('button', name='Porovnať', exact=True).click()
+        assert dialog.get_by_text('Načítavam porovnanie…', exact=True).is_visible()
+        assert dialog.locator('.bracket-analysis-loading').is_visible()
+        assert dialog.locator('.bracket-analysis-output').get_attribute('aria-busy') == 'true'
+        assert page.evaluate('window.analysisArgs.slice(2)') == ['wta', 'clay', 3, '9001']
+        page.evaluate("window.failAnalysis(new Error('offline fixture failed'))")
+        assert dialog.get_by_text('Porovnanie sa nepodarilo načítať. Skúste znova.', exact=True).is_visible()
+        assert dialog.locator('.bracket-analysis-loading').is_hidden()
+        dialog.get_by_role('button', name='Porovnať', exact=True).click()
+        page.evaluate("window.completeAnalysis({message:'Po opakovaní načítané'})")
+        assert dialog.get_by_text('Po opakovaní načítané', exact=True).is_visible()
+        assert page.evaluate('window.compareCalls') == 2
+        page.keyboard.press('Escape')
+        dialog.wait_for(state='detached')
+
+        # A delayed comparison must not come back after entitlement is removed.
+        page.evaluate("""() => {
+          window.fixture.tournaments[0].draws[0].rounds[0].matches[0].analysis_context =
+            {tour:'atp',surface:'hard',best_of:3};
+          return window.openBracket();
+        }""")
+        card.click()
+        assert dialog.locator('.bracket-analysis-loading').is_visible()
+        page.evaluate('window.fixture.analysis_allowed=false; window.openBracket()')
+        page.locator('dialog.bracket-match-panel').wait_for(state='detached')
+        page.evaluate("window.completeAnalysis({message:'Oneskorená odpoveď'})")
+        assert page.get_by_text('Oneskorená odpoveď', exact=True).count() == 0
+        card.click()
+        assert dialog.locator('.bracket-inline-analysis').count() == 0
+        assert page.evaluate('window.compareCalls') == 3
+        check_no_errors(errors, network)
+        return {'unknown_inputs_not_guessed': True, 'loading_feedback': True, 'retry_works': True,
+                'revoked_delayed_analysis_discarded': True}
+    finally:
+        context.close()
+
+
+def app_entry_case(browser, width, out):
+    context = browser.new_context(viewport={'width': width, 'height': 950}, reduced_motion='reduce')
+    errors = []
+    def route_request(route):
+        parsed = urlparse(route.request.url)
+        if parsed.netloc != urlparse(ORIGIN).netloc:
+            return route.fulfill(status=403, body='External requests disabled in bracket QA')
+        if parsed.path == '/app.js':
+            source = (WEB / 'app.js').read_text()
+            mark = '  boot();'
+            assert source.count(mark) == 1
+            source = source.replace(mark, '  window.bracketTest={state,setRoute};\n' + mark)
+            return route.fulfill(content_type='application/javascript', body=source)
+        return static_route(route)
+    context.route('**/*', route_request)
+    page = context.new_page()
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    try:
+        page.goto(ORIGIN + '/index.html?lang=sk', wait_until='networkidle')
+        page.wait_for_function('window.bracketTest && bracketTest.state.ui')
+        page.evaluate("""fixture => {
+          window.BlinqAuth.tournamentBrackets = async () => {
+            window.routeRequests++;
+            return structuredClone(fixture);
+          };
+          window.BlinqAuth.comparatorCompare = async (pair, scope) => {
+            window.comparatorRequests.push({pair, scope});
+            return {player1:{name:pair.player1},player2:{name:pair.player2}};
+          };
+          window.routeRequests = 0;
+          window.comparatorRequests = [];
+          bracketTest.state.feed.account = {plan:'legend', status:'active'};
+          bracketTest.state.ui.dashboard.bracket_analysis = {plans:{legend:true}};
+          document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+          document.getElementById('bootSplash')?.remove();
+          document.getElementById('cookieConsent')?.remove();
+          document.getElementById('appShell').hidden = false;
+          bracketTest.setRoute('predictions');
+        }""", deepcopy(FIXTURE))
+        assert page.evaluate('window.routeRequests') == 0
+        if width <= 600:
+            page.locator('#mobileTabs #bqm-more').click()
+            page.get_by_role('button', name='Pavúk turnaja', exact=True).click()
+        else:
+            page.locator('.reference-navigation [data-route=bracket]').click()
+        assert page.evaluate('location.hash') == '#bracket'
+        card = slot_for(page, 'qf1').locator('button.bracket-match')
+        card.wait_for(state='visible')
+        assert page.evaluate('window.routeRequests') == 1
+        assert page.evaluate('window.comparatorRequests.length') == 0
+        assert slot_for(page, 'qf1').locator('.bracket-forecast-label').inner_text() == 'Predikcia'
+        card.click()
+        found = page.get_by_role('dialog', name='Zápas', exact=True)
+        found.locator('.bracket-analysis-output > section').wait_for(state='visible')
+        requests = page.evaluate('window.comparatorRequests')
+        assert requests == [{
+            'pair': {'tour':'atp','surface':'hard','best_of':3,'event_id':'9001',
+                     'player1':'Jannik Sinner','player2':'Alexander Bublik'},
+            'scope':'bracket',
+        }], requests
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+        assert not errors, errors
+        page.screenshot(path=str(out / f'bracket-app-{width}.png'))
+        return {'width': width, 'route_clicks': 1, 'comparison_requests': 1, 'automatic_render': True}
     finally:
         context.close()
 
@@ -492,7 +630,7 @@ def refresh_open_dialog_case(browser, out):
         assert page.locator('.bracket-forecast, .bracket-prediction-summary, .bracket-stats-trigger').count() == 0
         page.evaluate('window.staleAnalysisAction.click()')
         assert page.locator('dialog.bracket-analysis-panel').count() == 0, 'A stale action must not reopen denied analysis'
-        assert page.evaluate('window.compareCalls') == 1
+        assert page.evaluate('window.compareCalls') == 2
         check_no_errors(errors, network)
         return {'normal_refresh_deferred': True, 'revoked_analysis_closed': True,
                 'stale_analysis_action_blocked': True}
@@ -521,7 +659,7 @@ def revoke_saved_prediction_case(browser, out):
         assert reopened.get_by_role('heading', name='Uložená predikcia', exact=True).count() == 0
         page.keyboard.press('Escape')
         reopened.wait_for(state='detached')
-        assert page.evaluate('window.compareCalls') == 0
+        assert page.evaluate('window.compareCalls') == 1, 'A click after revocation must not request analysis'
         check_no_errors(errors, network)
         return {'revoked_saved_prediction_closed': True, 'private_data_removed': True,
                 'reopened_result_is_public_only': True, 'focus_return_to_panel': True}
@@ -600,6 +738,9 @@ def main():
                         ('pending-and-zero-sample', lambda: pending_and_zero_sample_case(browser, args.out)),
                         ('dialogs-desktop', lambda: dialogs_case(browser, 1440, args.out)),
                         ('dialogs-mobile', lambda: dialogs_case(browser, 320, args.out)),
+                        ('auto-analysis-fallback', lambda: automatic_analysis_fallback_case(browser, args.out)),
+                        ('app-entry-1440', lambda: app_entry_case(browser, 1440, args.out)),
+                        ('app-entry-390', lambda: app_entry_case(browser, 390, args.out)),
                         ('access-denial', lambda: access_case(browser, args.out)),
                         ('refresh-open-dialog', lambda: refresh_open_dialog_case(browser, args.out)),
                         ('revoke-saved-prediction', lambda: revoke_saved_prediction_case(browser, args.out)),
