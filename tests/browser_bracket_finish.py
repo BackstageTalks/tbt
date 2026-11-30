@@ -285,7 +285,7 @@ def predictions_case(browser, width, out):
             page.get_by_role('button', name='Semifinále', exact=True).click()
             page.wait_for_function("document.querySelector('.bracket-viewport').scrollLeft > 100")
         missing.locator('.bracket-analysis-action').click()
-        analysis = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        analysis = page.get_by_role('dialog', name='Predikcia', exact=True)
         analysis.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
         page.keyboard.press('Escape')
         analysis.wait_for(state='detached')
@@ -336,7 +336,7 @@ def pending_and_zero_sample_case(browser, out):
         assert 'overený čas prvého uloženia' in waiting.get_attribute('title')
         assert page.get_by_text('2 z 3 vyhodnotených', exact=True).is_visible()
         slot_for(page, 'qf1').locator('button.bracket-match').click()
-        panel = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        panel = page.get_by_role('dialog', name='Predikcia', exact=True)
         saved = panel.locator('.bracket-forecast-details')
         assert_prediction_times(saved, '2026-11-27T08:05:00.000Z')
         assert 'overený čas prvého uloženia' in saved.locator('.bracket-forecast-state').get_attribute('title')
@@ -357,7 +357,7 @@ def pending_and_zero_sample_case(browser, out):
         assert page.get_by_text('2 z 3 vyhodnotených', exact=True).is_visible()
         assert page.locator('.bracket-summary-count.bracket-outcome-excluded dd').inner_text() == '2'
         slot_for(page, 'qf1').locator('button.bracket-match').click()
-        panel = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        panel = page.get_by_role('dialog', name='Predikcia', exact=True)
         saved = panel.locator('.bracket-forecast-details')
         assert_prediction_times(saved, '2026-11-27T08:05:00.000Z', '2026-11-27T10:01:00.000Z')
         assert 'Predikcia bola trvalo uložená až po začiatku' in saved.locator('.bracket-forecast-state').get_attribute('title')
@@ -394,10 +394,10 @@ def dialogs_case(browser, width, out):
         render(page)
         first = page.locator('button.bracket-match').first
         first.click()
-        panel = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        panel = page.get_by_role('dialog', name='Predikcia', exact=True)
         panel.wait_for(state='visible')
         assert panel.get_by_text('Jannik Sinner', exact=True).count() >= 1
-        assert panel.locator('h2').inner_text() == 'BlinQ predikcia'
+        assert panel.locator('h2').inner_text() == 'Predikcia'
         assert panel.locator('.bracket-current-analysis h3').is_visible()
         saved = panel.locator('.bracket-forecast-details')
         assert normalized_text(saved.locator('.bracket-forecast-probability')) == '72,4 %'
@@ -413,7 +413,7 @@ def dialogs_case(browser, width, out):
         assert first.evaluate('node=>document.activeElement===node')
         action = page.locator('.bracket-match-slot .bracket-analysis-action').first
         action.click()
-        analysis = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        analysis = page.get_by_role('dialog', name='Predikcia', exact=True)
         analysis.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
         assert page.evaluate('window.compareCalls') == 2
         assert analysis.evaluate('node=>node.scrollWidth<=node.clientWidth+1')
@@ -441,7 +441,7 @@ def automatic_analysis_fallback_case(browser, out):
         render(page, fixture)
         card = slot_for(page, 'qf1').locator('button.bracket-match')
         card.click()
-        dialog = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        dialog = page.get_by_role('dialog', name='Predikcia', exact=True)
         assert dialog.get_by_text('Doplňte: povrch, formát zápasu.', exact=True).is_visible()
         assert page.evaluate('window.compareCalls') == 0, 'Missing surface or unsupported format must never be guessed'
         assert dialog.locator('details.bracket-analysis-inputs[open]').is_visible()
@@ -517,7 +517,43 @@ def automatic_analysis_fallback_case(browser, out):
         context.close()
 
 
-def app_entry_case(browser, width, out):
+def app_entry_case(browser, width, out, scenario='strict'):
+    fixture = deepcopy(FIXTURE)
+    tournament = fixture['tournaments'][0]
+    rounds = tournament['draws'][0]['rounds']
+    match = rounds[0]['matches'][0]
+    expected_context = {'tour': 'atp', 'surface': 'hard', 'best_of': 3}
+    round_name = 'Štvrťfinále'
+    if scenario in ('current', 'current-priority'):
+        # Finished historical match: no saved prediction, but the backend has
+        # current comparison inputs bound to this exact edition/event/pair.
+        match = rounds[1]['matches'][1]
+        round_name = 'Semifinále'
+        match.pop('analysis_context', None)
+        expected_context['surface'] = 'clay'
+        match['current_analysis_context'] = {
+            **expected_context, 'event_id': match['event_id'],
+            'edition_id': tournament['id'],
+            'player_ids': sorted(player['id'] for player in match['players']),
+            'best_of_source': 'structured_finished_score',
+            'source': 'normalized_provider_event',
+        }
+        if scenario == 'current-priority':
+            # A legacy tournament-wide BO5 guess cannot override the exact
+            # match context (for example a BO3 qualifying match).
+            match['analysis_context'] = {**expected_context, 'best_of': 5}
+    elif scenario == 'frozen':
+        # Upcoming match: a valid saved record can supply its original scope
+        # when no current comparison inputs are available.
+        match = rounds[2]['matches'][0]
+        round_name = 'Finále'
+        match.pop('analysis_context', None)
+        expected_context['surface'] = 'clay'
+        match['prediction']['edition_id'] = tournament['id']
+        match['prediction']['forecast_context'] = dict(expected_context)
+    else:
+        assert scenario == 'strict', scenario
+    original_prediction = deepcopy(match.get('prediction'))
     context = browser.new_context(viewport={'width': width, 'height': 950}, reduced_motion='reduce')
     errors = []
     def route_request(route):
@@ -538,25 +574,32 @@ def app_entry_case(browser, width, out):
         page.goto(ORIGIN + '/index.html?lang=sk', wait_until='networkidle')
         page.wait_for_function('window.bracketTest && bracketTest.state.ui')
         page.evaluate("""fixture => {
+          window.routeFixture = fixture;
           window.BlinqAuth.tournamentBrackets = async () => {
             window.routeRequests++;
             return structuredClone(fixture);
           };
           window.BlinqAuth.comparatorCompare = async (pair, scope) => {
             window.comparatorRequests.push({pair, scope});
-            return {player1:{name:'Jannik Sinner',probability:.62},
-                    player2:{name:'Alexander Bublik',probability:.38}};
+            const match = fixture.tournaments.flatMap(t => t.draws)
+              .flatMap(d => d.rounds).flatMap(r => r.matches)
+              .find(m => m.event_id === pair.event_id);
+            return {player1:{name:match.players[0].name,probability:.62},
+                    player2:{name:match.players[1].name,probability:.38}};
           };
           window.routeRequests = 0;
           window.comparatorRequests = [];
           bracketTest.state.feed.account = {plan:'legend', status:'active'};
+          bracketTest.state.feed.upcoming = [];
+          bracketTest.state.feed.board_upcoming = [];
+          bracketTest.state.feed.daily_picks = [];
           bracketTest.state.ui.dashboard.bracket_analysis = {plans:{legend:true}};
           document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
           document.getElementById('bootSplash')?.remove();
           document.getElementById('cookieConsent')?.remove();
           document.getElementById('appShell').hidden = false;
           bracketTest.setRoute('predictions');
-        }""", deepcopy(FIXTURE))
+        }""", fixture)
         assert page.evaluate('window.routeRequests') == 0
         if width <= 600:
             page.locator('#mobileTabs #bqm-more').click()
@@ -564,28 +607,124 @@ def app_entry_case(browser, width, out):
         else:
             page.locator('.reference-navigation [data-route=bracket]').click()
         assert page.evaluate('location.hash') == '#bracket'
-        card = slot_for(page, 'qf1').locator('button.bracket-match')
+        slot = slot_for(page, match['id'])
+        card = slot.locator('button.bracket-match')
         card.wait_for(state='visible')
         assert page.evaluate('window.routeRequests') == 1
         assert page.evaluate('window.comparatorRequests.length') == 0
-        assert slot_for(page, 'qf1').locator('.bracket-forecast-label').inner_text() == 'BlinQ predikcia'
+        assert normalized_text(page.locator('.bracket-summary-rate')) == '75,0 %'
+        if width <= 600 and scenario != 'strict':
+            page.locator('.bracket-round-nav').get_by_role('button', name=round_name, exact=True).click()
+            page.wait_for_function("document.querySelector('.bracket-viewport').scrollLeft > 100")
+        footer = None
+        if original_prediction is None:
+            assert slot.get_by_text('Bez predikcie', exact=True).is_visible()
+            footer = slot.evaluate('''node => {
+                const empty = node.querySelector('.bracket-forecast-empty').getBoundingClientRect();
+                const actions = node.querySelector('.bracket-match-actions').getBoundingClientRect();
+                const button = node.querySelector('.bracket-analysis-action').getBoundingClientRect();
+                return {emptyY:empty.y, actionsY:actions.y, emptyHeight:empty.height,
+                        actionsHeight:actions.height, buttonHeight:button.height};
+            }''')
+            assert abs(footer['emptyY'] - footer['actionsY']) <= 1, footer
+            assert abs(footer['emptyHeight'] - footer['actionsHeight']) <= 1, footer
+            assert footer['buttonHeight'] >= (44 if width <= 600 else 34), footer
+        else:
+            assert slot.locator('.bracket-forecast-label').inner_text() == 'Predikcia'
+        page.screenshot(path=str(out / f'bracket-app-{width}-{scenario}-cards.png'), full_page=True)
         card.click()
-        found = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        found = page.get_by_role('dialog', name='Predikcia', exact=True)
         found.locator('.bracket-comparison-preview').wait_for(state='visible')
+        assert found.locator('details.bracket-analysis-inputs[open]').count() == 0
         assert not found.locator('details.bracket-comparison-details').get_attribute('open')
+        if original_prediction is None:
+            assert found.get_by_text('Bez predikcie', exact=True).is_visible()
+            assert found.locator('.bracket-forecast-recorded').count() == 0
+        else:
+            expected_probability = f"{original_prediction['probability'] * 100:.1f}".replace('.', ',') + ' %'
+            assert normalized_text(found.locator('.bracket-forecast-probability')) == expected_probability
+        summary_heights = found.locator('summary').evaluate_all('nodes=>nodes.map(node=>node.getBoundingClientRect().height)')
+        assert all(height >= 44 for height in summary_heights), summary_heights
+        page.screenshot(path=str(out / f'bracket-app-{width}-{scenario}-prediction.png'))
         found.get_by_text('Podrobnosti analýzy', exact=True).click()
         found.locator('.bracket-comparison > section').wait_for(state='visible')
         assert normalized_text(found.locator('.bracket-preview-probability').first) == '62,0 %'
         requests = page.evaluate('window.comparatorRequests')
         assert requests == [{
-            'pair': {'tour':'atp','surface':'hard','best_of':3,'event_id':'9001',
-                     'player1_id':'101','player2_id':'102'},
-            'scope':'bracket',
+            'pair': {**expected_context, 'event_id': match['event_id'],
+                     'player1_id': match['players'][0]['id'], 'player2_id': match['players'][1]['id']},
+            'scope': 'bracket',
         }], requests
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
         assert not errors, errors
-        page.screenshot(path=str(out / f'bracket-app-{width}.png'))
-        return {'width': width, 'route_clicks': 1, 'comparison_requests': 1, 'automatic_render': True}
+        page.screenshot(path=str(out / f'bracket-app-{width}-{scenario}-details.png'))
+        page.keyboard.press('Escape')
+        found.wait_for(state='detached')
+        assert card.evaluate('node=>document.activeElement===node')
+        assert normalized_text(page.locator('.bracket-summary-rate')) == '75,0 %'
+        assert page.get_by_text('3 z 4 vyhodnotených', exact=True).is_visible()
+        if original_prediction is None:
+            assert slot.get_by_text('Bez predikcie', exact=True).is_visible()
+            assert slot.locator('.bracket-forecast-probability').count() == 0
+        else:
+            assert normalized_text(slot.locator('.bracket-forecast-probability')) == expected_probability
+        assert page.evaluate('window.routeFixture') == fixture, 'A current analysis must not mutate the saved feed'
+        return {'width': width, 'scenario': scenario, 'route_clicks': 1, 'comparison_requests': 1,
+                'automatic_render': True, 'saved_accuracy': .75, 'saved_record_unchanged': True,
+                'footer': footer, 'summary_targets_px': summary_heights}
+    finally:
+        context.close()
+
+
+def context_boundaries_case(browser, out):
+    context, page, errors, network = page_for(browser, 390, skin=True)
+    try:
+        cases = [
+            ('unknown', {}, None, None),
+            ('incomplete-current', {}, {'surface': ''}, None),
+            ('invalid-wta-format', {}, {'tour': 'wta', 'best_of': 5}, None),
+            ('wrong-current-event', {}, {'event_id': '9002'}, None),
+            ('wrong-current-edition', {}, {'edition_id': 'other-edition'}, None),
+            ('wrong-current-pair', {}, {'player_ids': ['101', '999']}, None),
+            ('frozen-known-tour-conflict', {'tour': 'wta'}, None, {}),
+            ('wrong-frozen-edition', {}, None, {'edition_id': 'other-edition'}),
+            ('wrong-frozen-event', {}, None, {'event_id': '9002'}),
+            ('wrong-frozen-pair', {}, None, {'player_ids': ['101', '999']}),
+            ('invalid-frozen-format', {}, None, {'forecast_context': {'tour': 'wta', 'surface': 'hard', 'best_of': 5}}),
+            ('partial-records-not-merged', {}, {'surface': '', 'best_of': None},
+             {'forecast_context': {'surface': 'hard', 'best_of': 3}}),
+        ]
+        for name, known, current_changes, frozen_changes in cases:
+            fixture = deepcopy(FIXTURE)
+            tournament = fixture['tournaments'][0]
+            match = tournament['draws'][0]['rounds'][0]['matches'][0]
+            match['analysis_context'] = known
+            if current_changes is not None:
+                match['current_analysis_context'] = {
+                    'event_id': match['event_id'], 'edition_id': tournament['id'],
+                    'player_ids': ['101', '102'], 'tour': 'atp', 'surface': 'hard', 'best_of': 3,
+                    'source': 'normalized_provider_event', **current_changes,
+                }
+            if frozen_changes is not None:
+                match['prediction'].update(
+                    edition_id=tournament['id'],
+                    forecast_context={'tour': 'atp', 'surface': 'hard', 'best_of': 3})
+                match['prediction'].update(frozen_changes)
+            render(page, fixture)
+            slot_for(page, 'qf1').locator('button.bracket-match').click()
+            dialog = page.get_by_role('dialog', name='Predikcia', exact=True)
+            assert dialog.locator('details.bracket-analysis-inputs[open]').is_visible(), name
+            assert dialog.locator('.bracket-analysis-fields').first.is_visible(), name
+            assert page.evaluate('window.compareCalls') == 0, name
+            assert dialog.locator('.bracket-preview-skeleton').count() == 0, name
+            assert page.evaluate('window.fixture') == fixture, name
+            if name == 'unknown':
+                page.screenshot(path=str(out / 'bracket-context-unknown-390.png'))
+            page.keyboard.press('Escape')
+            dialog.wait_for(state='detached')
+        check_no_errors(errors, network)
+        return {'rejected_contexts': [name for name, *_ in cases],
+                'comparison_requests': 0, 'fallback_form_visible': True}
     finally:
         context.close()
 
@@ -603,7 +742,7 @@ def access_case(browser, out):
         page.locator('button.bracket-match').first.click()
         panel = page.get_by_role('dialog', name='Zápas', exact=True)
         assert panel.locator('.bracket-forecast-details').count() == 0
-        assert panel.get_by_text('BlinQ predikcia', exact=True).count() == 0
+        assert panel.get_by_text('Predikcia', exact=True).count() == 0
         page.evaluate('window.openBracket()')
         page.keyboard.press('Escape')
         page.locator('dialog.bracket-match-panel').wait_for(state='detached')
@@ -633,14 +772,14 @@ def refresh_open_dialog_case(browser, out):
     try:
         render(page)
         page.locator('button.bracket-match').first.click()
-        match_panel = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        match_panel = page.get_by_role('dialog', name='Predikcia', exact=True)
         page.evaluate("window.fixture.tournaments[0].name='Obnovený žreb'; window.openBracket()")
         assert match_panel.is_visible(), 'A normal data refresh must preserve the open match dialog'
         page.keyboard.press('Escape')
         page.get_by_role('tab', name='Obnovený žreb').wait_for(state='visible')
         page.evaluate("window.staleAnalysisAction=document.querySelector('.bracket-match-slot .bracket-analysis-action')")
         page.locator('.bracket-match-slot .bracket-analysis-action').first.click()
-        analysis = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        analysis = page.get_by_role('dialog', name='Predikcia', exact=True)
         analysis.get_by_text('Testovacia analýza', exact=True).wait_for(state='visible')
         page.evaluate("window.fixture.analysis_allowed=false; window.openBracket()")
         # A role locator stops matching as soon as a dialog closes. Inspect
@@ -663,7 +802,7 @@ def revoke_saved_prediction_case(browser, out):
     try:
         render(page)
         slot_for(page, 'qf1').locator('button.bracket-match').click()
-        panel = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
+        panel = page.get_by_role('dialog', name='Predikcia', exact=True)
         panel.locator('.bracket-forecast-details').wait_for(state='visible')
         page.evaluate('window.fixture.analysis_allowed=false; window.openBracket()')
         page.locator('dialog.bracket-match-panel').wait_for(state='detached')
@@ -759,13 +898,17 @@ def main():
                         ('dialogs-desktop', lambda: dialogs_case(browser, 1440, args.out)),
                         ('dialogs-mobile', lambda: dialogs_case(browser, 320, args.out)),
                         ('auto-analysis-fallback', lambda: automatic_analysis_fallback_case(browser, args.out)),
+                        ('context-boundaries', lambda: context_boundaries_case(browser, args.out)),
                         ('app-entry-1440', lambda: app_entry_case(browser, 1440, args.out)),
                         ('app-entry-390', lambda: app_entry_case(browser, 390, args.out)),
+                        ('app-current-priority-390', lambda: app_entry_case(browser, 390, args.out, 'current-priority')),
                         ('access-denial', lambda: access_case(browser, args.out)),
                         ('refresh-open-dialog', lambda: refresh_open_dialog_case(browser, args.out)),
                         ('revoke-saved-prediction', lambda: revoke_saved_prediction_case(browser, args.out)),
                         ('escaping-and-empty', lambda: text_and_empty_case(browser, args.out)),
                         ('race-and-retry', lambda: races_and_retry_case(browser, args.out))]
+        definitions += [(f'app-{scenario}-{width}', lambda s=scenario, w=width: app_entry_case(browser, w, args.out, s))
+                        for scenario in ('current', 'frozen') for width in (1440, 390)]
         try:
             for name, run in definitions:
                 try:

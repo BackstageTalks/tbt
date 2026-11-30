@@ -72,7 +72,7 @@
     block.classList.add('bracket-forecast-recorded');
     const line = element('div', '', 'bracket-forecast-pick');
     const label = element('div', '', 'bracket-forecast-selection');
-    label.append(element('span', copy('BlinQ predikcia', 'BlinQ prediction', 'BlinQ predikce'), 'bracket-forecast-label'),
+    label.append(element('span', copy('Predikcia', 'Prediction', 'Predikce'), 'bracket-forecast-label'),
       element('strong', record.player.name, 'bracket-forecast-name'));
     const probability = element('strong', percent(record.probability), 'bracket-forecast-probability');
     probability.title = copy('Pôvodná pravdepodobnosť modelu', 'Original model probability', 'Původní pravděpodobnost modelu');
@@ -188,8 +188,10 @@
       qualifyingfinal: ['Finále kvalifikácie', 'Qualifying Final', 'Finále kvalifikace'],
       qualificationround1: ['1. kolo kvalifikácie', 'Qualification Round 1', '1. kolo kvalifikace'],
       qualificationround2: ['2. kolo kvalifikácie', 'Qualification Round 2', '2. kolo kvalifikace'],
+      qualificationround3: ['3. kolo kvalifikácie', 'Qualification Round 3', '3. kolo kvalifikace'],
       qualifyinground1: ['1. kolo kvalifikácie', 'Qualifying Round 1', '1. kolo kvalifikace'],
       qualifyinground2: ['2. kolo kvalifikácie', 'Qualifying Round 2', '2. kolo kvalifikace'],
+      qualifyinground3: ['3. kolo kvalifikácie', 'Qualifying Round 3', '3. kolo kvalifikace'],
       roundrobin: ['Skupinová fáza', 'Round robin', 'Skupinová fáze'],
     };
     return Object.hasOwn(names, key) ? copy(...names[key]) : name || copy('Kolo', 'Round');
@@ -624,10 +626,43 @@
     return comparison;
   }
 
-  function analysisPanel(button, match, comparison, view) {
+  function analysisContext(match, known, editionId) {
+    const normalize = value => ({
+      tour: ['atp', 'wta'].includes(value?.tour) ? value.tour : '',
+      surface: ['hard', 'clay', 'grass', 'indoor_hard'].includes(value?.surface) ? value.surface : '',
+      bestOf: [3, 5].includes(value?.bestOf ?? value?.best_of) ? (value.bestOf ?? value.best_of) : null,
+    });
+    const complete = value => value.tour && value.surface && value.bestOf &&
+      !(value.tour === 'wta' && value.bestOf === 5);
+    const context = normalize(known);
+    const players = Array.isArray(match.players) ? match.players : [];
+    const ids = players.map(player => String(player?.id || '')).sort();
+    const current = match.current_analysis_context;
+    const currentIds = Array.isArray(current?.player_ids) ? current.player_ids.map(String).sort() : [];
+    const bound = current && editionId && String(current.edition_id || '') === String(editionId) &&
+      match.event_id != null && String(current.event_id || '') === String(match.event_id) &&
+      ids.length === 2 && ids[0] && ids[0] !== ids[1] && currentIds.length === 2 &&
+      ids.every((id, index) => id === currentIds[index]);
+    const currentContext = normalize(bound ? current : null);
+    // Direct event evidence takes precedence over tournament-wide inheritance.
+    if (complete(currentContext)) return currentContext;
+    if (complete(context)) return context;
+    const saved = frozenPrediction(match);
+    const savedContext = saved && editionId && String(saved.edition_id || '') === String(editionId)
+      ? saved.forecast_context : null;
+    // Each fallback is a complete, identity-bound context. Do not combine
+    // unrelated partial records or replace known facts with contradictory ones.
+    const candidate = normalize(savedContext);
+    if (complete(candidate) && Object.keys(context).every(key => !context[key] || context[key] === candidate[key])) {
+      return candidate;
+    }
+    return context;
+  }
+
+  function analysisPanel(button, match, comparison, view, editionId) {
     // An analysis opened today is never a retroactive issued prediction.
     const dialog = element('dialog', '', 'bracket-match-panel bracket-analysis-panel');
-    const heading = copy('BlinQ predikcia', 'BlinQ prediction', 'BlinQ predikce');
+    const heading = copy('Predikcia', 'Prediction', 'Predikce');
     dialog.setAttribute('aria-label', heading);
     const close = element('button', '×', 'bracket-close');
     close.type = 'button';
@@ -651,7 +686,7 @@
       status.textContent = comparison.accessMessage();
       current.append(status);
     } else {
-      const context = comparison.context(match) || {};
+      const context = analysisContext(match, comparison.context(match), editionId);
       const inputs = element('details', '', 'bracket-analysis-inputs');
       inputs.append(element('summary', copy('Upraviť vstupy', 'Edit inputs', 'Upravit vstupy')));
       const form = element('form', '', 'bracket-analysis-form');
@@ -921,7 +956,7 @@
           card.setAttribute('aria-haspopup', 'dialog');
           card.addEventListener('click', () => {
             const comparison = comparisonFor(view, match);
-            if (comparison) analysisPanel(card, match, comparison, view);
+            if (comparison) analysisPanel(card, match, comparison, view, current.id);
             else matchPanel(card, match, view.predictions, view.openDetail, view.analysisAllowed !== false);
           });
         }
@@ -959,7 +994,7 @@
           analysis.setAttribute('aria-label', analysis.textContent + ' · ' + match.players.map(player => player.name).join(' – '));
           analysis.addEventListener('click', () => {
             const comparison = comparisonFor(view, match);
-            if (comparison) analysisPanel(analysis, match, comparison, view);
+            if (comparison) analysisPanel(analysis, match, comparison, view, current.id);
           });
           const actions = element('div', '', 'bracket-match-actions');
           actions.append(analysis);

@@ -119,7 +119,7 @@ def test_match_dialog_fits_mobile_and_preserves_focus():
         assert page.get_by_role("button", name="Analýza · Player A – Player B").bounding_box()["height"] >= 44
         match = page.get_by_role("button", name="Player A Player B", exact=True)
         match.click()
-        panel = page.get_by_role("dialog", name="BlinQ predikcia")
+        panel = page.get_by_role("dialog", name="Predikcia")
         close = panel.get_by_role("button", name="Zavrieť")
         panel.wait_for(state="visible")
         box = panel.bounding_box()

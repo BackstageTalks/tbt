@@ -14,7 +14,7 @@ function runtime(lang = 'sk') {
   assert.equal(source.split(exportLine).length, 2, 'Locate the single existing renderer export');
   const context = { window: {}, document: { documentElement: { lang } } };
   vm.runInNewContext(source.replace(exportLine,
-    'window.BlinqBracket = { frozenPrediction, validPredictionSummary, predictionState, predictionReason, percent };'), context);
+    'window.BlinqBracket = { frozenPrediction, validPredictionSummary, predictionState, predictionReason, percent, analysisContext };'), context);
   return context.window.BlinqBracket;
 }
 
@@ -38,6 +38,65 @@ const summary = () => ({
   recorded: 6, without_prediction: 1, rate: .75,
   first_frozen_at: '2026-11-27T08:05:00+00:00',
   last_frozen_at: '2026-11-29T08:05:00+00:00',
+});
+
+test('current analysis uses exact event evidence before inherited tournament format without inventing a prediction', () => {
+  const api = runtime();
+  const match = fixture();
+  delete match.prediction;
+  match.current_analysis_context = {
+    event_id: '101', edition_id: '12:34', player_ids: ['b', 'a'],
+    tour: 'atp', surface: 'clay', best_of: 3, source: 'normalized_provider_event',
+  };
+  const before = JSON.stringify(match);
+  const context = api.analysisContext(match, {tour: 'atp', surface: 'clay', bestOf: 5}, '12:34');
+  assert.deepEqual({...context}, {tour: 'atp', surface: 'clay', bestOf: 3});
+  assert.equal(JSON.stringify(match), before);
+  assert.equal(api.frozenPrediction(match), null);
+});
+
+test('current context rejects another event, edition, participant pair, or unsupported format', () => {
+  const api = runtime();
+  const valid = {event_id: '101', edition_id: '12:34', player_ids: ['a', 'b'], tour: 'atp', surface: 'clay', best_of: 3};
+  for (const patch of [
+    {event_id: '102'}, {event_id: ''}, {edition_id: '12:35'}, {player_ids: ['a', 'c']},
+    {player_ids: ['a', 'a']}, {player_ids: ['a']}, {tour: 'doubles'},
+    {surface: 'unknown'}, {best_of: '3'}, {tour: 'wta', best_of: 5},
+  ]) {
+    const match = fixture();
+    delete match.prediction;
+    match.current_analysis_context = {...valid, ...patch};
+    assert.deepEqual({...api.analysisContext(match, {}, '12:34')}, {tour: '', surface: '', bestOf: null});
+  }
+});
+
+test('saved forecast context automatically restores known inputs for the same event and edition', () => {
+  const api = runtime();
+  const match = fixture({edition_id: '12:34', forecast_context: {tour: 'atp', surface: 'hard', best_of: 3}});
+  const before = JSON.stringify(match);
+  const context = api.analysisContext(match, {tour: 'atp'}, '12:34');
+  assert.deepEqual({...context}, {tour: 'atp', surface: 'hard', bestOf: 3});
+  assert.equal(JSON.stringify(match), before);
+  assert.equal(api.frozenPrediction(match).outcome, 'correct');
+  assert.equal(api.frozenPrediction(match).probability, .724);
+});
+
+test('a saved forecast never overrides complete current context or contradictory partial facts', () => {
+  const api = runtime();
+  const match = fixture({edition_id: '12:34', forecast_context: {tour: 'atp', surface: 'hard', best_of: 3}});
+  const explicit = {tour: 'atp', surface: 'clay', bestOf: 3};
+  assert.deepEqual({...api.analysisContext(match, explicit, '12:34')}, explicit);
+  assert.deepEqual({...api.analysisContext(match, {surface: 'clay'}, '12:34')}, {tour: '', surface: 'clay', bestOf: null});
+  assert.deepEqual({...api.analysisContext(match, {}, '12:35')}, {tour: '', surface: '', bestOf: null});
+  match.prediction.player_ids = ['a', 'c'];
+  assert.deepEqual({...api.analysisContext(match, {}, '12:34')}, {tour: '', surface: '', bestOf: null});
+});
+
+test('incomplete contexts from different sources are not combined into an automatic model request', () => {
+  const api = runtime();
+  const match = fixture({edition_id: '12:34', forecast_context: {surface: 'hard', best_of: 3}});
+  match.current_analysis_context = {event_id: '101', edition_id: '12:34', player_ids: ['a', 'b'], tour: 'atp'};
+  assert.deepEqual({...api.analysisContext(match, {}, '12:34')}, {tour: '', surface: '', bestOf: null});
 });
 
 test('a saved pick retains its original player, probability and provenance without mutation', () => {
