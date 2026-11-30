@@ -249,6 +249,19 @@ def verify_once(
     return live_sha
 
 
+def pending_deploy_age_seconds(root: Path, live_sha: str, now: float | None = None):
+    """Age of the oldest web/api commit after the deployed SHA; None = unknown (fail closed)."""
+    try:
+        stamps = subprocess.check_output(
+            ["git", "-C", str(root), "log", "--format=%ct", f"{live_sha}..HEAD", "--", "web", "api"],
+            text=True).split()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    if not stamps:
+        return None
+    return max(0.0, (time.time() if now is None else now) - min(int(v) for v in stamps))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--web", type=Path, default=Path("web"))
@@ -258,6 +271,9 @@ def main() -> int:
     parser.add_argument("--token", default="production")
     parser.add_argument("--require-current", action="store_true",
                         help="Also reject deployed revisions with runtime differences from this checkout")
+    parser.add_argument("--current-grace-minutes", type=float, default=0.0,
+                        help="Tolerate a consistent older release while the oldest undeployed "
+                             "web/api commit is younger than this (deploy in flight)")
     args = parser.parse_args()
 
     if args.retries < 1:
@@ -270,6 +286,12 @@ def main() -> int:
                     ["git", "-C", str(args.web.resolve().parent), "diff", "--name-only",
                      live_sha, "HEAD", "--", "web", "api"], text=True).splitlines()
                 if changed:
+                    age = pending_deploy_age_seconds(args.web.resolve().parent, live_sha)
+                    if age is not None and age < args.current_grace_minutes * 60:
+                        print(f"PENDING: consistent release {live_sha} awaits deploy of "
+                              f"{len(changed)} file(s); oldest undeployed commit {age / 60:.0f} min old",
+                              flush=True)
+                        return 0
                     raise ValueError("Serving release is consistent but not current: " + ", ".join(changed[:8]))
         except (OSError, ValueError, RuntimeError, json.JSONDecodeError, UnicodeError) as exc:
             print(f"UI revision attempt {attempt}/{args.retries}: FAIL: {type(exc).__name__}: {exc}", flush=True)
