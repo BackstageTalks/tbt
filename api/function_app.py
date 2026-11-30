@@ -611,6 +611,41 @@ def internal_serving_readback(req):
         return response({"error": "serving_readback_unavailable"}, 503)
 
 
+@app.route(route="v1/internal/prematch-publication-readback", methods=["GET"])
+def internal_prematch_publication_readback(req):
+    """Read existing status evidence at publication; no provider calls or writes."""
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    try:
+        raw = str(req.params.get("event_ids") or "")
+        event_ids = set(raw.split(","))
+        if (not raw or len(raw) > 16_250 or len(event_ids) > 250
+                or any(not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", eid) for eid in event_ids)):
+            return response({"error": "invalid_event_ids"}, 400)
+        snapshot = load_match_status_snapshot()
+        from tbt.services.prematch_eligibility import aware_time
+        if not isinstance(snapshot, dict) or aware_time(snapshot.get("updated_at")) is None:
+            return response({"error": "prematch_status_unavailable"}, 503)
+        selected = {"updated_at": snapshot["updated_at"]}
+        for field in ("statuses", "schedule_updates", "started_evidence"):
+            values = snapshot.get(field, {})
+            if not isinstance(values, dict):
+                return response({"error": "prematch_status_unavailable"}, 503)
+            selected[field] = {eid: values[eid] for eid in event_ids if eid in values}
+        now = datetime.now(timezone.utc)
+        if aware_time(snapshot["updated_at"]) > now:
+            return response({"error": "prematch_status_unavailable"}, 503)
+        from tbt.services.feed import _betting_day_key
+        return response({
+            "schema": 1, "source": "persisted_match_status_snapshot",
+            "checked_at": now.isoformat(), "betting_day": _betting_day_key(now),
+            "status_snapshot": selected,
+        })
+    except (AdminStorageUnavailable, OSError, ValueError, TypeError):
+        logging.exception("Pre-match publication evidence unavailable")
+        return response({"error": "prematch_status_unavailable"}, 503)
+
+
 @app.route(route="v1/internal/bracket-readback", methods=["GET"])
 def internal_bracket_readback(req):
     """Read persisted bracket aggregates; never infer, collect or write."""
@@ -681,7 +716,17 @@ def internal_issued_offer_authority(req):
             return response({"error": "feed_generation_mismatch"}, 409)
         deployed = read_feed(FEED)
         verified = validate_authority(candidate, deployed, now=now)
-        saved = persist_authority(verified)
+        from tbt.services.issued_authority import validate_new_publication_authority
+        def before_authority_write(updated, previous):
+            if not set(updated["keys"]) - set((previous or {}).get("keys") or []):
+                return
+            # Recheck each actual write, including a delayed CAS retry. Existing
+            # immutable authority is not revoked when its fixture later starts.
+            validate_new_publication_authority(
+                updated, deployed, previous, load_match_status_snapshot(),
+                now=datetime.now(timezone.utc),
+            )
+        saved = persist_authority(verified, before_write=before_authority_write)
         return response({
             "ok": True, "betting_day": saved["betting_day"],
             "confirmed_only": True, "keys": saved["keys"],
@@ -3178,7 +3223,15 @@ def internal_match_status_worker(req):
             or persisted.get("rollover_issued_rows") != saved.get("rollover_issued_rows")
         ):
             raise AdminStorageUnavailable("Verified schedule read-back mismatch")
+        from tbt.services.match_status import merge_started_evidence
+        persisted_starts = persisted.get("started_evidence") or {}
+        if merge_started_evidence(
+            persisted_starts, saved.get("started_evidence") or {},
+            now=datetime.now(timezone.utc),
+        ) != persisted_starts:
+            raise AdminStorageUnavailable("Started evidence read-back mismatch")
         saved["schedule_readback_verified"] = True
+        saved["started_readback_verified"] = True
         # Persist verified settled public offers before the 06:00 feed rollover.
         # Zero API calls: use only the provider-verified status snapshot and the
         # already deployed immutable offer. Readback is required to pass cron.
