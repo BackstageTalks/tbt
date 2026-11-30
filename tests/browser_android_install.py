@@ -1,0 +1,177 @@
+"""Local Android-shaped Chromium checks; native Android/WebAPK is tested on-device."""
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+
+from browser_runtime_r43 import WEB, browser_path, static_route
+
+
+class Site(SimpleHTTPRequestHandler):
+    config = json.loads((WEB / "staticwebapp.config.json").read_text(encoding="utf-8"))
+    extensions_map = {**mimetypes.types_map, **config["mimeTypes"]}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(WEB), **kwargs)
+
+    def end_headers(self):
+        headers = dict(self.config["globalHeaders"])
+        if self.path.split("?", 1)[0] == "/manifest.webmanifest":
+            headers.update(next(rule["headers"] for rule in self.config["routes"]
+                                if rule["route"] == "/manifest.webmanifest"))
+        for name, value in headers.items():
+            self.send_header(name, value)
+        super().end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+def open_site(browser, device, url, *, stub_install=False, standalone=False):
+    context = browser.new_context(**device)
+    context.route("https://**", lambda route: route.abort())
+    context.route("**/api/**", static_route)
+    if stub_install:
+        context.add_init_script("""
+        window.installFixture = { calls: 0 };
+        window.addEventListener('beforeinstallprompt', event => {
+          if (event.isTrusted) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        });
+        window.installFixture.fire = (shouldReject=false) => {
+          const event = new Event('beforeinstallprompt', { cancelable:true });
+          event.prompt = () => {
+            window.installFixture.calls++;
+            window.installFixture.userActivated = navigator.userActivation.isActive;
+            return shouldReject ? Promise.reject(new Error('Fixture failure')) :
+                Promise.resolve({ outcome: 'dismissed' });
+          };
+          return !window.dispatchEvent(event);
+        };
+        """)
+    if standalone:
+        context.add_init_script("""
+        const match = window.matchMedia.bind(window);
+        window.matchMedia = query => query === '(display-mode: standalone)' ?
+          { matches: true, addEventListener() {} } : match(query);
+        """)
+    page = context.new_page()
+    page.goto(url, wait_until="load")
+    return context, page
+
+
+def main():
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    thread = Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    origin = f"http://127.0.0.1:{http.server_port}"
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True, executable_path=os.getenv("BLINQ_BROWSER") or browser_path())
+            try:
+                pixel = pw.devices["Pixel 7"]
+                context, page = open_site(browser, pixel, origin + "/")
+                cdp = context.new_cdp_session(page)
+                manifest = cdp.send("Page.getAppManifest")
+                assert not manifest["errors"], manifest["errors"]
+                assert manifest["url"] == origin + "/manifest.webmanifest"
+                # Headless/incognito browser promotion eligibility is not
+                # Android Chrome's menu-install flow; validate the shipped app
+                # requirements, not the runner profile's promotion policy.
+                assert page.evaluate("window.isSecureContext")
+                data = json.loads(manifest["data"])
+                assert data["name"].strip() and data["short_name"].strip()
+                assert not data.get("prefer_related_applications", False)
+                assert (data["id"], data["start_url"], data["scope"], data["display"]) == (
+                    "/", "/#predictions", "/", "standalone"
+                )
+                assert [item["sizes"] for item in data["icons"]] == ["192x192", "512x512"]
+                assert all(item["src"].startswith("/assets/") and item["type"] == "image/png"
+                           for item in data["icons"])
+                assert "maskable" in data["icons"][1]["purpose"].split()
+                sizes = page.evaluate("""async paths => {
+                  return Promise.all(paths.map(async path => {
+                    const image = new Image();
+                    image.src = path;
+                    await image.decode();
+                    return [image.naturalWidth, image.naturalHeight];
+                  }));
+                }""", [item["src"] for item in data["icons"]])
+                assert sizes == [[192, 192], [512, 512]], sizes
+                response = context.request.get(manifest["url"])
+                assert response.headers["content-type"] == "application/manifest+json"
+                assert "no-store" in response.headers["cache-control"]
+                page.goto(origin + data["start_url"])
+                expect(page.locator("#authDialog")).to_be_visible()
+                context.close()
+                print("PASS Chromium manifest, real decoded icons, and same-origin app launch entry")
+
+                locales = {
+                    "sk": "Nainštalovať BlinQ", "cz": "Nainstalovat BlinQ",
+                    "en": "Install BlinQ", "de": "BlinQ installieren",
+                    "pl": "Zainstaluj BlinQ", "hu": "BlinQ telepítése",
+                }
+                for locale, name in locales.items():
+                    context, page = open_site(browser, pixel, f"{origin}/?lang={locale}", stub_install=True)
+                    button = page.locator("#authDialog [data-blinq-install]")
+                    footer = page.locator("footer [data-blinq-install]")
+                    expect(button).to_be_hidden()
+                    expect(footer).to_be_hidden()
+                    assert page.evaluate("installFixture.fire()")
+                    expect(button).to_be_visible()
+                    expect(button).to_have_accessible_name(name)
+                    assert button.bounding_box()["height"] >= 44
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                    button.click()
+                    expect(button).to_be_hidden()
+                    assert page.evaluate("installFixture.calls === 1 && installFixture.userActivated")
+                    assert not page.locator("#authForm").evaluate("(el) => el.matches(':focus-within')")
+                    assert page.evaluate("installFixture.fire(true)")
+                    button.click()
+                    expect(button).to_be_hidden()
+                    assert page.evaluate("installFixture.calls") == 2
+                    assert page.evaluate("installFixture.fire()")
+                    if locale == "sk":
+                        # Reveal the ordinary member layout without creating a real
+                        # session; same native prompt is accessible from the footer.
+                        page.evaluate("""() => {
+                          document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+                          document.getElementById('appShell').hidden = false;
+                          document.getElementById('cookieConsent').hidden = true;
+                        }""")
+                        expect(footer).to_be_visible()
+                        footer.click()
+                        expect(footer).to_be_hidden()
+                        assert page.evaluate("installFixture.calls === 3 && installFixture.userActivated")
+                        assert page.evaluate("installFixture.fire()")
+                    page.evaluate("window.dispatchEvent(new Event('appinstalled'))")
+                    expect(button).to_be_hidden()
+                    expect(footer).to_be_hidden()
+                    assert not page.evaluate("installFixture.fire()")
+                    assert page.evaluate("navigator.serviceWorker.getRegistrations().then(all => all.length)") == 0
+                    assert page.evaluate("caches.keys().then(keys => keys.length)") == 0
+                    context.close()
+                    print(f"PASS install absent/available/dismissed/fails/completed, no cache or worker, {locale}")
+
+                context, page = open_site(browser, pixel, origin, stub_install=True, standalone=True)
+                assert not page.evaluate("installFixture.fire()")
+                expect(page.locator("#authDialog [data-blinq-install]")).to_be_hidden()
+                context.close()
+                print("PASS no install control in standalone mode")
+            finally:
+                browser.close()
+    finally:
+        http.shutdown()
+        http.server_close()
+        thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

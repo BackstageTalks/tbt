@@ -13,6 +13,12 @@
       }
     },
     {
+      "route": "/manifest.webmanifest",
+      "headers": {
+        "Cache-Control": "no-store, max-age=0, must-revalidate"
+      }
+    },
+    {
       "route": "/release.json",
       "headers": {
         "Cache-Control": "no-store, max-age=0"
@@ -183,6 +189,9 @@
   },
   "platform": {
     "apiRuntime": "python:3.11"
+  },
+  "mimeTypes": {
+    ".webmanifest": "application/manifest+json"
   },
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff",
