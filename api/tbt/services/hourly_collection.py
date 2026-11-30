@@ -70,10 +70,14 @@ def aggregate(runs):
     ids_complete = True
     yield_counts = defaultdict(Counter)
     incomplete = 0
+    by_phase = defaultdict(Counter)
     for run in runs:
-        phases = run["phases"].values()
-        incomplete += any(not phase["verified"] for phase in phases)
-        for phase in phases:
+        phases = run["phases"]
+        incomplete += any(not phase["verified"] for phase in phases.values())
+        for name, phase in phases.items():
+            kind = "historical" if name.startswith("historical_") else name
+            bucket = by_phase[kind]
+            bucket["attempts"] += phase.get("attempts", 0)
             totals["attempts"] += phase.get("attempts", 0)
             conflicts.update(phase.get("conflicts", {}))
             rejections.update(phase.get("rejections", {}))
@@ -93,10 +97,21 @@ def aggregate(runs):
                             item["calls"] += sum(counts.values())
                             item["units"] += phase["endpoint_gains"].get(endpoint, {}).get(name, 0)
                 totals["verified_attempts"] += phase["attempts"]
+                bucket["verified_attempts"] += phase["attempts"]
+                bucket["fields"] += sum(gain["fields"].values())
+                bucket["paid_fields"] += gain["paid_fields"]
+                bucket["extras_markers"] += gain["extras_markers"]
                 fields.update(gain["fields"])
                 for key in ("new_matches", "enriched_matches", "extras_markers", "paid_fields"):
                     totals[key] += gain[key]
     denominator = totals["verified_attempts"]
+    statistics = by_phase.get("primary", Counter()) + by_phase.get("historical", Counter())
+    extras = by_phase.get("fallback", Counter())
+    statistics_attempts = statistics["verified_attempts"]
+    extras_attempts = extras["verified_attempts"]
+    phase_totals = {k: {**dict(v), "paid_fields_per_1000":
+                        1000 * v["paid_fields"] / v["verified_attempts"] if v["verified_attempts"] else None}
+                    for k, v in by_phase.items()}
     return {
         "unique_enriched_matches": len(match_keys) if ids_complete else None,
         "enriched_matches": len(match_keys) if ids_complete else None,
@@ -108,6 +123,9 @@ def aggregate(runs):
         **{key: totals[key] for key in ("attempts", "verified_attempts", "new_matches",
                                         "extras_markers", "paid_fields")},
         "fields": dict(fields), "conflicts": dict(conflicts), "rejections": dict(rejections),
+        "by_phase": phase_totals,
+        "statistics_paid_fields_per_1000": 1000 * statistics["paid_fields"] / statistics_attempts if statistics_attempts else None,
+        "extras_markers_per_1000_extras_attempts": 1000 * extras["extras_markers"] / extras_attempts if extras_attempts else None,
         "endpoints": {endpoint: dict(counts) for endpoint, counts in endpoints.items()},
         "fields_per_1000": 1000 * sum(fields.values()) / denominator if denominator else None,
         "paid_fields_per_1000": 1000 * totals["paid_fields"] / denominator if denominator else None,

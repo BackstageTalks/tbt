@@ -85,6 +85,10 @@ def test_primary_and_fallback_readbacks_are_reconciled(tmp_path):
     assert run["totals"]["verified_attempts"] == 5
     assert run["totals"]["incomplete_runs"] == 0
     assert run["totals"]["extras_markers_per_1000"] == 400
+    assert run["totals"]["statistics_paid_fields_per_1000"] == 500
+    assert run["totals"]["extras_markers_per_1000_extras_attempts"] == pytest.approx(2000/3)
+    assert run["totals"]["by_phase"]["primary"]["verified_attempts"] == 2
+    assert run["totals"]["by_phase"]["fallback"]["verified_attempts"] == 3
     assert aggregate([])["fields_per_1000"] is None
 
 
@@ -159,3 +163,32 @@ def test_unique_matches_across_phases_and_runs_and_endpoint_yield():
     assert not paid_units({"p1_break_points_won":0.5},{"p1_break_points_won":0.5,"p1_break_point_return_win":0.5})
     phase.pop("match_keys")
     assert aggregate([run])["unique_enriched_matches"] is None
+
+
+def test_actions_evidence_is_aggregate_only_even_when_admin_publish_fails(
+    tmp_path, monkeypatch, capsys,
+):
+    import hourly_collection_summary as script
+
+    totals = {
+        "attempts": 8,
+        "verified_attempts": 5,
+        "incomplete_runs": 1,
+        "statistics_paid_fields_per_1000": 1250,
+        "extras_markers_per_1000_extras_attempts": None,
+    }
+    private = {"totals": totals, "phases": {"primary": {"match_keys": ["private-fixture"]}}}
+    monkeypatch.setattr(script, "build_run", lambda *_: private)
+    monkeypatch.setattr("sys.argv", ["hourly_collection_summary", "--dir", str(tmp_path)])
+    monkeypatch.setenv("GITHUB_RUN_ID", "1")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+
+    def publish(report):
+        assert report == private
+        raise RuntimeError("fixture: Admin storage unavailable")
+
+    monkeypatch.setattr(script, "publish_run", publish)
+    with pytest.raises(RuntimeError, match="Admin storage unavailable"):
+        script.main()
+    assert json.loads(capsys.readouterr().out) == {"hourly_collection_summary": totals}
+    assert json.loads((tmp_path / "hourly_collection_summary.json").read_text()) == totals
