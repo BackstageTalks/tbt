@@ -205,10 +205,9 @@ jobs:
       TBT_PAIRED_MARKET_SHADOW_ENABLED: ${{ vars.TBT_PAIRED_MARKET_SHADOW_ENABLED == 'true' && ((github.event_name == 'workflow_dispatch' && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh')) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-now]'))) && 'true' || 'false' }}
       PYTHONPATH: api:scripts
     outputs:
-      point_input_attempt: ${{ steps.point_attempt.outputs.attempt }}
+      # The producer only emits this after uploading the run-scoped blob.
+      point_input_attempt: ${{ steps.execute_operation.outputs.point_input_attempt }}
     steps:
-      - id: point_attempt
-        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Enforce per-run Tennis API hard cap
@@ -476,6 +475,7 @@ jobs:
           python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200
 
       - name: Execute selected operation
+        id: execute_operation
         shell: bash
         run: |
           set -euo pipefail
@@ -1411,7 +1411,11 @@ jobs:
     name: Post-deploy point model and SG shadow
     continue-on-error: true
     needs: [deploy, pipeline]
-    if: inputs.morning_refresh && needs.deploy.outputs.stale_skip != 'true' && vars.BLINQ_POINT_MODEL_SHADOW != 'false'
+    if: >-
+      inputs.morning_refresh &&
+      needs.deploy.outputs.stale_skip != 'true' &&
+      vars.BLINQ_POINT_MODEL_SHADOW != 'false' &&
+      needs.pipeline.outputs.point_input_attempt != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

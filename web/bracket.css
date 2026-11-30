@@ -329,6 +329,7 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
 .bracket-preview-skeleton { height: 110px; border-radius: 10px; background: linear-gradient(100deg, rgba(19,52,40,.65) 20%, rgba(49,105,74,.5) 45%, rgba(19,52,40,.65) 70%); background-size: 220% 100%; animation: bracket-shimmer 1.5s linear infinite; }
 @keyframes bracket-shimmer { to { background-position-x: -220%; } }
 @media (max-width: 600px) {
+  .bracket-match-actions .bracket-analysis-action { min-height: 44px; }
   .bracket-match-panel.bracket-analysis-panel { inset: auto 0 0; max-height: 90dvh; border-radius: 18px 18px 0 0; width: 100%; max-width: none; padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
   .bracket-round-matches { gap: .6rem; }
   .bracket-preview-player { padding: .72rem; }

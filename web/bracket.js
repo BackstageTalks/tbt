@@ -4,7 +4,6 @@
   const copy = (sk, en, cs = sk) => document.documentElement.lang.startsWith('sk') ? sk :
     document.documentElement.lang.startsWith('cs') ? cs : en;
   const title = () => copy('Pavúk turnaja', 'Tournament draw', 'Pavouk turnaje');
-  const analysisCache = new Map(); // Bounded, in-memory reuse of an already requested comparison.
 
   function percent(value) {
     return new Intl.NumberFormat(document.documentElement.lang || 'sk', {
@@ -484,6 +483,21 @@
         predictionBlock(match, true));
     }
 
+    appendPublishedDetail(dialog, match, predictions, openDetail, recorded);
+
+    button.closest('.bracket-view').append(dialog);
+    const anchor = button.getBoundingClientRect();
+    dialog.style.setProperty('--bracket-x', Math.round(anchor.right) + 'px');
+    dialog.style.setProperty('--bracket-y', Math.round(anchor.top) + 'px');
+    dismissOutside(dialog);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (!document.querySelector('#matchDialog[open]')) button.focus();
+    }, { once: true });
+    dialog.showModal();
+  }
+
+  function appendPublishedDetail(dialog, match, predictions, openDetail, recorded) {
     const rows = match.event_id ? predictions.filter(row =>
       String(row?.event_id || row?.id || '') === String(match.event_id) &&
       !row.locked && !row.blurred && !row.redacted) : [];
@@ -516,17 +530,6 @@
       });
       dialog.append(detail);
     }
-
-    button.closest('.bracket-view').append(dialog);
-    const anchor = button.getBoundingClientRect();
-    dialog.style.setProperty('--bracket-x', Math.round(anchor.right) + 'px');
-    dialog.style.setProperty('--bracket-y', Math.round(anchor.top) + 'px');
-    dismissOutside(dialog);
-    dialog.addEventListener('close', () => {
-      dialog.remove();
-      if (!document.querySelector('#matchDialog[open]')) button.focus();
-    }, { once: true });
-    dialog.showModal();
   }
 
   function playerLookup(player, tour, comparison) {
@@ -612,7 +615,16 @@
     host.replaceChildren(preview, details);
   }
 
-  function analysisPanel(button, match, comparison) {
+  function comparisonFor(view, match) {
+    const { analysisAllowed, comparison } = view;
+    if (activeView !== view || analysisAllowed === false || !comparison || match.pending_slot ||
+        !['allowed', 'accessMessage', 'context', 'load', 'render'].every(name => typeof comparison[name] === 'function') ||
+        match.players.length !== 2 || !match.players.every(player => player?.id && player.name) ||
+        String(match.players[0].id) === String(match.players[1].id)) return null;
+    return comparison;
+  }
+
+  function analysisPanel(button, match, comparison, view) {
     // An analysis opened today is never a retroactive issued prediction.
     const dialog = element('dialog', '', 'bracket-match-panel bracket-analysis-panel');
     const heading = copy('BlinQ predikcia', 'BlinQ prediction', 'BlinQ predikce');
@@ -634,11 +646,12 @@
     status.setAttribute('role', 'status');
     const output = element('div', '', 'bracket-analysis-results');
     const [p1, p2] = match.players;
+    let start;
     if (!comparison.allowed()) {
       status.textContent = comparison.accessMessage();
       current.append(status);
     } else {
-      const context = comparison.context(match);
+      const context = comparison.context(match) || {};
       const inputs = element('details', '', 'bracket-analysis-inputs');
       inputs.append(element('summary', copy('Upraviť vstupy', 'Edit inputs', 'Upravit vstupy')));
       const form = element('form', '', 'bracket-analysis-form');
@@ -663,7 +676,7 @@
         identities.replaceChildren();
         selected = null;
         formatSelect.options[2].disabled = tourSelect.value !== 'atp';
-        if (tourSelect.value === 'wta') formatSelect.value = '3';
+        if (tourSelect.value === 'wta' && formatSelect.value === '5') formatSelect.value = '';
       }
       updateFormat();
       fields.append(tour, surface, format);
@@ -672,9 +685,11 @@
       form.append(fields, identities, submit);
       inputs.append(form);
       current.append(status, output, inputs);
-      const sameRequest = (token) => dialog.open && dialog.isConnected && sequence === token && comparison.allowed();
+      const sameRequest = token => dialog.open && dialog.isConnected && sequence === token &&
+        activeView === view && view.analysisAllowed !== false && comparison.allowed();
       form.addEventListener('submit', async event => {
         event.preventDefault();
+        if (submit.disabled || !sameRequest(sequence)) return;
         if (!form.checkValidity()) {
           inputs.open = true;
           return;
@@ -695,31 +710,23 @@
           name: player.name,
           player_id: selected ? selected[index].select.value : withIds ? String(player.id || '') : '',
         }));
-        const cacheKey = [match.event_id, p1.id, p2.id, ...args.slice(0, 3)].join('|');
         try {
           let result;
-          const cached = !selected && analysisCache.get(cacheKey);
-          if (cached && Date.now() - cached.time < 180000) result = cached.result;
-          else {
-            try {
-              const [left, right] = identity(true);
-              result = await comparison.load(left, right, ...args);
-            } catch (error) {
-              if (![404, 409].includes(error?.status) || selected) throw error;
-              // Native fixture ids can differ from the comparator directory.
-              // Retry by names, never choose an ambiguous identity by similarity.
-              const [left, right] = identity(false);
-              result = await comparison.load(left, right, ...args);
-            }
-            if (!selected) {
-              analysisCache.set(cacheKey, { time: Date.now(), result });
-              if (analysisCache.size > 24) analysisCache.delete(analysisCache.keys().next().value);
-            }
+          try {
+            const [left, right] = identity(true);
+            result = await comparison.load(left, right, ...args);
+          } catch (error) {
+            if (!sameRequest(token)) return;
+            if (![404, 409].includes(error?.status) || selected) throw error;
+            // Native fixture ids can differ from the comparator directory.
+            // Retry by names, never choose an ambiguous identity by similarity.
+            const [left, right] = identity(false);
+            result = await comparison.load(left, right, ...args);
           }
           if (!sameRequest(token)) return;
           renderComparisonPreview(output, result, comparison);
           status.textContent = '';
-          inputs.open = false;
+          if (!inputs.contains(document.activeElement)) inputs.open = false;
         } catch (error) {
           if (!sameRequest(token)) return;
           output.replaceChildren();
@@ -742,29 +749,32 @@
         }
       });
       dialog.addEventListener('close', () => { sequence++; }, { once: true });
-      dialog.append(current);
-      button.closest('.bracket-view').append(dialog);
-      dismissOutside(dialog);
-      dialog.addEventListener('close', () => {
-        dialog.remove();
-        if (button.isConnected) button.focus();
-      }, { once: true });
-      dialog.showModal();
-      if (form.checkValidity()) form.requestSubmit();
-      else {
-        inputs.open = true;
-        status.textContent = copy('Doplňte údaje zápasu.', 'Complete match details.', 'Doplňte údaje zápasu.');
-      }
-      return;
+      const showMissing = () => {
+        const missing = [
+          !tourSelect.value && copy('okruh', 'tour', 'okruh'),
+          !surfaceSelect.value && copy('povrch', 'surface', 'povrch'),
+          !formatSelect.value && copy('formát zápasu', 'match format', 'formát zápasu'),
+        ].filter(Boolean);
+        if (missing.length) {
+          inputs.open = true;
+          status.textContent = copy('Doplňte: ', 'Select: ', 'Doplňte: ') + missing.join(', ') + '.';
+        }
+      };
+      start = () => {
+        if (form.checkValidity()) form.requestSubmit();
+        else showMissing();
+      };
     }
     dialog.append(current);
+    appendPublishedDetail(dialog, match, view.predictions, view.openDetail, stored);
     button.closest('.bracket-view').append(dialog);
     dismissOutside(dialog);
     dialog.addEventListener('close', () => {
       dialog.remove();
-      if (button.isConnected) button.focus();
+      if (button.isConnected && !document.querySelector('#matchDialog[open]')) button.focus();
     }, { once: true });
     dialog.showModal();
+    start?.();
   }
 
   function tournamentStatsButton(panel, sections, inlineHost) {
@@ -910,11 +920,9 @@
           card.type = 'button';
           card.setAttribute('aria-haspopup', 'dialog');
           card.addEventListener('click', () => {
-            if (view.analysisAllowed !== false && view.comparison && match.players.length === 2 &&
-                match.players.every(player => player?.id && player.name) &&
-                String(match.players[0].id) !== String(match.players[1].id)) {
-              analysisPanel(card, match, view.comparison);
-            } else matchPanel(card, match, view.predictions, view.openDetail, view.analysisAllowed !== false);
+            const comparison = comparisonFor(view, match);
+            if (comparison) analysisPanel(card, match, comparison, view);
+            else matchPanel(card, match, view.predictions, view.openDetail, view.analysisAllowed !== false);
           });
         }
         card.dataset.matchId = match.id || '';
@@ -943,17 +951,15 @@
           const forecast = predictionBlock(match);
           if (forecast) slot.append(forecast);
         }
-        if (!match.pending_slot && view.comparison && match.players.length === 2 &&
-            match.players.every(player => player?.id && player.name) &&
-            match.players[0].id !== match.players[1].id) {
+        if (comparisonFor(view, match)) {
           const analysis = element('button', copy('Analýza', 'Analysis', 'Analýza'), 'bracket-analysis-action');
           analysis.type = 'button';
           analysis.dataset.bracketFocus = 'analysis-' + (match.id || '');
           analysis.setAttribute('aria-haspopup', 'dialog');
           analysis.setAttribute('aria-label', analysis.textContent + ' · ' + match.players.map(player => player.name).join(' – '));
           analysis.addEventListener('click', () => {
-            if (view.analysisAllowed === false || !view.comparison) return;
-            analysisPanel(analysis, match, view.comparison);
+            const comparison = comparisonFor(view, match);
+            if (comparison) analysisPanel(analysis, match, comparison, view);
           });
           const actions = element('div', '', 'bracket-match-actions');
           actions.append(analysis);
@@ -1004,7 +1010,6 @@
       }
       // Server decides per level (Admin → Zobrazenie → Analýza v pavúku).
       view.analysisAllowed = data.analysis_allowed !== false;
-      if (!view.analysisAllowed) analysisCache.clear();
       view.comparison = view.analysisAllowed ? comparison : null;
       const tournaments = data.tournaments.slice().sort((a, b) =>
         Number(Boolean(b.draws.length)) - Number(Boolean(a.draws.length)) || String(a.name || '').localeCompare(String(b.name || '')));
