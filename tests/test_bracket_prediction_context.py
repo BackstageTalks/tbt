@@ -1,0 +1,178 @@
+"""Prediction-only reuse of canonical fixture context; no inference defaults."""
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from tbt.services import bracket
+from tbt.services.match_status import bracket_fixture_context
+
+
+NOW = datetime(2026, 11, 30, 1, tzinfo=timezone.utc)
+START = NOW + timedelta(hours=5)
+EDITION = "12:34"
+
+
+def inputs(category="ITF Men", tour="ATP", source="inferred_atp_standard", best_of=3):
+    event = {"id": 900, "homeTeam": {"id": 10, "name": "Fixture One"},
+             "awayTeam": {"id": 20, "name": "Fixture Two"},
+             "tournament": {"id": 120, "name": "Fixture Singles", "category": {"name": category},
+                            "uniqueTournament": {"id": 12, "name": "Fixture Open"}},
+             "season": {"id": 34}, "roundInfo": {"name": "Final"},
+             "groundType": "Hard", "startTimestamp": int(START.timestamp()), "status": {"type": "notstarted"}}
+    row = {"event_id": "900", "player1": {"id": "10"}, "player2": {"id": "20"},
+           "scheduled_at": START.isoformat(), "tour": tour, "surface": "hard", "tournament": "Fixture Singles",
+           "tournament_logo_id": "12", "competition": category, "round": "Final", "best_of": best_of, "best_of_source": source,
+           "blinq_probability": .99, "winner_id": "20"}
+    return event, row
+
+
+def run(event=None, row=None, *, more_rows=(), allowed=True, offer=False):
+    original, normalized = inputs()
+    event, row = event if event is not None else original, row if row is not None else normalized
+    feed = {"generated_at": (NOW - timedelta(hours=1)).isoformat(), "upcoming": [row, *more_rows]}
+    if offer:
+        feed["top_daily_picks"] = [{**row, "issued_at": NOW.isoformat(), "publication_status": "published", "model_version": "issued-model"}]
+    snapshot, _ = bracket.build_feed(feed, {"events": [event]}, {}, NOW.date(), lambda *_: {}, 0)
+    attempts, diagnostics = [], {"root_marker": "preserved"}
+
+    def predict(pair, context):
+        attempts.append((deepcopy(pair), deepcopy(context)))
+        return {"predicted_winner_id": "10", "probability": .63, "source": "comparator", "model_version": "same-model",
+                "generated_at": NOW.isoformat(), "artifact": {"generated_at": (NOW - timedelta(minutes=30)).isoformat(),
+                                                              "cutoff_utc": NOW.replace(hour=0).isoformat()}}
+
+    keys = bracket.update_bracket_predictions(snapshot, feed, {"900": event}, {}, predict,
+                                               lambda: NOW, lambda: allowed, diagnostics=diagnostics)
+    return snapshot, attempts, diagnostics, keys
+
+
+@pytest.mark.parametrize("category,tour,source", [
+    ("ITF Men", "ATP", "inferred_atp_standard"),
+    ("ITF Women", "WTA", "inferred_wta_standard"),
+    ("ATP Challenger", "ATP", "inferred_challenger_standard"),
+    ("WTA", "WTA", "provider_payload"),
+])
+def test_bound_normalized_fixture_can_forecast_without_weakening_strict_analysis(category, tour, source):
+    event, row = inputs(category, tour, source)
+    snapshot, attempts, diagnostics, keys = run(event, row)
+    assert len(attempts) == 1 and keys == {(EDITION, "900:10:20")}
+    context = attempts[0][1]
+    assert context == {"tour": tour.lower(), "surface": "hard", "best_of": 3,
+                       "source": "normalized_feed_fixture", "best_of_source": source}
+    match = snapshot["tournaments"][0]["observed_matches"]["900"][3]
+    assert bracket_fixture_context(event, match, NOW) is None
+    assert "analysis_context" not in match
+    record = snapshot["prediction_history"][EDITION]["predictions"]["900:10:20"]
+    assert record["probability"] == .63 and record["predicted_winner_id"] == "10"
+    assert record["model_version"] == "same-model" and record["forecast_context"] == context
+    assert "first_persisted_at" not in record and record["outcome"] == "pending"
+    assert diagnostics["normalized_context"] == diagnostics["fallback_frozen"] == 1
+    assert diagnostics["root_marker"] == "preserved"
+
+
+@pytest.mark.parametrize("change,reason", [
+    ({"best_of_source": ""}, "missing_format_source"),
+    ({"best_of_source": "structured_finished_score"}, "missing_format_source"),
+    ({"best_of_source": "inferred_wta_standard"}, "invalid_format_provenance"),
+    ({"best_of": 5}, "invalid_format_provenance"),
+    ({"best_of": 3.0}, "invalid_normalized_context"),
+    ({"tour": "unknown"}, "invalid_normalized_context"),
+    ({"surface": "unknown"}, "invalid_normalized_context"),
+    ({"player2": {"id": "99"}}, "feed_identity_mismatch"),
+    ({"edition_id": "12:99"}, "feed_edition_mismatch"),
+    ({"season_id": "99"}, "feed_edition_mismatch"),
+    ({"tournament_logo_id": "99"}, "feed_edition_mismatch"),
+])
+def test_incomplete_or_unbound_normalized_context_never_creates_a_guess(change, reason):
+    event, row = inputs()
+    row.update(change)
+    _, attempts, diagnostics, keys = run(event, row)
+    assert not attempts and not keys
+    assert diagnostics["missing_context"] == 1 and diagnostics["context_" + reason] == 1
+
+
+@pytest.mark.parametrize("change", [
+    {"groundType": "Clay"},
+    {"bestOf": 5},
+    {"tournament": {"id": 120, "name": "Fixture Singles", "category": {"name": "ITF Women"},
+                    "uniqueTournament": {"id": 12, "name": "Fixture Open"}}},
+])
+def test_live_provider_conflict_cannot_be_overridden_by_feed_context(change):
+    event, row = inputs()
+    event.update(change)
+    _, attempts, diagnostics, keys = run(event, row)
+    assert not attempts and not keys
+    assert diagnostics["context_conflicting_live_context"] == 1
+
+
+@pytest.mark.parametrize("name", ["Next Gen ATP Finals", "Fixture Doubles", "Fast4 Fixture"])
+def test_unsupported_formats_remain_blocked_even_with_provider_source(name):
+    event, row = inputs(source="provider_payload")
+    row["tournament"] = name
+    _, attempts, diagnostics, keys = run(event, row)
+    assert not attempts and not keys
+    assert diagnostics["context_unsupported_format"] == 1
+
+
+def test_conflicting_normalized_copies_are_not_selected_by_feed_order():
+    event, row = inputs(source="provider_payload")
+    other = {**row, "best_of": 5}
+    _, attempts, diagnostics, keys = run(event, row, more_rows=[other])
+    assert not attempts and not keys
+    assert diagnostics["context_conflicting_feed_context"] == 1
+
+
+def test_normalized_atp_slam_format_keeps_canonical_bo5_provenance():
+    event, row = inputs("ATP", source="inferred_atp_grand_slam_main", best_of=5)
+    row["tournament"] = event["tournament"]["name"] = "Australian Open"
+    _, attempts, _, keys = run(event, row)
+    assert keys and attempts[0][1]["best_of"] == 5
+
+
+@pytest.mark.parametrize("stored_round,stored_format,source,live_round,accepted", [
+    ("Final", 5, "inferred_atp_grand_slam_main", "Qualification", False),
+    ("Qualifying", 3, "inferred_atp_standard", "Final", False),
+    ("Final", 5, "inferred_atp_grand_slam_main", "Quarterfinals", True),
+    ("Qualifying", 3, "inferred_atp_standard", "Qualification Round 2", True),
+])
+def test_live_slam_round_must_not_contradict_stored_inferred_format(stored_round, stored_format, source, live_round, accepted):
+    event, row = inputs("ATP", source=source, best_of=stored_format)
+    row["tournament"] = event["tournament"]["name"] = "Australian Open"
+    row["round"] = stored_round
+    event["roundInfo"]["name"] = live_round
+    _, attempts, diagnostics, keys = run(event, row)
+    if accepted:
+        assert keys and attempts[0][1]["best_of"] == stored_format
+    else:
+        assert not keys and not attempts
+        assert diagnostics["context_conflicting_live_context"] == 1
+
+
+@pytest.mark.parametrize("change,reason", [
+    ({"status": {"type": "inprogress"}}, "provider_not_notstarted"),
+    ({"actual_started_at": NOW.isoformat()}, "terminal_or_started"),
+    ({"startTimestamp": int(NOW.timestamp())}, "schedule_not_future"),
+])
+def test_normalized_context_does_not_bypass_prestart_gates(change, reason):
+    event, row = inputs()
+    event.update(change)
+    _, attempts, diagnostics, keys = run(event, row)
+    assert not attempts and not keys
+    assert diagnostics[reason] == 1
+    assert diagnostics["eligible"] == 0
+
+
+def test_budget_stop_reports_eligible_candidates_and_does_not_relabel_them_as_missing_context():
+    _, attempts, diagnostics, keys = run(allowed=False)
+    assert not attempts and not keys
+    assert diagnostics["eligible"] == diagnostics["fallback_candidates"] == diagnostics["budget_skipped_candidates"] == 1
+    assert diagnostics["missing_context"] == diagnostics["fallback_attempts"] == 0
+
+
+def test_issued_offer_probability_keeps_existing_precedence_over_new_context_fallback():
+    snapshot, attempts, diagnostics, keys = run(offer=True)
+    assert not attempts and keys == {(EDITION, "900:10:20")}
+    record = snapshot["prediction_history"][EDITION]["predictions"]["900:10:20"]
+    assert record["source"] == "offer" and record["probability"] == .99 and record["predicted_winner_id"] == "20"
+    assert diagnostics["offer_frozen"] == 1 and diagnostics["fallback_attempts"] == 0

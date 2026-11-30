@@ -358,6 +358,10 @@ def test_worker_preserves_prediction_and_artifact_times_and_reports_verified_cou
     assert payload["brackets"]["recorded"] == 1
     assert payload["brackets"]["editions"] == 1
     assert payload["brackets"]["inference_attempts"] == 1
+    diagnostics = payload["brackets"]["prediction_diagnostics"]
+    assert diagnostics["can_compare_calls"] == 1
+    assert diagnostics["budget_stop_reason"] is None
+    assert diagnostics["preparation_elapsed_ms"] == 0
     assert payload["brackets_readback_verified"] is True
     observed = worker.calls["scan"]["bracket_events"]
     assert isinstance(observed, ObservedBracketEvents)
@@ -524,6 +528,7 @@ def test_preparation_still_caps_inference_at_four_pairs(worker, monkeypatch):
     assert worker.calls["compared"] == 4
     assert payload["brackets"]["inference_attempts"] == 4
     assert payload["brackets"]["recorded"] == 4
+    assert payload["brackets"]["prediction_diagnostics"]["budget_stop_reason"] == "pair_limit"
 
 
 def test_inference_keeps_existing_wall_and_provider_limits(worker, monkeypatch):
@@ -534,10 +539,76 @@ def test_inference_keeps_existing_wall_and_provider_limits(worker, monkeypatch):
     assert worker.calls["compared"] == 0
     assert payload["brackets"]["recorded"] == 0
     assert payload["brackets"]["inference_attempts"] == 0
+    assert payload["brackets"]["prediction_diagnostics"]["budget_stop_reason"] == "worker_deadline"
     assert worker.calls["scan"]["max_wall_seconds"] == 22.0
     assert worker.calls["scan"]["max_near_checks"] == 20
     client = worker.calls["client"]
     assert (client.request_limit, client.retry_attempts, client.client.timeout) == (24, 1, 4.0)
+
+
+def test_prediction_diagnostics_distinguish_local_preparation_deadline(worker, monkeypatch):
+    elapsed = [0.0]
+    original = app.update_bracket_predictions
+
+    def update(*args, **kwargs):
+        elapsed[0] = 2.1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(app, "time", SimpleNamespace(monotonic=lambda: elapsed[0]))
+    monkeypatch.setattr(app, "update_bracket_predictions", update)
+    code, payload = worker.run()
+    assert code == 200 and worker.calls["compared"] == 0
+    diagnostics = payload["brackets"]["prediction_diagnostics"]
+    assert diagnostics["can_compare_calls"] == 1
+    assert diagnostics["budget_stop_reason"] == "preparation_deadline"
+    assert diagnostics["preparation_elapsed_ms"] == 2100
+
+
+def test_no_prediction_context_is_distinct_from_exhausted_inference_budget(worker, monkeypatch):
+    original = app.build_bracket_feed
+
+    def build(*args):
+        snapshot, report = original(*args)
+        snapshot["tournaments"][0]["draws"][0]["rounds"][0]["matches"][0].pop("analysis_context")
+        return snapshot, report
+
+    monkeypatch.setattr(app, "build_bracket_feed", build)
+    code, payload = worker.run()
+    assert code == 200 and worker.calls["compared"] == 0
+    diagnostics = payload["brackets"]["prediction_diagnostics"]
+    assert diagnostics["can_compare_calls"] == 0
+    assert diagnostics["budget_stop_reason"] is None
+    assert payload["brackets"]["recorded"] == 0
+
+
+@pytest.mark.parametrize("category,tour", [("ITF Men", "atp"), ("ITF Women", "wta")])
+def test_normalized_feed_context_reaches_persisted_forecast_without_changing_issued_cohort(
+        calendar_worker, monkeypatch, category, tour):
+    worker, state = calendar_worker.worker, calendar_worker.state
+    event = state["events"][0]
+    event.pop("bestOf")
+    event["tournament"]["category"]["name"] = category
+    row = state["feed"]["upcoming"][0]
+    row.update(tour=tour.upper(), tournament="Offline Calendar Open", tournament_logo_id="12",
+               competition="ITF", round="Final", best_of=3, best_of_source=f"inferred_{tour}_standard")
+    before = deepcopy(state["feed"])
+    compare = app.compare_from_artifact
+
+    def checked_compare(*args, **kwargs):
+        assert kwargs["tour"] == tour and kwargs["best_of"] == 3 and kwargs["surface"] == "hard"
+        return compare(*args, **kwargs)
+
+    monkeypatch.setattr(app, "compare_from_artifact", checked_compare)
+    code, payload = worker.run()
+    assert code == 200 and payload["brackets"]["recorded"] == 1
+    assert payload["brackets"]["inference_attempts"] == worker.calls["compared"] == 1
+    assert payload["brackets"]["prediction_diagnostics"]["budget_stop_reason"] is None
+    assert payload["brackets_readback_verified"] is True
+    assert payload["tracked"] == payload["terminal"] == 8
+    assert payload["statuses"] == calendar_worker.terminal and state["feed"] == before
+    record = bracket_service.load_bracket_snapshot()["prediction_history"]["12:34"]["predictions"]["7:10:20"]
+    assert record["source"] == "comparator" and record["probability"] == .67
+    assert record["outcome"] == "pending"
 
 
 def test_generic_upcoming_gets_persisted_prediction_when_all_eight_issued_picks_are_terminal(calendar_worker):
@@ -720,7 +791,7 @@ def test_bracket_readback_reports_only_validated_typed_aggregates_without_writes
     code, payload = readback.run()
     assert code == 200
     assert payload == {
-        "ok": True, "implementation": "frozen_tracking_v2_discovery", "snapshot_available": True,
+        "ok": True, "implementation": "frozen_tracking_v2_context", "snapshot_available": True,
         "date": NOW.date().isoformat(), "editions": 1, "recorded": 1,
         "summary": {"correct": 0, "incorrect": 0, "evaluated": 0, "pending": 0, "excluded": 1},
     }
@@ -734,7 +805,7 @@ def test_bracket_readback_reports_only_validated_typed_aggregates_without_writes
 def test_bracket_readback_empty_snapshot_proves_runtime_without_claiming_predictions(readback):
     code, payload = readback.run()
     assert code == 200
-    assert payload["implementation"] == "frozen_tracking_v2_discovery"
+    assert payload["implementation"] == "frozen_tracking_v2_context"
     assert payload["snapshot_available"] is False and payload["date"] is None
     assert payload["editions"] == payload["recorded"] == 0
     assert payload["summary"] == {"correct": 0, "incorrect": 0, "evaluated": 0, "pending": 0, "excluded": 0}

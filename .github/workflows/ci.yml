@@ -194,6 +194,7 @@ jobs:
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo "No read-only data-repo token available"; exit 1; }
           timeout 100s python scripts/diagnose_comparator_snapshot.py
+          timeout 100s python scripts/audit_bracket_prediction_context.py
 
       - name: Audit all comparator name variants (PR only)
         if: ${{ github.event_name == 'pull_request' }}
