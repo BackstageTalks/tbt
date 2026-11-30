@@ -379,6 +379,13 @@ def pending_and_zero_sample_case(browser, out):
         assert page.get_by_text('Bez predikcie: 7', exact=True).is_visible()
         assert page.locator('.bracket-match-slot .bracket-forecast-empty').count() == 7
         assert page.locator('.bracket-match-slot .bracket-forecast-probability').count() == 0
+        tournament['tournament_stats'] = [
+            {'id': 'rounds', 'title': 'Podľa kôl', 'round_counts_version': 1, 'items': []},
+        ]
+        render(page, fixture)
+        page.get_by_role('button', name='Štatistiky turnaja').click()
+        stats = page.get_by_role('dialog', name='Štatistiky turnaja')
+        assert stats.get_by_text('Zatiaľ bez záznamov podľa kôl.', exact=True).is_visible()
         assert page.evaluate('window.compareCalls') == 0
         check_no_errors(errors, network)
         return {'verification_pending_distinct': True, 'missing_persistence_pending': True,
@@ -613,6 +620,27 @@ def app_entry_case(browser, width, out, scenario='strict'):
         assert page.evaluate('window.routeRequests') == 1
         assert page.evaluate('window.comparatorRequests.length') == 0
         assert normalized_text(page.locator('.bracket-summary-rate')) == '75,0 %'
+        if scenario == 'strict':
+            stats_button = page.get_by_role('button', name='Štatistiky turnaja')
+            assert stats_button.inner_text() == 'Podľa kôl'
+            stats_button.click()
+            stats = page.get_by_role('dialog', name='Štatistiky turnaja')
+            stats.wait_for(state='visible')
+            assert stats.locator('h3').first.inner_text() == 'Podľa kôl'
+            rows = stats.locator('.bracket-round-stats')
+            assert rows.locator('dt').all_text_contents() == ['Štvrťfinále', 'Semifinále', 'Finále']
+            assert rows.get_by_text('2 z 3 vyhodnotených', exact=True).is_visible()
+            assert rows.get_by_text('Čaká: 0 · Nezapočítané: 1', exact=True).is_visible()
+            assert rows.get_by_text('Zatiaľ bez vyhodnotených predikcií', exact=True).is_visible()
+            assert rows.get_by_text('Čaká: 1 · Nezapočítané: 0', exact=True).is_visible()
+            assert '0 z 0' not in rows.inner_text()
+            assert stats.evaluate('node => node.scrollWidth <= node.clientWidth + 1')
+            assert page.evaluate('window.routeRequests') == 1
+            assert page.evaluate('window.comparatorRequests.length') == 0
+            page.screenshot(path=str(out / f'bracket-app-{width}-round-stats.png'))
+            page.keyboard.press('Escape')
+            stats.wait_for(state='detached')
+            assert stats_button.evaluate('node => document.activeElement === node')
         if width <= 600 and scenario != 'strict':
             page.locator('.bracket-round-nav').get_by_role('button', name=round_name, exact=True).click()
             page.wait_for_function("document.querySelector('.bracket-viewport').scrollLeft > 100")

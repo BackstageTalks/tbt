@@ -1321,15 +1321,54 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
     return new_prediction_keys
 
 
+# Canonicalize only unambiguous aliases. Qualifying and main draw are not
+# interchangeable, and an unknown label never implies a place in the draw.
+_ROUND_LABELS = ("Round of 128", "Round of 64", "Round of 32", "Round of 16",
+                 "Quarterfinals", "Semifinals", "Final")
+_ROUND_ABBREVIATIONS = {"r128": 0, "r64": 1, "r32": 2, "r16": 3,
+                        "qf": 4, "sf": 5, "f": 6, "finals": 6}
+_QUALIFYING_LABELS = ("Qualification", "Qualification Round 1", "Qualification Round 2",
+                      "Qualification Round 3", "Qualification Final")
+
+
+def _stats_round(record):
+    name = record.get("round") if isinstance(record, dict) else None
+    label = " ".join(name.split())[:80] if isinstance(name, str) else ""
+    if not label:
+        return (4, 0, ""), None
+    key = round_key(label)
+    qualifier = QUALIFICATION_ROUND_ORDER.get(key)
+    if qualifier is not None or key in ("qualification", "qualifying"):
+        qualifier = qualifier or 0
+        return (0, qualifier, ""), _QUALIFYING_LABELS[qualifier]
+    stage = KNOCKOUT_ROUNDS.get(key, _ROUND_ABBREVIATIONS.get(key))
+    if stage is not None:
+        return (2, stage, ""), _ROUND_LABELS[stage]
+    if key == "roundrobin":
+        return (1, 0, ""), "Round robin"
+    return (3, 0, label.casefold()), label
+
+
+def _round_prediction_stats(records, edition):
+    groups = {}
+    for key, record in records.items():
+        order, label = _stats_round(record)
+        counts = groups.setdefault(order, {"label": label, "correct": 0, "incorrect": 0,
+                                          "pending": 0, "excluded": 0})
+        counts[_effective_outcome(record, key, edition)] += 1
+    items = []
+    for _, counts in sorted(groups.items()):
+        correct = counts["correct"]
+        evaluated = correct + counts["incorrect"]
+        items.append({"label": counts["label"], "value": f"{correct} z {evaluated}" if evaluated else "—",
+                      "hint": "Správne z vyhodnotených" if evaluated else "Zatiaľ bez vyhodnotených predikcií",
+                      "counts": {key: counts[key] for key in ("correct", "incorrect", "pending", "excluded")}})
+    return items
+
+
 def tournament_stats(entry, draws, *, records=None):
     records = _entry_records(entry) if records is None else records
     summary = prediction_summary(entry, draws, records=records)
-    rows = [(record, _effective_outcome(record, key, entry["id"])) for key, record in records.items()
-            if isinstance(record, dict)]
-    def score(items):
-        correct = sum(outcome == "correct" for _, outcome in items)
-        incorrect = sum(outcome == "incorrect" for _, outcome in items)
-        return correct, incorrect
     good, bad = summary["correct"], summary["incorrect"]
     waiting = summary["pending"]
     total = good + bad
@@ -1342,11 +1381,8 @@ def tournament_stats(entry, draws, *, records=None):
             {"label": label, "value": value, "hint": ""}
             for label, value in (("Správne", good), ("Nesprávne", bad), ("Čaká", waiting))
         ]},
-        {"id": "rounds", "title": "Podľa kôl", "items": [
-            {"label": name, "value": f"{hits} z {hits + misses}", "hint": "Správne z vyhodnotených"}
-            for name in sorted({str(row.get("round") or "") for row, _ in rows if row.get("round")})
-            for hits, misses in [score([(row, outcome) for row, outcome in rows if row.get("round") == name])]
-        ]},
+        {"id": "rounds", "title": "Podľa kôl", "round_counts_version": 1,
+         "items": _round_prediction_stats(records, entry["id"])},
         {"id": "measurement", "title": "Rozsah merania", "items": [
             {"label": label, "value": value, "hint": hint}
             for label, value, hint in (

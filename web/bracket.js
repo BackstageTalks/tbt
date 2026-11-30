@@ -812,6 +812,32 @@
     start?.();
   }
 
+  function appendRoundStats(part, items) {
+    const list = element('dl', '', 'bracket-round-stats');
+    for (const item of Array.isArray(items) ? items : []) {
+      const counts = item?.counts;
+      const fields = ['correct', 'incorrect', 'pending', 'excluded'];
+      if (!counts || fields.some(key => !Number.isSafeInteger(counts[key]) || counts[key] < 0)) continue;
+      const evaluated = counts.correct + counts.incorrect;
+      if (!Number.isSafeInteger(evaluated)) continue;
+      const name = typeof item.label === 'string' && item.label ? roundName({name: item.label}) :
+        copy('Neurčené kolo', 'Unknown round', 'Neurčené kolo');
+      const value = element('dd');
+      value.append(element('span', evaluated ? copy(
+        `${counts.correct} z ${evaluated} vyhodnotených`, `${counts.correct} of ${evaluated} evaluated`, `${counts.correct} z ${evaluated} vyhodnocených`,
+      ) : copy('Zatiaľ bez vyhodnotených predikcií', 'No evaluated predictions yet', 'Zatím bez vyhodnocených predikcí')),
+      element('small', copy(
+        `Čaká: ${counts.pending} · Nezapočítané: ${counts.excluded}`,
+        `Pending: ${counts.pending} · Not counted: ${counts.excluded}`,
+        `Čeká: ${counts.pending} · Nezapočítáno: ${counts.excluded}`,
+      )));
+      list.append(element('dt', name), value);
+    }
+    part.append(list.childElementCount ? list : element('p', copy(
+      'Zatiaľ bez záznamov podľa kôl.', 'No round records yet.', 'Zatím bez záznamů podle kol.',
+    )));
+  }
+
   function tournamentStatsButton(panel, sections, inlineHost) {
     if (!Array.isArray(sections) || !sections.length) return;
     const accuracy = sections.find(section => section.id === 'accuracy')?.items?.[0]?.value;
@@ -832,8 +858,16 @@
       close.setAttribute('aria-label', copy('Zavrieť', 'Close', 'Zavřít'));
       close.addEventListener('click', () => dialog.close());
       dialog.append(close);
-      for (const section of sections) {
+      const rounds = sections.find(section => section.id === 'rounds' && section.round_counts_version === 1);
+      const ordered = rounds ? [rounds, ...sections.filter(section => section !== rounds)] : sections;
+      for (const section of ordered) {
         const part = element('section');
+        if (section === rounds) {
+          part.append(element('h3', copy('Podľa kôl', 'By round', 'Podle kol')));
+          appendRoundStats(part, section.items);
+          dialog.append(part);
+          continue;
+        }
         part.append(element('h3', String(section.title ?? '')));
         const list = element('dl');
         for (const item of section.items || []) {

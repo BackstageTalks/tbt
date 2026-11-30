@@ -395,21 +395,25 @@
         {
           "id": "rounds",
           "title": "Podľa kôl",
+          "round_counts_version": 1,
           "items": [
             {
-              "label": "Štvrťfinále",
+              "label": "Quarterfinals",
               "value": "2 z 3",
-              "hint": "Správne z vyhodnotených"
+              "hint": "Správne z vyhodnotených",
+              "counts": {"correct": 2, "incorrect": 1, "pending": 0, "excluded": 1}
             },
             {
-              "label": "Semifinále",
+              "label": "Semifinals",
               "value": "1 z 1",
-              "hint": "Správne z vyhodnotených"
+              "hint": "Správne z vyhodnotených",
+              "counts": {"correct": 1, "incorrect": 0, "pending": 0, "excluded": 0}
             },
             {
-              "label": "Finále",
-              "value": "0 z 0",
-              "hint": "Správne z vyhodnotených"
+              "label": "Final",
+              "value": "—",
+              "hint": "Zatiaľ bez vyhodnotených predikcií",
+              "counts": {"correct": 0, "incorrect": 0, "pending": 1, "excluded": 0}
             }
           ]
         }
