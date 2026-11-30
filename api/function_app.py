@@ -3379,6 +3379,24 @@ def admin_result_test_exclusions(req):
         return response({"error": "result_exclusion_storage_unavailable"}, 503)
 
 
+@app.route(route="v1/admin/pick-diagnostics", methods=["GET"])
+def admin_pick_diagnostics(req):
+    """Read-only diagnostics, bound to the same confirmed rows as the member feed."""
+    from tbt.services.pick_diagnostics import confirmed_pick_diagnostics
+
+    try:
+        _, denied = _admin_user(req)
+        if denied:
+            return denied
+        source = read_serving_source_cached(FEED)
+        return response(confirmed_pick_diagnostics(_visible_issued_feed(source)))
+    except AuthUnavailable:
+        return response({"error": "admin_auth_unavailable"}, 503)
+    except (OSError, ValueError, TypeError):
+        logging.exception("Confirmed pick diagnostics unavailable")
+        return response({"error": "pick_diagnostics_unavailable"}, 503)
+
+
 @app.route(route="v1/admin/offer-flags", methods=["GET", "POST"])
 def admin_offer_flags(req):
     """Admin 'Ponuka': switches that shape the published offer."""
