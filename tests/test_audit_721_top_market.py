@@ -25,7 +25,9 @@ def frozen_evidence():
 def issued_row():
     prepared = {"schema": 2, "source": "pre_deploy_feed",
                 "prepared_at": PREPARED, "market_captured_at": SNAP,
-                "model_probability": .72,
+                "model_probability": .72, "event_id": "e1", "section": "top_daily",
+                "market": "match_winner", "selection_id": "p1", "odds": 1.8,
+                "players": {"player1": {"id": "p1"}, "player2": {"id": "p2"}},
                 "two_way_match_winner": {"player1_odds": 1.8, "player2_odds": 2.1}}
     confirmed = {**prepared, "source": "pre_deploy_feed_confirmed",
                  "confirmed_at": ISSUED}
@@ -165,3 +167,50 @@ def test_exact_top_needs_real_valid_opposite_quote(invalid_opposite):
     assert set(reasons).issubset({
         "no_exact_prematch_issuance", "unverified_selected_price"
     })
+
+
+
+@pytest.mark.parametrize("field,value", [
+    ("event_id", "another-event"),
+    ("section", "value"),
+    ("market", "aces"),
+    ("selection_id", "p2"),
+    ("players", {"player1": {"id": "p2"}, "player2": {"id": "p1"}}),
+    ("players", None),
+    ("odds", 2.1),
+])
+def test_exact_top_rejects_jointly_frozen_wrong_quote_binding(field, value):
+    from audit_721_top_market import exact_issued_top
+    row = issued_row()
+    pub = row["market_publications"][0]
+    for key in ("prepared_snapshot", "issued_snapshot"):
+        pub[key][field] = value
+    kept, reasons = exact_issued_top([row])
+    assert kept == []
+    assert reasons == {"unverified_offer_identity" if field != "odds" else "unverified_selected_price": 1}
+
+
+
+def test_shared_winner_quote_accepts_exact_value_only_in_the_requested_section():
+    from audit_711_top_value_shadow import exact_issued_winner_quotes
+    row = issued_row()
+    pub = row["market_publications"][0]
+    pub["section"] = "value"
+    for key in ("prepared_snapshot", "issued_snapshot"):
+        pub[key]["section"] = "value"
+    assert exact_issued_winner_quotes([row], sections={"value"}) == ([row], {})
+    assert exact_issued_winner_quotes([row], sections={"top_daily"}) == ([], {})
+
+
+def test_exact_offer_rejects_a_prepared_but_not_issued_card():
+    from audit_721_top_market import exact_issued_top
+    row = issued_row()
+    row["market_publications"][0]["publication_status"] = "pending"
+    assert exact_issued_top([row]) == ([], {"not_confirmed_issued": 1})
+
+
+def test_exact_offer_checks_earlier_settlement_schedule_safely():
+    from audit_721_top_market import exact_issued_top
+    row = issued_row()
+    row["market_publications"][0]["result"]["scheduled_at"] = "2026-10-21T08:55:00Z"
+    assert exact_issued_top([row]) == ([], {"missing_quote_time_or_late": 1})
