@@ -585,10 +585,12 @@
   const analysisHeading = () => copy('Analýza zápasu', 'Match analysis', 'Analýza zápasu');
 
   function comparisonFor(view, match) {
-    if (view.analysisAllowed === false || !view.comparison || match.pending_slot ||
+    const { analysisAllowed, comparison } = view;
+    if (analysisAllowed === false || !comparison || match.pending_slot ||
+        !['allowed', 'accessMessage', 'context', 'load', 'render'].every(name => typeof comparison[name] === 'function') ||
         match.players.length !== 2 || !match.players.every(player => player?.id && player.name) ||
         String(match.players[0].id) === String(match.players[1].id)) return null;
-    return view.comparison;
+    return comparison;
   }
 
   function analysisPanel(button, match, comparison) {
@@ -649,7 +651,7 @@
       identities.replaceChildren();
       selected = null;
       formatSelect.options[2].disabled = tourSelect.value !== 'atp';
-      if (formatSelect.options[2].disabled && formatSelect.value === '5') formatSelect.value = '';
+      if (tourSelect.value === 'wta' && formatSelect.value === '5') formatSelect.value = '';
     }
     updateFormat();
     fields.append(tour, surface, format);
