@@ -786,6 +786,13 @@ def _comparison_context(event):
     return None
 
 
+_PREDICTION_PROVIDER_FORMAT_SOURCES = {"provider", "provider_payload", "provider_detail"}
+_PREDICTION_INFERRED_FORMAT_SOURCES = {
+    "inferred_atp_standard", "inferred_wta_standard", "inferred_itf_standard",
+    "inferred_challenger_standard", "inferred_atp_grand_slam_main",
+}
+
+
 def _normalized_prediction_context(rows, event, edition, pair):
     """Reuse a bound canonical fixture for forecasting, not analysis metadata.
 
@@ -809,9 +816,8 @@ def _normalized_prediction_context(rows, event, edition, pair):
     live_surface = normalize_surface(event.get("groundType") or event.get("surface")
                                      or tournament.get("groundType") or unique.get("groundType"))
     live_format = explicit_best_of_from_event(event)
-    provider_sources = {"provider", "provider_payload", "provider_detail"}
-    inferred_sources = {"inferred_atp_standard", "inferred_wta_standard", "inferred_itf_standard",
-                        "inferred_challenger_standard", "inferred_atp_grand_slam_main"}
+    provider_sources = _PREDICTION_PROVIDER_FORMAT_SOURCES
+    inferred_sources = _PREDICTION_INFERRED_FORMAT_SOURCES
     contexts = []
     rejected = "missing_feed_context"
     for row in rows:
@@ -881,6 +887,91 @@ def _normalized_prediction_context(rows, event, edition, pair):
             return None, "conflicting_feed_context"
         contexts.append(context)
     return (contexts[0], "") if contexts else (None, rejected)
+
+
+def _prematch_format_source(marker):
+    if not isinstance(marker, dict) or type(marker.get("best_of")) is not int or marker["best_of"] not in (3, 5):
+        return ""
+    source, status = marker.get("source"), marker.get("status")
+    if not isinstance(source, str):
+        return ""
+    if (status == "verified" and source in _PREDICTION_PROVIDER_FORMAT_SOURCES
+            or status == "inferred" and source in _PREDICTION_INFERRED_FORMAT_SOURCES):
+        return source
+    return ""
+
+
+def _score_has_progress(value):
+    """Empty and all-zero provider placeholders do not prove play has begun."""
+    if isinstance(value, dict):
+        return any(_score_has_progress(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_score_has_progress(item) for item in value)
+    if value is None or value is False:
+        return False
+    return bool(re.sub(r"[0\s:.,/()\-–—]", "", str(value)))
+
+
+def _prematch_event_prediction_context(event, edition, pair, scheduled):
+    """Normalize already-observed future evidence only when no feed row exists.
+
+    The caller has checked identity, future schedule and worker eligibility.
+    Current-analysis metadata is deliberately not an input. Guard raw result
+    evidence before normalization, which can clear winners and replace format
+    provenance even when called with historical=False.
+    """
+    from tbt.providers.rapidapi import RapidTennisClient
+
+    if ((event.get("status") or {}).get("type") != "notstarted"
+            or any(str(event.get(field) or "").strip().casefold() not in {"", "0"}
+                   for field in ("winnerCode", "winner_code", "winnerId", "winner_id", "winnerTeamId"))):
+        return None, "result_evidence"
+    if any(_score_has_progress(event.get(field)) for field in ("homeScore", "awayScore", "result", "score", "finalScore")):
+        return None, "score_evidence"
+    if event.get("_tbt_score"):
+        return None, "score_provenance"
+    raw_marker = event.get("_tbt_match_format")
+    if raw_marker and not _prematch_format_source(raw_marker):
+        return None, "format_provenance"
+
+    tournament = event.get("tournament") or {}
+    unique = tournament.get("uniqueTournament") or {}
+    category = tournament.get("category") or unique.get("category") or {}
+    category_id = native_id(category.get("id"))
+    tour = RapidTennisClient._event_tour(event, int(category_id) if category_id else None)
+    if tour not in {"atp", "wta"}:
+        return None, "unknown_tour"
+    try:
+        normalized = RapidTennisClient.normalize_match(deepcopy(event), tour, historical=False)
+    except (ValueError, TypeError, AttributeError, OverflowError, OSError):
+        return None, "invalid_normalization"
+    if normalized.status != "notstarted" or normalized.winner_id is not None:
+        return None, "result_evidence"
+    if normalized.tour != tour or sorted((normalized.player1_id, normalized.player2_id)) != pair:
+        return None, "identity_mismatch"
+    if normalized.scheduled_at != scheduled:
+        return None, "schedule_mismatch"
+    marker = normalized.provider_payload.get("_tbt_match_format")
+    source = _prematch_format_source(marker)
+    if not source or marker["best_of"] != normalized.best_of:
+        return None, "format_provenance"
+    if raw_marker and (raw_marker["best_of"] != normalized.best_of
+                       or raw_marker["source"] in _PREDICTION_INFERRED_FORMAT_SOURCES and raw_marker["source"] != source):
+        return None, "conflicting_format"
+    if tour == "wta" and normalized.best_of != 3:
+        return None, "unsupported_format"
+    fixture = {
+        "event_id": native_id(event.get("id")), "edition_id": edition,
+        "season_id": edition.split(":")[-1], "tournament_logo_id": edition.split(":")[0],
+        "player1_id": normalized.player1_id, "player2_id": normalized.player2_id,
+        "tour": normalized.tour, "surface": normalized.surface,
+        "tournament": normalized.tournament, "competition": normalized.tournament_level,
+        "round_name": normalized.round_name, "best_of": normalized.best_of, "best_of_source": source,
+    }
+    context, reason = _normalized_prediction_context([fixture], event, edition, pair)
+    if context:
+        context["source"] = "normalized_prematch_event"
+    return context, reason
 
 
 _CURRENT_ANALYSIS_FORMAT_SOURCES = {
@@ -1208,7 +1299,7 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
     for name in ("unique_matches", "already_recorded", "missing_provider_event", "event_identity_mismatch",
                  "invalid_match_identity", "terminal_or_started", "missing_schedule", "schedule_not_future",
                  "participant_mismatch", "provider_not_notstarted", "eligible", "missing_context",
-                 "normalized_context", "offer_frozen", "fallback_candidates", "fallback_attempts",
+                 "normalized_context", "normalized_prematch_context", "offer_frozen", "fallback_candidates", "fallback_attempts",
                  "fallback_unavailable", "fallback_invalid", "fallback_frozen", "budget_skipped_candidates"):
         count(name, 0)
     history = _sync_prediction_history(snapshot)
@@ -1279,9 +1370,16 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                     context = match.get("analysis_context") or _comparison_context(event)
                     context_reason = ""
                     if not context:
-                        context, context_reason = _normalized_prediction_context(fixtures.get(eid, []), event, entry["id"], pair)
+                        rows = fixtures.get(eid, [])
+                        context, context_reason = _normalized_prediction_context(rows, event, entry["id"], pair)
                         if context:
                             count("normalized_context")
+                        elif not rows and context_reason == "missing_feed_context":
+                            context, context_reason = _prematch_event_prediction_context(event, entry["id"], pair, scheduled)
+                            if context:
+                                count("normalized_prematch_context")
+                            else:
+                                context_reason = "prematch_event_" + context_reason
                     candidates = [row for row in offers.get(eid, [])
                                   if (issued := _instant(row["issued_at"])) is not None and issued <= checked]
                     selected = _offer_prediction(candidates, pair)
