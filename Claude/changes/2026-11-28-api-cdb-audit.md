@@ -1,6 +1,6 @@
 # API/CDB audit follow-up — 2026-11-28
 
-Owner requested all six follow-ups. Scope: read-only coverage, shared-quota evidence, conflict research, historically useful collection, PropLine/MoviOdds readback, actual scheduled verification. No quota or production-model change; no weaker CDB quality gates.
+Owner requested all six follow-ups. Scope: read-only coverage, shared-quota evidence, conflict research, historically useful collection, PropLine readback and evidence from the retired odds source, actual scheduled verification. No quota or production-model change; no weaker CDB quality gates.
 
 ## Observed evidence
 - Current main at 575c0566ad417d8f7642e3fbba380e9d0c207b7d; run 46194503980 primary 0 paid calls / 0 gains / 0 candidates; historical cohort and diagnostic Azure storage unavailable. Run 46189397151 also failed Admin publication despite overall success.
@@ -16,4 +16,4 @@ Owner requested all six follow-ups. Scope: read-only coverage, shared-quota evid
 
 ## Remaining gates
 - CI and review, then actual post-merge scheduled run and independent CDB readback. Actual Azure media secret must be provisioned by an authorized operator; do not bypass cooldown storage or invent credentials. No new historical paid runs without that prerequisite.
-- Full 14-day ledger including all consumers and real provider headers (not just hourly logs); current coverage audit; source-native conflict research from retained raw; MoviOdds current archive/actual import evidence; preserve hold on unresolved identity/conflict. No claim of actual CDB gain from these changes alone.
+- Full 14-day ledger including all consumers and real provider headers (not just hourly logs); current coverage audit; source-native conflict research from retained raw; Retired odds source archive and prior import evidence; preserve hold on unresolved identity/conflict. No claim of actual CDB gain from these changes alone.
