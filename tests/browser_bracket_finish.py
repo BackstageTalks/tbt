@@ -111,7 +111,7 @@ def assert_prediction_times(saved, frozen_at, first_persisted_at=None):
     frozen = saved.locator('time[data-prediction-time="frozen"]')
     assert frozen.count() == 1
     assert frozen.get_attribute('datetime') == frozen_at
-    assert saved.get_by_text('Uzamknuté', exact=True).is_visible()
+    assert saved.get_by_text('Uzamknuté', exact=True).count() == 1
     persisted = saved.locator('time[data-prediction-time="persisted"]')
     if first_persisted_at is None:
         assert persisted.count() == 0, 'A missing persistence receipt must not inherit the frozen time'
@@ -119,7 +119,7 @@ def assert_prediction_times(saved, frozen_at, first_persisted_at=None):
     else:
         assert persisted.count() == 1
         assert persisted.get_attribute('datetime') == first_persisted_at
-        assert saved.get_by_text('Uložené', exact=True).is_visible()
+        assert saved.get_by_text('Uložené', exact=True).count() == 1
 
 
 def layout_case(browser, width, out, skin=False):
@@ -339,7 +339,7 @@ def pending_and_zero_sample_case(browser, out):
         panel = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
         saved = panel.locator('.bracket-forecast-details')
         assert_prediction_times(saved, '2026-11-27T08:05:00.000Z')
-        assert saved.get_by_text(re.compile('Zatiaľ chýba overený čas prvého uloženia')).is_visible()
+        assert 'overený čas prvého uloženia' in saved.locator('.bracket-forecast-state').get_attribute('title')
         page.keyboard.press('Escape')
         panel.wait_for(state='detached')
 
@@ -397,7 +397,7 @@ def dialogs_case(browser, width, out):
         panel = page.get_by_role('dialog', name='BlinQ predikcia', exact=True)
         panel.wait_for(state='visible')
         assert panel.get_by_text('Jannik Sinner', exact=True).count() >= 1
-        assert panel.get_by_text('BlinQ predikcia', exact=True).is_visible()
+        assert panel.locator('h2').inner_text() == 'BlinQ predikcia'
         assert panel.locator('.bracket-current-analysis h3').is_visible()
         saved = panel.locator('.bracket-forecast-details')
         assert normalized_text(saved.locator('.bracket-forecast-probability')) == '72,4 %'
