@@ -61,6 +61,8 @@ jobs:
           from zoneinfo import ZoneInfo
           from scripts.api_hourly_evening import (evening_cap, operator_smoke_request_cap,
                                                   hourly_wait_window_open, completed_history_end)
+          from scripts.api_hourly_evening import (next_provider_reset, provider_launch_deadline,
+                                                  provider_new_day_start, early_collection_mode)
 
           REPO = os.environ["GITHUB_REPOSITORY"]
           TOKEN = os.getenv("GH_TOKEN", "")
@@ -101,25 +103,19 @@ jobs:
           # shared budget CAS and per-run 5,000 cap remain enforced.
           caps = {12: 5700, 13: 6900, 14: 8100, 15: 9300,
                   16: 13500, 17: 14500, 18: 14500}
-          def next_provider_reset(instant):
-              reset_at = instant.replace(hour=17, minute=9, second=0, microsecond=0)
-              if instant >= reset_at:
-                  reset_at += timedelta(days=1)
-              return reset_at
-
           expected_reset = next_provider_reset(now)
           stage_hour = local.hour + (19 - expected_reset.astimezone(ZONE).hour)
           until_reset = (expected_reset - now).total_seconds()
           # Runner start and writer resumption both recompute UTC-relative slots.
           # Early closeout gives cold CDB bootstrap time before the 17:07 UTC stop.
           final_topup = 7 * 60 <= until_reset <= 55 * 60 + 59
-          new_day_start = now.hour == 17 and 10 <= now.minute <= 13
+          new_day_start = provider_new_day_start(now)
           evening_limit = evening_cap(now, expected_reset)
           tick_cap = operator_smoke_request_cap(
               ".github/hourly-api-gapfill-tick.json",
               enabled=os.getenv("TICK_500_SMOKE") == "true", now=now)
           # Fresh one-off smoke can use the same *3,000 total-spend* new-day
-          # ceiling while the ordinary 17:10–17:13 slot is already past.
+          # ceiling while the ordinary 17:10–17:29 slot is already past.
           # It still cannot dispatch more than 500 requests or bypass CAS.
           since_reset = (now - (expected_reset - timedelta(days=1))).total_seconds()
           if tick_cap is not None and evening_limit is None and 0 <= since_reset < 45 * 60:
@@ -143,6 +139,23 @@ jobs:
               request = urllib.request.Request(url, headers=headers, method="GET")
               with urllib.request.urlopen(request, timeout=15) as response:
                   return json.load(response)
+
+          # A queued run can first start after midnight's equivalent for this
+          # provider: the 17:09 UTC budget reset. Use GitHub's creation time,
+          # not runner time or event type, to avoid spending the next day's quota.
+          run_id = os.environ["GITHUB_RUN_ID"]
+          if not run_id.isascii() or not run_id.isdecimal():
+              raise SystemExit("Invalid workflow run identity; no dispatch")
+          run = get_json(f"https://api.github.com/repos/{REPO}/actions/runs/{run_id}", TOKEN)
+          if str(run.get("id")) != run_id or not isinstance(run.get("created_at"), str):
+              raise SystemExit("Workflow creation time unavailable; no dispatch")
+          created = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+          launch_deadline = provider_launch_deadline(created)
+          if created > now + timedelta(minutes=2):
+              raise SystemExit("Workflow creation time is in the future; no dispatch")
+          if now >= launch_deadline:
+              print("Original provider-day launch window expired before runner start; no dispatch")
+              sys.exit(0)
 
           def check_writers():
               # Also inspect the authoritative private CDB tag: some writers
@@ -207,12 +220,11 @@ jobs:
               limit = 3000 if new_day_start else (14500 if final_topup else caps[stage_hour])
           # At most 5000 per job; the provider rechecks the 300-remaining
           # header and the shared ETag ledger before every billable attempt.
-          # Two bounded DAILY slots collect provider-1 market IDs and PBP.
-          # The extras downloader consumes 2026 first, then 2025, then older
-          # seasons as verified/cooldown-covered events leave the queue.
-          # Other hourly ticks retain high-yield whole-match/per-set statistics.
-          # Never run extras in final closeout/reset.
-          extras_slot = stage_hour in (14, 16) and not final_topup and not new_day_start
+          # The first capped extras rotation stays in place. Stage 16 now
+          # starts the adaptive statistics path several hours before reset,
+          # with extras fallback only after the existing verified prerequisites.
+          extras_slot = early_collection_mode(
+              stage_hour, final_topup=final_topup, new_day_start=new_day_start) == "extras"
           proposed = min(5000, limit-spent, oneoff_global_limit-spent, remaining, history_remaining)
           if tick_cap is not None:
               proposed = min(proposed, tick_cap)
@@ -230,7 +242,7 @@ jobs:
           # An occupied writer close to reset must NOT consume the previous
           # day's stale budget or expire before the next permitted window.
           # The bounded runner wait never steals/releases the CDB lock.
-          retry_deadline = now + timedelta(hours=5, minutes=40)
+          retry_deadline = min(now + timedelta(hours=5, minutes=40), launch_deadline)
           if DRY_RUN:
               active = check_writers()
               if active:
@@ -243,6 +255,9 @@ jobs:
                   waited = wait_for_writer(check_writers, retry_deadline,
                                              ready=hourly_wait_window_open)
               except TimeoutError as exc:
+                  if datetime.now(timezone.utc) >= launch_deadline:
+                      print("Original provider-day launch window expired waiting for CDB; no dispatch")
+                      sys.exit(0)
                   raise SystemExit(str(exc)) from exc
 
           if waited:
@@ -254,7 +269,7 @@ jobs:
               stage_hour = local.hour + (19 - expected_reset.astimezone(ZONE).hour)
               until_reset = (expected_reset - now).total_seconds()
               final_topup = 7 * 60 <= until_reset <= 55 * 60 + 59
-              new_day_start = now.hour == 17 and 10 <= now.minute <= 13
+              new_day_start = provider_new_day_start(now)
               evening_limit = evening_cap(now, expected_reset)
               tick_cap = operator_smoke_request_cap(
                   ".github/hourly-api-gapfill-tick.json",
@@ -292,7 +307,8 @@ jobs:
                   limit = evening_limit
               else:
                   limit = 3000 if new_day_start else (14500 if final_topup else caps[stage_hour])
-              extras_slot = stage_hour in (14, 16) and not final_topup and not new_day_start
+              extras_slot = early_collection_mode(
+                  stage_hour, final_topup=final_topup, new_day_start=new_day_start) == "extras"
               proposed = min(5000, limit-spent, oneoff_global_limit-spent, remaining, history_remaining)
               if tick_cap is not None:
                   proposed = min(proposed, tick_cap)
@@ -323,7 +339,7 @@ jobs:
           # A cold CDB download/preflight has recently taken ~10 minutes.
           # Do not dispatch a provider job that cannot reach its first paid
           # request before the guarded 17:07 UTC cutoff.
-          if now >= cutoff - timedelta(minutes=15):
+          if datetime.now(timezone.utc) >= min(launch_deadline, cutoff - timedelta(minutes=15)):
               print("Less than 15 minutes until provider cutoff; no dispatch")
               sys.exit(0)
           last_complete = completed_history_end(now)
@@ -348,6 +364,9 @@ jobs:
               print("DRY RUN - no GitHub workflow dispatched.")
               sys.exit(0)
 
+          if datetime.now(timezone.utc) >= launch_deadline:
+              print("Original provider-day launch window expired before dispatch; no dispatch")
+              sys.exit(0)
           request = urllib.request.Request(
               f"https://api.github.com/repos/{REPO}/actions/workflows/data.yml/dispatches",
               data=json.dumps(payload).encode("utf-8"),

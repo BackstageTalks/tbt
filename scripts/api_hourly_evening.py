@@ -11,6 +11,35 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 
+def next_provider_reset(instant: datetime) -> datetime:
+    """The budget is partitioned by the provider's fixed UTC reset."""
+    if instant.tzinfo is None:
+        raise ValueError("Provider dispatch timestamp must be timezone-aware")
+    instant = instant.astimezone(timezone.utc)
+    reset = instant.replace(hour=17, minute=9, second=0, microsecond=0)
+    return reset + timedelta(days=1) if instant >= reset else reset
+
+
+def provider_launch_deadline(created: datetime) -> datetime:
+    """Pin the fresh-run cutoff to the day in which GitHub queued this run."""
+    if provider_new_day_start(created):
+        return created.astimezone(timezone.utc).replace(minute=30, second=0, microsecond=0)
+    return next_provider_reset(created) - timedelta(minutes=17)
+
+
+def provider_new_day_start(instant: datetime) -> bool:
+    """One independently deduplicated external slot below the 3,000 ceiling."""
+    if instant.tzinfo is None:
+        raise ValueError("Provider dispatch timestamp must be timezone-aware")
+    utc = instant.astimezone(timezone.utc)
+    return utc.hour == 17 and 10 <= utc.minute < 30
+
+
+def early_collection_mode(stage_hour: int, *, final_topup: bool, new_day_start: bool) -> str:
+    """Preserve one bounded extras rotation; give stage 16 the proven adaptive path."""
+    return "extras" if stage_hour == 14 and not final_topup and not new_day_start else "statistics"
+
+
 def evening_cap(now: datetime, next_reset: datetime) -> int | None:
     """Return a staged shared-spend ceiling for 00:45..06:00 after UTC reset."""
     if now.tzinfo is None or next_reset.tzinfo is None:
@@ -38,15 +67,13 @@ def completed_history_end(now: datetime):
 def hourly_wait_window_open(now: datetime) -> bool:
     """Only resume queued gapfill inside a viable, currently permitted slot.
 
-    Waiting may cross the fixed UTC provider reset. This is a time preflight,
-    not a quota reservation: the caller MUST read the new shared ledger again.
+    This predicate describes the clock only. The caller pins each wait to its
+    GitHub creation day's launch deadline and re-reads the shared ledger.
     """
     if now.tzinfo is None:
         raise ValueError("Provider dispatch timestamp must be timezone-aware")
     now = now.astimezone(timezone.utc)
-    reset = now.replace(hour=17, minute=9, second=0, microsecond=0)
-    if now >= reset:
-        reset += timedelta(days=1)
+    reset = next_provider_reset(now)
     # Real data.yml cold bootstrap takes up to ~15 minutes. Never start
     # when fewer than 17 minutes remain before the provider's guarded cutoff.
     if now >= reset - timedelta(minutes=17):
@@ -59,7 +86,7 @@ def hourly_wait_window_open(now: datetime) -> bool:
     return (
         stage_hour in {12, 13, 14, 15, 16, 17, 18}
         or 7 * 60 <= until_reset <= 35 * 60 + 59
-        or (now.hour == 17 and 10 <= now.minute <= 13)
+        or provider_new_day_start(now)
         or evening_cap(now, reset) is not None
     )
 
@@ -108,9 +135,7 @@ def external_clock_gapfill_decision(now: datetime, workflow_runs: list[dict]) ->
     if now.tzinfo is None:
         raise ValueError("External API scheduler requires timezone-aware UTC")
     now = now.astimezone(timezone.utc)
-    reset = now.replace(hour=17, minute=9, second=0, microsecond=0)
-    if now >= reset:
-        reset += timedelta(days=1)
+    reset = next_provider_reset(now)
     until_reset = (reset - now).total_seconds()
 
     # Cold CDB bootstrap needs ~10-15 min: do not trigger an already doomed
@@ -123,7 +148,7 @@ def external_clock_gapfill_decision(now: datetime, workflow_runs: list[dict]) ->
     final_topup = 7 * 60 <= until_reset <= 55 * 60 + 59
     permitted = (evening_cap(now, reset) is not None or
                  stage_hour in {12, 13, 14, 15, 16, 17, 18} or
-                 final_topup)
+                 final_topup or provider_new_day_start(now))
     if not permitted:
         return False, "outside_existing_guarded_slots", ""
 
@@ -133,8 +158,10 @@ def external_clock_gapfill_decision(now: datetime, workflow_runs: list[dict]) ->
     # *without replacing* the original final closeout at ~16:34 UTC.
     # All calls still stop at 17:07 UTC before the 17:09 reset.
     def slot(instant: datetime) -> str:
-        remaining = (reset - instant).total_seconds()
-        if 7 * 60 <= remaining <= 35 * 60 + 59:
+        remaining = (next_provider_reset(instant) - instant).total_seconds()
+        if provider_new_day_start(instant):
+            phase = ":newday"
+        elif 7 * 60 <= remaining <= 35 * 60 + 59:
             phase = ":closeout"
         elif 35 * 60 + 59 < remaining <= 55 * 60 + 59:
             phase = ":precloseout"
