@@ -915,12 +915,17 @@ def enrich_current_betting_day_odds(
                 reason = "no_match_winner_market"
             else:
                 reason = "invalid_or_incomplete_two_way_quote"
-            if reason == "invalid_or_incomplete_native_winner":
-                samples = report.setdefault("native_winner_shape_samples", [])
-                if len(samples) < 5:
-                    samples.append(_native_winner_shape(payload))
             reasons = report["unavailable_reasons"]
             reasons[reason] = reasons.get(reason, 0) + 1
+            if reason == "invalid_or_incomplete_native_winner":
+                samples = report.setdefault("native_winner_shape_samples", [])
+                if len(samples) < _NATIVE_SHAPE_SAMPLE_LIMIT:
+                    try:
+                        samples.append(_native_winner_shape(payload))
+                    except Exception:
+                        # Optional diagnostics must never change enrichment or
+                        # emit provider payloads/exception text on failure.
+                        samples.append({"diagnostic_unavailable": True})
             continue
         # Runtime passes the real fetch clock separately from the betting-day
         # selection clock. Legacy pure callers retain their supplied clock;
@@ -2062,23 +2067,119 @@ def attach_market_sections_to_feed(
         }
     return result
 
-def _native_winner_shape(payload):
-    """Redacted structure of a rejected provider-1 marketId=1 market (no prices, no names)."""
-    out = {"top_keys": sorted(k for k in payload.keys())[:20],
-           "payload_isLive": payload.get("isLive"), "payload_suspended": payload.get("suspended")}
-    markets = []
-    for m in payload.get("markets") or []:
-        if not isinstance(m, dict) or str(m.get("marketId")) != "1":
+
+_NATIVE_SHAPE_SAMPLE_LIMIT = 5
+_NATIVE_SHAPE_MARKET_SCAN_LIMIT = 64
+_NATIVE_SHAPE_WINNER_LIMIT = 3
+_NATIVE_SHAPE_CHOICE_LIMIT = 8
+_NATIVE_SHAPE_COUNT_LIMIT = 999
+_NATIVE_SHAPE_TOP_KEYS = (
+    "bookmaker", "bookmakerId", "bookmakers", "eventId", "event_id",
+    "isLive", "markets", "odds", "suspended",
+)
+_NATIVE_SHAPE_MARKET_KEYS = (
+    "bookmaker", "bookmakerId", "choiceGroup", "choices", "isLive",
+    "marketId", "marketName", "marketPeriod", "suspended",
+)
+_NATIVE_SHAPE_CHOICE_KEYS = (
+    "bookmaker", "bookmakerId", "choiceCode", "choiceName", "decimalOdds",
+    "decimalValue", "fractionalValue", "initialFractionalValue", "isLive",
+    "name", "odds", "outcomeCode", "price", "suspended",
+)
+_NATIVE_SHAPE_PERIODS = {
+    "match": "match", "full time": "match", "ft": "match",
+    "set": "set", "first set": "first_set", "second set": "second_set",
+    "third set": "third_set", "extra time": "extra_time",
+}
+_NATIVE_SHAPE_GROUPS = {"match": "match", "winner": "winner", "match winner": "winner", "1x2": "1x2"}
+_NATIVE_SHAPE_SELECTORS = {"1": "1", "2": "2", "x": "X"}
+
+
+def _shape_bool(value: Any) -> bool | None:
+    return value if type(value) is bool else None
+
+
+def _shape_enum(value: Any, known: dict[str, str]) -> str | None:
+    if value is None:
+        return None
+    # Never stringify arbitrary provider values or normalize unbounded strings.
+    if type(value) is str and len(value) <= 24:
+        return known.get(value.strip().lower(), "other")
+    return "other"
+
+
+def _shape_selector(value: Any) -> str:
+    if type(value) is int and value in (1, 2):
+        return "1" if value == 1 else "2"
+    return _shape_enum(value, _NATIVE_SHAPE_SELECTORS) or "other"
+
+
+def _shape_keys(row: dict, allowed: tuple[str, ...]) -> tuple[list[str], int]:
+    # Iterate trusted schema names only. Arbitrary provider keys are counted,
+    # never traversed, sorted, returned, or sent to a string converter.
+    keys = [key for key in allowed if key in row]
+    return keys, min(len(row) - len(keys), _NATIVE_SHAPE_COUNT_LIMIT)
+
+
+def _native_winner_shape(payload: Any) -> dict[str, Any]:
+    """Bounded structural sample of rejected native winner markets, no raw values."""
+    top = payload if type(payload) is dict else {}
+    keys, unknown = _shape_keys(top, _NATIVE_SHAPE_TOP_KEYS)
+    markets = top.get("markets")
+    markets = markets if type(markets) is list else []
+    out = {
+        "top_keys": keys, "unknown_top_key_count": unknown,
+        "payload_isLive": _shape_bool(top.get("isLive")),
+        "payload_suspended": _shape_bool(top.get("suspended")),
+        "market_count": min(len(markets), _NATIVE_SHAPE_COUNT_LIMIT),
+        "market_scan_truncated": len(markets) > _NATIVE_SHAPE_MARKET_SCAN_LIMIT,
+        "winner_markets_truncated": False,
+        "winner_markets": [],
+    }
+    for market in markets[:_NATIVE_SHAPE_MARKET_SCAN_LIMIT]:
+        if type(market) is not dict:
             continue
-        choices = m.get("choices") if isinstance(m.get("choices"), list) else []
-        markets.append({
-            "keys": sorted(m.keys())[:20], "isLive": m.get("isLive"),
-            "suspended": m.get("suspended"), "marketPeriod": m.get("marketPeriod"),
-            "choiceGroup": m.get("choiceGroup"), "choices": len(choices),
-            "choice_keys": sorted({k for c in choices if isinstance(c, dict) for k in c})[:20],
-            "choice_name_values": [str(c.get("name"))[:3] if str(c.get("name")) in {"1", "2", "X"} else "other"
-                                   for c in choices if isinstance(c, dict)],
-            "choice_suspended": [c.get("suspended") for c in choices if isinstance(c, dict)],
+        market_id = market.get("marketId")
+        if not ((type(market_id) is int and market_id == 1) or
+                (type(market_id) is str and market_id == "1")):
+            continue
+        if len(out["winner_markets"]) == _NATIVE_SHAPE_WINNER_LIMIT:
+            out["winner_markets_truncated"] = True
+            break
+        keys, unknown = _shape_keys(market, _NATIVE_SHAPE_MARKET_KEYS)
+        raw_choices = market.get("choices")
+        choices = raw_choices if type(raw_choices) is list else []
+        choices_shape = "list" if type(raw_choices) is list else "non_list" if "choices" in market else "missing"
+        inspected = choices[:_NATIVE_SHAPE_CHOICE_LIMIT]
+        objects = [choice for choice in inspected if type(choice) is dict]
+        choice_keys: set[str] = set()
+        unknown_choice_keys = 0
+        selector_conflicts = 0
+        for choice in objects:
+            present, extra = _shape_keys(choice, _NATIVE_SHAPE_CHOICE_KEYS)
+            choice_keys.update(present)
+            unknown_choice_keys += extra
+            name = _shape_selector(choice.get("name"))
+            if name in ("1", "2"):
+                other = "2" if name == "1" else "1"
+                selector_conflicts += any(
+                    _shape_selector(choice.get(key)) == other
+                    for key in ("choiceName", "choiceCode", "outcomeCode")
+                )
+        out["winner_markets"].append({
+            "keys": keys, "unknown_key_count": unknown,
+            "isLive": _shape_bool(market.get("isLive")),
+            "suspended": _shape_bool(market.get("suspended")),
+            "marketPeriod": _shape_enum(market.get("marketPeriod"), _NATIVE_SHAPE_PERIODS),
+            "choiceGroup": _shape_enum(market.get("choiceGroup"), _NATIVE_SHAPE_GROUPS),
+            "choices": min(len(choices), _NATIVE_SHAPE_COUNT_LIMIT),
+            "choices_shape": choices_shape,
+            "choice_scan_truncated": len(choices) > _NATIVE_SHAPE_CHOICE_LIMIT,
+            "choice_keys": sorted(choice_keys),
+            "unknown_choice_key_occurrences": min(unknown_choice_keys, _NATIVE_SHAPE_COUNT_LIMIT),
+            "non_object_choices_seen": len(inspected) - len(objects),
+            "selector_conflicts_seen": selector_conflicts,
+            "choice_name_values": [_shape_selector(choice.get("name")) for choice in objects],
+            "choice_suspended": [_shape_bool(choice.get("suspended")) for choice in objects],
         })
-    out["winner_markets"] = markets[:3]
     return out
