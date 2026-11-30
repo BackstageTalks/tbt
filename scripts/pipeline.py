@@ -50,6 +50,10 @@ from propline_evening_quotes import (
     attach_prices as attach_propline_evening_prices,
     TZ as PROPLINE_TZ,
 )
+from fortuna_aces_quotes import (
+    load_evening_report as load_fortuna_aces_report,
+    attach_prices as attach_fortuna_aces_prices,
+)
 from tbt.services.sg_selection import select_sg_picks
 from tbt.services.projection_odds import (
     enrich_projection_odds, prefetch_projection_market_board,
@@ -2454,6 +2458,26 @@ def main():
                     "source_status": "unavailable:" + type(exc).__name__,
                     "matched_aces": 0,
                 }
+        # Fortuna fills only exact unpriced, unissued player O/U contracts
+        # left after the primary and PropLine readers. No live provider calls
+        # in the model process and no change to model selection or old offers.
+        if args.morning_refresh and ace_picks:
+            try:
+                observed_at = datetime.now(timezone.utc)
+                fortuna_day = selection_now.astimezone(PROPLINE_TZ).date().isoformat()
+                fortuna_report, fortuna_status = load_fortuna_aces_report(
+                    betting_day=fortuna_day, now=observed_at)
+                fortuna_stats = {"matched_aces": 0, "eligible_events": 0}
+                if fortuna_report is not None:
+                    ace_picks, fortuna_stats = attach_fortuna_aces_prices(
+                        ace_picks, fortuna_report, now=observed_at, betting_day=fortuna_day)
+                projection_odds_report["fortuna_aces_archive"] = {
+                    "source_status": fortuna_status, **fortuna_stats,
+                }
+            except Exception as exc:
+                projection_odds_report["fortuna_aces_archive"] = {
+                    "source_status": "unavailable:" + type(exc).__name__, "matched_aces": 0,
+                }
         # Owner-approved research only. Model probability/EV is attached to
         # archived N+ bookmaker quotes in the EXISTING private shadow release;
         # production ESÁ/O-U selector, published feed and KPI never see it.
@@ -2519,6 +2543,8 @@ def main():
                                 and provider == 2
                                 and bool(row.get("odds_bookmaker"))
                             )
+                            or (market == "aces" and source == "fortuna_sk"
+                                and provider == 4 and verified_ace_odds(row) is not None)
                         )
                     )
                 )

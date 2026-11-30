@@ -1,0 +1,123 @@
+name: BlinQ Fortuna aces fallback capture
+
+# Reuse the evening and morning clocks; never subscribe again to the legacy
+# blinq-fortuna-evening-odds-tick (owned by propline-evening-odds.yml).
+on:
+  workflow_call:
+    inputs:
+      target_day:
+        type: string
+        default: ''
+      target_window:
+        type: string
+        default: next
+      allow_same_day:
+        type: boolean
+        default: false
+      optional:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      target_day:
+        description: Bratislava betting day (blank = next upcoming day)
+        type: string
+        default: ''
+      target_window:
+        description: next or today
+        type: choice
+        options: [next, today]
+        default: next
+      allow_same_day:
+        description: Capture only still-upcoming matches after 06:00
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - scripts/fortuna_aces_capture.py
+      - scripts/fortuna_aces_quotes.py
+      - scripts/archive_fortuna_aces.py
+      - .github/workflows/fortuna-aces.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blinq-fortuna-aces-capture
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    # An optional provider must not make the parent morning run appear failed:
+    # its once-per-day guard uses that conclusion to avoid another paid refresh.
+    continue-on-error: ${{ inputs.optional || false }}
+    env:
+      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      INPUT_TARGET_DAY: ${{ inputs.target_day || '' }}
+      TARGET_WINDOW: ${{ inputs.target_window || 'next' }}
+      ALLOW_SAME_DAY: ${{ inputs.allow_same_day || false }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify Fortuna contracts offline
+        run: |
+          python -m unittest discover -s tests -p 'test_fortuna_aces_quotes.py' -q
+          python -m unittest discover -s tests -p 'test_fortuna_aces_capture.py' -q
+          python -m unittest discover -s tests -p 'test_archive_fortuna_aces.py' -q
+      - name: Install isolated public browser
+        id: browser
+        continue-on-error: true
+        run: |
+          python -m pip install 'playwright==1.57.0'
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Resolve target betting day
+        id: day
+        run: |
+          python - <<'PY'
+          from datetime import date, datetime, timedelta
+          from zoneinfo import ZoneInfo
+          import os
+          now = datetime.now(ZoneInfo('Europe/Bratislava'))
+          mode = os.environ['TARGET_WINDOW']
+          if mode not in ('next', 'today'):
+              raise SystemExit('Invalid target window')
+          target = os.environ['INPUT_TARGET_DAY']
+          day = date.fromisoformat(target) if target else (
+              now.date() if mode == 'today' or now.hour < 6 else (now + timedelta(days=1)).date())
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('date=' + day.isoformat() + '\n')
+          PY
+      - name: Capture anonymous public O/U evidence
+        id: capture
+        continue-on-error: true
+        env:
+          BETTING_DAY: ${{ steps.day.outputs.date }}
+        run: |
+          args=(--target-day "$BETTING_DAY" --max-events 60 --out reports/fortuna-aces/odds.json)
+          if [[ "${ALLOW_SAME_DAY,,}" == 'true' || "$TARGET_WINDOW" == 'today' ]]; then
+            args+=(--allow-same-day)
+          fi
+          python scripts/fortuna_aces_capture.py "${args[@]}"
+      - name: Create immutable private evidence and verify exact read-back
+        if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
+        run: python scripts/archive_fortuna_aces.py --report reports/fortuna-aces/odds.json
+      - name: Report unavailable or incomplete coverage
+        if: ${{ !cancelled() && (steps.browser.outcome == 'failure' || steps.capture.outcome == 'failure') }}
+        run: |
+          echo '::error::Fortuna coverage unavailable or incomplete; no archived quote may be attached from this capture.'
+          exit 1
+      - name: Retain evidence on source failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blinq-fortuna-aces-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/fortuna-aces/odds.json
+          if-no-files-found: warn
+          retention-days: 14
