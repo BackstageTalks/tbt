@@ -135,7 +135,7 @@ def test_public_markup_unchanged_and_admin_config_is_scoped():
     assert "pool.submit(lambda: _visible_issued_feed(_read_feed_with_confirmed_aces_ou(reuse_source=True)))" in api
     assert api.index('issued_future, overlays_future = _prefetch_independent_feed_reads(pool)') > api.index('trace_stage("auth_verified")')
     assert api.index('source_feed = issued_future.result()') < api.index('source_feed = with_issued_ace_leader_signals(source_feed)')
-    assert "return filter_unissued_offers(public, authority)" in api
+
     assert 'return attach_confirmed_aces_ou_sidecar(base, sidecar)' in api
     # Member KPI cards must derive from the already-authorized Results cohort;
     # ADMIN's explicit audit branch can still read the full serving ledger.
@@ -155,3 +155,51 @@ def test_public_markup_unchanged_and_admin_config_is_scoped():
     assert "body#blinqPremium.blinq-admin .admin-dashboard-slot-preview" in css
     assert "body#blinqPremium.blinq-admin .admin-dashboard-slot-preview>strong" in css
     assert ALLOWED_PERIODS["roi"] == {"auto", "3", "7", "14", "30", "180", "365"}
+
+
+def test_issued_authority_enforces_exact_rows_before_presentation(monkeypatch):
+    import function_app as api
+    from tbt.services.issued_authority import row_authority_key
+
+    day = "2026-11-30"
+    issued = {
+        "event_id": "confirmed", "scheduled_at": f"{day}T15:00:00+00:00",
+        "player1": {"id": "1"}, "player2": {"id": "2"}, "winner_id": "1",
+        "model_version": "fixture",
+        "betting": {"market": "match_winner", "selection_id": "1", "odds": 1.85},
+    }
+    # Same event and selection, but an unissued price is not the frozen card.
+    changed = {**issued, "betting": {**issued["betting"], "odds": 1.95}}
+    settled = [{"event_id": "settled"}]
+    public = {
+        "daily_offer_day": day, "prime_picks": [issued, changed], "results": settled,
+        "morning_offer_preparing": True,  # A packaged value cannot mint live status.
+    }
+    authority = {
+        "schema": 1, "betting_day": day, "confirmed_only": True,
+        "keys": [row_authority_key(issued, "prime_picks")],
+    }
+    monkeypatch.setattr(api, "visible_feed", lambda payload: dict(payload))
+    monkeypatch.setattr(api, "load_authority", lambda requested_day: (
+        authority if requested_day == day else None
+    ))
+    def unexpected_presentation(*_a, **_kw):
+        pytest.fail("A confirmed offer must not consult preparation evidence")
+    monkeypatch.setattr(api, "offer_is_preparing", unexpected_presentation)
+
+    observed = api._visible_issued_feed(public)
+    assert observed["prime_picks"] == [issued]
+    assert observed["results"] == settled
+    assert observed["publication_authority_status"] == "confirmed"
+    assert "morning_offer_preparing" not in observed
+
+    monkeypatch.setattr(api, "load_authority", lambda _day: None)
+    def preparation(_raw, filtered, **_kw):
+        assert filtered["prime_picks"] == []
+        return True
+    monkeypatch.setattr(api, "offer_is_preparing", preparation)
+    observed = api._visible_issued_feed(public)
+    assert observed["prime_picks"] == []
+    assert observed["results"] == settled
+    assert observed["publication_authority_status"] == "unavailable"
+    assert observed["morning_offer_preparing"] is True
