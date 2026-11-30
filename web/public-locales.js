@@ -17,7 +17,11 @@
     pl: ['prognoz', 'opublikowanych', 'rozliczonych'],
     hu: ['előrejelzés', 'közzétéve', 'kiértékelve']
   };
-  fetch('/locales/' + lang + '.json').then(response => {
+  // Use the same deploy key as the stamping script's static asset URLs.
+  // The catalogs are fetched at runtime and aren't referenced in the HTML.
+  const deployment = document.querySelector('meta[name="blinq-deployment-sha"]')?.content || '';
+  const deployQuery = /^[0-9a-f]{40}$/.test(deployment) ? '?deploy=' + deployment.slice(0, 12) : '';
+  fetch('/locales/' + lang + '.json' + deployQuery).then(response => {
     if (!response.ok) throw new Error('Language catalog unavailable');
     return response.json();
   }).then(catalog => {

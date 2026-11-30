@@ -1,6 +1,15 @@
 (() => {
   'use strict';
 
+  // Own the document title here, before public-locales.js looks up its full
+  // text. The opener only transfers markup, so it cannot overwrite localized
+  // metadata after the catalog has loaded.
+  const lang = new URLSearchParams(location.search).get('lang');
+  if (['cz', 'en', 'de', 'pl', 'hu'].includes(lang)) {
+    document.documentElement.lang = lang === 'cz' ? 'cs' : lang;
+    if (lang !== 'cz') document.title = 'BlinQ · Match detail';
+  }
+
   function safeAsset(value) {
     const url=String(value||'').trim();
     if(!/^\/assets\/[A-Za-z0-9_.\/-]+$/.test(url)||url.split('/').includes('..'))return '';
