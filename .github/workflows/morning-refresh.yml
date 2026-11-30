@@ -32,9 +32,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  dispatch:
-    # Only external/manual workflow_dispatch may start the paid refresh.
+  fortuna:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.BLINQ_NATIVE_SCHEDULES_ENABLED == 'true')
+    uses: ./.github/workflows/fortuna-aces.yml
+    with:
+      target_window: today
+      allow_same_day: true
+      optional: true
+    secrets: inherit
+  dispatch:
+    needs: fortuna
+    # Only external/manual workflow_dispatch may start the paid refresh.
+    if: ${{ always() && !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.BLINQ_NATIVE_SCHEDULES_ENABLED == 'true')) }}
     runs-on: ubuntu-latest
     # Stay alive until the real data.yml refresh finishes; wrapper success must
     # mean the paid refresh/deploy itself succeeded, not only that dispatch worked.

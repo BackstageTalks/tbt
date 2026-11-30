@@ -1898,6 +1898,10 @@ def annotate_market_publication_candidates(
                 "odds_source": card.get("odds_source"),
                 "odds_bookmaker": card.get("odds_bookmaker"),
                 "odds_provider_event_id": card.get("odds_provider_event_id"),
+                **{key: deepcopy(card[key]) for key in (
+                    "odds_market_id", "odds_source_url", "odds_source_sha256",
+                    "odds_scheduled_at", "odds_pair", "odds_over_option_id", "odds_under_option_id",
+                ) if key in card},
                 "price_basis": card.get("price_basis"),
                 "odds_contract_version": card.get("odds_contract_version"),
                 "betting_day": None,

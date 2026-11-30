@@ -1,0 +1,152 @@
+"""Offline source-shape regressions; synthetic HTML never proves live coverage."""
+from copy import deepcopy
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from fortuna_aces_capture import (
+    INDEX, Links, collect, decode_source_html, is_detail_url, parse_detail,
+    select_diverse_urls,
+)
+from test_fortuna_aces_quotes import CAPTURE, URL, html, option
+
+
+class FortunaCapture(unittest.TestCase):
+    def parse(self, source=None):
+        return parse_detail(source if source is not None else html(), URL, CAPTURE)
+
+    def test_raw_evidence_roundtrips_and_replays(self):
+        event = self.parse()
+        self.assertEqual(decode_source_html(event), html())
+        self.assertEqual(parse_detail(decode_source_html(event), URL, CAPTURE), event)
+        self.assertEqual(event["aces_markets"][0]["verified_pairs"][0]["over"], 1.9)
+
+    def test_real_responsive_start_shape_keeps_full_time_and_ignores_countdown(self):
+        source = html().replace('30. 11. 2026 13:00',
+            '9:27:46<span>30. 11. 2026</span>13:00')
+        source = source.replace('</div>', '<span data-testing-selector="PrematchStartDateTime">13:00</span>'
+            '<span data-testing-selector="PrematchStartDateTime">30. 11. 2026</span></div>', 1)
+        self.assertEqual(self.parse(source)["scheduled_at"], "2026-11-30T12:00:00+00:00")
+
+    def test_conflicting_full_starts_and_partial_only_fail(self):
+        with self.assertRaises(ValueError):
+            self.parse(html().replace('30. 11. 2026 13:00', '13:00'))
+        with self.assertRaises(ValueError):
+            self.parse(html() + '<span data-testing-selector="PrematchStartDateTime">30. 11. 2026 14:00</span>')
+
+    def test_ambiguous_dst_source_is_rejected(self):
+        for local in ("25. 10. 2026 02:30", "29. 3. 2026 02:30"):
+            with self.assertRaises(ValueError):
+                self.parse(html(local_start=local))
+
+    def test_actual_slovak_worded_ou_shape_is_explicit_not_a_derived_price(self):
+        over, under = option("over"), option("under", price=1.85)
+        over["longName"], under["longName"] = "Viac ako 10,5", "Menej ako 10,5"
+        pairs = self.parse(html(markets=[("Zápas: Ben Shelton počet es", [over, under])]))["aces_markets"][0]["verified_pairs"]
+        self.assertEqual([(p["line"], p["over"], p["under"]) for p in pairs], [(10.5, 1.9, 1.85)])
+
+    def test_game_total_set_aces_and_most_aces_never_become_player_ou(self):
+        for label in ("Počet gemov v zápase", "Zápas: Ben Shelton viac es",
+                      "1. set: Ben Shelton počet es", "Zápas: Ben Shelton počet es v sete"):
+            self.assertEqual(self.parse(html(markets=[(label, [option("over"), option("under")])]))["aces_markets"], [])
+        total = self.parse(html(markets=[("Zápas: počet es", [option("over"), option("under")])]))
+        self.assertEqual(total["aces_markets"][0]["verified_pairs"], [])
+
+    def test_one_sided_different_lines_suspended_duplicate_and_bad_prices_fail(self):
+        over, under = option("over"), option("under")
+        mutations = [[over], [over, {**under, "longName": "- 9.5"}],
+                     [over, {**under, "displayType": "CLOSED"}], [over, under, under],
+                     [{**over, "odds": True}, under], [{**over, "odds": float("nan")}, under],
+                     [over, {**under, "id": over["id"]}],
+                     [over, {**under, "marketId": "ufo:mkt:another"}],
+                     [over, {**under, "longName": "11+ Aces"}]]
+        for outcomes in mutations:
+            with self.subTest(outcomes=outcomes):
+                event = self.parse(html(markets=[("Zápas: Ben Shelton počet es", outcomes)]))
+                self.assertEqual(event["aces_markets"][0]["verified_pairs"], [])
+
+    def test_rejects_live_missing_cards_ambiguous_names_and_wrong_url(self):
+        for source in (html().replace('data-id=', 'data-is-live="true" data-id=', 1),
+                       html(markets=[]), html(players=("Ben Shelton", "Ben Shelton"))):
+            with self.assertRaises(ValueError):
+                self.parse(source)
+        for url in (URL.replace('www.ifortuna.sk', 'evil.example'), URL + '?live=true',
+                    URL.replace('/stavkovanie/', '/live/'), 'https://[broken'):
+            self.assertFalse(is_detail_url(url))
+
+    def test_collapsed_cards_and_player_substrings_fail_closed(self):
+        self.assertEqual(self.parse(html().replace('aria-expanded="true"', 'aria-expanded="false"'))
+                         ["aces_markets"][0]["verified_pairs"], [])
+        source = html(players=("Ann Lee", "Betty Doe"), markets=[("Zápas: Joann Lee počet es", [option("over"), option("under")])])
+        self.assertEqual(self.parse(source)["aces_markets"][0]["verified_pairs"], [])
+
+    def test_discovery_includes_challenger_and_wta125_but_excludes_outrights(self):
+        links = Links()
+        links.feed('<a href="/stavkovanie/tenis/atp?tab=outrights">ATP</a>'
+                   '<a href="/stavkovanie/tenis/wta-125?tab=matches">WTA</a>'
+                   '<a href="/stavkovanie/tenis/atp-challenger/chisinau/player-player">Match</a>'
+                   '<a href="https://evil.example/stavkovanie/tenis/atp/t/x">Bad</a>')
+        self.assertEqual(links.categories, ['https://www.ifortuna.sk/stavkovanie/tenis/wta-125?tab=matches'])
+        self.assertEqual(len(links.urls), 1)
+        self.assertIn('/atp-challenger/', links.urls[0])
+
+    def test_sampling_spreads_across_tournaments(self):
+        a, b = URL + '-2', URL.replace('/atp/test-turnaj/', '/wta-125/other/')
+        self.assertEqual(select_diverse_urls([URL, a, b], 2), [URL, b])
+
+    def capture(self, getter, **kwargs):
+        return collect(date(2026, 11, 30), get=getter, now=CAPTURE, sleep_seconds=0, **kwargs)
+
+    def test_capture_accounts_requests_and_exact_target_day(self):
+        seen = []
+        def get(url):
+            seen.append(url)
+            return f'<a href="{URL}">Match</a>' if url == INDEX else html()
+        report = self.capture(get)
+        self.assertEqual(report["status"], "audited")
+        self.assertEqual(report["provider_requests"], len(seen))
+        self.assertEqual(report["catalog_requests"] + report["detail_requests"], 2)
+        self.assertEqual(report["exact_aces_pairs"], 1)
+        self.assertFalse(report["coverage_truncated"])
+        self.assertEqual(report["provider_paid_calls"], 0)
+
+    def test_shell_outage_and_verified_empty_category_are_different(self):
+        shell = self.capture(lambda _: '<html><body>Loading...</body></html>')
+        self.assertEqual(shell["status"], "source_unavailable")
+        empty = '<div data-testing-selector="OfferSportCategoryContainer"><div data-testing-selector="EmptyStateCard"></div></div>'
+        self.assertEqual(self.capture(lambda _: empty)["status"], "no_exact_aces_market_available")
+        betslip = '<div data-testing-selector="EmptyStateCard">Empty betslip</div>'
+        self.assertEqual(self.capture(lambda _: betslip)["status"], "source_unavailable")
+
+    def test_bounded_or_failed_scan_never_claims_complete_coverage(self):
+        index = f'<a href="{URL}">1</a><a href="{URL}-2">2</a>'
+        report = self.capture(lambda url: index if url == INDEX else html(), max_events=1)
+        self.assertTrue(report["coverage_truncated"])
+        def outage(url):
+            if url == INDEX:
+                return index
+            raise RuntimeError('public_markets_not_rendered')
+        report = self.capture(outage)
+        self.assertEqual(report["status"], "source_unavailable")
+        self.assertTrue(report["coverage_truncated"])
+
+    def test_already_started_and_outside_target_never_enter_consumer_list(self):
+        for start in ("29. 11. 2026 21:00", "1. 12. 2026 13:00"):
+            report = self.capture(lambda url: f'<a href="{URL}">1</a>' if url == INDEX else html(local_start=start))
+            self.assertEqual(report["events_in_target_window"], [])
+            self.assertEqual(report["exact_aces_pairs"], 0)
+
+    def test_same_day_requires_opt_in_and_never_backdates_capture(self):
+        now = datetime(2026, 11, 30, 6, tzinfo=timezone.utc)
+        get = lambda url: f'<a href="{URL}">1</a>' if url == INDEX else html()
+        with self.assertRaises(ValueError):
+            collect(date(2026, 11, 30), get=get, now=now)
+        report = collect(date(2026, 11, 30), get=get, now=now, allow_same_day=True, sleep_seconds=0)
+        self.assertEqual(report["events_in_target_window"][0]["captured_at"], now.isoformat())
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -13,6 +13,8 @@ from __future__ import annotations
 from typing import Mapping, Any
 from datetime import datetime, timezone
 from math import isfinite
+import re
+from urllib.parse import urlsplit
 
 PRICE_BASIS = "local_aces_statistical_v1"
 
@@ -43,6 +45,49 @@ def working_ace_odds(row: Mapping[str, Any], *, selection_id: str | None = None)
 
 # Provider prices are already matched to the exact Aces contract by the
 # existing API Pro -> PropLine enrichment. Only consume verified evidence.
+def verified_fortuna_ace_contract(row: Mapping[str, Any]) -> bool:
+    """Public-source replay evidence for one complete Fortuna player O/U.
+
+    Presentation/settlement can run after the event; freshness and pre-start
+    attachment are checked by the archive consumer, never by today's clock.
+    """
+    if (row.get("price_contract") != "player_total_ou"
+            or row.get("odds_bookmaker") != "Fortuna SK"
+            or not re.fullmatch(r"ufo:mtch:[A-Za-z0-9-]+", str(row.get("odds_provider_event_id") or ""))
+            or not re.fullmatch(r"ufo:mkt:[A-Za-z0-9-]+", str(row.get("odds_market_id") or ""))
+            or not re.fullmatch(r"[a-f0-9]{64}", str(row.get("odds_source_sha256") or ""))):
+        return False
+    pair = row.get("odds_pair")
+    options = (row.get("odds_over_option_id"), row.get("odds_under_option_id"))
+    if (not isinstance(pair, Mapping) or set(pair) != {"over", "under"}
+            or not all(isinstance(v, str) and v.strip() for v in options)
+            or options[0] == options[1]):
+        return False
+    try:
+        url = urlsplit(str(row.get("odds_source_url") or ""))
+        parts = url.path.strip("/").split("/")
+        if (url.scheme != "https" or url.netloc != "www.ifortuna.sk"
+                or url.query or url.fragment or "%" in url.path or ".." in url.path
+                or len(parts) < 5 or parts[:2] != ["stavkovanie", "tenis"]):
+            return False
+        side = row.get("ou_side")
+        if side not in ("over", "under"):
+            return False
+        values = [row.get("market_line"), row.get("odds"), pair["over"], pair["under"]]
+        if any(isinstance(v, bool) for v in values):
+            return False
+        line, odds, over, under = map(float, values)
+        captured = datetime.fromisoformat(str(row.get("captured_at") or "").replace("Z", "+00:00"))
+        scheduled = datetime.fromisoformat(str(row.get("odds_scheduled_at") or "").replace("Z", "+00:00"))
+        return (captured.tzinfo is not None and scheduled.tzinfo is not None and captured < scheduled
+                and all(isfinite(v) for v in (line, odds, over, under))
+                and 0.5 <= line <= 99.5 and line % 1 == 0.5
+                and 1.01 <= over <= 100 and 1.01 <= under <= 100
+                and abs(odds - (over if side == "over" else under)) <= 1e-9)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def verified_ace_odds(row: Mapping[str, Any]) -> float | None:
     if not isinstance(row, Mapping) or str(row.get("market") or "aces").lower() != "aces":
         return None
@@ -67,7 +112,9 @@ def verified_ace_odds(row: Mapping[str, Any]) -> float | None:
         return None
     valid = ((source == "rapidapi" and provider == 1)
              or (source == "propline" and provider == 2
-                 and bool(row.get("odds_bookmaker"))))
+                 and bool(row.get("odds_bookmaker")))
+             or (source == "fortuna_sk" and provider == 4
+                 and verified_fortuna_ace_contract(row)))
     if not valid:
         return None
     if row.get("price_contract") == "player_total_ou":
