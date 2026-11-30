@@ -110,6 +110,8 @@ def main() -> int:
     # Keep the login/menu/zoom regression in this existing CI browser entrypoint.
     from browser_ui_accessibility_20261129 import main as check_ui_accessibility
     check_ui_accessibility()
+    from browser_android_install import main as check_android_install
+    check_android_install()
     return 0
 
 

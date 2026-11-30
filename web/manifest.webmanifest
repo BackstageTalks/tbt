@@ -1,12 +1,14 @@
 {
   "name": "BlinQ Tennis Intelligence",
   "short_name": "BlinQ",
+  "id": "/",
   "start_url": "/#predictions",
   "scope": "/",
   "display": "standalone",
   "background_color": "#05111f",
   "theme_color": "#05111f",
   "icons": [
-    {"src": "/assets/blinq_favi.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+    {"src": "/assets/blinq-app-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/assets/blinq-app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
   ]
 }

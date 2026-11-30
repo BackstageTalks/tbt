@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>BlinQ app icon</title>
+  <defs>
+    <pattern id="strings" width="17" height="17" patternUnits="userSpaceOnUse">
+      <path d="M0 0H17M0 0V17" fill="none" stroke="#829999" stroke-width="2.5"/>
+    </pattern>
+  </defs>
+  <path fill="#071510" d="M0 0h512v512H0z"/>
+  <circle cx="142" cy="174" r="36" fill="#bef227"/>
+  <path d="M121 146c20 17 20 39 0 56m43-56c-19 17-19 39 0 56" fill="none" stroke="#f1ffad" stroke-width="4"/>
+  <path fill="#f3fff7" d="M120 226h44v116h-44z"/>
+  <g transform="rotate(-25 286 243)">
+    <ellipse cx="286" cy="238" rx="68" ry="78" fill="url(#strings)" stroke="#f3fff7" stroke-width="15"/>
+    <path d="m250 307 36 49 36-49m-36 49v47" fill="none" stroke="#f3fff7" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M286 370v31" fill="none" stroke="#f3fff7" stroke-width="20" stroke-linecap="round"/>
+  </g>
+</svg>
