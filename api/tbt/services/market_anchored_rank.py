@@ -220,6 +220,8 @@ def top_market_side_violation(card: dict[str, Any]) -> bool:
         return False
     if top_require_market_side_enabled() and fair < 0.5:
         return True
+    if top_steam_violation(card, fair):
+        return True
     gap = top_max_market_gap()
     if gap is not None:
         try:
@@ -227,5 +229,61 @@ def top_market_side_violation(card: dict[str, Any]) -> bool:
         except (TypeError, ValueError):
             return False
         if model - fair > gap + 1e-12:
+            return True
+    return False
+
+
+# 30.11.2026 "Istota" rule (shadow first). Market study, 790 ATP/WTA 2025-26:
+# favourite 1.50-1.60 won 69 %, with opening->closing move toward it 74 %;
+# above 1.60 only 57 %. All three keys are OFF by default (empty/0/false).
+ENV_TOP_MAX_ODDS = "TBT_TOP_MAX_ODDS"
+ENV_TOP_REQUIRE_STEAM = "TBT_TOP_REQUIRE_STEAM"
+ENV_TOP_MIN_MARKET_GAP = "TBT_TOP_MIN_MARKET_GAP"
+STEAM_MIN_DROP = 0.02  # decimal odds must shorten by >= 0.02 since opening
+
+
+def _env_float(key: str, env: dict[str, str] | None = None) -> float | None:
+    raw = str((os.environ if env is None else env).get(key, "")).strip()
+    try:
+        value = float(raw.replace(",", "."))
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def selected_opening_odds(card: dict[str, Any]) -> tuple[float | None, float | None]:
+    """(opening, current) decimal odds for the selected side, or Nones."""
+    market = card.get("match_winner_market")
+    current = _num(card.get("odds"))
+    if not isinstance(market, dict) or current is None:
+        return None, current
+    best = None
+    for side in (1, 2):
+        now = _num(market.get(f"player{side}_odds"))
+        if now is not None and (best is None or abs(now - current) < best[0]):
+            best = (abs(now - current), side)
+    if best is None or best[0] > 0.011:
+        return None, current
+    opening = _num(market.get(f"player{best[1]}_opening_odds"))
+    return (opening if opening is not None and opening > 1.0 else None), current
+
+
+def top_steam_violation(card: dict[str, Any], fair: float | None,
+                        env: dict[str, str] | None = None) -> bool:
+    """TOP-only veto for the 'Istota' rule; every key is opt-in."""
+    max_odds = _env_float(ENV_TOP_MAX_ODDS, env)
+    current = _num(card.get("odds"))
+    if max_odds is not None and current is not None and current > max_odds + 1e-12:
+        return True
+    raw = str((os.environ if env is None else env).get(ENV_TOP_REQUIRE_STEAM, "")).strip().lower()
+    if raw in {"1", "true", "yes", "on"}:
+        opening, now = selected_opening_odds(card)
+        # No opening quote = no evidence of a move: the strict rule vetoes.
+        if opening is None or now is None or opening - now < STEAM_MIN_DROP - 1e-12:
+            return True
+    min_gap = _env_float(ENV_TOP_MIN_MARKET_GAP, env)
+    if min_gap is not None:
+        model = _num(card.get("probability"))
+        if fair is None or model is None or model - fair < min_gap - 1e-12:
             return True
     return False

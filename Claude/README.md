@@ -169,3 +169,9 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - 2026-11-25: Admin Ponuka: názov/popis/stav pod sebou, ovládací prvok vpravo v tom istom riadku, súťaže ako čipy; ostatné stránky pixelovo bez zmeny.
 - 2026-11-25: TOP audit (149 tipov): model 73 % vs trh 56 % vs reál 50 %. Nový voliteľný strop TBT_TOP_MAX_MARKET_GAP (admin Ponuka, default vypnuté) + shadow variant top_market_guard (favorit trhu + rozdiel ≤ 0,15).
 - 2026-11-25: Admin Shadow testing: tabuľka sa na mobile posúva v karte, Obnoviť viditeľné; Ponuka aj Shadow majú „Skúsiť znova“ pri chybe načítania.
+
+## 2026-11-30 · TOP „Istota“ (shadow)
+- Nové voliteľné kľúče (predvolene VYPNUTÉ): `TBT_TOP_MAX_ODDS`, `TBT_TOP_REQUIRE_STEAM`, `TBT_TOP_MIN_MARKET_GAP` v `market_anchored_rank.py` (TOP veto).
+- Shadow variant `top_istota`: kurz 1,40–1,60, kurz sa od otvorenia skrátil o ≥0,02, favorit trhu, model − trh 0,01–0,15.
+- Podklad: 790 ATP/WTA 2025–26 (mm_consensus × sackmann): 1,50–1,60 = 69 %, s pohybom k favoritovi 74 %; nad 1,60 = 57 %.
+- Návrat: odstrániť variant z `VARIANTS`; produkcia sa nemení.
