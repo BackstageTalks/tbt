@@ -244,3 +244,28 @@ def test_receipt_refuses_incomplete_zero_replay(monkeypatch, tmp_path):
     itf.dump(tmp_path/'persisted-download.json', {'status':'verified','manifest_sha256':'a'*64})
     with pytest.raises(ValueError,match='Replay is not verified zero'):
         itf.receipts(tmp_path)
+
+
+def test_public_itf_summary_only_aggregates():
+    result = {
+        'pairs': [{'url': 'private-asset', 'name': 'private-object'}],
+        'sample': [{'match_id': 'private-match', 'additions': {'p1_aces': 123}}],
+        'counts_by_asset': {'private-digest-a': {'input': 3, 'unresolved_rows': 0},
+                            'private-digest-b': {'input': 5, 'unresolved_rows': 2}},
+        'guarded_stage': {'staged_matches': 4, 'new_stat_values': 10, 'unknown': 'private-value'},
+    }
+    public = itf.public_preflight(result)
+    assert public['batch_count'] == 2 and public['batches_ready'] == 1
+    assert public['totals']['input'] == 8 and public['totals']['unresolved_rows'] == 2
+    assert public['guarded_stage']['new_stat_values'] == 10
+    assert 'private-' not in json.dumps(public) and not public['production_mutated']
+
+
+def test_public_workflow_artifact_excludes_itf_private_preflight():
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / '.github/workflows/cdb-staged-stats-import.yml').read_text()
+    artifact = workflow.split('Retain provenance and independent readback evidence', 1)[1]
+    assert '/itf-preflight.json' not in artifact
+    assert '/itf-import-receipt-' not in artifact
+    assert '/itf-preflight-summary.json' in artifact
+    assert 'test "$BLINQ_ITF_AUTO_IMPORT" = true' in workflow
