@@ -41,3 +41,19 @@ def test_side_detection_player2():
 def test_shadow_variant_registered():
     assert VARIANTS["top_istota"]["TBT_TOP_MAX_ODDS"] == "1.60"
     assert "top_istota" in VARIANT_LABELS
+
+
+def test_t24_parse_merge_attach_and_steam():
+    from tbt.services.odds_t24 import parse_bulk, merge_frozen, attach_t24
+    fresh = parse_bulk({"odds": {"7": {"choices": [{"name": "1", "fractionalValue": "13/20"},
+                                                    {"name": "2", "fractionalValue": "6/5"}]}}})
+    assert fresh == {"7": [1.65, 2.2]}
+    frozen, added = merge_frozen({}, fresh, "t0")
+    again, added2 = merge_frozen(frozen, {"7": [1.5, 2.6]}, "t1")
+    assert added == 1 and added2 == 0 and again["7"][0] == 1.65
+    row = {"event_id": "7", "odds": 1.55, "probability": 0.68,
+           "match_winner_market": {"player1_odds": 1.55, "player2_odds": 2.4,
+                                   "player1_opening_odds": 1.55}}
+    assert attach_t24([row], again) == 1
+    assert selected_opening_odds(row) == (1.65, 1.55)
+    assert not top_steam_violation(row, 0.62, env=ON)

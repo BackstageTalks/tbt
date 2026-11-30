@@ -264,7 +264,10 @@ def selected_opening_odds(card: dict[str, Any]) -> tuple[float | None, float | N
             best = (abs(now - current), side)
     if best is None or best[0] > 0.011:
         return None, current
-    opening = _num(market.get(f"player{best[1]}_opening_odds"))
+    # Prefer the frozen ~24h-before quote (odds_t24); provider opening is fallback.
+    opening = _num(market.get(f"player{best[1]}_t24_odds"))
+    if opening is None:
+        opening = _num(market.get(f"player{best[1]}_opening_odds"))
     return (opening if opening is not None and opening > 1.0 else None), current
 
 
