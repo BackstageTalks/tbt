@@ -172,7 +172,7 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 
 ## 2026-11-30 – paired market shadow: prečo 0/36 snapshotov
 - Príčina (logy run 46345937819 morning, 46359104202, 46424233868): flag `TBT_PAIRED_MARKET_SHADOW_ENABLED` je true len v ranných refresh behoch; tam `_optional_allowed` (VmHWM peak > 10 GiB, ráno ~13,8 GiB) preskočí `challenger_capture` aj `paired_capture`. Hodinové behy majú flag false. Párová vzorka preto nikdy nevzniká.
-- Zmena: snapshot kandidáta dostane `paired_market_shadow_status` (status, counts, chyba). Výstup ani ponuka sa nemenia. Rollback: revert tohto commitu.
+- Zmena: samostatný agregovaný `paired_market_shadow_status` v logu a existujúcom `refresh_report.json` funguje aj bez snapshotu kandidáta. Uvádza dôvod, stav archívu a overenia; bez riadkov alebo textu výnimky. Ponuka, výpočty a pamäťový limit sa nemenia. Rollback: revert tohto commitu.
 - Otvorené: presunúť challenger+paired capture do post-publish jobu (nesmie ohroziť ranné tipy).
 ## 2026-11-30 · TOP „Istota“ (shadow)
 - Nové voliteľné kľúče (predvolene VYPNUTÉ): `TBT_TOP_MAX_ODDS`, `TBT_TOP_REQUIRE_STEAM`, `TBT_TOP_MIN_MARKET_GAP` v `market_anchored_rank.py` (TOP veto).
