@@ -175,7 +175,7 @@ def test_hourly_scheduler_keeps_bounded_extras_and_same_writer():
     root = Path(__file__).resolve().parents[1]
     hourly = (root / ".github/workflows/data-hourly-quota-gapfill.yml").read_text()
     data = (root / ".github/workflows/data.yml").read_text()
-    assert "extras_slot = stage_hour in (14, 16)" in hourly
+    assert "extras_slot = early_collection_mode(" in hourly
     assert "proposed = min(proposed, 450)" in hourly
     assert 'payload["inputs"]["mode"] = "extras"' in hourly
     assert "BLINQ_PROVIDER_REQUEST_RESERVE=500" in data
@@ -401,15 +401,14 @@ def test_daily_extras_prefers_2026_before_older_verified_years(match_factory):
 
 
 def test_daily_extras_slots_keep_2026_first_and_share_provider_budget():
-    """Daily extras run twice without disabling normal statistics or 2% reserve."""
+    """Keep extras and history on the shared provider reserve and writer."""
     root = Path(__file__).resolve().parents[1]
     dispatch = (root / ".github/workflows/data-hourly-quota-gapfill.yml").read_text()
     source = (root / "scripts/download_tennis_history.py").read_text()
 
-    # Keep two extras windows but bring the later one forward: by 15 UTC
-    # the unfinished daily budget must be spent on productive statistics,
-    # not a capped 450-call extras slot with only ~2 hours before reset.
-    assert "extras_slot = stage_hour in (14, 16)" in dispatch
+    # Keep one capped extras rotation. Give the earlier adaptive stage the
+    # existing 5,000 run cap, subject to its verified gates and global reserve.
+    assert "extras_slot = early_collection_mode(" in dispatch
     assert "extras_slot = stage_hour in (14, 17)" not in dispatch
     assert "limit = 3000 if new_day_start else (14500 if final_topup else caps[stage_hour])" in dispatch
     assert "proposed = min(proposed, 450)" in dispatch

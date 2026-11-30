@@ -3071,16 +3071,41 @@
   }
   // Reuse the provider-verified Aces contract; never infer a quote from odds alone.
   // API Pro has precedence over PropLine upstream; this is presentation only.
+  function verifiedFortunaAceContract(row){
+    if(row?.price_contract!=='player_total_ou'||row?.odds_bookmaker!=='Fortuna SK'
+      ||!/^ufo:mtch:[A-Za-z0-9-]+$/.test(String(row?.odds_provider_event_id||''))
+      ||!/^ufo:mkt:[A-Za-z0-9-]+$/.test(String(row?.odds_market_id||''))
+      ||!/^[a-f0-9]{64}$/.test(String(row?.odds_source_sha256||'')))return false;
+    const pair=row?.odds_pair,side=row?.ou_side;
+    if(!pair||typeof pair!=='object'||Array.isArray(pair)
+      ||Object.keys(pair).sort().join(',')!=='over,under'||!['over','under'].includes(side)
+      ||typeof row?.odds_over_option_id!=='string'||!row.odds_over_option_id.trim()
+      ||typeof row?.odds_under_option_id!=='string'||!row.odds_under_option_id.trim()
+      ||row.odds_over_option_id===row.odds_under_option_id)return false;
+    const source=String(row?.odds_source_url||'');
+    if(!/^https:\/\/www\.ifortuna\.sk\/stavkovanie\/tenis\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_/-]+\/?$/.test(source)
+      ||source.includes('..'))return false;
+    const raw=[row?.market_line,row?.odds,pair.over,pair.under];
+    if(raw.some(v=>v==null||typeof v==='boolean'||String(v).trim()===''))return false;
+    const [line,odds,over,under]=raw.map(Number);
+    const captured=String(row?.captured_at||''),scheduled=String(row?.odds_scheduled_at||'');
+    if(!/(Z|[+-]\d\d:\d\d)$/.test(captured)||!/(Z|[+-]\d\d:\d\d)$/.test(scheduled))return false;
+    return raw.map(Number).every(Number.isFinite)&&line>=0.5&&line<=99.5&&line%1===0.5
+      &&over>=1.01&&over<=100&&under>=1.01&&under<=100
+      &&Math.abs(odds-(side==='over'?over:under))<=1e-9
+      &&Number.isFinite(Date.parse(captured))&&Number.isFinite(Date.parse(scheduled))
+      &&Date.parse(captured)<Date.parse(scheduled);
+  }
   function verifiedAceProviderOdds(row){
     if(String(row?.market||row?.projection_metric||'').toLowerCase()!=='aces')return NaN;
     if(row?.price_status!=='priced_projection'||row?.odds_contract_version!=='ace_df_real_api_v1')return NaN;
     const odds=row?.odds==null?NaN:Number(row.odds);
     if(!Number.isFinite(odds)||odds<1.50||odds>100||!row?.captured_at||acePlaceholderOdds(row))return NaN;
     const source=String(row?.odds_source||'').toLowerCase(),id=Number(row?.provider_id);
+    if(source==='fortuna_sk'&&odds===2)return NaN;
     const verified=(source==='rapidapi'&&id===1)
       ||(source==='propline'&&id===2&&Boolean(row?.odds_bookmaker))
-      ||(source==='fortuna_sk'&&id===4&&row?.odds_bookmaker==='Fortuna SK'
-        &&String(row?.odds_provider_event_id||'').startsWith('ufo:mtch:'));
+      ||(source==='fortuna_sk'&&id===4&&verifiedFortunaAceContract(row));
     if(!verified)return NaN;
     if(row?.price_contract==='player_total_ou'){
       const line=Number(row?.market_line);

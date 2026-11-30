@@ -82,7 +82,7 @@ def test_hourly_workflow_rechecks_budget_and_keeps_quota_and_writer_guards():
     assert "wait_for_writer(check_writers, retry_deadline," in WORKFLOW
     assert "ready=hourly_wait_window_open" in WORKFLOW
     assert "now + timedelta(hours=5, minutes=40)" in WORKFLOW
-    assert "retry_deadline = now + timedelta(hours=5, minutes=40)" in WORKFLOW
+    assert "retry_deadline = min(now + timedelta(hours=5, minutes=40), launch_deadline)" in WORKFLOW
     assert "if waited:" in WORKFLOW
     assert "if not hourly_wait_window_open(now):" in WORKFLOW
     delayed = WORKFLOW.split("          if waited:", 1)[1]
@@ -101,29 +101,18 @@ def test_hourly_workflow_rechecks_budget_and_keeps_quota_and_writer_guards():
     assert "git/tags" not in delayed
 
 
-def test_busy_writer_waits_across_reset_until_both_writer_and_window_are_safe():
-    # Previously this final closeout expired at 17:02 UTC and discarded a
-    # queued run. A free writer at 16:55 is still too late for cold bootstrap;
-    # the orchestrator must wait for the fresh provider-day 17:10 UTC window.
-    now = [datetime(2026, 11, 13, 16, 51, tzinfo=timezone.utc)]
-    checks = []
-    release = datetime(2026, 11, 13, 16, 55, tzinfo=timezone.utc)
+def test_busy_writer_closeout_expires_before_reset_instead_of_spending_new_day():
+    from scripts.api_hourly_evening import provider_launch_deadline
 
-    def check():
-        checks.append(now[0])
-        return ["data.yml run=1 status=in_progress"] if now[0] < release else []
-
-    def pause(seconds):
-        now[0] += timedelta(seconds=seconds)
-
-    waited = wait_for_writer(
-        check, now[0] + timedelta(hours=1),
-        clock=lambda: now[0], pause=pause, poll_seconds=60,
-        ready=hourly_wait_window_open,
-    )
-    assert waited is True
-    assert now[0] == datetime(2026, 11, 13, 17, 10, tzinfo=timezone.utc)
-    assert any(instant >= release for instant in checks)
+    now = [datetime(2026, 11, 30, 16, 51, 45, tzinfo=timezone.utc)]
+    created = datetime(2026, 11, 30, 16, 35, tzinfo=timezone.utc)
+    with pytest.raises(TimeoutError, match="retry window expired"):
+        wait_for_writer(
+            lambda: ["data.yml run=1 status=in_progress"], provider_launch_deadline(created),
+            clock=lambda: now[0], pause=lambda s: now.__setitem__(0, now[0] + timedelta(seconds=s)),
+            ready=hourly_wait_window_open,
+        )
+    assert now[0] == datetime(2026, 11, 30, 16, 52, tzinfo=timezone.utc)
 
 
 def test_unlocked_writer_cannot_dispatch_outside_allowed_provider_window():

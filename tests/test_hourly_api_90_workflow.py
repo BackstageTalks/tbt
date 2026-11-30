@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from scripts.api_hourly_evening import next_provider_reset, provider_new_day_start
 from tbt.providers import shared_budget
 from tbt.providers.rapidapi import DEFAULT_PROVIDER_REQUEST_RESERVE
 
@@ -54,30 +55,27 @@ def test_hourly_writer_and_dual_quota_guards():
 def test_utc_closeout_window_and_restart_season_independent():
     # Exercise the pure workflow time-policy itself, not a duplicate algorithm.
     lines = HOURLY.splitlines()
-    function_start = next(i for i, x in enumerate(lines) if x.strip() == "def next_provider_reset(instant):")
-    function_body = "\n".join(x[10:] for x in lines[function_start:function_start + 5])
     closeout_line = next(x.strip() for x in lines if x.strip().startswith("final_topup = "))
     fresh_line = next(x.strip() for x in lines if x.strip().startswith("new_day_start = "))
-    namespace = {"timedelta": timedelta}
-    exec(function_body, namespace)
-    next_reset = namespace["next_provider_reset"]
+    assert "expected_reset = next_provider_reset(now)" in HOURLY
+    namespace = {"provider_new_day_start": provider_new_day_start}
     for day in ((2026, 9, 27), (2026, 10, 25)):
         day_start = datetime(*day, 17, 9, tzinfo=timezone.utc)
         # Pre-closeout now begins 55 min before reset; original 35-min final slot remains.
         for mins_before, expected in ((56, False), (55, True), (36, True),
                                       (35, True), (7, True), (6, False)):
             now = day_start - timedelta(minutes=mins_before)
-            until_reset = (next_reset(now) - now).total_seconds()
+            until_reset = (next_provider_reset(now) - now).total_seconds()
             scope = {"until_reset": until_reset, "now": now}
-            exec(closeout_line + "\n" + fresh_line, {}, scope)
+            exec(closeout_line + "\n" + fresh_line, namespace, scope)
             assert scope["final_topup"] is expected
             assert not scope["new_day_start"]
-        for mins_after in (1, 2, 3, 4, 5):
+        for mins_after in (0, 1, 2, 4, 5, 11, 20, 21, 25):
             now = day_start + timedelta(minutes=mins_after)
-            scope = {"until_reset": (next_reset(now) - now).total_seconds(), "now": now}
-            exec(closeout_line + "\n" + fresh_line, {}, scope)
+            scope = {"until_reset": (next_provider_reset(now) - now).total_seconds(), "now": now}
+            exec(closeout_line + "\n" + fresh_line, namespace, scope)
             assert not scope["final_topup"]
-            assert scope["new_day_start"] is (mins_after <= 4)
+            assert scope["new_day_start"] is (1 <= mins_after <= 20)
 
 def test_refresh_pipeline_and_standing_contract_use_shared_14500_ceiling():
     # Prevent the workflow accepting 14,500 while the inner parser rejects it.
