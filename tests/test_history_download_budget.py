@@ -1,5 +1,6 @@
 """Regression coverage for auxiliary RapidAPI provider-day safeguards."""
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -28,12 +29,13 @@ def test_local_reservations_reset_at_1709_utc_across_dst(day, clock):
 
 
 def test_local_ledgers_fail_closed_for_oversized_limits_and_bad_entries(tmp_path):
+    fixed = datetime(2026, 12, 1, 17, 6, tzinfo=timezone.utc)
     with pytest.raises(ValueError, match="14500"):
-        reserve_allocation(None, 15000)
+        reserve_allocation(None, 15000, now=fixed)
     with pytest.raises(ValueError, match="14500"):
         LocalRequestBudget(tmp_path / "too_large.db", limit=15000)
-    with pytest.raises(ValueError):
-        reserve_allocation({"schema": 1, "reservations": [{"requests": 1}]}, 1)
+    with pytest.raises(ValueError, match="Invalid request ledger entry"):
+        reserve_allocation({"schema": 1, "reservations": [{"requests": 1}]}, 1, now=fixed)
 
 
 def test_sqlite_counter_new_day_and_rollover_guard(monkeypatch, tmp_path):
@@ -42,15 +44,19 @@ def test_sqlite_counter_new_day_and_rollover_guard(monkeypatch, tmp_path):
     guard = LocalRequestBudget(tmp_path / "local_quota.db", limit=1)
     old = datetime(2026, 10, 25, 17, 6, tzinfo=timezone.utc)
     new = datetime(2026, 10, 25, 17, 10, tzinfo=timezone.utc)
+    observed = old
+    monkeypatch.setattr(local, "time", SimpleNamespace(
+        time=lambda: observed.timestamp(), monotonic=local.time.monotonic,
+    ))
     try:
-        monkeypatch.setattr(local.time, "time", lambda: old.timestamp())
         guard()
         with pytest.raises(RequestBudgetExceeded, match="allowance"):
             guard()
-        monkeypatch.setattr(local.time, "time", lambda: (old + timedelta(minutes=2)).timestamp())
-        with pytest.raises(RequestBudgetExceeded, match="rollover"):
-            guard()
-        monkeypatch.setattr(local.time, "time", lambda: new.timestamp())
+        for minute in [7, 8, 9]:
+            observed = old.replace(minute=minute)
+            with pytest.raises(RequestBudgetExceeded, match="rollover"):
+                guard()
+        observed = new
         guard()
         with pytest.raises(RequestBudgetExceeded, match="allowance"):
             guard()

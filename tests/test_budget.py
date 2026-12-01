@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timezone
 
 import httpx
 import pytest
@@ -25,7 +25,24 @@ def client(handler):
     return provider
 
 
-def test_denied_budget_sends_no_upstream_request():
+@pytest.fixture
+def provider_clock(monkeypatch):
+    class FixedClock(datetime):
+        observed = datetime(2026, 12, 1, 17, 6, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.observed.astimezone(tz) if tz else cls.observed.replace(tzinfo=None)
+
+    def set_minute(minute):
+        FixedClock.observed = FixedClock.observed.replace(minute=minute)
+        monkeypatch.setattr("tbt.providers.rapidapi.datetime", FixedClock)
+
+    set_minute(6)
+    return set_minute
+
+
+def test_denied_budget_sends_no_upstream_request(provider_clock):
     calls = []
     def handler(request):
         calls.append(request.url.host)
@@ -34,14 +51,14 @@ def test_denied_budget_sends_no_upstream_request():
     def deny(*args, **kwargs):
         raise RequestBudgetExceeded("test exhausted")
     provider.request_budget = deny
-    with pytest.raises(RequestBudgetExceeded):
+    with pytest.raises(RequestBudgetExceeded, match="test exhausted"):
         provider._get("/api/tennis/event/123")
     assert calls == []
     assert provider.request_count == 0
     provider.client.close()
 
 
-def test_every_retry_reserves_and_respects_run_limit(monkeypatch):
+def test_every_retry_reserves_and_respects_run_limit(monkeypatch, provider_clock):
     calls = []
     def handler(request):
         calls.append(request.url.host)
@@ -50,11 +67,37 @@ def test_every_retry_reserves_and_respects_run_limit(monkeypatch):
     provider = client(handler)
     provider.request_limit = 2
     provider.request_budget = lambda *a, **kw: calls.append("reservation")
-    with pytest.raises(RequestBudgetExceeded):
+    with pytest.raises(RequestBudgetExceeded, match="Per-run request limit exhausted"):
         provider._get("/api/tennis/event/123")
     assert calls == ["reservation", "tennisapi1.p.rapidapi.com"] * 2
     assert provider.request_count == 2
     provider.client.close()
+
+
+@pytest.mark.parametrize("method", ["_get", "_get_bytes"])
+@pytest.mark.parametrize("minute", [7, 8, 9])
+def test_rollover_stops_before_budget_reservation_or_http(provider_clock, minute, method):
+    calls = []
+
+    def handler(request):
+        calls.append("http")
+        return httpx.Response(204)
+
+    provider = client(handler)
+    provider.request_budget = lambda *a, **kw: calls.append("reserve")
+    try:
+        provider_clock(minute)
+        with pytest.raises(RequestBudgetExceeded, match="Provider rollover safety stop"):
+            getattr(provider, method)("/api/tennis/event/123")
+        assert calls == []
+        assert provider.request_count == 0
+
+        provider_clock(10)
+        getattr(provider, method)("/api/tennis/event/123")
+        assert calls == ["reserve", "http"]
+        assert provider.request_count == 1
+    finally:
+        provider.client.close()
 
 
 def test_settlement_uses_only_requested_days(match_factory):
