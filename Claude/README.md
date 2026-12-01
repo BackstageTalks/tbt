@@ -1,5 +1,14 @@
 # Claude – poznámky k úpravám BlinQ
 
+## 2026-12-01 – C-015: prísne O/U párovanie Esá (offline shadow)
+
+- Samostatný `scripts/ace_pairing_shadow.py --first-day YYYY-MM-DD <súkromné-denné-vstupy.json> …` nemení vydávanie, produkčný výber, workbook/kvótu, model ani CDB. Číta výhradne lokálne, z už zachytených dát. Výstup obsahuje iba denné agregáty unikátnych zápasov a informáciu o neúplných dôkazoch.
+- Kvalifikáciu dostane iba existujúci predzápasový modelový kontrakt s úplným natívnym párom. Kľúč je canonical zápas/ID hráča/trh/presná desatinná hranica/provider+bookmaker/čas capture. Dve strany musia byť v tom istom natívnom trhu. N+, celé hranice, DFS a dohady z URL sa nepoužívajú. Pôvodný neúplný archív môže vysvetliť chybu, ale nekvalifikuje tip.
+- Denný súkromný vstup: `day`, skutočný čas rozhodnutia `as_of`, `planned` (nemenené predzápasové karty a identity), `sources.{propline,fortuna_sk}.report` (pôvodné archívy), voliteľný `issued` (samostatne overený digest nemenného ledgeru a `match_ids` trhu Esá). Overený ledger export a snapshot plánovanej ponuky musia byť z toho istého dňa a nesmú byť rekonštruované z aktuálneho feedu.
+- Voliteľný Fortuna `detail_scan` obsahuje skutočné `urls`, `scanned_urls`, pred detailom overené `bindings` (URL + dvojica hráčov + plánovaný čas) a pôvodný `limit`. Replay porovná prioritný výber pri tom istom limite s reálne otvorenými detailmi; na chýbajúce detaily nesiaha. Bez úplného súpisu neodvodzuje odrezané zápasy z rozdielu medzi počtom odkazov a detailov.
+- Počty dôvodov sa na úrovni zápasu deduplikujú, ale môžu sa prekrývať. `qualified` a `issued` sú oddelené. Neoverený celý deň sa nepočíta ako nula. Živý 7-dňový výsledok vyžaduje presné denné súkromné vstupy, nie pôvodný súhrn N+ kandidátov.
+- Úplne oddelené private freeze: zámer pred cenami z existujúceho ranného výberu a skutočný inventár otvorených URL z existujúceho Fortuna zberu sa spájajú podľa dňa a overenej identity behov. Trace je zviazaný s originálnym reportom SHA-256. Jeden zápis pre presný run/attempt, read-back z explicitne overeného private `BackstageTalks/tbt-data`, pod `research/ace-pairing-shadow/`; žiadne dáta v public Actions artefaktoch navyše. Výpadok freeze sa hlási oddelene a nemení vydávanie. Neotvorené URL bez overenej identity sú neznáme, nie odhadnuté z názvu. Aktuálne neúplná dostupnosť Fortuny môže zabrániť siedmim úplným dňom aj pri funkčnom freeze.
+
 ## 2026-12-01 – C-017 A: pavúk a rozhranie Admin
 
 - Jedna vizuálna hierarchia pre turnaj a sekcie Adminu, legenda/čiastočný žreb pri kolách, kompaktné súhrny a zrozumiteľne oddelené Uložiť zmeny účtu a Publikovať. Logika modelu, výsledkov, prístupu a KPI sa nemení.

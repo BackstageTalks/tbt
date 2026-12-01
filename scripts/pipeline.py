@@ -2204,6 +2204,17 @@ def main():
             per_market_limit=10, total_limit=20, target_count=10,
             allow_local_aces_fallback=True,
         )
+        # Private C-015 shadow only: freeze a minimal copy before any odds
+        # attachment. The workflow persists it separately from serving artifacts.
+        freeze_path = os.environ.get("BLINQ_ACE_PAIRING_PRIVATE_PLANNED_TMP")
+        if args.morning_refresh and freeze_path:
+            try:
+                from ace_pairing_freeze import local_write, planned_snapshot
+                local_write(freeze_path, planned_snapshot(
+                    ace_picks, day=selection_now.astimezone(PROPLINE_TZ).date().isoformat(),
+                    observed_at=datetime.now(timezone.utc)))
+            except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+                print(json.dumps({"ace_pairing_shadow": "PLANNED_FREEZE_UNAVAILABLE"}), flush=True)
         # Independent player-superiority offer from the entire prediction pool.
         # It must survive the subsequent player-total O/U bookmaker filtering.
         ace_winner_picks, ace_winner_report = select_ace_winner_picks(
