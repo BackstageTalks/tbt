@@ -3,6 +3,10 @@
 ## 2026-12-01 – C-017 A: pavúk a rozhranie Admin
 
 - Jedna vizuálna hierarchia pre turnaj a sekcie Adminu, legenda/čiastočný žreb pri kolách, kompaktné súhrny a zrozumiteľne oddelené Uložiť zmeny účtu a Publikovať. Logika modelu, výsledkov, prístupu a KPI sa nemení.
+## 2026-12-01 – C-012: dôvody odmietnutia primárneho trhu na víťaza
+
+- V existujúcom rannom logu `primary_match_winner_enrichment` pribudnú pevné kódy a súhrnné počty `primary_winner_reject_reasons` pre provider 1. Jedna odpoveď môže mať viac dôvodov; každý sa počíta raz. Platná ponuka sa nezapočíta ako odmietnutá kvôli inému neplatnému trhu v tej istej odpovedi.
+- Existujúca diagnostika naďalej pridáva najviac päť redigovaných štruktúr, bez mien, identít, zdrojových hodnôt alebo cien. Kvóta, výber a validácia kurzov, champion a vydaná ponuka sa nemenia. Produkčné rozdelenie dôvodov patrí až do prvého prirodzeného ranného behu po prípadnom zlúčení.
 
 
 ## 2026-11-23 – Esá line-first kandidát (PR, champion nezmenený)
