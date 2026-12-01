@@ -61,9 +61,16 @@ def _source_path(url):
     return parts
 
 
+def is_simulated_path(parts):
+    """Fortuna "Simulated Reality League" (srl-*) events are virtual, never real tennis."""
+    return any(norm(part).startswith("srl-") or "simulated-reality" in norm(part)
+               for part in parts[2:4])
+
+
 def is_detail_url(url):
     parts = _source_path(url)
-    return bool(parts and len(parts) >= 5 and not urlsplit(url).query)
+    return bool(parts and len(parts) >= 5 and not urlsplit(url).query
+                and not is_simulated_path(parts))
 
 
 class Links(HTMLParser):
@@ -88,7 +95,7 @@ class Links(HTMLParser):
             return
         url = urljoin(ORIGIN, attrs.get("href") or "")
         parts = _source_path(url)
-        if not parts or len(parts) < 3:
+        if not parts or len(parts) < 3 or is_simulated_path(parts):
             return
         query = parse_qs(urlsplit(url).query)
         if query.get("tab") == ["outrights"]:

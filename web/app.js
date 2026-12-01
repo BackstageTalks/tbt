@@ -3361,9 +3361,49 @@
     if(tab==='see_all')return `<tr class="hub-row-locked hub-row-seeall access-locked" data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="SEE ALL"><td colspan="${colspan}"><span>◆</span><div><em>${escapeHtml(uiCopyTemplate('access.requires',`Vyžaduje ${required}`,{plan:required}))}</em><b>SEE ALL</b><small>Rozšírený kvalifikovaný výber podľa nastavenej úrovne prístupu.</small></div></td></tr>`;
     return `<tr class="hub-row-locked access-locked" data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="${escapeHtml(dailyHubTabLabel(tab))}"><td colspan="${colspan}"><span class="hub-locked-rank" aria-label="Pozícia ${index+1}">${index+1}.</span><span aria-hidden="true">🔒</span><div><em>${escapeHtml(uiCopyTemplate('access.requires',`Vyžaduje ${required}`,{plan:required}))}</em><b>${escapeHtml(uiCopy('access.locked_row',lcopy('Next pick is locked','Ďalší pick je zamknutý','Další tip je zamčený')))}</b><small>${escapeHtml(uiCopy('access.locked_row_body',lcopy('A higher tier unlocks more rows and prediction detail.','Vyššia úroveň odomkne ďalšie riadky a detail predikcie.','Vyšší úroveň odemkne další řádky a detail predikce.')))}</small></div></td></tr>`;
   }
+  const offerUx=(key,en,sk,cz)=>window.BlinqOfferUx?.(locale,key,en)||lcopy(en,sk,cz);
   function morningOfferEmptyMessage(){
     return state.morningOfferPreparing===true&&!state.demoMode
-      ?lcopy('Preparing','Pripravuje sa','Připravuje se'):'';
+      ?offerUx('preparing','Preparing','Pripravuje sa','Připravuje se'):'';
+  }
+  function updateDailyHubTabCue(){
+    const rail=$('dailyHubTabs'),button=$('dailyHubMoreTabs');
+    if(!rail||!button)return;
+    const max=rail.scrollWidth-rail.clientWidth;
+    const overflow=rail.clientWidth>0&&max>4;
+    // Keep an already-present cue in the width calculation. When it is hidden,
+    // a few pixels of overflow should not cause resize/layout oscillation.
+    button.hidden=!overflow;
+    if(!overflow)return;
+    const end=rail.scrollLeft>=max-4;
+    const label=end
+      ?offerUx('tabsStart','Back to first categories','Späť na prvé kategórie','Zpět na první kategorie')
+      :offerUx('tabsMore','More categories','Ďalšie kategórie','Další kategorie');
+    button.setAttribute('aria-label',label);
+    button.title=label;
+    button.dataset.atEnd=end?'1':'0';
+    button.firstElementChild.textContent=end?'‹':'›';
+  }
+  function dailyHubEmptyCopy(tab,ent,sourceRows,rows,includedButUnavailable){
+    if(sourceRows.length&&!rows.length&&(String(state.dashboardSearch||'').trim()||state.dailyHubTournament)){
+      return {text:offerUx('filterEmpty','No predictions match these filters.','Tomuto filtru nezodpovedajú žiadne predikcie.','Tomuto filtru neodpovídají žádné predikce.'),reset:true};
+    }
+    const preparing=morningOfferEmptyMessage();
+    if(preparing)return {text:preparing};
+    if(ent.enabled!==false&&String(ent.display_state||'active').toLowerCase()==='active'&&!dailyHubHasAllocatedRows(ent)){
+      return {text:lcopy('No predictions are unlocked for your level in this category.','Pre tvoj level nie sú v tejto kategórii odomknuté predikcie.','Pro tvůj level nejsou v této kategorii odemčené predikce.')};
+    }
+    if(!sourceRows.length&&ent.total!==null&&ent.total!==undefined&&Number(ent.total)===0&&state.feed?.ready===true&&state.feed?.stale===false){
+      return {text:tab==='value'
+        ?offerUx('noValue','No VALUE pick today.','Dnes bez VALUE tipu.','Dnes bez VALUE tipu.')
+        :offerUx('noPicks','No picks have been published in this category today.','V tejto kategórii dnes nie sú vydané tipy.','V této kategorii dnes nejsou vydané tipy.')};
+    }
+    if(includedButUnavailable&&Number(ent.total)>0){
+      return {text:lcopy('Your included pick is temporarily unavailable in the current offer.','Tvoj zahrnutý tip momentálne nie je dostupný v aktuálnej ponuke.','Tvůj zahrnutý tip momentálně není dostupný v aktuální nabídce.')};
+    }
+    return {text:includedButUnavailable
+      ?offerUx('unavailable','No offer is available in this category right now.','Ponuka v tejto kategórii teraz nie je dostupná.','Nabídka v této kategorii teď není dostupná.')
+      :offerUx('noOpen','No open predictions in this category right now.','V tejto kategórii teraz nie sú otvorené predikcie.','V této kategorii teď nejsou otevřené predikce.')};
   }
   function renderDailyHub(){
     const host=$('dailyHub'); if(!host)return; wireDailyHub();
@@ -3373,7 +3413,8 @@
     const plan=accountPlan();
     const visibleTabs=tabs.filter(tab=>dailyHubEntitlement(tab).enabled!==false);
     if(!visibleTabs.includes(state.dailyHubTab))state.dailyHubTab=visibleTabs[0]||'daily';
-    $('dailyHubTabs').innerHTML=visibleTabs.map(tab=>{
+    const rail=$('dailyHubTabs'),railScroll=rail.scrollLeft;
+    rail.innerHTML=visibleTabs.map(tab=>{
       const ent=dailyHubEntitlement(tab),coming=dailyHubIsComingSoon(tab);
       let count='';
       if(coming)count='<em>COMING SOON</em>';
@@ -3385,6 +3426,16 @@
       const accessAttrs=locked?` data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="${escapeHtml(dailyHubTabLabel(tab))}" title="${escapeHtml(lcopy(`Available from ${requiredLabel}`,`Dostupné od ${requiredLabel}`,`Dostupné od ${requiredLabel}`))}"`:'';
       return `<button type="button" role="tab" aria-selected="${tab===state.dailyHubTab?'true':'false'}" class="daily-hub-tab${tab===state.dailyHubTab?' active':''}${coming?' is-coming':''}${locked?' is-locked':''}" data-daily-hub-tab="${tab}"${accessAttrs}><span class="daily-hub-tab-copy"><span>${escapeHtml(dailyHubTabLabel(tab))}</span></span>${locked?'<i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i>':''}${count}</button>`;
     }).join('');
+    rail.scrollLeft=railScroll;
+    const navButton=$('dailyHubMoreTabs');
+    if(navButton){
+      rail.onscroll=updateDailyHubTabCue;
+      if(typeof ResizeObserver==='function'&&!rail.dailyCueObserver){
+        rail.dailyCueObserver=new ResizeObserver(updateDailyHubTabCue);
+        rail.dailyCueObserver.observe(rail.parentElement);
+      }
+      requestAnimationFrame(updateDailyHubTabCue);
+    }
     const tab=state.dailyHubTab; host.dataset.tab=tab; host.dataset.plan=plan;
     const empty=$('dailyHubEmpty'),head=$('dailyHubHead'),body=$('dailyHubBody'),expand=$('dailyHubExpand');
     const tournamentSelect=$('dailyHubTournamentFilter');
@@ -3466,14 +3517,15 @@
       [...row.children].forEach((cell,i)=>{cell.dataset.label=mobileLabels[i]||'';});
     });
     if(empty){
-      const zeroUnlocked=ent.enabled!==false&&String(ent.display_state||'active').toLowerCase()==='active'&&!dailyHubHasAllocatedRows(ent);
       empty.hidden=Boolean(out.length);
-      const morningMessage=morningOfferEmptyMessage();
-      empty.textContent=morningMessage||(includedButUnavailable
-        ?lcopy('Your included pick is temporarily unavailable in the current offer.','Tvoj zahrnutý tip momentálne nie je dostupný v aktuálnej ponuke.','Tvůj zahrnutý tip momentálně není dostupný v aktuální nabídce.')
-        :zeroUnlocked
-          ?lcopy('No predictions are unlocked for your level in this category.','Pre tvoj level nie sú v tejto kategórii odomknuté predikcie.','Pro tvůj level nejsou v této kategorii odemčené predikce.')
-          :lcopy('No open predictions in this category right now. New predictions are published daily around 06:20.','V tejto kategórii teraz nie sú otvorené predikcie. Nové predikcie zverejňujeme denne okolo 06:20.','V této kategorii teď nejsou otevřené predikce. Nové predikce zveřejňujeme denně kolem 06:20.'));
+      const content=dailyHubEmptyCopy(tab,ent,sourceRows,rows,includedButUnavailable);
+      empty.textContent=content.text;
+      if(content.reset){
+        const reset=document.createElement('button');
+        reset.type='button';reset.className='ux-state-action';reset.dataset.dailyHubReset='';
+        reset.textContent=offerUx('filterReset','Clear filters','Zrušiť filter','Zrušit filtr');
+        empty.append(reset);
+      }
     }
     const first=rows[0]||sourceRows[0];const raw=first?.scheduled_at||first?.date||first?.start_time||first?.start_at||'';const d=raw?new Date(raw):new Date();const dateText=Number.isNaN(d.getTime())?lcopy('Today','Dnes','Dnes'):new Intl.DateTimeFormat(locale==='en'?'en-GB':locale==='cz'?'cs-CZ':'sk-SK',{weekday:'short',day:'numeric',month:'numeric'}).format(d);
     if($('dailyHubMetaDate'))$('dailyHubMetaDate').textContent=dateText;if($('dailyHubToolbarDate'))$('dailyHubToolbarDate').textContent=dateText;
@@ -3766,6 +3818,22 @@
     hub.onclick=event=>{
       const target=event.target instanceof Element?event.target:null;
       if(!target)return;
+      if(target.closest('#dailyHubMoreTabs')){
+        const rail=$('dailyHubTabs');
+        if(!rail)return;
+        const motion=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+        if($('dailyHubMoreTabs').dataset.atEnd==='1')rail.scrollTo({left:0,behavior:motion});
+        else rail.scrollBy({left:Math.max(1,rail.clientWidth-34),behavior:motion});
+        return;
+      }
+      if(target.closest('[data-daily-hub-reset]')){
+        state.dashboardSearch='';state.dailyHubTournament='';state.dailyHubExpanded=false;
+        const input=$('dashboardSearch');if(input)input.value='';
+        renderDailyHub();
+        if(input?.getClientRects().length)input.focus({preventScroll:true});
+        else $('dailyHubTabs')?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
+        return;
+      }
       const tab=target.closest('[data-daily-hub-tab]');
       if(tab){
         // ELITE can inspect ordered locked placeholders. Opening a locked
@@ -3773,7 +3841,9 @@
         if(tab.dataset.upgradePlan&&accountPlan()!=='elite'){
           showAccessHint(tab,tab.dataset.upgradePlan,tab.dataset.upgradeSection||'SEE ALL',true);return;
         }
-        state.dailyHubTab=tab.dataset.dailyHubTab;state.dailyHubExpanded=false;renderDailyHub();return;
+        state.dailyHubTab=tab.dataset.dailyHubTab;state.dailyHubExpanded=false;renderDailyHub();
+        $('dailyHubTabs')?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
+        return;
       }
       const lockedRow=target.closest('tr.hub-row-locked[data-upgrade-plan]');
       if(lockedRow){
@@ -4845,8 +4915,8 @@
       (fullscreen?' is-monthly-fullscreen':'')+'" aria-label="Mesačná výkonnosť" tabindex="-1">'+
       '<header class="monthly-header"><div class="monthly-brand-head">'+
       '<span class="monthly-brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>'+
-      '<div><small class="monthly-eyebrow">BlinQ · ADMIN / ANALYTIKA</small>'+
-      '<h2>Mesačný výkon</h2><p>'+escapeHtml(rangeLabel)+(reportMode?' · report '+escapeHtml(active.label):' · porovnanie levelov')+'</p></div></div>'+
+      '<div>'+
+      '<h2>Prehľad obdobia</h2><p>'+escapeHtml(rangeLabel)+(reportMode?' · report '+escapeHtml(active.label):' · porovnanie levelov')+'</p></div></div>'+
       '<div class="monthly-header-actions">'+
       '<label class="monthly-date-field">Od dátumu <input type="date" id="monthlyDateFrom" aria-label="Dátum od" value="'+
       escapeHtml(from)+'" max="'+escapeHtml(today)+'"></label>'+
@@ -4900,10 +4970,10 @@
         `${other} vyhodnotených publikovaných tipov zodpovedá dátumu/kategórii, ale aktuálne pravidlá nepriraďujú žiadny do ${plan.toUpperCase()}.`,
         `${other} vyhodnocených publikovaných tipů odpovídá datu/kategorii, ale aktuální pravidla nepřiřazují žádný do ${plan.toUpperCase()}.`);
     }
-    if(String(filters?.window||'')==='today')return lcopy(
-      'No published picks have settled in the current 06:00–06:00 betting day. Choose All time to inspect history.',
-      'Pre zvolené filtre nie sú dostupné vyhodnotené predikcie. V dnešnom betting day (06:00–06:00) zatiaľ nie sú vyhodnotené publikované tipy. Históriu zobrazí Celé obdobie.',
-      'V dnešním betting day (06:00–06:00) zatím nejsou vyhodnocené publikované tipy. Historii zobrazí Celé období.');
+    if(String(filters?.window||'')==='today')return offerUx('todayResultsEmpty',
+      'No settled picks match these filters today (06:00–06:00).',
+      'Pre vybrané filtre dnes nie sú vyhodnotené tipy (06:00–06:00).',
+      'Pro vybrané filtry dnes nejsou vyhodnocené tipy (06:00–06:00).');
     return lcopy('No settled published predictions match these filters.',
       'Pre zvolené filtre nie sú dostupné vyhodnotené predikcie.',
       'Pro vybrané filtry nejsou dostupné vyhodnocené publikované tipy.');
@@ -4912,7 +4982,12 @@
   function renderResults(){
     if(state.feed?.results_exclusions_unavailable)return '<div class="state-card" role="alert">Vyhodnotené výsledky sú dočasne nedostupné – prebieha ochranné overenie administrátorských vylúčení. Predikcie zostávajú dostupné.</div>';
     const filters=state.resultsFilters||{},rows=filteredResults(filters),category=filters.category||'all',entries=settledPublishedEntries(rows,category,filters);
-    if(!entries.length){state.resultsPage=0;return `<div class="state-card" role="status">${escapeHtml(emptyResultsExplanation(rows,category,filters))}</div>`;}
+    if(!entries.length){
+      state.resultsPage=0;
+      const offerHistory=String(filters.window||'')==='today'&&!state.feed?.results_archive_unavailable
+        &&!(isAdminAccount()&&filters.membership&&!state.feed?.member_result_rules?.[filters.membership]);
+      return `<div class="state-card ux-empty-results"><div role="status">${escapeHtml(emptyResultsExplanation(rows,category,filters))}</div>${offerHistory?`<button type="button" class="ux-state-action" data-results-show-history hidden>${escapeHtml(offerUx('history','Show history','Zobraziť históriu','Zobrazit historii'))}</button>`:''}</div>`;
+    }
     const allowedSizes=[50,100],pageSize=allowedSizes.includes(Number(state.resultsPageSize))?Number(state.resultsPageSize):50;
     state.resultsPageSize=pageSize;
     const pages=Math.max(1,Math.ceil(entries.length/pageSize));
@@ -5111,6 +5186,18 @@
     [['resultsCategory','category'],['resultsTour','tour'],['resultsSurface','surface']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{state.resultsFilters[key]=el.value;rerender();};});
     document.querySelectorAll('input[name=resultsMembership]').forEach(el=>el.onchange=()=>{state.resultsFilters.membership=el.value;rerender();});
     const period=$('resultsWindow');if(period)period.onchange=()=>{state.resultsFilters.window=period.value||'all';if(state.resultsFilters.window!=='custom'){state.resultsFilters.dateFrom='';state.resultsFilters.dateTo='';}rerender();if(state.resultsFilters.window==='custom')openResultsRange(rerender);};
+    const history=$('routePanel')?.querySelector('[data-results-show-history]');
+    if(history&&period?.querySelector('option[value="all"]')){
+      history.hidden=false;
+      history.onclick=()=>{
+        // Reuse the normal period handler; category, tour, surface and member
+        // access filters stay unchanged.
+        period.value='all';period.onchange();
+        const restored=$('resultsWindow');
+        const mobile=document.querySelector('[data-results-filter-toggle]');
+        (restored?.getClientRects().length?restored:mobile)?.focus({preventScroll:true});
+      };
+    }
     const range=$('resultsDateRange');if(range)range.onclick=()=>openResultsRange(rerender);
     const from=$('resultsDateFrom'),to=$('resultsDateTo'),bettingDay=$('resultsBettingDay');
     if(from)from.onchange=()=>{state.resultsFilters.dateFrom=from.value||'';if(state.resultsFilters.dateTo&&state.resultsFilters.dateFrom>state.resultsFilters.dateTo)state.resultsFilters.dateTo=state.resultsFilters.dateFrom;state.resultsFilters.window='custom';rerender();};
@@ -5203,7 +5290,7 @@
         ['pickdiagnostics','Diagnostika pickov','Prečo je tip v TOP alebo VALUE · len čítanie'],
         ['calibration','Model Lab','Tréning, shadow a kalibrácia · riadené operácie'],
         ['system','Systém','Diagnostika a prevádzkový stav · len čítanie']]]];
-    return `<section class="admin-guide-map" aria-label="Mapa administrácie">
+    return `<section id="adminGuidePanel" class="admin-guide-map" aria-label="Mapa administrácie">
       <div class="admin-guide-map-head"><strong>Kde čo nastavím</strong><p>Vyber sekciu podľa úlohy. Publikovať mení UI konfiguráciu; samostatné Uložiť/Publikovať v INFO, účtoch či histórii volá ich vlastné API.</p></div>
       <div class="admin-guide-map-grid">${groups.map(([heading,entries])=>
         `<div class="admin-guide-map-group"><h3>${escapeHtml(heading)}</h3>
@@ -5589,7 +5676,7 @@
         <div class="admin-simple-expiry"><label>Platnosť do<input id="adminUserExpires" type="datetime-local" value="${escapeHtml(userDateValue(user.expires_at))}" ${selectedPlan==='rookie'?'disabled':''}></label><div class="admin-term-actions"><button type="button" data-admin-action="apply-default-term">Použiť predvolenú dĺžku</button><button type="button" data-admin-action="extend-default-term">Predĺžiť o predvolenú dĺžku</button></div></div>
         <div class="admin-expiry-shortcuts admin-expiry-shortcuts-simple"><span>Rýchlo pridať</span><button type="button" data-admin-expiry-days="30">+30 dní</button><button type="button" data-admin-expiry-days="90">+90 dní</button><button type="button" data-admin-expiry-days="180">+180 dní</button><button type="button" data-admin-expiry-days="365">+365 dní</button></div>
       </section>`}
-      <div class="admin-user-savebar admin-user-savebar-simple"><p id="adminUserMessage" class="form-message"></p><button class="btn btn-primary" type="submit">Uložiť účet</button></div>
+      <div class="admin-user-savebar admin-user-savebar-simple"><small id="adminAccountSaveScope">Ukladá zmeny iba pre tento účet.</small><button class="btn btn-primary" type="submit" aria-describedby="adminAccountSaveScope">Uložiť zmeny účtu</button><p id="adminUserMessage" class="form-message" role="status"></p></div>
       ${self?'':`<details class="admin-danger-zone"><summary>Nebezpečná zóna</summary><div><div><strong>Zmazať účet</strong><small>Natrvalo odstráni Firebase účet a jeho profilové údaje</small></div><button type="button" data-admin-action="delete-user">Zmazať účet</button></div></details>`}
     </form>`;
   }
@@ -5771,13 +5858,13 @@ function adminActivityRows(){
     const loginStats=[['Dnes','login_count_today'],['Posledných 7 dní','login_count_7d'],['Posledných 30 dní','login_count_30d']].map(([label,key])=>[label,users.every(u=>Number.isInteger(u[key]))?users.reduce((n,u)=>n+u[key],0):'—']);
     const reloadStats=[['Dnes','reload_count_today'],['Posledných 7 dní','reload_count_7d'],['Posledných 30 dní','reload_count_30d']].map(([label,key])=>[label,users.length&&users.every(u=>Number.isInteger(u[key]))?users.reduce((n,u)=>n+u[key],0):'—']);
     const countActive=users.filter(u=>['active','lifetime'].includes(String(u.status||'').toLowerCase())).length,countSuspended=users.filter(u=>String(u.status||'').toLowerCase()==='suspended').length;
-    if(state.adminUsersError&&!state.adminUsersLoading&&!users.length)return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>POUŽÍVATELIA</small><h2>Správa účtov</h2><p>Jednoduchá správa používateľov BlinQ</p></div></div><div class="admin-accounts-unavailable"><span class="admin-accounts-unavailable-icon">!</span><div><strong>Účty sa nenačítali — nejde o nulový počet účtov.</strong><p>${escapeHtml(state.adminUsersError)}</p></div><button class="btn btn-ghost" type="button" data-admin-action="diagnostics">Diagnostika</button></div></section>`;
+    if(state.adminUsersError&&!state.adminUsersLoading&&!users.length)return `<section class="admin-ux-section"><div class="admin-accounts-unavailable"><span class="admin-accounts-unavailable-icon">!</span><div><strong>Účty sa nenačítali — nejde o nulový počet účtov.</strong><p>${escapeHtml(state.adminUsersError)}</p></div><button class="btn btn-ghost" type="button" data-admin-action="diagnostics">Diagnostika</button></div></section>`;
     const rows=state.adminUsersLoading?'<div class="state-card">Načítavam účty…</div>':sorted.length?sorted.map(user=>{const identity=user.telegram_nick||user.email||'Používateľ',initial=String(identity).replace(/^@/,'').trim().charAt(0).toUpperCase()||'U';return `<button type="button" class="admin-simple-user-row${state.adminSelectedUser?.id===user.id?' selected':''}" data-admin-user="${escapeHtml(user.id)}"><span class="admin-simple-user-identity"><i class="admin-simple-avatar">${escapeHtml(initial)}</i><span class="admin-simple-user-main"><b>${escapeHtml(identity)}</b><small>${escapeHtml(user.telegram_nick?user.email||'—':'Bez Telegram nicku')}</small></span></span><span class="admin-simple-level is-${escapeHtml(String(user.plan||'expired'))}">${escapeHtml(String(user.plan_label||user.plan||'—').replace(/^BlinQ\s+/i,''))}</span><span class="admin-simple-expire">${escapeHtml(user.plan==='rookie'&&user.status==='active'?'Bez limitu':user.status==='lifetime'?'Doživotne':fmtDate(user.expires_at))}</span><span class="admin-simple-state is-${escapeHtml(String(user.status||'expired').toLowerCase())}">${escapeHtml(user.status||'—')}</span><span class="admin-account-login"><small>Posledné prihlásenie</small>${escapeHtml(adminLastLoginLabel(user.last_sign_in_at))}<small>${Number.isInteger(user.login_count)?user.login_count+' zaznamenaných prihlásení':''}</small></span><span class="admin-account-created"><small>Vznik účtu</small>${escapeHtml(adminLastLoginLabel(user.created_at))}</span><span class="admin-simple-edit">›</span></button>`;}).join(''):'<div class="admin-user-empty">Nie sú načítané žiadne účty</div>';
     const levelOptions=['all',...membershipHierarchy,'admin'].map(v=>`<option value="${v}"${f.plan===v?' selected':''}>${v==='all'?'Všetky levely':v.toUpperCase()}</option>`).join('');
     const statusOptions=['all','active','expired','lifetime','suspended'].map(v=>`<option value="${v}"${f.status===v?' selected':''}>${v==='all'?'Všetky stavy':v.toUpperCase()}</option>`).join('');
-    return `<section class="admin-ux-section admin-accounts-simple"><div class="admin-ux-heading"><div><small>POUŽÍVATELIA</small><h2>Správa účtov</h2><p>Nájdi účet, uprav prístup a ulož.</p></div><button class="btn btn-ghost icon-text-btn" type="button" data-admin-action="refresh-users"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 6.2A6 6 0 1 0 16 12"></path><path d="M15.5 2.8v3.8h-3.8"></path></svg><span>Obnoviť</span></button></div>
+    return `<section class="admin-ux-section admin-accounts-simple">
       ${state.adminUsersWarning?`<div class="admin-note admin-note-warning"><strong>Profilové úložisko je v náhradnom režime</strong><span>Levely fungujú cez Firebase. Niektoré profilové zmeny môžu čakať na dostupné úložisko.</span></div>`:''}
-      <div class="admin-simple-stats"><span><b>${users.length}</b> účtov</span><span><b>${countActive}</b> aktívnych</span>${countSuspended?`<span><b>${countSuspended}</b> pozastavených</span>`:''}</div>${renderAdminAccountActivity()}
+      <div class="admin-accounts-overview"><div class="admin-simple-stats"><span><b>${users.length}</b> účtov</span><span><b>${countActive}</b> aktívnych</span>${countSuspended?`<span><b>${countSuspended}</b> pozastavených</span>`:''}</div><button class="btn btn-ghost icon-text-btn" type="button" data-admin-action="refresh-users"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 6.2A6 6 0 1 0 16 12"></path><path d="M15.5 2.8v3.8h-3.8"></path></svg><span>Obnoviť</span></button></div>${renderAdminAccountActivity()}
       <div class="admin-simple-toolbar"><label class="search-box"><span class="admin-search-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"></circle><path d="m12.2 12.2 4 4"></path></svg></span><input id="adminUserSearch" type="search" value="${escapeHtml(f.q)}" placeholder="Hľadať e-mail, Telegram alebo UID"></label><label>Level<select id="adminUserLevelFilter">${levelOptions}</select></label><label>Stav<select id="adminUserStatusFilter">${statusOptions}</select></label><label class="admin-login-date">Posledné prihlásenie<select id="adminUserLoginDate" aria-label="Filter posledného prihlásenia">${[['','Všetky'],['today','Dnes'],['yesterday','Včera'],['3','Posledné 3 dni'],['7','Posledných 7 dní'],['30','Posledných 30 dní'],['never','Bez záznamu']].map(([value,label])=>`<option value="${value}"${f.loginDate===value?' selected':''}>${label}</option>`).join('')}</select></label><label>Vznik účtu<select id="adminUserCreatedDate">${[['','Všetky'],['today','Dnes'],['yesterday','Včera'],['3','Posledné 3 dni'],['7','Posledných 7 dní'],['30','Posledných 30 dní']].map(([value,label])=>`<option value="${value}"${(f.createdDate||'')===value?' selected':''}>${label}</option>`).join('')}</select></label><label>Zoradiť<select id="adminUserSort"><option value="email"${f.sort==='email'?' selected':''}>E-mail</option><option value="telegram"${f.sort==='telegram'?' selected':''}>Telegram</option><option value="level"${f.sort==='level'?' selected':''}>Level</option><option value="expiry"${f.sort==='expiry'?' selected':''}>Najbližšia expirácia</option><option value="last-login"${f.sort==='last-login'?' selected':''}>Posledné prihlásenie</option><option value="created"${f.sort==='created'?' selected':''}>Najnovšie účty</option></select></label><span>Zobrazených <b id="adminFilteredCount">${filtered.length}</b></span></div>
       <div class="admin-accounts-split admin-accounts-split-v22${state.adminSelectedUser?' has-selection':' no-selection'}"><div class="admin-simple-user-table"><div class="admin-simple-user-head"><span>Používateľ</span><span>Level</span><span>Platnosť</span><span>Stav</span><span>Posledné prihlásenie</span><span>Vznik účtu</span><span></span></div><div class="admin-simple-user-list">${rows}${!state.adminUsersLoading&&users.length?`<div id="adminUserFilterEmpty" class="admin-filter-empty"${filtered.length?" hidden":""} role="status">Žiadne účty nezodpovedajú zvoleným filtrom.</div>`:""}</div></div><div class="admin-simple-user-editor-wrap">${renderAdminUserEditor(state.adminSelectedUser)}</div></div>
       <details class="admin-legacy-metrics"${state.adminTelemetryExpanded?' open':''}><summary data-admin-toggle="telemetry">Štatistiky návštevnosti · prihlásenia a obnovenia stránky <span>${state.adminTelemetryExpanded?'Zbaliť −':'Rozbaliť +'}</span></summary><div class="admin-legacy-metrics-inner">
@@ -6078,7 +6165,7 @@ function adminActivityRows(){
           </div>
         </details>
       </div>`;
-    return `<section class="admin-ux-section admin-projects"><div class="admin-ux-heading"><div><small>PROJEKTOVÉ SKUPINY</small><h2>Skupiny nezávislé od levelu</h2><p>OTVORENÁ = okamžitý vstup · NA ŽIADOSŤ = schvaľuješ · UZAVRETÁ = používateľ vidí lock. Kapacita a deadline locknú vstup automaticky.</p></div><button class="btn btn-primary" type="button" data-admin-action="project-create">+ Nová skupina</button></div>
+    return `<section class="admin-ux-section admin-projects"><div class="admin-ux-heading"><div><h3 class="admin-topic-heading">Skupiny nezávislé od levelu</h3><p>OTVORENÁ = okamžitý vstup · NA ŽIADOSŤ = schvaľuješ · UZAVRETÁ = používateľ vidí lock. Kapacita a deadline locknú vstup automaticky.</p></div><button class="btn btn-primary" type="button" data-admin-action="project-create">+ Nová skupina</button></div>
       ${state.adminProjectGroupsError?`<div class="admin-runtime-note is-error">${escapeHtml(state.adminProjectGroupsError)}</div>`:''}
       <div class="admin-project-layout"><aside class="admin-project-list">${state.adminProjectGroupsLoading?'<div class="admin-note">Načítavam…</div>':list||'<div class="admin-note">Žiadne skupiny.</div>'}</aside>${workspace}</div>
     </section>`;
@@ -6446,7 +6533,7 @@ function adminActivityRows(){
     const inactivity=state.ui.account_inactivity=mergeConfig({enabled:true,inactive_days:30,warning_days:7,notify_admin:true,notify_user:true,auto_expire_rookie:true},state.ui.account_inactivity||{});
     if(inactivity.auto_expire_rookie)inactivity.notify_user=true;
     const inactivityPanel=`<div class="admin-form-section admin-inactivity-policy"><div class="admin-form-section-title"><strong>Kontrola neaktivity účtov</strong><span>ROOKIE zostáva bez pevnej platnosti. Po dlhšej neaktivite sa iba označí ako EXPIRED; Firebase účet sa automaticky nemaže ani nedeaktivuje.</span></div><div class="admin-membership-switches"><label><input type="checkbox" data-admin-inactivity-field="enabled" ${inactivity.enabled!==false?'checked':''}><span><strong>Kontrolovať aktivitu účtu</strong><small>Denný worker používa serverovú aktivitu aj posledné Firebase prihlásenie.</small></span></label><label><input type="checkbox" data-admin-inactivity-field="notify_admin" ${inactivity.notify_admin!==false?'checked':''}><span><strong>Poslať admin súhrn e-mailom</strong><small>Voliteľný prevádzkový súhrn pre administrátora.</small></span></label><label><input type="checkbox" data-admin-inactivity-field="notify_user" ${inactivity.notify_user?'checked':''} ${inactivity.auto_expire_rookie?'disabled':''}><span><strong>Upozorniť používateľa e-mailom</strong><small>${inactivity.auto_expire_rookie?'Povinné pred označením účtu ako EXPIRED.':'Predvolene zapnuté; upozornenie sa odošle pred hranicou neaktivity.'}</small></span></label></div><div class="admin-membership-fields"><label><span>Neaktívny po (dni)</span><input type="number" min="14" max="3650" data-admin-inactivity-field="inactive_days" value="${escapeHtml(String(inactivity.inactive_days||30))}"></label><label><span>Upozorniť vopred (dni)</span><input type="number" min="1" max="365" data-admin-inactivity-field="warning_days" value="${escapeHtml(String(inactivity.warning_days||7))}"></label><div class="span-2 admin-inactivity-danger"><span>Automatické označenie FREE ROOKIE ako EXPIRED</span><label class="admin-inline-check"><input type="checkbox" data-admin-inactivity-field="auto_expire_rookie" ${inactivity.auto_expire_rookie?'checked':''}> Po prekročení limitu označiť dlhodobo neaktívny ROOKIE účet ako EXPIRED</label><small>Bezpečnostné pravidlo: označenie EXPIRED môže nastať až po úspešne odoslanom e-maile používateľovi a po uplynutí celej lehoty „Upozorniť vopred“. Pri 7 dňoch teda nikdy skôr ako 7 dní po reálnom doručení upozornenia.</small></div></div><div class="admin-runtime-note"><strong>Worker potrebuje token a SMTP</strong><span>Rovnaký <code>BLINQ_ACCOUNT_WORKER_TOKEN</code> musí byť v Azure aj GitHub Secrets. SMTP zostáva iba v Azure Environment variables. Bez úspešne odoslaného používateľského upozornenia sa označenie EXPIRED nevykoná.</span></div></div>`;
-    return `<section class="admin-ux-section admin-membership-manager"><div class="admin-ux-heading"><div><small>ČLENSTVÁ</small><h2>Levely a upgrade karty</h2><p>Spravuj názvy, popisy, odkazy, dostupnosť a predvolenú platnosť bez ručnej úpravy JSON.</p></div></div><div class="admin-runtime-note"><strong>Zobrazenie na jednom mieste</strong><span>V tejto sekcii upravuješ iba ponuku členstiev, ceny, odkazy a platnosť. Všetky prístupy, panely a limity podľa levelu nastavíš v <b>Zobrazenie</b>. Publikum notifikácií zostáva v <b>Info & LIVE</b>.</span></div><div class="admin-membership-list">${plans}</div>${inactivityPanel}</section>`;
+    return `<section class="admin-ux-section admin-membership-manager"><div class="admin-ux-heading"><div><h3 class="admin-topic-heading">Levely a upgrade karty</h3><p>Spravuj názvy, popisy, odkazy, dostupnosť a predvolenú platnosť bez ručnej úpravy JSON.</p></div></div><div class="admin-runtime-note"><strong>Zobrazenie na jednom mieste</strong><span>V tejto sekcii upravuješ iba ponuku členstiev, ceny, odkazy a platnosť. Všetky prístupy, panely a limity podľa levelu nastavíš v <b>Zobrazenie</b>. Publikum notifikácií zostáva v <b>Info & LIVE</b>.</span></div><div class="admin-membership-list">${plans}</div>${inactivityPanel}</section>`;
   }
 
   function tgBotConfig(){
@@ -6533,7 +6620,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     cfg.groups=Array.isArray(cfg.groups)?cfg.groups:[];
     const optionHtml=current=>membershipHierarchy.map(id=>`<option value="${id}"${id===current?' selected':''}>${escapeHtml(String(state.ui?.plans?.[id]?.label||id).replace(/^BlinQ\s+/i,''))}</option>`).join('');
     const rows=cfg.groups.map((group,index)=>`<article class="admin-tg-card" data-tg-index="${index}"><div class="admin-tg-card-head"><div><small>SKUPINA ${index+1}</small><strong>${escapeHtml(group.title||'Telegram skupina')}</strong></div><button class="btn btn-ghost" type="button" data-admin-action="tg-remove" data-tg-index="${index}">Odstrániť</button></div><div class="admin-tg-grid"><label><span>Názov</span><input data-tg-group-field="title" value="${escapeHtml(group.title||'')}"></label><label><span>Min. level</span><select data-tg-group-field="min_plan">${optionHtml(String(group.min_plan||'rookie'))}</select></label><label><span>Popiska nad názvom <small>(prázdne = skryť)</small></span><input data-tg-group-field="badge" value="${escapeHtml(Object.prototype.hasOwnProperty.call(group,'badge')?group.badge:'')}"></label><label class="admin-tg-wide"><span>Popis</span><input data-tg-group-field="description" value="${escapeHtml(group.description||'')}"></label><label><span>Text tlačidla</span><input data-tg-group-field="cta" value="${escapeHtml(group.cta||'')}"></label><label><span>URL</span><input data-tg-group-field="url" value="${escapeHtml(group.url||'')}" placeholder="https://t.me/..."></label><label class="admin-tg-check"><input data-tg-group-field="enabled" type="checkbox" ${group.enabled!==false?'checked':''}> Zobraziť skupinu</label></div></article>`).join('');
-    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>COMMUNITY</small><h2>Telegram skupiny</h2><p>Panel pod predikciami. Zmeny sa publikujú spolu s ostatnou UI konfiguráciou.</p></div><div class="admin-tg-actions"><button class="btn btn-ghost" type="button" data-admin-action="tg-add">+ Pridať skupinu</button></div></div><div class="admin-runtime-note"><strong>Bezpečnostná poznámka</strong><span>Pri súkromnej VIP skupine nevkladaj trvalý tajný invite link. Použi radšej verejný request/contact odkaz alebo bot link.</span></div><div class="admin-form-section admin-tg-panel-settings"><div class="admin-form-section-title"><strong>Panel</strong><span>Defaulty sú v <code>web/config/telegram-groups.json</code>. Admin zmeny sa ukladajú cez existujúce UI storage.</span></div><div class="admin-tg-grid"><label><span>Popiska nad nadpisom <small>(prázdne = skryť)</small></span><input data-tg-field="eyebrow" value="${escapeHtml(Object.prototype.hasOwnProperty.call(cfg,'eyebrow')?cfg.eyebrow:'')}"></label><label><span>Nadpis</span><input data-tg-field="title" value="${escapeHtml(cfg.title||'')}"></label><label class="admin-tg-wide"><span>Popis</span><input data-tg-field="description" value="${escapeHtml(cfg.description||'')}"></label><label class="admin-tg-check"><input data-tg-field="enabled" type="checkbox" ${cfg.enabled!==false?'checked':''}> Zobraziť panel na domovskej stránke</label></div></div><div class="admin-tg-list">${rows||'<div class="admin-note"><strong>Žiadna Telegram skupina</strong><span>Pridaj prvú skupinu tlačidlom hore.</span></div>'}</div></section>`;
+    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div class="admin-tg-actions"><button class="btn btn-ghost" type="button" data-admin-action="tg-add">+ Pridať skupinu</button></div></div><div class="admin-runtime-note"><strong>Bezpečnostná poznámka</strong><span>Pri súkromnej VIP skupine nevkladaj trvalý tajný invite link. Použi radšej verejný request/contact odkaz alebo bot link.</span></div><div class="admin-form-section admin-tg-panel-settings"><div class="admin-form-section-title"><strong>Panel</strong><span>Defaulty sú v <code>web/config/telegram-groups.json</code>. Admin zmeny sa ukladajú cez existujúce UI storage.</span></div><div class="admin-tg-grid"><label><span>Popiska nad nadpisom <small>(prázdne = skryť)</small></span><input data-tg-field="eyebrow" value="${escapeHtml(Object.prototype.hasOwnProperty.call(cfg,'eyebrow')?cfg.eyebrow:'')}"></label><label><span>Nadpis</span><input data-tg-field="title" value="${escapeHtml(cfg.title||'')}"></label><label class="admin-tg-wide"><span>Popis</span><input data-tg-field="description" value="${escapeHtml(cfg.description||'')}"></label><label class="admin-tg-check"><input data-tg-field="enabled" type="checkbox" ${cfg.enabled!==false?'checked':''}> Zobraziť panel na domovskej stránke</label></div></div><div class="admin-tg-list">${rows||'<div class="admin-note"><strong>Žiadna Telegram skupina</strong><span>Pridaj prvú skupinu tlačidlom hore.</span></div>'}</div></section>`;
   }
 
   // Admin-only draft preview. Full rolling windows are present only in the
@@ -7411,7 +7498,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function renderAdminTestList(){
  const f=adminTestFilter(), data=state.adminTestData,selected=new Set(state.adminTestSelected||[]);
  const opts=(arr,v)=>arr.map(([a,b])=>'<option value="'+a+'"'+(a===v?' selected':'')+'>'+b+'</option>').join('');
- const intro='<header class="admin-test-head"><div><small>VÝSLEDKY · MANUÁLNA SPRÁVA</small><h3>Testovacie tipy</h3><p>Hromadné vylúčenie z verejných Výsledkov a ich KPI. Pôvodný ledger a CDB zostávajú zachované.</p></div><button type="button" class="btn btn-ghost" data-admin-test-action="refresh">↻ Obnoviť</button></header>';
+ const intro='<header class="admin-test-head"><div><h3>Vylúčenia z výsledkov</h3><p>Hromadné vylúčenie z verejných Výsledkov a ich KPI. Pôvodný ledger a CDB zostávajú zachované.</p></div><button type="button" class="btn btn-ghost" data-admin-test-action="refresh">↻ Obnoviť</button></header>';
  if(!data)return '<section class="admin-ux-section admin-test-results">'+intro+'<p>'+(state.adminTestError?escapeHtml(state.adminTestError):'Načítavam výsledky…')+'</p></section>';
  const rows=adminTestRows(),size=[50,100].includes(state.adminTestSize)?state.adminTestSize:50,pages=Math.max(1,Math.ceil(rows.length/size));
  state.adminTestPage=Math.max(0,Math.min(pages-1,Number(state.adminTestPage)||0));
@@ -7576,7 +7663,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       &&!state.feed?.results_boot_partial;
     const resultsCount=archiveReady?adminCsvResultsEntries().length:0;
     const predictionCount=archiveReady?adminCsvPredictionInputs().length:0;
-    return '<section class="admin-ux-section admin-data-export"><header class="admin-test-head"><div><small>DÁTA · LEN NA ČÍTANIE</small><h3>Export CSV</h3><p>Kompletné dostupné tabuľky bez stránkovania. CSV v UTF-8 s hlavičkami, kategóriami a zdrojovými údajmi tipov.</p></div></header>'+
+    return '<section class="admin-ux-section admin-data-export"><header class="admin-test-head"><div><h3>Dostupné tabuľky</h3><p>Kompletné dostupné tabuľky bez stránkovania. CSV v UTF-8 s hlavičkami, kategóriami a zdrojovými údajmi tipov.</p></div></header>'+
       '<div class="admin-ux-section"><div class="admin-subsection-heading"><div><strong>Výsledky</strong><span>'+(archiveReady?resultsCount+' vyhodnotených tipov':'Archív nedostupný')+'</span></div></div>'+
       '<p>Celá dostupná história publikovaných tipov vrátane všetkých kategórií, trhov, výsledku, kurzu, jednotiek, projekcií a zdrojových polí. Bez obmedzenia na aktuálnu stránku alebo filtre.</p>'+
       '<button type="button" class="btn btn-primary" data-admin-export-csv="results" '+(archiveReady&&resultsCount?'':'disabled')+'>↓ Export výsledkov CSV</button>'+
@@ -7717,7 +7804,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,layout:renderAdminLayout,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
     const info={accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
     let contextual='';
-    if(state.adminTab==='accounts')contextual='<div class="admin-account-direct-note"><span></span>Zmeny účtov ulož tlačidlom Uložiť · bez globálneho Publikovať</div>';
+    if(state.adminTab==='accounts')contextual='';
     else if(state.adminTab==='projects')contextual='<div class="admin-account-direct-note"><span></span>Projektové operácie majú vlastné uloženie · bez globálneho Publikovať</div>';
     else if(state.adminTab==='insights')contextual='<div class="admin-account-direct-note"><span></span>Správy, publikum a história: samostatné tlačidlá Uložiť / Publikovať</div>';
     else if(state.adminTab==='monthlyresults')contextual='<div class="admin-account-direct-note"><span></span>Interaktívny prehľad · bez zmien zdrojových údajov</div>';
@@ -7726,6 +7813,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(state.adminTab==='calibration')contextual='<div class="admin-account-direct-note"><span></span>Model Lab · riadené operácie a súkromný audit bez automatickej produkčnej aktivácie</div>';
     else if(state.adminTab==='system')contextual='<div class="admin-account-direct-note"><span></span>Kontrola je len čítacia diagnostika</div>';
     else if(state.adminTab==='pickdiagnostics')contextual='<div class="admin-account-direct-note"><span></span>Diagnostika nemení výber ani publikovanie</div>';
+    else if(state.adminTab==='shadow')contextual='<div class="admin-account-direct-note"><span></span>Shadow výstupy nemenia živú ponuku ani produkčný model</div>';
     else if(state.adminTab==='offer')contextual='<button class="btn btn-primary" type="button" data-admin-action="offer-save" '+(state.adminOfferSaving?'disabled aria-busy="true"':'')+'>Uložiť Ponuku</button>';
     else if(state.adminTab==='telegram')contextual='<button class="btn btn-primary" type="button" data-admin-action="tg-publish" '+(state.uiStorageAvailable===true?'':'disabled')+'>Uložiť a publikovať</button>';
     else contextual='<div class="admin-publish-hint"><span>Koncept</span><i></i><b>Live po publikovaní</b></div><button class="btn btn-ghost" type="button" data-admin-action="load-draft">Načítať koncept</button><button class="btn btn-ghost" type="button" data-admin-action="save-draft">Uložiť koncept</button><button class="btn btn-primary" type="button" data-admin-action="publish-config" '+(state.uiStorageAvailable===true?'':'disabled title="Publikovanie je pozastavené, kým sa neoverí Azure konfigurácia"')+'>Publikovať</button>';
@@ -7734,19 +7822,21 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       ?'<div class="admin-runtime-note is-error" role="alert"><strong>Publikovanie konfigurácie je pozastavené</strong><span>'+escapeHtml(state.uiRuntimeNotice||'Azure konfigurácia je nedostupná.')+' Zobrazené nastavenia môžu byť iba posledná overená kópia alebo predvolené hodnoty. Nemeň živé bannery ani odkazy, kým sa spojenie neobnoví.</span></div>'
       :'';
     const editable=Boolean(state.adminNavEditing),expanded=Boolean(state.adminNavExpanded||editable),tabById=Object.fromEntries(tabs.map(row=>[row[0],row]));
+    const accountsTab=state.adminTab==='accounts';
     const guideMap=state.adminGuideOpen?adminGuideHtml():'';
+    const guideButton='<button type="button" data-admin-guide-toggle aria-label="Nápoveda: kde čo nastavím" aria-expanded="'+Boolean(state.adminGuideOpen)+'"'+(state.adminGuideOpen?' aria-controls="adminGuidePanel"':'')+'>Nápoveda</button>';
     const adminGroups=[['Prevádzka',['system','calibration']],['Ponuka a model',['offer','pickdiagnostics','shadow','testresults','dashboard']],['Obsah',['layout','banners','telegram','tgbot','insights']],['Členovia',['accounts','levels','projects']],['Reporty',['monthlyresults','dataexport']]];
     const groupOf=id=>(adminGroups.find(g=>g[1].includes(id))||['Ostatné'])[0];
     const userOrder=orderedAdminTabs(valid);
     const groupedOrder=editable?userOrder:[...adminGroups.map(g=>g[0]),'Ostatné'].flatMap(g=>userOrder.filter(id=>groupOf(id)===g));
-    const mobileSelect='<label class="admin-mobile-section"><span>Sekcia</span><select data-admin-tab-select aria-label="Sekcia adminu">'+[...adminGroups.map(g=>g[0]),'Ostatné'].map(g=>{const ids=groupedOrder.filter(id=>groupOf(id)===g);return ids.length?'<optgroup label="'+escapeHtml(g)+'">'+ids.map(id=>'<option value="'+id+'"'+(id===state.adminTab?' selected':'')+'>'+escapeHtml(tabById[id][1])+'</option>').join('')+'</optgroup>':'';}).join('')+'</select></label>';
+    const mobileSelect='<label class="admin-mobile-section"><select data-admin-tab-select aria-label="Sekcia adminu">'+[...adminGroups.map(g=>g[0]),'Ostatné'].map(g=>{const ids=groupedOrder.filter(id=>groupOf(id)===g);return ids.length?'<optgroup label="'+escapeHtml(g)+'">'+ids.map(id=>'<option value="'+id+'"'+(id===state.adminTab?' selected':'')+'>'+escapeHtml(tabById[id][1])+'</option>').join('')+'</optgroup>':'';}).join('')+'</select></label>';
     let lastGroup='';
     const nav=groupedOrder.map((id,index,order)=>{
       const group=editable?'':groupOf(id),groupHead=group&&group!==lastGroup?`<h6 class="admin-nav-groupname">${escapeHtml(group)}</h6>`:'';lastGroup=group||lastGroup;
       const [,label,hint]=tabById[id];
       return `${groupHead}<div class="admin-nav-entry${id===state.adminTab?' is-active':''}${editable?' is-reordering':''}" data-admin-order-item="${id}" draggable="${editable}"><button type="button" class="${state.adminTab===id?'active':''}" data-admin-tab="${id}" ${state.adminTab===id?'aria-current="page"':''}><span class="admin-nav-mark"></span><span><strong>${escapeHtml(label)}</strong><small>${escapeHtml(hint)}</small></span></button>${editable?`<div class="admin-nav-order-actions"><button type="button" data-admin-nav-step="-1" data-admin-nav-id="${id}" aria-label="Presunúť ${escapeHtml(label)} doľava alebo vyššie" ${index===0?'disabled':''}>↑</button><button type="button" data-admin-nav-step="1" data-admin-nav-id="${id}" aria-label="Presunúť ${escapeHtml(label)} doprava alebo nižšie" ${index===order.length-1?'disabled':''}>↓</button></div>`:''}</div>`;
     }).join('');
-    return `<div class="admin-console admin-console-v685 admin-console-v687 lean-admin-console"><aside class="admin-side-nav"><div class="admin-side-brand"><span>BLINQ CONTROL</span><strong>Admin</strong><small>Účty · obsah · LIVE</small></div>${mobileSelect}<div class="admin-nav-toolbar"><strong>Sekcie</strong><button type="button" data-admin-guide-toggle aria-expanded="${state.adminGuideOpen?'true':'false'}">Kde čo nastavím</button><button type="button" data-admin-nav-expand aria-expanded="${expanded?'true':'false'}">${expanded?'Zbaliť sekcie':'Zobraziť sekcie'}</button><button type="button" data-admin-nav-edit aria-pressed="${editable?'true':'false'}">${editable?'✓ Dokončiť':'↕ Upraviť poradie'}</button>${editable?'<button type="button" data-admin-nav-reset>Predvolené poradie</button>':''}</div><nav class="admin-tabs admin-tabs-v685${expanded?' is-expanded':' is-collapsed'}" aria-label="Admin navigácia"><div class="admin-nav-group"><span>SPRÁVA</span>${nav}</div></nav><div class="admin-side-foot"><a href="#predictions" data-route="predictions"><svg viewBox="0 0 20 20"><path d="M4 10h12M9 5l-5 5 5 5"></path></svg><span>Späť na web</span></a></div></aside><section class="admin-workarea"><header class="admin-workarea-head admin-control-toolbar"><div><small>ADMIN / ${escapeHtml(info[0].toUpperCase())}</small><h2>${escapeHtml(info[0])}</h2><p>${escapeHtml(info[1])}</p></div><div class="admin-global-actions">${(publishingTab||state.adminTab==='offer')?'':contextual}</div></header><div class="admin-panel admin-panel-v685">${uiWarning}${guideMap}${uiHistoryPanel}${panel}</div>${(publishingTab||state.adminTab==='offer')?`<div class="admin-save-bar" role="region" aria-label="Uloženie zmien"><span class="admin-save-bar-note">${state.adminTab==='offer'?'Zmeny Ponuky platia od najbližšieho ranného alebo obnovovacieho behu.':'Zmeny v tejto sekcii sa prejavia na webe až po <b>Publikovať</b>.'}</span><div class="admin-save-bar-actions">${contextual}</div></div>`:''}</section></div>`;
+    return `<div class="admin-console admin-console-v685 admin-console-v687 lean-admin-console${accountsTab?' admin-console-accounts':''}"><aside class="admin-side-nav"><div class="admin-side-brand"><span>BLINQ CONTROL</span><strong>Admin</strong><small>Účty · obsah · LIVE</small></div>${mobileSelect}<div class="admin-nav-toolbar"><strong>Sekcie</strong><button type="button" data-admin-nav-expand aria-expanded="${expanded?'true':'false'}">${expanded?'Zbaliť sekcie':'Zobraziť sekcie'}</button><button type="button" data-admin-nav-edit aria-pressed="${editable?'true':'false'}">${editable?'✓ Dokončiť':'↕ Upraviť poradie'}</button>${editable?'<button type="button" data-admin-nav-reset>Predvolené poradie</button>':''}</div><nav class="admin-tabs admin-tabs-v685${expanded?' is-expanded':' is-collapsed'}" aria-label="Admin navigácia"><div class="admin-nav-group"><span>SPRÁVA</span>${nav}</div></nav><div class="admin-side-foot"><a href="#predictions" data-route="predictions"><svg viewBox="0 0 20 20"><path d="M4 10h12M9 5l-5 5 5 5"></path></svg><span>Späť na web</span></a></div></aside><section class="admin-workarea"><header class="admin-workarea-head admin-control-toolbar admin-heading-compact"><div class="admin-heading-copy"><h2>${escapeHtml(info[0])}</h2><p>${escapeHtml(info[1])}</p></div><div class="admin-heading-help">${guideButton}</div>${!publishingTab&&state.adminTab!=='offer'&&contextual?`<div class="admin-heading-note">${contextual}</div>`:''}</header><div class="admin-panel admin-panel-v685">${uiWarning}${guideMap}${uiHistoryPanel}${panel}</div>${(publishingTab||state.adminTab==='offer')?`<div class="admin-save-bar" role="region" aria-label="Uloženie zmien"><span class="admin-save-bar-note">${state.adminTab==='offer'?'Zmeny Ponuky platia od najbližšieho ranného alebo obnovovacieho behu.':'Zmeny v tejto sekcii sa prejavia na webe až po <b>Publikovať</b>.'}</span><div class="admin-save-bar-actions">${contextual}</div></div>`:''}</section></div>`;
   }
 
 
@@ -8151,7 +8241,19 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const factorySummary=event.target.closest('.admin-model-factory-controls > summary');
       if(factorySummary){state.adminModelFactoryControlsOpen=!factorySummary.parentElement.open;}
       const guideToggle=event.target.closest('[data-admin-guide-toggle]');
-      if(guideToggle){state.adminGuideOpen=!state.adminGuideOpen;rerenderAdmin();return;}
+      if(guideToggle){
+        const panel=host.querySelector('.admin-panel-v685');if(!panel)return;
+        state.adminGuideOpen=!state.adminGuideOpen;
+        guideToggle.setAttribute('aria-expanded',String(state.adminGuideOpen));
+        if(state.adminGuideOpen){
+          panel.insertAdjacentHTML('afterbegin',adminGuideHtml());
+          guideToggle.setAttribute('aria-controls','adminGuidePanel');
+        }else{
+          panel.querySelector('#adminGuidePanel')?.remove();
+          guideToggle.removeAttribute('aria-controls');
+        }
+        return;
+      }
       const subtab=event.target.closest('[data-admin-subtab]');
       if(subtab){
         const pair=String(subtab.dataset.adminSubtab||'').split(':');
@@ -9015,7 +9117,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         <div class="account-profile-facts account-profile-facts-v3"><span class="account-email-fact"><small>Registrovaný e-mail</small><strong>${escapeHtml(a.email||'—')}</strong><b class="account-verified ${verified?'is-verified':'needs-verification'}">${verified?'✓ E-mail overený':'! E-mail neoverený'}</b></span><span><small>Telegram nick</small><strong>${escapeHtml(tg||'Nenastavený')}</strong></span><span><small>Úroveň</small><strong>${escapeHtml(planLabel)}</strong></span><span><small>Platnosť prístupu</small><strong>${escapeHtml(expiry)}</strong></span></div>
         <div class="account-profile-editor"><label class="account-inline-field account-inline-telegram"><span>${adminTelegramIcon()} Telegram nick</span><input id="accountModalTelegram" maxlength="33" value="${escapeHtml(tg)}" placeholder="@username"></label><div class="account-inline-field account-inline-avatar"><span>Avatar</span><div class="avatar-sex-toggle" role="group" aria-label="Avatar"><button type="button" data-avatar-variant="m" class="${a.avatar_variant==='w'?'':'is-active'}" aria-label="Mužský avatar" aria-pressed="${a.avatar_variant==='w'?'false':'true'}">♂</button><button type="button" data-avatar-variant="w" class="${a.avatar_variant==='w'?'is-active':''}" aria-label="Ženský avatar" aria-pressed="${a.avatar_variant==='w'?'true':'false'}">♀</button></div><input id="accountModalAvatarVariant" type="hidden" value="${a.avatar_variant==='w'?'w':'m'}"></div><button class="btn btn-primary account-profile-save" type="submit">Uložiť profil</button><p id="accountModalMessage" class="form-message account-inline-message"></p></div>
       </form>
-      <div class="account-modal-plans"><div class="account-modal-section-title"><div><h3>Vyber si svoju úroveň</h3></div></div>${plans}</div>`;
+      ${matchReminderCard()}<div class="account-modal-plans"><div class="account-modal-section-title"><div><h3>Vyber si svoju úroveň</h3></div></div>${plans}</div>`;
   }
   async function reactivateFreeMembership(messageNode=null){
     const node=messageNode||$('accountModalMessage')||$('accountProfileMessage');
@@ -9027,6 +9129,100 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       return true;
     }catch(error){if(node)node.textContent=error.message;return false;}
   }
+  const reminderLocales={
+    sk:['Pripomienky zápasov','Vydané TOP, VALUE, Esá hráča a ACCA podľa členstva. Aj pri zatvorenej appke.','Upozorniť pred štartom','Pri plánovanom štarte','Otestovať upozornenie','Čaká na overený plánovač.','Na tomto zariadení nie je dostupný Web Push.','Skontroluj povolenie upozornení v zariadení.','Test bol odoslaný do služby push.','Zmenu sa nepodarilo uložiť.','Čas závisí od zmeny rozpisu a doručenia v zariadení.'],
+    cz:['Upozornění na zápasy','Vydané TOP, VALUE, Esa hráče a ACCA podle členství. I při zavřené aplikaci.','Upozornit před začátkem','Při plánovaném začátku','Otestovat upozornění','Čeká na ověřený plánovač.','Web Push není na tomto zařízení dostupný.','Zkontroluj oprávnění k oznámením v zařízení.','Test byl odeslán službě push.','Změnu se nepodařilo uložit.','Čas závisí na rozpisu a doručení v zařízení.'],
+    en:['Match reminders','For issued TOP, VALUE, player Aces and ACCA in your membership. Works with the app closed.','Remind me before start','At the scheduled start','Send a test notification','Waiting for the background scheduler.','Web Push is unavailable on this device.','Check notification permissions on your device.','Test sent to the push service.','The setting could not be saved.','Timing depends on schedule changes and device delivery.'],
+    de:['Spielerinnerungen','Für veröffentlichte TOP-, VALUE-, Spieler-Asse- und ACCA-Tipps gemäß Mitgliedschaft. Auch bei geschlossener App.','Vor Spielbeginn erinnern','Zum geplanten Spielbeginn','Testbenachrichtigung senden','Warten auf den bestätigten Zeitplaner.','Web Push ist auf diesem Gerät nicht verfügbar.','Prüfe die Benachrichtigungsberechtigungen auf deinem Gerät.','Der Test wurde an den Push-Dienst gesendet.','Die Einstellung wurde nicht gespeichert.','Der Zeitpunkt hängt vom Spielplan und der Zustellung ab.'],
+    pl:['Przypomnienia o meczach','Dla opublikowanych TOP, VALUE, asów gracza i ACCA z Twojego planu. Także przy zamkniętej aplikacji.','Przypomnij przed startem','W planowanym momencie rozpoczęcia','Wyślij powiadomienie testowe','Oczekiwanie na potwierdzony harmonogram.','Web Push jest niedostępny na tym urządzeniu.','Sprawdź uprawnienia do powiadomień na urządzeniu.','Test wysłano do usługi push.','Nie udało się zapisać ustawienia.','Czas zależy od zmian w terminarzu i dostarczenia.'],
+    hu:['Meccsemlékeztetők','A tagságodban elérhető közzétett TOP, VALUE, játékos-ász és ACCA tippekhez. Bezárt alkalmazásnál is.','Emlékeztető a kezdés előtt','A tervezett kezdéskor','Tesztértesítés küldése','Várakozás az ellenőrzött ütemezőre.','A Web Push nem érhető el ezen az eszközön.','Ellenőrizd az eszköz értesítési engedélyeit.','A tesztet elküldtük a push szolgáltatásnak.','A beállítást nem sikerült menteni.','Az időzítés a menetrendtől és a kézbesítéstől függ.'],
+  };
+  const reminderIOS={
+    sk:'Na iPhone/iPade s iOS 16.4+ pridaj BlinQ na plochu a otvor ho odtiaľ.',
+    cz:'Na iPhonu/iPadu s iOS 16.4+ přidej BlinQ na plochu a otevři ho odtud.',
+    en:'On iPhone or iPad with iOS 16.4+, add BlinQ to your Home Screen and open it there.',
+    de:'Unter iOS 16.4+ füge BlinQ zum Home-Bildschirm hinzu und öffne es dort.',
+    pl:'Na urządzeniu z iOS 16.4+ dodaj BlinQ do ekranu początkowego i stamtąd je otwórz.',
+    hu:'iOS 16.4 vagy újabb rendszeren add a BlinQ-t a főképernyőhöz, majd onnan nyisd meg.',
+  };
+  const reminderDevice={
+    sk:'Upozornenia sú zapnuté na inom zariadení.', cz:'Upozornění jsou zapnutá na jiném zařízení.',
+    en:'Reminders are enabled on another device.', de:'Erinnerungen sind auf einem anderen Gerät aktiviert.',
+    pl:'Przypomnienia są włączone na innym urządzeniu.', hu:'Az emlékeztetők egy másik eszközön vannak bekapcsolva.',
+  };
+  function reminderText(){return reminderLocales[locale]||reminderLocales.en;}
+  function isIOSWithoutHomeScreen(){
+    const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1);
+    return ios&&navigator.standalone!==true&&!window.matchMedia('(display-mode: standalone)').matches;
+  }
+  function matchReminderCard(){
+    const t=reminderText();
+    return `<article class="account-push-card" data-match-reminders aria-label="${escapeHtml(t[0])}"><div><h2>${escapeHtml(t[0])}</h2><p>${escapeHtml(t[1])}</p><small>${escapeHtml(t[10])}</small></div><div class="account-push-actions"><label><input type="checkbox" role="switch" aria-label="${escapeHtml(t[0])}" data-reminder-toggle disabled> ${escapeHtml(t[0])}</label><label>${escapeHtml(t[2])} <select data-reminder-lead disabled><option value="0">${escapeHtml(t[3])}</option><option value="15" selected>15 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label><button class="btn btn-ghost" type="button" data-reminder-test disabled>${escapeHtml(t[4])}</button><span data-reminder-status role="status" aria-live="polite"></span></div></article>`;
+  }
+  function pushSupported(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;}
+  async function browserPushEndpoint(cfg){
+    // Permission must start in the direct user activation, before any async I/O.
+    if(Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted')throw new Error('device_permission');
+    const registration=await navigator.serviceWorker.register('/blinq-sw.js',{scope:'/',updateViaCache:'none'});
+    await navigator.serviceWorker.ready;
+    return (await registration.pushManager.getSubscription())||registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToUint8Array(cfg.public_key)});
+  }
+  async function wireMatchReminders(card){
+    if(!card)return;
+    const t=reminderText(), toggle=card.querySelector('[data-reminder-toggle]'), lead=card.querySelector('[data-reminder-lead]'),
+      test=card.querySelector('[data-reminder-test]'), status=card.querySelector('[data-reminder-status]');
+    let cfg=null, sub=null, on=false, currentDevice=false, savedLead='15', busy=false;
+    const paint=()=>{
+      const allowed=cfg?.eligible===true&&cfg?.enabled===true&&cfg?.match_reminders?.ready===true;
+      toggle.checked=on; toggle.disabled=busy||(!on&&!allowed);
+      lead.disabled=busy||!allowed||(!currentDevice&&on); test.disabled=busy||!allowed||!on||!currentDevice;
+    };
+    const persist=async(next)=>{
+      if(busy)return;
+      busy=true;toggle.disabled=lead.disabled=test.disabled=true;status.textContent='';
+      try{
+        if(next){
+          if(!cfg?.match_reminders?.ready)throw new Error('not_ready');
+          sub=await browserPushEndpoint(cfg);
+          const minutes=Number(lead.value);
+          await BlinqAuth.pushSubscribe(sub.toJSON(),{channel:'match_reminders',lead_minutes:minutes,locale});
+          savedLead=String(minutes);on=true;currentDevice=true;
+        }else{
+          await BlinqAuth.pushUnsubscribe(sub?.endpoint||'','match_reminders');on=false;currentDevice=false;
+        }
+      }catch(error){lead.value=savedLead;status.textContent=error.message==='device_permission'?t[7]:t[9];}
+      finally{busy=false;paint();}
+    };
+    toggle.onchange=()=>persist(toggle.checked);
+    lead.onchange=()=>{if(on)persist(true);};
+    test.onclick=async()=>{
+      if(!sub||busy)return;
+      busy=true;paint();
+      try{await BlinqAuth.pushReminderTest(sub.endpoint);status.textContent=t[8];}
+      catch(error){status.textContent=t[9];if(error.status===410)on=false;}
+      finally{busy=false;paint();}
+    };
+    if(isIOSWithoutHomeScreen()){status.textContent=reminderIOS[locale]||reminderIOS.en;return;}
+    if(!pushSupported()){status.textContent=t[6];return;}
+    try{
+      cfg=await BlinqAuth.pushConfig();sub=await localPushSubscription();
+      const p=await BlinqAuth.pushPreferences(sub?.endpoint||'');
+      on=p.match_reminders===true;currentDevice=p.reminder_this_device===true;
+      savedLead=String(p.lead_minutes??cfg?.match_reminders?.default_lead??15);lead.value=savedLead;
+      status.textContent=Notification.permission==='denied'?t[7]:on&&!currentDevice
+        ?reminderDevice[locale]||reminderDevice.en:cfg?.match_reminders?.ready?'':t[5];
+    }catch{status.textContent=t[9];}
+    paint();
+  }
+  function openReminderDeepLink(){
+    const url=new URL(location.href), id=url.searchParams.get('blinq_match');
+    if(id===null)return;
+    url.searchParams.delete('blinq_match');
+    history.replaceState(null,'',url.pathname+url.search+url.hash);
+    if(!id||id.length>128)return;
+    const found=findRowByEventId(id);
+    if(found){setRoute('predictions',false);openMatch(normalize(found.row),found.tab,found.row);}
+  }
   function openAccountDialog(){
     const d=$('accountDialog'),host=$('accountDialogContent');if(!d||!host)return;host.innerHTML=renderAccountModal();setAccountAvatar($('accountModalAvatar'),state.feed?.account||{});
     const form=$('accountModalProfileForm');if(form)form.onsubmit=async e=>{e.preventDefault();const m=$('accountModalMessage');m.textContent='Ukladám…';try{await BlinqAuth.update({data:{telegram_nick:$('accountModalTelegram').value.trim(),blinq_avatar_variant:$('accountModalAvatarVariant').value}});m.textContent='Profil uložený.';await loadFeed(false);openAccountDialog();}catch(err){m.textContent=err.message;}};
@@ -9036,6 +9232,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const reset=$('accountModalPassword');if(reset)reset.onclick=async()=>{try{await BlinqAuth.reset(state.feed?.account?.email||'');showStatus('E-mail na obnovu hesla bol odoslaný.');}catch(err){showStatus(err.message);}};
     const out=$('accountModalSignOut');if(out)out.onclick=()=>{d.close();signOutCurrentSession();};
     if(!d.open)d.showModal();
+    wireMatchReminders(host.querySelector('[data-match-reminders]'));
   }
   function renderAccountPage(){
     const a=state.feed?.account||{},status=String(a.status||'expired').toLowerCase(),plan=accountPlan(),planLabel=plan==='rookie'?publicPlanLabel('rookie'):(a.plan_label||state.ui?.plans?.[plan]?.label||plan);
@@ -9047,6 +9244,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       <form id="accountProfileForm" class="account-profile-form account-profile-form-v676"><label><span class="telegram-label">${adminTelegramIcon()} Telegram</span><input id="accountTelegramNick" maxlength="33" value="${escapeHtml(a.telegram_nick||'')}" placeholder="@username"></label><div class="account-page-avatar-choice"><span>Avatar</span><div class="avatar-sex-toggle" role="group" aria-label="Avatar"><button type="button" data-avatar-page-variant="m" class="${a.avatar_variant==='w'?'':'is-active'}" aria-label="Mužský avatar" aria-pressed="${a.avatar_variant==='w'?'false':'true'}">♂</button><button type="button" data-avatar-page-variant="w" class="${a.avatar_variant==='w'?'is-active':''}" aria-label="Ženský avatar" aria-pressed="${a.avatar_variant==='w'?'true':'false'}">♀</button></div><input id="accountAvatarVariant" type="hidden" value="${a.avatar_variant==='w'?'w':'m'}"></div><button class="btn btn-primary" type="submit">Uložiť profil</button><p class="form-message" id="accountProfileMessage"></p></form></article>
       <article class="account-access-card"><div class="account-access-top"><span class="account-card-kicker">AKTUÁLNY PRÍSTUP</span>${planAvatarHtml(plan,state.ui?.plans?.[plan]||{})}</div><h2>${escapeHtml(planLabel)}</h2><p class="account-access-status">${escapeHtml(status==='trial'?'Rookie Trial':status==='lifetime'?'Doživotný':status==='active'?'Aktívny':'Expirovaný')}</p><div class="account-facts"><span><small>Prístup</small><strong>${escapeHtml(expiry)}</strong></span><span><small>Člen od</small><strong>${escapeHtml(a.created_at?fmtDate(a.created_at):'—')}</strong></span><span><small>Zabezpečenie</small><strong>${verified?'E-mail overený':'Vyžaduje overenie'}</strong></span></div><div class="account-access-actions"><button class="btn btn-ghost" id="accountPasswordReset" type="button">Obnoviť heslo</button><button class="btn btn-ghost account-signout" id="accountSignOut" type="button">Odhlásiť sa</button></div></article>
       <article class="account-push-card${pushEligible?'':' is-locked'}"><div><span class="account-card-kicker">LIVE & INFO PUSH</span><h2>Okamžité upozornenia</h2><p>${pushEligible?'Dostaneš systémovú notifikáciu aj keď BlinQ práve nemáš otvorený.':'INFO push je dostupný pre aktívne členstvo; LIVE sa riadi nastaveným minimálnym levelom.'}</p></div><div class="account-push-actions"><button class="btn ${pushEligible?'btn-primary':'btn-ghost'}" id="accountPushToggle" type="button" ${pushEligible?'':'disabled'}>Skontrolovať push</button><span id="accountPushStatus">${pushEligible?'Kontrolujem stav…':'Dostupné pre aktívne členstvo'}</span></div></article>
+      ${matchReminderCard()}
     </section><section class="account-membership-page"><div class="account-membership-heading"><div><small>BLINQ ČLENSTVO</small><h2>Plány</h2></div></div>${renderPlanCardsForAccount()}</section>`;
   }
   function base64UrlToUint8Array(value){
@@ -9065,8 +9263,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const cfg=await BlinqAuth.pushConfig();state.pushConfig=cfg;
       if(!cfg?.eligible){button.disabled=true;button.textContent='NEDOSTUPNÉ';status.textContent='Vyžaduje aktívne členstvo.';return;}
       if(!cfg?.enabled){button.disabled=true;button.textContent='Čaká na nastavenie';status.textContent='Push server ešte nemá VAPID kľúče.';return;}
-      const sub=await localPushSubscription();
-      if(sub&&Notification.permission==='granted'){button.dataset.pushEnabled='1';button.textContent='Vypnúť upozornenia';button.classList.remove('btn-primary');button.classList.add('btn-ghost');status.textContent='Push upozornenia sú na tomto zariadení zapnuté.';}
+      const sub=await localPushSubscription(),prefs=sub?await BlinqAuth.pushPreferences(sub.endpoint):{};
+      if(prefs.insights===true&&Notification.permission==='granted'){button.dataset.pushEnabled='1';button.textContent='Vypnúť upozornenia';button.classList.remove('btn-primary');button.classList.add('btn-ghost');status.textContent='Push upozornenia sú na tomto zariadení zapnuté.';}
       else{button.dataset.pushEnabled='0';button.textContent='Zapnúť upozornenia';button.classList.add('btn-primary');button.classList.remove('btn-ghost');status.textContent=Notification.permission==='denied'?'Notifikácie sú zablokované v nastavení prehliadača.':'Zapni LIVE a INFO notifikácie pre toto zariadenie.';}
     }catch(error){status.textContent=error.message||'Stav push notifikácií sa nepodarilo načítať.';}
   }
@@ -9079,7 +9277,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       await navigator.serviceWorker.ready;
       let subscription=await registration.pushManager.getSubscription();
       if(button.dataset.pushEnabled==='1'&&subscription){
-        await BlinqAuth.pushUnsubscribe(subscription.endpoint);await subscription.unsubscribe();subscription=null;
+        await BlinqAuth.pushUnsubscribe(subscription.endpoint,'insights');
         status.textContent='Push upozornenia sú vypnuté.';
       }else{
         const permission=await Notification.requestPermission();
@@ -9100,6 +9298,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const reset=$('accountPasswordReset');if(reset)reset.onclick=async()=>{const message=$('accountProfileMessage');message.textContent=publicText('Sending recovery email…');try{await BlinqAuth.reset(a.email);message.textContent=publicText('Password reset email sent.');}catch(error){message.textContent=error.message;}};
     const logout=$('accountSignOut');if(logout)logout.onclick=signOutCurrentSession;
     const pushToggle=$('accountPushToggle');if(pushToggle&&!pushToggle.disabled){pushToggle.onclick=toggleBrowserPush;refreshPushControl();}
+    wireMatchReminders($('routePanel')?.querySelector('[data-match-reminders]'));
     document.querySelectorAll('[data-goat-request]').forEach(button=>button.onclick=()=>{const nick=String(state.feed?.account?.telegram_nick||'').trim();const input=$('accountTelegramNick');const message=$('accountProfileMessage');if(!nick){if(message)message.textContent=lcopy('Add your Telegram nickname first, save the profile, then request GOAT access.','Najprv doplň Telegram prezývku, ulož profil a potom požiadaj o GOAT prístup.','Nejdřív doplň Telegram přezdívku, ulož profil a potom požádej o GOAT přístup.');input?.focus();return;}if(message)message.textContent=lcopy(`GOAT is invite-only. Your Telegram ${nick.startsWith('@')?nick:`@${nick}`} is saved.`,`GOAT je iba na pozvánku. Telegram ${nick.startsWith('@')?nick:`@${nick}`} máš uložený.`,`GOAT je pouze na pozvánku. Telegram ${nick.startsWith('@')?nick:`@${nick}`} máš uložený.`);});
   }
   function primeTableRows(){ return rankedPredictions(); }
@@ -10079,6 +10278,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   async function signOutCurrentSession(){
     state.adminPickDiagnostics=null;
     feedGeneration++;clearPrivateWorkspaceState();feedLoading=false;
+    const stopPushForThisDevice=localPushSubscription().then(sub=>sub
+      ?Promise.allSettled([sub.unsubscribe(),BlinqAuth.pushUnsubscribe(sub.endpoint)])
+      :undefined).catch(()=>{});
+    // A disconnected OS push service must not hold up an explicit logout.
+    await Promise.race([stopPushForThisDevice,new Promise(resolve=>setTimeout(resolve,1000))]);
     try{await BlinqAuth.signOut();}finally{auth('login');}
   }
   function closeProfileMenu(){
@@ -10491,7 +10695,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       $('updatedAt').textContent=feed.generated_at?fmtTime(feed.generated_at):'—'; $('todayLabel').textContent=fmtToday();
       const fullModelVersion=String(feed?.model?.version||'').trim(),compactModelVersion=shortModelVersion(fullModelVersion);
       const staleNotice=$('staleNotice'); if(staleNotice){staleNotice.hidden=true;staleNotice.textContent='';} $('appShell').hidden=false; markBootTiming('Dashboard odkrytý'); if($('authDialog').open)$('authDialog').close();
-      if(state.route==='admin'&&!isAdminAccount())state.route='predictions'; state._feedShellJustRendered=true;setRoute(state.route,false); applyAccessStates();renderDashboardKpis();loadInsights(true);window.BlinqUI.sync(feed.stale?'stale':'ready',feed.generated_at);
+      if(state.route==='admin'&&!isAdminAccount())state.route='predictions'; state._feedShellJustRendered=true;setRoute(state.route,false); applyAccessStates();renderDashboardKpis();loadInsights(true);window.BlinqUI.sync(feed.stale?'stale':'ready',feed.generated_at);openReminderDeepLink();
       if(!keepResultsWork&&state.feed?.results_stale_ready){
         // Do not blank an already opened Results view for a changed ledger.
         // Refresh the complete version asynchronously and swap only after the

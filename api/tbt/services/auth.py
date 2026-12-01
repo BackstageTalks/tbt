@@ -132,6 +132,7 @@ def firebase_user_to_dict(record) -> dict:
         "id": str(getattr(record, "uid", "") or ""),
         "email": str(getattr(record, "email", None) or ""),
         "email_verified": bool(getattr(record, "email_verified", False)),
+        "firebase_disabled": bool(getattr(record, "disabled", False)),
         "created_at": created_at,
         "last_sign_in_at": last_sign_in_at,
         "app_metadata": claims,

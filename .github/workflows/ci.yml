@@ -577,6 +577,25 @@ jobs:
           python scripts/prepare_feed.py
           test -s api/data/feed.json
           python scripts/verify_presentation_feed.py api/data/feed.json --summary
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$(git log -1 --format=%s)" == *"[verify-draw]"* ]]; then
+            python -m pip install -c api/requirements.txt azure-storage-blob
+            PYTHONPATH=api python - <<'PYDRAW'
+          from datetime import datetime
+          from pathlib import Path
+          from tbt.services.bracket import BRATISLAVA, draw_matches, load_bracket_snapshot, public_brackets
+          from tbt.services.bracket_presentation import enrich_draws, load_index
+          payload = public_brackets(load_bracket_snapshot(), datetime.now(BRATISLAVA).date())
+          enrich_draws(payload, load_index(Path("api/data/bracket-presentation.json")))
+          totals = [0, 0, 0]
+          for tournament in payload["tournaments"]:
+              players = [p for m in draw_matches(tournament["draws"]) for p in m["players"]]
+              counts = [sum(bool(p.get(field)) for p in players) for field in ("country_code", "rank", "match_winner_odds")]
+              print("Bracket coverage", tournament["name"], "player slots", len(players), "flags/ranks/prices", *counts)
+              totals = [a + b for a, b in zip(totals, counts)]
+          if not all(totals):
+              raise SystemExit(f"Live draw validation incomplete: flags/ranks/prices {totals}")
+          PYDRAW
+          fi
           python scripts/verify_live_serving_readback.py --preflight-only --prepared-feed api/data/feed.json
 
       - name: Set up Node for pinned frontend optimization

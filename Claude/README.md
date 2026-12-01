@@ -1,5 +1,8 @@
 # Claude – poznámky k úpravám BlinQ
 
+## 2026-12-01 – C-017 A: pavúk a rozhranie Admin
+
+- Jedna vizuálna hierarchia pre turnaj a sekcie Adminu, legenda/čiastočný žreb pri kolách, kompaktné súhrny a zrozumiteľne oddelené Uložiť zmeny účtu a Publikovať. Logika modelu, výsledkov, prístupu a KPI sa nemení.
 ## 2026-12-01 – C-012: dôvody odmietnutia primárneho trhu na víťaza
 
 - V existujúcom rannom logu `primary_match_winner_enrichment` pribudnú pevné kódy a súhrnné počty `primary_winner_reject_reasons` pre provider 1. Jedna odpoveď môže mať viac dôvodov; každý sa počíta raz. Platná ponuka sa nezapočíta ako odmietnutá kvôli inému neplatnému trhu v tej istej odpovedi.
@@ -186,3 +189,22 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Podklad: 790 ATP/WTA 2025–26 (mm_consensus × sackmann): 1,50–1,60 = 69 %, s pohybom k favoritovi 74 %; nad 1,60 = 57 %.
 - Návrat: odstrániť variant z `VARIANTS`; produkcia sa nemení.
 - T24 kurzy: `odds_t24.py` + workflow `odds-t24-capture.yml` (11:17–17:17, 1 volanie RapidAPI/beh) zamrazí kurzy zajtrajška do tbt-data `odds_t24/DÁTUM.json` (prvý kurz vyhráva). Ranný beh ich pripojí (`player{1,2}_t24_odds`) a Istota porovná T24 vs ranný kurz. Chyba T24 nikdy nezastaví beh.
+
+## 2026-12-01 · Fortuna esá: vylúčenie SRL (virtuálne zápasy)
+- Zber 1. 12. ([run 46567161977](https://github.com/BackstageTalks/tbt/actions/runs/46567161977)): 76 kandidátov, 2 SRL URL skončili chybou → `coverage_truncated` → celý zber odmietnutý. Navyše žiadna z 50 reálnych stránok (Challenger/ITF) neobsahovala trh na esá.
+- Zmena: `srl-*` / „simulated-reality“ cesty sa nikdy nestanú kandidátom ani kategóriou. Pravidlá párovania a odmietania kurzov nezmenené.
+- Testy: test_fortuna_aces_quotes / capture / archive – OK. Stav: PREPARED (PR, nezlúčené).
+## 2026-12-01 – C-017 B: ponuka, pätička, história a verejná ukážka
+
+- Mobilný indikátor ďalších kategórií, rozlíšenie prázdnej ponuky a filtra, skratka na históriu, zarovnaná pätička. Ukážka nevydáva ani neodomyká dnešné tipy. CTA zostáva skryté, kým neexistuje schválený verejný historický záznam s dôkazom vydania a vyhodnotenia.
+
+## 2026-12-01 · Auto-merge pre claude/* a codex/* PR
+- Workflow `claude-codex-auto-merge.yml` zapne GitHub auto-merge (squash) na PR z `claude/*` a `codex/*`. Zlúči sa až po povinnej kontrole `checks` (branch protection `main`).
+- Vždy čaká na vlastníka: zmeny v `.github/`, `api/tbt/models/`, model training/lab/kalibrácia, `dashboard_kpis.py`, champion/promotion skripty, `morning_clock.py`; draft; štítok `hold`.
+- Potrebuje secret `AUTOMERGE_TOKEN` (fine-grained PAT: Contents + Pull requests read/write na `tbt`), aby zlúčenie spustilo nasadenie. Kód PR sa vo workflowe nespúšťa.
+- Stav: PREPARED.
+## 2026-12-01 – C-018: pripomienky zápasov pri zatvorenej appke
+
+- Výlučne vydané a oprávnené zápasy, opt-in a 0/15/30/60 min; 15 min je predvolená voľba, prepínač je vypnutý. Serverový tick, trvalé neduplikovanie a pôvodný Web Push; žiadne platené provider volanie.
+- Retry tick nepočíta existujúci atómový receipt ako nový pokus o push. Kontroly kandidátov, nové odoslania aj pracovný čas majú oddelené stropy.
+- Funkcia ostáva vypnutá do preukázaného zapojenia externého serverového plánovača. Pozri `docs/MATCH_REMINDERS_OPERATIONS.md`; pred potvrdením doručenia treba skutočný test so zatvorenou aplikáciou.

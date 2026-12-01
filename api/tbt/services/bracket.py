@@ -772,6 +772,11 @@ def prediction_summary(entry, draws, *, records=None):
     records = _entry_records(entry) if records is None else records
     edition = entry["id"]
     outcomes = [_effective_outcome(record, key, edition) for key, record in records.items()]
+    profits = []
+    for record, outcome in zip(records.values(), outcomes):
+        price = record.get("odds") if isinstance(record, dict) else None
+        if outcome in ("correct", "incorrect") and type(price) in (float, int) and math.isfinite(price) and price > 1:
+            profits.append(price - 1 if outcome == "correct" else -1)
     correct, incorrect = outcomes.count("correct"), outcomes.count("incorrect")
     evaluated = correct + incorrect
     current = {_record_key(eid, pair) for node in draw_matches(draws)
@@ -783,6 +788,7 @@ def prediction_summary(entry, draws, *, records=None):
             "pending": outcomes.count("pending"), "excluded": outcomes.count("excluded"),
             "recorded": len(records), "without_prediction": len(current.difference(records)),
             "rate": correct / evaluated if evaluated else None,
+            "yield_units": round(math.fsum(profits), 4) if profits else None, "yield_sample": len(profits),
             "first_frozen_at": min(times).astimezone(timezone.utc).isoformat() if times else None,
             "last_frozen_at": max(times).astimezone(timezone.utc).isoformat() if times else None}
 
@@ -1277,7 +1283,27 @@ def _settle_prediction(record, key, edition, events, statuses, checked):
     _set_outcome(record, outcome, "confirmed_result", evidence={**evidence, "winner_id": winner, "prematch_basis": basis})
 
 
-def _freeze_prediction(candidate, selected, frozen):
+def _fixture_price(rows, pair, winner, checked):
+    quotes = []
+    for row in rows:
+        fixture = row.get("fixture") or row
+        ids = [native_id((fixture.get(side) or {}).get("id")) for side in ("player1", "player2")]
+        if sorted(ids) != pair or winner not in ids:
+            continue
+        market = fixture.get("match_winner_market") or {}
+        stamp = _instant(market.get("odds_price_at") or market.get("captured_at"))
+        price = market.get(f"player{ids.index(winner) + 1}_odds")
+        if stamp and stamp <= checked and type(price) in (float, int) and math.isfinite(price) and price > 1:
+            quotes.append((stamp, price))
+    if quotes:
+        latest = max(stamp for stamp, _ in quotes)
+        prices = {price for stamp, price in quotes if stamp == latest}
+        if len(prices) == 1:
+            return prices.pop()
+    return None
+
+
+def _freeze_prediction(candidate, selected, frozen, fixtures=()):
     entry, key, match, eid, pair, checked, scheduled, context = candidate
     if key in entry["predictions"] or not isinstance(selected, dict) or frozen >= scheduled:
         return
@@ -1287,6 +1313,10 @@ def _freeze_prediction(candidate, selected, frozen):
     record = {field: deepcopy(selected[field]) for field in (
         "predicted_winner_id", "probability", "quality", "model_version", "source", "odds", "issued_at", "artifact",
     ) if field in selected}
+    if record.get("odds") is None and fixtures:
+        price = _fixture_price(fixtures, pair, record.get("predicted_winner_id"), checked)
+        if price is not None:
+            record["odds"] = price
     record.update({
         "audit_version": 2, "event_id": eid, "edition_id": entry["id"], "player_ids": pair,
         "round": str(match.get("round_name") or ""),
@@ -1403,7 +1433,7 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                     selected = _offer_prediction(candidates, pair)
                     candidate = (entry, key, {"round_name": round_row.get("name")}, eid, pair, checked, scheduled, context)
                     if selected is not None:
-                        if _freeze_prediction(candidate, selected, clock()):
+                        if _freeze_prediction(candidate, selected, clock(), fixtures.get(candidate[3], ())):
                             new_prediction_keys.add((entry["id"], key))
                             count("offer_frozen")
                     elif context:
@@ -1428,7 +1458,7 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
         snapshot["prediction_cursor"] = cursor_key
         count("fallback_attempts")
         selected = predict(pair, context)
-        if _freeze_prediction(candidate, selected, clock()):
+        if _freeze_prediction(candidate, selected, clock(), fixtures.get(candidate[3], ())):
             new_prediction_keys.add((entry["id"], key))
             count("fallback_frozen")
         else:
