@@ -1,5 +1,11 @@
 # Claude – poznámky k úpravám BlinQ
 
+## 2026-12-01 – C-012: dôvody odmietnutia primárneho trhu na víťaza
+
+- V existujúcom rannom logu `primary_match_winner_enrichment` pribudnú pevné kódy a súhrnné počty `primary_winner_reject_reasons` pre provider 1. Jedna odpoveď môže mať viac dôvodov; každý sa počíta raz. Platná ponuka sa nezapočíta ako odmietnutá kvôli inému neplatnému trhu v tej istej odpovedi.
+- Existujúca diagnostika naďalej pridáva najviac päť redigovaných štruktúr, bez mien, identít, zdrojových hodnôt alebo cien. Kvóta, výber a validácia kurzov, champion a vydaná ponuka sa nemenia. Produkčné rozdelenie dôvodov patrí až do prvého prirodzeného ranného behu po prípadnom zlúčení.
+
+
 ## 2026-11-23 – Esá line-first kandidát (PR, champion nezmenený)
 
 - `scripts/aces_line_first.py`: samostatný kandidát z overeného existujúceho Prop-Line archívu. Model počíta oba hráčske počty, aj keď sa ich projekcie zhodujú; nepoužíva shortlist ani superiority gap trhu Viac es. Zachované sú turnajové/rankingové brány a minimum histórie existujúceho count modelu. Žiadny tréning.
