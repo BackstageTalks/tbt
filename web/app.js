@@ -3361,9 +3361,49 @@
     if(tab==='see_all')return `<tr class="hub-row-locked hub-row-seeall access-locked" data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="SEE ALL"><td colspan="${colspan}"><span>◆</span><div><em>${escapeHtml(uiCopyTemplate('access.requires',`Vyžaduje ${required}`,{plan:required}))}</em><b>SEE ALL</b><small>Rozšírený kvalifikovaný výber podľa nastavenej úrovne prístupu.</small></div></td></tr>`;
     return `<tr class="hub-row-locked access-locked" data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="${escapeHtml(dailyHubTabLabel(tab))}"><td colspan="${colspan}"><span class="hub-locked-rank" aria-label="Pozícia ${index+1}">${index+1}.</span><span aria-hidden="true">🔒</span><div><em>${escapeHtml(uiCopyTemplate('access.requires',`Vyžaduje ${required}`,{plan:required}))}</em><b>${escapeHtml(uiCopy('access.locked_row',lcopy('Next pick is locked','Ďalší pick je zamknutý','Další tip je zamčený')))}</b><small>${escapeHtml(uiCopy('access.locked_row_body',lcopy('A higher tier unlocks more rows and prediction detail.','Vyššia úroveň odomkne ďalšie riadky a detail predikcie.','Vyšší úroveň odemkne další řádky a detail predikce.')))}</small></div></td></tr>`;
   }
+  const offerUx=(key,en,sk,cz)=>window.BlinqOfferUx?.(locale,key,en)||lcopy(en,sk,cz);
   function morningOfferEmptyMessage(){
     return state.morningOfferPreparing===true&&!state.demoMode
-      ?lcopy('Preparing','Pripravuje sa','Připravuje se'):'';
+      ?offerUx('preparing','Preparing','Pripravuje sa','Připravuje se'):'';
+  }
+  function updateDailyHubTabCue(){
+    const rail=$('dailyHubTabs'),button=$('dailyHubMoreTabs');
+    if(!rail||!button)return;
+    const max=rail.scrollWidth-rail.clientWidth;
+    const overflow=rail.clientWidth>0&&max>4;
+    // Keep an already-present cue in the width calculation. When it is hidden,
+    // a few pixels of overflow should not cause resize/layout oscillation.
+    button.hidden=!overflow;
+    if(!overflow)return;
+    const end=rail.scrollLeft>=max-4;
+    const label=end
+      ?offerUx('tabsStart','Back to first categories','Späť na prvé kategórie','Zpět na první kategorie')
+      :offerUx('tabsMore','More categories','Ďalšie kategórie','Další kategorie');
+    button.setAttribute('aria-label',label);
+    button.title=label;
+    button.dataset.atEnd=end?'1':'0';
+    button.firstElementChild.textContent=end?'‹':'›';
+  }
+  function dailyHubEmptyCopy(tab,ent,sourceRows,rows,includedButUnavailable){
+    if(sourceRows.length&&!rows.length&&(String(state.dashboardSearch||'').trim()||state.dailyHubTournament)){
+      return {text:offerUx('filterEmpty','No predictions match these filters.','Tomuto filtru nezodpovedajú žiadne predikcie.','Tomuto filtru neodpovídají žádné predikce.'),reset:true};
+    }
+    const preparing=morningOfferEmptyMessage();
+    if(preparing)return {text:preparing};
+    if(ent.enabled!==false&&String(ent.display_state||'active').toLowerCase()==='active'&&!dailyHubHasAllocatedRows(ent)){
+      return {text:lcopy('No predictions are unlocked for your level in this category.','Pre tvoj level nie sú v tejto kategórii odomknuté predikcie.','Pro tvůj level nejsou v této kategorii odemčené predikce.')};
+    }
+    if(!sourceRows.length&&ent.total!==null&&ent.total!==undefined&&Number(ent.total)===0&&state.feed?.ready===true&&state.feed?.stale===false){
+      return {text:tab==='value'
+        ?offerUx('noValue','No VALUE pick today.','Dnes bez VALUE tipu.','Dnes bez VALUE tipu.')
+        :offerUx('noPicks','No picks have been published in this category today.','V tejto kategórii dnes nie sú vydané tipy.','V této kategorii dnes nejsou vydané tipy.')};
+    }
+    if(includedButUnavailable&&Number(ent.total)>0){
+      return {text:lcopy('Your included pick is temporarily unavailable in the current offer.','Tvoj zahrnutý tip momentálne nie je dostupný v aktuálnej ponuke.','Tvůj zahrnutý tip momentálně není dostupný v aktuální nabídce.')};
+    }
+    return {text:includedButUnavailable
+      ?offerUx('unavailable','No offer is available in this category right now.','Ponuka v tejto kategórii teraz nie je dostupná.','Nabídka v této kategorii teď není dostupná.')
+      :offerUx('noOpen','No open predictions in this category right now.','V tejto kategórii teraz nie sú otvorené predikcie.','V této kategorii teď nejsou otevřené predikce.')};
   }
   function renderDailyHub(){
     const host=$('dailyHub'); if(!host)return; wireDailyHub();
@@ -3373,7 +3413,8 @@
     const plan=accountPlan();
     const visibleTabs=tabs.filter(tab=>dailyHubEntitlement(tab).enabled!==false);
     if(!visibleTabs.includes(state.dailyHubTab))state.dailyHubTab=visibleTabs[0]||'daily';
-    $('dailyHubTabs').innerHTML=visibleTabs.map(tab=>{
+    const rail=$('dailyHubTabs'),railScroll=rail.scrollLeft;
+    rail.innerHTML=visibleTabs.map(tab=>{
       const ent=dailyHubEntitlement(tab),coming=dailyHubIsComingSoon(tab);
       let count='';
       if(coming)count='<em>COMING SOON</em>';
@@ -3385,6 +3426,16 @@
       const accessAttrs=locked?` data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="${escapeHtml(dailyHubTabLabel(tab))}" title="${escapeHtml(lcopy(`Available from ${requiredLabel}`,`Dostupné od ${requiredLabel}`,`Dostupné od ${requiredLabel}`))}"`:'';
       return `<button type="button" role="tab" aria-selected="${tab===state.dailyHubTab?'true':'false'}" class="daily-hub-tab${tab===state.dailyHubTab?' active':''}${coming?' is-coming':''}${locked?' is-locked':''}" data-daily-hub-tab="${tab}"${accessAttrs}><span class="daily-hub-tab-copy"><span>${escapeHtml(dailyHubTabLabel(tab))}</span></span>${locked?'<i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i>':''}${count}</button>`;
     }).join('');
+    rail.scrollLeft=railScroll;
+    const navButton=$('dailyHubMoreTabs');
+    if(navButton){
+      rail.onscroll=updateDailyHubTabCue;
+      if(typeof ResizeObserver==='function'&&!rail.dailyCueObserver){
+        rail.dailyCueObserver=new ResizeObserver(updateDailyHubTabCue);
+        rail.dailyCueObserver.observe(rail.parentElement);
+      }
+      requestAnimationFrame(updateDailyHubTabCue);
+    }
     const tab=state.dailyHubTab; host.dataset.tab=tab; host.dataset.plan=plan;
     const empty=$('dailyHubEmpty'),head=$('dailyHubHead'),body=$('dailyHubBody'),expand=$('dailyHubExpand');
     const tournamentSelect=$('dailyHubTournamentFilter');
@@ -3466,14 +3517,15 @@
       [...row.children].forEach((cell,i)=>{cell.dataset.label=mobileLabels[i]||'';});
     });
     if(empty){
-      const zeroUnlocked=ent.enabled!==false&&String(ent.display_state||'active').toLowerCase()==='active'&&!dailyHubHasAllocatedRows(ent);
       empty.hidden=Boolean(out.length);
-      const morningMessage=morningOfferEmptyMessage();
-      empty.textContent=morningMessage||(includedButUnavailable
-        ?lcopy('Your included pick is temporarily unavailable in the current offer.','Tvoj zahrnutý tip momentálne nie je dostupný v aktuálnej ponuke.','Tvůj zahrnutý tip momentálně není dostupný v aktuální nabídce.')
-        :zeroUnlocked
-          ?lcopy('No predictions are unlocked for your level in this category.','Pre tvoj level nie sú v tejto kategórii odomknuté predikcie.','Pro tvůj level nejsou v této kategorii odemčené predikce.')
-          :lcopy('No open predictions in this category right now. New predictions are published daily around 06:20.','V tejto kategórii teraz nie sú otvorené predikcie. Nové predikcie zverejňujeme denne okolo 06:20.','V této kategorii teď nejsou otevřené predikce. Nové predikce zveřejňujeme denně kolem 06:20.'));
+      const content=dailyHubEmptyCopy(tab,ent,sourceRows,rows,includedButUnavailable);
+      empty.textContent=content.text;
+      if(content.reset){
+        const reset=document.createElement('button');
+        reset.type='button';reset.className='ux-state-action';reset.dataset.dailyHubReset='';
+        reset.textContent=offerUx('filterReset','Clear filters','Zrušiť filter','Zrušit filtr');
+        empty.append(reset);
+      }
     }
     const first=rows[0]||sourceRows[0];const raw=first?.scheduled_at||first?.date||first?.start_time||first?.start_at||'';const d=raw?new Date(raw):new Date();const dateText=Number.isNaN(d.getTime())?lcopy('Today','Dnes','Dnes'):new Intl.DateTimeFormat(locale==='en'?'en-GB':locale==='cz'?'cs-CZ':'sk-SK',{weekday:'short',day:'numeric',month:'numeric'}).format(d);
     if($('dailyHubMetaDate'))$('dailyHubMetaDate').textContent=dateText;if($('dailyHubToolbarDate'))$('dailyHubToolbarDate').textContent=dateText;
@@ -3766,6 +3818,22 @@
     hub.onclick=event=>{
       const target=event.target instanceof Element?event.target:null;
       if(!target)return;
+      if(target.closest('#dailyHubMoreTabs')){
+        const rail=$('dailyHubTabs');
+        if(!rail)return;
+        const motion=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+        if($('dailyHubMoreTabs').dataset.atEnd==='1')rail.scrollTo({left:0,behavior:motion});
+        else rail.scrollBy({left:Math.max(1,rail.clientWidth-34),behavior:motion});
+        return;
+      }
+      if(target.closest('[data-daily-hub-reset]')){
+        state.dashboardSearch='';state.dailyHubTournament='';state.dailyHubExpanded=false;
+        const input=$('dashboardSearch');if(input)input.value='';
+        renderDailyHub();
+        if(input?.getClientRects().length)input.focus({preventScroll:true});
+        else $('dailyHubTabs')?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
+        return;
+      }
       const tab=target.closest('[data-daily-hub-tab]');
       if(tab){
         // ELITE can inspect ordered locked placeholders. Opening a locked
@@ -3773,7 +3841,9 @@
         if(tab.dataset.upgradePlan&&accountPlan()!=='elite'){
           showAccessHint(tab,tab.dataset.upgradePlan,tab.dataset.upgradeSection||'SEE ALL',true);return;
         }
-        state.dailyHubTab=tab.dataset.dailyHubTab;state.dailyHubExpanded=false;renderDailyHub();return;
+        state.dailyHubTab=tab.dataset.dailyHubTab;state.dailyHubExpanded=false;renderDailyHub();
+        $('dailyHubTabs')?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
+        return;
       }
       const lockedRow=target.closest('tr.hub-row-locked[data-upgrade-plan]');
       if(lockedRow){
@@ -4900,10 +4970,10 @@
         `${other} vyhodnotených publikovaných tipov zodpovedá dátumu/kategórii, ale aktuálne pravidlá nepriraďujú žiadny do ${plan.toUpperCase()}.`,
         `${other} vyhodnocených publikovaných tipů odpovídá datu/kategorii, ale aktuální pravidla nepřiřazují žádný do ${plan.toUpperCase()}.`);
     }
-    if(String(filters?.window||'')==='today')return lcopy(
-      'No published picks have settled in the current 06:00–06:00 betting day. Choose All time to inspect history.',
-      'Pre zvolené filtre nie sú dostupné vyhodnotené predikcie. V dnešnom betting day (06:00–06:00) zatiaľ nie sú vyhodnotené publikované tipy. Históriu zobrazí Celé obdobie.',
-      'V dnešním betting day (06:00–06:00) zatím nejsou vyhodnocené publikované tipy. Historii zobrazí Celé období.');
+    if(String(filters?.window||'')==='today')return offerUx('todayResultsEmpty',
+      'No settled picks match these filters today (06:00–06:00).',
+      'Pre vybrané filtre dnes nie sú vyhodnotené tipy (06:00–06:00).',
+      'Pro vybrané filtry dnes nejsou vyhodnocené tipy (06:00–06:00).');
     return lcopy('No settled published predictions match these filters.',
       'Pre zvolené filtre nie sú dostupné vyhodnotené predikcie.',
       'Pro vybrané filtry nejsou dostupné vyhodnocené publikované tipy.');
@@ -4912,7 +4982,12 @@
   function renderResults(){
     if(state.feed?.results_exclusions_unavailable)return '<div class="state-card" role="alert">Vyhodnotené výsledky sú dočasne nedostupné – prebieha ochranné overenie administrátorských vylúčení. Predikcie zostávajú dostupné.</div>';
     const filters=state.resultsFilters||{},rows=filteredResults(filters),category=filters.category||'all',entries=settledPublishedEntries(rows,category,filters);
-    if(!entries.length){state.resultsPage=0;return `<div class="state-card" role="status">${escapeHtml(emptyResultsExplanation(rows,category,filters))}</div>`;}
+    if(!entries.length){
+      state.resultsPage=0;
+      const offerHistory=String(filters.window||'')==='today'&&!state.feed?.results_archive_unavailable
+        &&!(isAdminAccount()&&filters.membership&&!state.feed?.member_result_rules?.[filters.membership]);
+      return `<div class="state-card ux-empty-results"><div role="status">${escapeHtml(emptyResultsExplanation(rows,category,filters))}</div>${offerHistory?`<button type="button" class="ux-state-action" data-results-show-history hidden>${escapeHtml(offerUx('history','Show history','Zobraziť históriu','Zobrazit historii'))}</button>`:''}</div>`;
+    }
     const allowedSizes=[50,100],pageSize=allowedSizes.includes(Number(state.resultsPageSize))?Number(state.resultsPageSize):50;
     state.resultsPageSize=pageSize;
     const pages=Math.max(1,Math.ceil(entries.length/pageSize));
@@ -5111,6 +5186,18 @@
     [['resultsCategory','category'],['resultsTour','tour'],['resultsSurface','surface']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{state.resultsFilters[key]=el.value;rerender();};});
     document.querySelectorAll('input[name=resultsMembership]').forEach(el=>el.onchange=()=>{state.resultsFilters.membership=el.value;rerender();});
     const period=$('resultsWindow');if(period)period.onchange=()=>{state.resultsFilters.window=period.value||'all';if(state.resultsFilters.window!=='custom'){state.resultsFilters.dateFrom='';state.resultsFilters.dateTo='';}rerender();if(state.resultsFilters.window==='custom')openResultsRange(rerender);};
+    const history=$('routePanel')?.querySelector('[data-results-show-history]');
+    if(history&&period?.querySelector('option[value="all"]')){
+      history.hidden=false;
+      history.onclick=()=>{
+        // Reuse the normal period handler; category, tour, surface and member
+        // access filters stay unchanged.
+        period.value='all';period.onchange();
+        const restored=$('resultsWindow');
+        const mobile=document.querySelector('[data-results-filter-toggle]');
+        (restored?.getClientRects().length?restored:mobile)?.focus({preventScroll:true});
+      };
+    }
     const range=$('resultsDateRange');if(range)range.onclick=()=>openResultsRange(rerender);
     const from=$('resultsDateFrom'),to=$('resultsDateTo'),bettingDay=$('resultsBettingDay');
     if(from)from.onchange=()=>{state.resultsFilters.dateFrom=from.value||'';if(state.resultsFilters.dateTo&&state.resultsFilters.dateFrom>state.resultsFilters.dateTo)state.resultsFilters.dateTo=state.resultsFilters.dateFrom;state.resultsFilters.window='custom';rerender();};

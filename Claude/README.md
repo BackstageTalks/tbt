@@ -190,3 +190,6 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Zber 1. 12. ([run 46567161977](https://github.com/BackstageTalks/tbt/actions/runs/46567161977)): 76 kandidátov, 2 SRL URL skončili chybou → `coverage_truncated` → celý zber odmietnutý. Navyše žiadna z 50 reálnych stránok (Challenger/ITF) neobsahovala trh na esá.
 - Zmena: `srl-*` / „simulated-reality“ cesty sa nikdy nestanú kandidátom ani kategóriou. Pravidlá párovania a odmietania kurzov nezmenené.
 - Testy: test_fortuna_aces_quotes / capture / archive – OK. Stav: PREPARED (PR, nezlúčené).
+## 2026-12-01 – C-017 B: ponuka, pätička, história a verejná ukážka
+
+- Mobilný indikátor ďalších kategórií, rozlíšenie prázdnej ponuky a filtra, skratka na históriu, zarovnaná pätička. Ukážka nevydáva ani neodomyká dnešné tipy. CTA zostáva skryté, kým neexistuje schválený verejný historický záznam s dôkazom vydania a vyhodnotenia.
