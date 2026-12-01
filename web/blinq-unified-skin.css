@@ -458,3 +458,27 @@ body#blinqPremium.blinq-route:not(.blinq-admin) .results-category-options {
 .point-analysis section { min-width: 0; padding: .8rem; background: #ffffff09; border-radius: .65rem; overflow-wrap: anywhere; }
 .point-analysis section p { margin: .35rem 0; }
 .point-analysis small { color: #bddbca; }
+
+/* Daily-board continuation and empty-state actions share the existing palette. */
+body#blinqPremium #dailyHub .daily-more-tabs[hidden],
+body#blinqPremium .ux-state-action[hidden]{display:none!important}
+body#blinqPremium #dailyHub .daily-toolbar:has(.daily-more-tabs:not([hidden])){
+  display:flex!important;align-items:center!important;gap:4px!important;
+}
+body#blinqPremium #dailyHub .daily-more-tabs{
+  display:inline-grid;place-items:center;flex:none;width:44px;height:44px;padding:0;
+  border:1px solid rgba(105,216,172,.38);border-radius:11px;
+  color:#b8f5d7;background:#0b2920;font:700 25px/1 system-ui,sans-serif;cursor:pointer;
+}
+body#blinqPremium #dailyHub .daily-more-tabs:focus-visible,
+body#blinqPremium .ux-state-action:focus-visible{outline:2px solid #6be4ad;outline-offset:2px}
+body#blinqPremium .ux-state-action{
+  min-height:44px;margin:10px 0 0;padding:7px 13px;border:1px solid #3c8767;
+  border-radius:8px;color:#c3f5dc;background:#0b2920;font:600 14px/1.35 system-ui,sans-serif;
+  cursor:pointer;
+}
+body#blinqPremium #dailyHubEmpty .ux-state-action{display:block;margin-inline:auto}
+@media(min-width:901px){
+  body#blinqPremium #dailyHub .daily-more-tabs{display:none!important}
+  body#blinqPremium #dailyHub .daily-toolbar:has(.daily-more-tabs:not([hidden])){gap:0!important}
+}
