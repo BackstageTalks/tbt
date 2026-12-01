@@ -199,3 +199,8 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Vždy čaká na vlastníka: zmeny v `.github/`, `api/tbt/models/`, model training/lab/kalibrácia, `dashboard_kpis.py`, champion/promotion skripty, `morning_clock.py`; draft; štítok `hold`.
 - Potrebuje secret `AUTOMERGE_TOKEN` (fine-grained PAT: Contents + Pull requests read/write na `tbt`), aby zlúčenie spustilo nasadenie. Kód PR sa vo workflowe nespúšťa.
 - Stav: PREPARED.
+## 2026-12-01 – C-018: pripomienky zápasov pri zatvorenej appke
+
+- Výlučne vydané a oprávnené zápasy, opt-in a 0/15/30/60 min; 15 min je predvolená voľba, prepínač je vypnutý. Serverový tick, trvalé neduplikovanie a pôvodný Web Push; žiadne platené provider volanie.
+- Retry tick nepočíta existujúci atómový receipt ako nový pokus o push. Kontroly kandidátov, nové odoslania aj pracovný čas majú oddelené stropy.
+- Funkcia ostáva vypnutá do preukázaného zapojenia externého serverového plánovača. Pozri `docs/MATCH_REMINDERS_OPERATIONS.md`; pred potvrdením doručenia treba skutočný test so zatvorenou aplikáciou.

@@ -987,11 +987,17 @@
   async function pushConfig() {
     return apiWithSession('/api/v1/push/config');
   }
-  async function pushSubscribe(subscription) {
-    return apiWithSession('/api/v1/push/subscription', {method: 'POST', body: JSON.stringify({subscription})});
+  async function pushPreferences(endpoint) {
+    return apiWithSession('/api/v1/push/preferences', {method:'POST', body:JSON.stringify({endpoint})});
   }
-  async function pushUnsubscribe(endpoint) {
-    return apiWithSession('/api/v1/push/subscription', {method: 'DELETE', body: JSON.stringify({endpoint: String(endpoint || '')})});
+  async function pushSubscribe(subscription, options={}) {
+    return apiWithSession('/api/v1/push/subscription', {method:'POST', body:JSON.stringify({subscription,...options})});
+  }
+  async function pushUnsubscribe(endpoint, channel) {
+    return apiWithSession('/api/v1/push/subscription', {method:'DELETE', body:JSON.stringify({endpoint:String(endpoint||''),channel})});
+  }
+  async function pushReminderTest(endpoint) {
+    return apiWithSession('/api/v1/push/match-reminder-test', {method:'POST', body:JSON.stringify({endpoint})});
   }
   async function adminUploadMedia(file, scope = 'banner') {
     const s = await restore();
@@ -1064,7 +1070,7 @@
     adminResultTestExclusions, adminSetResultTestExclusions,
     adminDiagnostics, adminApiCollection, adminModelCalibration, adminModelLab, adminModelTraining, adminPickDiagnostics, adminOfferFlags, adminOfferShadow, adminUsers, adminAccountAudit, adminAccountTelemetry, adminSetTelemetryRetention, adminClearTelemetry, adminSetAccountActivityRetention, adminClearAccountActivity, adminConfirmTelegramCleanup, adminUpdateAccess, adminUpdateMetadata, adminUpdateUserProfile, adminDeleteUser,
     runtimeUiConfig, contentNews, comparatorPlayers, comparatorCompare,
-    bannerEvent, adminSaveUiConfig, adminUiSnapshots, adminUiSnapshot, pushConfig, pushSubscribe, pushUnsubscribe, adminUploadMedia, adminUploadInsightMedia, insightMedia, clear,
+    bannerEvent, adminSaveUiConfig, adminUiSnapshots, adminUiSnapshot, pushConfig, pushPreferences, pushSubscribe, pushUnsubscribe, pushReminderTest, adminUploadMedia, adminUploadInsightMedia, insightMedia, clear,
     sessionStorageKeys, sessionEpochKey,
   };
 })();

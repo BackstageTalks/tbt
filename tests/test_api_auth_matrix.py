@@ -36,6 +36,8 @@ OTHER = {
     "v1/live-radar": "_verified_user",
     "v1/push/config": "_verified_user",
     "v1/push/subscription": "_verified_user",
+    "v1/push/preferences": "_verified_user",
+    "v1/push/match-reminder-test": "_verified_user",
     "v1/project-groups": "_verified_user",
     "v1/project-groups/{group_id}/join": "_verified_user",
     "v1/insights": "_verified_user",

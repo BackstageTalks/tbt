@@ -12002,3 +12002,10 @@ body#blinqPremium .site-footer-minimal .footer-right{
     box-shadow:none!important;
   }
 }
+
+[data-match-reminders] small{display:block;color:#a6bbc3;font-size:.8rem;margin-top:.5rem}
+[data-match-reminders] .account-push-actions label{display:flex;align-items:center;gap:.45rem;min-height:44px;color:#effefa}
+[data-match-reminders] [data-reminder-toggle]{width:20px;height:20px;accent-color:#79e8c3}
+[data-match-reminders] [data-reminder-lead]{width:auto;max-width:100%;min-height:44px;background:#102331;color:#edfff8;border:1px solid #537579;border-radius:.5rem}
+@media(max-width:480px){[data-match-reminders] .account-push-actions label{flex-wrap:wrap}}
+#accountDialog [data-match-reminders]{margin-top:12px}
