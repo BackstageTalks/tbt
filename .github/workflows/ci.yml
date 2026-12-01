@@ -578,6 +578,7 @@ jobs:
           test -s api/data/feed.json
           python scripts/verify_presentation_feed.py api/data/feed.json --summary
           if [[ "$GITHUB_EVENT_NAME" == "push" && "$(git log -1 --format=%s)" == *"[verify-draw]"* ]]; then
+            python -m pip install -c api/requirements.txt azure-storage-blob
             PYTHONPATH=api python - <<'PYDRAW'
           from datetime import datetime
           from pathlib import Path
