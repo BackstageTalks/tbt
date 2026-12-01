@@ -186,6 +186,10 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Návrat: odstrániť variant z `VARIANTS`; produkcia sa nemení.
 - T24 kurzy: `odds_t24.py` + workflow `odds-t24-capture.yml` (11:17–17:17, 1 volanie RapidAPI/beh) zamrazí kurzy zajtrajška do tbt-data `odds_t24/DÁTUM.json` (prvý kurz vyhráva). Ranný beh ich pripojí (`player{1,2}_t24_odds`) a Istota porovná T24 vs ranný kurz. Chyba T24 nikdy nezastaví beh.
 
+## 2026-12-01 · Fortuna esá: vylúčenie SRL (virtuálne zápasy)
+- Zber 1. 12. ([run 46567161977](https://github.com/BackstageTalks/tbt/actions/runs/46567161977)): 76 kandidátov, 2 SRL URL skončili chybou → `coverage_truncated` → celý zber odmietnutý. Navyše žiadna z 50 reálnych stránok (Challenger/ITF) neobsahovala trh na esá.
+- Zmena: `srl-*` / „simulated-reality“ cesty sa nikdy nestanú kandidátom ani kategóriou. Pravidlá párovania a odmietania kurzov nezmenené.
+- Testy: test_fortuna_aces_quotes / capture / archive – OK. Stav: PREPARED (PR, nezlúčené).
 ## 2026-12-01 – C-018: pripomienky zápasov pri zatvorenej appke
 
 - Výlučne vydané a oprávnené zápasy, opt-in a 0/15/30/60 min; 15 min je predvolená voľba, prepínač je vypnutý. Serverový tick, trvalé neduplikovanie a pôvodný Web Push; žiadne platené provider volanie.
