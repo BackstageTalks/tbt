@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 from tbt.services.entitlements import _daily_rows
 from tbt.services.feed import main_tour_aces
 from ace_working_odds import PRICE_BASIS, working_ace_odds, selected_ace_odds, verified_ace_odds, eligible_local_ace_projection
+from offer_start_check import guard_telegram_starts
 TZ=ZoneInfo("Europe/Bratislava")
 SECTIONS={"top":"top_daily_picks","value":"value_picks","aces":"ace_picks"}
 LABELS={"top":"🏆 TOP","value":"💎 VALUE","aces":"🎯 ACES"}
@@ -785,6 +786,8 @@ def prepare(a):
                 raise RuntimeError("FREE ESÁ missing unique confirmed ATP/WTA O/U")
             sent_rows.append(result_reference(exact[0],"free_aces"))
     if not sent_rows:raise RuntimeError("No exact Telegram rows to evaluate")
+    if not repost:
+        guard_telegram_starts(sent_rows, betting_day=day(now), now=now)
     if repost:
         original=previous["rows"]
         if ace_ou_reissue:
@@ -833,6 +836,18 @@ def send(a):
     raw_now=getattr(a,"now","")
     now=stamp(raw_now) if raw_now else datetime.now(timezone.utc)
     reserved_id=(Path(a.output)/"ready").read_text(encoding="utf-8").strip()
+    # Result/reformat deliveries are not newly issued picks.
+    is_new_offer = re.fullmatch(r"([0-9]{4}-[0-9]{2}-[0-9]{2}):(?:daily|schedule|manual):[^:]+", reserved_id)
+    reserved_rows = None
+    if is_new_offer:
+        if is_new_offer[1] != day(now):
+            raise RuntimeError("Telegram offer reservation belongs to a different day")
+        frozen_state = load(Path(a.output)/"state.json")
+        entry = (frozen_state.get("attempts") or {}).get(reserved_id) or {}
+        if entry.get("status") != "reserved":
+            raise RuntimeError("Telegram offer reservation is not pending")
+        reserved_rows = entry.get("rows")
+        guard_telegram_starts(reserved_rows, betting_day=is_new_offer[1], now=now)
     if (day(now)>=EXACT_DAILY_FENCE_FROM and reserved_id.startswith(day(now)+":")
             and ":repost:" not in reserved_id):
         current=snapshot(Path(a.output)/"final-check")
@@ -871,6 +886,9 @@ def send(a):
         entities=telegram_link_entities(item["text"])
         if entities:
             body["entities"]=json.dumps(entities,ensure_ascii=False)
+        if is_new_offer:
+            send_at = stamp(raw_now) if raw_now else datetime.now(timezone.utc)
+            guard_telegram_starts(reserved_rows, betting_day=is_new_offer[1], now=send_at)
         req=urllib.request.Request("https://api.telegram.org/bot"+token+"/sendMessage",data=urllib.parse.urlencode(body).encode(),method="POST")
         try:
             with urllib.request.urlopen(req,timeout=30) as f: answer=json.loads(f.read(16384))

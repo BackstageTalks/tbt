@@ -8,6 +8,12 @@
 - Voliteľný Fortuna `detail_scan` obsahuje skutočné `urls`, `scanned_urls`, pred detailom overené `bindings` (URL + dvojica hráčov + plánovaný čas) a pôvodný `limit`. Replay porovná prioritný výber pri tom istom limite s reálne otvorenými detailmi; na chýbajúce detaily nesiaha. Bez úplného súpisu neodvodzuje odrezané zápasy z rozdielu medzi počtom odkazov a detailov.
 - Počty dôvodov sa na úrovni zápasu deduplikujú, ale môžu sa prekrývať. `qualified` a `issued` sú oddelené. Neoverený celý deň sa nepočíta ako nula. Živý 7-dňový výsledok vyžaduje presné denné súkromné vstupy, nie pôvodný súhrn N+ kandidátov.
 - Úplne oddelené private freeze: zámer pred cenami z existujúceho ranného výberu a skutočný inventár otvorených URL z existujúceho Fortuna zberu sa spájajú podľa dňa a overenej identity behov. Trace je zviazaný s originálnym reportom SHA-256. Jeden zápis pre presný run/attempt, read-back z explicitne overeného private `BackstageTalks/tbt-data`, pod `research/ace-pairing-shadow/`; žiadne dáta v public Actions artefaktoch navyše. Výpadok freeze sa hlási oddelene a nemení vydávanie. Neotvorené URL bez overenej identity sú neznáme, nie odhadnuté z názvu. Aktuálne neúplná dostupnosť Fortuny môže zabrániť siedmim úplným dňom aj pri funkčnom freeze.
+## 2026-12-01 – C-014: audit štartov vydaných tipov
+
+- Ranné potvrdenie po presnom deploy read-backu kontroluje nemenný snapshot TOP, VALUE a ESÁ a SHA väzbu na uložený ledger. Porovnáva čas štartu s pôvodným časom vydania konkrétneho tipu a s hranicou 06:01 Bratislava. Chýbajúci/konfliktný údaj nie je stav VERIFIED; porušenie zlyhá a vyvolá existujúci alarm. Ponuka ostáva bez zmeny.
+- Nové ponuky do Telegramu kontrolujú štart pri rezervácii a tesne pred odoslaním. Archivované výsledky a výslovne schválené historické formátové reissue nie sú nové tipy.
+- Verejné logy majú len agregáty. Na autorizovaných lokálnych kópiách skontrolovaných artefaktov možno spustiť `scripts/offer_start_check.py --snapshot … --ledger … --private-report …`. Voliteľný výstup s dotknutými ID nikdy nenahrávať do verejného repa ani artifactu. Bez nových provider volaní alebo zmien modelu/KPI.
+
 
 ## 2026-12-01 – C-017 A: pavúk a rozhranie Admin
 
