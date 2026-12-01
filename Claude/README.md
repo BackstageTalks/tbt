@@ -217,3 +217,8 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Výlučne vydané a oprávnené zápasy, opt-in a 0/15/30/60 min; 15 min je predvolená voľba, prepínač je vypnutý. Serverový tick, trvalé neduplikovanie a pôvodný Web Push; žiadne platené provider volanie.
 - Retry tick nepočíta existujúci atómový receipt ako nový pokus o push. Kontroly kandidátov, nové odoslania aj pracovný čas majú oddelené stropy.
 - Funkcia ostáva vypnutá do preukázaného zapojenia externého serverového plánovača. Pozri `docs/MATCH_REMINDERS_OPERATIONS.md`; pred potvrdením doručenia treba skutočný test so zatvorenou aplikáciou.
+
+## 2026-12-01 · CI na main sa už neruší (poškodený release)
+- 13:37 UTC: rýchle zlúčenia za sebou zrušili beh CI na `main` (`cancel-in-progress: true`) počas swapu `tbt-predictions-v1`. Release ostal bez `_tbt_bundle_manifest.json` (txn `7c3fcab3…`) a ďalšie CI/deploy padajú.
+- Oprava: na `main` sa beh neruší, PR vetvy áno. Obnovu releasu robí existujúci workflow `prediction-release-recovery.yml` alebo ranný refresh (`ensure_prediction_release.py`).
+- Stav: PREPARED.

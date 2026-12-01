@@ -30,7 +30,10 @@ permissions:
 
 concurrency:
   group: tbt-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a main run: its deploy job swaps the private prediction
+  # release, and a cancel mid-swap left tbt-predictions-v1 without its bundle
+  # manifest (txn 7c3fcab3…, 2026-12-01 13:37 UTC). PR branches still cancel.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   checks:
