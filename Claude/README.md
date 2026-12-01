@@ -193,6 +193,12 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 ## 2026-12-01 – C-017 B: ponuka, pätička, história a verejná ukážka
 
 - Mobilný indikátor ďalších kategórií, rozlíšenie prázdnej ponuky a filtra, skratka na históriu, zarovnaná pätička. Ukážka nevydáva ani neodomyká dnešné tipy. CTA zostáva skryté, kým neexistuje schválený verejný historický záznam s dôkazom vydania a vyhodnotenia.
+
+## 2026-12-01 · Auto-merge pre claude/* a codex/* PR
+- Workflow `claude-codex-auto-merge.yml` zapne GitHub auto-merge (squash) na PR z `claude/*` a `codex/*`. Zlúči sa až po povinnej kontrole `checks` (branch protection `main`).
+- Vždy čaká na vlastníka: zmeny v `.github/`, `api/tbt/models/`, model training/lab/kalibrácia, `dashboard_kpis.py`, champion/promotion skripty, `morning_clock.py`; draft; štítok `hold`.
+- Potrebuje secret `AUTOMERGE_TOKEN` (fine-grained PAT: Contents + Pull requests read/write na `tbt`), aby zlúčenie spustilo nasadenie. Kód PR sa vo workflowe nespúšťa.
+- Stav: PREPARED.
 ## 2026-12-01 – C-018: pripomienky zápasov pri zatvorenej appke
 
 - Výlučne vydané a oprávnené zápasy, opt-in a 0/15/30/60 min; 15 min je predvolená voľba, prepínač je vypnutý. Serverový tick, trvalé neduplikovanie a pôvodný Web Push; žiadne platené provider volanie.
