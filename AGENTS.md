@@ -33,6 +33,11 @@ Applies to work on BackstageTalks/tbt and BackstageTalks/tbt-data. This document
 - New point-by-point / same-match stats belong to post-match history and may only influence *subsequent* pre-match feature calculations. Historical odds require reliable pre-start timestamps.
 - Do not delete a sole raw source, uncertain identity or quarantined conflict. Delete only hash-identical proven redundant transient copies after verified durable backup and dependency check.
 
+## Per-PR change notes
+
+- Add one new `Claude/log/YYYY-MM-DD-short-name.md` per PR, with a concise change, test evidence, risk, and rollback. Use a unique file instead of appending to `Claude/README.md`. Its existing history is archival; only the index may change when the index itself needs maintenance. Existing records stay where they are. Never include private data or secrets.
+- Before handoff, check the exact PR diff with `python scripts/check_claude_change_log.py <base-ref> <head-ref>`. Use `--allow-index-edit` only for an explicitly reviewed change to the index.
+
 ## Reporting template (compact, not status theatre)
 
 **State:** VERIFIED / PERSISTED_UNVERIFIED / PREPARED / EXECUTING / BLOCKED.
