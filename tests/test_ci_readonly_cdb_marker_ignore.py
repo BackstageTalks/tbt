@@ -17,7 +17,8 @@ def test_main_ci_ignores_only_verified_readonly_cdb_audit_marker():
     # Mixed source + request changes must still trigger ordinary application CI.
     assert "  pull_request:" in ci
     assert "  workflow_dispatch:" in ci
-    assert "cancel-in-progress: true" in ci
+    # Superseded PR runs still cancel; main runs never cancel mid release swap.
+    assert "cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}" in ci
 
 
 def test_guarded_cdb_workflows_still_receive_their_own_marker_push():
