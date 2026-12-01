@@ -468,8 +468,9 @@
     if (flag) line.insertAdjacentHTML('beforeend', flag);
     const rank = Number(meta.rank || player?.rank);
     if (Number.isInteger(rank) && rank > 0) name.append(element('small', ' #' + rank, 'bracket-rank'));
-    if (!value && !match.winner_id && Number.isFinite(meta.odds)) {
-      score.textContent = copy('Kurz', 'Odds') + ' ' + meta.odds.toFixed(2);
+    const odds = meta.odds ?? player?.match_winner_odds;
+    if (!value && !match.winner_id && Number.isFinite(odds) && odds > 1) {
+      score.textContent = copy('Kurz', 'Odds') + ' ' + odds.toFixed(2);
     }
     line.append(name, score);
     return line;
