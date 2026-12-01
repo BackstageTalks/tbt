@@ -187,7 +187,7 @@ def test_summary_is_full_edition_and_deduplicates_visible_matches_without_hiding
     result = visible(snapshot)
     summary = result["prediction_summary"]
     assert summary == {"correct": 3, "incorrect": 1, "evaluated": 4, "pending": 1, "excluded": 1,
-                       "recorded": 6, "without_prediction": 1, "rate": .75,
+                       "recorded": 6, "without_prediction": 1, "rate": .75, "yield_units": None, "yield_sample": 0,
                        "first_frozen_at": NOW.isoformat(), "last_frozen_at": NOW.isoformat()}
     assert result["tournament_stats"][0]["items"][0]["value"] == "75,0 %"
     del matches[:4]
@@ -552,3 +552,15 @@ def test_invalid_receipt_cannot_be_replaced_or_improve_accuracy():
     assert record(snapshot)["outcome_reason"] == "invalid_prediction_record"
     assert visible(snapshot)["prediction_summary"]["excluded"] == 1
     assert visible(snapshot)["prediction_summary"]["evaluated"] == 0
+
+def test_tournament_yield_freezes_selected_side_and_uses_only_priced_settlements():
+    snapshot, events = fixture(4)
+    feed = {"upcoming": [{"event_id": str(i), "player1": {"id": "20"}, "player2": {"id": "10"},
+                          "match_winner_market": {"player1_odds": 1.4, "player2_odds": 2.6,
+                                                  "captured_at": NOW.isoformat()}} for i in (1, 2, 4)]}
+    update(snapshot, events, feed=feed)
+    receipt_fixture(snapshot)
+    update(snapshot, statuses={"1": terminal(), "2": terminal("20", status="loss"), "3": terminal()}, at=END)
+    summary = visible(snapshot)["prediction_summary"]
+    assert summary["evaluated"] == 3 and summary["pending"] == 1
+    assert summary["yield_sample"] == 2 and summary["yield_units"] == .6

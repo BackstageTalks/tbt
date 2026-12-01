@@ -132,20 +132,33 @@
       Math.abs(summary.rate - summary.correct / summary.evaluated) <= .00001;
   }
 
+  function yieldText(summary) {
+    if (!summary?.yield_sample || !Number.isFinite(summary.yield_units)) {
+      return '—';
+    }
+    const units = summary.yield_units;
+    const value = new Intl.NumberFormat(document.documentElement.lang || 'sk', {
+      minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero',
+    }).format(units);
+    return value + ' u';
+  }
+
   function predictionSummary(summary) {
     if (!validPredictionSummary(summary)) return null;
     const panel = element('section', '', 'bracket-prediction-summary');
     panel.setAttribute('aria-label', copy('Úspešnosť predikcií v turnaji', 'Tournament prediction accuracy', 'Úspěšnost predikcí v turnaji'));
     const main = element('div', '', 'bracket-summary-main');
-    const result = element('div');
-    result.append(element('p', copy('Úspešnosť v turnaji', 'Tournament accuracy', 'Úspěšnost v turnaji'), 'bracket-summary-label'),
-      element('strong', summary.rate === null ? '—' : percent(summary.rate), 'bracket-summary-rate'));
-    const sample = element('div', '', 'bracket-summary-sample');
-    sample.append(element('strong', summary.evaluated ? copy(
-      `${summary.correct} z ${summary.evaluated} vyhodnotených`, `${summary.correct} of ${summary.evaluated} evaluated`, `${summary.correct} z ${summary.evaluated} vyhodnocených`,
-    ) : copy('Zatiaľ bez vyhodnotených predikcií', 'No evaluated predictions yet', 'Zatím bez vyhodnocených predikcí')),
-    element('span', copy('Vyhodnotené predikcie', 'Evaluated predictions', 'Vyhodnocené predikce')));
-    main.append(result, sample);
+    const result = element('div', '', 'bracket-summary-result');
+    const {correct, evaluated} = summary;
+    const correctLabel = correct === 1 ? 'správna' : correct >= 2 && correct <= 4 ? 'správne' : 'správnych';
+    const needsVowel = /^(?:1[467]$|[467]|100$)/.test(String(evaluated));
+    result.append(element('strong', summary.rate === null ? '—' : percent(summary.rate), 'bracket-summary-rate'),
+      element('span', evaluated ? copy(
+        `${correct} ${correctLabel} ${needsVowel ? 'zo' : 'z'} ${evaluated}`,
+        `${correct} correct out of ${evaluated}`,
+        `${correct} správně ${needsVowel ? 'ze' : 'z'} ${evaluated}`,
+      ) : copy('Zatiaľ bez vyhodnotených predikcií', 'No evaluated predictions yet', 'Zatím bez vyhodnocených predikcí'), 'bracket-summary-sample'));
+    main.append(element('p', copy('Úspešnosť predikcií', 'Prediction accuracy', 'Úspěšnost predikcí'), 'bracket-summary-label'), result);
     const counts = element('dl', '', 'bracket-summary-counts');
     const labels = [
       ['correct', copy('Správne', 'Correct', 'Správně')], ['incorrect', copy('Nesprávne', 'Incorrect', 'Nesprávně')],
@@ -159,7 +172,18 @@
     const footer = element('div', '', 'bracket-summary-footer');
     footer.append(element('span', copy('Bez predikcie: ', 'No prediction: ', 'Bez predikce: ') + summary.without_prediction),
     element('div', '', 'bracket-summary-actions'));
-    panel.append(main, counts, footer);
+    const metrics = element('div', '', 'bracket-summary-metrics');
+    const balance = element('div');
+    balance.append(element('p', copy('Skóre', 'Record', 'Skóre'), 'bracket-figure-label'),
+      element('strong', correct + '–' + summary.incorrect, 'bracket-summary-figure'));
+    balance.title = copy('Správne – nesprávne tipy', 'Correct – incorrect picks', 'Správné – nesprávné tipy');
+    const gain = element('div');
+    gain.append(element('p', 'Yield', 'bracket-figure-label'),
+      element('strong', yieldText(summary), 'bracket-summary-figure'),
+      element('small', copy('Tipy s kurzom', 'Picks with odds', 'Tipy s kurzem') + ' ' + (summary.yield_sample || 0) + '/' + evaluated, 'bracket-figure-sample'));
+    gain.title = copy('Čistý zisk pri vklade 1 u na tip s uloženým kurzom', 'Net profit at 1 u per pick with recorded odds', 'Čistý zisk při vkladu 1 u na tip s uloženým kurzem');
+    metrics.append(main, balance, gain);
+    panel.append(metrics, counts, footer);
     return panel;
   }
 
@@ -332,7 +356,7 @@
     } };
   }
 
-  function roundNavigation(view, panel, viewport, columns, rounds) {
+  function roundNavigation(view, toolbar, viewport, columns, rounds) {
     const nav = element('nav', '', 'bracket-round-nav');
     nav.setAttribute('aria-label', copy('Kolá turnaja', 'Tournament rounds', 'Kola turnaje'));
     let selected = Math.min(view.position?.round || 0, rounds.length - 1);
@@ -412,7 +436,7 @@
         viewport.scrollTop = 0;
       }
     });
-    panel.insertBefore(nav, viewport);
+    toolbar.prepend(nav);
     const savedLeft = view.position?.left || 0;
     viewport.scrollLeft = savedLeft;
     select(selected);
@@ -468,8 +492,9 @@
     if (flag) line.insertAdjacentHTML('beforeend', flag);
     const rank = Number(meta.rank || player?.rank);
     if (Number.isInteger(rank) && rank > 0) name.append(element('small', ' #' + rank, 'bracket-rank'));
-    if (!value && !match.winner_id && Number.isFinite(meta.odds)) {
-      score.textContent = copy('Kurz', 'Odds') + ' ' + meta.odds.toFixed(2);
+    const odds = meta.odds ?? player?.match_winner_odds;
+    if (!value && !match.winner_id && Number.isFinite(odds) && odds > 1) {
+      score.textContent = copy('Kurz', 'Odds') + ' ' + odds.toFixed(2);
     }
     line.append(name, score);
     return line;
@@ -924,13 +949,6 @@
     panel.tabIndex = 0;
     panel.dataset.bracketFocus = 'tournament-panel';
     view.root.append(bracketTabs(view, tournaments, current, panel), panel);
-    const header = element('header', '', 'bracket-heading');
-    const intro = element('div');
-    intro.append(element('p', title(), 'bracket-eyebrow'), element('h1', current.name || copy('Turnaj', 'Tournament')));
-    header.append(intro);
-    const legend = element('span', copy('Víťaz zápasu', 'Match winner', 'Vítěz zápasu'), 'bracket-legend');
-    header.append(legend);
-    panel.append(header);
     const summary = view.analysisAllowed !== false ? predictionSummary(current.prediction_summary) : null;
     if (summary) panel.append(summary);
     if (view.analysisAllowed !== false) {
@@ -948,12 +966,6 @@
     selectedDraw = draw.id;
     const positionKey = selectedTournament + '/' + selectedDraw;
     if (view.position?.key !== positionKey) view.position = null;
-    if (draw.partial) {
-      panel.append(element('p', copy(
-        'Neúplný žreb', 'Partial draw', 'Neúplný los',
-      ), 'bracket-status bracket-partial'));
-    }
-
     if (current.draws.length > 1) {
       const draws = current.draws.map((item, index) => ({
         ...item, name: item.name || copy('Žreb ', 'Draw ', 'Los ') + (index + 1),
@@ -969,7 +981,11 @@
       panel.append(controls);
     }
     if (!draw.rounds.length) {
-      panel.append(element('p', copy('Zápasy ešte neboli zverejnené.', 'Matches have not been published yet.', 'Zápasy ještě nebyly zveřejněny.'), 'bracket-status'));
+      panel.append(element('p', draw.partial ? copy(
+        'Neúplný žreb · zápasy ešte neboli zverejnené.',
+        'Partial draw · matches have not been published yet.',
+        'Neúplný los · zápasy ještě nebyly zveřejněny.',
+      ) : copy('Zápasy ešte neboli zverejnené.', 'Matches have not been published yet.', 'Zápasy ještě nebyly zveřejněny.'), 'bracket-status'));
       restoreFocus();
       return;
     }
@@ -1052,9 +1068,21 @@
       columns.append(column);
     }
     viewport.append(columns);
+    const toolbar = element('div', '', 'bracket-round-toolbar');
+    if (columns.querySelector('.bracket-winner')) {
+      toolbar.append(element('span', copy('Víťaz zápasu', 'Match winner', 'Vítěz zápasu'), 'bracket-legend'));
+    }
+    panel.append(toolbar);
+    if (draw.partial) {
+      panel.append(element('p', copy(
+        'Neúplný žreb · zobrazené sú dostupné zápasy',
+        'Partial draw · showing available matches',
+        'Neúplný los · zobrazeny jsou dostupné zápasy',
+      ), 'bracket-round-context bracket-partial'));
+    }
     panel.append(viewport);
     view.lines = connectMatches(columns, matchCards);
-    view.navigation = roundNavigation(view, panel, viewport, columns, draw.rounds);
+    view.navigation = roundNavigation(view, toolbar, viewport, columns, draw.rounds);
     restoreFocus();
   }
 

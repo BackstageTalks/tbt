@@ -23,6 +23,7 @@ from tbt.services.bracket import (
     BRATISLAVA, build_feed as build_bracket_feed, load_bracket_snapshot,
     prediction_summary, public_brackets, save_bracket_snapshot, settle_draws, update_bracket_predictions,
 )
+from tbt.services.bracket_presentation import enrich_draws, load_index as load_bracket_index
 from tbt.services.bracket_observations import ObservedBracketEvents
 from tbt.services.bracket_discovery import discover_bracket_events
 from tbt.errors import ConfigurationError, ProviderError
@@ -2057,6 +2058,7 @@ def tournament_brackets(req):
         payload = public_brackets(
             load_bracket_snapshot(), datetime.now(BRATISLAVA).date(), analysis_allowed=analysis_allowed,
         )
+        enrich_draws(payload, load_bracket_index(FEED.with_name("bracket-presentation.json")))
         payload["analysis_allowed"] = analysis_allowed
         return response(payload)
     except Exception:

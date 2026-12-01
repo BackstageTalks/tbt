@@ -14,6 +14,7 @@ from pathlib import Path
 
 from _bootstrap import ROOT
 from release_store import ReleaseStore
+from tbt.services.bracket_presentation import build_index as build_bracket_index
 from tbt.services.feed import empty_feed, read_feed, sanitize_public_results
 from tbt.services.comparator_index import build_comparator_index
 from tbt.services.countries import normalize_country_code
@@ -658,6 +659,7 @@ def main() -> None:
     (ROOT / "api/data/comparator-serving.sqlite3").unlink(missing_ok=True)
     repository = os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data")
 
+    bracket_profiles = {}
     payload = empty_feed()
     if os.getenv("GH_TOKEN"):
         # Verify/download the complete private prediction candidate in cache.
@@ -717,6 +719,10 @@ def main() -> None:
                 ), sort_keys=True,
             ))
             payload = _attach_player_assets(payload, repository)
+            if (payload.get("player_assets") or {}).get("available"):
+                bracket_profiles, _ = _load_player_profiles(
+                    ROOT / ".cache/tbt/deploy-player-assets" / PLAYER_PROFILE_ASSET
+                )
             if telegram_state is not None:
                 bridged = overlay_confirmed_telegram_aces_ou(payload, telegram_state)
                 links = []
@@ -743,6 +749,10 @@ def main() -> None:
 
     # If no private prediction candidate exists, overwrite any checked-in stale
     # snapshot with an honest empty feed instead of silently deploying it.
+    target.with_name("bracket-presentation.json").write_text(
+        json.dumps(build_bracket_index(bracket_profiles, payload), separators=(",", ":"), allow_nan=False),
+        encoding="utf-8",
+    )
     target.write_text(
         json.dumps(payload, ensure_ascii=False, allow_nan=False),
         encoding="utf-8",
