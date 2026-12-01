@@ -10860,6 +10860,36 @@ body#blinqPremium.blinq-admin .admin-guide-map-group button small{
 body#blinqPremium.blinq-admin .admin-guide-map-group button:hover{
   border-color:#55cf9f;background:#0e3a2f
 }
+/* One title and one non-publishing help action across the Admin console. */
+body#blinqPremium.blinq-admin .lean-admin-console .admin-workarea-head.admin-heading-compact{
+  display:grid!important;grid-template-columns:minmax(0,1fr) max-content;align-items:center!important;
+  gap:6px 12px!important;padding:10px 14px!important;
+}
+body#blinqPremium.blinq-admin .admin-heading-copy{min-width:0}
+body#blinqPremium.blinq-admin .admin-ux-heading .admin-topic-heading{margin:0 0 4px;font-size:16px;line-height:1.2;color:#edf8f3}
+body#blinqPremium.blinq-admin .admin-heading-note{grid-column:1/-1}
+body#blinqPremium.blinq-admin .admin-heading-help [data-admin-guide-toggle]{
+  min-height:40px;padding:0 10px;border:1px solid #39745e;border-radius:8px;background:#0a2b27;
+  color:#c9f3de;font:inherit;font-weight:650;cursor:pointer;
+}
+body#blinqPremium.blinq-admin .admin-heading-help [data-admin-guide-toggle]:hover{
+  border-color:#70dcb0;background:#103b32;
+}
+body#blinqPremium.blinq-admin .admin-console-accounts .admin-panel-v685{padding:10px 14px 14px!important}
+body#blinqPremium.blinq-admin .admin-accounts-overview{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0;
+}
+body#blinqPremium.blinq-admin .admin-user-savebar-simple #adminAccountSaveScope{
+  min-width:0;color:#a6c1b6;font-size:12px;line-height:1.35;
+}
+body#blinqPremium.blinq-admin .admin-user-savebar-simple .form-message:empty{position:absolute}
+body#blinqPremium.blinq-admin .admin-user-savebar-simple .form-message{font-size:12px!important}
+body#blinqPremium.blinq-admin .admin-user-savebar-simple .btn{min-height:44px!important}
+@media(max-width:900px){
+  body#blinqPremium.blinq-admin .lean-admin-console .admin-workarea-head.admin-heading-compact{padding-inline:6px!important}
+  body#blinqPremium.blinq-admin .admin-heading-help [data-admin-guide-toggle]{min-height:44px}
+}
+
 body#blinqPremium.blinq-admin .admin-nav-toolbar [data-admin-guide-toggle]{
   border-color:#346d58;color:#c9f3de
 }

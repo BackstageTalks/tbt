@@ -1,5 +1,10 @@
 # Claude – poznámky k úpravám BlinQ
 
+## 2026-12-01 – C-017 A: pavúk a rozhranie Admin
+
+- Jedna vizuálna hierarchia pre turnaj a sekcie Adminu, legenda/čiastočný žreb pri kolách, kompaktné súhrny a zrozumiteľne oddelené Uložiť zmeny účtu a Publikovať. Logika modelu, výsledkov, prístupu a KPI sa nemení.
+
+
 ## 2026-11-23 – Esá line-first kandidát (PR, champion nezmenený)
 
 - `scripts/aces_line_first.py`: samostatný kandidát z overeného existujúceho Prop-Line archívu. Model počíta oba hráčske počty, aj keď sa ich projekcie zhodujú; nepoužíva shortlist ani superiority gap trhu Viac es. Zachované sú turnajové/rankingové brány a minimum histórie existujúceho count modelu. Žiadny tréning.
