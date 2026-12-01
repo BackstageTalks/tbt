@@ -184,14 +184,20 @@ class _FirestoreTableAdapter:
 
     def query_entities(self, query_filter=None):
         query = self._collection
+        raw = str(query_filter or "")
         marker = "PartitionKey eq '"
-        if query_filter and marker in str(query_filter):
-            partition = str(query_filter).split(marker, 1)[1].split("'", 1)[0]
+        conditions = []
+        if marker in raw:
+            partition = raw.split(marker, 1)[1].split("'", 1)[0]
+            conditions.append(("PartitionKey", partition))
+        if raw == "PartitionKey eq 'reminder' and enabled eq true":
+            conditions.append(("enabled", True))
+        for field, value in conditions:
             try:
-                query = query.where("PartitionKey", "==", partition)
+                query = query.where(field, "==", value)
             except TypeError:  # newer google-cloud-firestore prefers FieldFilter
                 from google.cloud.firestore_v1.base_query import FieldFilter
-                query = query.where(filter=FieldFilter("PartitionKey", "==", partition))
+                query = query.where(filter=FieldFilter(field, "==", value))
         return [dict(snap.to_dict() or {}) for snap in query.stream()]
 
 
