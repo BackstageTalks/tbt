@@ -217,3 +217,8 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Výlučne vydané a oprávnené zápasy, opt-in a 0/15/30/60 min; 15 min je predvolená voľba, prepínač je vypnutý. Serverový tick, trvalé neduplikovanie a pôvodný Web Push; žiadne platené provider volanie.
 - Retry tick nepočíta existujúci atómový receipt ako nový pokus o push. Kontroly kandidátov, nové odoslania aj pracovný čas majú oddelené stropy.
 - Funkcia ostáva vypnutá do preukázaného zapojenia externého serverového plánovača. Pozri `docs/MATCH_REMINDERS_OPERATIONS.md`; pred potvrdením doručenia treba skutočný test so zatvorenou aplikáciou.
+
+## 2026-12-01 · Obnova releasu: upratanie osamoteného candidate aliasu
+- Po obnove (run 46672465268) sa vrátila predchádzajúca overená generácia, ale ostal `blinq-candidate-7c3fcab3…-_tbt_bundle_manifest.json` bez rollbacku a journalu. `ensure_prediction_release.py` preto vždy padne, a to by zastavilo aj ranný refresh.
+- Oprava: ak ostali iba candidate aliasy, zmažú sa až po rovnakom striktnom read-backe feed/ledger/snapshot proti manifestu. Bez overenia nič nemaže a padne. Pôvodná ochrana pri iných tokenoch ostáva.
+- Testy: test_release_store_guarded_publish (+2). Stav: PREPARED.

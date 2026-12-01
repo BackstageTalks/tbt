@@ -307,3 +307,32 @@ def test_single_stale_prediction_journal_does_not_rollback_verified_bundle(tmp_p
     assert report["pending_transactions"] == 1
     assert all(remote[name]["id"] == ids[name] for name in ids)
     assert all(remote[name]["digest"] == digests[name] for name in digests)
+
+
+def _candidate_only_fixture(tmp_path, **kw):
+    store, remote, ids, digests = _prediction_orphans_fixture(tmp_path, **kw)
+    for name in [n for n in remote if n.startswith(("blinq-txn-", "blinq-rollback-", "blinq-candidate-"))]:
+        del remote[name]
+    path = tmp_path / f"blinq-candidate-{'7' * 32}-_tbt_bundle_manifest.json"
+    path.write_bytes(b"abandoned staged manifest")
+    store.upload([path])
+    return store, remote, ids, digests
+
+
+def test_candidate_only_debris_cleaned_after_verified_bundle(tmp_path):
+    # 2026-12-01: restored swap left only blinq-candidate-<t>-_tbt_bundle_manifest.json.
+    store, remote, ids, digests = _candidate_only_fixture(tmp_path)
+    report = store.recover_interrupted_swaps()
+    assert report["status"] == "committed_generation_verified"
+    assert report["orphan_assets_cleaned"] == 1
+    assert all(remote[n]["id"] == ids[n] and remote[n]["digest"] == digests[n] for n in ids)
+    assert not any(n.startswith("blinq-candidate-") for n in remote)
+    assert store.recover_interrupted_swaps()["status"] == "clean"
+
+
+def test_candidate_only_debris_kept_without_readback(tmp_path):
+    store, remote, ids, _ = _candidate_only_fixture(tmp_path, corrupt_manifest=True)
+    before = set(remote)
+    with pytest.raises(RuntimeError, match="Candidate-only"):
+        store.recover_interrupted_swaps()
+    assert set(remote) == before

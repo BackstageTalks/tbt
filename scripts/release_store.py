@@ -646,7 +646,16 @@ class ReleaseStore:
                 # A leftover backup can be recovered/cleaned on the next run.
                 print(f"WARNING: retained verified rollback {backup}: {exc}", file=sys.stderr)
 
-    def _recover_verified_prediction_orphans(self, assets, groups, journals):
+    @staticmethod
+    def _candidate_tokens(assets):
+        tokens = set()
+        for name in assets:
+            match = re.fullmatch(r"blinq-candidate-([0-9a-f]{32})-(.+)", name)
+            if match:
+                tokens.add(match.group(1))
+        return tokens
+
+    def _recover_verified_prediction_orphans(self, assets, groups, journals, extra_tokens=()):
         """Garbage-collect abandoned prediction transactions ONLY after read-back.
 
         A second interrupted publication may leave several journal tokens behind.
@@ -657,7 +666,7 @@ class ReleaseStore:
         """
         if self.tag != "tbt-predictions-v1":
             return None
-        tokens = set(groups) | set(journals)
+        tokens = set(groups) | set(journals) | set(extra_tokens)
         if not tokens:
             return None
 
@@ -779,6 +788,18 @@ class ReleaseStore:
             if journal:
                 journals[journal.group(1)] = asset
         tokens = set(groups) | set(journals)
+        if not tokens and self.tag == "tbt-predictions-v1":
+            # A restored swap can leave ONLY candidate aliases (no rollback or
+            # journal). Garbage-collect them strictly after the same read-back,
+            # otherwise every serving preflight fails on the leftover alias.
+            candidates = self._candidate_tokens(assets)
+            if candidates:
+                recovered = self._recover_verified_prediction_orphans(
+                    assets, groups, journals, extra_tokens=candidates)
+                if recovered is None:
+                    raise RuntimeError(
+                        "Candidate-only release debris without verified serving bundle")
+                return recovered
         if not tokens:
             return {"pending_transactions": 0, "status": "clean"}
         # A healthy, read-back-verified serving generation supersedes orphaned
