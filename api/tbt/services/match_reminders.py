@@ -26,6 +26,8 @@ DUE_WINDOW_SECONDS = 300
 ZERO_START_WINDOW_SECONDS = 60
 MAX_ENDPOINTS = 300
 MAX_ATTEMPTS = 80
+MAX_CANDIDATE_CHECKS = 4 * MAX_ATTEMPTS
+MAX_SEND_WORKERS = 8
 MAX_WORK_SECONDS = 25
 MAX_MATCH_STATUS_AGE = timedelta(minutes=45)
 SECTIONS = {"top_daily_picks": "TOP", "value_picks": "VALUE",
@@ -215,29 +217,29 @@ def dispatch(*, now, load_source, authorize, snapshot, prefs, receipts, send=_se
         start, endpoint_key, uid, event, names, lead, categories = item
         instant = clock()
         if time.monotonic() >= deadline or not due(start, lead, instant):
-            return "capacity_limited"
+            return "capacity_limited", False
         try:
             current = _get_subscription_row(prefs, "reminder", endpoint_key)
             if (not current or current.get("enabled") is not True or current.get("user_id") != uid
                     or current.get("lead_minutes") != lead):
-                return "blocked"
+                return "blocked", False
             token = _clean_subscription(_subscription_from_row(current))
             key = _delivery_key(uid, event, lead)
             receipts.create_entity({
                 "PartitionKey": "receipt", "RowKey": key, "claimed_at": instant.isoformat(),
             })
         except _StorageWriteConflict:
-            return "duplicates"
+            return "duplicates", False
         except Exception as exc:
             if getattr(exc, "status_code", None) == 409:
-                return "duplicates"
-            return "failed"
+                return "duplicates", False
+            return "failed", False
         instant = clock()
-        if not due(start, lead, instant):
-            return "blocked"
+        if time.monotonic() >= deadline or not due(start, lead, instant):
+            return "blocked", False
         ttl = max(0, min(45, int((start - instant).total_seconds()) - 1))
         if ttl <= 0:
-            return "blocked"
+            return "blocked", False
         language = current.get("locale") or "sk"
         body, ace_label, _ = COPY.get(language) or COPY["sk"]
         minutes = math.ceil((start - instant).total_seconds() / 60)
@@ -250,17 +252,26 @@ def dispatch(*, now, load_source, authorize, snapshot, prefs, receipts, send=_se
                 "body": body, "url": "/?blinq_match=" + quote(event, safe="") + "#predictions",
                 "tag": "blinq-match-" + key[:32], "expires_at": start.isoformat(),
             }, ttl)
-            return "delivered_to_push_service"
+            return "delivered_to_push_service", True
         except Exception as exc:
             if _retire_expired(prefs, current, exc):
-                return "retired"
-            return "failed"  # ambiguous: retain the claim, never send twice
+                return "retired", True
+            return "failed", True  # ambiguous: retain the claim, never send twice
 
-    # Bounded parallel network time fits the existing SWA HTTP deadline.
-    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="blinq-reminder") as pool:
-        for outcome in pool.map(send_one, candidates[:MAX_ATTEMPTS]):
-            counts[outcome] += 1
-    counts["capacity_limited"] += max(0, len(candidates) - MAX_ATTEMPTS)
+    # Reserve room for at most one actual push per in-flight item. After a
+    # create conflict (or disabled account), that slot is available to later
+    # candidates on this tick. The check cap and deadline bound such skips.
+    inspected = attempted = 0
+    check_limit = min(len(candidates), MAX_CANDIDATE_CHECKS)
+    with ThreadPoolExecutor(max_workers=MAX_SEND_WORKERS, thread_name_prefix="blinq-reminder") as pool:
+        while inspected < check_limit and attempted < MAX_ATTEMPTS and time.monotonic() < deadline:
+            batch = min(MAX_SEND_WORKERS, check_limit - inspected, MAX_ATTEMPTS - attempted)
+            window = candidates[inspected:inspected + batch]
+            inspected += len(window)
+            for outcome, sent in pool.map(send_one, window):
+                counts[outcome] += 1
+                attempted += int(sent)
+    counts["capacity_limited"] += len(candidates) - inspected
     return {**counts, "status": "capacity_limited" if counts["capacity_limited"] else "ok"}
 
 

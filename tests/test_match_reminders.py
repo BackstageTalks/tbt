@@ -252,3 +252,62 @@ def test_over_capacity_is_reported_and_capped(monkeypatch, stores):
     result = run(stores, sender=lambda *_: True, authorize=lambda *_: view)
     assert result["status"] == "capacity_limited" and result["capacity_limited"] == 1
     assert result["due"] == 2 and result["delivered_to_push_service"] == 1
+
+
+def test_existing_receipts_do_not_starve_eighty_first_user(stores):
+    for i in range(81):
+        subscribe(uid=f"synthetic-{i}", sub={**SUB, "endpoint": SUB["endpoint"] + str(i)})
+    sent = []
+    sender = lambda token, *_: sent.append(token["endpoint"])
+    first = run(stores, sender=sender, now=NOW)
+    assert (first["delivered_to_push_service"], first["capacity_limited"]) == (80, 1)
+    second = run(stores, sender=sender, now=NOW + timedelta(seconds=30))
+    assert (second["duplicates"], second["delivered_to_push_service"], second["capacity_limited"]) == (80, 1, 0)
+    third = run(stores, sender=sender, now=NOW + timedelta(minutes=4))
+    assert (third["duplicates"], third["delivered_to_push_service"]) == (81, 0)
+    assert len(set(sent)) == len(sent) == 81
+
+
+def test_parallel_ticks_claim_once_without_skip_race(stores, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Lock
+
+    subscribe()
+    barrier, lock = Barrier(2, timeout=5), Lock()
+    original = stores[1].create_entity
+
+    def aligned_create(row):
+        barrier.wait()
+        with lock:
+            return original(row)
+
+    monkeypatch.setattr(stores[1], "create_entity", aligned_create)
+    seen = []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _: run(stores, sender=lambda *_: seen.append(1)), range(2)))
+    assert len(seen) == 1
+    assert sum(r["duplicates"] for r in outcomes) == 1
+    assert sum(r["delivered_to_push_service"] for r in outcomes) == 1
+
+
+def test_no_worker_send_if_window_closes_after_claim(stores):
+    subscribe()
+    now = NOW + timedelta(minutes=4, seconds=59)
+    clocks = iter([now, now + timedelta(seconds=1)])
+    source = {"stale": False, "top_daily_picks": [fixture("late", 15)]}
+    result = reminders.dispatch(
+        now=now, snapshot=status(), load_source=lambda: source, authorize=lambda *_: source,
+        prefs=stores[0], receipts=stores[1], send=lambda *_: pytest.fail("late push"),
+        clock=lambda: next(clocks),
+    )
+    assert result["blocked"] == 1
+    assert result["delivered_to_push_service"] == 0
+
+
+def test_candidate_checks_are_bounded_even_when_all_prior_receipts_conflict(stores, monkeypatch):
+    for i in range(10):
+        subscribe(uid=f"synthetic-{i}", sub={**SUB, "endpoint": SUB["endpoint"] + str(i)})
+    run(stores, sender=lambda *_: None)
+    monkeypatch.setattr(reminders, "MAX_CANDIDATE_CHECKS", 4)
+    result = run(stores, sender=lambda *_: pytest.fail("unexpected push"))
+    assert (result["duplicates"], result["capacity_limited"]) == (4, 6)
