@@ -3516,8 +3516,9 @@
     const out=[];
     {
       layout.entries.forEach(entry=>{
-        if(entry.kind==='lock')out.push(dailyHubLockedRow(tab,entry.slot,firstDailyHubUnlockPlan(tab,entry.slot,false)));
-        else out.push(dailyHubRow(entry.row,tab,false,entry.slot));
+        const slotIndex=entry.slot,row=entry.row;
+        if(entry.kind==='lock')out.push(dailyHubLockedRow(tab,slotIndex,firstDailyHubUnlockPlan(tab,slotIndex,false)));
+        else if(row)out.push(dailyHubRow(row,tab,false,slotIndex));
       });
       const nextIndex=Math.max(slotStates.length,rows.length);
       if(!out.length&&dailyHubAccessLocked(tab,ent,sourceRows.length)){
