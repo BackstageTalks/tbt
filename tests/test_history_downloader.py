@@ -2,11 +2,13 @@ from dataclasses import replace
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from download_tennis_history import download_days, merge_match
+import history_download_budget as local_budget
 from history_download_budget import LocalRequestBudget, reserve_allocation
 from tbt.providers.budget import RequestBudgetExceeded
 
@@ -28,18 +30,22 @@ def test_cancelled_runs_keep_reserved_allowance():
     )[1] == 5000
 
 
-def test_local_budget_is_shared_across_instances_and_restarts(tmp_path):
+def test_local_budget_is_shared_across_instances_and_restarts(monkeypatch, tmp_path):
+    fixed = datetime(2026, 12, 1, 17, 6, tzinfo=timezone.utc)
+    monkeypatch.setattr(local_budget, "time", SimpleNamespace(
+        time=lambda: fixed.timestamp(), monotonic=local_budget.time.monotonic,
+    ))
     path = tmp_path / "budget.sqlite"
     first = LocalRequestBudget(path, limit=2)
     second = LocalRequestBudget(path, limit=2)
     first()
     second()
     first.close()
-    with pytest.raises(RequestBudgetExceeded):
+    with pytest.raises(RequestBudgetExceeded, match="allowance exhausted"):
         second()
     second.close()
     resumed = LocalRequestBudget(path, limit=2)
-    with pytest.raises(RequestBudgetExceeded):
+    with pytest.raises(RequestBudgetExceeded, match="allowance exhausted"):
         resumed()
     resumed.close()
 
@@ -121,8 +127,9 @@ def test_merge_preserves_statistics_when_provider_changes_orientation(match_fact
 
 
 def test_invalid_ledger_fails_closed():
-    with pytest.raises(ValueError):
-        reserve_allocation({"schema": 99}, 1000)
+    fixed = datetime(2026, 12, 1, 17, 6, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="Unsupported request ledger schema"):
+        reserve_allocation({"schema": 99}, 1000, now=fixed)
 
 
 def test_reopen_history_gap_days_for_missing_partition(match_factory):
