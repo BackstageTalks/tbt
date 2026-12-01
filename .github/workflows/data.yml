@@ -1334,16 +1334,22 @@ jobs:
       - name: Confirm exactly deployed prediction publication
         if: env.BLINQ_SKIP_STALE_DEPLOY != 'true'
         env:
+          MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
+          MORNING_PARENT_RUN_ID: ${{ inputs.morning_parent_run_id }}
           BLINQ_LIVE_WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
           BLINQ_BASE_URL: ${{ vars.TBT_PRODUCTION_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
         shell: bash
         run: |
           set -euo pipefail
+          start_check=()
+          if [[ "$MORNING_REFRESH" == true || "${MORNING_PARENT_RUN_ID:-}" != "" ]]; then
+            start_check+=(--check-offer-starts)
+          fi
           python scripts/confirm_prediction_publication.py \
               --data-repository "$TBT_DATA_REPOSITORY" \
               --deployed-feed api/data/feed.json \
               --sync-serving-authority \
-              --require-prepared-evidence
+              --require-prepared-evidence "${start_check[@]}"
 
       - name: Alert admin if morning publication finished late
         if: (inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'

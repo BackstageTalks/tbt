@@ -166,7 +166,8 @@ def test_pre_send_rejects_replaced_snapshot_before_any_telegram_request(tmp_path
     ident = f"{DAY}:daily:0620"
     tmp_path.joinpath("ready").write_text(ident, encoding="utf-8")
     tmp_path.joinpath("state.json").write_text(json.dumps({
-        "attempts": {ident: {"snapshot_sha256": "0" * 64}},
+        "attempts": {ident: {"snapshot_sha256": "0" * 64, "status": "reserved",
+                            "rows": [{"scheduled_at": f"{DAY}T21:00:00+00:00"}]}},
     }), encoding="utf-8")
     monkeypatch.setenv("TGB", "test-telegram-credential")
     monkeypatch.setenv("TGCH", "test-chat")

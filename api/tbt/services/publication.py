@@ -1381,6 +1381,7 @@ def prepare_market_publication_evidence(ledger, deployed_feed, now=None):
                 "selection": publication.get("selection"),
                 "selection_id": publication.get("selection_id"),
                 "offer_position": position,
+                "scheduled_at": card.get("scheduled_at"),
                 "model_version": model_version or None,
                 "model_probability": (
                     betting.get("model_probability")

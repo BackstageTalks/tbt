@@ -1,5 +1,12 @@
 # Claude – poznámky k úpravám BlinQ
 
+## 2026-12-01 – C-014: audit štartov vydaných tipov
+
+- Ranné potvrdenie po presnom deploy read-backu kontroluje nemenný snapshot TOP, VALUE a ESÁ a SHA väzbu na uložený ledger. Porovnáva čas štartu s pôvodným časom vydania konkrétneho tipu a s hranicou 06:01 Bratislava. Chýbajúci/konfliktný údaj nie je stav VERIFIED; porušenie zlyhá a vyvolá existujúci alarm. Ponuka ostáva bez zmeny.
+- Nové ponuky do Telegramu kontrolujú štart pri rezervácii a tesne pred odoslaním. Archivované výsledky a výslovne schválené historické formátové reissue nie sú nové tipy.
+- Verejné logy majú len agregáty. Na autorizovaných lokálnych kópiách skontrolovaných artefaktov možno spustiť `scripts/offer_start_check.py --snapshot … --ledger … --private-report …`. Voliteľný výstup s dotknutými ID nikdy nenahrávať do verejného repa ani artifactu. Bez nových provider volaní alebo zmien modelu/KPI.
+
+
 ## 2026-11-23 – Esá line-first kandidát (PR, champion nezmenený)
 
 - `scripts/aces_line_first.py`: samostatný kandidát z overeného existujúceho Prop-Line archívu. Model počíta oba hráčske počty, aj keď sa ich projekcie zhodujú; nepoužíva shortlist ani superiority gap trhu Viac es. Zachované sú turnajové/rankingové brány a minimum histórie existujúceho count modelu. Žiadny tréning.

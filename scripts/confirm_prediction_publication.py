@@ -237,21 +237,24 @@ def summarize_confirmed_offer_snapshot(snapshot):
     }
 
 
-def verify_uploaded_offer_snapshot(repository, expected):
+def verify_uploaded_offer_snapshot(repository, expected, *, ledger_sha256=None, remote_start_inputs=None):
     """Read back the immutable confirmed snapshot from private GitHub release."""
     with TemporaryDirectory(prefix="blinq-confirmed-offer-readback-") as directory:
         read_store = ReleaseStore(repository, "tbt-predictions-v1", Path(directory))
-        read_store.download(
-            extra_names=("daily_offer_snapshot.json",),
-            required_names=("daily_offer_snapshot.json",),
-            require_bundle_manifest=True,
-        )
+        names = ("daily_offer_snapshot.json", "ledger.json") if remote_start_inputs is not None else ("daily_offer_snapshot.json",)
+        read_store.download(extra_names=names, required_names=names, require_bundle_manifest=True)
         remote = json.loads(
             (Path(directory) / "daily_offer_snapshot.json").read_text(encoding="utf-8")
         )
         if remote != expected:
             raise RuntimeError("Private release confirmed daily snapshot read-back mismatch")
         counts = summarize_confirmed_offer_snapshot(remote)
+        if remote_start_inputs is not None:
+            with (Path(directory) / "ledger.json").open("rb") as handle:
+                digest = hashlib.file_digest(handle, "sha256").hexdigest()
+            if not ledger_sha256 or digest != ledger_sha256:
+                raise RuntimeError("Private release ledger read-back mismatch for issued start check")
+            remote_start_inputs["snapshot"] = remote
         counts["status"] = "verified"
         return counts
 
@@ -281,7 +284,11 @@ def main(argv=None):
         action="store_true",
         help="Fail closed unless this exact candidate was frozen before deployment.",
     )
+    parser.add_argument("--check-offer-starts", action="store_true",
+                        help="After durable confirmed read-back, check immutable offer start times.")
     args = parser.parse_args(argv)
+    if args.check_offer_starts and (not args.sync_serving_authority or not args.require_prepared_evidence):
+        parser.error("--check-offer-starts requires exact prepared/deployed authority read-back")
 
     effective_ui_config = None
     if args.ui_config_file:
@@ -382,13 +389,25 @@ def main(argv=None):
         directory / "ledger.json",
         directory / "daily_offer_snapshot.json",
     ])
-    snapshot_readback = verify_uploaded_offer_snapshot(args.data_repository, daily_snapshot)
+    start_check_inputs = {} if args.check_offer_starts else None
+    if start_check_inputs is None:
+        snapshot_readback = verify_uploaded_offer_snapshot(args.data_repository, daily_snapshot)
+    else:
+        with (directory / "ledger.json").open("rb") as handle:
+            ledger_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
+        snapshot_readback = verify_uploaded_offer_snapshot(
+            args.data_repository, daily_snapshot, ledger_sha256=ledger_sha256,
+            remote_start_inputs=start_check_inputs,
+        )
     authority_readback = (
         sync_confirmed_authority(Path(args.deployed_feed), deployed_feed, confirmed)
         if args.sync_serving_authority and args.deployed_feed else None
     )
     if args.sync_serving_authority and authority_readback is None:
         raise RuntimeError("Exact deployed feed required for issued authority sync")
+    if start_check_inputs is not None:
+        from offer_start_check import emit_offer_start_check
+        emit_offer_start_check(start_check_inputs['snapshot'], confirmed)
     if args.sync_serving_authority:
         # Research diagnostics only: never block a confirmed issuance or change
         # a result. Reuse existing authenticated website result readback.
