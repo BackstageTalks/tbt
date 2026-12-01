@@ -228,6 +228,8 @@ def main():
                 const t=bettingDayTest,s=t.state;
                 const settled=structuredClone(s.feed.results[0]);
                 const prev=t.bratislavaBettingDayKey(Date.now()-2*86400000,6);
+                settled.event_id='c017-previous-result';
+                settled.player1={...settled.player1,name:'C-017 history fixture'};
                 settled.scheduled_at=prev+'T12:00:00Z';
                 settled.market_publications[0].betting_day=prev;
                 s.feed.results=[settled];
@@ -236,12 +238,32 @@ def main():
                     dateFrom:'',dateTo:'',bettingDay:true};
                 s.route='results';
                 t.renderRoute('results');
-                const text=document.querySelector('#routePanel')?.textContent||'';
                 return {period:s.resultsFilters.window,rows:t.filteredResults().length,
-                    empty:text.includes('Pre zvolené filtre nie sú dostupné vyhodnotené predikcie.'),
                     selector:document.querySelector('#resultsWindow')?.value};
             }""")
-            assert empty_today=={'period':'today','rows':0,'empty':True,'selector':'today'},empty_today
+            assert empty_today=={'period':'today','rows':0,'selector':'today'},empty_today
+            empty = page.locator("#routePanel .ux-empty-results")
+            status = empty.get_by_role("status")
+            assert status.is_visible()
+            assert status.inner_text() == "Pre vybrané filtre dnes nie sú vyhodnotené tipy (06:00–06:00)."
+            history = empty.get_by_role("button", name="Zobraziť históriu", exact=True)
+            assert history.is_visible()
+            history.click()
+            assert not empty.is_visible()
+            after_history = page.evaluate("""() => {
+                const t=bettingDayTest;
+                return {period:t.state.resultsFilters.window,
+                    rows:t.filteredResults().map(row=>row.event_id),
+                    selector:document.querySelector('#resultsWindow')?.value};
+            }""")
+            assert after_history=={
+                'period':'all','rows':['c017-previous-result'],'selector':'all'
+            },after_history
+            historical_row = page.locator("#routePanel .results-table tbody tr").filter(
+                has_text="C-017 history fixture"
+            )
+            assert historical_row.is_visible()
+            assert historical_row.locator("b.correct").is_visible()
 
             # A membership selection must scope today's published denominator
             # to the member cohort, not the entire 50-80 pick daily offer.
