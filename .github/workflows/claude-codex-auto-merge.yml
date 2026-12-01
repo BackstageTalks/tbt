@@ -47,6 +47,19 @@ jobs:
           if [ -n "$hit" ]; then
             disable "protected paths changed: $(echo $hit | tr '\n' ' ')"; exit 0
           fi
-          gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' \
-            -f id="$(gh api repos/$REPO/pulls/$PR --jq .node_id)" >/dev/null
-          echo "::notice::Auto-merge ON for #$PR (merges after required checks pass)."
+          if gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' \
+              -f id="$(gh api repos/$REPO/pulls/$PR --jq .node_id)" >/dev/null 2>/tmp/am.err; then
+            echo "::notice::Auto-merge ON for #$PR (merges after required checks pass)."
+            exit 0
+          fi
+          # GitHub refuses auto-merge when the PR is already mergeable (clean/unstable).
+          # Then merge directly, but ONLY if the required `checks` passed on the exact head.
+          cat /tmp/am.err
+          HEAD_SHA=$(gh api repos/$REPO/pulls/$PR --jq .head.sha)
+          REQ=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=checks" \
+                --jq '[.check_runs[] | select(.status=="completed")] | sort_by(.completed_at) | last | .conclusion // ""')
+          if [ "$REQ" != "success" ]; then
+            echo "::notice::Required check 'checks' not green on $HEAD_SHA ($REQ); waiting for next event."; exit 0
+          fi
+          gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$HEAD_SHA" >/dev/null
+          echo "::notice::Merged #$PR directly (required checks already green on $HEAD_SHA)."
