@@ -93,6 +93,18 @@ class FortunaCapture(unittest.TestCase):
         self.assertEqual(len(links.urls), 1)
         self.assertIn('/atp-challenger/', links.urls[0])
 
+    def test_simulated_reality_league_is_never_a_candidate(self):
+        # 2026-12-01 capture: SRL virtual matches raised errors and marked the
+        # whole real-tennis capture as truncated/unavailable.
+        srl = "https://www.ifortuna.sk/stavkovanie/tenis/srl-1/simulated-reality-league-1/townsend-t-srl-gibson-t-srl"
+        self.assertFalse(is_detail_url(srl))
+        links = Links()
+        links.feed('<a href="/stavkovanie/tenis/srl-1?tab=matches">SRL</a>'
+                   '<a href="/stavkovanie/tenis/srl-1/simulated-reality-league-1/a-srl-b-srl">V</a>'
+                   '<a href="/stavkovanie/tenis/itf-muzi/m-itf-lima-dvojhra/monges-s-giraldo-d">M</a>')
+        self.assertEqual(links.categories, [])
+        self.assertEqual(links.urls, ['https://www.ifortuna.sk/stavkovanie/tenis/itf-muzi/m-itf-lima-dvojhra/monges-s-giraldo-d'])
+
     def test_sampling_spreads_across_tournaments(self):
         a, b = URL + '-2', URL.replace('/atp/test-turnaj/', '/wta-125/other/')
         self.assertEqual(select_diverse_urls([URL, a, b], 2), [URL, b])

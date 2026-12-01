@@ -9,6 +9,10 @@
 - Počty dôvodov sa na úrovni zápasu deduplikujú, ale môžu sa prekrývať. `qualified` a `issued` sú oddelené. Neoverený celý deň sa nepočíta ako nula. Živý 7-dňový výsledok vyžaduje presné denné súkromné vstupy, nie pôvodný súhrn N+ kandidátov.
 - Úplne oddelené private freeze: zámer pred cenami z existujúceho ranného výberu a skutočný inventár otvorených URL z existujúceho Fortuna zberu sa spájajú podľa dňa a overenej identity behov. Trace je zviazaný s originálnym reportom SHA-256. Jeden zápis pre presný run/attempt, read-back z explicitne overeného private `BackstageTalks/tbt-data`, pod `research/ace-pairing-shadow/`; žiadne dáta v public Actions artefaktoch navyše. Výpadok freeze sa hlási oddelene a nemení vydávanie. Neotvorené URL bez overenej identity sú neznáme, nie odhadnuté z názvu. Aktuálne neúplná dostupnosť Fortuny môže zabrániť siedmim úplným dňom aj pri funkčnom freeze.
 
+## 2026-12-01 – C-017 A: pavúk a rozhranie Admin
+
+- Jedna vizuálna hierarchia pre turnaj a sekcie Adminu, legenda/čiastočný žreb pri kolách, kompaktné súhrny a zrozumiteľne oddelené Uložiť zmeny účtu a Publikovať. Logika modelu, výsledkov, prístupu a KPI sa nemení.
+
 
 ## 2026-11-23 – Esá line-first kandidát (PR, champion nezmenený)
 
@@ -190,3 +194,8 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Podklad: 790 ATP/WTA 2025–26 (mm_consensus × sackmann): 1,50–1,60 = 69 %, s pohybom k favoritovi 74 %; nad 1,60 = 57 %.
 - Návrat: odstrániť variant z `VARIANTS`; produkcia sa nemení.
 - T24 kurzy: `odds_t24.py` + workflow `odds-t24-capture.yml` (11:17–17:17, 1 volanie RapidAPI/beh) zamrazí kurzy zajtrajška do tbt-data `odds_t24/DÁTUM.json` (prvý kurz vyhráva). Ranný beh ich pripojí (`player{1,2}_t24_odds`) a Istota porovná T24 vs ranný kurz. Chyba T24 nikdy nezastaví beh.
+
+## 2026-12-01 · Fortuna esá: vylúčenie SRL (virtuálne zápasy)
+- Zber 1. 12. ([run 46567161977](https://github.com/BackstageTalks/tbt/actions/runs/46567161977)): 76 kandidátov, 2 SRL URL skončili chybou → `coverage_truncated` → celý zber odmietnutý. Navyše žiadna z 50 reálnych stránok (Challenger/ITF) neobsahovala trh na esá.
+- Zmena: `srl-*` / „simulated-reality“ cesty sa nikdy nestanú kandidátom ani kategóriou. Pravidlá párovania a odmietania kurzov nezmenené.
+- Testy: test_fortuna_aces_quotes / capture / archive – OK. Stav: PREPARED (PR, nezlúčené).
