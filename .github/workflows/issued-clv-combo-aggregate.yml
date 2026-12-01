@@ -1,0 +1,50 @@
+name: Issued CLV and combo replay aggregates (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: First Bratislava offer date (YYYY-MM-DD)
+        required: true
+        default: '2026-10-01'
+      until:
+        description: Last Bratislava offer date (YYYY-MM-DD)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issued-clv-combo-aggregate-readonly
+  cancel-in-progress: false
+
+jobs:
+  research:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Compute aggregate-only report from private readback
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_READ_GH_TOKEN }}
+          AUDIT_SINCE: ${{ inputs.since }}
+          AUDIT_UNTIL: ${{ inputs.until }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "Approved read-only data token is not bound"; exit 1; }
+          python scripts/issued_replay_aggregate.py --since="$AUDIT_SINCE" --until="$AUDIT_UNTIL" \
+            --out "$RUNNER_TEMP/issued-aggregate/report.json"
+      - name: Upload safe aggregate only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: issued-clv-combo-aggregate
+          path: ${{ runner.temp }}/issued-aggregate/report.json
+          if-no-files-found: error
+          retention-days: 7
