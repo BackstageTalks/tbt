@@ -1,0 +1,98 @@
+/* Logged-out sign-in preview. No styles are applied to the auth form or app shell. */
+.public-preview-entry {
+  display: none;
+  width: 100%;
+  min-height: 44px;
+  padding: .5rem .75rem;
+  color: #b6d6c9;
+  background: transparent;
+  border: 1px solid #33564e;
+  border-radius: .65rem;
+  font: inherit;
+  font-size: .865rem;
+  cursor: pointer;
+}
+
+#authDialog[data-mode="login"] .public-preview-entry:not([hidden]) { display: block; }
+.public-preview-entry:hover { color: #e8fff3; border-color: #6a9c8c; }
+
+.public-preview-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 1.5rem));
+  max-width: none;
+  max-height: calc(100vh - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #eaf5ee;
+  background: #0c2020;
+  border: 1px solid #407263;
+  border-radius: 1rem;
+  box-shadow: 0 1.25rem 4rem #0008;
+}
+.public-preview-dialog::backdrop { background: #020909bf; }
+.public-preview-card { padding: clamp(1rem, 5vw, 1.65rem); }
+.public-preview-label {
+  display: inline-block;
+  color: #83e6ba;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+  font-size: .72rem;
+  font-weight: 750;
+}
+.public-preview-card h2 { margin: .35rem 0 .6rem; font-size: clamp(1.3rem, 5vw, 1.8rem); line-height: 1.18; }
+.public-preview-card p { margin: 0; line-height: 1.55; }
+.public-preview-card #publicPreviewNote { color: #c9ded4; font-size: .9rem; }
+.public-preview-match {
+  margin: 1rem 0;
+  padding: .85rem;
+  background: #102b28;
+  border: 1px solid #33564e;
+  border-radius: .7rem;
+}
+.public-preview-meta { color: #afd2c6; font-size: .78rem; }
+.public-preview-players { margin-block: .35rem!important; font-weight: 750; }
+.public-preview-match dl { margin: .6rem 0; font-size: .85rem; }
+.public-preview-match dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: .6rem;
+  margin-top: .35rem;
+}
+.public-preview-match dt { color: #c4dcd1; }
+.public-preview-match dd { margin: 0; }
+.public-preview-match a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #a4efcf;
+  font-size: .82rem;
+  text-decoration: underline;
+  text-underline-offset: .22em;
+}
+.public-preview-dialog form { margin: 0; }
+.public-preview-close {
+  width: 100%;
+  min-height: 44px;
+  padding: .5rem .8rem;
+  color: #edfff5;
+  background: #224d42;
+  border: 1px solid #548674;
+  border-radius: .65rem;
+  font: inherit;
+  font-size: .875rem;
+  cursor: pointer;
+}
+.public-preview-close:hover { background: #2b5b4f; }
+.public-preview-entry:focus-visible,
+.public-preview-dialog :is(a, button):focus-visible {
+  outline: 2px solid #a4efcf;
+  outline-offset: 3px;
+}
+.public-preview-match dd { overflow-wrap: anywhere; }
+.public-preview-match .public-preview-reason { display: block; }
+.public-preview-match .public-preview-reason dd { margin-top: .2rem; }
+.public-preview-sources { display: flex; flex-wrap: wrap; gap: .15rem 1rem; }
