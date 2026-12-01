@@ -132,6 +132,17 @@
       Math.abs(summary.rate - summary.correct / summary.evaluated) <= .00001;
   }
 
+  function yieldText(summary) {
+    if (!summary?.yield_sample || !Number.isFinite(summary.yield_units)) {
+      return copy('— · Žiadny vyhodnotený tip s kurzom', '— · No settled picks with odds', '— · Žádný vyhodnocený tip s kurzem');
+    }
+    const units = summary.yield_units;
+    const value = new Intl.NumberFormat(document.documentElement.lang || 'sk', {
+      minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero',
+    }).format(units);
+    return value + ' u · ' + copy('Tipy s kurzom', 'Picks with odds', 'Tipy s kurzem') + ' ' + summary.yield_sample + '/' + summary.evaluated;
+  }
+
   function predictionSummary(summary) {
     if (!validPredictionSummary(summary)) return null;
     const panel = element('section', '', 'bracket-prediction-summary');
@@ -161,6 +172,11 @@
     const footer = element('div', '', 'bracket-summary-footer');
     footer.append(element('span', copy('Bez predikcie: ', 'No prediction: ', 'Bez predikce: ') + summary.without_prediction),
     element('div', '', 'bracket-summary-actions'));
+    const balance = element('strong', copy('Bilancia', 'Record', 'Bilance') + ' ' + correct + '–' + summary.incorrect, 'bracket-yield');
+    balance.title = copy('Správne – nesprávne tipy', 'Correct – incorrect picks', 'Správné – nesprávné tipy');
+    const gain = element('strong', 'Yield · ' + yieldText(summary), 'bracket-yield');
+    gain.title = copy('Čistý zisk pri vklade 1 u na tip s uloženým kurzom', 'Net profit at 1 u per pick with recorded odds', 'Čistý zisk při vkladu 1 u na tip s uloženým kurzem');
+    footer.prepend(balance, gain);
     panel.append(main, counts, footer);
     return panel;
   }
