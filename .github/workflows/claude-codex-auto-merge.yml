@@ -1,0 +1,52 @@
+name: Claude/Codex auto-merge policy
+# Owner-approved policy (1. 12. 2026): PRs from claude/* and codex/* branches get
+# GitHub auto-merge (squash) so they merge once the required `checks` passes.
+# Protected areas below always wait for the owner. Label `hold` stops it.
+# Uses pull_request_target ONLY to call the API; PR code is never checked out or run.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  policy:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (startsWith(github.event.pull_request.head.ref, 'claude/') ||
+       startsWith(github.event.pull_request.head.ref, 'codex/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Decide and set auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::warning::AUTOMERGE_TOKEN secret is missing; auto-merge not set."; exit 0
+          fi
+          disable() {
+            gh api graphql -f query='mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}' \
+              -f id="$(gh api repos/$REPO/pulls/$PR --jq .node_id)" >/dev/null 2>&1 || true
+            echo "::notice::Auto-merge OFF for #$PR: $1"
+          }
+          if [ "$DRAFT" = "true" ]; then disable "draft"; exit 0; fi
+          if echo "$LABELS" | grep -q '"hold"'; then disable "label hold"; exit 0; fi
+          # Protected: model/champion, KPI/BlinQ %, betting-day publication clock, workflows.
+          PROTECTED='^(\.github/|api/tbt/models/|api/tbt/services/(model_training|model_lab|model_calibration_status|dashboard_kpis)\.py$|scripts/(.*champion.*|.*promotion.*|finalize_shadow_promotion\.py|morning_clock\.py)$)'
+          files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename')
+          hit=$(printf '%s\n' "$files" | grep -E "$PROTECTED" || true)
+          if [ -n "$hit" ]; then
+            disable "protected paths changed: $(echo $hit | tr '\n' ' ')"; exit 0
+          fi
+          gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' \
+            -f id="$(gh api repos/$REPO/pulls/$PR --jq .node_id)" >/dev/null
+          echo "::notice::Auto-merge ON for #$PR (merges after required checks pass)."

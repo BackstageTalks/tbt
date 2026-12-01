@@ -11957,20 +11957,55 @@ body#blinqPremium.blinq-admin .monthly-parity-note.is-mismatch{
 .comparator-match-facts dd{margin:4px 0 0;font-size:14px;font-weight:700;color:#e4f4ed;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.comparator-match-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
-#footerLocale { display:none; }
-@media (max-width:900px) {
-  body#blinqPremium:not(.blinq-admin) footer.site-footer.site-footer-minimal {
-    display:grid!important;grid-template-columns:minmax(0,1fr)!important;
-  }
-  body#blinqPremium:not(.blinq-admin) .site-footer-minimal #footerSystemStatus {
-    display:flex!important;align-items:center!important;flex-wrap:nowrap!important;width:100%!important;
-  }
-  body#blinqPremium:not(.blinq-admin) #footerSystemStatus #footerFeedUpdate {
-    margin-left:auto!important;width:auto!important;font-size:10px!important;
-  }
-  body#blinqPremium:not(.blinq-admin) .site-footer-minimal .footer-right {
-    width:100%!important;display:flex!important;align-items:center!important;justify-content:space-between!important;
-  }
-  body#blinqPremium:not(.blinq-admin) .site-footer-minimal #footerLanguages {display:none!important;}
-  #footerLocale {display:block;margin-left:auto;min-height:40px;padding:0 8px;color:#dcf4ea;background:#09251e;border:1px solid #295546;border-radius:8px;font:inherit;}
+/* Keep service information and language choice distinct without changing their sources. */
+#footerLocale {display:none}
+body#blinqPremium .site-footer-minimal #footerSystemStatus{
+  display:flex!important;align-items:center!important;flex-wrap:wrap!important;gap:8px!important;
 }
+body#blinqPremium .footer-system-health{display:inline-flex;align-items:center;gap:7px;min-width:0}
+body#blinqPremium .site-footer-minimal .footer-system-divider{
+  display:block!important;align-self:stretch;width:1px;min-height:12px;background:#325349;
+}
+body#blinqPremium .site-footer-minimal #footerFeedUpdate{
+  width:auto!important;margin:0!important;padding:0!important;
+  color:#a0b7ad!important;white-space:normal!important;font-variant-numeric:tabular-nums;
+}
+body#blinqPremium .site-footer-minimal .footer-right{
+  width:auto!important;flex:none;border-inline-start:1px solid #325349;padding-inline-start:14px;
+}
+@media (max-width:900px){
+  html body#blinqPremium:not(.blinq-admin) footer.site-footer.site-footer-minimal{
+    display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;align-items:center!important;
+    gap:10px!important;
+  }
+  html body#blinqPremium:not(.blinq-admin) .site-footer-minimal #footerSystemStatus{
+    display:grid!important;justify-items:start!important;align-content:center!important;gap:4px!important;
+  }
+  body#blinqPremium:not(.blinq-admin) .site-footer-minimal #footerSystemStatus strong{
+    font-size:11px!important;line-height:1.35!important;white-space:normal!important;
+  }
+  body#blinqPremium:not(.blinq-admin) .site-footer-minimal #footerFeedUpdate{
+    font-size:10px!important;line-height:1.35!important;overflow-wrap:anywhere;
+  }
+  body#blinqPremium:not(.blinq-admin) .site-footer-minimal .footer-system-divider{display:none!important}
+  html body#blinqPremium:not(.blinq-admin) .site-footer-minimal .footer-right{
+    display:flex!important;flex-direction:column;justify-content:center!important;align-items:flex-end!important;
+    padding-inline-start:10px;
+  }
+  body#blinqPremium:not(.blinq-admin) .site-footer-minimal #footerLanguages{display:none!important}
+  body#blinqPremium:not(.blinq-admin) #footerLocale{
+    display:block;min-height:44px;padding-inline-start:10px;color:#dcf4ea;background-color:#09251e;
+    border:1px solid #416b5a;border-radius:8px;font:inherit;box-shadow:none!important;
+  }
+  body#blinqPremium:not(.blinq-admin) #footerLocale:focus-visible{
+    outline:2px solid #7be8ba!important;outline-offset:1px!important;border-color:transparent!important;
+    box-shadow:none!important;
+  }
+}
+
+[data-match-reminders] small{display:block;color:#a6bbc3;font-size:.8rem;margin-top:.5rem}
+[data-match-reminders] .account-push-actions label{display:flex;align-items:center;gap:.45rem;min-height:44px;color:#effefa}
+[data-match-reminders] [data-reminder-toggle]{width:20px;height:20px;accent-color:#79e8c3}
+[data-match-reminders] [data-reminder-lead]{width:auto;max-width:100%;min-height:44px;background:#102331;color:#edfff8;border:1px solid #537579;border-radius:.5rem}
+@media(max-width:480px){[data-match-reminders] .account-push-actions label{flex-wrap:wrap}}
+#accountDialog [data-match-reminders]{margin-top:12px}

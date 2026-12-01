@@ -100,7 +100,8 @@ jobs:
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: |
-          args=(--target-day "$BETTING_DAY" --max-events 60 --out reports/fortuna-aces/odds.json)
+          args=(--target-day "$BETTING_DAY" --max-events 60 --out reports/fortuna-aces/odds.json
+                --private-scan-out "$RUNNER_TEMP/blinq-fortuna-ace-scan.json")
           if [[ "${ALLOW_SAME_DAY,,}" == 'true' || "$TARGET_WINDOW" == 'today' ]]; then
             args+=(--allow-same-day)
           fi
@@ -108,6 +109,16 @@ jobs:
       - name: Create immutable private evidence and verify exact read-back
         if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
         run: python scripts/archive_fortuna_aces.py --report reports/fortuna-aces/odds.json
+      - name: Verify private Fortuna detail inventory
+        if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/blinq-fortuna-ace-scan.json"
+          trap 'rm -f -- "$file"' EXIT
+          python scripts/ace_pairing_freeze.py --snapshot "$file" \
+            --fortuna-report reports/fortuna-aces/odds.json
       - name: Report unavailable or incomplete coverage
         if: ${{ !cancelled() && (steps.browser.outcome == 'failure' || steps.capture.outcome == 'failure') }}
         run: |

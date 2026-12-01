@@ -17,6 +17,7 @@ from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
 from ..providers.budget import RequestBudgetExceeded
+from ..providers.native_winner import WinnerRejectReason, winner_markets
 from ..providers.odds_quality import odds_unavailable
 from .match_winner_quote import PROVENANCE_FIELDS, provenance, quote_time, oldest_time
 from .price_integrity import (
@@ -142,14 +143,20 @@ def decimal_odds(value: Any) -> float | None:
     return number if 1.01 <= number <= 1000 else None
 
 
-def _walk_market_rows(value: Any, inherited_market: str = "") -> Iterable[tuple[dict[str, Any], str]]:
+def _walk_market_rows(
+    value: Any, inherited_market: str = "", *, reasons: set[WinnerRejectReason] | None = None,
+) -> Iterable[tuple[dict[str, Any], str]]:
     if isinstance(value, list):
         for item in value:
-            yield from _walk_market_rows(item, inherited_market)
+            yield from _walk_market_rows(item, inherited_market, reasons=reasons)
         return
     if not isinstance(value, dict):
         return
     if odds_unavailable(value):
+        if reasons is not None and _is_match_winner_market(
+            str(value.get("marketName") or value.get("market_name") or value.get("market") or inherited_market)
+        ):
+            reasons.add(WinnerRejectReason.UNAVAILABLE)
         return
 
     explicit_market = value.get("marketName") or value.get("market_name") or value.get("market")
@@ -174,6 +181,11 @@ def _walk_market_rows(value: Any, inherited_market: str = "") -> Iterable[tuple[
         )
     ):
         yield value, market
+    elif (reasons is not None and _is_match_winner_market(market)
+          and not any(isinstance(value.get(key), (dict, list))
+                      for key in ("choices", "outcomes", "options", "selections", "items", "rows"))
+          and (_outcome_text(value) or any(value.get(key) for key in ("choiceCode", "outcomeCode", "type")))):
+        reasons.add(WinnerRejectReason.MISSING_PRICE)
 
     for key, child in value.items():
         if key in {
@@ -183,7 +195,7 @@ def _walk_market_rows(value: Any, inherited_market: str = "") -> Iterable[tuple[
         }:
             continue
         if isinstance(child, (dict, list)):
-            yield from _walk_market_rows(child, market)
+            yield from _walk_market_rows(child, market, reasons=reasons)
 
 
 def _is_match_winner_market(name: str) -> bool:
@@ -213,11 +225,23 @@ def _outcome_text(row: dict[str, Any]) -> str:
     return ""
 
 
+_WINNER_PRICE_KEYS = (
+    "fractionalValue", "currentFractionalValue", "decimalOdds",
+    "decimal_odds", "odds", "price", "value",
+)
+
+
+def _note_winner_reject(reasons, reason: WinnerRejectReason) -> None:
+    if reasons is not None:
+        reasons.add(reason)
+
+
+def _has_winner_price(row):
+    return any(key in row and row[key] is not None and row[key] != "" for key in _WINNER_PRICE_KEYS)
+
+
 def _price(row: dict[str, Any]) -> float | None:
-    for key in (
-        "fractionalValue", "currentFractionalValue", "decimalOdds",
-        "decimal_odds", "odds", "price", "value",
-    ):
+    for key in _WINNER_PRICE_KEYS:
         value = decimal_odds(row.get(key))
         if value is not None:
             return value
@@ -251,22 +275,47 @@ def _match_side(label: str, player1: str, player2: str) -> int | None:
     return None
 
 
-def extract_match_winner_odds(payload: Any, player1_name: str, player2_name: str) -> dict[str, Any] | None:
-    """Extract a two-way Full time / Match Winner market from provider payload."""
-    from ..providers.native_winner import winner_markets
-    native = winner_markets(payload)
-    if native is not None:
-        # An explicit native marketId is authoritative. Parse each complete
-        # market separately; conflicting or multiple valid pairs fail closed.
-        valid = [quote for item in native
-                 if (quote := extract_match_winner_odds(item, player1_name, player2_name)) is not None]
-        return valid[0] if len(valid) == 1 else None
+def extract_match_winner_odds(
+    payload: Any, player1_name: str, player2_name: str, *,
+    reject_reasons: set[WinnerRejectReason] | None = None,
+) -> dict[str, Any] | None:
+    """Extract a two-way Full time / Match Winner market from provider payload.
+
+    An optional diagnostic set receives fixed reason codes only on rejection.
+    A valid quote is returned unchanged even when other candidates were rejected.
+    """
+    reasons: set[WinnerRejectReason] | None = set() if reject_reasons is not None else None
+    native = winner_markets(payload, reasons=reasons)
+    if native is None:
+        quote = _extract_legacy_winner(payload, player1_name, player2_name, reasons)
+    else:
+        # Each explicit native market remains authoritative and isolated.
+        valid = [quote for item in native if (
+            quote := _extract_legacy_winner(item, player1_name, player2_name, reasons)
+        ) is not None]
+        if len(valid) > 1:
+            _note_winner_reject(reasons, WinnerRejectReason.MULTIPLE_PAIRS)
+        quote = valid[0] if len(valid) == 1 else None
+    if quote is None and reject_reasons is not None:
+        reject_reasons.update(reasons or {WinnerRejectReason.OTHER})
+    return quote
+
+
+def _extract_legacy_winner(payload, player1_name, player2_name, reasons):
+    if reasons is not None and payload is None:
+        reasons.add(WinnerRejectReason.EMPTY_RESPONSE)
+    if reasons is not None and isinstance(payload, dict) and odds_unavailable(payload):
+        reasons.add(WinnerRejectReason.UNAVAILABLE)
     prices: dict[int, dict[str, Any]] = {}
-    for row, market_name in _walk_market_rows(payload):
+    saw_winner_row = False
+    for row, market_name in _walk_market_rows(payload, reasons=reasons):
         if not _is_match_winner_market(market_name):
             continue
+        saw_winner_row = True
         price = _price(row)
         if price is None:
+            _note_winner_reject(reasons, WinnerRejectReason.INVALID_PRICE if _has_winner_price(row)
+                                else WinnerRejectReason.MISSING_PRICE)
             continue
         side = _match_side(_outcome_text(row), player1_name, player2_name)
         if side is None:
@@ -274,6 +323,7 @@ def extract_match_winner_odds(payload: Any, player1_name: str, player2_name: str
             selector = row.get("choiceCode") or row.get("outcomeCode") or row.get("type")
             side = _match_side(str(selector or ""), player1_name, player2_name)
         if side is None:
+            _note_winner_reject(reasons, WinnerRejectReason.SIDE_MISMATCH)
             continue
         # Prefer the first complete current price. Duplicate rows are not merged
         # across providers because this enrichment intentionally uses provider 1.
@@ -290,17 +340,23 @@ def extract_match_winner_odds(payload: Any, player1_name: str, player2_name: str
         )
 
     if 1 not in prices or 2 not in prices:
+        if saw_winner_row or (reasons is not None and WinnerRejectReason.MISSING_PRICE in reasons):
+            _note_winner_reject(reasons, WinnerRejectReason.INCOMPLETE_PAIR)
+        elif not reasons:
+            _note_winner_reject(reasons, WinnerRejectReason.NO_WINNER_MARKET)
         return None
     source1, source2 = prices[1].get("source_id"), prices[2].get("source_id")
     # Do not present two explicitly different sources as a single two-way book.
     # One-sided provenance is also insufficient to attribute the pair.
     known1, known2 = source1 not in (None, ""), source2 not in (None, "")
     if known1 != known2 or (known1 and str(source1) != str(source2)):
+        _note_winner_reject(reasons, WinnerRejectReason.SOURCE_MISMATCH)
         return None
     o1, o2 = prices[1]["odds"], prices[2]["odds"]
     raw1, raw2 = 1.0 / o1, 1.0 / o2
     total = raw1 + raw2
     if not math.isfinite(total) or total <= 0:
+        _note_winner_reject(reasons, WinnerRejectReason.INVALID_IMPLIED_TOTAL)
         return None
     return {
         "player1_odds": o1,
@@ -828,6 +884,7 @@ def enrich_current_betting_day_odds(
         "errors": 0,
         "error_types": {},
         "unavailable_reasons": {},
+        "primary_winner_reject_reasons": {},  # nonexclusive response counts (provider 1 only)
         "failed_prefetch_retried": 0,
         "provider_call_attempts": 0,
         "cache_hits": 0,
@@ -881,11 +938,17 @@ def enrich_current_betting_day_odds(
                 report["odds_unavailable"] += 1
                 reasons = report["unavailable_reasons"]
                 reasons["provider_event_identity_mismatch"] = reasons.get("provider_event_identity_mismatch", 0) + 1
+                if provider_id == 1:
+                    typed = report["primary_winner_reject_reasons"]
+                    key = WinnerRejectReason.EVENT_MISMATCH.value
+                    typed[key] = typed.get(key, 0) + 1
                 continue
+            typed_rejections = set() if provider_id == 1 else None
             market = extract_match_winner_odds(
                 payload,
                 str(p1.get("name") or ""),
                 str(p2.get("name") or ""),
+                reject_reasons=typed_rejections,
             )
         except RequestBudgetExceeded:
             # Quota exhaustion is not a bookmaker/provider error. Reuse cached
@@ -905,6 +968,9 @@ def enrich_current_betting_day_odds(
             continue
         if market is None:
             report["odds_unavailable"] += 1
+            typed = report["primary_winner_reject_reasons"]
+            for code in sorted(typed_rejections or (), key=lambda item: item.value):
+                typed[code.value] = typed.get(code.value, 0) + 1
             if payload is None:
                 reason = "empty_response"
             elif isinstance(payload, dict) and odds_unavailable(payload):
@@ -1132,16 +1198,6 @@ ENV_VALUE_SERVE_RETURN = "TBT_VALUE_SERVE_RETURN"
 
 
 def _low_odds_fill_floor() -> float | None:
-    """TBT_TOP_LOW_ODDS_FILL (e.g. 1.40): admit 1.40-1.49 TOP picks ONLY when
-    fewer than the TOP minimum qualify at >=1.50. Empty/0 = off."""
-    try:
-        v = float(os.environ.get("TBT_TOP_LOW_ODDS_FILL", "") or 0)
-    except ValueError:
-        return None
-    return v if 1.01 <= v < 1.50 else None
-
-
-def _low_odds_fill_floor() -> float | None:
     """Conditional TOP fill below 1.50. The admin 'Ponuka' key
     TBT_TOP_LOW_ODDS_FILL wins; TBT_TOP_LOW_ODDS_FLOOR is the workflow default."""
     for key in ("TBT_TOP_LOW_ODDS_FILL", "TBT_TOP_LOW_ODDS_FLOOR"):
@@ -1346,7 +1402,6 @@ def select_market_sections(
     top_fallback: list[dict[str, Any]] = []
     top_rejection_counts: dict[str, int] = {}
     top_emergency_pool: list[dict[str, Any]] = []
-    top_low_odds_pool: list[dict[str, Any]] = []
     top_low_odds_pool: list[dict[str, Any]] = []
     # Daily TOP minimum: champion 3, or owner-approved TBT_TOP_MIN_PICKS (3-10).
     _top_min = top_min_picks(TOP_MIN_COUNT)

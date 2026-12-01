@@ -40,6 +40,8 @@ from tbt.services.publication import (
     restore_published_market_snapshots,
     carry_forward_betting_day_market_rows,
     build_daily_offer_snapshot,
+    daily_telegram_offer_locked,
+    validate_no_late_telegram_offer_rows,
     validate_publication_candidate,
 )
 from tbt.services.ace_selection import select_ace_picks, select_ace_winner_picks
@@ -943,9 +945,9 @@ def _publish_predictions(
 
     # r55 daily offer snapshot: once an exact market row has been successfully
     # deployed/issued during the current BlinQ betting day, keep that immutable
-    # row in the public offer even after its event starts. Newly qualifying rows
-    # may append, but the morning offer never shrinks or reorders underneath a
-    # ROOKIE/PRO user. Do this only after current-selector integrity succeeds;
+    # row in the public offer even after its event starts. New TOP/VALUE/ACES
+    # rows may not append after the confirmed morning offer is locked. Other
+    # categories remain independent. Do this after current-selector integrity;
     # carried rows are expected to make final section counts larger than the
     # current selector counts.
     snapshot_sources = []
@@ -953,7 +955,9 @@ def _publish_predictions(
         snapshot_sources.append(prior_snapshot)
     if isinstance(prior_feed, dict) and prior_feed:
         snapshot_sources.append(prior_feed)
-    if snapshot_sources or morning_refresh:
+    if snapshot_sources or morning_refresh or daily_telegram_offer_locked(
+        records, now=now, start_hour=betting_day_start_hour,
+    ):
         feed, daily_snapshot_report = carry_forward_betting_day_market_rows(
             feed,
             snapshot_sources,
@@ -969,6 +973,9 @@ def _publish_predictions(
     feed = clean(feed)
     validate_publication_candidate(feed, records)
     validate_market_publication_candidate(feed, records)
+    validate_no_late_telegram_offer_rows(
+        feed, records, now=now, start_hour=betting_day_start_hour,
+    )
     snapshot = build_daily_offer_snapshot(
         feed,
         now=now,
@@ -2204,6 +2211,17 @@ def main():
             per_market_limit=10, total_limit=20, target_count=10,
             allow_local_aces_fallback=True,
         )
+        # Private C-015 shadow only: freeze a minimal copy before any odds
+        # attachment. The workflow persists it separately from serving artifacts.
+        freeze_path = os.environ.get("BLINQ_ACE_PAIRING_PRIVATE_PLANNED_TMP")
+        if args.morning_refresh and freeze_path:
+            try:
+                from ace_pairing_freeze import local_write, planned_snapshot
+                local_write(freeze_path, planned_snapshot(
+                    ace_picks, day=selection_now.astimezone(PROPLINE_TZ).date().isoformat(),
+                    observed_at=datetime.now(timezone.utc)))
+            except (OSError, RuntimeError, TypeError, ValueError, KeyError):
+                print(json.dumps({"ace_pairing_shadow": "PLANNED_FREEZE_UNAVAILABLE"}), flush=True)
         # Independent player-superiority offer from the entire prediction pool.
         # It must survive the subsequent player-total O/U bookmaker filtering.
         ace_winner_picks, ace_winner_report = select_ace_winner_picks(

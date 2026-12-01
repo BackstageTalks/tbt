@@ -16,6 +16,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "api"), str(ROOT / "tests")]
 from ace_working_odds import selected_ace_odds, verified_ace_odds
 from fortuna_aces_quotes import attach_prices
 from test_fortuna_aces_quotes import card, report, MORNING, DAY
+from tbt.services.ace_ou_evidence import FIELD
 from tbt.services.market_selection import annotate_market_publication_candidates
 from tbt.services.publication import (
     confirm_market_publications, prepare_market_publication_evidence,
@@ -85,6 +86,11 @@ class FortunaPublicationIntegration(unittest.TestCase):
         publication = ledger[0]["market_publications"][0]
         self.assertEqual(publication["publication_status"], "published")
         self.assertEqual(publication["issued_snapshot"]["source"], "pre_deploy_feed_confirmed")
+        evidence = publication["issued_snapshot"][FIELD]
+        self.assertEqual(evidence["quote"]["source"], "fortuna_sk")
+        self.assertEqual(evidence["quote"]["decimal_odds"], 1.90)
+        self.assertEqual(evidence["line"], feed["ace_picks"][0]["market_line"])
+        self.assertEqual(evidence["probabilities"]["push"], 0)
         for field in EVIDENCE_FIELDS:
             self.assertEqual(publication[field], feed["ace_picks"][0][field], field)
         # A publication does not carry its parent scheduled_at; the captured
@@ -108,7 +114,10 @@ class FortunaPublicationIntegration(unittest.TestCase):
         self.assertEqual(restored_row["odds"], issued["odds"])
         for field in EVIDENCE_FIELDS:
             self.assertEqual(restored_row[field], issued[field], field)
-        self.assertEqual(restored_row["market_publications"], [issued])
+        public_issued = deepcopy(issued)
+        del public_issued["prepared_snapshot"][FIELD]
+        del public_issued["issued_snapshot"][FIELD]
+        self.assertEqual(restored_row["market_publications"], [public_issued])
         self.assertEqual(verified_ace_odds(restored_row), 1.90)
 
     def test_equal_price_does_not_keep_a_newer_quote_provenance(self):

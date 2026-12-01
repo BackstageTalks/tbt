@@ -123,8 +123,11 @@ from tbt.services.media_storage import (
     MediaStorageUnavailable, download_media, media_storage_diagnostics, upload_media,
 )
 from tbt.services.push_notifications import (
-    delete_subscription, push_storage_diagnostics, save_subscription, sync_push_access, webpush_config,
+    delete_subscription, push_storage_diagnostics, save_subscription, subscription_preferences, sync_push_access, webpush_config,
+    PUSH_TABLE,
 )
+from tbt.services import match_reminders
+from tbt.services.admin_storage import _table as _reminder_table
 from tbt.services.ops_storage import record_system_event, list_system_events
 from tbt.services.feed import read_feed, read_serving_source_cached, visible_feed, serving_artifact_readback, _row_betting_day
 from tbt.services.ace_winner_bridge import with_issued_ace_leader_signals
@@ -3575,6 +3578,106 @@ def admin_live_radar_result_item(req):
         return response({"error": "auth_unavailable"}, 503)
 
 
+@app.route(route="v1/internal/match-reminders-worker", methods=["POST"])
+def internal_match_reminders_worker(req):
+    """Existing service identity only; no provider access and no fixture writes."""
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    if not match_reminders.enabled():
+        return response({"status": "disabled", "provider_requests": 0}, 503)
+    now = datetime.now(timezone.utc)
+    try:
+        snapshot = load_match_status_snapshot()
+        ui, _, ui_storage_ready = load_effective_ui_config()
+        public = visible_feed(read_serving_source_cached(FEED), now=now)
+        authority = load_authority(public["daily_offer_day"])
+        healthy = bool(ui_storage_ready and authority and not public["stale"]
+                       and match_reminders.status_fresh(snapshot, now))
+        receipts = _reminder_table(match_reminders.REMINDER_TABLE)
+        if not healthy:
+            match_reminders.record_tick(receipts, now, False)
+            return response({"status": "source_unavailable", "provider_requests": 0}, 503)
+
+        from tbt.services.auth import firebase_get_user
+
+        def authorize(uid, feed_source):
+            try:
+                user = firebase_get_user(settings, uid)
+            except AuthUnavailable as exc:
+                raise AdminStorageUnavailable("Reminder identity unavailable") from exc
+            if not user or not user.get("email_verified") or user.get("firebase_disabled") or is_suspended(user):
+                return None
+            profile = _profile_for(user, required=True)
+            ctx = public_account(user, cfg=settings, now=now, profile=profile)
+            if not _push_allowed(ctx):
+                return None
+            allocations, _ = build_daily_access_state(
+                ctx, feed_source, ui, existing_day=str(profile.get("daily_access_day") or ""),
+                existing_allocations=profile.get("daily_access_allocations") or {},
+            )
+            ctx["_daily_allocations"], ctx["_access_day"] = allocations["sections"], allocations["day"]
+            return filter_feed_for_access(feed_source, ctx, ui)[0]
+
+        # Require a demonstrated cadence before sending, not just an API flag.
+        warm = match_reminders.readiness(now=now)["ready"]
+        if not warm:
+            match_reminders.record_tick(receipts, now, True)
+            return response({"status": "warming_scheduler", "provider_requests": 0})
+        source = filter_unissued_offers(public, authority)
+        report = match_reminders.dispatch(
+            now=now, load_source=lambda: source, authorize=authorize, snapshot=snapshot,
+            prefs=_reminder_table(PUSH_TABLE), receipts=receipts,
+        )
+        match_reminders.record_tick(receipts, now, report["status"] in {"ok", "capacity_limited"})
+        return response(report, 200 if report["status"] == "ok" else 503)
+    except Exception:
+        logging.warning("Match reminder worker failed before safe completion", exc_info=False)
+        return response({"status": "worker_unavailable", "provider_requests": 0}, 503)
+
+
+@app.route(route="v1/push/preferences", methods=["POST"])
+def push_preferences(req):
+    try:
+        user = _verified_user(req)
+        if not user:
+            return response({"error": "unauthorized"}, 401)
+        if not user.get("email_verified") or is_suspended(user):
+            return response({"error": "push_access_denied"}, 403)
+        payload = req.get_json()
+        if not isinstance(payload, dict) or not isinstance(payload.get("endpoint", ""), str):
+            return response({"error": "invalid_request"}, 400)
+        return response(subscription_preferences(user_id=str(user.get("id") or ""),
+                                                 endpoint=payload.get("endpoint", "")))
+    except ValueError:
+        return response({"error": "invalid_request"}, 400)
+    except (AdminStorageUnavailable, AuthUnavailable):
+        return response({"error": "push_storage_unavailable"}, 503)
+
+
+@app.route(route="v1/push/match-reminder-test", methods=["POST"])
+def push_match_reminder_test(req):
+    try:
+        user = _verified_user(req)
+        if not user:
+            return response({"error": "unauthorized"}, 401)
+        if (not user.get("email_verified") or is_suspended(user)
+                or not _push_allowed(public_account(user, cfg=settings, profile=_profile_for(user)))):
+            return response({"error": "push_access_denied"}, 403)
+        if not match_reminders.readiness()["ready"]:
+            return response({"error": "match_reminders_not_ready"}, 503)
+        payload = req.get_json()
+        if not isinstance(payload, dict) or not isinstance(payload.get("endpoint"), str):
+            return response({"error": "invalid_request"}, 400)
+        result = match_reminders.send_test(user_id=str(user.get("id") or ""), endpoint=payload["endpoint"])
+        code = {"accepted_by_push_service": 200, "not_enabled": 409, "try_next_minute": 429,
+                "subscription_expired": 410, "not_sent": 502}[result]
+        return response({"status": result}, code)
+    except ValueError:
+        return response({"error": "invalid_request"}, 400)
+    except Exception:
+        return response({"error": "push_test_unavailable"}, 503)
+
+
 @app.route(route="v1/push/config", methods=["GET"])
 def push_config(req):
     try:
@@ -3588,7 +3691,8 @@ def push_config(req):
         account = public_account(user, cfg=settings, profile=_profile_for(user))
         eligible = _push_allowed(account)
         cfg = webpush_config()
-        return response({**cfg, "eligible": bool(eligible)})
+        return response({**cfg, "eligible": bool(eligible),
+                         "match_reminders": match_reminders.readiness() if eligible else {"ready": False}})
     except AuthUnavailable:
         return response({"error": "auth_unavailable"}, 503)
 
@@ -3604,15 +3708,20 @@ def push_subscription(req):
         if is_suspended(user):
             return response({"error": "account_suspended"}, 403)
         account = public_account(user, cfg=settings, profile=_profile_for(user))
-        if not _push_allowed(account):
-            return response({"error": "membership_required"}, 403)
         try:
             payload = req.get_json() or {}
         except ValueError:
             return response({"error": "invalid_json"}, 400)
+        if not isinstance(payload, dict):
+            return response({"error": "invalid_request"}, 400)
         if req.method == "DELETE":
-            endpoint = str((payload or {}).get("endpoint") or "")
-            return response(delete_subscription(user_id=str(user.get("id") or ""), endpoint=endpoint))
+            endpoint = str(payload.get("endpoint") or "")
+            return response(delete_subscription(user_id=str(user.get("id") or ""),
+                                                endpoint=endpoint, channel=payload.get("channel")))
+        if not _push_allowed(account):
+            return response({"error": "membership_required"}, 403)
+        if payload.get("channel") == "match_reminders" and not match_reminders.readiness()["ready"]:
+            return response({"error": "match_reminders_not_ready"}, 503)
         cfg = webpush_config()
         if not cfg.get("enabled"):
             return response({"error": "webpush_not_configured"}, 503)
@@ -3634,6 +3743,8 @@ def push_subscription(req):
             plan=plan,
             status=push_status,
             expires_at=push_expires_at,
+            channel=payload.get("channel", "insights"), lead_minutes=payload.get("lead_minutes"),
+            locale=payload.get("locale"),
         ), 201)
     except ValueError as exc:
         return response({"error": str(exc)}, 400)

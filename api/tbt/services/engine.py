@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from tbt.services.feed import is_void_only_without_match_result
+from .ace_ou_evidence import public_market_publication
 from ..data.atp_leaderboards import ATP_LEADERBOARD_FEATURE_NAMES
 from ..data.atp_rank_history import ATP_RANK_HISTORY_FEATURE_NAMES
 from ..data.wta_rank_history import WTA_RANK_HISTORY_FEATURE_NAMES
@@ -1380,7 +1381,7 @@ def serving_feed(ledger, model, history, report, upcoming, now=None):
                 continue
             if publication.get("excluded_reason") or not isinstance(publication.get("result"), dict):
                 continue
-            publications.append(deepcopy(publication))
+            publications.append(public_market_publication(publication))
         return publications
 
     def legacy_match_winner_publication(source):

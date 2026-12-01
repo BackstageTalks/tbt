@@ -4,9 +4,13 @@ self.addEventListener('push', event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
   const title = String(data.title || 'BlinQ');
-  const body = String(data.body || 'Nová BlinQ informácia.');
+  const body = String(data.body ?? 'Nová BlinQ informácia.');
   const url = String(data.url || '/#predictions');
   const type = String(data.type || 'info');
+  if (type === 'match_reminder' || type === 'match_reminder_test') {
+    const expires = Date.parse(data.expires_at || '');
+    if (!Number.isFinite(expires) || expires <= Date.now()) return;
+  }
   event.waitUntil(self.registration.showNotification(title, {
     body,
     icon: '/assets/blinq_favi.png',

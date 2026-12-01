@@ -12,6 +12,25 @@ from urllib.parse import urlparse
 from .admin_storage import AdminStorageUnavailable, _table
 
 PUSH_TABLE = "BlinQPushSubscriptions"
+PUSH_CHANNELS = {"insights": "push", "match_reminders": "reminder"}
+REMINDER_LEADS = (0, 15, 30, 60)
+REMINDER_DEFAULT = 15
+
+
+def _channel_partition(channel: str) -> str:
+    if not isinstance(channel, str) or channel not in PUSH_CHANNELS:
+        raise ValueError("Invalid push channel")
+    return PUSH_CHANNELS[channel]
+
+
+def reminder_account_key(user_id: str) -> str:
+    return hashlib.sha256(user_id.encode("utf-8")).hexdigest()
+
+
+def _endpoint_key(endpoint: str) -> str:
+    if not endpoint or len(endpoint) > 4096:
+        raise ValueError("Invalid push endpoint")
+    return _subscription_row_key(endpoint)
 _MEMBERSHIP_LEVELS = {"rookie", "pro", "elite", "legend", "goat"}
 _DEFAULT_PUSH_EXACT_HOSTS = {
     "fcm.googleapis.com",
@@ -78,6 +97,8 @@ def _clean_subscription(payload: object) -> dict:
     if not _push_host_allowed(host):
         raise ValueError("Unsupported push endpoint host")
     keys = payload.get("keys") or {}
+    if not isinstance(keys, dict):
+        raise ValueError("Invalid push encryption keys")
     p256dh = str(keys.get("p256dh") or "").strip()
     auth = str(keys.get("auth") or "").strip()
     if not (20 <= len(p256dh) <= 512 and 8 <= len(auth) <= 256):
@@ -85,7 +106,11 @@ def _clean_subscription(payload: object) -> dict:
     return {"endpoint": endpoint, "keys": {"p256dh": p256dh, "auth": auth}}
 
 
-def save_subscription(*, user_id: str, subscription: object, plan: str, status: str, expires_at: object = None) -> dict:
+def save_subscription(*, user_id: str, subscription: object, plan: str, status: str,
+                      expires_at: object = None, channel: str = "insights", lead_minutes=None, locale="sk") -> dict:
+    partition = _channel_partition(channel)
+    if channel == "match_reminders" and (type(lead_minutes) is not int or lead_minutes not in REMINDER_LEADS):
+        raise ValueError("Invalid match reminder lead")
     clean = _clean_subscription(subscription)
     user_id = str(user_id or "").strip()
     if not user_id:
@@ -98,8 +123,8 @@ def save_subscription(*, user_id: str, subscription: object, plan: str, status: 
         raise ValueError("Active BlinQ membership is required for browser push")
     now = datetime.now(timezone.utc).isoformat()
     row = {
-        "PartitionKey": "push",
-        "RowKey": _subscription_row_key(clean["endpoint"]),
+        "PartitionKey": partition,
+        "RowKey": reminder_account_key(user_id) if channel == "match_reminders" else _subscription_row_key(clean["endpoint"]),
         "user_id": user_id[:256],
         "endpoint": clean["endpoint"],
         "keys_json": json.dumps(clean["keys"], separators=(",", ":")),
@@ -108,6 +133,8 @@ def save_subscription(*, user_id: str, subscription: object, plan: str, status: 
         "expires_at": str(expires_at or "")[:64],
         "updated_at": now,
     }
+    if channel == "match_reminders":
+        row.update(enabled=True, lead_minutes=lead_minutes, locale=locale if isinstance(locale, str) and locale in {"sk","cz","en","de","pl","hu"} else "sk")
     try:
         _table(PUSH_TABLE).upsert_entity(row, mode="replace")
     except Exception as exc:
@@ -115,22 +142,62 @@ def save_subscription(*, user_id: str, subscription: object, plan: str, status: 
     return {"ok": True, "subscribed": True, "endpoint_id": row["RowKey"][:16], "updated_at": now}
 
 
-def delete_subscription(*, user_id: str, endpoint: str = "") -> dict:
+def _get_subscription_row(client, partition, key):
+    try:
+        return client.get_entity(partition_key=partition, row_key=key)
+    except Exception as exc:
+        if isinstance(exc, KeyError) or getattr(exc, "status_code", None) == 404:
+            return None
+        raise
+
+
+def subscription_preferences(*, user_id: str, endpoint: str) -> dict:
+    key = _endpoint_key(endpoint) if endpoint else None
+    default = {"insights": False, "match_reminders": False, "reminder_this_device": False,
+               "lead_minutes": REMINDER_DEFAULT}
+    try:
+        client = _table(PUSH_TABLE)
+        if key:
+            insight = _get_subscription_row(client, "push", key)
+            default["insights"] = bool(insight and insight.get("user_id") == user_id)
+        row = _get_subscription_row(client, "reminder", reminder_account_key(user_id))
+        lead = row.get("lead_minutes") if row else None
+        if row and row.get("user_id") == user_id and type(lead) is int and lead in REMINDER_LEADS:
+            default.update(match_reminders=row.get("enabled") is True, lead_minutes=lead,
+                           reminder_this_device=bool(endpoint and endpoint == row.get("endpoint")))
+        return default
+    except Exception as exc:
+        raise AdminStorageUnavailable("Unable to load push preferences") from exc
+
+
+def delete_subscription(*, user_id: str, endpoint: str = "", channel: str | None = None) -> dict:
     user_id = str(user_id or "").strip()
     if not user_id:
         raise ValueError("Invalid push user")
     endpoint = str(endpoint or "").strip()
+    partitions = [_channel_partition(channel)] if channel is not None else list(PUSH_CHANNELS.values())
+    key = _endpoint_key(endpoint) if endpoint else None
     try:
         client = _table(PUSH_TABLE)
-        rows = list(client.query_entities(query_filter="PartitionKey eq 'push'"))
         deleted = 0
-        for row in rows:
-            if str(row.get("user_id") or "") != user_id:
+        for partition in partitions:
+            if partition == "reminder":
+                row = _get_subscription_row(client, partition, reminder_account_key(user_id))
+                if row and row.get("user_id") == user_id and (channel or not endpoint or row.get("endpoint") == endpoint):
+                    client.upsert_entity({
+                        "PartitionKey": partition, "RowKey": row["RowKey"], "user_id": user_id,
+                        "enabled": False, "lead_minutes": row["lead_minutes"],
+                    }, mode="replace")
+                    deleted += 1
                 continue
-            if endpoint and str(row.get("endpoint") or "") != endpoint:
-                continue
-            client.delete_entity(partition_key="push", row_key=str(row.get("RowKey") or ""))
-            deleted += 1
+            rows = [_get_subscription_row(client, partition, key)] if key else client.query_entities(
+                query_filter=f"PartitionKey eq '{partition}'",
+            )
+            for row in rows:
+                if not row or row.get("user_id") != user_id:
+                    continue
+                client.delete_entity(partition_key=partition, row_key=row["RowKey"])
+                deleted += 1
         return {"ok": True, "subscribed": False, "deleted": deleted}
     except Exception as exc:
         raise AdminStorageUnavailable("Unable to delete push subscription") from exc
@@ -176,7 +243,7 @@ def _current_push_access(user_id: str) -> tuple[dict | None, bool]:
         from ..config import settings
         from .auth import AuthUnavailable, firebase_get_user, public_account
         user = firebase_get_user(settings, user_id)
-        if user is None:
+        if user is None or user.get("firebase_disabled"):
             return None, True
         account = public_account(user, cfg=settings, profile={})
         if account.get("is_admin") or str(account.get("role") or "").lower() == "admin":

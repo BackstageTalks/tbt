@@ -1,5 +1,13 @@
 # Claude – poznámky k úpravám BlinQ
 
+## 2026-12-01 – C-015: prísne O/U párovanie Esá (offline shadow)
+
+- Samostatný `scripts/ace_pairing_shadow.py --first-day YYYY-MM-DD <súkromné-denné-vstupy.json> …` nemení vydávanie, produkčný výber, workbook/kvótu, model ani CDB. Číta výhradne lokálne, z už zachytených dát. Výstup obsahuje iba denné agregáty unikátnych zápasov a informáciu o neúplných dôkazoch.
+- Kvalifikáciu dostane iba existujúci predzápasový modelový kontrakt s úplným natívnym párom. Kľúč je canonical zápas/ID hráča/trh/presná desatinná hranica/provider+bookmaker/čas capture. Dve strany musia byť v tom istom natívnom trhu. N+, celé hranice, DFS a dohady z URL sa nepoužívajú. Pôvodný neúplný archív môže vysvetliť chybu, ale nekvalifikuje tip.
+- Denný súkromný vstup: `day`, skutočný čas rozhodnutia `as_of`, `planned` (nemenené predzápasové karty a identity), `sources.{propline,fortuna_sk}.report` (pôvodné archívy), voliteľný `issued` (samostatne overený digest nemenného ledgeru a `match_ids` trhu Esá). Overený ledger export a snapshot plánovanej ponuky musia byť z toho istého dňa a nesmú byť rekonštruované z aktuálneho feedu.
+- Voliteľný Fortuna `detail_scan` obsahuje skutočné `urls`, `scanned_urls`, pred detailom overené `bindings` (URL + dvojica hráčov + plánovaný čas) a pôvodný `limit`. Replay porovná prioritný výber pri tom istom limite s reálne otvorenými detailmi; na chýbajúce detaily nesiaha. Bez úplného súpisu neodvodzuje odrezané zápasy z rozdielu medzi počtom odkazov a detailov.
+- Počty dôvodov sa na úrovni zápasu deduplikujú, ale môžu sa prekrývať. `qualified` a `issued` sú oddelené. Neoverený celý deň sa nepočíta ako nula. Živý 7-dňový výsledok vyžaduje presné denné súkromné vstupy, nie pôvodný súhrn N+ kandidátov.
+- Úplne oddelené private freeze: zámer pred cenami z existujúceho ranného výberu a skutočný inventár otvorených URL z existujúceho Fortuna zberu sa spájajú podľa dňa a overenej identity behov. Trace je zviazaný s originálnym reportom SHA-256. Jeden zápis pre presný run/attempt, read-back z explicitne overeného private `BackstageTalks/tbt-data`, pod `research/ace-pairing-shadow/`; žiadne dáta v public Actions artefaktoch navyše. Výpadok freeze sa hlási oddelene a nemení vydávanie. Neotvorené URL bez overenej identity sú neznáme, nie odhadnuté z názvu. Aktuálne neúplná dostupnosť Fortuny môže zabrániť siedmim úplným dňom aj pri funkčnom freeze.
 ## 2026-12-01 – C-014: audit štartov vydaných tipov
 
 - Ranné potvrdenie po presnom deploy read-backu kontroluje nemenný snapshot TOP, VALUE a ESÁ a SHA väzbu na uložený ledger. Porovnáva čas štartu s pôvodným časom vydania konkrétneho tipu a s hranicou 06:01 Bratislava. Chýbajúci/konfliktný údaj nie je stav VERIFIED; porušenie zlyhá a vyvolá existujúci alarm. Ponuka ostáva bez zmeny.
@@ -10,6 +18,10 @@
 ## 2026-12-01 – C-017 A: pavúk a rozhranie Admin
 
 - Jedna vizuálna hierarchia pre turnaj a sekcie Adminu, legenda/čiastočný žreb pri kolách, kompaktné súhrny a zrozumiteľne oddelené Uložiť zmeny účtu a Publikovať. Logika modelu, výsledkov, prístupu a KPI sa nemení.
+## 2026-12-01 – C-012: dôvody odmietnutia primárneho trhu na víťaza
+
+- V existujúcom rannom logu `primary_match_winner_enrichment` pribudnú pevné kódy a súhrnné počty `primary_winner_reject_reasons` pre provider 1. Jedna odpoveď môže mať viac dôvodov; každý sa počíta raz. Platná ponuka sa nezapočíta ako odmietnutá kvôli inému neplatnému trhu v tej istej odpovedi.
+- Existujúca diagnostika naďalej pridáva najviac päť redigovaných štruktúr, bez mien, identít, zdrojových hodnôt alebo cien. Kvóta, výber a validácia kurzov, champion a vydaná ponuka sa nemenia. Produkčné rozdelenie dôvodov patrí až do prvého prirodzeného ranného behu po prípadnom zlúčení.
 
 
 ## 2026-11-23 – Esá line-first kandidát (PR, champion nezmenený)
@@ -197,3 +209,17 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - Zber 1. 12. ([run 46567161977](https://github.com/BackstageTalks/tbt/actions/runs/46567161977)): 76 kandidátov, 2 SRL URL skončili chybou → `coverage_truncated` → celý zber odmietnutý. Navyše žiadna z 50 reálnych stránok (Challenger/ITF) neobsahovala trh na esá.
 - Zmena: `srl-*` / „simulated-reality“ cesty sa nikdy nestanú kandidátom ani kategóriou. Pravidlá párovania a odmietania kurzov nezmenené.
 - Testy: test_fortuna_aces_quotes / capture / archive – OK. Stav: PREPARED (PR, nezlúčené).
+## 2026-12-01 – C-017 B: ponuka, pätička, história a verejná ukážka
+
+- Mobilný indikátor ďalších kategórií, rozlíšenie prázdnej ponuky a filtra, skratka na históriu, zarovnaná pätička. Ukážka nevydáva ani neodomyká dnešné tipy. CTA zostáva skryté, kým neexistuje schválený verejný historický záznam s dôkazom vydania a vyhodnotenia.
+
+## 2026-12-01 · Auto-merge pre claude/* a codex/* PR
+- Workflow `claude-codex-auto-merge.yml` zapne GitHub auto-merge (squash) na PR z `claude/*` a `codex/*`. Zlúči sa až po povinnej kontrole `checks` (branch protection `main`).
+- Vždy čaká na vlastníka: zmeny v `.github/`, `api/tbt/models/`, model training/lab/kalibrácia, `dashboard_kpis.py`, champion/promotion skripty, `morning_clock.py`; draft; štítok `hold`.
+- Potrebuje secret `AUTOMERGE_TOKEN` (fine-grained PAT: Contents + Pull requests read/write na `tbt`), aby zlúčenie spustilo nasadenie. Kód PR sa vo workflowe nespúšťa.
+- Stav: PREPARED.
+## 2026-12-01 – C-018: pripomienky zápasov pri zatvorenej appke
+
+- Výlučne vydané a oprávnené zápasy, opt-in a 0/15/30/60 min; 15 min je predvolená voľba, prepínač je vypnutý. Serverový tick, trvalé neduplikovanie a pôvodný Web Push; žiadne platené provider volanie.
+- Retry tick nepočíta existujúci atómový receipt ako nový pokus o push. Kontroly kandidátov, nové odoslania aj pracovný čas majú oddelené stropy.
+- Funkcia ostáva vypnutá do preukázaného zapojenia externého serverového plánovača. Pozri `docs/MATCH_REMINDERS_OPERATIONS.md`; pred potvrdením doručenia treba skutočný test so zatvorenou aplikáciou.
