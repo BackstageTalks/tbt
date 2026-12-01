@@ -11,6 +11,13 @@ import hashlib
 import json
 from zoneinfo import ZoneInfo
 
+from .ace_ou_evidence import (
+    FIELD as ACE_OU_EVIDENCE_FIELD,
+    exact_ace_contract,
+    predeploy_ace_ou_evidence,
+    public_market_publication,
+)
+
 PUBLICATION_CUTOFF_MINUTES = 5
 
 
@@ -323,7 +330,7 @@ def _market_commitment_from_feed_row(row, section):
         row.get("projection_metric"),
         row.get("projection_confidence"),
         row.get("projection_label"),
-    )
+    ) + exact_ace_contract(row)
 
 
 def _market_commitment_from_publication(event_id, publication):
@@ -345,7 +352,13 @@ def _market_commitment_from_publication(event_id, publication):
         publication.get("projection_metric"),
         publication.get("projection_confidence"),
         publication.get("projection_label"),
-    )
+    ) + exact_ace_contract(publication)
+
+
+def _prepared_market_commitment_hash(commitment):
+    # Preserve pre-existing pre-deployment hashes. The added ACES identity is
+    # matched exactly by the ledger lookup and frozen independently below.
+    return _evidence_hash(commitment[:15])
 
 
 def _value_issuance_evidence_ready(feed_row: dict) -> tuple[bool, str]:
@@ -526,7 +539,7 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
                 ]
                 if len(issued_exact) == 1:
                     frozen = issued_exact[0]
-                    row["market_publications"] = [deepcopy(frozen)]
+                    row["market_publications"] = [public_market_publication(frozen)]
                     if section == "ace" and (
                             row.get("odds_source") == "fortuna_sk" or frozen.get("odds_source") == "fortuna_sk"):
                         # The commitment may match while the current capture
@@ -556,6 +569,7 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
                         same_identity
                         and stored[11] == commitment[11]
                         and stored[12] == commitment[12]
+                        and stored[15:] == commitment[15:]
                     )
                 issued = (
                     publication.get("issued_at")
@@ -664,7 +678,7 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
             # Keep the immutable issued publication next to the public card.
             # match_status.runtime_settled_results consumes this exact record
             # to build same-day Results rows from the external status snapshot.
-            row["market_publications"] = [deepcopy(snapshot)]
+            row["market_publications"] = [public_market_publication(snapshot)]
             betting = row.get("betting")
             if isinstance(betting, dict):
                 for field in ("odds", "model_probability", "edge", "expected_value", "fair_implied_probability", "captured_at", "provider_id", "selection"):
@@ -1374,7 +1388,7 @@ def prepare_market_publication_evidence(ledger, deployed_feed, now=None):
                 "source": "pre_deploy_feed",
                 "prepared_at": now.isoformat(),
                 "feed_generated_at": deployed_feed.get("generated_at"),
-                "commitment_sha256": _evidence_hash(commitment),
+                "commitment_sha256": _prepared_market_commitment_hash(commitment),
                 "event_id": event_id,
                 "section": section,
                 "market": publication.get("market"),
@@ -1457,6 +1471,13 @@ def prepare_market_publication_evidence(ledger, deployed_feed, now=None):
                     if key in card
                 },
             }
+            if section == "ace":
+                evidence = predeploy_ace_ou_evidence(
+                    card, row, publication, feed_generated_at=deployed_feed.get("generated_at"),
+                    prepared_at=now,
+                )
+                if evidence is not None:
+                    publication["prepared_snapshot"][ACE_OU_EVIDENCE_FIELD] = evidence
             prepared_count += 1
         row["market_publications"] = publications
         prepared_ledger.append(row)
@@ -1498,7 +1519,7 @@ def confirm_market_publications(ledger, deployed_feed, now=None, *, require_prep
                     raise RuntimeError(
                         f"{section} event {row.get('event_id')} lacks pre-deploy market evidence"
                     )
-                if prepared_snapshot.get("commitment_sha256") != _evidence_hash(commitment):
+                if prepared_snapshot.get("commitment_sha256") != _prepared_market_commitment_hash(commitment):
                     raise RuntimeError(
                         f"{section} event {row.get('event_id')} prepared evidence mismatch"
                     )
@@ -1508,6 +1529,14 @@ def confirm_market_publications(ledger, deployed_feed, now=None, *, require_prep
                     raise RuntimeError(
                         f"{section} event {row.get('event_id')} changed offer position after evidence prepare"
                     )
+                if section == "ace" and ACE_OU_EVIDENCE_FIELD in prepared_snapshot:
+                    cards = deployed_rows[commitment]
+                    evidence = predeploy_ace_ou_evidence(
+                        cards[0], row, publication, feed_generated_at=deployed_feed.get("generated_at"),
+                        prepared_at=prepared_snapshot.get("prepared_at"),
+                    ) if len(cards) == 1 else None
+                    if evidence is None or evidence != prepared_snapshot[ACE_OU_EVIDENCE_FIELD]:
+                        raise RuntimeError(f"ACEs O/U evidence mismatch for event {row.get('event_id')}")
             scheduled_at = datetime.fromisoformat(str(row.get("scheduled_at") or "").replace("Z", "+00:00"))
             if scheduled_at.tzinfo is None:
                 raise ValueError("Naive market publication schedule")
