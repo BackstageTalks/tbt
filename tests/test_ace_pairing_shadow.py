@@ -154,3 +154,18 @@ def test_week_tracks_unknown_and_never_uses_issued_as_qualified():
     assert week["days_ge_3_confirmed"] == 1 and week["days_unknown"] == 6
     with pytest.raises(ValueError):
         summarize([{"day": DAY}, {"day": DAY}], first_day=DAY)
+
+
+def test_premorning_real_clock_and_opened_inventory_does_not_invent_missing_identities():
+    b = bundle(report())
+    b["as_of"] = "2026-11-30T04:30:00+00:00"
+    assert audit_day(b)["qualified"] == 1
+    f = b["sources"]["fortuna_sk"]["report"]
+    f.update(candidate_urls=2, coverage_truncated=True)
+    b["sources"]["fortuna_sk"]["detail_scan"] = {
+        "urls": [URL, URL.replace("zverev-shelton", "not-known")],
+        "scanned_urls": [URL], "bindings": f["events_in_target_window"], "limit": 1,
+    }
+    out = audit_day(b)
+    assert out["scan_truncated"] is None and not out["scan_truncated_exact"]
+    assert out["qualified"] == 0 and not out["qualification_complete"]

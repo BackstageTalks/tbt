@@ -477,6 +477,8 @@ jobs:
       - name: Execute selected operation
         id: execute_operation
         shell: bash
+        env:
+          BLINQ_ACE_PAIRING_PRIVATE_PLANNED_TMP: ${{ runner.temp }}/blinq-ace-planned.json
         run: |
           set -euo pipefail
           case "$MODE" in
@@ -1087,6 +1089,16 @@ jobs:
           python scripts/prepare_feed.py
           test -s api/data/feed.json
           python scripts/verify_presentation_feed.py api/data/feed.json --summary
+
+      - name: Verify private planned ace evidence
+        if: ${{ !cancelled() && env.MODE == 'refresh' && env.MORNING_REFRESH == 'true' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/blinq-ace-planned.json"
+          trap 'rm -f -- "$file"' EXIT
+          python scripts/ace_pairing_freeze.py --snapshot "$file"
 
       - name: Release global cross-repository canonical writer
         if: always()

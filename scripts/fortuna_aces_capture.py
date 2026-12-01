@@ -315,7 +315,7 @@ def _bounds(day):
 
 
 def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
-            sleep_seconds=0.35, max_seconds=300):
+            sleep_seconds=0.35, max_seconds=300, private_scan=None):
     if not isinstance(target_day, date) or isinstance(target_day, datetime):
         raise ValueError("invalid_target_day")
     if isinstance(max_events, bool) or not isinstance(max_events, int) or not 1 <= max_events <= MAX_EVENTS:
@@ -347,8 +347,11 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
             clock.sleep(sleep_seconds)
         report["provider_requests"] += 1
         report[kind + "_requests"] += 1
+        if private_scan is not None and kind == "detail":
+            opened.append(url)
         return get(url)
 
+    opened = []
     links = Links()
     empty_index = False
     try:
@@ -394,10 +397,19 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
         report["status"] = "source_unavailable"
     elif not report["exact_aces_pairs"]:
         report["status"] = "no_exact_aces_market_available"
+    if private_scan is not None:
+        # Keep URLs and bindings separate from the public artifact. Parsed
+        # details only verify identities of opened links, never unopened ones.
+        private_scan.update(schema=1, kind="fortuna-scan", day=target_day.isoformat(),
+                            completed_at=report["completed_at"], limit=max_events,
+                            catalog_count=len(links.urls), opened_count=len(opened),
+                            urls=list(links.urls), scanned_urls=opened, bindings=[
+                                {k: e[k] for k in ("source_url", "players", "scheduled_at")}
+                                for e in report["events_in_target_window"]])
     return report
 
 
-def collect_rendered(target_day, *, max_events=40, allow_same_day=False):
+def collect_rendered(target_day, *, max_events=40, allow_same_day=False, private_scan=None):
     from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 
     with sync_playwright() as playwright:
@@ -446,7 +458,8 @@ def collect_rendered(target_day, *, max_events=40, allow_same_day=False):
                 except BrowserTimeout as exc:
                     raise RuntimeError("public_markets_not_rendered") from exc
 
-            return collect(target_day, get=rendered, max_events=max_events, allow_same_day=allow_same_day)
+            return collect(target_day, get=rendered, max_events=max_events, allow_same_day=allow_same_day,
+                           private_scan=private_scan)
         finally:
             browser.close()
 
@@ -457,11 +470,14 @@ def main():
     parser.add_argument("--max-events", type=int, default=40)
     parser.add_argument("--allow-same-day", action="store_true")
     parser.add_argument("--out", default="reports/fortuna-aces/odds.json")
+    parser.add_argument("--private-scan-out")
     args = parser.parse_args()
     if not 1 <= args.max_events <= MAX_EVENTS:
         parser.error("max-events must be 1..60")
+    private_scan = {} if args.private_scan_out else None
     try:
-        report = collect_rendered(args.target_day, max_events=args.max_events, allow_same_day=args.allow_same_day)
+        report = collect_rendered(args.target_day, max_events=args.max_events, allow_same_day=args.allow_same_day,
+                                  **({"private_scan": private_scan} if private_scan is not None else {}))
     except Exception as exc:
         # Browser installation/startup failure is not a zero-market success.
         report = {"schema": 2, "source": SOURCE, "target_betting_day": args.target_day.isoformat(),
@@ -472,6 +488,12 @@ def main():
     dest = Path(args.out)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+    if private_scan:
+        try:
+            from ace_pairing_freeze import local_write
+            local_write(args.private_scan_out, private_scan)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            print(json.dumps({"ace_pairing_shadow": "FORTUNA_SCAN_FREEZE_UNAVAILABLE"}))
     print(json.dumps({k: report.get(k) for k in ("status", "target_betting_day", "provider_requests",
                       "candidate_urls", "exact_aces_pairs", "coverage_truncated", "cdb_writes")}))
     if report["status"] == "source_unavailable" or report["coverage_truncated"]:

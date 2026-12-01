@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 
+from ace_pairing_freeze import decision_clock
 import fortuna_aces_capture as fc
 import fortuna_aces_quotes as fq
 import propline_evening_quotes as pq
@@ -229,7 +230,7 @@ def audit_day(bundle):
     """Exact daily shadow result; input archive receipt is independently verified upstream."""
     day = date.fromisoformat(bundle["day"]).isoformat()
     as_of = stamp(bundle["as_of"])
-    if as_of is None or pq._betting_day(as_of) != day:
+    if as_of is None or not decision_clock(day, as_of):
         raise ValueError("missing betting-day decision timestamp")
     counts = {reason: set() for reason in REASONS}
     planned = bundle["planned"]
@@ -318,7 +319,12 @@ def audit_day(bundle):
             # skipped URLs. The counterfactual ordering never rewrites history.
             if (scanned <= set(urls) and len(scanned) == report.get("detail_requests")
                     and len(urls) == report.get("candidate_urls")):
-                exact_scan = True
+                if report.get("coverage_truncated") is not True:
+                    exact_scan = True
+                else:
+                    # Even a complete opened-URL inventory cannot identify
+                    # unscanned matches unless the catalogue bound every URL.
+                    exact_scan = set(urls) - scanned <= matches.keys()
                 prioritized, _ = plan_fortuna_details(
                     urls, scan["bindings"], planned, limit=scan["limit"])
                 priority_replay = {
