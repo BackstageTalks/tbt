@@ -1,5 +1,7 @@
 # Claude – poznámky k úpravám BlinQ
 
+> Nové záznamy patria do [Claude/log/](log/), jeden súbor na PR. Tento súbor je index; doterajšie záznamy nižšie ponechajte bez zmien.
+
 ## 2026-12-01 – C-015: prísne O/U párovanie Esá (offline shadow)
 
 - Samostatný `scripts/ace_pairing_shadow.py --first-day YYYY-MM-DD <súkromné-denné-vstupy.json> …` nemení vydávanie, produkčný výber, workbook/kvótu, model ani CDB. Číta výhradne lokálne, z už zachytených dát. Výstup obsahuje iba denné agregáty unikátnych zápasov a informáciu o neúplných dôkazoch.

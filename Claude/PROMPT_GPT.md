@@ -37,4 +37,4 @@ d) `TBT_ACES_REAL_LINE_STRICT` NEZAPÍNAŤ – lokálny fallback (vlastná kurzo
 - Zruš PAT vložený v chate. Zmaž nepoužité secrets: `ADMIN_UID`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
 - Rotácia hesla záloh, potom odstrániť `backup/CDB_OFFSITE_ZIP_PASSWORD_*.txt` z histórie tbt-data.
 
-Poznámky ku všetkým zmenám zapisuj do `Claude/README.md` (tabuľka Zmeny).
+Záznam zmeny zapíš do vlastného súboru `Claude/log/YYYY-MM-DD-kratky-nazov.md` (jeden súbor na PR).
