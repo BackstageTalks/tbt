@@ -171,3 +171,12 @@
     padding:10px!important;
   }
 }
+
+/* #2019: decent text "Zobraziť viac" under the list, tab count badge. */
+.daily-show-more-row{display:flex;justify-content:center;padding:6px 12px 12px}
+.daily-show-more-row:has(> [hidden]){display:none}
+body#blinqPremium .daily-show-more{appearance:none;border:0;background:transparent;color:#8fb4a6;font:inherit;font-size:12px;font-weight:700;letter-spacing:.02em;padding:10px 14px;min-height:44px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(143,180,166,.35)}
+body#blinqPremium .daily-show-more:hover,body#blinqPremium .daily-show-more:focus-visible{color:#43eda0;text-decoration-color:currentColor}
+body#blinqPremium .daily-show-more[hidden]{display:none!important}
+html body#blinqPremium .daily-tabs .daily-hub-tab b.daily-hub-count{display:inline-block!important;margin-left:5px!important;background:rgba(67,237,160,.14)!important;color:#7ff0bd!important;min-width:16px!important;padding:1px 5px!important;border-radius:999px!important;font-size:9.5px!important;line-height:14px!important;font-weight:800!important;text-align:center!important}
+html body#blinqPremium .daily-tabs .daily-hub-tab.active b.daily-hub-count{background:rgba(67,237,160,.22)!important;color:#43eda0!important}
