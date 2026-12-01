@@ -356,4 +356,10 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
 
 .bracket-rank { color: var(--muted, #a4b9b1); font-size: .85em; font-weight: 500; }
 
-.bracket-yield {color:var(--bracket-text, #e1f4ec)}
+.bracket-summary-metrics {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.8fr) minmax(0,1fr);align-items:start;gap:.45rem 1rem}
+.bracket-summary-metrics .bracket-summary-main {align-self:start}
+.bracket-summary-figure {display:block;font-size:clamp(1.2rem,2.4vw,1.7rem);font-variant-numeric:tabular-nums;line-height:1.15}
+@media (max-width:600px) {
+  .bracket-summary-metrics {gap:.4rem}
+  .bracket-summary-result {display:block}
+}
