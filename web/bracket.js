@@ -174,13 +174,13 @@
     element('div', '', 'bracket-summary-actions'));
     const metrics = element('div', '', 'bracket-summary-metrics');
     const balance = element('div');
-    balance.append(element('p', copy('Skóre', 'Record', 'Skóre'), 'bracket-summary-label'),
+    balance.append(element('p', copy('Skóre', 'Record', 'Skóre'), 'bracket-figure-label'),
       element('strong', correct + '–' + summary.incorrect, 'bracket-summary-figure'));
     balance.title = copy('Správne – nesprávne tipy', 'Correct – incorrect picks', 'Správné – nesprávné tipy');
     const gain = element('div');
-    gain.append(element('p', 'Yield', 'bracket-summary-label'),
+    gain.append(element('p', 'Yield', 'bracket-figure-label'),
       element('strong', yieldText(summary), 'bracket-summary-figure'),
-      element('small', copy('Tipy s kurzom', 'Picks with odds', 'Tipy s kurzem') + ' ' + (summary.yield_sample || 0) + '/' + evaluated, 'bracket-summary-sample'));
+      element('small', copy('Tipy s kurzom', 'Picks with odds', 'Tipy s kurzem') + ' ' + (summary.yield_sample || 0) + '/' + evaluated, 'bracket-figure-sample'));
     gain.title = copy('Čistý zisk pri vklade 1 u na tip s uloženým kurzom', 'Net profit at 1 u per pick with recorded odds', 'Čistý zisk při vkladu 1 u na tip s uloženým kurzem');
     metrics.append(main, balance, gain);
     panel.append(metrics, counts, footer);
