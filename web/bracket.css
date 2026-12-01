@@ -359,3 +359,5 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
   .bracket-analysis-match { margin-bottom: .65rem; }
 }
 @media (prefers-reduced-motion: reduce) { .bracket-preview-skeleton { animation: none; } }
+
+.bracket-rank { color: var(--muted, #a4b9b1); font-size: .85em; font-weight: 500; }

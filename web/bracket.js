@@ -76,6 +76,9 @@
       element('strong', record.player.name, 'bracket-forecast-name'));
     const probability = element('strong', percent(record.probability), 'bracket-forecast-probability');
     probability.title = copy('Pôvodná pravdepodobnosť modelu', 'Original model probability', 'Původní pravděpodobnost modelu');
+    if (Number.isFinite(record.odds) && record.odds > 1) {
+      label.append(element('small', copy('Kurz pri predikcii', 'Odds at prediction', 'Kurz při predikci') + ' ' + record.odds.toFixed(2)));
+    }
     line.append(label, probability);
     const status = element('span', predictionState(record), 'bracket-forecast-state bracket-outcome-' + record.outcome);
     status.title = predictionReason(record);
@@ -440,7 +443,7 @@
     return field;
   }
 
-  function playerLine(player, won) {
+  function playerLine(player, won, match) {
     const line = element('span', '', 'bracket-player');
     const name = element('span', player?.name || copy('Zatiaľ neurčený', 'To be determined', 'Zatím neurčený'), 'bracket-player-name');
     if (!player?.name) line.classList.add('bracket-player-unknown');
@@ -460,13 +463,21 @@
       }
       score.setAttribute('aria-label', value);
     } else score.textContent = value;
+    const meta = activeView?.playerRows?.get(match.event_id + '/' + String(player?.name || '').trim().toLowerCase()) || {};
+    const flag = activeView?.flagIcon?.(meta.country || player?.country_code, true);
+    if (flag) line.insertAdjacentHTML('beforeend', flag);
+    const rank = Number(meta.rank || player?.rank);
+    if (Number.isInteger(rank) && rank > 0) name.append(element('small', ' #' + rank, 'bracket-rank'));
+    if (!value && !match.winner_id && Number.isFinite(meta.odds)) {
+      score.textContent = copy('Kurz', 'Odds') + ' ' + meta.odds.toFixed(2);
+    }
     line.append(name, score);
     return line;
   }
 
   function matchLines(node, match) {
     for (const player of match.players) {
-      node.append(playerLine(player, Boolean(match.winner_id && match.winner_id === player.id)));
+      node.append(playerLine(player, Boolean(match.winner_id && match.winner_id === player.id), match));
     }
   }
 
@@ -1047,7 +1058,7 @@
     restoreFocus();
   }
 
-  async function open(host, predictions = [], openDetail, comparison) {
+  async function open(host, predictions = [], openDetail, comparison, flagIcon) {
     let view = activeView?.root.parentNode === host && activeView.root.isConnected ? activeView : null;
     if (!view) {
       activeView?.lines?.disconnect();
@@ -1063,6 +1074,28 @@
     const { root } = view;
     const request = ++view.request;
     view.predictions = Array.isArray(predictions) ? predictions : [];
+    view.playerRows = new Map();
+    for (const row of view.predictions) {
+      if (!row || row.locked || row.blurred || row.redacted) continue;
+      const event = String(row.event_id || row.id || '');
+      if (!event) continue;
+      for (const side of [1, 2]) {
+        const key = 'player' + side;
+        const p = row[key] || {};
+        const name = String(p.name || row[key + '_name'] || '').trim().toLowerCase();
+        if (!name) continue;
+        const id = event + '/' + name;
+        const meta = view.playerRows.get(id) || {};
+        meta.country ||= p.country_code || p.country_code2 || p.country_code3 || row[key + '_country_code'] || row['p'+side+'_country_code'];
+        meta.rank ||= p.rank || p.ranking || p.current_rank || row[key + '_rank'] || row['p'+side+'_rank'];
+        const marketPrice = row.match_winner_market?.[key + '_odds'];
+        const pickPrice = (row.market || 'match_winner') === 'match_winner' &&
+          String(row.pick || '').trim().toLowerCase() === name ? row.odds : null;
+        meta.odds ||= Number(marketPrice) > 1 ? Number(marketPrice) : Number(pickPrice) > 1 ? Number(pickPrice) : null;
+        view.playerRows.set(id, meta);
+      }
+    }
+    view.flagIcon = flagIcon;
     view.openDetail = openDetail;
     view.comparison = view.analysisAllowed === false ? null : comparison;
     try {
@@ -1126,7 +1159,7 @@
         status.setAttribute('role', 'status');
         const retry = element('button', copy('Skúsiť znova', 'Retry', 'Zkusit znovu'), 'btn btn-ghost');
         retry.type = 'button';
-        retry.addEventListener('click', () => open(host, predictions, openDetail, comparison));
+        retry.addEventListener('click', () => open(host, predictions, openDetail, comparison, flagIcon));
         root.append(status, retry);
       }
     }
