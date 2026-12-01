@@ -162,7 +162,7 @@ def test_published_offer_with_unknown_quality_is_preserved_and_known_samples_fol
     assert stored["source"] == "offer" and stored["quality"] == {"band": "unknown"}
     assert stored["generated_at_basis"] == "publication_upper_bound"
     assert stored["issued_at"] == row["issued_at"]
-    assert "odds" not in visible(snapshot)["draws"][0]["rounds"][0]["matches"][0]["prediction"]
+    assert visible(snapshot)["draws"][0]["rounds"][0]["matches"][0]["prediction"].get("odds") == stored.get("odds")
 
     with_samples, events = fixture()
     row["quality"] = {"player1": {"matches": 40, "surface_matches": 20},

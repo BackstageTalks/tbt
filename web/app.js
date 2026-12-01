@@ -1289,6 +1289,12 @@
     label.textContent=lcopy('Upgrade','Upgrade','Upgrade');
   }
   function updateLanguageLinks(){
+    const select = $('footerLocale');
+    if(select){
+      select.value = locale;
+      select.setAttribute('aria-label', ({sk:'Jazyk',cz:'Jazyk',en:'Language',de:'Sprache',pl:'Język',hu:'Nyelv'})[locale] || 'Language');
+      select.onchange = () => document.querySelector('#footerLanguages [data-lang="'+select.value+'"]')?.click();
+    }
     document.querySelectorAll('#footerLanguages [data-lang],#authLanguages [data-lang]').forEach(link=>{const lang=link.dataset.lang||'sk';link.href=link.closest('#authLanguages')?`?lang=${encodeURIComponent(lang)}`:`?lang=${encodeURIComponent(lang)}#${encodeURIComponent(state.route||'predictions')}`;link.classList.toggle('active',lang===locale);});
   }
   const cookieConsentKey='blinq_cookie_consent_v1';
@@ -9845,7 +9851,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
           const ent=dailyHubEntitlement(tab);
           return ent?.enabled!==false&&String(ent?.display_state||'active')==='active'?dailyHubRows(tab):[];
         }),
-        row=>openMatch(normalize(row),'daily',row), bracketComparison);
+        row=>openMatch(normalize(row),'daily',row), bracketComparison, flagIconHtml);
       return;
     }
     if(route==='compare'){

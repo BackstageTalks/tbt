@@ -68,12 +68,24 @@ def tournament_key(event):
     return f"{tid}:{sid}" if tid and sid else ""
 
 
+def draw_team_meta(team):
+    country = team.get("country") or {}
+    code = country.get("alpha2") if isinstance(country, dict) else None
+    rank = team.get("ranking") or team.get("currentRanking")
+    meta = {}
+    if isinstance(code, str) and len(code) == 2 and code.isascii() and code.isalpha():
+        meta["country_code"] = code.upper()
+    if type(rank) is int and rank > 0:
+        meta["rank"] = rank
+    return meta
+
+
 def observed_match(event):
     event_id = native_id(event.get("id"))
     teams = [event.get(side) or {} for side in ("homeTeam", "awayTeam")]
     if not event_id or any(not native_id(team.get("id")) or not team.get("name") for team in teams):
         return None
-    players = [{"id": native_id(team["id"]), "name": str(team["name"])[:120], "score": ""} for team in teams]
+    players = [{"id": native_id(team["id"]), "name": str(team["name"])[:120], "score": "", **draw_team_meta(team)} for team in teams]
     if players[0]["id"] == players[1]["id"]:
         return None
     match = {"id": event_id, "parent_id": "", "event_id": event_id, "players": players, "winner_id": ""}
@@ -166,6 +178,7 @@ def normalize_draws(payload):
                     participant = node.get(side) or {}
                     team = participant.get("team") or {}
                     players.append({
+                        **draw_team_meta(team),
                         "id": native_id(team.get("id")),
                         "name": str(team.get("name") or "")[:120],
                         "score": str(participant.get("score") if participant.get("score") is not None else "")[:24],
@@ -379,6 +392,11 @@ def build_feed(feed, evidence, previous, day, fetch, limit):
             match.pop("analysis_context", None)
             match.pop("current_analysis_context", None)
             if event is not None and tournament_key(event) == entry["id"]:
+                teams = {native_id(team.get("id")): team for team in
+                         (event.get("homeTeam") or {}, event.get("awayTeam") or {})}
+                for player in match["players"]:
+                    if player.get("id") and player["id"] in teams:
+                        player.update(draw_team_meta(teams[player["id"]]))
                 context = bracket_fixture_context(event, match, verified_at)
                 if context is not None:
                     match["analysis_context"] = context
@@ -1514,6 +1532,8 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                 prediction = records.get(key)
                 if prediction and _valid_prediction(prediction, key, entry["id"]):
                     match["prediction"] = {k: deepcopy(v) for k, v in prediction.items() if k != "odds"}
+                    if type(prediction.get("odds")) in (float, int) and math.isfinite(prediction["odds"]) and prediction["odds"] > 1:
+                        match["prediction"]["odds"] = prediction["odds"]
                     match["prediction"]["outcome"] = _effective_outcome(prediction, key, entry["id"])
                     if _publication_deadline_missed(prediction):
                         match["prediction"]["outcome_reason"] = "late_publication"

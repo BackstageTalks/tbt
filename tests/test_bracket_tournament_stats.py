@@ -133,5 +133,5 @@ def test_standalone_fixture_uses_confirmed_offer_before_local_comparator():
     assert frozen["outcome"] == "correct"
     visible = public_brackets(snapshot, DAY, analysis_allowed=True)["tournaments"][0]
     hidden = public_brackets(snapshot, DAY)["tournaments"][0]
-    assert "odds" not in visible["draws"][0]["rounds"][0]["matches"][0]["prediction"]
+    assert visible["draws"][0]["rounds"][0]["matches"][0]["prediction"].get("odds") == frozen.get("odds")
     assert "prediction" not in hidden["draws"][0]["rounds"][0]["matches"][0]
