@@ -215,7 +215,10 @@ def partial_case(browser, out):
                 match['parent_id'] = ''
         render(page, fixture)
         assert page.locator('.bracket-link').count() == 0, 'Unknown advancement must never be inferred by index'
-        assert page.locator('.bracket-partial').is_visible()
+        assert page.locator('.bracket-round-toolbar + .bracket-round-context + .bracket-viewport').count() == 1
+        assert page.locator('.bracket-round-context.bracket-partial').inner_text() == (
+            'Neúplný žreb · zobrazené sú dostupné zápasy'
+        )
         draw['rounds'] = draw['rounds'][1:]
         final = draw['rounds'][1]['matches'][0]
         final.update(id='final-slot', event_id='', pending_slot=True, players=[{}, {}])
@@ -237,6 +240,10 @@ def partial_case(browser, out):
         assert page.locator('.bracket-match-pending').evaluate("node=>node.tagName!=='BUTTON'")
         assert page.locator('.bracket-match-slot .bracket-analysis-action').count() == 2
         assert slot_for(page, 'final-slot').locator('.bracket-forecast').count() == 0
+        draw['rounds'] = []
+        render(page, fixture)
+        assert page.get_by_text('Neúplný žreb · zápasy ešte neboli zverejnené.', exact=True).is_visible()
+        assert page.locator('.bracket-legend').count() == 0
         check_no_errors(errors, network)
         return {"unknown_connections": 0, "verified_pending_connections": 2}
     finally:
@@ -250,8 +257,8 @@ def predictions_case(browser, width, out):
         summary = page.get_by_role('region', name='Úspešnosť predikcií v turnaji')
         summary.wait_for(state='visible')
         assert normalized_text(summary.locator('.bracket-summary-rate')) == '75,0 %'
-        assert summary.get_by_text('3 z 4 vyhodnotených', exact=True).is_visible()
-        assert summary.get_by_text('Vyhodnotené predikcie', exact=True).is_visible()
+        assert summary.get_by_text('3 správne zo 4', exact=True).is_visible()
+        assert summary.get_by_text('Úspešnosť predikcií', exact=True).is_visible()
         assert summary.get_by_text('Bez predikcie: 1', exact=True).is_visible()
         for outcome, count in [('correct', 3), ('incorrect', 1), ('pending', 1), ('excluded', 1)]:
             assert summary.locator(f'.bracket-summary-count.bracket-outcome-{outcome} dd').inner_text() == str(count)
@@ -302,6 +309,14 @@ def predictions_case(browser, width, out):
         page.keyboard.press('Escape')
         stats.wait_for(state='detached')
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+        historical = deepcopy(FIXTURE)
+        # Three earlier settled predictions belong to the edition, not to the current draw.
+        historical['tournaments'][0]['prediction_summary'].update(
+            correct=6, evaluated=7, recorded=9, rate=6/7,
+        )
+        render(page, historical)
+        assert summary.locator('.bracket-summary-sample').inner_text() == '6 správnych zo 7'
+        assert normalized_text(summary.locator('.bracket-summary-rate')) == '85,7 %'
         check_no_errors(errors, network)
         return {'width': width, 'frozen_records': 6, 'correct': 3, 'evaluated': 4,
                 'accuracy': .75, 'excluded': 1, 'pending': 1, 'without_prediction': 1,
@@ -325,7 +340,7 @@ def pending_and_zero_sample_case(browser, out):
         assert 'chýba potvrdenie' in waiting.get_attribute('title')
         assert slot_for(page, 'final').get_by_text('Čaká na výsledok', exact=True).is_visible()
         assert normalized_text(page.locator('.bracket-summary-rate')) == '66,7 %'
-        assert page.get_by_text('2 z 3 vyhodnotených', exact=True).is_visible()
+        assert page.locator('.bracket-summary-sample').inner_text() == '2 správne z 3'
 
         # A frozen timestamp alone is not evidence of durable pre-match storage.
         first['prediction'].pop('first_persisted_at')
@@ -334,7 +349,7 @@ def pending_and_zero_sample_case(browser, out):
         waiting = slot_for(page, 'qf1').locator('.bracket-forecast-state')
         assert waiting.inner_text() == 'Čaká na overenie'
         assert 'overený čas prvého uloženia' in waiting.get_attribute('title')
-        assert page.get_by_text('2 z 3 vyhodnotených', exact=True).is_visible()
+        assert page.locator('.bracket-summary-sample').inner_text() == '2 správne z 3'
         slot_for(page, 'qf1').locator('button.bracket-match').click()
         panel = page.get_by_role('dialog', name='Predikcia', exact=True)
         saved = panel.locator('.bracket-forecast-details')
@@ -354,7 +369,7 @@ def pending_and_zero_sample_case(browser, out):
         assert excluded.inner_text() == 'Nezapočítané'
         assert 'trvalo uložená až po začiatku' in excluded.get_attribute('title')
         assert normalized_text(page.locator('.bracket-summary-rate')) == '66,7 %'
-        assert page.get_by_text('2 z 3 vyhodnotených', exact=True).is_visible()
+        assert page.locator('.bracket-summary-sample').inner_text() == '2 správne z 3'
         assert page.locator('.bracket-summary-count.bracket-outcome-excluded dd').inner_text() == '2'
         slot_for(page, 'qf1').locator('button.bracket-match').click()
         panel = page.get_by_role('dialog', name='Predikcia', exact=True)
@@ -621,6 +636,20 @@ def app_entry_case(browser, width, out, scenario='strict'):
         assert page.evaluate('window.comparatorRequests.length') == 0
         assert normalized_text(page.locator('.bracket-summary-rate')) == '75,0 %'
         if scenario == 'strict':
+            assert page.get_by_role('heading', name='Pavúk turnaja', exact=True).count() == 1
+            assert page.get_by_role('tab', name=tournament['name'], exact=True).count() == 1
+            assert page.get_by_role('heading', name=tournament['name'], exact=True).count() == 0
+            summary = page.locator('.bracket-prediction-summary')
+            assert summary.locator('.bracket-summary-label').inner_text() == 'Úspešnosť predikcií'
+            assert summary.locator('.bracket-summary-sample').inner_text() == '3 správne zo 4'
+            assert page.locator('.bracket-round-toolbar + .bracket-viewport').count() == 1
+            legend = page.locator('.bracket-round-toolbar .bracket-round-nav + .bracket-legend')
+            assert legend.inner_text() == 'Víťaz zápasu'
+            round_nav = page.locator('.bracket-round-nav').bounding_box()
+            assert legend.bounding_box()['y'] < round_nav['y'] + round_nav['height'], 'Legend stays inline at app-entry sizes'
+            assert page.locator('.bracket-partial').count() == 0
+            if width <= 600:
+                assert summary.locator('.bracket-stats-trigger').bounding_box()['height'] >= 44
             stats_button = page.get_by_role('button', name='Štatistiky turnaja')
             assert stats_button.inner_text() == 'Podľa kôl'
             stats_button.click()
@@ -690,7 +719,7 @@ def app_entry_case(browser, width, out, scenario='strict'):
         found.wait_for(state='detached')
         assert card.evaluate('node=>document.activeElement===node')
         assert normalized_text(page.locator('.bracket-summary-rate')) == '75,0 %'
-        assert page.get_by_text('3 z 4 vyhodnotených', exact=True).is_visible()
+        assert page.locator('.bracket-summary-sample').inner_text() == '3 správne zo 4'
         if original_prediction is None:
             assert slot.get_by_text('Bez predikcie', exact=True).is_visible()
             assert slot.locator('.bracket-forecast-probability').count() == 0
