@@ -47,8 +47,11 @@ assert.ok(rendered.includes('Prehľad všetkých levelov')&&rendered.includes('m
 assert.ok(!rendered.includes('monthly-focused-table'));
 p.level='elite';p.view='report';
 rendered=t.renderMonthlyPerformance();
-for(const token of ['is-report-mode','monthly-focused-table','Kumulatívny profit · ELITE','monthly-profit-area','1. – 7. deň','Režim screenshotu','+0,70 u','-0,30 u','BlinQ · ADMIN / ANALYTIKA']) assert.ok(rendered.includes(token),token);
+for(const token of ['is-report-mode','monthly-focused-table','Kumulatívny profit · ELITE','monthly-profit-area','1. – 7. deň','Režim screenshotu','+0,70 u','-0,30 u','<h2>Prehľad obdobia</h2>']) assert.ok(rendered.includes(token),token);
 assert.ok(!rendered.includes('monthly-tables-pair'));
+// The monthly report is nested under Analytika. Keep its useful heading, not a second breadcrumb.
+assert.equal((rendered.match(/<h2>Prehľad obdobia<\/h2>/g)||[]).length,1);
+assert.ok(!rendered.includes('BlinQ · ADMIN / ANALYTIKA'));
 assert.ok(rendered.includes('role="region" aria-label="Denný report – posúvateľná tabuľka" tabindex="0"'), 'daily report keyboard access');
 // The table shows newest first while "Spolu" remains a chronological running total.
 const focusedBody=rendered.split('monthly-grid-table monthly-focused-table')[1]?.split('<tbody>')[1]?.split('</tbody>')[0]||'';
