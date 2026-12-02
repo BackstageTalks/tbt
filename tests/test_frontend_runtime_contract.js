@@ -135,6 +135,7 @@ assert.ok(autoCode.indexOf('if(skipUnchanged&&lastFeedVisualSignature===feedSign
     $:()=>({hidden:false}),
     window:{addEventListener:(name,callback)=>{listeners['window:'+name]=callback;}},
     setInterval:(callback,ms)=>intervals.push({callback,ms}),
+    setTimeout:()=>0,
     refreshWorkspace:()=>{calls.push('config+feed');return Promise.resolve();},
     loadFeed:(_show,options)=>{calls.push(options?.skipUnchanged?'silent-feed':'feed');return Promise.resolve();},
     refreshPrivateUpdates:()=>Promise.resolve(),
@@ -247,3 +248,32 @@ assert.ok(feedRead.includes('}else if(!keepResultsWork)scheduleResultsPreload(ge
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 console.log(`frontend runtime contract: PASS (736-r${p})`);
+
+// C-011: an already open app must read the new offer at the 06:00 Bratislava
+// day switch (<=30 s jitter), not first at 06:01:30; admin work stays untouched.
+for(const [label,iso] of [['CET','2026-12-02T04:59:30Z'],['CEST','2026-07-02T03:59:30Z'],
+                          ['spring DST','2026-03-29T03:59:30Z'],['autumn DST','2026-10-25T04:59:30Z']]){
+  for(const route of ['predictions','admin']){
+    let clock=Date.parse(iso);const timeouts=[],calls=[];
+    const context={
+      Date:{now:()=>clock},Math:Object.assign(Object.create(Math),{random:()=>0.999}),Intl,Object,Number,Promise,console,
+      document:{hidden:false,activeElement:null,querySelector:()=>null,addEventListener:()=>{}},
+      navigator:{onLine:true},feedLoading:false,state:{route,demoMode:false},$:()=>({hidden:false}),
+      window:{addEventListener:()=>{}},setInterval:()=>0,
+      setTimeout:(callback,ms)=>timeouts.push({callback,ms}),
+      refreshWorkspace:()=>{calls.push('config+feed');return Promise.resolve();},
+      loadFeed:()=>{calls.push('silent-feed');return Promise.resolve();},
+      refreshPrivateUpdates:()=>Promise.resolve(),renderSystemFooterStatus:()=>{},
+      pollAdminModelFactory:()=>Promise.resolve(),handleSessionStorageEvent:()=>{},
+      setRoute:()=>{},location:{hash:'#predictions'},
+    };
+    vm.runInNewContext(frontendHelper('setupLiveRefresh')+'\nsetupLiveRefresh();',context);
+    assert.equal(timeouts.length,1,label+': day-boundary refresh must be armed');
+    const {callback,ms}=timeouts[0];
+    assert.ok(ms>=30000&&ms<=60000,label+': fires at 06:00:00 + <=30 s jitter, got '+ms);
+    clock+=ms;callback();
+    assert.deepEqual(calls,route==='admin'?[]:['silent-feed'],
+      label+'/'+route+': boundary read must be a single refresh that respects admin work');
+    assert.equal(timeouts.length,2,label+': boundary refresh re-arms for the next day');
+  }
+}

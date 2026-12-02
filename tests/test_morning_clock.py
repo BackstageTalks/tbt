@@ -5,6 +5,7 @@ import pytest
 from scripts.morning_clock import (
     morning_publication_at,
     morning_publication_delay,
+    morning_selection_delay,
     morning_selection_now,
 )
 
@@ -29,7 +30,9 @@ from scripts.morning_clock import (
 def test_before_six_targets_same_local_calendar_day(start, expected):
     assert morning_publication_at(start) == expected
     assert morning_selection_now(start) == expected
-    assert morning_publication_delay(start) == 46 * 60
+    assert morning_selection_delay(start) == 46 * 60
+    # C-011: publication waits only for the 05:30 not-before, not 06:01.
+    assert morning_publication_delay(start) == 15 * 60
 
 
 def test_completion_after_six_never_waits_or_uses_earlier_clock():
