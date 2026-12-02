@@ -16,6 +16,7 @@ def main():
     report = build_run(
         args.dir, os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"],
         datetime.now(timezone.utc), os.getenv("FALLBACK_EXPECTED") == "true",
+        primary_mode="extras" if os.getenv("MODE") == "extras" else "statistics",
     )
     path = args.dir / "hourly_collection_summary.json"
     # Actions runs and uploaded artifacts are not private. Keep any match keys,

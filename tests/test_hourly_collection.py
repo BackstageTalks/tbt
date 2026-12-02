@@ -178,7 +178,7 @@ def test_actions_evidence_is_aggregate_only_even_when_admin_publish_fails(
         "extras_markers_per_1000_extras_attempts": None,
     }
     private = {"totals": totals, "phases": {"primary": {"match_keys": ["private-fixture"]}}}
-    monkeypatch.setattr(script, "build_run", lambda *_: private)
+    monkeypatch.setattr(script, "build_run", lambda *_, **__: private)
     monkeypatch.setattr("sys.argv", ["hourly_collection_summary", "--dir", str(tmp_path)])
     monkeypatch.setenv("GITHUB_RUN_ID", "1")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
@@ -192,3 +192,47 @@ def test_actions_evidence_is_aggregate_only_even_when_admin_publish_fails(
         script.main()
     assert json.loads(capsys.readouterr().out) == {"hourly_collection_summary": totals}
     assert json.loads((tmp_path / "hourly_collection_summary.json").read_text()) == totals
+
+
+def _direct_extras(tmp_path, readback, attempts=450, ok=450):
+    def write(name, data):
+        (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
+    write("hourly_primary_collection.json", {
+        "attempts": attempts, "endpoints": {"/extras": {"200_data": ok}}, "paid_statistic_values": 0})
+    if readback is not None:
+        write("extras_readback.json", readback)
+
+
+def test_direct_hourly_extras_uses_extras_readback(tmp_path):
+    _direct_extras(tmp_path, {"status": "VERIFIED", "persisted_matches": 224,
+                              "persisted_new_marker_count": 447})
+    totals = build_run(tmp_path, "1", "1", NOW, False, primary_mode="extras")["totals"]
+    assert totals["verified_attempts"] == 450
+    assert totals["incomplete_runs"] == 0
+    assert totals["extras_markers"] == 447
+    assert totals["extras_markers_per_1000_extras_attempts"] == pytest.approx(447000 / 450)
+    assert totals["statistics_paid_fields_per_1000"] is None
+
+
+def test_direct_hourly_extras_zero_gain_verified_but_missing_or_failed_not(tmp_path):
+    _direct_extras(tmp_path, {"status": "VERIFIED_NO_NEW_MARKERS", "persisted_matches": 0,
+                              "persisted_new_marker_count": 0})
+    totals = build_run(tmp_path, "1", "1", NOW, False, primary_mode="extras")["totals"]
+    assert (totals["verified_attempts"], totals["incomplete_runs"]) == (450, 0)
+    assert totals["extras_markers_per_1000_extras_attempts"] == 0
+    (tmp_path / "extras_readback.json").write_text(json.dumps({"status": "FAILED"}))
+    totals = build_run(tmp_path, "1", "1", NOW, False, primary_mode="extras")["totals"]
+    assert (totals["verified_attempts"], totals["incomplete_runs"]) == (0, 1)
+    (tmp_path / "extras_readback.json").unlink()
+    totals = build_run(tmp_path, "1", "1", NOW, False, primary_mode="extras")["totals"]
+    assert (totals["verified_attempts"], totals["incomplete_runs"]) == (0, 1)
+
+
+def test_direct_hourly_extras_never_double_counts_fallback(tmp_path):
+    _direct_extras(tmp_path, {"status": "VERIFIED", "persisted_matches": 224,
+                              "persisted_new_marker_count": 447})
+    (tmp_path / "hourly_fallback_collection.json").write_text(json.dumps(
+        {"attempts": 3, "endpoints": {"/extras": {"200_data": 3}}}))
+    totals = build_run(tmp_path, "1", "1", NOW, True, primary_mode="extras")["totals"]
+    assert totals["attempts"] == totals["verified_attempts"] == 450
+    assert totals["extras_markers"] == 447
