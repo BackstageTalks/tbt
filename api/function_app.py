@@ -703,7 +703,14 @@ def internal_issued_offer_authority(req):
         now = datetime.now(timezone.utc)
         # Betting-day rollover is defined by 06:00 Bratislava, not UTC midnight.
         from tbt.services.feed import _betting_day_key
-        day = _betting_day_key(now)
+        from tbt.services.publication import prepared_offer_clock
+        # C-011: a strictly valid pre-06:00 prepared feed is authorized for its
+        # prepared day; without prepared_offer_day this is exactly `now`.
+        try:
+            offer_now = prepared_offer_clock(read_serving_source_cached(FEED), now)
+        except (ValueError, TypeError, OSError):
+            offer_now = now
+        day = _betting_day_key(offer_now)
         if req.method == "GET":
             observed = load_authority(day)
             return response({
@@ -720,7 +727,8 @@ def internal_issued_offer_authority(req):
         if not hmac.compare_digest(expected_sha, actual_sha):
             return response({"error": "feed_generation_mismatch"}, 409)
         deployed = read_feed(FEED)
-        verified = validate_authority(candidate, deployed, now=now)
+        verified = validate_authority(candidate, deployed,
+                                      now=prepared_offer_clock(deployed, now))
         saved = persist_authority(verified)
         return response({
             "ok": True, "betting_day": saved["betting_day"],

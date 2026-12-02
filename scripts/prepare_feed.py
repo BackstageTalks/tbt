@@ -24,6 +24,7 @@ from tbt.services.publication import (
     validate_publication_candidate,
     validate_no_late_telegram_offer_rows,
     build_confirmed_daily_offer_snapshot,
+    prepared_offer_clock,
 )
 from telegram_offer_publisher import verify_frozen_daily_offer
 
@@ -712,10 +713,16 @@ def main() -> None:
                 validate_no_late_telegram_offer_rows(payload, ledger), sort_keys=True,
             ))
             telegram_state = _read_confirmed_telegram_state(repository)
+            fence_now = datetime.now(timezone.utc)
+            # C-011: a pre-06:00 prepared offer is fenced against its own day.
+            offer_now = prepared_offer_clock(payload, fence_now)
             print("Exact Telegram sent/reserved offer fence:", json.dumps(
                 verify_frozen_daily_offer(
-                    build_confirmed_daily_offer_snapshot(payload, ledger),
-                    telegram_state, datetime.now(timezone.utc),
+                    build_confirmed_daily_offer_snapshot(
+                        payload, ledger,
+                        **({"now": fence_now, "offer_day_now": offer_now}
+                           if offer_now is not fence_now else {})),
+                    telegram_state, offer_now,
                 ), sort_keys=True,
             ))
             payload = _attach_player_assets(payload, repository)

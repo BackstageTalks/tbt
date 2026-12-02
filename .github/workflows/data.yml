@@ -156,6 +156,8 @@ jobs:
       BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ inputs.morning_refresh && (secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING) || '' }}
       BLINQ_POINT_BLOB_WRITE_URL: ${{ inputs.morning_refresh && secrets.BLINQ_POINT_BLOB_WRITE_URL || '' }}
       MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
+      # C-011 early publication: OFF unless the repository variable is exactly 'true'.
+      TBT_MORNING_EARLY_PUBLICATION: ${{ vars.TBT_MORNING_EARLY_PUBLICATION == 'true' && 'true' || 'false' }}
       HOURLY_AUTOFILL: ${{ inputs.hourly_autofill && 'true' || 'false' }}
       BETTING_DAY_START_HOUR: ${{ inputs.betting_day_start_hour || 6 }}
       ACE_TARGET_SAMPLES: ${{ inputs.ace_target_samples || 18 }}

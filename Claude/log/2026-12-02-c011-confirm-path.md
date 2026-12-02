@@ -1,0 +1,15 @@
+# C-011: cesta potvrdenia pre generáciu pred 06:00 (prepared_offer_day)
+
+**Zmena (#1979, nadväzuje na #2028):** generácia 05:44 pre deň D sa potvrdzuje o 05:5x, keď je reálny stávkový deň ešte D-1. Doteraz by pri zapnutom `TBT_MORNING_EARLY_PUBLICATION`:
+- `pipeline.py` carry-forward s reálnym časom (D-1) zahodil všetky D riadky z feedu a `prepared_offer_day` sa dostal iba do návratovej hodnoty, nie do nahraného `feed.json` → o 06:00 prázdna a `stale` ponuka;
+- snapshot (`build_confirmed_daily_offer_snapshot`) vznikol pre D-1 bez D riadkov a bez `prepared_offer_day` → Telegram pre D zablokovaný (`Final offer unavailable` / `Wrong betting day`);
+- Telegram fence (`verify_frozen_daily_offer`) porovnával D ponuku s včerajšou odoslanou rezerváciou D-1 → zlyhanie;
+- issued authority sa zapísala pod D-1, server (`/internal/issued-offer-authority`) by D manifest odmietol → člen o 06:00 bez autorizovaných kariet.
+
+Oprava: `prepared_offer_clock` (publication.py) = 06:00 dňa D iba pre striktne platný `prepared_offer_day` a reálny čas ešte v D-1, inak presne `now`. Použité len na priradenie dňa (snapshot, fence, authority, server validácia); `issued_at`/`generated_at` ostávajú reálne. `carry_forward_prepared_offer`: D sekcie na hodinách D, z D-1 iba už vydané riadky (člen vidí D-1 do 05:59:59, D od 06:00:00, `stale=false`). Snapshot nesie `prepared_offer_day`. Poistka `assert_no_prepared_offer_regression` (iba pri zapnutom prepínači) nedovolí D-1 generácii prepísať už pripravený D snapshot (pipeline pred uploadom, confirm pred uploadom). `data.yml` mapuje `vars.TBT_MORNING_EARLY_PUBLICATION` (iba presne `true`, inak `false`) – samotná premenná sa nemení.
+
+**Testy:** `tests/test_c011_confirm_path.py` (CET 2. 12., CEST 2. 7. 2027, 28. 3. a 31. 10. 2027): hodiny, D-1 do 05:59:59 / D od 06:00:00, snapshot D, Telegram iba od 06:20, fence, authority (klient aj server), regresná poistka, watchdog, flag OFF bez zmeny. Súvisiace sady (c011, r55, Telegram fence/publisher, issued authority, morning*, deploy-current, reconcile, release store) zelené; celé `tests/` lokálne bez zlyhaní mimo chýbajúcich `pyarrow`/`google.api_core`.
+
+**Riziko:** D snapshot nahradí D-1 snapshot o 05:5x namiesto 06:0x (D-1 riadky ostávajú v ledgeri, feede a D-1 authority). Prepínač ostáva vypnutý.
+
+**Rollback:** revert PR; pri vypnutom prepínači feed bez `prepared_offer_day` → `prepared_offer_clock` vracia `now`, správanie nezmenené.
