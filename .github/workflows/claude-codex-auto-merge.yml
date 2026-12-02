@@ -1,7 +1,7 @@
-name: Claude/Codex auto-merge policy
-# Owner-approved policy (1. 12. 2026): PRs from claude/* and codex/* branches get
-# GitHub auto-merge (squash) so they merge once the required `checks` passes.
-# Protected areas below always wait for the owner. Label `hold` stops it.
+name: Claude/Codex merge readiness
+# Owner decision (2. 12. 2026): every merge needs explicit owner/tech-lead
+# confirmation. This workflow NEVER enables GitHub auto-merge. It only disables
+# auto-merge if it was somehow enabled and writes a readiness summary.
 # Uses pull_request_target ONLY to call the API; PR code is never checked out or run.
 on:
   pull_request_target:
@@ -10,10 +10,10 @@ permissions:
   contents: read
   pull-requests: read
 concurrency:
-  group: auto-merge-${{ github.event.pull_request.number }}
+  group: merge-readiness-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
-  policy:
+  readiness:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       (startsWith(github.event.pull_request.head.ref, 'claude/') ||
@@ -21,32 +21,51 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Decide and set auto-merge
+      - name: Disable auto-merge and summarize readiness
         env:
-          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          AUTO_MERGE_SET: ${{ github.event.pull_request.auto_merge != null }}
         run: |
           set -euo pipefail
-          if [ -z "${GH_TOKEN}" ]; then
-            echo "::warning::AUTOMERGE_TOKEN secret is missing; auto-merge not set."; exit 0
+          # Never enable auto-merge. If it is on, turn it off (best effort).
+          am_status="off"
+          if [ "$AUTO_MERGE_SET" = "true" ]; then
+            if gh api graphql -f query='mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}' \
+                 -f id="$(gh api "repos/$REPO/pulls/$PR" --jq .node_id)" >/dev/null 2>&1; then
+              am_status="was on, now disabled"
+            else
+              am_status="was on, DISABLE FAILED"
+              echo "::warning::Auto-merge is enabled on #$PR and could not be disabled."
+            fi
           fi
-          disable() {
-            gh api graphql -f query='mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}' \
-              -f id="$(gh api repos/$REPO/pulls/$PR --jq .node_id)" >/dev/null 2>&1 || true
-            echo "::notice::Auto-merge OFF for #$PR: $1"
-          }
-          if [ "$DRAFT" = "true" ]; then disable "draft"; exit 0; fi
-          if echo "$LABELS" | grep -q '"hold"'; then disable "label hold"; exit 0; fi
+          hold="no"
+          if echo "$LABELS" | grep -q '"hold"'; then hold="yes"; fi
           # Protected: model/champion, KPI/BlinQ %, betting-day publication clock, workflows.
           PROTECTED='^(\.github/|api/tbt/models/|api/tbt/services/(model_training|model_lab|model_calibration_status|dashboard_kpis)\.py$|scripts/(.*champion.*|.*promotion.*|finalize_shadow_promotion\.py|morning_clock\.py)$)'
           files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename')
           hit=$(printf '%s\n' "$files" | grep -E "$PROTECTED" || true)
-          if [ -n "$hit" ]; then
-            disable "protected paths changed: $(echo $hit | tr '\n' ' ')"; exit 0
-          fi
-          gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' \
-            -f id="$(gh api repos/$REPO/pulls/$PR --jq .node_id)" >/dev/null
-          echo "::notice::Auto-merge ON for #$PR (merges after required checks pass)."
+          hit_count=0
+          if [ -n "$hit" ]; then hit_count=$(printf '%s\n' "$hit" | wc -l); fi
+          {
+            echo "## Merge readiness for #$PR"
+            echo
+            echo "Merge requires explicit owner/tech-lead confirmation; auto-merge is never enabled."
+            echo
+            echo "| Item | Value |"
+            echo "|---|---|"
+            echo "| Head SHA | \`$HEAD_SHA\` |"
+            echo "| Draft | $DRAFT |"
+            echo "| Label \`hold\` | $hold |"
+            echo "| Auto-merge | $am_status |"
+            echo "| Protected paths hit | $hit_count |"
+            if [ -n "$hit" ]; then
+              echo
+              echo "### Protected paths"
+              printf '%s\n' "$hit" | sed 's/^/- `/; s/$/`/'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
