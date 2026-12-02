@@ -684,11 +684,19 @@ def main() -> None:
                 extra_names=("feed.json", "ledger.json", *optional),
                 required_names=("feed.json", "ledger.json"),
             )
-            comparator_status = (
-                _deploy_comparator_artifact(cache / COMPARATOR_ASSET)
-                if optional
-                else {"available": False, "reason": "release_asset_missing"}
-            )
+            try:
+                comparator_status = (
+                    _deploy_comparator_artifact(cache / COMPARATOR_ASSET)
+                    if optional
+                    else {"available": False, "reason": "release_asset_missing"}
+                )
+            except ValueError as exc:
+                # #1974: the comparator is an isolated product surface; an
+                # invalid artifact (already removed from api/data) degrades it
+                # with an explicit note and never blocks the daily offer.
+                comparator_status = {"available": False, "reason": "invalid_artifact",
+                                     "detail": str(exc)[:200]}
+                print("::warning::COMPARATOR_DEGRADED: " + comparator_status["detail"], flush=True)
             print("Comparator serving artifact:", json.dumps(comparator_status, ensure_ascii=False))
             _drop_void_only_rows_without_result(cache / "feed.json")
             payload = read_feed(cache / "feed.json")

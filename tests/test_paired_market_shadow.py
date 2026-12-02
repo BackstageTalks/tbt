@@ -242,6 +242,8 @@ def test_high_memory_morning_status_exists_without_candidate_snapshot(monkeypatc
         pytest.fail("high-memory handoff must not build the optional candidate archive or paired cohort")
 
     monkeypatch.setattr(pipeline, "_memory_checkpoint", memory_peak)
+    # #1945: archive phases are judged on current headroom, not lifetime peak.
+    monkeypatch.setattr(pipeline, "_available_mib", lambda: 900)
     monkeypatch.setattr(pipeline, "build_selection_candidate_snapshot", unexpected_call)
     monkeypatch.setattr(paired_market_shadow, "build_capture", unexpected_call)
     monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "false")
@@ -321,6 +323,9 @@ def test_status_names_later_memory_gate_without_claiming_private_readback(monkey
     monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "true")
     monkeypatch.setattr(pipeline, "_memory_checkpoint",
                         lambda phase, **_: 12_500 if phase == "selection_diagnostics" else 10_000)
+    # #1945: headroom is sufficient at paired_capture, exhausted at selection_diagnostics.
+    headroom = iter([4_000, 900])
+    monkeypatch.setattr(pipeline, "_available_mib", lambda: next(headroom))
 
     def unexpected_call(*args, **kwargs):
         pytest.fail("the later budget gate must still prevent capture")
@@ -357,3 +362,20 @@ def test_archive_upload_failure_observed_without_failing_public_bundle(monkeypat
     assert receipt["readback_status"] == "NOT_ATTEMPTED"
     assert "feed.json" in assets and not any(x.startswith("selection_candidates_") for x in assets)
     assert "private-storage-failure-detail" not in capsys.readouterr().out
+
+
+def test_observed_morning_peak_no_longer_blocks_archive_when_headroom_exists(monkeypatch, tmp_path):
+    """#1945: VmHWM 13,994 MiB (run 46801318871) with real free memory archives."""
+    import pipeline
+
+    args, model_pair, assets = _offline_publish_fixture(monkeypatch, tmp_path)
+    monkeypatch.setenv("MORNING_REFRESH", "true")
+    monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "true")
+    monkeypatch.setattr(pipeline, "_memory_checkpoint", lambda phase, **_: 13_994)
+    monkeypatch.setattr(pipeline, "_available_mib", lambda: 2_400)
+    receipt = {}
+    pipeline._publish_predictions(*args, morning_refresh=True, paired_status_out=receipt, **model_pair)
+    assert receipt["status"] == "PREPARED"
+    assert receipt["candidate_archive_status"] == "UPLOADED_UNVERIFIED"
+    assert receipt["readback_status"] == "PRIVATE_READBACK_VERIFIED"
+    assert any(x.startswith("selection_candidates_") for x in assets)

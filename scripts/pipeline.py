@@ -115,10 +115,43 @@ def _memory_checkpoint(phase: str) -> int:
         return 0
 
 
+# #1945: phases whose own working set is small (private monthly candidate
+# archive + paired status). Judged on CURRENT free memory, not lifetime peak:
+# VmHWM already exceeds 10 GiB right after the mandatory history load
+# (10,518 MiB, run 46801318871), so a peak-based gate skipped them every morning.
+_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536}
+
+
+def _available_mib() -> int | None:
+    """MemAvailable after returning freed heap to the OS; None if unknown."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 def _optional_allowed(phase):
     if os.getenv("MORNING_REFRESH", "").lower() != "true":
         return True
-    if _memory_checkpoint(phase) > 10 * 1024:
+    peak = _memory_checkpoint(phase)
+    reserve = _HEADROOM_PHASES.get(phase)
+    if reserve is not None:
+        available = _available_mib()
+        allowed = available is not None and available >= reserve
+        print(json.dumps({"morning_memory_headroom": phase, "available_mib": available,
+                          "reserve_mib": reserve, "allowed": allowed}), flush=True)
+        if not allowed:
+            print(json.dumps({"warning": "morning_memory_budget", "skipped": phase}), flush=True)
+        return allowed
+    if peak > 10 * 1024:
         print(json.dumps({"warning": "morning_memory_budget", "skipped": phase}), flush=True)
         return False
     return True

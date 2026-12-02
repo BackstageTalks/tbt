@@ -39,6 +39,8 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
         raise MemoryError()
     if failure == "peak_rss":
         monkeypatch.setattr(pipeline, "_memory_checkpoint", lambda _: 11000)
+        # #1945: the archive gate uses current headroom; simulate none left.
+        monkeypatch.setattr(pipeline, "_available_mib", lambda: 900)
         monkeypatch.setattr(pipeline, "build_selection_candidate_snapshot",
                             lambda *a, **kw: pytest.fail("diagnostics ran above budget"))
     if failure == "shadow_oom":
