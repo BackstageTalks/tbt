@@ -277,6 +277,40 @@ def read_serving_source_cached(path: Path) -> dict:
     return _validated_serving_source(target, revision)
 
 
+_PREPARED_DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# C-011: earliest local time a generation may be prepared for the day that
+# opens at the next 06:00 boundary. Bounded, never a "today = fresh" rule.
+PREPARED_OFFER_NOT_BEFORE_LOCAL_HOUR = 5
+
+
+def prepared_offer_fresh(payload, day, generated_at, *,
+                         timezone_name="Europe/Bratislava", start_hour=6):
+    """True only for a strictly valid early generation for exactly `day`.
+
+    The real `generated_at` is never rewritten. A feed counts as fresh for
+    `day` only when its explicit `prepared_offer_day` equals `day` AND it was
+    generated in [day 05:00 local, day 06:00 local). Anything missing,
+    malformed or outside that window falls back to the existing rules.
+    """
+    if not isinstance(payload, dict):
+        return False
+    prepared = payload.get("prepared_offer_day")
+    if (not isinstance(prepared, str) or not _PREPARED_DAY_RE.fullmatch(prepared)
+            or prepared != day or not isinstance(generated_at, datetime)
+            or generated_at.tzinfo is None):
+        return False
+    try:
+        opening = datetime.fromisoformat(prepared).date()
+    except ValueError:
+        return False
+    zone = ZoneInfo(timezone_name)
+    boundary = datetime(opening.year, opening.month, opening.day,
+                        int(start_hour), tzinfo=zone)
+    floor = datetime(opening.year, opening.month, opening.day,
+                     PREPARED_OFFER_NOT_BEFORE_LOCAL_HOUR, tzinfo=zone)
+    return floor <= generated_at < boundary
+
+
 def visible_feed(payload, now=None):
     """Serve future discovery and today's public 06:00-to-06:00 offer.
 
@@ -356,9 +390,10 @@ def visible_feed(payload, now=None):
         # timer incorrectly flags a healthy 06:00 feed as broken after 18:00.
         # Fail closed after the next 06:00 Bratislava boundary, or when an
         # implausibly future-dated feed indicates clock/deployment corruption.
-        result["stale"] = (
+        future_dated = generated_at > now + timedelta(minutes=5)
+        result["stale"] = future_dated or (
             _betting_day_key(generated_at) != day
-            or generated_at > now + timedelta(minutes=5)
+            and not prepared_offer_fresh(payload, day, generated_at)
         )
     result["daily_offer_day"] = day
     return result

@@ -5,7 +5,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 from tbt.services.entitlements import _daily_rows
-from tbt.services.feed import main_tour_aces
+from tbt.services.feed import main_tour_aces, prepared_offer_fresh
 from ace_working_odds import PRICE_BASIS, working_ace_odds, selected_ace_odds, verified_ace_odds, eligible_local_ace_projection
 from offer_start_check import guard_telegram_starts
 TZ=ZoneInfo("Europe/Bratislava")
@@ -242,7 +242,10 @@ def _eligible_local_player_aces_ou(row):
 def select_groups(x,c,now):
     today=day(now)
     generated=stamp(x["generated_at"])
-    if x.get("betting_day")!=today or day(generated)!=today or generated>now+timedelta(minutes=5):
+    # C-011: an early (05:00-06:00) generation is accepted only via the same
+    # strictly validated prepared_offer_day rule as the member feed.
+    if (x.get("betting_day")!=today or generated>now+timedelta(minutes=5)
+            or (day(generated)!=today and not prepared_offer_fresh(x,today,generated))):
         raise RuntimeError("Wrong betting day")
     got={};seen=set()
     for k,key in SECTIONS.items():

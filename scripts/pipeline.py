@@ -11,7 +11,10 @@ from hashlib import sha256
 from pathlib import Path
 
 from _bootstrap import ROOT
-from morning_clock import morning_selection_now, morning_publication_delay
+from morning_clock import (
+    early_publication_enabled, morning_odds_gate_delay, morning_publication_delay,
+    morning_selection_delay, morning_selection_now,
+)
 from download_tennis_history import read_json, write_json
 from history_download_budget import LocalRequestBudget
 from release_store import ReleaseStore
@@ -842,6 +845,16 @@ def _publish_predictions(
     # empty until the workflow confirms a successful public Azure deployment.
     now = datetime.now(timezone.utc)
     _, _, public_offer_day = betting_day_bounds(now, start_hour=betting_day_start_hour)
+    # C-011: an early (pre-06:00) morning generation is prepared for the day
+    # that opens at the next 06:00. Candidates target that day; the real
+    # `generated_at` stays untouched and the previous day is not reused.
+    prepared_offer_day = None
+    if morning_refresh and early_publication_enabled():
+        _, _, selection_day = betting_day_bounds(
+            morning_selection_now(now, start_hour=betting_day_start_hour),
+            start_hour=betting_day_start_hour)
+        if selection_day != public_offer_day:
+            prepared_offer_day = public_offer_day = selection_day
     # Betting sections have their own publication lifecycle. The Match Winner
     # probability may already be public before provider odds arrive, so freeze
     # pending Daily / Prime / Value candidates independently and confirm them only
@@ -894,6 +907,8 @@ def _publish_predictions(
 
     def finish():
         emit_paired_status()
+        if prepared_offer_day and isinstance(feed, dict):
+            feed["prepared_offer_day"] = prepared_offer_day
         return feed
 
     paired_sections = {
@@ -2258,9 +2273,12 @@ def main():
         prop_market_payloads = {}
         market_guard_references = {}
         if args.morning_refresh and projection_odds_cap:
-            wait = morning_publication_delay(datetime.now(timezone.utc), start_hour=args.betting_day_start_hour)
-            if wait > 15 * 60:
-                time.sleep(wait - 15 * 60)
+            # C-011: the ~15 min pre-odds gate follows the publication clock
+            # (not-before in early mode, legacy 06:01 otherwise).
+            gate_wait = morning_odds_gate_delay(
+                datetime.now(timezone.utc), start_hour=args.betting_day_start_hour)
+            if gate_wait:
+                time.sleep(gate_wait)
             selection_now = morning_selection_now(datetime.now(timezone.utc), start_hour=args.betting_day_start_hour)
         if projection_odds_cap:
             # Price eligible singles first. The prop scan reuses the exact same payloads.
@@ -2704,9 +2722,16 @@ def main():
             }
         if args.morning_refresh:
             # A single job waits without spending provider requests, then publishes.
-            delay = morning_publication_delay(
-                datetime.now(timezone.utc), start_hour=args.betting_day_start_hour
-            )
+            # C-011: early mode publishes right after completion, never before
+            # the not-before (05:30); legacy mode still waits for 06:01.
+            if early_publication_enabled():
+                delay = morning_publication_delay(
+                    datetime.now(timezone.utc), start_hour=args.betting_day_start_hour
+                )
+            else:
+                delay = morning_selection_delay(
+                    datetime.now(timezone.utc), start_hour=args.betting_day_start_hour
+                )
             if delay:
                 print(json.dumps({"morning_publish_wait_seconds": round(delay, 1)}), flush=True)
                 time.sleep(delay)

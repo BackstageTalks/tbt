@@ -10873,6 +10873,21 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     };
     const privateRefresh=()=>{if(!document.hidden&&navigator.onLine&&!$('appShell')?.hidden)refreshPrivateUpdates(false).catch(()=>{});};
     setInterval(refresh,60*1000);setInterval(privateRefresh,30*1000);
+    // C-011: an already open app reads the new offer at the 06:00 Bratislava
+    // day switch (+ <=30 s jitter) instead of waiting for normal polling.
+    // Re-armed in <=1 h steps so CET/CEST transitions are recomputed.
+    const msToDayBoundary=(ms)=>{
+      const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bratislava',hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'}).formatToParts(ms).map(x=>[x.type,x.value]));
+      let s=6*3600-(Number(p.hour)*3600+Number(p.minute)*60+Number(p.second));
+      if(s<=0)s+=86400;
+      return s*1000-(ms%1000);
+    };
+    const armDayBoundary=()=>{
+      const wait=msToDayBoundary(Date.now());
+      if(wait>3600*1000){setTimeout(armDayBoundary,3600*1000);return;}
+      setTimeout(()=>{lastAttempt=0;refresh();setTimeout(armDayBoundary,60*1000);},wait+Math.floor(Math.random()*30000));
+    };
+    armDayBoundary();
     // Update footer health on elapsed time without extra provider/API calls.
     setInterval(renderSystemFooterStatus,30*1000);
     setInterval(()=>{pollAdminModelFactory().catch(()=>{});},30*1000);
