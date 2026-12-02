@@ -32,7 +32,7 @@ def two(**changes):
     (native(two(fractionalValue=None)), {Reason.MISSING_PRICE, Reason.INCOMPLETE_PAIR}),
     (native(two(fractionalValue="n/a")), {Reason.INVALID_PRICE, Reason.INCOMPLETE_PAIR}),
     (native(two(fractionalValue=None, decimalOdds=1)), {Reason.INVALID_PRICE, Reason.INCOMPLETE_PAIR}),
-    (native(two(sourceId="sample")), {Reason.SOURCE_MISMATCH}),
+    (native(two(sourceId="sample")), {Reason.SOURCE_MISSING_ONE_SIDE}),
     (native(two(), two()), {Reason.MULTIPLE_PAIRS}),
     ({"markets": [{"marketName": "Match Winner", "choices": [
         {"name": "1", "decimalOdds": 1.8}, {"name": "2"}
@@ -76,6 +76,62 @@ def test_enrichment_counts_once_per_response_and_keeps_samples_bounded():
     }
     assert len(report["native_winner_shape_samples"]) == 5
     assert private not in json.dumps(report)
+
+
+def with_sources(first, second, *, market_id="1", market_name="Match Winner"):
+    market = two()
+    market.update(marketId=market_id, marketName=market_name)
+    for choice, source in zip(market["choices"], (first, second)):
+        if source is not None:
+            choice["sourceId"] = source
+    return market
+
+
+@pytest.mark.parametrize("as_native", [True, False])
+@pytest.mark.parametrize(("first", "second", "expected"), [
+    (None, "synthetic-b", Reason.SOURCE_MISSING_ONE_SIDE),
+    ("synthetic-a", "", Reason.SOURCE_MISSING_ONE_SIDE),
+    ("synthetic-a", "synthetic-b", Reason.SOURCE_CONFLICT),
+    (None, "", None),
+    (7, "7", None),
+])
+def test_provenance_diagnostics_leave_pair_admission_unchanged(as_native, first, second, expected):
+    market = with_sources(first, second)
+    if not as_native:
+        del market["marketId"]
+    payload = native(market)
+    reasons = set()
+    plain = extract_match_winner_odds(payload, "Player A", "Player B")
+    diagnosed = extract_match_winner_odds(payload, "Player A", "Player B", reject_reasons=reasons)
+    assert diagnosed == plain
+    assert (plain is None) == (expected is not None)
+    assert reasons == ({expected} if expected else set())
+
+
+def test_native_winner_label_with_noncontract_id_is_not_accepted():
+    reasons = set()
+    payload = native(with_sources(None, None, market_id="2"))
+    assert extract_match_winner_odds(payload, "Player A", "Player B", reject_reasons=reasons) is None
+    assert reasons == {Reason.NO_WINNER_MARKET}
+
+
+def test_source_reason_counts_are_aggregate_only_and_make_no_new_calls():
+    a, b = "synthetic-private-provider-a", "synthetic-private-provider-b"
+    requests = {
+        "one": native(with_sources(None, a)),
+        "conflict": native(with_sources(a, b)),
+        "absent": native(with_sources(None, None, market_id="2", market_name="Non-winner")),
+        "accepted": native(with_sources(a, a)),
+    }
+    out, report = _enrich([_prediction(k) for k in requests], requests)
+    assert sum("betting" in x for x in out) == 1
+    assert report["provider_call_attempts"] == 0
+    assert report["primary_winner_reject_reasons"] == {
+        "source_missing_one_side": 1, "source_conflict": 1, "no_winner_market": 1,
+    }
+    assert len(report["native_winner_shape_samples"]) == 2
+    assert a not in json.dumps(report)
+    assert b not in json.dumps(report)
 
 
 def test_defensive_reason_if_implied_total_cannot_be_computed(monkeypatch):

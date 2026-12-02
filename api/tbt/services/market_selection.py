@@ -349,8 +349,11 @@ def _extract_legacy_winner(payload, player1_name, player2_name, reasons):
     # Do not present two explicitly different sources as a single two-way book.
     # One-sided provenance is also insufficient to attribute the pair.
     known1, known2 = source1 not in (None, ""), source2 not in (None, "")
-    if known1 != known2 or (known1 and str(source1) != str(source2)):
-        _note_winner_reject(reasons, WinnerRejectReason.SOURCE_MISMATCH)
+    if known1 != known2:
+        _note_winner_reject(reasons, WinnerRejectReason.SOURCE_MISSING_ONE_SIDE)
+        return None
+    if known1 and str(source1) != str(source2):
+        _note_winner_reject(reasons, WinnerRejectReason.SOURCE_CONFLICT)
         return None
     o1, o2 = prices[1]["odds"], prices[2]["odds"]
     raw1, raw2 = 1.0 / o1, 1.0 / o2
