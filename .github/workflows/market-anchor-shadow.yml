@@ -1,0 +1,61 @@
+name: Market-anchor shadow evaluation (read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      model_version:
+        description: Exact champion model_version to evaluate
+        required: true
+        default: 'v7.2.1-v201-20261022T134742452543Z'
+      since:
+        description: First betting day (YYYY-MM-DD)
+        required: true
+        default: '2026-09-01'
+      until:
+        description: Last betting day (YYYY-MM-DD, empty = today UTC)
+        required: false
+        default: ''
+  schedule:
+    - cron: '17 7 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-anchor-shadow-readonly
+  cancel-in-progress: false
+
+jobs:
+  shadow:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Compute aggregate-only shadow report from private readback
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_READ_GH_TOKEN }}
+          SHADOW_MODEL: ${{ inputs.model_version || 'v7.2.1-v201-20261022T134742452543Z' }}
+          SHADOW_SINCE: ${{ inputs.since || '2026-09-01' }}
+          SHADOW_UNTIL: ${{ inputs.until }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "Approved read-only data token is not bound"; exit 1; }
+          until_day="${SHADOW_UNTIL:-$(date -u +%F)}"
+          # Markdown (aggregates only) goes to the job summary, never to the log.
+          python scripts/market_anchor_shadow.py --model-version="$SHADOW_MODEL" \
+            --since="$SHADOW_SINCE" --until="$until_day" \
+            --out "$RUNNER_TEMP/market-anchor/report.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload aggregate JSON only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: market-anchor-shadow
+          path: ${{ runner.temp }}/market-anchor/report.json
+          if-no-files-found: error
+          retention-days: 30
