@@ -40,7 +40,8 @@
 
   installedMode.addEventListener?.('change', updateButtons);
   for (const button of buttons) {
-    button.textContent = Object.hasOwn(copy, locale) ? copy[locale] : copy.sk;
+    const label = button.querySelector('[data-blinq-install-label]') || button;
+    label.textContent = Object.hasOwn(copy, locale) ? copy[locale] : copy.sk;
     button.addEventListener('click', async () => {
       if (!installEvent || busy || installed || isStandalone()) return;
       const event = installEvent;

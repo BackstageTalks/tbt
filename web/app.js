@@ -1293,7 +1293,12 @@
     if(select){
       select.value = locale;
       select.setAttribute('aria-label', ({sk:'Jazyk',cz:'Jazyk',en:'Language',de:'Sprache',pl:'Język',hu:'Nyelv'})[locale] || 'Language');
-      select.onchange = () => document.querySelector('#footerLanguages [data-lang="'+select.value+'"]')?.click();
+      const code = $('footerLocaleCode');
+      if(code) code.textContent = String(select.value||locale).toUpperCase();
+      select.onchange = () => {
+        if(code) code.textContent = String(select.value).toUpperCase();
+        document.querySelector('#footerLanguages [data-lang="'+select.value+'"]')?.click();
+      };
     }
     document.querySelectorAll('#footerLanguages [data-lang],#authLanguages [data-lang]').forEach(link=>{const lang=link.dataset.lang||'sk';link.href=link.closest('#authLanguages')?`?lang=${encodeURIComponent(lang)}`:`?lang=${encodeURIComponent(lang)}#${encodeURIComponent(state.route||'predictions')}`;link.classList.toggle('active',lang===locale);});
   }
@@ -1336,7 +1341,7 @@
       const defaultBadge=minPlan==='rookie'?'KOMUNITA':accessBadge;
       const badge=publicText(Object.prototype.hasOwnProperty.call(group,'badge')?String(group.badge||'').trim():defaultBadge);
       const action=allowed?(url?`<a class="tg-group-cta" href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(cta)} <span>↗</span></a>`:`<span class="tg-group-cta is-disabled">${escapeHtml(publicText('Doplň odkaz v Admin → Telegram'))}</span>`):`<button class="tg-group-cta is-locked" type="button" data-upgrade-plan="${escapeHtml(minPlan)}" data-upgrade-section="${escapeHtml(title)}">${escapeHtml(lcopy(`Requires ${accessBadge}`,`Vyžaduje ${accessBadge}`,`Vyžaduje ${accessBadge}`))} <span>→</span></button>`;
-      return `<article class="tg-group-card${allowed?'':' is-locked'}"><div class="tg-group-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.6 4.1 3.9 10.5c-1.14.46-1.13 1.1-.2 1.39l4.28 1.34 1.64 5.05c.2.56.1.78.69.78.46 0 .66-.21.92-.46l2.08-2.03 4.33 3.2c.8.44 1.37.21 1.57-.74l2.84-13.39c.29-1.17-.45-1.7-1.45-1.54Z"></path></svg></div><div class="tg-group-copy">${badge?`<small>${escapeHtml(badge)}</small>`:''}<strong>${escapeHtml(title)}</strong><p>${escapeHtml(description)}</p></div>${action}</article>`;
+      return `<article class="tg-group-card${allowed?'':' is-locked'}"><div class="tg-group-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><g class="tg-plane" transform="translate(-.57 -.03)"><path d="M20.6 4.1 3.9 10.5c-1.14.46-1.13 1.1-.2 1.39l4.28 1.34 1.64 5.05c.2.56.1.78.69.78.46 0 .66-.21.92-.46l2.08-2.03 4.33 3.2c.8.44 1.37.21 1.57-.74l2.84-13.39c.29-1.17-.45-1.7-1.45-1.54Z"></path></g></svg></div><div class="tg-group-copy">${badge?`<small>${escapeHtml(badge)}</small>`:''}<strong>${escapeHtml(title)}</strong><p>${escapeHtml(description)}</p></div>${action}</article>`;
     }).join('');
     const panelEyebrow=publicText(Object.prototype.hasOwnProperty.call(cfg,'eyebrow')?String(cfg.eyebrow||'').trim():'BLINQ COMMUNITY');
     host.hidden=false;host.classList.add('tg-compact');host.innerHTML=`<div class="tg-panel-head"><div>${panelEyebrow?`<small>${escapeHtml(panelEyebrow)}</small>`:''}<h2>${escapeHtml(publicText(String(cfg.title||'Telegram skupiny')))}</h2><p>${escapeHtml(publicText(String(cfg.description||'')))}</p></div></div><div class="tg-group-grid">${cards}</div>`;

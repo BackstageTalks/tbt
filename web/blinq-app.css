@@ -12009,3 +12009,63 @@ body#blinqPremium .site-footer-minimal .footer-right{
 [data-match-reminders] [data-reminder-lead]{width:auto;max-width:100%;min-height:44px;background:#102331;color:#edfff8;border:1px solid #537579;border-radius:.5rem}
 @media(max-width:480px){[data-match-reminders] .account-push-actions label{flex-wrap:wrap}}
 #accountDialog [data-match-reminders]{margin-top:12px}
+
+/* #2019 part 2: footer controls. Status + update time stay a separate group
+   (unchanged values). Install and a compact "SK ▾" language picker share one
+   control row with the same visual height; the touch area stays 44px, only
+   the visible outline is smaller. The full language name stays in the
+   native <select> (accessible name "Jazyk", option text = full name). */
+html body#blinqPremium .site-footer-minimal #footerLanguages{display:none!important}
+html body#blinqPremium .site-footer-minimal .footer-right{
+  display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;
+  align-items:center!important;justify-content:flex-end!important;gap:4px 8px!important;min-width:0!important;
+}
+html body#blinqPremium .site-footer-minimal .footer-control-face{
+  display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;box-sizing:border-box;
+  border:1px solid #416b5a;border-radius:8px;background:#09251e;color:#dcf4ea;
+  font-size:12px;font-weight:700;line-height:1.2;letter-spacing:.02em;white-space:normal;text-align:start;
+}
+html body#blinqPremium .site-footer-minimal .footer-control-face svg{
+  flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;
+}
+html body#blinqPremium .site-footer-minimal [data-blinq-install].footer-install{
+  display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  min-height:44px!important;height:auto!important;max-width:100%!important;margin:0!important;padding:0!important;
+  border:0!important;background:transparent!important;box-shadow:none!important;color:#7be8ba!important;
+  font:inherit!important;cursor:pointer;
+}
+html body#blinqPremium .site-footer-minimal [data-blinq-install].footer-install[hidden]{display:none!important}
+html body#blinqPremium .site-footer-minimal .footer-install .footer-control-face{
+  min-height:30px;height:auto;padding-block:4px;border-color:rgba(69,232,176,.46);
+  background:linear-gradient(160deg,rgba(29,90,69,.55),rgba(11,42,33,.7));color:#8ff0c8;
+}
+html body#blinqPremium .site-footer-minimal .footer-install:hover .footer-control-face{border-color:#5fe6b3}
+html body#blinqPremium .site-footer-minimal .footer-locale{
+  position:relative;display:inline-flex;align-items:center;min-height:44px;min-width:44px;flex:none;margin:0;cursor:pointer;
+}
+html body#blinqPremium .site-footer-minimal .footer-locale .footer-control-face svg{width:10px;height:10px;stroke-width:1.6}
+html body#blinqPremium .site-footer-minimal .footer-locale #footerLocale,
+html body#blinqPremium:not(.blinq-admin) .site-footer-minimal .footer-locale #footerLocale{
+  display:block!important;position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+  min-height:0!important;margin:0!important;padding:0!important;opacity:0!important;cursor:pointer;
+  border:0!important;font-size:16px!important;
+}
+html body#blinqPremium .site-footer-minimal .footer-install:focus-visible{outline:none!important}
+html body#blinqPremium .site-footer-minimal .footer-install:focus-visible .footer-control-face,
+html body#blinqPremium .site-footer-minimal .footer-locale:has(#footerLocale:focus-visible) .footer-control-face{
+  outline:2px solid #7be8ba;outline-offset:2px;
+}
+@media (max-width:900px){
+  /* Phone: one quiet status row on top, the shared control row below it,
+     no vertical divider. Without install, language keeps the same edge. */
+  html body#blinqPremium:not(.blinq-admin) footer.site-footer.site-footer-minimal{
+    grid-template-columns:minmax(0,1fr)!important;gap:6px!important;
+  }
+  html body#blinqPremium:not(.blinq-admin) .site-footer-minimal #footerSystemStatus{
+    display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:2px 10px!important;
+  }
+  html body#blinqPremium:not(.blinq-admin) .site-footer-minimal .footer-right{
+    width:100%!important;border-inline-start:0!important;padding-inline-start:0!important;
+    flex-direction:row!important;align-items:center!important;justify-content:flex-end!important;
+  }
+}
