@@ -13,15 +13,20 @@ PHASES = {"primary": "statistics_readback.json", "fallback": "extras_readback.js
 VERIFIED = {"VERIFIED", "VERIFIED_NO_NEW_FIELDS", "VERIFIED_NO_NEW_MARKERS"}
 
 
-def build_run(root, run_id, attempt, ended_at, fallback_expected):
+def build_run(root, run_id, attempt, ended_at, fallback_expected, primary_mode="statistics"):
+    # A direct hourly extras run is labelled "primary" by the workflow, but its
+    # proof is the extras read-back, not the statistics one.
     def read(name):
         path = root / name
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
     phases = {}
     for phase, readback_name in PHASES.items():
-        if phase == "fallback" and not fallback_expected:
+        if phase == "fallback" and (not fallback_expected or primary_mode == "extras"):
+            # Never count the same extras read-back twice in one run.
             continue
+        extras = phase == "fallback" or primary_mode == "extras"
+        readback_name = PHASES["fallback"] if extras else readback_name
         observed = read(f"hourly_{phase}_collection.json")
         readback = read(readback_name)
         attempts = observed.get("attempts")
@@ -31,13 +36,14 @@ def build_run(root, run_id, attempt, ended_at, fallback_expected):
             and attempts == sum(sum(counts.values()) for counts in endpoints.values())
             and readback.get("status") in VERIFIED
         )
-        if phase == "primary":
+        if not extras:
             ids = verified_stat_ids(read("statistics_expected.json"), readback)
         else:
             ids = verified_ids(read("extras_expected.json").get("markers"), readback.get("persisted_matches"))
         phases[phase] = {
             "match_keys": ids,
             **observed,
+            "kind": "extras" if extras else "statistics",
             "verified": verified,
             "gain": ({
                 "new_matches": 0,
@@ -45,7 +51,7 @@ def build_run(root, run_id, attempt, ended_at, fallback_expected):
                 "fields": readback["persisted_new_values_by_field"],
                 "extras_markers": 0,
                 "paid_fields": observed["paid_statistic_values"],
-            } if phase == "primary" else {
+            } if not extras else {
                 "new_matches": 0,
                 "enriched_matches": readback["persisted_matches"],
                 "fields": {},
@@ -75,7 +81,8 @@ def aggregate(runs):
         phases = run["phases"]
         incomplete += any(not phase["verified"] for phase in phases.values())
         for name, phase in phases.items():
-            kind = "historical" if name.startswith("historical_") else name
+            kind = ("historical" if name.startswith("historical_")
+                    else "fallback" if phase.get("kind") == "extras" else name)
             bucket = by_phase[kind]
             bucket["attempts"] += phase.get("attempts", 0)
             totals["attempts"] += phase.get("attempts", 0)
