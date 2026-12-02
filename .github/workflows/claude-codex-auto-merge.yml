@@ -52,14 +52,31 @@ jobs:
             echo "::notice::Auto-merge ON for #$PR (merges after required checks pass)."
             exit 0
           fi
-          # GitHub refuses auto-merge when the PR is already mergeable (clean/unstable).
-          # Then merge directly, but ONLY if the required `checks` passed on the exact head.
           cat /tmp/am.err
-          HEAD_SHA=$(gh api repos/$REPO/pulls/$PR --jq .head.sha)
-          REQ=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=checks" \
-                --jq '[.check_runs[] | select(.status=="completed")] | sort_by(.completed_at) | last | .conclusion // ""')
-          if [ "$REQ" != "success" ]; then
-            echo "::notice::Required check 'checks' not green on $HEAD_SHA ($REQ); waiting for next event."; exit 0
+          # Fallback ONLY for GitHub's known refusal on an already-mergeable PR.
+          # Any other error: do nothing (fail safe).
+          if ! grep -qiE 'is in (clean|unstable) status' /tmp/am.err; then
+            echo "::warning::Auto-merge not enabled for #$PR (unexpected error); no merge attempted."; exit 0
           fi
+          # Re-read everything against ONE head revision.
+          PRJ=$(gh api repos/$REPO/pulls/$PR)
+          HEAD_SHA=$(echo "$PRJ" | jq -r .head.sha)
+          STATE=$(echo "$PRJ" | jq -r .mergeable_state)
+          DRAFT_NOW=$(echo "$PRJ" | jq -r .draft)
+          if [ "$DRAFT_NOW" = "true" ] || echo "$PRJ" | jq -e '[.labels[].name] | index("hold")' >/dev/null; then
+            echo "::notice::#$PR is draft or on hold now; no merge."; exit 0
+          fi
+          case "$STATE" in clean|unstable) ;; *) echo "::notice::#$PR state $STATE; no merge."; exit 0;; esac
+          files_now=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename')
+          if printf '%s\n' "$files_now" | grep -qE "$PROTECTED"; then
+            echo "::notice::#$PR now touches protected paths; no merge."; exit 0
+          fi
+          # Required check `checks` must be green on HEAD_SHA, produced by GitHub Actions.
+          REQ=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=checks&per_page=100" \
+                --jq '[.check_runs[] | select(.app.slug=="github-actions" and .status=="completed")] | sort_by(.completed_at) | last | .conclusion // ""')
+          if [ "$REQ" != "success" ]; then
+            echo "::notice::Required check 'checks' not green on $HEAD_SHA ($REQ); no merge."; exit 0
+          fi
+          # `sha` makes GitHub refuse the merge if the head moved after these checks.
           gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$HEAD_SHA" >/dev/null
-          echo "::notice::Merged #$PR directly (required checks already green on $HEAD_SHA)."
+          echo "::notice::Merged #$PR directly at $HEAD_SHA (required checks green, policy re-verified)."
