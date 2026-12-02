@@ -67,16 +67,15 @@ assert.equal(expiry.value, unchanged, 'Invalid duration does not grant access');
 assert.ok(messages.length > 0);
 publishedPlans.goat.duration_days = 180;
 
-const slotStart = '        slotStates.slice(0,limit).forEach((slotState,slotIndex)=>{';
-const start = source.indexOf(slotStart), end = source.indexOf('\n        });', start);
+// #2019: the slot loop lives in dailyHubRenderLayout() and yields entries
+// shared by the table render and the tab badge.
+const slotStart = '      slotStates.slice(0,limit).forEach((slotState,slotIndex)=>{';
+const start = source.indexOf(slotStart), end = source.indexOf('\n      });', start);
 assert.ok(start >= 0 && end > start);
-const actualSlotLoop = source.slice(start, end+12);
+const actualSlotLoop = source.slice(start, end+10);
 const render = new Function('slotStates','limit','ent','plan','bySlot',
-  'const out=[];let dataIndex=0;const unmapped=[];'+
-  'const dailyHubLockedRow=(_tab,i)=>"LOCK:"+(i+1);'+
-  'const firstDailyHubUnlockPlan=()=> "legend";'+
-  'const dailyHubRow=(row,_tab,_active,i)=>"ROW:"+(i+1)+":"+row.name;'+
-  'const tab="daily";' + actualSlotLoop + 'return out;'
+  'const entries=[];let dataIndex=0;const unmapped=[];' + actualSlotLoop +
+  'return entries.map(e=>e.kind==="lock"?"LOCK:"+(e.slot+1):"ROW:"+(e.slot+1)+":"+e.row.name);'
 );
 const slots = ['active','hidden','blurred','active','hidden'];
 const rows = new Map([[0,{name:'A'}],[3,{name:'B'}]]);

@@ -3405,6 +3405,56 @@
       ?offerUx('unavailable','No offer is available in this category right now.','Ponuka v tejto kategórii teraz nie je dostupná.','Nabídka v této kategorii teď není dostupná.')
       :offerUx('noOpen','No open predictions in this category right now.','V tejto kategórii teraz nie sú otvorené predikcie.','V této kategorii teď nejsou otevřené predikce.')};
   }
+  // #2019: one source of truth for which daily-hub rows are actually rendered.
+  // Tab badges count only the unlocked rows this layout yields, so they never
+  // reveal ent.total, slot allocations or locked/blurred placeholders.
+  function dailyHubRenderLayout(tab,cfg,plan,expanded){
+    const sourceRows=dailyHubRows(tab),rows=dashboardFilteredRows(sourceRows),ent=dailyHubEntitlement(tab);
+    const includedButUnavailable=dailyHubIncludedButUnavailable(tab,ent,sourceRows.length);
+    const preview=Math.max(1,Number(cfg.preview_rows)||10);
+    // ELITE tab badges count only authorized rows, but preview/expansion must
+    // span their original server positions (a pick may be at slot #62).
+    const allCount=plan==='elite'&&!state.previewPlan
+      ?Math.max(rows.length,Array.isArray(ent.slot_states)?ent.slot_states.length:0)
+      :Math.max(Number(ent.total)||0,rows.length);
+    const canExpand=(ent.see_all===true||plan==='elite')&&allCount>preview;
+    let limit=(expanded&&canExpand)?allCount:preview;
+    // Stable-random FREE rows stay at their ORIGINAL server slot (e.g. #8).
+    // Only one authorized row is returned, but its slot may be anywhere in
+    // the first ten. Never truncate the rendering window to rows.length=1.
+    const slotStates=Array.isArray(ent.slot_states)?ent.slot_states:[];
+    limit=Math.min(limit,Math.max(rows.length,Number(ent.returned)||0,slotStates.length));
+    const entries=[];
+    if(slotStates.length&&!includedButUnavailable){
+      // Server-authorized rows carry their original source slot. Search,
+      // surface and tournament filters must never compact slot 7 into slot 2.
+      const bySlot=new Map(),unmapped=[];let dataIndex=0;
+      rows.forEach(row=>{
+        const raw=Number(row?._access_slot);
+        if(Number.isInteger(raw)&&raw>=0&&!bySlot.has(raw))bySlot.set(raw,row);
+        else unmapped.push(row);
+      });
+      slotStates.slice(0,limit).forEach((slotState,slotIndex)=>{
+        // ELITE shows its full ordered offer, but without restricted data.
+        // Respect an explicit Admin HIDE override; other unavailable slots
+        // render as redacted locks even if old Admin config disabled blur.
+        const explicitlyHidden=String(ent.row_overrides?.[String(slotIndex+1)]||'').toLowerCase()==='hidden';
+        const eliteTeaser=plan==='elite'&&!explicitlyHidden&&slotState==='hidden';
+        if(slotState==='hidden'&&!eliteTeaser)return;
+        if(slotState==='blurred'||eliteTeaser){entries.push({kind:'lock',slot:slotIndex});return;}
+        const row=bySlot.get(slotIndex)??unmapped[dataIndex++];
+        if(row)entries.push({kind:'row',row,slot:slotIndex});
+      });
+    }else if(!includedButUnavailable)for(let i=0;i<limit&&i<rows.length;i++)entries.push({kind:'row',row:rows[i],slot:i});
+    const visibleUnlocked=entries.filter(entry=>entry.kind==='row').length;
+    return {sourceRows,rows,ent,includedButUnavailable,preview,allCount,canExpand,slotStates,entries,visibleUnlocked};
+  }
+  function dailyHubVisibleCount(tab,cfg,plan){
+    if(dailyHubIsComingSoon(tab))return 0;
+    const ent=dailyHubEntitlement(tab);
+    if(tab==='see_all'&&String(ent.display_state||'').toLowerCase()==='blurred')return 0;
+    return dailyHubRenderLayout(tab,cfg,plan,tab===state.dailyHubTab&&state.dailyHubExpanded).visibleUnlocked;
+  }
   function renderDailyHub(){
     const host=$('dailyHub'); if(!host)return; wireDailyHub();
     const cfg=dailyHubConfig(); host.hidden=cfg.enabled===false; if(host.hidden)return;
@@ -3418,9 +3468,9 @@
       const ent=dailyHubEntitlement(tab),coming=dailyHubIsComingSoon(tab);
       let count='';
       if(coming)count='<em>COMING SOON</em>';
-      else {const total=Number(ent.total);const rows=dailyHubRows(tab);const n=plan==='elite'&&!state.previewPlan?rows.length:(Number.isFinite(total)?total:rows.length);count=n?`<b>${n}</b>`:'';}
+      else {const n=dailyHubVisibleCount(tab,cfg,plan);count=n?`<b class="daily-hub-count" aria-label="${escapeHtml(lcopy(`${n} shown`,`${n} zobrazené`,`${n} zobrazeno`))}">${n}</b>`:'';}
       const locked=!coming&&dailyHubAccessLocked(tab,ent,dailyHubRows(tab).length);
-      if(tab==='see_all'&&plan==='elite'&&locked)count='';
+      if(locked)count='';
       const requiredPlan=locked?firstDailyHubUnlockPlan(tab,0,tab==='see_all'):'';
       const requiredLabel=requiredPlan?String(upgradePlanLabel(requiredPlan)||requiredPlan).replace(/^BlinQ\s+/i,'').toUpperCase():'';
       const accessAttrs=locked?` data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="${escapeHtml(dailyHubTabLabel(tab))}" title="${escapeHtml(lcopy(`Available from ${requiredLabel}`,`Dostupné od ${requiredLabel}`,`Dostupné od ${requiredLabel}`))}"`:'';
@@ -3459,49 +3509,17 @@
       const insight=$('dailyHubInsightBoard');if(insight)insight.hidden=true;
       return;
     }
-    const includedButUnavailable=dailyHubIncludedButUnavailable(tab,ent,sourceRows.length);
-    const preview=Math.max(1,Number(cfg.preview_rows)||10);
-    // ELITE tab badges count only authorized rows, but preview/expansion must
-    // span their original server positions (a pick may be at slot #62).
-    const allCount=plan==='elite'&&!state.previewPlan
-      ?Math.max(rows.length,Array.isArray(ent.slot_states)?ent.slot_states.length:0)
-      :Math.max(Number(ent.total)||0,rows.length);
-    const canExpand=(ent.see_all===true||plan==='elite')&&allCount>preview;
-    let limit=(state.dailyHubExpanded&&canExpand)?allCount:preview;
-    // Stable-random FREE rows stay at their ORIGINAL server slot (e.g. #8).
-    // Only one authorized row is returned, but its slot may be anywhere in
-    // the first ten. Never truncate the rendering window to rows.length=1.
-    const slotCount=Array.isArray(ent.slot_states)?ent.slot_states.length:0;
-    limit=Math.min(limit,Math.max(rows.length,Number(ent.returned)||0,slotCount));
+    const layout=dailyHubRenderLayout(tab,cfg,plan,state.dailyHubExpanded);
+    const {includedButUnavailable,preview,allCount,canExpand,slotStates}=layout;
     const columnKeys=dailyHubColumnKeys(tab);
     head.innerHTML=`<tr>${dailyHubColumns(tab).map((c,i)=>`<th class="hub-head-${escapeHtml(columnKeys[i]||'generic')}">${escapeHtml(c)}</th>`).join('')}</tr>`;
     const out=[];
     {
-      const slotStates=Array.isArray(ent.slot_states)?ent.slot_states:[];let dataIndex=0;
-      if(slotStates.length&&!includedButUnavailable){
-        // Server-authorized rows carry their original source slot. Search,
-        // surface and tournament filters must never compact slot 7 into slot 2.
-        const bySlot=new Map(),unmapped=[];
-        rows.forEach(row=>{
-          const raw=Number(row?._access_slot);
-          if(Number.isInteger(raw)&&raw>=0&&!bySlot.has(raw))bySlot.set(raw,row);
-          else unmapped.push(row);
-        });
-        slotStates.slice(0,limit).forEach((slotState,slotIndex)=>{
-          // ELITE shows its full ordered offer, but without restricted data.
-          // Respect an explicit Admin HIDE override; other unavailable slots
-          // render as redacted locks even if old Admin config disabled blur.
-          const explicitlyHidden=String(ent.row_overrides?.[String(slotIndex+1)]||'').toLowerCase()==='hidden';
-          const eliteTeaser=plan==='elite'&&!explicitlyHidden&&slotState==='hidden';
-          if(slotState==='hidden'&&!eliteTeaser)return;
-          if(slotState==='blurred'||eliteTeaser){
-            out.push(dailyHubLockedRow(tab,slotIndex,firstDailyHubUnlockPlan(tab,slotIndex,false)));
-          }else{
-            const row=bySlot.get(slotIndex)??unmapped[dataIndex++];
-            if(row)out.push(dailyHubRow(row,tab,false,slotIndex));
-          }
-        });
-      }else if(!includedButUnavailable)for(let i=0;i<limit;i++){if(i<rows.length)out.push(dailyHubRow(rows[i],tab,false,i));}
+      layout.entries.forEach(entry=>{
+        const slotIndex=entry.slot,row=entry.row;
+        if(entry.kind==='lock')out.push(dailyHubLockedRow(tab,slotIndex,firstDailyHubUnlockPlan(tab,slotIndex,false)));
+        else if(row)out.push(dailyHubRow(row,tab,false,slotIndex));
+      });
       const nextIndex=Math.max(slotStates.length,rows.length);
       if(!out.length&&dailyHubAccessLocked(tab,ent,sourceRows.length)){
         out.push(dailyHubLockedRow(tab,0,firstDailyHubUnlockPlan(tab,0,false)));
@@ -3533,7 +3551,14 @@
       const options=[...new Set(sourceRows.map(row=>String(row?.tournament||row?.competition||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));const current=String(state.dailyHubTournament||'');
       tournamentSelect.innerHTML=`<option value="">${escapeHtml(lcopy('All tournaments','Všetky turnaje','Všechny turnaje'))}</option>`+options.map(name=>`<option value="${escapeHtml(name)}"${name===current?' selected':''}>${escapeHtml(name)}</option>`).join('');if(current&&!options.includes(current)){state.dailyHubTournament='';tournamentSelect.value='';}
     }
-    if(expand){const hasMore=allCount>preview;expand.hidden=!hasMore;expand.dataset.locked=ent.see_all===true||plan==='elite'?'0':'1';expand.setAttribute('aria-expanded',state.dailyHubExpanded?'true':'false');expand.title=state.dailyHubExpanded?lcopy('Show first 10','Zobraziť prvých 10','Zobrazit prvních 10'):lcopy('Show all rows','Zobraziť všetky riadky','Zobrazit všechny řádky');}
+    if(expand){
+      // #2019: only a text action below the list, and only when expanding
+      // reveals more UNLOCKED rows. Never an upsell trigger.
+      const more=canExpand&&(state.dailyHubExpanded||dailyHubRenderLayout(tab,cfg,plan,true).visibleUnlocked>layout.visibleUnlocked);
+      expand.hidden=!more;expand.dataset.locked='0';expand.setAttribute('aria-expanded',state.dailyHubExpanded?'true':'false');
+      expand.textContent=state.dailyHubExpanded?lcopy('Show less','Zobraziť menej','Zobrazit méně'):lcopy('Show more','Zobraziť viac','Zobrazit více');
+      expand.removeAttribute('title');expand.removeAttribute('aria-label');
+    }
   }
 
 

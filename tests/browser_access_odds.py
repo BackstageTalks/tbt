@@ -201,8 +201,9 @@ def main():
                     const count=document.querySelector(
                       '#dailyHubTabs [data-daily-hub-tab="'+tab+'"] b'
                     );
-                    if(!count||count.textContent.trim()!=='3')
-                      throw new Error(tab+': ELITE tab exposed global total');
+                    // #2019: badge = unlocked rows actually rendered (collapsed preview shows 1).
+                    if(!count||count.textContent.trim()!=='1')
+                      throw new Error(tab+': ELITE collapsed badge must equal rendered unlocked rows');
                     const visible=[...document.querySelectorAll('#dailyHubBody tr[data-hub-event]')];
                     const locks=[...document.querySelectorAll('#dailyHubBody tr.hub-row-locked')];
                     if(visible.length!==1||visible[0].dataset.hubEvent!=='tier-regression-5')
@@ -219,6 +220,8 @@ def main():
                     const allLocks=[...document.querySelectorAll('#dailyHubBody tr.hub-row-locked')];
                     if(allVisible.length!==3||allLocks.length!==59)
                       throw new Error(tab+': expanded ELITE must render three picks and 59 locks');
+                    if(document.querySelector('#dailyHubTabs [data-daily-hub-tab="'+tab+'"] b')?.textContent.trim()!=='3')
+                      throw new Error(tab+': expanded ELITE badge must equal three rendered picks');
                     const expected=new Map([[5,'6'],[12,'13'],[61,'62']]);
                     for(const tr of allVisible){
                       const id=Number(String(tr.dataset.hubEvent||'').split('-').at(-1));
@@ -239,8 +242,9 @@ def main():
                   const count=document.querySelector(
                     '#dailyHubTabs [data-daily-hub-tab="daily"] b'
                   );
-                  if(!count||count.textContent.trim()!=='62')
-                    throw new Error('LEGEND must retain full authorized offer count');
+                  // #2019: collapsed badge counts the ten rendered rows, not the 62 total.
+                  if(!count||count.textContent.trim()!=='10')
+                    throw new Error('LEGEND collapsed badge must equal ten rendered rows');
                   if(document.querySelectorAll('#dailyHubBody tr[data-hub-event]').length!==10)
                     throw new Error('LEGEND must retain ten-card default preview');
                 }''')

@@ -650,7 +650,7 @@ def test_blurred_elite_see_all_does_not_render_rows_or_insights_in_browser_code(
     assert "body.innerHTML=dailyHubLockedRow('see_all',0,firstDailyHubUnlockPlan('see_all',0,true));" in script
     # The live renderDailyHub() branch must enforce the lock before row rendering.
     lock = script.index("if(tab==='see_all'&&String(ent.display_state||'').toLowerCase()==='blurred')")
-    render = script.index("const includedButUnavailable=dailyHubIncludedButUnavailable(tab,ent,sourceRows.length);", lock)
+    render = script.index("const layout=dailyHubRenderLayout(tab,cfg,plan,state.dailyHubExpanded);", lock)
     assert lock < render
     assert "const insight=$('dailyHubInsightBoard');if(insight)insight.hidden=true;" in script[lock:render]
     assert "return;" in script[lock:render]

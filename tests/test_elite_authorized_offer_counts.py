@@ -10,7 +10,8 @@ SOURCE = Path(__file__).resolve().parents[1] / "web" / "app.js"
 
 def test_elite_counts_remain_authorized_only():
     source = SOURCE.read_text(encoding="utf-8")
-    assert "plan==='elite'&&!state.previewPlan?rows.length" in source
+    # #2019: tab badges count rendered unlocked rows (never ent.total).
+    assert "const n=dailyHubVisibleCount(tab,cfg,plan)" in source
     assert "const allCount=plan==='elite'&&!state.previewPlan" in source
     assert "?Math.max(rows.length,Array.isArray(ent.slot_states)?ent.slot_states.length:0)" in source
     assert "const total=accountPlan()==='elite'&&!state.previewPlan?rows.length:" in source
@@ -24,6 +25,7 @@ def test_elite_uses_original_server_slot_positions_with_redacted_locks():
     assert "slotStates.slice(0,limit).forEach((slotState,slotIndex)=>{" in source
     assert "const eliteTeaser=plan==='elite'&&!explicitlyHidden&&slotState==='hidden';" in source
     assert "if(slotState==='hidden'&&!eliteTeaser)return;" in source
+    assert "entries.push({kind:'lock',slot:slotIndex})" in source
     assert "out.push(dailyHubLockedRow(tab,slotIndex,firstDailyHubUnlockPlan(tab,slotIndex,false)));" in source
     assert "if(row)out.push(dailyHubRow(row,tab,false,slotIndex));" in source
     assert 'class="hub-locked-rank"' in source

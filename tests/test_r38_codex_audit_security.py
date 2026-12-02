@@ -220,7 +220,8 @@ def test_b06_birth_date_enrichment_is_presentation_only_for_publication_confirma
 
 def test_b07_expanded_daily_hub_uses_expanded_slot_limit():
     source = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    start = source.index("function renderDailyHub")
+    # #2019: slot layout lives in dailyHubRenderLayout(), shared by render + badges.
+    start = source.index("function dailyHubRenderLayout")
     end = source.index("function renderPredictions", start)
     block = source[start:end]
     assert "slotStates.slice(0,limit).forEach" in block

@@ -49,8 +49,9 @@ def test_frontend_expand_is_entitlement_gated_and_expands_to_all_rows():
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     assert "canExpand=(ent.see_all===true||plan===\'elite\')&&allCount>preview" in app
     assert "if(ent.see_all!==true&&accountPlan()!==\'elite\')" in app
-    assert "limit=(state.dailyHubExpanded&&canExpand)?allCount:preview" in app
-    assert "const hasMore=allCount>preview" in app
-    assert "expand.hidden=!hasMore" in app
+    assert "limit=(expanded&&canExpand)?allCount:preview" in app
+    # #2019: "Zobraziť viac" only when expanding reveals more UNLOCKED rows.
+    assert "dailyHubRenderLayout(tab,cfg,plan,true).visibleUnlocked>layout.visibleUnlocked" in app
+    assert "expand.hidden=!more" in app
     assert "showAccessHint(expand,plan,label,true)" in app
     assert 'data-admin-hub-field="see_all"' in app
