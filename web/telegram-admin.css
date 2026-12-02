@@ -121,3 +121,16 @@ body#blinqPremium .admin-membership-link-row .btn{min-height:44px!important;font
 .admin-pick-body dt {font-size:.85em}
 .admin-pick-body dd {margin:0;font-weight:600}
 @media(max-width:640px) {.admin-pick-body {grid-template-columns:minmax(0,1fr)}}
+
+/* #2019 part 2: plane drawing centred on both axes (the <g> offsets the path
+   bounding box to the 24×24 centre); quiet dark-green tile with a thin top
+   highlight and a short shadow. No glow, no animation. Links/levels unchanged. */
+html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel .tg-group-card .tg-group-icon{
+  display:grid!important;place-items:center!important;padding:0!important;
+  background:linear-gradient(160deg,#1d5a45 0%,#123d30 55%,#0b2a21 100%)!important;
+  border:1px solid rgba(98,214,165,.28)!important;color:#8ff0c8!important;
+  box-shadow:inset 0 1px 0 rgba(214,255,236,.16),0 2px 4px rgba(0,0,0,.28)!important;
+}
+html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel .tg-group-card .tg-group-icon svg{
+  display:block!important;margin:0!important;fill:#8ff0c8!important;filter:none!important;
+}

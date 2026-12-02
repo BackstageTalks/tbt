@@ -446,3 +446,15 @@ body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dashb
     grid-column:auto!important;
   }
 }
+
+/* #2019 part 2: the verified match-status label sits in the ATP / round /
+   surface chip line with the same type size, padding, border and height.
+   Yellow stays. Status logic and texts unchanged. */
+@media (max-width:600px) {
+  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
+  #dailyHub:not([data-tab="see_all"]) .hub-tournament-copy small > .hub-mobile-started {
+    font-size:inherit!important;line-height:inherit!important;letter-spacing:inherit!important;
+    padding:2px 5px!important;border-width:1px!important;border-style:solid!important;
+    align-self:center!important;box-sizing:border-box!important;
+  }
+}

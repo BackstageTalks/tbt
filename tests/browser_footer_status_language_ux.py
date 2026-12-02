@@ -41,31 +41,68 @@ def check_footer(page, width):
     }""")
     footer = page.locator("footer.site-footer")
     status = footer.locator("#footerSystemStatus")
-    language = footer.locator("#footerLocale" if width <= 900 else "#footerLanguages")
+    language = footer.locator("#footerLocale")
+    face = footer.locator(".footer-locale .footer-control-face")
+    install = footer.locator("[data-blinq-install]")
     expect(status).to_be_visible()
     expect(footer.locator("#footerHealthLabel")).to_contain_text("ONLINE")
     expect(footer.locator("#footerFeedUpdate")).to_have_text(re.compile(r"Aktualizácia \d{2}:\d{2}"))
-    expect(language).to_be_visible()
-    left, right = status.bounding_box(), language.bounding_box()
-    assert left["x"]+left["width"] < right["x"], (width,left,right)
-    assert left["y"] < right["y"]+right["height"] and right["y"] < left["y"]+left["height"], (width,left,right)
-    assert footer.locator(".footer-right").evaluate("(el) => getComputedStyle(el).borderInlineStartWidth") == "1px"
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    # #2019: compact "SK ▾" picker at every width; the full name stays in the native select.
+    expect(face).to_be_visible()
+    expect(face).to_have_text("SK")
+    expect(footer.locator("#footerLanguages")).to_be_hidden()
+    expect(language).to_have_accessible_name("Jazyk")
+    assert language.evaluate("el => el.selectedOptions[0].textContent") == "Slovenčina"
+    expect(install).to_be_hidden()
+    left, right = status.bounding_box(), face.bounding_box()
+    picker = footer.locator(".footer-locale").bounding_box()
+    assert picker["height"] >= 44 and picker["width"] >= 44, picker
+    edge_without_install = right["x"] + right["width"]
     if width <= 900:
-        expect(footer.locator("#footerLanguages")).to_be_hidden()
-        expect(language).to_have_accessible_name("Jazyk")
+        # Phone: status row on top, controls row below, no vertical divider.
+        assert left["y"] + left["height"] <= right["y"], (width, left, right)
+        assert footer.locator(".footer-right").evaluate("(el) => getComputedStyle(el).borderInlineStartWidth") == "0px"
+    else:
+        assert left["x"]+left["width"] < right["x"], (width,left,right)
+        assert left["y"] < right["y"]+right["height"] and right["y"] < left["y"]+left["height"], (width,left,right)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    screenshot(footer, f"footer-{width}-no-install.png")
+    # Install offered by the browser: same rules as blinq-install.js (fixture prompt).
+    page.evaluate("""() => { const e=new Event('beforeinstallprompt',{cancelable:true});
+      e.prompt=()=>Promise.resolve({outcome:'dismissed'}); window.dispatchEvent(e); }""")
+    expect(install).to_be_visible()
+    expect(install).to_have_accessible_name("Nainštalovať BlinQ")
+    assert install.locator("svg").count() == 1
+    box, inst_face = install.bounding_box(), install.locator(".footer-control-face").bounding_box()
+    right = face.bounding_box()
+    assert box["height"] >= 44, box
+    assert abs(inst_face["height"] - right["height"]) <= 1, (inst_face, right)
+    assert abs(inst_face["y"] - right["y"]) <= 1, (inst_face, right)
+    assert inst_face["x"] + inst_face["width"] <= right["x"], (inst_face, right)
+    assert abs(right["x"] + right["width"] - edge_without_install) <= 1, "language must keep its edge"
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    screenshot(footer, f"footer-{width}-install.png")
+    # Long translation wraps cleanly instead of shrinking the touch area or overflowing.
+    page.evaluate("""() => document.querySelector('footer [data-blinq-install-label]').textContent=
+      'Nainštalovať aplikáciu BlinQ do tohto zariadenia teraz'""")
+    assert install.bounding_box()["height"] >= 44
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert page.evaluate("""() => { const f=document.querySelector('footer.site-footer').getBoundingClientRect();
+      return [...document.querySelectorAll('footer .footer-control-face')].every(n => {
+        const r=n.getBoundingClientRect(); return r.left >= f.left-1 && r.right <= f.right+1; }); }""")
+    page.evaluate("""() => document.querySelector('footer [data-blinq-install-label]').textContent='Nainštalovať BlinQ'""")
+    if width <= 900:
         language.focus()
         page.keyboard.press("Tab")
         page.keyboard.press("Shift+Tab")
         expect(language).to_be_focused()
-        focus_style = language.evaluate("""node => {
-          const s=getComputedStyle(node);return [node.matches(':focus-visible'),s.outlineWidth,
-            s.boxShadow,s.borderTopColor];
-        }""")
-        assert focus_style == [True, "2px", "none", "rgba(0, 0, 0, 0)"], focus_style
-    else:
-        expect(footer.locator("#footerLocale")).to_be_hidden()
-    screenshot(footer, f"footer-{width}.png")
+        focus_style = face.evaluate("node => getComputedStyle(node).outlineWidth")
+        assert focus_style == "2px", focus_style
+    # The installed app shows no install control and leaves no gap.
+    page.evaluate("window.dispatchEvent(new Event('appinstalled'))")
+    expect(install).to_be_hidden()
+    right = face.bounding_box()
+    assert abs(right["x"] + right["width"] - edge_without_install) <= 1
     page.evaluate("""() => {
         const h=accountsFooterHarness;
         h.state.feed.match_status_updated_at=new Date(Date.now()-31*60000).toISOString();
@@ -73,10 +110,7 @@ def check_footer(page, width):
     }""")
     expect(footer.locator("#footerHealthLabel")).to_contain_text("DELAY")
     expect(status).to_have_class(re.compile("is-delayed"))
-    if width <= 900:
-        language.select_option("en")
-    else:
-        language.locator('[data-lang="en"]').click()
+    language.select_option("en")
     expect(page).to_have_url(re.compile(r"\?lang=en#predictions$"))
     print(f"PASS grouped footer, update source, language switch and focus at {width}px")
 
