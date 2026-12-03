@@ -493,7 +493,7 @@
     const rank = Number(meta.rank || player?.rank);
     if (Number.isInteger(rank) && rank > 0) name.append(element('small', ' #' + rank, 'bracket-rank'));
     const picked = player?.id && player.id === match.prediction?.predicted_winner_id;
-    const odds = (picked ? match.prediction.odds : null) ?? meta.odds ?? player?.match_winner_odds;
+    const odds = (picked ? match.prediction.odds : null) ?? match.prediction?.player_prices?.[player?.id] ?? meta.odds ?? player?.match_winner_odds;
     line.append(name);
     if (Number.isFinite(odds) && odds > 1) {
       line.append(element('small', copy('Kurz', 'Odds') + ' ' + odds.toFixed(2), 'bracket-score'));

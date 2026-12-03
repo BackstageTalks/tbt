@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 import re
 
 from tbt.providers.budget import RequestBudgetExceeded
-from tbt.services.bracket import BRATISLAVA, OFFER_FIELDS, native_id, tournament_key
+from tbt.services.bracket import BRATISLAVA, OFFER_FIELDS, display_draws, draw_matches, native_id, tournament_key
 from tbt.services.bracket_observations import collect_bracket_events
 
 
@@ -42,6 +42,23 @@ def _targets(feed, previous, now):
     archives = list(history.items()) if isinstance(history, dict) else []
     active = [(str(entry.get("id") or ""), entry) for entry in previous.get("tournaments") or []
               if isinstance(entry, dict)]
+    # A qualifying match can be present in the draw without ever appearing
+    # in the daily offer. Discover it before the next feed rollover as well.
+    for edition, entry in active:
+        records = (history.get(edition) or {}).get("predictions") or entry.get("predictions") or {}
+        recorded_ids = {r.get("event_id") for r in records.values() if isinstance(r, dict)}
+        for match in draw_matches(display_draws(entry)):
+            eid = native_id(match.get("event_id"))
+            if not eid or eid in recorded_ids or match.get("winner_id") or match.get("pending_slot"):
+                continue
+            scheduled = _instant(match.get("scheduled_at"))
+            if scheduled and not now < scheduled <= now + timedelta(days=1):
+                continue
+            if not scheduled and entry.get("last_seen") != today.isoformat():
+                continue
+            day = scheduled.astimezone(BRATISLAVA).date() if scheduled else today
+            days.setdefault(day.isoformat(), set()).add(eid)
+            future.add(eid)
     for edition, archive in archives + active:
         if not isinstance(archive, dict) or not isinstance(archive.get("predictions"), dict):
             continue
@@ -105,7 +122,7 @@ def _state(previous, now):
             parsed = date.fromisoformat(day)
         except (TypeError, ValueError):
             continue
-        if lower <= parsed <= today and native_id(cursor):
+        if lower <= parsed <= today + timedelta(days=1) and native_id(cursor):
             clean[day] = native_id(cursor)
     last_day = str(source.get("day_cursor") or "")
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", last_day):

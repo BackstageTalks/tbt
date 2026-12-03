@@ -3153,11 +3153,39 @@ def internal_match_status_worker(req):
                             "source": "comparator", "odds": None,
                         }
 
+                    bracket_price_calls = 0
+
+                    def fetch_bracket_prices(eid, event):
+                        nonlocal bracket_price_calls, quota_paused
+                        if (quota_paused or snapshot.get("budget_paused") or discovery.get("budget_skipped")
+                                or bracket_price_calls >= 1 or client.request_count >= client.request_limit
+                                or time.monotonic() - worker_started >= 11):
+                            return None
+                        from tbt.services.market_selection import extract_match_winner_odds
+                        bracket_price_calls += 1
+                        home, away = event["homeTeam"], event["awayTeam"]
+                        before_price = client.request_count
+                        try:
+                            payload = client.event_odds(eid)
+                            market = extract_match_winner_odds(payload, home.get("name", ""), away.get("name", ""))
+                        except (SharedBudgetExhausted, SharedBudgetUnavailable):
+                            quota_paused = True
+                            return None
+                        except Exception as exc:
+                            logging.warning("Bracket price unavailable: %s", type(exc).__name__)
+                            return None
+                        finally:
+                            snapshot["provider_requests"] += client.request_count - before_price
+                        if market:
+                            market["captured_at"] = datetime.now(timezone.utc).isoformat()
+                            return {"player1": home, "player2": away, "match_winner_market": market}
+
                     bracket_new_prediction_keys = update_bracket_predictions(
                         bracket_snapshot, feed_payload, bracket_events, snapshot.get("statuses") or {},
                         predict_bracket_pair, lambda: datetime.now(timezone.utc), can_compare,
-                        diagnostics=prediction_diagnostics,
+                        diagnostics=prediction_diagnostics, fetch_prices=fetch_bracket_prices,
                     )
+                    prediction_diagnostics["price_requests_attempted"] = bracket_price_calls
                     bracket_prepared = True
                 except Exception as error:
                     bracket_report = {

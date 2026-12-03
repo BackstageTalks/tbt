@@ -578,3 +578,35 @@ def test_archived_publication_prices_existing_tip_only_before_freeze():
     assert summary["evaluated"] == 2
     assert summary["yield_sample"] == 1
     assert summary["yield_units"] == 1.4
+
+def test_imminent_qualifier_gets_only_slot_and_both_propline_prices():
+    snapshot, events = fixture(2)
+    events["1"]["scheduled_at"] = (NOW + timedelta(hours=5)).isoformat()
+    events["2"]["scheduled_at"] = (NOW + timedelta(minutes=20)).isoformat()
+    row = {"event_id": "2", "fixture": {"player1": {"id": "20"}, "player2": {"id": "10"}},
+           "match_winner_market": {"source": "propline", "player1_odds": 1.65,
+                                   "player2_odds": 2.4, "captured_at": NOW.isoformat()}}
+    remaining = iter([True, False])
+    bracket.update_bracket_predictions(snapshot, {"upcoming": [row]}, events, {},
+                                       lambda *_: forecast(), lambda: NOW, lambda: next(remaining))
+    saved = record(snapshot, "2")
+    assert saved["odds"] == 2.4
+    assert saved["player_prices"] == {"10": 2.4, "20": 1.65}
+
+@pytest.mark.parametrize("price", [None, 2.25])
+def test_draw_only_prediction_with_optional_provider_quote(price):
+    snapshot, events = fixture()
+    calls = []
+
+    def fetch(eid, event):
+        calls.append(eid)
+        if price:
+            return {"player1": event["homeTeam"], "player2": event["awayTeam"],
+                    "match_winner_market": {"player1_odds": price, "player2_odds": 1.7,
+                                            "captured_at": NOW.isoformat()}}
+
+    bracket.update_bracket_predictions(snapshot, {}, events, {}, lambda *_: forecast(),
+                                       lambda: NOW, lambda: True, fetch_prices=fetch)
+    assert calls == ["1"]
+    assert record(snapshot)["predicted_winner_id"] == "10"
+    assert record(snapshot).get("odds") == price
