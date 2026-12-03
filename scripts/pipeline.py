@@ -2864,8 +2864,11 @@ def main():
                 )
                 print(json.dumps({"match_winner_prepublish_freshness": freshness}), flush=True)
             from morning_prices import refresh_stale_primary
+            primary_refresh_rejects = {}
             predictions = refresh_stale_primary(provider, predictions, prediction_ledger, prior_feed,
-                                                datetime.now(timezone.utc), clock=lambda: datetime.now(timezone.utc))
+                                                datetime.now(timezone.utc), clock=lambda: datetime.now(timezone.utc),
+                                                reject_counts=primary_refresh_rejects)
+            print(json.dumps({"primary_refresh_reject_reasons": primary_refresh_rejects}), flush=True)
     except Exception as exc:
         refresh_error = exc
     finally:

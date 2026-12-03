@@ -59,3 +59,21 @@ def test_propline_winner_fallback_flag_default_on_and_off(monkeypatch):
     assert fn(feed, now) is True
     monkeypatch.setenv("BLINQ_PROPLINE_WINNER_FALLBACK", "false")
     assert fn(feed, now) is False
+
+
+def test_primary_refresh_reports_only_typed_source_rejections():
+    from test_primary_winner_reject_reasons import native, with_sources
+
+    for first, code in [(None, "source_missing_one_side"), ("private-a", "source_conflict")]:
+        candidate = row()
+        candidate["player1"]["name"] = "Player A"
+        candidate["player2"]["name"] = "Player B"
+        candidate["betting"] = {"market": "match_winner", "provider_id": 1}
+        provider = Provider()
+        provider.request_limit, provider.request_count = 900, 0
+        provider.event_odds = Mock(return_value=native(with_sources(first, "private-b")))
+        counts = {}
+        result = refresh_stale_primary(provider, [candidate], [], {}, NOW,
+                                       clock=lambda: NOW, reject_counts=counts)
+        assert counts == {code: 1}
+        assert "betting" not in result[0]

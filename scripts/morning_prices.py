@@ -50,7 +50,7 @@ def source_summary(rows, primary_report, top, references):
         warnings.append("TOP market median coverage incomplete")
     return {"events": len(candidates), **counts, "top": len(top), "top_compared": comparable, "alerts": warnings}
 
-def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock):
+def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock, reject_counts=None):
     from tbt.services.match_winner_quote import frozen_winner_events
     from tbt.services.market_selection import attach_match_winner_market, extract_match_winner_odds
     frozen = frozen_winner_events(ledger, prior_feed)
@@ -72,11 +72,22 @@ def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock):
             if start and start > clock() and provider.request_count < provider.request_limit:
                 try:
                     payload = provider.event_odds(event, provider_id=1)
-                    market = extract_match_winner_odds(payload, row["player1"]["name"], row["player2"]["name"])
+                    reasons = set()
+                    market = extract_match_winner_odds(
+                        payload, row["player1"]["name"], row["player2"]["name"], reject_reasons=reasons
+                    )
                     captured = clock()
                     if market and captured < start and not stale(dict(market, captured_at=captured.isoformat()), captured):
                         clean = attach_match_winner_market(clean, market, captured_at=captured, provider_id=1,
                                                            betting_day=bet.get("betting_day"))
+                    elif reject_counts is not None:
+                        codes = {reason.value for reason in reasons}
+                        if captured >= start:
+                            codes.add("collected_after_start")
+                        elif market:
+                            codes.add("source_stale")
+                        for code in codes:
+                            reject_counts[code] = reject_counts.get(code, 0) + 1
                 except (ProviderError, RuntimeError, OSError, ValueError):
                     pass
             out.append(clean)
