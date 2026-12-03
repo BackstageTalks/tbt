@@ -2,12 +2,33 @@
 
 Reads the private prediction ledger (release ``tbt-predictions-v1``), verifies
 it against the bundle manifest (fail closed), and emits aggregates only: no
-player names, no event identifiers, no row-level odds. Nothing is written
-anywhere except ``--out``; no model, KPI or publication logic is changed.
+player names, no event identifiers, no row-level odds. No model, KPI or
+publication logic is changed.
+
+Privacy contract (Codex review of #2039):
+* ``--out`` is the PRIVATE metrics JSON. The workflow persists it only to the
+  private repo BackstageTalks/tbt-data and fails closed otherwise; it is never
+  uploaded as an artifact of the public repo nor printed to logs.
+* ``--public-out`` is the only public output: status, input digest and coarse
+  admission counts (eligible / rejected by reason). No metric at all.
+* Small cells: any metric group with n < 50 is replaced by "suppressed".
+  Sections and competitions are overlapping filters of one population, so a
+  segment is reported only if both it AND its complement (eligible rows outside
+  it) have n >= 50; otherwise its metrics could be recovered by differencing
+  the overall figures against the other segments.
+* Holdout: split by whole betting days; the fit sees only results settled
+  before the cut and no event shared with the test days; the TOP what-if runs
+  on holdout rows only.
+* Admission: a row is admitted only with a frozen issuance snapshot of the same
+  event holding a complete two-way Match Winner pair from one source, captured
+  at or before ``issued_at``, which is before the scheduled start. Fair
+  probability and odds are re-derived from that pair, never trusted from the
+  flat publication fields.
 """
 import argparse
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import hashlib
 import json
 import math
@@ -99,6 +120,78 @@ def competition_key(value):
     return slug if slug in COMPETITIONS else ("unknown" if not slug else "other")
 
 
+def _utc(value):
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return t.astimezone(timezone.utc) if t.tzinfo is not None else None
+
+
+def _odds(x):
+    return float(x) if type(x) in (int, float) and math.isfinite(x) and x > 1 else None
+
+
+FAIR_TOLERANCE = 0.005
+REJECTIONS = ("no_issuance_snapshot", "event_mismatch", "incomplete_pair", "source_mismatch",
+              "capture_mismatch", "timing_invalid", "selection_not_in_pair", "fair_mismatch",
+              "missing_model_probability")
+
+
+def market_evidence(rec, pub):
+    """(fair_probability, odds) re-derived from proven pre-start pair evidence, or a reason."""
+    # Only the immutable issuance snapshot is accepted. ``prepared_snapshot`` has no
+    # proven binding to the confirmed issued record (Codex re-review of #2040), so a
+    # publication carrying only that is rejected rather than trusted.
+    snap = pub.get("issued_snapshot")
+    if not isinstance(snap, dict):
+        return "no_issuance_snapshot"
+    event = str(rec.get("event_id") or "").strip()
+    if not event or str(snap.get("event_id") or "").strip() != event:
+        return "event_mismatch"
+    pair = snap.get("two_way_match_winner")
+    if not isinstance(pair, dict):
+        return "incomplete_pair"
+    o1, o2 = _odds(pair.get("player1_odds")), _odds(pair.get("player2_odds"))
+    if o1 is None or o2 is None:
+        return "incomplete_pair"
+    source = pair.get("provider_id")
+    if (type(source) is not int or snap.get("provider_id") != source
+            or pub.get("provider_id", source) != source):
+        return "source_mismatch"
+    capture = _utc(pair.get("captured_at"))
+    if capture is None or _utc(snap.get("market_captured_at")) != capture:
+        return "capture_mismatch"
+    issued, start = _utc(pub.get("issued_at")), _utc(snap.get("scheduled_at"))
+    record_start = _utc(rec.get("scheduled_at"))
+    if (issued is None or start is None or (record_start is not None and record_start != start)
+            or not capture <= issued < start):
+        return "timing_invalid"
+    # Admission is read-only. The ordinary offer day opens at 06:00 local.
+    # A declared future offer day alone is insufficient proof of early issuance.
+    local_issue = issued.astimezone(ZoneInfo("Europe/Bratislava"))
+    if pub.get("betting_day") != (local_issue - timedelta(hours=6)).date().isoformat():
+        return "timing_invalid"
+    settled_value = (pub.get("result") or {}).get("settled_at")
+    if settled_value is not None:
+        settled = _utc(settled_value)
+        if settled is None or settled < start:
+            return "timing_invalid"
+    players = snap.get("players") if isinstance(snap.get("players"), dict) else {}
+    ids = [str((players.get(s) or {}).get("id") or "") for s in ("player1", "player2")]
+    picked = str(snap.get("selection_id") or "")
+    if not picked or not all(ids) or ids[0] == ids[1] or ids.count(picked) != 1:
+        return "selection_not_in_pair"
+    odds = (o1, o2)[ids.index(picked)]
+    if _odds(pub.get("odds")) != odds or _odds(snap.get("odds")) not in (None, odds):
+        return "selection_not_in_pair"
+    fair = (1 / odds) / (1 / o1 + 1 / o2)
+    stated = _prob(pub.get("fair_implied_probability"))
+    if stated is None or abs(stated - fair) > FAIR_TOLERANCE:
+        return "fair_mismatch"
+    return fair, odds
+
+
 def _prob(x):
     return x if type(x) in (int, float) and math.isfinite(x) and 0 < x < 1 else None
 
@@ -138,15 +231,18 @@ def settled_rows(ledger, model_version, since, until):
             if type(res.get("correct")) is not bool:
                 counts["void"] += 1
                 continue
-            pm, pk, odds = (_prob(pub.get("model_probability")),
-                            _prob(pub.get("fair_implied_probability")), pub.get("odds"))
-            if pm is None or pk is None or type(odds) not in (int, float) or not odds > 1:
-                counts["missing_probability_or_odds"] += 1
+            evidence = market_evidence(rec, pub)
+            pm = _prob(pub.get("model_probability"))
+            if isinstance(evidence, str) or pm is None:
+                reason = evidence if isinstance(evidence, str) else "missing_model_probability"
+                counts["rejected_" + reason] += 1
                 continue
+            pk, odds = evidence
             counts["eligible"] += 1
-            rows.append({"day": d.toordinal(), "t": str(pub.get("issued_at") or day),
+            rows.append({"day": d.toordinal(), "event": str(rec.get("event_id")).strip(),
+                         "settled": _utc(res.get("settled_at")), "t": _utc(pub["issued_at"]).isoformat(),
                          "section": pub["section"], "comp": competition_key(rec.get("competition")),
-                         "pm": pm, "pk": pk, "odds": float(odds), "y": 1 if res["correct"] else 0})
+                         "pm": pm, "pk": pk, "odds": odds, "y": 1 if res["correct"] else 0})
     rows.sort(key=lambda r: (r["t"], r["day"]))
     return rows, dict(counts)
 
@@ -184,13 +280,35 @@ def fit_weight(rows):
     return min(FIT_GRID, key=lambda w: (scores(rows, w)["log_loss"] or 0.0, w))
 
 
-def holdout(rows):
-    cut = int(len(rows) * HOLDOUT_TRAIN_FRACTION)
-    train, test = rows[:cut], rows[cut:]
+def split(rows):
+    """Chronological split by whole betting days and canonical events.
+
+    Train: days before the cut day whose result was provably settled before the
+    cut (00:00 UTC of the cut day). Test: days from the cut on, minus any event
+    already present in train. Rows without a settlement time never enter the fit.
+    """
+    days = sorted({r["day"] for r in rows})
+    if len(days) < 2:
+        return [], [], {"train_days": 0, "test_days": 0, "excluded_unsettled_before_cut": 0,
+                        "excluded_event_overlap": 0}
+    cut = days[max(1, int(len(days) * HOLDOUT_TRAIN_FRACTION))]
+    boundary = datetime.fromordinal(cut).replace(tzinfo=timezone.utc)
+    before = [r for r in rows if r["day"] < cut]
+    train = [r for r in before if r["settled"] is not None and r["settled"] < boundary]
+    seen = {r["event"] for r in train}
+    after = [r for r in rows if r["day"] >= cut]
+    test = [r for r in after if r["event"] not in seen]
+    return train, test, {"train_days": len({r["day"] for r in train}),
+                         "test_days": len({r["day"] for r in test}),
+                         "excluded_unsettled_before_cut": len(before) - len(train),
+                         "excluded_event_overlap": len(after) - len(test)}
+
+
+def holdout(train, test, info):
     if not train or not test:
-        return {"train_n": len(train), "test_n": len(test), "fitted_w_model": None}
+        return {"train_n": len(train), "test_n": len(test), "fitted_w_model": None, **info}
     w = fit_weight(train)
-    return {"train_n": len(train), "test_n": len(test), "fitted_w_model": w,
+    return {"train_n": len(train), "test_n": len(test), "fitted_w_model": w, **info,
             "model": scores(test, 1.0), "market": scores(test, 0.0), "fitted_blend": scores(test, w)}
 
 
@@ -223,15 +341,14 @@ def group(rows, seed):
            "mean_model_p": round(sum(r["pm"] for r in rows) / len(rows), 4) if rows else None,
            "mean_market_p": round(sum(r["pk"] for r in rows) / len(rows), 4) if rows else None,
            "flat_roi": round(roi(rows), 4) if rows else None,
-           "roi_day_bootstrap_95": day_bootstrap(rows, seed),
-           "sufficient_sample": len(rows) >= MIN_REPORTABLE_N}
+           "roi_day_bootstrap_95": day_bootstrap(rows, seed)}
     out["brier_model"] = scores(rows, 1.0)["brier"]
     out["brier_market"] = scores(rows, 0.0)["brier"]
     return out
 
 
 def top_what_if(rows, w):
-    """Within each day's *published* TOP rows only: which rank-1 choice would hit."""
+    """Holdout days only, published TOP rows only: which rank-1 choice would hit."""
     by_day = defaultdict(list)
     for r in rows:
         if r["section"] == "top_daily":
@@ -249,64 +366,91 @@ def top_what_if(rows, w):
             "limitation_published_rows_only": True}
 
 
+SUPPRESSED = "suppressed"
+PUBLIC_COUNT_FIELDS = ("considered", "pending", "void", "missing_betting_day", "duplicate_or_unkeyed")
+
+
+def publishable_segment(n, total):
+    """A segment and its complement must both reach the threshold (anti-differencing)."""
+    return n >= MIN_REPORTABLE_N and total - n >= MIN_REPORTABLE_N
+
+
+def segment(rows, subset, seed):
+    return group(subset, seed) if publishable_segment(len(subset), len(rows)) else SUPPRESSED
+
+
 def report(rows, counts, seed):
-    w_fit = holdout(rows)
-    w = w_fit["fitted_w_model"] if w_fit["fitted_w_model"] is not None else 0.0
-    return {"schema": 1, "admission": counts, "overall": blends(rows), "holdout": w_fit,
-            "sections": {s: group([r for r in rows if r["section"] == s], seed) for s in SECTIONS},
-            "competitions": {c: group([r for r in rows if r["comp"] == c], seed)
+    """Private metrics; every cell below the threshold is the string "suppressed"."""
+    base = {"schema": 2, "admission": counts, "bootstrap_seed": seed,
+            "min_reportable_n": MIN_REPORTABLE_N}
+    if len(rows) < MIN_REPORTABLE_N:
+        return {**base, **{k: SUPPRESSED for k in
+                           ("overall", "holdout", "sections", "competitions", "top_what_if")}}
+    train, test, info = split(rows)
+    w_fit = holdout(train, test, info)
+    w = w_fit["fitted_w_model"]
+    fit_ok = w is not None and min(w_fit["train_n"], w_fit["test_n"]) >= MIN_REPORTABLE_N
+    if not fit_ok:
+        w_fit = SUPPRESSED
+    top = sum(r["section"] == "top_daily" for r in test)
+    return {**base, "overall": blends(rows), "holdout": w_fit,
+            "sections": {s: segment(rows, [r for r in rows if r["section"] == s], seed)
+                         for s in SECTIONS},
+            "competitions": {c: segment(rows, [r for r in rows if r["comp"] == c], seed)
                              for c in sorted({r["comp"] for r in rows})},
-            "top_what_if": top_what_if(rows, w), "bootstrap_seed": seed}
+            # Uses the train-fitted weight on holdout rows only (no in-sample what-if).
+            "top_what_if": (top_what_if(test, w) if fit_ok and publishable_segment(top, len(test))
+                            else SUPPRESSED)}
+
+
+def public_summary(counts, sha_prefix):
+    """The only public payload: status, digest, coarse admission counts. No metric."""
+    return {"status": "computed_private_only", "ledger_sha256_prefix": sha_prefix,
+            "eligible": counts.get("eligible", 0),
+            "rejected_by_reason": {r: counts.get("rejected_" + r, 0) for r in REJECTIONS},
+            "not_admitted": {k: counts.get(k, 0) for k in PUBLIC_COUNT_FIELDS}}
+
+
+def public_markdown(pub, model_version, since, until):
+    lines = ["## Market-anchor shadow (read-only)",
+             f"Model `{model_version}` · {since}–{until} · ledger sha256 "
+             f"`{pub['ledger_sha256_prefix']}…` (manifest-verified)",
+             f"Status: `{pub['status']}` — metrics go only to the private data repo; "
+             "none are published here.",
+             f"Eligible rows: {pub['eligible']}", "", "| admission | count |", "|---|---|"]
+    lines += [f"| {k} | {v} |" for k, v in pub["not_admitted"].items()]
+    lines += [f"| rejected: {k} | {v} |" for k, v in pub["rejected_by_reason"].items()]
+    return "\n".join(lines)
 
 
 REPORT_FIELDS = {
     "schema", "admission", "overall", "holdout", "sections", "competitions", "top_what_if",
-    "bootstrap_seed", "considered", "pending", "void", "eligible", "missing_probability_or_odds",
+    "bootstrap_seed", "min_reportable_n", "considered", "pending", "void", "eligible",
+    *(f"rejected_{r}" for r in REJECTIONS),
     "missing_betting_day", "duplicate_or_unkeyed", "n", "brier", "log_loss", "accuracy",
-    *(f"w_{w:.1f}" for w in WEIGHTS), "train_n", "test_n", "fitted_w_model", "model", "market",
+    *(f"w_{w:.1f}" for w in WEIGHTS), "train_n", "test_n", "fitted_w_model",
+    "train_days", "test_days", "excluded_unsettled_before_cut", "excluded_event_overlap", "model", "market",
     "fitted_blend", "blend", *SECTIONS, *COMPETITIONS, "other", "unknown", "wins", "losses", "days",
     "hit_rate", "mean_model_p", "mean_market_p", "flat_roi", "roi_day_bootstrap_95", "lower", "upper",
-    "sufficient_sample", "brier_model", "brier_market", "blend_w_model",
+    "brier_model", "brier_market", "blend_w_model",
     "actual_hit_rate_all_published", "rank1_hit_rate", "limitation_published_rows_only",
 }
-
-
-def markdown(rep, model_version, since, until, sha_prefix):
-    f = lambda v: "–" if v is None else (f"{v:.4f}" if isinstance(v, float) else str(v))
-    lines = [f"## Market-anchor shadow (read-only)",
-             f"Model `{model_version}` · {since}–{until} · ledger sha256 `{sha_prefix}…` (manifest-verified)",
-             f"Admission: {json.dumps(rep['admission'], sort_keys=True)}", "",
-             "| blend (w_model) | n | Brier | log-loss | accuracy |", "|---|---|---|---|---|"]
-    for k, s in rep["overall"].items():
-        lines.append(f"| {k} | {s['n']} | {f(s['brier'])} | {f(s['log_loss'])} | {f(s['accuracy'])} |")
-    h = rep["holdout"]
-    lines += ["", f"**Holdout** (fit first 60 %, test last 40 %): train {h['train_n']}, test {h['test_n']}, "
-              f"fitted w_model={f(h['fitted_w_model'])}"]
-    for k in ("model", "market", "fitted_blend"):
-        if k in h:
-            lines.append(f"- {k}: Brier {f(h[k]['brier'])}, log-loss {f(h[k]['log_loss'])}")
-    lines += ["", "| group | n | W-L | hit | model p | market p | ROI 1u | 95 % day-CI |",
-              "|---|---|---|---|---|---|---|---|"]
-    for title in ("sections", "competitions"):
-        for k, g in rep[title].items():
-            ci = g["roi_day_bootstrap_95"]
-            ci = f"{ci['lower']:+.3f}…{ci['upper']:+.3f}" if ci else "–"
-            flag = "" if g["sufficient_sample"] else " (n<50)"
-            lines.append(f"| {title[:4]}:{k}{flag} | {g['n']} | {g['wins']}-{g['losses']} | {f(g['hit_rate'])} | "
-                         f"{f(g['mean_model_p'])} | {f(g['mean_market_p'])} | {f(g['flat_roi'])} | {ci} |")
-    t = rep["top_what_if"]
-    lines += ["", f"**TOP what-if** ({t['days']} days, published TOP rows only — the unpublished candidate "
-              f"universe is not in the ledger): all published hit {f(t['actual_hit_rate_all_published'])}; "
-              f"rank-1 hit model {f(t['rank1_hit_rate']['model'])}, market {f(t['rank1_hit_rate']['market'])}, "
-              f"blend(w={f(t['blend_w_model'])}) {f(t['rank1_hit_rate']['blend'])}."]
-    return "\n".join(lines)
 
 
 def build(ledger, model_version, since, until, seed):
     rows, counts = settled_rows(ledger, model_version, since, until)
     rep = report(rows, counts, seed)
-    aggregate_schema(rep, REPORT_FIELDS)
+    aggregate_schema(_unsuppress(rep), REPORT_FIELDS)
     return rep
+
+
+def _unsuppress(value):
+    """aggregate_schema rejects strings; only the exact suppression marker is allowed."""
+    if isinstance(value, str) and value == SUPPRESSED:
+        return None
+    if isinstance(value, dict):
+        return {k: _unsuppress(v) for k, v in value.items()}
+    return value
 
 
 def cli(argv=None):
@@ -314,7 +458,9 @@ def cli(argv=None):
     p.add_argument("--model-version", required=True)
     p.add_argument("--since", type=date.fromisoformat, required=True)
     p.add_argument("--until", type=date.fromisoformat, required=True)
-    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True, help="PRIVATE metrics JSON; never publish")
+    p.add_argument("--public-out", type=Path, required=True,
+                   help="public markdown: status, input digest, admission counts only")
     p.add_argument("--seed", type=int, default=2024)
     p.add_argument("--ledger-dir", type=Path, help="pre-downloaded ledger+manifest (still verified)")
     args = p.parse_args(argv)
@@ -333,10 +479,16 @@ def cli(argv=None):
             ledger, sha = download(work)
     rep = build(ledger, args.model_version, args.since, args.until, args.seed)
     del ledger
-    output = json.dumps(rep, ensure_ascii=True, sort_keys=True, allow_nan=False)
-    args.out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    private = {**rep, "model_version": args.model_version, "since": args.since.isoformat(),
+               "until": args.until.isoformat(), "ledger_sha256": sha}
+    output = json.dumps(private, ensure_ascii=True, sort_keys=True, allow_nan=False)
+    for path in (args.out, args.public_out):
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     args.out.write_text(output + "\n", encoding="utf-8")
-    print(markdown(rep, args.model_version, args.since, args.until, sha[:12]))
+    args.public_out.write_text(public_markdown(public_summary(rep["admission"], sha[:12]),
+                                               args.model_version, args.since, args.until) + "\n",
+                               encoding="utf-8")
+    # Deliberately nothing on stdout: public-repo logs carry no metric.
 
 
 if __name__ == "__main__":
