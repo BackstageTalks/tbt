@@ -557,7 +557,7 @@ def test_tournament_yield_freezes_selected_side_and_uses_only_priced_settlements
     snapshot, events = fixture(4)
     feed = {"upcoming": [{"event_id": str(i), "player1": {"id": "20"}, "player2": {"id": "10"},
                           "match_winner_market": {"player1_odds": 1.4, "player2_odds": 2.6,
-                                                  "captured_at": NOW.isoformat()}} for i in (1, 2, 4)]}
+                                                  "odds_price_at": NOW.isoformat()}} for i in (1, 2, 4)]}
     update(snapshot, events, feed=feed)
     receipt_fixture(snapshot)
     update(snapshot, statuses={"1": terminal(), "2": terminal("20", status="loss"), "3": terminal()}, at=END)
@@ -585,7 +585,7 @@ def test_imminent_qualifier_gets_only_slot_and_both_propline_prices():
     events["2"]["scheduled_at"] = (NOW + timedelta(minutes=20)).isoformat()
     row = {"event_id": "2", "fixture": {"player1": {"id": "20"}, "player2": {"id": "10"}},
            "match_winner_market": {"source": "propline", "player1_odds": 1.65,
-                                   "player2_odds": 2.4, "captured_at": NOW.isoformat()}}
+                                   "player2_odds": 2.4, "odds_price_at": NOW.isoformat()}}
     remaining = iter([True, False])
     bracket.update_bracket_predictions(snapshot, {"upcoming": [row]}, events, {},
                                        lambda *_: forecast(), lambda: NOW, lambda: next(remaining))
@@ -603,10 +603,30 @@ def test_draw_only_prediction_with_optional_provider_quote(price):
         if price:
             return {"player1": event["homeTeam"], "player2": event["awayTeam"],
                     "match_winner_market": {"player1_odds": price, "player2_odds": 1.7,
-                                            "captured_at": NOW.isoformat()}}
+                                            "odds_price_at": NOW.isoformat()}}
 
     bracket.update_bracket_predictions(snapshot, {}, events, {}, lambda *_: forecast(),
                                        lambda: NOW, lambda: True, fetch_prices=fetch)
     assert calls == ["1"]
     assert record(snapshot)["predicted_winner_id"] == "10"
     assert record(snapshot).get("odds") == price
+
+
+@pytest.mark.parametrize("market_time", [
+    {"captured_at": NOW.isoformat()},  # request time only, no source price time
+    {"odds_price_at": (NOW - timedelta(hours=7)).isoformat()},  # older than max age
+    {"odds_price_at": (NOW + timedelta(minutes=1)).isoformat()},  # after cutoff
+    {},
+])
+def test_market_price_without_verified_fresh_source_time_is_not_used(market_time):
+    snapshot, events = fixture()
+
+    def fetch(eid, event):
+        return {"player1": event["homeTeam"], "player2": event["awayTeam"],
+                "match_winner_market": {"player1_odds": 2.25, "player2_odds": 1.7, **market_time}}
+
+    bracket.update_bracket_predictions(snapshot, {}, events, {}, lambda *_: forecast(),
+                                       lambda: NOW, lambda: True, fetch_prices=fetch)
+    assert record(snapshot)["predicted_winner_id"] == "10"
+    assert record(snapshot).get("odds") is None
+    assert "player_prices" not in record(snapshot)

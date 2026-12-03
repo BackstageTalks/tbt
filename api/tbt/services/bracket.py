@@ -1288,6 +1288,9 @@ def _settle_prediction(record, key, edition, events, statuses, checked):
     _set_outcome(record, outcome, "confirmed_result", evidence={**evidence, "winner_id": winner, "prematch_basis": basis})
 
 
+BRACKET_MARKET_PRICE_MAX_AGE = timedelta(hours=6)
+
+
 def _fixture_price(rows, pair, winner, checked):
     quotes = []
     for row in rows:
@@ -1303,9 +1306,12 @@ def _fixture_price(rows, pair, winner, checked):
                 if stamp and stamp <= checked and type(price) in (float, int) and math.isfinite(price) and price > 1:
                     quotes.append((stamp, price))
         market = fixture.get("match_winner_market") or row.get("match_winner_market") or {}
-        stamp = _instant(market.get("odds_price_at") or market.get("captured_at"))
+        # Only a source-reported price time counts; request/capture time is not
+        # evidence of when the price was offered. Stale prices are ignored.
+        stamp = _instant(market.get("odds_price_at"))
         price = market.get(f"player{ids.index(winner) + 1}_odds")
-        if stamp and stamp <= checked and type(price) in (float, int) and math.isfinite(price) and price > 1:
+        if (stamp and checked - BRACKET_MARKET_PRICE_MAX_AGE <= stamp <= checked
+                and type(price) in (float, int) and math.isfinite(price) and price > 1):
             quotes.append((stamp, price))
     if quotes:
         latest = max(stamp for stamp, _ in quotes)
