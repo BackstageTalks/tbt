@@ -32,3 +32,17 @@ for entry in snap["tournaments"]:
 future=sorted({v[1]:v for v in future}.values())
 print("UPCOMING",len(future),"verified",sum(v[4] for v in future),"both",sum(bool(v[4] and v[5]) for v in future))
 for v in future[:10]:print("NEXT",*v)
+
+for entry in snap["tournaments"]:
+    edition = entry["id"]
+    records = b._entry_records(entry,snap.get("prediction_history"))
+    summary=b.prediction_summary(entry,[],records=records)
+    if summary["yield_sample"]:
+        profits=[]
+        for k,r in records.items():
+            outcome=b._effective_outcome(r,k,edition)
+            price=r.get("odds") or r.get("historical_odds")
+            if outcome in ("correct","incorrect") and price and price>1:
+                profits.append(price-1 if outcome=="correct" else -1)
+        assert len(profits)==summary["yield_sample"] and round(sum(profits),4)==summary["yield_units"]
+        print("YIELD",entry["name"],len(profits),summary["yield_units"],round(100*sum(profits)/len(profits),2))
