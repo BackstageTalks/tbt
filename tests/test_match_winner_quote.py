@@ -196,3 +196,13 @@ def test_shadow_keeps_later_independent_propline_observation(monkeypatch):
     assert result["reference"] == 1.08
     assert result["would_block_top"] is True
     assert result["reference_basis"] == "propline_observation"
+
+
+def test_public_shadow_counts_drop_all_row_details():
+    from tbt.services.match_winner_quote import public_shadow_counts
+
+    private = {"player": "Fixture Player", "event_id": "private-event",
+               "selection_id": "private-player", "odds": 2.37, "reference": 1.84,
+               "comparable": True, "would_block_top": False}
+    assert public_shadow_counts([None, private]) == {
+        "observed": 1, "comparable": 1, "would_block_top": 0}

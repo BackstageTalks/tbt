@@ -2961,11 +2961,11 @@ def main():
         if summary["alerts"]:
             alert("winner prices", ", ".join(summary["alerts"]))
     if os.getenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "").strip().lower() == "true":
-        from tbt.services.match_winner_quote import shadow_record
+        from tbt.services.match_winner_quote import public_shadow_counts, shadow_record
         references = market_guard_references
         rows = [shadow_record(card, references.get(str(card.get("event_id") or "")))
                 for key in ("top_daily_picks", "value_picks") for card in feed.get(key, [])]
-        print(json.dumps({"match_winner_market_guard_shadow": [r for r in rows if r is not None]}), flush=True)
+        print(json.dumps({"match_winner_market_guard_shadow": public_shadow_counts(rows)}), flush=True)
     target = ROOT / "api/data/feed.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     write_json(target, feed)

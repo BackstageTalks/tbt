@@ -230,6 +230,18 @@ def shadow_record(row, reference=None):
             "comparable": comparable}
 
 
+def public_shadow_counts(records):
+    counts = {"observed": 0, "comparable": 0, "would_block_top": 0}
+    for record in records:
+        if record is None:
+            continue
+        counts["observed"] += 1
+        for field in ("comparable", "would_block_top"):
+            if record.get(field) is True:
+                counts[field] += 1
+    return counts
+
+
 def frozen_winner_events(ledger, prior_feed):
     frozen = set()
     for row in ledger or []:
@@ -290,7 +302,16 @@ def refresh_stale_h2h(client, predictions, ledger, prior_feed, *, now, attach, e
                     new = attach(row, market, captured_at=captured, provider_id=2, betting_day=bet.get("betting_day"))
                     report["refreshed"] += 1
                 else:
-                    reason(why or "refresh_unverified_or_stale")
+                    if captured >= start:
+                        reason("collected_after_start")
+                    elif why:
+                        reason(why)
+                    elif not market:
+                        reason("no_winner_market")
+                    elif fresh is None:
+                        reason("source_timestamp_missing")
+                    else:
+                        reason("source_stale")
             except (RuntimeError, ValueError, OSError):
                 reason("refresh_error")
         if new is None:
