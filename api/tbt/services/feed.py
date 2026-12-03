@@ -283,7 +283,7 @@ _PREPARED_DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 PREPARED_OFFER_NOT_BEFORE_LOCAL_HOUR = 5
 
 
-def prepared_offer_fresh(payload, day, generated_at, *,
+def prepared_offer_fresh(payload, day, generated_at, *, now=None,
                          timezone_name="Europe/Bratislava", start_hour=6):
     """True only for a strictly valid early generation for exactly `day`.
 
@@ -291,6 +291,10 @@ def prepared_offer_fresh(payload, day, generated_at, *,
     `day` only when its explicit `prepared_offer_day` equals `day` AND it was
     generated in [day 05:00 local, day 06:00 local). Anything missing,
     malformed or outside that window falls back to the existing rules.
+
+    With the real ``now`` it additionally requires that ``day`` is the current
+    betting day or exactly the immediately next one (never D+2 or later) and
+    that the generation is not future-dated relative to ``now``.
     """
     if not isinstance(payload, dict):
         return False
@@ -308,7 +312,18 @@ def prepared_offer_fresh(payload, day, generated_at, *,
                         int(start_hour), tzinfo=zone)
     floor = datetime(opening.year, opening.month, opening.day,
                      PREPARED_OFFER_NOT_BEFORE_LOCAL_HOUR, tzinfo=zone)
-    return floor <= generated_at < boundary
+    if not floor <= generated_at < boundary:
+        return False
+    if now is not None:
+        if now.tzinfo is None:
+            return False
+        current = _betting_day_key(now, timezone_name=timezone_name, start_hour=start_hour)
+        previous = (opening - timedelta(days=1)).isoformat()
+        if current not in (previous, prepared):
+            return False
+        if generated_at > now + timedelta(minutes=5):
+            return False
+    return True
 
 
 def visible_feed(payload, now=None):
@@ -393,7 +408,7 @@ def visible_feed(payload, now=None):
         future_dated = generated_at > now + timedelta(minutes=5)
         result["stale"] = future_dated or (
             _betting_day_key(generated_at) != day
-            and not prepared_offer_fresh(payload, day, generated_at)
+            and not prepared_offer_fresh(payload, day, generated_at, now=now)
         )
     result["daily_offer_day"] = day
     return result
