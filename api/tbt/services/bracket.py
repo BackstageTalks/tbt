@@ -1694,12 +1694,8 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                     match["prediction"] = {k: deepcopy(v) for k, v in prediction.items()
                                            if k not in ("odds", "player_prices", "prematch_quote")}
                     price = prediction_price(prediction)
-                    pair_prices = prediction.get("player_prices")
-                    # Show both sides only from one observation that also priced the pick;
-                    # an archived issued price stays alone, never half of a stitched pair.
-                    if (isinstance(pair_prices, dict) and price is not None
-                            and pair_prices.get(prediction.get("predicted_winner_id")) == price):
-                        match["prediction"]["player_prices"] = deepcopy(pair_prices)
+                    # An issued/archived price is shown alone. Both sides are shown only
+                    # from the one stored quote that itself priced the pick (common origin).
                     if type(price) in (float, int) and math.isfinite(price) and price > 1:
                         match["prediction"]["odds"] = price
                         if prediction.get("prematch_quote") and not (prediction.get("odds") or prediction.get("historical_odds")):

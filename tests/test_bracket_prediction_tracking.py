@@ -800,8 +800,22 @@ def test_retry_with_valid_time_writes_once_then_stops_querying():
     assert bracket.prediction_price(record(snapshot)) == 2.4
 
 
-def test_public_issued_price_is_not_paired_with_other_observation():
-    rec = {"odds": 2.0, "player_prices": {"10": 2.25, "20": 1.7}, "predicted_winner_id": "10"}
-    price = bracket.prediction_price(rec)
-    shown = rec["player_prices"] if rec["player_prices"].get("10") == price else None
-    assert price == 2.0 and shown is None
+def test_public_issued_price_is_not_paired_even_with_equal_value():
+    snapshot, events = fixture()
+    update(snapshot, events)
+    receipt_fixture(snapshot)
+    rec = record(snapshot)
+    rec["odds"] = 2.25
+    rec["player_prices"] = {"10": 2.25, "20": 1.7}  # other observation, same value on picked side
+    match = visible(snapshot)["draws"][0]["rounds"][0]["matches"][0]
+    assert match["prediction"]["odds"] == 2.25
+    assert "player_prices" not in match["prediction"]
+
+
+def test_retry_report_separates_retained_unverified_legacy_quote():
+    from retry_bracket_prices import retry
+    snapshot, client = _retry_setup(None)
+    record(snapshot)["prematch_quote"] = {"captured_at": NOW.isoformat(), "prices": {"10": 2.4}}
+    report = retry(snapshot, client, lambda: NOW + timedelta(minutes=5))
+    assert report["previously_priced"] == 0 and report["retained_unverified"] == 1
+    assert client.calls == 0

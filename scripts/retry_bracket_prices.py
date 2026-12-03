@@ -35,7 +35,9 @@ def retry(snapshot, client, clock):
     # A stored quote is never overwritten; only tips without any quote are retried.
     missing = [row for row, record in rows.values()
                if not b.prediction_price(record) and not record.get("prematch_quote")]
-    report = Counter(upcoming_tips=len(rows), previously_priced=len(rows)-len(missing), added=0)
+    priced = sum(bool(b.prediction_price(record)) for _, record in rows.values())
+    report = Counter(upcoming_tips=len(rows), previously_priced=priced,
+                     retained_unverified=len(rows) - priced - len(missing), added=0)
     if not missing:
         return report
     board = _events(client.get("/sports/tennis/odds", {"markets": "h2h"}))
