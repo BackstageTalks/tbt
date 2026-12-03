@@ -171,6 +171,7 @@ def test_pre_send_rejects_replaced_snapshot_before_any_telegram_request(tmp_path
     }), encoding="utf-8")
     monkeypatch.setenv("TGB", "test-telegram-credential")
     monkeypatch.setenv("TGCH", "test-chat")
+    monkeypatch.setattr(tg, "config", lambda *_: {})
     monkeypatch.setattr(tg, "snapshot", lambda *_: offer)
     monkeypatch.setattr(barrier, "verify_live_publication_barrier",
                         lambda *_a, **_kw: {"status": "final_private_offer_writers_idle"})

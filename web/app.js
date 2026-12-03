@@ -603,6 +603,8 @@
 
     const runtime=runtimeResult.status==='fulfilled'?runtimeResult.value:null;
     state.uiPublishedRevision=String(runtime?.config_revision||'');
+    state.telegramSendingPublished=verifiedTelegramSending(runtime);
+    state.telegramSendingRuntime=runtime?.runtime_configured===true;
     // "configured" also describes the server's release fallback. Only an
     // explicitly confirmed Azure row is a published admin configuration.
     const storageAvailable=runtime?.storage_available===true;
@@ -6566,6 +6568,21 @@ function adminActivityRows(){
     return `<section class="admin-ux-section admin-membership-manager"><div class="admin-ux-heading"><div><h3 class="admin-topic-heading">Levely a upgrade karty</h3><p>Spravuj názvy, popisy, odkazy, dostupnosť a predvolenú platnosť bez ručnej úpravy JSON.</p></div></div><div class="admin-runtime-note"><strong>Zobrazenie na jednom mieste</strong><span>V tejto sekcii upravuješ iba ponuku členstiev, ceny, odkazy a platnosť. Všetky prístupy, panely a limity podľa levelu nastavíš v <b>Zobrazenie</b>. Publikum notifikácií zostáva v <b>Info & LIVE</b>.</span></div><div class="admin-membership-list">${plans}</div>${inactivityPanel}</section>`;
   }
 
+  const TELEGRAM_SENDING_FIELDS=['offer_sending_enabled','results_sending_enabled'];
+
+  function verifiedTelegramSending(status){
+    if(status?.storage_available!==true||typeof status.runtime_configured!=='boolean'
+       ||status.config?.schema!==2||!/^[a-f0-9]{64}$/.test(String(status.config_revision||'')))return null;
+    const bot=status.config.telegram_bot;
+    if(bot!==undefined&&(!bot||typeof bot!=='object'||Array.isArray(bot)))return null;
+    const flags={};
+    for(const key of TELEGRAM_SENDING_FIELDS){
+      if(bot&&Object.hasOwn(bot,key)&&typeof bot[key]!=='boolean')return null;
+      flags[key]=bot?.[key]!==false;
+    }
+    return flags;
+  }
+
   function tgBotConfig(){
     if(!state.ui.telegram_bot||typeof state.ui.telegram_bot!=='object')
       state.ui.telegram_bot={enabled:false,sections:{top:true,value:true,aces:true},
@@ -6581,13 +6598,23 @@ function adminActivityRows(){
   function renderAdminTelegramBot(){
     const c=tgBotConfig(),s=c.schedule;
     const check=(name,value,text)=>`<label class="tg-bot-toggle"><input type="checkbox" data-tg-bot-field="${name}" ${value?'checked':''}><span>${text}</span></label>`;
+    const published=state.telegramSendingPublished;
+    const draft=state.telegramSendingDraft||{};
+    const sendingDisabled=!published||state.telegramSendingSaving;
+    const sendingCheck=(key,label)=>`<label class="tg-bot-toggle"><input type="checkbox" data-tg-sending-field="${key}" ${(draft[key]??published?.[key])===true?'checked':''} ${sendingDisabled?'disabled':''}><span>${label}</span></label>`;
     const days=['Po','Ut','St','Št','Pi','So','Ne'].map((name,index)=>`<label class="tg-bot-weekday"><input type="checkbox" data-tg-bot-day="${index}" ${(s.weekdays||[]).includes(index)?'checked':''}>${name}</label>`).join('');
     return `<section class="admin-ux-section tg-bot-admin">
       <div class="admin-ux-heading"><div><small>AUTOMATIZÁCIA</small><h2>Telegram · Bot publisher</h2><p>Posielanie potvrdenej dennej ponuky TOP / Value / Aces cez GitHub Secrets TGB a TGCH.</p></div></div>
       <div class="admin-runtime-note"><strong>Stav</strong><span>Nastavenia uložíš tlačidlom Publikovať. GitHub používa existujúci externý hodinový tick. Presné minúty vyžadujú externý 10-minútový dispatch; bez neho môže byť správa oneskorená.</span></div>
+      <div class="tg-bot-card"><h3>Odosielanie</h3>
+        ${sendingCheck('offer_sending_enabled','Posielať ponuku')}
+        ${sendingCheck('results_sending_enabled','Posielať výsledky')}
+        <button class="btn btn-primary" type="button" data-admin-action="tg-sending-publish" ${sendingDisabled||!Object.keys(draft).length?'disabled':''}>Uložiť odosielanie</button>
+        <small>${published?(state.telegramSendingRuntime?'Uložené: ':'Predvolené, zatiaľ neuložené: ')+'ponuka '+(published.offer_sending_enabled?'zapnutá':'vypnutá')+', výsledky '+(published.results_sending_enabled?'zapnuté':'vypnuté')+'.':'Uložený stav odosielania sa nepodarilo overiť.'}</small>
+      </div>
       <div class="tg-bot-layout">
         <div class="tg-bot-card"><h3>Čo posielať</h3>
-          ${check('enabled',c.enabled===true,'Zapnúť Telegram publisher')}
+          ${check('enabled',c.enabled===true,'Povoliť vlastný rozvrh a jednorazovú ponuku')}
           ${check('sections.top',c.sections.top===true,'🏆 TOP')}
           ${check('sections.value',c.sections.value===true,'💎 Value')}
           ${check('sections.aces',c.sections.aces===true,'🎯 Aces')}
@@ -6606,7 +6633,7 @@ function adminActivityRows(){
           ${check('show_odds',c.show_odds!==false,'Zobraziť dostupné kurzy')}
           <div class="tg-bot-results-toggle">
             <h3>📊 Denné vyhodnotenie</h3>
-            ${check('results_enabled',c.results_enabled===true,'Posielať vyhodnotenie predchádzajúceho betting day')}
+            ${check('results_enabled',c.results_enabled===true,'Povoliť starší výsledkový režim')}
             <small>Jeden spoločný denný report za predchádzajúci betting day: WIN / LOSS / VOID / PENDING, úspešnosť %, zisk v units, ROI a rozpad TOP / Value / Aces. Free sa vyhodnotí samostatne. Externý cron okolo 07:00 Europe/Bratislava; neuzavreté zápasy zostanú Pending. ROI len z overených kurzových tipov.</small>
           </div>
           <label>Poznámka v pätičke <textarea rows="2" maxlength="200" data-tg-bot-field="footer">${escapeHtml(c.footer||'ℹ️ Analytical preview only')}</textarea><small>Odkaz „by BlinQ Stat Engine“ sa pridáva automaticky do každej správy.</small></label>
@@ -7938,7 +7965,63 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       return false;
     }
   }
-  async function publishUiConfig(){
+  async function publishUiConfig(){return publishUiConfigCore();}
+
+  function copyTelegramSendingFlags(config,publishedConfig){
+    const stored=publishedConfig?.telegram_bot||{};
+    const bot=config.telegram_bot;
+    for(const key of TELEGRAM_SENDING_FIELDS){
+      if(Object.hasOwn(stored,key)){
+        (config.telegram_bot||={})[key]=stored[key];
+      }else if(bot){
+        delete bot[key];
+      }
+    }
+  }
+
+  async function publishTelegramSending(){
+    const draft={...state.telegramSendingDraft};
+    const changed=TELEGRAM_SENDING_FIELDS.filter(key=>typeof draft[key]==='boolean');
+    if(!state.telegramSendingPublished||state.telegramSendingSaving||!changed.length)return false;
+    state.telegramSendingSaving=true;
+    rerenderAdmin();
+    try{
+      const current=await getJSON('/api/v1/ui-config?telegram_sending_preflight='+Date.now(),{timeoutMs:5000});
+      const currentFlags=verifiedTelegramSending(current);
+      if(!currentFlags||current.config_revision!==state.uiPublishedRevision)
+        throw new Error('Zverejnené nastavenia sa nedajú overiť alebo sa zmenili. Obnov stránku.');
+      const payload=clone(current.config);
+      for(const key of changed)(payload.telegram_bot||={})[key]=draft[key];
+      const saved=await BlinqAuth.adminSaveUiConfig(payload,current.config_revision);
+      if(saved?.saved!==true)throw new Error('Úložisko nepotvrdilo uloženie odosielania.');
+      state.telegramSendingPublished=null;
+      const checked=await getJSON('/api/v1/ui-config?telegram_sending_readback='+Date.now(),{timeoutMs:5000});
+      const flags=verifiedTelegramSending(checked);
+      if(!flags||checked.runtime_configured!==true||checked.config_revision!==saved.config_revision
+         ||TELEGRAM_SENDING_FIELDS.some(key=>flags[key]!==
+           (changed.includes(key)?draft[key]:currentFlags[key]))
+         ||changed.some(key=>checked.config.telegram_bot?.[key]!==draft[key]))
+        throw new Error('Zápis bol prijatý, ale uložený stav sa nepotvrdil. Obnov stránku.');
+      state.telegramSendingPublished=flags;
+      state.telegramSendingRuntime=true;
+      state.telegramSendingDraft={};
+      state.uiPublishedRevision=String(checked.config_revision);
+      state.runtimeConfigLoaded=true;
+      copyTelegramSendingFlags(state.ui,checked.config);
+      if(state.uiSource)copyTelegramSendingFlags(state.uiSource,checked.config);
+      try{localStorage.setItem(VERIFIED_RUNTIME_UI_KEY,JSON.stringify(checked.config));}catch{}
+      showStatus('Odosielanie bolo uložené a overené.');
+      return true;
+    }catch(error){
+      showStatus(error?.message||'Odosielanie sa nepodarilo uložiť.');
+      return false;
+    }finally{
+      state.telegramSendingSaving=false;
+      rerenderAdmin();
+    }
+  }
+
+  async function publishUiConfigCore({requireTelegramOffer=false}={}){
     if(!state.ui)return false;
     if(state.uiStorageAvailable!==true){
       showStatus('Publikovanie zablokované: najprv obnov spojenie s Azure konfiguráciou.');
@@ -7954,8 +8037,14 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       }
       if(state.uiPublishedRevision&&state.uiPublishedRevision!==status.config_revision)
         throw new Error('Nastavenia sa medzičasom zmenili. Obnov stránku a zopakuj zmenu.');
+      const flags=verifiedTelegramSending(status);
+      if(requireTelegramOffer&&(status.runtime_configured!==true||flags?.offer_sending_enabled!==true))
+        throw new Error('Ponuka je vypnutá alebo jej uložený stav nemožno overiť.');
       applyV6514AdminCleanup();
-      const result=await BlinqAuth.adminSaveUiConfig(state.ui,status.config_revision);
+      // Generic drafts and previews must not overwrite independently saved sends.
+      const payload=clone(state.ui);
+      copyTelegramSendingFlags(payload,status.config);
+      const result=await BlinqAuth.adminSaveUiConfig(payload,status.config_revision);
       if(!result?.saved)throw new Error('Server nepotvrdil uloženie konfigurácie.');
       const verified=await getJSON('/api/v1/ui-config?readback='+Date.now(),{timeoutMs:5000});
       if(!verified?.runtime_configured||!/^[a-f0-9]{64}$/.test(String(verified?.config_revision||''))){
@@ -7963,6 +8052,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         return false;
       }
       state.uiPublishedRevision=String(verified.config_revision);
+      state.telegramSendingPublished=verifiedTelegramSending(verified);
+      state.telegramSendingRuntime=verified.runtime_configured===true;
+      copyTelegramSendingFlags(state.ui,verified.config);
       state.membershipPublishedPlans=verified.config?.plans?clone(verified.config.plans):null;
       state.telegramPublishedOriginal=clone(verified.config?.telegram_groups||{});
       try{localStorage.removeItem(draftKey());}catch{}
@@ -8720,13 +8812,18 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       else if(action==='load-draft')restoreAdminDraft();
       else if(action==='publish-config')await publishUiConfig();
       else if(action==='tg-publish')await publishTelegramConfig();
+      else if(action==='tg-sending-publish')await publishTelegramSending();
       else if(action==='tg-bot-queue'){
         const cfg=tgBotConfig();
+        if(!state.telegramSendingRuntime||state.telegramSendingPublished?.offer_sending_enabled!==true
+           ||Object.hasOwn(state.telegramSendingDraft||{},'offer_sending_enabled')){
+          showStatus('Najprv over a ulož zapnuté posielanie ponuky.');return;
+        }
         if(cfg.enabled!==true||!['top','value','aces'].some(k=>cfg.sections[k]===true)){showStatus('Zapni publisher a vyber kategóriu.');return;}
         if(!window.confirm('Uložiť konfiguráciu a zaradiť jednorazové Telegram odoslanie?'))return;
         const before=cfg.manual_request;
         cfg.manual_request={id:(window.crypto?.randomUUID?.()||('request'+Date.now()+Math.random().toString(36).slice(2))).replace(/-/g,''),created_at:new Date().toISOString()};
-        const ok=await publishUiConfig();
+        const ok=await publishUiConfigCore({requireTelegramOffer:true});
         if(ok)showStatus('Požiadavka uložená; doručenie overíš v GitHub Actions.');
         else cfg.manual_request=before;
       }
@@ -8771,6 +8868,16 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         return;
       }
       const t=event.target;
+      if(TELEGRAM_SENDING_FIELDS.includes(t.dataset.tgSendingField)){
+        if(!state.telegramSendingPublished||state.telegramSendingSaving)return;
+        const draft=state.telegramSendingDraft||={};
+        const key=t.dataset.tgSendingField;
+        if(t.checked===state.telegramSendingPublished[key])delete draft[key];
+        else draft[key]=t.checked;
+        const saveButton=$('routePanel')?.querySelector('[data-admin-action="tg-sending-publish"]');
+        if(saveButton)saveButton.disabled=!Object.keys(draft).length;
+        showStatus('Zmena odosielania je v koncepte. Klikni Uložiť odosielanie.');return;
+      }
       if(t.dataset.tgBotDay!==undefined){
         const cfg=tgBotConfig(),days=new Set(cfg.schedule.weekdays||[]),n=Number(t.dataset.tgBotDay);
         if(t.checked)days.add(n);else days.delete(n);

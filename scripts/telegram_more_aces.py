@@ -226,6 +226,9 @@ def render_messages(rows, now, footer):
 
 
 def prepare(args):
+    if not tg.sending_enabled(tg.config(args.api_url.rstrip("/")+"/api/v1/ui-config"),"offer"):
+        print(json.dumps({"status":"skipped","reason":"offer_disabled"}))
+        return
     now = tg.stamp(args.now) if args.now else datetime.now(timezone.utc)
     day = tg.day(now)
     ident = "more-aces:" + day  # separate from regular bet and results ledgers

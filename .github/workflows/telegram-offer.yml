@@ -83,9 +83,10 @@ jobs:
           TGCH: ${{ secrets.TGCH }}
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           BLINQ_GITHUB_ACTIONS_TOKEN: ${{ github.token }}
+          BLINQ_TG_CONFIG_URL: ${{ vars.TBT_PRODUCTION_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
         run: |
           set -euo pipefail
-          python scripts/telegram_offer_publisher.py send
+          python scripts/telegram_offer_publisher.py send --config-url "$BLINQ_TG_CONFIG_URL/api/v1/ui-config"
       - name: Record confirmed Telegram delivery
         if: steps.reserve.outputs.ready == 'true'
         run: |
@@ -93,7 +94,7 @@ jobs:
           python scripts/telegram_offer_publisher.py mark-sent
           cp /tmp/blinq-telegram/state.json .private-telegram/ops/telegram-bot-state.json
           git -C .private-telegram add ops/telegram-bot-state.json
-          git -C .private-telegram commit -m "Confirm Telegram send receipts [skip ci]"
+          git -C .private-telegram commit -m "Record Telegram offer delivery outcome [skip ci]"
           git -C .private-telegram push origin HEAD:telegram-bot-state
           expected=$(git -C .private-telegram rev-parse HEAD)
           actual=$(git -C .private-telegram ls-remote origin refs/heads/telegram-bot-state | awk '{print $1}')
