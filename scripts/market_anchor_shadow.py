@@ -27,7 +27,8 @@ Privacy contract (Codex review of #2039):
 """
 import argparse
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import hashlib
 import json
 import math
@@ -166,6 +167,16 @@ def market_evidence(rec, pub):
     if (issued is None or start is None or (record_start is not None and record_start != start)
             or not capture <= issued < start):
         return "timing_invalid"
+    # Admission is read-only. The ordinary offer day opens at 06:00 local.
+    # A declared future offer day alone is insufficient proof of early issuance.
+    local_issue = issued.astimezone(ZoneInfo("Europe/Bratislava"))
+    if pub.get("betting_day") != (local_issue - timedelta(hours=6)).date().isoformat():
+        return "timing_invalid"
+    settled_value = (pub.get("result") or {}).get("settled_at")
+    if settled_value is not None:
+        settled = _utc(settled_value)
+        if settled is None or settled < start:
+            return "timing_invalid"
     players = snap.get("players") if isinstance(snap.get("players"), dict) else {}
     ids = [str((players.get(s) or {}).get("id") or "") for s in ("player1", "player2")]
     picked = str(snap.get("selection_id") or "")

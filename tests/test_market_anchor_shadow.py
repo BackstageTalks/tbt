@@ -93,6 +93,17 @@ class AdmissionTest(unittest.TestCase):
         self.assertAlmostEqual(rows[-1]["pk"], (1 / 1.5) / (1 / 1.5 + 1 / 2.6))
         self.assertNotIn("rejected_", "".join(counts))
 
+    def test_declared_offer_day_must_match_local_issue_day(self):
+        self.assertEqual(self.reason(lambda r, p: p.update(betting_day="2026-11-03")),
+                         {"rejected_timing_invalid"})
+
+    def test_impossible_settlement_timestamps_are_rejected_on_read(self):
+        for settled in ("2026-11-04T08:00:00Z", "2026-11-04T17:59:59Z",
+                        "2026-11-04T18:01:00", "invalid"):
+            with self.subTest(settled=settled):
+                self.assertEqual(self.reason(lambda r, p: p["result"].update(settled_at=settled)),
+                                 {"rejected_timing_invalid"})
+
     def test_rejection_reasons(self):
         snap = lambda p: p["issued_snapshot"]
         cases = {

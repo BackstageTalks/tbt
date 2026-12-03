@@ -38,3 +38,4 @@ dispatch inputs remain an operator-controlled differencing channel, but outputs 
 
 **Riziko:** iba read-only shadow; žiadny vplyv na champion, KPI, ponuku. Workflow ostáva nespúšťaný.
 **Rollback:** revert commitu.
+Read-side admission rejects supplied malformed, undated-zone or pre-start settlement timestamps and inconsistent 06:00 Bratislava offer days. Early issuance without independently bound prepared-day evidence stays excluded. Offline suite: 28 passed with 16 subtests. No private data run.
