@@ -77,7 +77,7 @@
     const probability = element('strong', percent(record.probability), 'bracket-forecast-probability');
     probability.title = copy('Pôvodná pravdepodobnosť modelu', 'Original model probability', 'Původní pravděpodobnost modelu');
     if (Number.isFinite(record.odds) && record.odds > 1) {
-      label.append(element('small', copy('Kurz pri predikcii', 'Odds at prediction', 'Kurz při predikci') + ' ' + record.odds.toFixed(2)));
+      label.append(element('small', (record.odds_captured_at ? copy('Predzápasový kurz', 'Pre-match odds', 'Předzápasový kurz') : copy('Kurz pri predikcii', 'Odds at prediction', 'Kurz při predikci')) + ' ' + record.odds.toFixed(2)));
     }
     line.append(label, probability);
     const status = element('span', predictionState(record), 'bracket-forecast-state bracket-outcome-' + record.outcome);

@@ -1,0 +1,78 @@
+"""Retry unpriced, persisted bracket picks using the current PropLine tennis board."""
+from collections import Counter
+from datetime import datetime, timezone
+import json
+import os
+
+from tbt.services import bracket as b
+from tbt.services.match_winner_quote import representative_h2h
+from tbt.services.propline_live import PropLineClient, _events, _match_board_with_diagnostics
+
+
+def upcoming(snapshot, now):
+    rows = {}
+    for entry in snapshot.get("tournaments", []):
+        edition = entry["id"]
+        for match in b.draw_matches(b.display_draws(entry)):
+            eid, pair = match.get("event_id"), b._pair(match)
+            if not eid or not pair or match.get("winner_id"):
+                continue
+            key = b._record_key(eid, pair)
+            record = entry.get("predictions", {}).get(key, {})
+            scheduled = b._instant(record.get("scheduled_at"))
+            receipt = b._persistence_instant(record)
+            if (not scheduled or scheduled <= now or not receipt or receipt >= scheduled
+                    or b._effective_outcome(record, key, edition) != "pending"):
+                continue
+            p1, p2 = match["players"]
+            rows[eid] = ({"event_id": eid, "scheduled_at": scheduled.isoformat(),
+                          "player1": p1, "player2": p2}, record)
+    return rows
+
+
+def retry(snapshot, client, clock):
+    rows = upcoming(snapshot, clock())
+    missing = [row for row, record in rows.values() if not b.prediction_price(record)]
+    report = Counter(upcoming_tips=len(rows), previously_priced=len(rows)-len(missing), added=0)
+    if not missing:
+        return report
+    board = _events(client.get("/sports/tennis/odds", {"markets": "h2h"}))
+    now = clock()
+    matched, _ = _match_board_with_diagnostics(missing, board, now)
+    report["board_events"] = len(board)
+    report["matched"] = len(matched)
+    for row, event in matched:
+        eid = row["event_id"]
+        record = rows[eid][1]
+        scheduled = b._instant(row["scheduled_at"])
+        start = b._instant(event.get("commence_time"))
+        if not start or now >= min(start, scheduled) or event.get("completed") or event.get("in_play"):
+            continue
+        quote, reason = representative_h2h(event, row, captured_at=now, provider_event_id=event["id"])
+        if not quote:
+            report[reason] += 1
+            continue
+        meta = quote["provenance"]
+        prices = {row[side]["id"]: meta["odds_market_median"][side] for side in ("player1", "player2")}
+        record["prematch_quote"] = {"captured_at": now.isoformat(), "prices": prices, **meta}
+        report["added"] += 1
+    return report
+
+
+def main():
+    clock = lambda: datetime.now(timezone.utc)
+    snapshot, revision = b.load_bracket_snapshot(with_revision=True)
+    client = PropLineClient(os.environ["PROPL"], max_calls=1, min_remaining=250)
+    report = retry(snapshot, client, clock)
+    if report["added"]:
+        b.save_bracket_snapshot(snapshot, revision=revision)
+    rows = upcoming(b.load_bracket_snapshot(), clock())
+    print(json.dumps({**report, "calls": client.calls, "verified_upcoming": len(rows),
+                      "verified_both": sum(bool(b.prediction_price(r)) for _, r in rows.values()),
+                      "next": [{"start": row["scheduled_at"], "event": row["event_id"],
+                                "odds": b.prediction_price(r)} for row, r in
+                               sorted(rows.values(), key=lambda item: item[0]["scheduled_at"])[:8]]}))
+
+
+if __name__ == "__main__":
+    main()

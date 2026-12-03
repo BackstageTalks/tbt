@@ -773,13 +773,28 @@ def _effective_outcome(record, key, edition):
     return "excluded"
 
 
+def prediction_price(record):
+    if not isinstance(record, dict):
+        return None
+    original = record.get("odds") or record.get("historical_odds")
+    if original:
+        return original
+    quote = record.get("prematch_quote") or {}
+    captured = _instant(quote.get("captured_at"))
+    scheduled = _instant(record.get("scheduled_at"))
+    actual = _instant((record.get("settlement_evidence") or {}).get("actual_started_at"))
+    if captured and scheduled and captured < min(scheduled, actual or scheduled):
+        return (quote.get("prices") or {}).get(record.get("predicted_winner_id"))
+    return None
+
+
 def prediction_summary(entry, draws, *, records=None):
     records = _entry_records(entry) if records is None else records
     edition = entry["id"]
     outcomes = [_effective_outcome(record, key, edition) for key, record in records.items()]
     profits = []
     for record, outcome in zip(records.values(), outcomes):
-        price = (record.get("odds") or record.get("historical_odds")) if isinstance(record, dict) else None
+        price = prediction_price(record)
         if outcome in ("correct", "incorrect") and type(price) in (float, int) and math.isfinite(price) and price > 1:
             profits.append(price - 1 if outcome == "correct" else -1)
     correct, incorrect = outcomes.count("correct"), outcomes.count("incorrect")
@@ -1418,7 +1433,7 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                 return _freeze_prediction(candidate, selected, checked, rows, price_cutoff=checked)
         return _freeze_prediction(candidate, selected, clock(), rows)
 
-    fallback, seen = {}, set()
+    fallback, seen, unpriced = {}, set(), []
     for entry in snapshot["tournaments"]:
         records = entry.setdefault("predictions", {})
         for draw in display_draws(entry):
@@ -1434,6 +1449,13 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                     seen.add((entry["id"], key))
                     count("unique_matches")
                     if key in records:
+                        record = records[key]
+                        scheduled = _instant(record.get("scheduled_at")) if isinstance(record, dict) else None
+                        if (scheduled and scheduled > clock() and not match.get("winner_id")
+                                and not prediction_price(record) and not statuses.get(eid)
+                                and _persistence_instant(record)
+                                and _effective_outcome(record, key, entry["id"]) == "pending"):
+                            unpriced.append((scheduled, eid, pair, record, entry["id"]))
                         count("already_recorded")
                         continue  # Never regenerate an existing contract, even an invalid one.
                     event = events.get(eid) or {}
@@ -1514,6 +1536,28 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
             count("fallback_frozen")
         else:
             count("fallback_unavailable" if selected is None else "fallback_invalid")
+    for scheduled, eid, pair, record, edition in sorted(unpriced, key=lambda row: row[:2]):
+        checked = clock()
+        if checked >= scheduled:
+            continue
+        rows = fixtures.get(eid, ())
+        winner = record["predicted_winner_id"]
+        source = "feed"
+        if fetch_prices and _fixture_price(rows, pair, winner, checked) is None:
+            event = events.get(eid) or {}
+            ids = sorted(native_id((event.get(side) or {}).get("id")) for side in ("homeTeam", "awayTeam"))
+            if (tournament_key(event) == edition and ids == pair and native_id(event.get("id")) == eid
+                    and (event.get("status") or {}).get("type") == "notstarted"
+                    and not _event_has_start(event) and not _event_has_winner(event)
+                    and provider_event_schedule(event) == scheduled):
+                fresh = fetch_prices(eid, event)
+                if fresh:
+                    checked, rows, source = clock(), [fresh], "tennisapi"
+        if checked < scheduled and _fixture_price(rows, pair, winner, checked) is not None:
+            prices = {pid: _fixture_price(rows, pair, pid, checked) for pid in pair}
+            record["prematch_quote"] = {"captured_at": checked.isoformat(), "odds_source": source,
+                                        "prices": {pid: price for pid, price in prices.items() if price}}
+            count("existing_predictions_priced")
     _sync_prediction_history(snapshot)
     return new_prediction_keys
 
@@ -1613,9 +1657,12 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                 prediction = records.get(key)
                 if prediction and _valid_prediction(prediction, key, entry["id"]):
                     match["prediction"] = {k: deepcopy(v) for k, v in prediction.items() if k != "odds"}
-                    price = prediction.get("odds") or prediction.get("historical_odds")
+                    price = prediction_price(prediction)
                     if type(price) in (float, int) and math.isfinite(price) and price > 1:
                         match["prediction"]["odds"] = price
+                        if prediction.get("prematch_quote") and not (prediction.get("odds") or prediction.get("historical_odds")):
+                            match["prediction"]["player_prices"] = deepcopy(prediction["prematch_quote"]["prices"])
+                            match["prediction"]["odds_captured_at"] = prediction["prematch_quote"]["captured_at"]
                     match["prediction"]["outcome"] = _effective_outcome(prediction, key, entry["id"])
                     if _publication_deadline_missed(prediction):
                         match["prediction"]["outcome_reason"] = "late_publication"
