@@ -114,3 +114,20 @@ def test_public_artifact_matches_redacted_log(tmp_path, capsys):
     saved = json.loads((tmp_path / "refresh_report.json").read_bytes())
     assert logged == saved == {"requests": 7, "ace_winner": {}, "row_quarantine": {},
                                "odds": {"primary_winner_reject_reasons": {}}}
+
+def test_winner_status_counts_use_absolute_difference_and_preserve_primary():
+    from morning_prices import winner_status_counts
+
+    def primary(event, odds):
+        return {"event_id": event, "betting": {"market": "match_winner", "provider_id": 1,
+                "selection_id": "a", "odds": odds, "captured_at": NOW.isoformat()}}
+
+    rows = [primary("edge", 1.8), primary("high", 1.81), primary("low", 1.59)]
+    rows += [{"event_id": event} for event in ("old", "unpriced", "limited")]
+    ref = {"by_player_id": {"a": 1.7}, "odds_price_at": NOW.isoformat()}
+    original = deepcopy(rows)
+    counts = winner_status_counts(rows + rows[:1], dict.fromkeys(("edge", "high", "low"), ref),
+                                  None, NOW, {"limited": "budget"}, None, {"old"})
+    assert {k: v for k, v in counts.items() if v} == {
+        "ok": 1, "conflict": 2, "stale": 1, "missing": 1, "propline_skipped_budget": 1}
+    assert rows == original

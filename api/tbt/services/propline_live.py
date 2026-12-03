@@ -375,6 +375,7 @@ def _normalize_book(book: dict, row: dict, missing: set[str]) -> dict[str, dict]
 def discover_propline_fallback(
     client: PropLineClient, predictions: list[dict], existing: dict[str, set[str]], *,
     now: datetime, max_events: int = MAX_EVENTS_PER_REFRESH,
+    winner_skips=None,
 ) -> tuple[dict[str, dict[str, dict]], dict]:
     """Map PropLine event IDs safely to RapidAPI fixtures; return parsed payloads.
 
@@ -403,10 +404,13 @@ def discover_propline_fallback(
                                   "sets": [], "games": []}}
     report["match_winner_rejections"] = {}
     report["match_winner_shadow_references"] = {}
+    if winner_skips is None:
+        winner_skips = {}
     fetched: dict[str, dict[str, dict]] = {}
     try:
         board = _events(client.get("/sports/tennis/events"))
     except (RuntimeError, ValueError):
+        winner_skips.update((str(row["event_id"]), "outage") for row in predictions if row.get("event_id"))
         report["errors"] += 1
         report["calls"] = client.calls
         return {}, report
@@ -424,10 +428,15 @@ def discover_propline_fallback(
     # is tolerated; three consecutive transport failures open the breaker.
     consecutive_transport_errors = 0
     shadow = os.getenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "").strip().lower() == "true"
-    for row, event in candidates:
+    for row, _ in matched[len(candidates):]:
+        winner_skips[str(row["event_id"])] = "event_cap"
+    for index, (row, event) in enumerate(candidates):
         rapid_id, prop_id = str(row["event_id"]), str(event["id"])
         missing = set(("match_winner", "aces", "double_faults", "games", "sets")) - existing.get(rapid_id, set())
-        if (not missing and not shadow) or client.calls + 2 > client.max_calls:
+        if client.calls + 2 > client.max_calls:
+            winner_skips[rapid_id] = "budget"
+            continue
+        if not missing and not shadow:
             continue
         report["events_queried"] += 1
         try:
@@ -440,7 +449,7 @@ def discover_propline_fallback(
             for market_name in advertised:
                 report["markets_advertised_by_type"][market_name] += 1
             wanted = [key for key in KEYS if key in available and METRIC[key] in missing]
-            if shadow and "h2h" in available and "h2h" not in wanted:
+            if (shadow or wanted) and "h2h" in available and "h2h" not in wanted:
                 wanted.append("h2h")
             if not wanted:
                 report["events_skipped_no_target_market"] += 1
@@ -460,14 +469,13 @@ def discover_propline_fallback(
                     counts = report["match_winner_rejections"]
                     counts[reason] = counts.get(reason, 0) + 1
                 else:
-                    if shadow:
-                        report["match_winner_shadow_references"][rapid_id] = {
-                            "by_player_id": {str((row.get(side) or {}).get("id") or ""):
-                                             quote["provenance"]["odds_market_median"][side]
-                                             for side in ("player1", "player2")},
-                            "captured_at": quote["captured_at"],
-                            "odds_price_at": quote["provenance"]["odds_price_at"],
-                        }
+                    report["match_winner_shadow_references"][rapid_id] = {
+                        "by_player_id": {str((row.get(side) or {}).get("id") or ""):
+                                         quote["provenance"]["odds_market_median"][side]
+                                         for side in ("player1", "player2")},
+                        "captured_at": quote["captured_at"],
+                        "odds_price_at": quote["provenance"]["odds_price_at"],
+                    }
                     if "match_winner" in missing:
                         fetched.setdefault(rapid_id, {})["match_winner"] = quote
                         report["priced_by_market"]["match_winner"] += 1
@@ -545,14 +553,17 @@ def discover_propline_fallback(
             consecutive_transport_errors = 0
         except (RuntimeError, ValueError) as exc:
             report["errors"] += 1
+            winner_skips[rapid_id] = "outage"
             if str(exc) == "PropLine request failed":
                 consecutive_transport_errors += 1
                 if consecutive_transport_errors >= 3:
+                    winner_skips.update((str(r["event_id"]), "outage") for r, _ in candidates[index + 1:])
                     report["stopped_on_transport_outage"] = True
                     break
             else:
                 consecutive_transport_errors = 0
         if client.remaining is not None and client.remaining <= client.min_remaining:
+            winner_skips.update((str(r["event_id"]), "budget") for r, _ in candidates[index + 1:])
             report["stopped_on_quota_reserve"] = True
             break
     report["calls"] = client.calls

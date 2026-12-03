@@ -2391,6 +2391,9 @@ def main():
         bookmaker_lines_by_event = {}
         prop_market_payloads = {}
         market_guard_references = {}
+        winner_skips = {}
+        default_winner_skip = None if projection_odds_cap else "disabled"
+        pre_refresh_priced = set()
         if args.morning_refresh and projection_odds_cap:
             # C-011: the ~15 min pre-odds gate follows the publication clock
             # (not-before in early mode, legacy 06:01 otherwise).
@@ -2479,7 +2482,7 @@ def main():
                 )
                 prop_market_payloads, prop_report = discover_propline_fallback(
                     prop_client, predictions + doubles_predictions, propline_existing,
-                    now=now, max_events=args.propline_max_events,
+                    now=now, max_events=args.propline_max_events, winner_skips=winner_skips,
                 )
 
                 match_winner_fallback_attached = 0
@@ -2549,6 +2552,7 @@ def main():
                     "match_winner_primary_preserved", "match_winner_fallback_attached",
                     "doubles_match_winner_fallback_attached"))}, ensure_ascii=False), flush=True)
             else:
+                default_winner_skip = "disabled"
                 projection_discovery_report["propline"] = {
                     "enabled": False, "reason": (
                         "PROPL_secret_missing" if not prop_key else "disabled_by_event_cap"
@@ -2859,6 +2863,8 @@ def main():
                 time.sleep(delay)
             # Reuse the already-authorized PropLine client; no new board discovery,
             # no fresh client/quota reset, no requests in deploy-only recovery.
+            pre_refresh_priced = {str(r.get("event_id")) for r in predictions
+                                  if (r.get("betting") or {}).get("market") == "match_winner"}
             if prop_client is not None:
                 from tbt.services.match_winner_quote import refresh_stale_h2h
                 predictions, freshness = refresh_stale_h2h(
@@ -2965,7 +2971,10 @@ def main():
         from morning_prices import source_summary
         from morning_recovery import alert
         summary = source_summary(observed_predictions, odds_report, feed.get("top_daily_picks", []), market_guard_references)
-        print(json.dumps({"morning_winner_sources": summary}), flush=True)
+        from morning_prices import winner_status_counts
+        counts = winner_status_counts(observed_predictions, market_guard_references, (odds_report or {}).get("betting_day"),
+                                      datetime.now(timezone.utc), winner_skips, default_winner_skip, pre_refresh_priced)
+        print(json.dumps({"morning_winner_sources": {"odds_source_status": counts}}), flush=True)
         if summary["alerts"]:
             alert("winner prices", ", ".join(summary["alerts"]))
     if os.getenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "").strip().lower() == "true":

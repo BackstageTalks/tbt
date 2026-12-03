@@ -240,6 +240,7 @@ def test_match_winner_h2h_is_not_returned_when_primary_already_has_price():
         client, [MATCH], {"rapid-133": {"match_winner"}},
         now=NOW, max_events=2,
     )
+    assert report["match_winner_shadow_references"]["rapid-133"]["by_player_id"]["1"] == 1.8
     assert "match_winner" not in found["rapid-133"]
     assert report["priced_by_market"]["match_winner"] == 0
     assert set(found["rapid-133"]) == {"aces", "double_faults", "games", "sets"}

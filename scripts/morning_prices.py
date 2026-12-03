@@ -1,5 +1,7 @@
 """Budget, freshness and source reporting for new morning winner quotes."""
 from datetime import timedelta
+from decimal import Decimal
+from enum import Enum
 
 from tbt.errors import ProviderError
 from tbt.services.match_winner_quote import MAX_PRICE_AGE, aware_time
@@ -12,6 +14,48 @@ def reserved_for_winners(limit):
 def stale(quote, now):
     stamp = aware_time(quote.get("odds_price_at")) or aware_time(quote.get("captured_at"))
     return stamp is None or not timedelta(0) <= now - stamp <= MAX_PRICE_AGE
+
+
+class OddsSourceStatus(str, Enum):
+    OK = "ok"
+    CONFLICT = "conflict"
+    STALE = "stale"
+    MISSING = "missing"
+    DISABLED = "propline_skipped_disabled"
+    CAP = "propline_skipped_event_cap"
+    BUDGET = "propline_skipped_budget"
+    OUTAGE = "propline_skipped_outage"
+
+
+def odds_source_status(row, reference, now, skip=None):
+    bet = row.get("betting") or {}
+    price = bet.get("odds")
+    if (bet.get("market") != "match_winner" or bet.get("provider_id") not in (1, 2)
+            or not isinstance(price, (int, float)) or not 1 < price < float("inf")):
+        return skip or OddsSourceStatus.MISSING
+    if stale(bet, now):
+        return OddsSourceStatus.STALE
+    if bet["provider_id"] == 1 and reference and not stale({"odds_price_at": reference.get("odds_price_at")}, now):
+        other = reference["by_player_id"].get(str(bet.get("selection_id")))
+        if isinstance(other, (int, float)) and 1 < other < float("inf"):
+            if abs(Decimal(str(price)) - Decimal(str(other))) > Decimal("0.10"):
+                return OddsSourceStatus.CONFLICT
+    return OddsSourceStatus.OK
+
+
+def winner_status_counts(rows, references, day, now, skips, default_skip, pre_refresh_priced):
+    from tbt.services.market_selection import _belongs_to_public_offer_day
+    candidates = {str(r["event_id"]): r for r in rows if r.get("event_id")
+                  and (not day or _belongs_to_public_offer_day(r, day))}
+    counts = dict.fromkeys((status.value for status in OddsSourceStatus), 0)
+    for event, row in candidates.items():
+        skip = skips.get(event, default_skip)
+        fallback = OddsSourceStatus("propline_skipped_" + skip) if skip else None
+        if event in pre_refresh_priced and not row.get("betting"):
+            fallback = OddsSourceStatus.STALE
+        status = odds_source_status(row, references.get(event), now, fallback)
+        counts[status.value] += 1
+    return counts
 
 
 def source_summary(rows, primary_report, top, references):
