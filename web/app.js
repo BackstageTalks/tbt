@@ -8040,11 +8040,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const flags=verifiedTelegramSending(status);
       if(requireTelegramOffer&&(status.runtime_configured!==true||flags?.offer_sending_enabled!==true))
         throw new Error('Ponuka je vypnutá alebo jej uložený stav nemožno overiť.');
-      applyV6514AdminCleanup();
       // Generic drafts and previews must not overwrite independently saved sends.
-      const payload=clone(state.ui);
-      copyTelegramSendingFlags(payload,status.config);
-      const result=await BlinqAuth.adminSaveUiConfig(payload,status.config_revision);
+      copyTelegramSendingFlags(state.ui,status.config);
+      applyV6514AdminCleanup();
+      const result=await BlinqAuth.adminSaveUiConfig(state.ui,status.config_revision);
       if(!result?.saved)throw new Error('Server nepotvrdil uloženie konfigurácie.');
       const verified=await getJSON('/api/v1/ui-config?readback='+Date.now(),{timeoutMs:5000});
       if(!verified?.runtime_configured||!/^[a-f0-9]{64}$/.test(String(verified?.config_revision||''))){
