@@ -774,7 +774,7 @@ def prediction_summary(entry, draws, *, records=None):
     outcomes = [_effective_outcome(record, key, edition) for key, record in records.items()]
     profits = []
     for record, outcome in zip(records.values(), outcomes):
-        price = record.get("odds") if isinstance(record, dict) else None
+        price = (record.get("odds") or record.get("historical_odds")) if isinstance(record, dict) else None
         if outcome in ("correct", "incorrect") and type(price) in (float, int) and math.isfinite(price) and price > 1:
             profits.append(price - 1 if outcome == "correct" else -1)
     correct, incorrect = outcomes.count("correct"), outcomes.count("incorrect")
@@ -1290,6 +1290,13 @@ def _fixture_price(rows, pair, winner, checked):
         ids = [native_id((fixture.get(side) or {}).get("id")) for side in ("player1", "player2")]
         if sorted(ids) != pair or winner not in ids:
             continue
+        for publication in row.get("market_publications") or []:
+            if (publication.get("market") == "match_winner"
+                    and native_id(publication.get("selection_id")) == winner):
+                stamp = _instant(publication.get("issued_at"))
+                price = publication.get("odds")
+                if stamp and stamp <= checked and type(price) in (float, int) and math.isfinite(price) and price > 1:
+                    quotes.append((stamp, price))
         market = fixture.get("match_winner_market") or {}
         stamp = _instant(market.get("odds_price_at") or market.get("captured_at"))
         price = market.get(f"player{ids.index(winner) + 1}_odds")
@@ -1359,7 +1366,7 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
         for key, record in archived["predictions"].items():
             _settle_prediction(record, key, edition, events, statuses, clock())
     offers, fixtures = {}, {}
-    for field in OFFER_FIELDS:
+    for field in (*OFFER_FIELDS, "results"):
         for row in feed.get(field) or []:
             if not isinstance(row, dict):
                 continue
@@ -1367,6 +1374,16 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
             eid = native_id(row.get("event_id") or fixture.get("event_id") or fixture.get("match_id") or row.get("id"))
             if eid:
                 fixtures.setdefault(eid, []).append(row)
+    for archived in history.values():
+        for record in archived["predictions"].values():
+            if not isinstance(record, dict) or record.get("odds") or record.get("historical_odds"):
+                continue
+            rows = fixtures.get(record.get("event_id"))
+            cutoff = _instant(record.get("frozen_at"))
+            if rows and cutoff:
+                price = _fixture_price(rows, record.get("player_ids"), record.get("predicted_winner_id"), cutoff)
+                if price is not None:
+                    record["historical_odds"] = price
     for field in ("top_daily_picks", "daily_picks", "prime_picks", "value_picks"):
         for row in feed.get(field) or []:
             if (str(row.get("market") or "match_winner") == "match_winner"
@@ -1562,8 +1579,9 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                 prediction = records.get(key)
                 if prediction and _valid_prediction(prediction, key, entry["id"]):
                     match["prediction"] = {k: deepcopy(v) for k, v in prediction.items() if k != "odds"}
-                    if type(prediction.get("odds")) in (float, int) and math.isfinite(prediction["odds"]) and prediction["odds"] > 1:
-                        match["prediction"]["odds"] = prediction["odds"]
+                    price = prediction.get("odds") or prediction.get("historical_odds")
+                    if type(price) in (float, int) and math.isfinite(price) and price > 1:
+                        match["prediction"]["odds"] = price
                     match["prediction"]["outcome"] = _effective_outcome(prediction, key, entry["id"])
                     if _publication_deadline_missed(prediction):
                         match["prediction"]["outcome_reason"] = "late_publication"

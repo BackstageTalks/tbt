@@ -3238,9 +3238,8 @@ def internal_match_status_worker(req):
                 logging.warning("Point shadow settlement failed (%s)", type(exc).__name__)
         # Trusted worker response only: verify persisted Results category coverage,
         # without names, match IDs, selections, writes or provider API calls.
-        saved["results_archive"]["category_readback"] = read_only_archive_category_counts(
-            load_settled_results_archive()
-        )
+        archived_results = load_settled_results_archive()
+        saved["results_archive"]["category_readback"] = read_only_archive_category_counts(archived_results)
         saved["brackets"] = {**bracket_report, "inference_attempts": bracket_inference_attempts}
         saved["brackets_readback_verified"] = False
         if bracket_prepared:
@@ -3249,7 +3248,7 @@ def internal_match_status_worker(req):
                 # Reconcile only existing records with independently reloaded
                 # statuses. No second inference or late creation from the feed.
                 update_bracket_predictions(
-                    bracket_snapshot, {}, bracket_events, persisted.get("statuses") or {},
+                    bracket_snapshot, {"results": archived_results}, bracket_events, persisted.get("statuses") or {},
                     lambda *_: None, lambda: datetime.now(timezone.utc), lambda: False,
                 )
                 publication = save_bracket_snapshot(
