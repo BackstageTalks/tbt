@@ -156,6 +156,8 @@ jobs:
       BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ inputs.morning_refresh && (secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING) || '' }}
       BLINQ_POINT_BLOB_WRITE_URL: ${{ inputs.morning_refresh && secrets.BLINQ_POINT_BLOB_WRITE_URL || '' }}
       MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
+      # C-011 early publication: OFF unless the repository variable is exactly 'true'.
+      TBT_MORNING_EARLY_PUBLICATION: ${{ vars.TBT_MORNING_EARLY_PUBLICATION == 'true' && 'true' || 'false' }}
       HOURLY_AUTOFILL: ${{ inputs.hourly_autofill && 'true' || 'false' }}
       BETTING_DAY_START_HOUR: ${{ inputs.betting_day_start_hour || 6 }}
       ACE_TARGET_SAMPLES: ${{ inputs.ace_target_samples || 18 }}
@@ -1212,6 +1214,8 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+      # C-011 early publication: OFF unless the repository variable is exactly 'true'.
+      TBT_MORNING_EARLY_PUBLICATION: ${{ vars.TBT_MORNING_EARLY_PUBLICATION == 'true' && 'true' || 'false' }}
 
     steps:
       - name: Checkout exact workflow revision
@@ -1297,7 +1301,7 @@ jobs:
           fi
 
       - name: Reject stale morning candidate immediately before Azure upload
-        if: (inputs.mode == 'deploy-current' || inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        if: (inputs.mode == 'deploy-current' || (env.TBT_MORNING_EARLY_PUBLICATION == 'true' && contains(github.event.head_commit.message, '[deploy-current]')) || inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
         run: python scripts/morning_recovery.py fresh api/data/feed.json
 
       - name: Deploy refreshed feed and application
@@ -1338,23 +1342,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # C-011 (flag ON): also prove the prepared feed's target betting day.
+          target_day=()
+          if [ "${TBT_MORNING_EARLY_PUBLICATION:-false}" = "true" ]; then
+            target_day=(--require-target-day)
+          fi
           python scripts/verify_live_serving_readback.py \
             --prepared-feed api/data/feed.json \
             --base-url "$BLINQ_BASE_URL" \
-            --require-current
+            --require-current "${target_day[@]}"
 
       - name: Confirm exactly deployed prediction publication
         if: env.BLINQ_SKIP_STALE_DEPLOY != 'true'
         env:
           MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
           MORNING_PARENT_RUN_ID: ${{ inputs.morning_parent_run_id }}
+          DEPLOY_CURRENT: ${{ inputs.mode == 'deploy-current' || contains(github.event.head_commit.message, '[deploy-current]') }}
           BLINQ_LIVE_WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
           BLINQ_BASE_URL: ${{ vars.TBT_PRODUCTION_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
         shell: bash
         run: |
           set -euo pipefail
           start_check=()
-          if [[ "$MORNING_REFRESH" == true || "${MORNING_PARENT_RUN_ID:-}" != "" ]]; then
+          if [[ "$MORNING_REFRESH" == true || "${MORNING_PARENT_RUN_ID:-}" != "" || ( "${TBT_MORNING_EARLY_PUBLICATION:-false}" == true && "$DEPLOY_CURRENT" == true ) ]]; then
             start_check+=(--check-offer-starts)
           fi
           python scripts/confirm_prediction_publication.py \

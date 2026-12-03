@@ -138,3 +138,102 @@ def test_stale_reservation_from_another_betting_day_cannot_send(tmp_path, monkey
     with pytest.raises(RuntimeError, match="different day"):
         tg.send(SimpleNamespace(output=tmp_path, now=stamp("2026-12-01", "06:20").isoformat()))
     assert not calls
+
+
+def _recovery_feed(rows, now):
+    feed = {"generated_at": now.isoformat(), "top_daily_picks": rows, "value_picks": [],
+            "ace_picks": [], "prime_picks": []}
+    for row in rows:
+        row["betting"] = {"provider_id": 1, "odds_price_at": now.isoformat()}
+    return feed
+
+
+def _row(day, start, sid):
+    return {"event_id": "synthetic-" + sid, "selection_id": sid, "market": "match_winner",
+            "betting_day": day, "scheduled_at": stamp(day, start).isoformat()}
+
+
+def _run_fresh(tmp_path, feed, ledger, now):
+    import morning_recovery
+    path, lpath = tmp_path / "feed.json", tmp_path / "ledger.json"
+    raw = json.dumps(feed).encode()
+    path.write_bytes(raw)
+    if ledger is not None:
+        lpath.write_text(json.dumps(ledger))
+    morning_recovery.fresh(path, now, lpath)
+    return raw, json.loads(path.read_bytes())
+
+
+@pytest.mark.parametrize("flag", [None, "false", "1"])
+def test_off_started_new_card_at_recovery_uploads_unchanged_as_main(tmp_path, monkeypatch, flag):
+    if flag is None:
+        monkeypatch.delenv("TBT_MORNING_EARLY_PUBLICATION", raising=False)
+    else:
+        monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", flag)
+    day = "2026-12-01"
+    now = stamp(day, "07:00")
+    feed = _recovery_feed([_row(day, "06:30", "started"), _row(day, "09:00", "later")], now)
+    raw, after = _run_fresh(tmp_path, feed, [], now)
+    assert (tmp_path / "feed.json").read_bytes() == raw  # no rewrite, no failure
+
+
+def test_on_drops_started_new_card_keeps_rest_and_alerts(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", "true")
+    day = "2026-12-01"
+    now = stamp(day, "07:00")
+    feed = _recovery_feed([_row(day, "06:30", "started"), _row(day, "09:00", "later")], now)
+    _, after = _run_fresh(tmp_path, feed, [], now)
+    assert [r["selection_id"] for r in after["top_daily_picks"]] == ["later"]
+    assert "dropped 1 started or invalid" in capsys.readouterr().err
+
+
+def test_on_keeps_exact_issued_started_row(tmp_path, monkeypatch):
+    from morning_recovery import verify_new_offer_starts
+    monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", "true")
+    feed, ledger = fixture()
+    now = stamp(feed["betting_day"], "07:00")
+    assert verify_new_offer_starts(feed, ledger, now) == 0
+    assert len(feed["top_daily_picks"]) == 1
+
+
+@pytest.mark.parametrize("ledger", [None, [], [{"event_id": "other", "market_publications": []}]])
+def test_on_empty_or_partial_ledger_never_empties_the_day(tmp_path, monkeypatch, capsys, ledger):
+    monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", "true")
+    day = "2026-12-01"
+    now = stamp(day, "07:00")
+    feed = _recovery_feed([_row(day, "06:30", "a"), {**_row(day, "06:00", "b"), "scheduled_at": None}], now)
+    raw, after = _run_fresh(tmp_path, feed, ledger, now)
+    assert (tmp_path / "feed.json").read_bytes() == raw
+    assert "published unchanged" in capsys.readouterr().err
+
+
+def _rescheduled():
+    snapshot, ledger = fixture()
+    ledger[0]["market_publications"][0]["issued_snapshot"] = {
+        "scheduled_at": stamp("2026-12-01", "07:15").isoformat()}
+    return snapshot, ledger
+
+
+@pytest.mark.parametrize("case", ["rescheduled", "no_issued_at"])
+def test_off_incomplete_evidence_reports_and_confirmation_continues(monkeypatch, capsys, case):
+    monkeypatch.delenv("TBT_MORNING_EARLY_PUBLICATION", raising=False)
+    pair = _rescheduled() if case == "rescheduled" else fixture(issued=None)
+    report = check.emit_offer_start_check(*pair)
+    assert report["status"] == "INCOMPLETE"
+    assert "incomplete issuance evidence" in capsys.readouterr().err
+
+
+def test_on_incomplete_evidence_fails_closed(monkeypatch):
+    monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", "true")
+    with pytest.raises(RuntimeError, match="complete issuance evidence"):
+        check.emit_offer_start_check(*_rescheduled())
+
+
+@pytest.mark.parametrize("flag", [None, "true"])
+def test_violation_still_raises_regardless_of_flag(monkeypatch, flag):
+    if flag:
+        monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", flag)
+    else:
+        monkeypatch.delenv("TBT_MORNING_EARLY_PUBLICATION", raising=False)
+    with pytest.raises(RuntimeError, match="issuance violation"):
+        check.emit_offer_start_check(*fixture(start="07:00", issued="07:00"))

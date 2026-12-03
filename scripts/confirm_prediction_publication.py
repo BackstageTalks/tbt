@@ -16,8 +16,11 @@ from tbt.services.feed import _betting_day_key, empty_feed, sanitize_public_resu
 from prepare_feed import _read_confirmed_telegram_state
 from telegram_offer_publisher import verify_frozen_daily_offer
 from tbt.services.issued_authority import build_confirmed_authority
+from morning_clock import early_publication_enabled
 from tbt.services.publication import (
+    assert_no_prepared_offer_regression,
     build_confirmed_daily_offer_snapshot,
+    prepared_offer_clock,
     confirm_market_publications,
     confirm_publication,
     validate_market_publication_candidate,
@@ -134,7 +137,18 @@ def _is_honest_empty_feed(value) -> bool:
     return isinstance(value, dict) and all(value.get(key) == expected[key] for key in expected)
 
 
-def sync_confirmed_authority(deployed_path: Path, deployed_feed: dict, confirmed_ledger: list) -> dict:
+def _released_daily_offer_snapshot(repository):
+    """C-011 (flag ON only): the daily offer snapshot currently released."""
+    with TemporaryDirectory(prefix="blinq-prepared-offer-guard-") as directory:
+        reader = ReleaseStore(repository, "tbt-predictions-v1", Path(directory))
+        if "daily_offer_snapshot.json" not in reader._asset_names():
+            return None
+        reader.download(extra_names=("daily_offer_snapshot.json",))
+        return read_json(Path(directory) / "daily_offer_snapshot.json", None)
+
+
+def sync_confirmed_authority(deployed_path: Path, deployed_feed: dict, confirmed_ledger: list,
+                             *, offer_now=None) -> dict:
     """Apply confirmation to serving only after durable private ledger upload.
 
     A failed remote sync is an unsuccessful release; the runtime fails closed
@@ -148,7 +162,10 @@ def sync_confirmed_authority(deployed_path: Path, deployed_feed: dict, confirmed
     ).rstrip("/")
     if not token or not base.startswith("https://"):
         raise RuntimeError("Authenticated production issued-authority sync is not configured")
-    manifest = build_confirmed_authority(deployed_feed, confirmed_ledger)
+    # C-011: a prepared offer's authority belongs to its prepared day.
+    manifest = (build_confirmed_authority(deployed_feed, confirmed_ledger, now=offer_now)
+                if offer_now is not None else
+                build_confirmed_authority(deployed_feed, confirmed_ledger))
     digest = hashlib.sha256(deployed_path.read_bytes()).hexdigest()
     manifest["feed_sha256"] = digest
     endpoint = base + "/api/v1/internal/issued-offer-authority"
@@ -350,6 +367,12 @@ def main(argv=None):
     published_rows = upcoming
     before = sum(1 for row in ledger if isinstance(row, dict) and row.get("issued_at"))
     now = datetime.now(timezone.utc)
+    # C-011: betting-day attribution for a pre-06:00 prepared offer uses the
+    # prepared day's opening; issued_at stays the real confirmation time.
+    # Flag OFF: a stray marker never moves the target day.
+    offer_now = (prepared_offer_clock(deployed_feed, now)
+                 if early_publication_enabled() else now)
+    prepared = offer_now is not now
     confirmed = confirm_publication(
         ledger,
         published_rows,
@@ -367,8 +390,10 @@ def main(argv=None):
     after = sum(1 for row in confirmed if isinstance(row, dict) and row.get("issued_at"))
     print("Telegram exact offer confirmation gate:", json.dumps(
         verify_frozen_daily_offer(
-            build_confirmed_daily_offer_snapshot(deployed_feed, confirmed, now=now),
-            _read_confirmed_telegram_state(args.data_repository), now,
+            build_confirmed_daily_offer_snapshot(
+                deployed_feed, confirmed, now=now,
+                **({"offer_day_now": offer_now} if prepared else {})),
+            _read_confirmed_telegram_state(args.data_repository), offer_now,
         ), sort_keys=True,
     ))
     write_json(directory / "ledger.json", confirmed)
@@ -377,13 +402,24 @@ def main(argv=None):
         confirmed,
         now=now,
         ui_config=effective_ui_config,
+        **({"offer_day_now": offer_now} if prepared else {}),
     )
+    if early_publication_enabled():
+        # Never overwrite an already prepared later-day offer with an older one.
+        assert_no_prepared_offer_regression(
+            daily_snapshot["betting_day"],
+            _released_daily_offer_snapshot(args.data_repository))
     # Bind the final certificate to the workflow which actually confirmed it.
     # A concurrent deployment finishing after this confirmation must not be
     # mistaken for the same final generation by Telegram.
     run_id = str(os.getenv("GITHUB_RUN_ID") or "")
     if run_id.isdecimal() and int(run_id) > 0:
         daily_snapshot["final_offer"]["issuer_run_id"] = int(run_id)
+    if args.check_offer_starts:
+        # Gate BEFORE the snapshot/ledger become visible and before authority
+        # sync: a row issued at/after its start (or before 06:01) aborts here.
+        from offer_start_check import emit_offer_start_check
+        emit_offer_start_check(daily_snapshot, confirmed)
     write_json(directory / "daily_offer_snapshot.json", daily_snapshot)
     store.upload_bundle([
         directory / "ledger.json",
@@ -400,7 +436,8 @@ def main(argv=None):
             remote_start_inputs=start_check_inputs,
         )
     authority_readback = (
-        sync_confirmed_authority(Path(args.deployed_feed), deployed_feed, confirmed)
+        sync_confirmed_authority(Path(args.deployed_feed), deployed_feed, confirmed,
+                                 **({"offer_now": offer_now} if prepared else {}))
         if args.sync_serving_authority and args.deployed_feed else None
     )
     if args.sync_serving_authority and authority_readback is None:

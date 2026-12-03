@@ -85,6 +85,45 @@ def live_readback():
     return payload
 
 
+def verify_new_offer_starts(feed, ledger, now):
+    """C-011 (flag ON only): drop started/invalid NEW cards before upload.
+
+    Exact already-issued rows always stay. Dropped rows raise an alert. If
+    dropping would leave the whole offer empty, nothing is dropped and the feed
+    is published as on main, again with an alert (never an empty day).
+    Returns the number of dropped rows; mutates ``feed`` in place.
+    """
+    from offer_start_check import KEYS, guard_telegram_starts
+    from tbt.services.publication import _issued_exact_market_row, _market_ledger_index
+
+    issued = _market_ledger_index(ledger if isinstance(ledger, list) else [])
+    day = now.astimezone(ZONE).date().isoformat()
+    kept, dropped, total = {}, 0, 0
+    for key in KEYS:
+        rows = feed.get(key)
+        if not isinstance(rows, list):
+            alert("offer_start_check", "missing offer section before upload; published unchanged")
+            return 0
+        kept[key] = []
+        for row in rows:
+            total += 1
+            if not (isinstance(row, dict) and _issued_exact_market_row(row, key, issued)):
+                try:
+                    guard_telegram_starts([row], betting_day=day, now=now)
+                except RuntimeError:
+                    dropped += 1
+                    continue
+            kept[key].append(row)
+    if not dropped:
+        return 0
+    if dropped == total:
+        alert("offer_start_check", "all new cards started or invalid; published unchanged")
+        return 0
+    feed.update(kept)
+    alert("offer_start_check", f"dropped {dropped} started or invalid new card(s) before upload")
+    return dropped
+
+
 def current_winner_prices(feed, now, ledger=None):
     from _bootstrap import ROOT
     from tbt.services.publication import _issued_exact_market_row, _market_ledger_index
@@ -177,6 +216,19 @@ def supervise(deadline=False):
         raise RuntimeError("Morning recovery failed: " + type(exc).__name__) from None
 
 
+def fresh(feed_path, now, ledger_path=Path(".cache/tbt/deploy-predictions/ledger.json")):
+    """Last gate before Azure upload. Flag OFF: exactly main behaviour."""
+    feed = json.loads(Path(feed_path).read_bytes())
+    ledger = json.loads(ledger_path.read_bytes()) if ledger_path.is_file() else []
+    from morning_clock import early_publication_enabled
+    if early_publication_enabled() and verify_new_offer_starts(feed, ledger, now):
+        Path(feed_path).write_text(json.dumps(feed, allow_nan=False), encoding="utf-8")
+    if not current_winner_prices(feed, now, ledger):
+        raise SystemExit("Winner quotes need a guarded fresh generation")
+    if not same_day(feed.get("generated_at"), now):
+        raise SystemExit("Morning candidate is stale, future-dated or undated")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("watchdog", "deadline", "alert", "dispatch", "fresh"))
@@ -188,13 +240,6 @@ if __name__ == "__main__":
         workflow, title, before, *fields = opts.args
         dispatch(workflow, title, fields, exclude=set(Path(before).read_text().splitlines()))
     elif opts.command == "fresh":
-        feed = json.loads(Path(opts.args[0]).read_bytes())
-        now = datetime.now(ZONE)
-        ledger_path = Path(".cache/tbt/deploy-predictions/ledger.json")
-        ledger = json.loads(ledger_path.read_bytes()) if ledger_path.is_file() else []
-        if not current_winner_prices(feed, now, ledger):
-            raise SystemExit("Winner quotes need a guarded fresh generation")
-        if not same_day(feed.get("generated_at"), now):
-            raise SystemExit("Morning candidate is stale, future-dated or undated")
+        fresh(Path(opts.args[0]), datetime.now(ZONE))
     else:
         supervise(deadline=opts.command == "deadline")

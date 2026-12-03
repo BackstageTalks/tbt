@@ -7,6 +7,7 @@ import math
 import os
 import time
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from hashlib import sha256
 from pathlib import Path
 
@@ -42,6 +43,9 @@ from tbt.services.publication import (
     validate_market_publication_candidate,
     restore_published_market_snapshots,
     carry_forward_betting_day_market_rows,
+    carry_forward_prepared_offer,
+    assert_no_prepared_offer_regression,
+    prepared_offer_clock,
     build_daily_offer_snapshot,
     daily_telegram_offer_locked,
     validate_no_late_telegram_offer_rows,
@@ -831,6 +835,17 @@ def _bounded_paired_counts(counts):
             if type(counts.get(key)) is int and 0 <= counts[key] <= 1_000_000}
 
 
+def _remote_daily_offer_snapshot(repository):
+    """C-011 (flag ON only): read the currently released daily offer snapshot."""
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(prefix="blinq-prepared-offer-guard-") as directory:
+        reader = ReleaseStore(repository, "tbt-predictions-v1", Path(directory))
+        if "daily_offer_snapshot.json" not in reader._asset_names():
+            return None
+        reader.download(extra_names=("daily_offer_snapshot.json",))
+        return read_json(Path(directory) / "daily_offer_snapshot.json", None)
+
+
 def _publish_predictions(
     store, ledger, predictions, matches, model, report, upcoming,
     *, odds_report=None, ace_picks=None, ace_report=None, ace_winner_picks=None,
@@ -855,6 +870,15 @@ def _publish_predictions(
             start_hour=betting_day_start_hour)
         if selection_day != public_offer_day:
             prepared_offer_day = public_offer_day = selection_day
+    # Offer-day clock: the opening 06:00 of the prepared day, else real `now`.
+    # Only betting-day attribution uses it; issued/generated stamps stay real.
+    offer_now = now
+    if prepared_offer_day:
+        _opening = datetime.fromisoformat(prepared_offer_day).date()
+        offer_now = datetime(
+            _opening.year, _opening.month, _opening.day, int(betting_day_start_hour),
+            tzinfo=ZoneInfo("Europe/Bratislava"),
+        ).astimezone(timezone.utc)
     # Betting sections have their own publication lifecycle. The Match Winner
     # probability may already be public before provider odds arrive, so freeze
     # pending Daily / Prime / Value candidates independently and confirm them only
@@ -970,7 +994,14 @@ def _publish_predictions(
         snapshot_sources.append(prior_snapshot)
     if isinstance(prior_feed, dict) and prior_feed:
         snapshot_sources.append(prior_feed)
-    if snapshot_sources or morning_refresh or daily_telegram_offer_locked(
+    if prepared_offer_day:
+        # C-011: D sections on the offer clock; D-1 keeps only issued rows.
+        feed, daily_snapshot_report = carry_forward_prepared_offer(
+            feed, snapshot_sources, records, now=now, offer_now=offer_now,
+            start_hour=betting_day_start_hour,
+        )
+        feed["prepared_offer_day"] = prepared_offer_day
+    elif snapshot_sources or morning_refresh or daily_telegram_offer_locked(
         records, now=now, start_hour=betting_day_start_hour,
     ):
         feed, daily_snapshot_report = carry_forward_betting_day_market_rows(
@@ -991,10 +1022,15 @@ def _publish_predictions(
     validate_no_late_telegram_offer_rows(
         feed, records, now=now, start_hour=betting_day_start_hour,
     )
+    if prepared_offer_day:
+        validate_no_late_telegram_offer_rows(
+            feed, records, now=offer_now, start_hour=betting_day_start_hour,
+        )
     snapshot = build_daily_offer_snapshot(
         feed,
         now=now,
         start_hour=betting_day_start_hour,
+        **({"offer_day_now": offer_now} if prepared_offer_day else {}),
     )
     # Decorate only the serving feed, after all immutable issuance checks.
     # Historical ledger, snapshots and REAL betting ROI stay untouched.
@@ -1162,10 +1198,18 @@ def _publish_predictions(
     def _telegram_offer_before_upload():
         from prepare_feed import _read_confirmed_telegram_state
         from telegram_offer_publisher import verify_frozen_daily_offer
+        fence_now = datetime.now(timezone.utc)
+        if early_publication_enabled():
+            # C-011: never let a D-1 generation replace an early D offer,
+            # and fence a prepared offer against its own day's reservation.
+            assert_no_prepared_offer_regression(
+                snapshot.get("betting_day"), _remote_daily_offer_snapshot(store.repository))
+            fence_now = prepared_offer_clock(snapshot, fence_now,
+                                             start_hour=betting_day_start_hour)
         print("Telegram exact offer native-writer fence:", json.dumps(
             verify_frozen_daily_offer(
                 snapshot, _read_confirmed_telegram_state(store.repository),
-                datetime.now(timezone.utc),
+                fence_now,
             ), sort_keys=True,
         ))
 

@@ -22,7 +22,8 @@ COUNTS = (
 )
 
 
-def validate(prepared_bytes: bytes, received: dict, *, require_current: bool = False) -> dict:
+def validate(prepared_bytes: bytes, received: dict, *, require_current: bool = False,
+             require_target_day: bool = False, now=None) -> dict:
     if not isinstance(received, dict) or received.get("ok") is not True:
         raise ValueError("Serving readback is unavailable")
     expected = json.loads(prepared_bytes)
@@ -82,11 +83,15 @@ def validate(prepared_bytes: bytes, received: dict, *, require_current: bool = F
         raise ValueError("Missing serving freshness status")
     if require_current and received["stale"]:
         raise ValueError("Production serving feed is stale for the current betting day")
+    target_day = received["betting_day"]
+    if require_target_day:
+        target_day = expected_target_day(expected, received["betting_day"], now=now)
     return {
         "status": "verified",
         "file_sha256": digest,
         "generated_at": expected["generated_at"],
         "betting_day": received["betting_day"],
+        "target_offer_day": target_day,
         "stale": received["stale"],
         "raw_counts": raw,
         "visible_counts": visible,
@@ -95,6 +100,37 @@ def validate(prepared_bytes: bytes, received: dict, *, require_current: bool = F
         "paid_provider_requests": 0,
     }
 
+
+def expected_target_day(expected: dict, served_day: str, *, now=None) -> str:
+    """C-011 (flag ON): the deployed feed must be ready for the day it targets.
+
+    Freshness for the still-current day before 06:00 is no proof that a
+    prepared next-day offer is valid. A feed carrying ``prepared_offer_day``
+    must be strictly valid for exactly that day (immediately next to the
+    served day, or the served day itself after 06:00); otherwise the target
+    is the served day and the generation must belong to it.
+    """
+    import sys
+    from datetime import datetime, timezone
+    root = str(Path(__file__).resolve().parents[1] / "api")
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from tbt.services.feed import _betting_day_key, prepared_offer_fresh
+
+    now = now or datetime.now(timezone.utc)
+    if _betting_day_key(now) != served_day:
+        raise ValueError("Production betting day differs from the verifier clock")
+    generated = datetime.fromisoformat(str(expected.get("generated_at") or "").replace("Z", "+00:00"))
+    if generated.tzinfo is None:
+        raise ValueError("Prepared feed generation timestamp lacks timezone")
+    prepared = expected.get("prepared_offer_day")
+    if prepared is None:
+        if _betting_day_key(generated) != served_day:
+            raise ValueError("Prepared feed generation is not for the served betting day")
+        return served_day
+    if not prepared_offer_fresh(expected, prepared, generated, now=now):
+        raise ValueError("Prepared offer day is not strictly valid for the target day")
+    return prepared
 
 
 def preflight_serving(path: Path, *, now=None) -> dict:
@@ -128,6 +164,8 @@ def main() -> None:
     parser.add_argument("--base-url", default="")
     parser.add_argument("--preflight-only", action="store_true")
     parser.add_argument("--require-current", action="store_true")
+    parser.add_argument("--require-target-day", action="store_true",
+                        help="C-011: also prove the prepared feed's target betting day")
     args = parser.parse_args()
     if args.preflight_only:
         print("BLINQ_SERVING_PREFLIGHT " + json.dumps(
@@ -152,7 +190,8 @@ def main() -> None:
             )
             with urlopen(request, timeout=20) as response:
                 body = json.loads(response.read(100_000))
-            summary = validate(prepared, body, require_current=args.require_current)
+            summary = validate(prepared, body, require_current=args.require_current,
+                               require_target_day=args.require_target_day)
             print("BLINQ_SERVING_READBACK " + json.dumps(summary, sort_keys=True), flush=True)
             if summary["stale"]:
                 print("::warning::Exact serving bytes verified, but betting-day feed is stale", flush=True)

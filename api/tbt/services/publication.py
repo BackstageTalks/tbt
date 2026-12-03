@@ -780,6 +780,89 @@ def _current_betting_day(now, *, timezone_name="Europe/Bratislava", start_hour=6
     return boundary.date().isoformat()
 
 
+def prepared_offer_clock(payload, now, *, timezone_name="Europe/Bratislava", start_hour=6):
+    """C-011: instant whose betting day a prepared (pre-06:00) offer belongs to.
+
+    Returns the opening 06:00 local instant of ``prepared_offer_day`` only when
+    the payload is a strictly valid early generation for that day AND the real
+    clock is still in exactly the previous betting day (D-1, never D-2 or
+    earlier) and the generation is not future-dated. Otherwise returns ``now``
+    unchanged, so payloads without ``prepared_offer_day`` (flag OFF) behave
+    exactly as before. Never used for ``issued_at`` timestamps.
+    """
+    if not isinstance(payload, dict) or payload.get("prepared_offer_day") is None:
+        return now
+    from .feed import prepared_offer_fresh
+    prepared = payload.get("prepared_offer_day")
+    try:
+        generated = datetime.fromisoformat(
+            str(payload.get("generated_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return now
+    if not isinstance(now, datetime) or now.tzinfo is None:
+        return now
+    if not prepared_offer_fresh(payload, prepared, generated, now=now,
+                                timezone_name=timezone_name, start_hour=start_hour):
+        return now
+    opening = datetime.fromisoformat(prepared).date()
+    if _current_betting_day(now, timezone_name=timezone_name, start_hour=start_hour) \
+            != (opening - timedelta(days=1)).isoformat():
+        return now
+    return datetime(opening.year, opening.month, opening.day, int(start_hour),
+                    tzinfo=ZoneInfo(timezone_name)).astimezone(timezone.utc)
+
+
+def assert_no_prepared_offer_regression(candidate_day, current_snapshot):
+    """Refuse to replace an already prepared/confirmed later-day offer.
+
+    After a C-011 early publication for day D (before 06:00), a generation
+    still targeting D-1 must not overwrite the D snapshot/feed.
+    """
+    if not isinstance(current_snapshot, dict):
+        return
+    current_day = str(current_snapshot.get("betting_day") or "")
+    if current_day and str(candidate_day) < current_day:
+        raise RuntimeError(
+            "Candidate offer day " + str(candidate_day)
+            + " is older than the already prepared offer day " + current_day
+            + "; refusing to overwrite it"
+        )
+
+
+def carry_forward_prepared_offer(
+    feed, prior_sources, ledger, *, now, offer_now,
+    timezone_name="Europe/Bratislava", start_hour=6,
+):
+    """C-011 carry-forward for an early generation prepared for the next day.
+
+    The prepared day's sections are built on the offer clock. The still-
+    current previous day keeps exactly its already *issued* rows, so members
+    see an unchanged D-1 board until 06:00 and no new D-1 row is issued.
+    """
+    result, report = carry_forward_betting_day_market_rows(
+        feed, prior_sources, ledger, now=offer_now,
+        timezone_name=timezone_name, start_hour=start_hour,
+    )
+    previous, _ = carry_forward_betting_day_market_rows(
+        feed, prior_sources, ledger, now=now,
+        timezone_name=timezone_name, start_hour=start_hour,
+    )
+    index = _market_ledger_index(ledger)
+    kept_previous = {}
+    for key in dict.fromkeys(_MARKET_SECTION_KEYS.values()):
+        rows = [row for row in previous.get(key) or []
+                if isinstance(row, dict) and _issued_exact_market_row(row, key, index)]
+        if rows:
+            result[key] = rows + list(result.get(key) or [])
+        kept_previous[key] = len(rows)
+    report = {**report, "previous_day_issued_kept": kept_previous}
+    result["market_selection"] = {
+        **(result.get("market_selection") or {}),
+        "daily_offer_snapshot": report,
+    }
+    return result, report
+
+
 def _market_row_section(key, row):
     market = str(
         (row.get("betting") or {}).get("market")
@@ -1131,7 +1214,8 @@ def carry_forward_betting_day_market_rows(
     return result, report
 
 def build_daily_offer_snapshot(
-    feed, *, now=None, timezone_name="Europe/Bratislava", start_hour=6
+    feed, *, now=None, timezone_name="Europe/Bratislava", start_hour=6,
+    offer_day_now=None,
 ):
     """Persist only the current betting-day public offer rows.
 
@@ -1144,12 +1228,17 @@ def build_daily_offer_snapshot(
     if not isinstance(feed, dict):
         raise ValueError("Invalid daily offer feed")
     now = now or datetime.now(timezone.utc)
-    day = _current_betting_day(now, timezone_name=timezone_name, start_hour=start_hour)
+    # C-011: the day may come from the prepared-offer clock; generated_at
+    # always stays the real time.
+    day = _current_betting_day(offer_day_now or now, timezone_name=timezone_name,
+                               start_hour=start_hour)
     snapshot = {
         "schema": 1,
         "betting_day": day,
         "generated_at": now.astimezone(timezone.utc).isoformat(),
     }
+    if feed.get("prepared_offer_day") is not None and feed.get("prepared_offer_day") == day:
+        snapshot["prepared_offer_day"] = day
     totals = {}
     for key in dict.fromkeys(_MARKET_SECTION_KEYS.values()):
         rows = feed.get(key) if isinstance(feed.get(key), list) else []
@@ -1247,6 +1336,7 @@ def build_confirmed_daily_offer_snapshot(
     timezone_name="Europe/Bratislava",
     start_hour=6,
     ui_config=None,
+    offer_day_now=None,
 ):
     """Persist only rows that the ledger proves were actually published."""
     if not isinstance(feed, dict) or not isinstance(ledger, list):
@@ -1256,6 +1346,7 @@ def build_confirmed_daily_offer_snapshot(
         now=now,
         timezone_name=timezone_name,
         start_hour=start_hour,
+        offer_day_now=offer_day_now,
     )
     ledger_index = _market_ledger_index(ledger)
     totals = {}
