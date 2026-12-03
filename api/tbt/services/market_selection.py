@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from ..providers.budget import RequestBudgetExceeded
 from ..providers.native_winner import WinnerRejectReason, winner_markets
 from ..providers.odds_quality import odds_unavailable
-from .match_winner_quote import PROVENANCE_FIELDS, provenance, quote_time, oldest_time
+from .match_winner_quote import PROVENANCE_FIELDS, provenance, quote_time, oldest_time, newest_time
 from .price_integrity import (
     extreme_winner_price_inversion, post_start_winner_quote,
     unsubstantiated_high_confidence_winner,
@@ -375,6 +375,7 @@ def _extract_legacy_winner(payload, player1_name, player2_name, reasons):
         "source_id_known": known1 and known2,
         "odds_source_id": source1 if known1 else None,
         "odds_price_at": oldest_time(prices[i].get("price_at") for i in (1, 2)),
+        "odds_price_latest_at": newest_time(prices[i].get("price_at") for i in (1, 2)),
         "odds_bookmaker": (prices[1].get("bookmaker") if prices[1].get("bookmaker")
                            and prices[1].get("bookmaker") == prices[2].get("bookmaker") else None),
         "odds_bookmakers": ([prices[1]["bookmaker"]] if prices[1].get("bookmaker")

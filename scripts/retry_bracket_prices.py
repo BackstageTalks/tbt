@@ -32,8 +32,12 @@ def upcoming(snapshot, now):
 
 def retry(snapshot, client, clock):
     rows = upcoming(snapshot, clock())
-    missing = [row for row, record in rows.values() if not b.prediction_price(record)]
-    report = Counter(upcoming_tips=len(rows), previously_priced=len(rows)-len(missing), added=0)
+    # A stored quote is never overwritten; only tips without any quote are retried.
+    missing = [row for row, record in rows.values()
+               if not b.prediction_price(record) and not record.get("prematch_quote")]
+    priced = sum(bool(b.prediction_price(record)) for _, record in rows.values())
+    report = Counter(upcoming_tips=len(rows), previously_priced=priced,
+                     retained_unverified=len(rows) - priced - len(missing), added=0)
     if not missing:
         return report
     board = _events(client.get("/sports/tennis/odds", {"markets": "h2h"}))
@@ -53,6 +57,10 @@ def retry(snapshot, client, clock):
             report[reason] += 1
             continue
         meta = quote["provenance"]
+        # Same gate as the reader, before assigning, counting or saving.
+        if not b._source_window(meta, min(now, start, scheduled)):
+            report["no_verified_source_time"] += 1
+            continue
         prices = {row[side]["id"]: meta["odds_market_median"][side] for side in ("player1", "player2")}
         record["prematch_quote"] = {"captured_at": now.isoformat(), "prices": prices, **meta}
         report["added"] += 1

@@ -783,9 +783,15 @@ def prediction_price(record):
     captured = _instant(quote.get("captured_at"))
     scheduled = _instant(record.get("scheduled_at"))
     actual = _instant((record.get("settlement_evidence") or {}).get("actual_started_at"))
-    if captured and scheduled and captured < min(scheduled, actual or scheduled):
-        return (quote.get("prices") or {}).get(record.get("predicted_winner_id"))
-    return None
+    if not (captured and scheduled):
+        return None
+    start = min(scheduled, actual or scheduled)
+    # Request time alone is not price evidence: both source side times must be
+    # before the start and the acquisition, within the max age. Legacy quotes
+    # without source times stay stored but do not price the yield.
+    if captured >= start or not _source_window(quote, min(captured, start)):
+        return None
+    return (quote.get("prices") or {}).get(record.get("predicted_winner_id"))
 
 
 def prediction_summary(entry, draws, *, records=None):
@@ -1303,6 +1309,40 @@ def _settle_prediction(record, key, edition, events, statuses, checked):
     _set_outcome(record, outcome, "confirmed_result", evidence={**evidence, "winner_id": winner, "prematch_basis": basis})
 
 
+BRACKET_MARKET_PRICE_MAX_AGE = timedelta(hours=6)
+
+
+def _source_window(quote, cutoff):
+    """Both source-reported side times exist, are tz-aware, <= cutoff and <= max age."""
+    oldest = _instant((quote or {}).get("odds_price_at"))
+    latest = _instant((quote or {}).get("odds_price_latest_at"))
+    if not (oldest and latest and cutoff) or oldest > latest:
+        return None
+    if latest > cutoff or oldest < cutoff - BRACKET_MARKET_PRICE_MAX_AGE:
+        return None
+    return oldest, latest
+
+
+def _paired_market(rows, pair, checked):
+    """Both player prices from one market observation, never stitched across rows."""
+    best = None
+    for row in rows:
+        fixture = row.get("fixture") or row
+        ids = [native_id((fixture.get(side) or {}).get("id")) for side in ("player1", "player2")]
+        if sorted(ids) != pair:
+            continue
+        market = fixture.get("match_winner_market") or row.get("match_winner_market") or {}
+        window = _source_window(market, checked)
+        prices = {pid: market.get(f"player{i + 1}_odds") for i, pid in enumerate(ids)}
+        if window and all(type(p) in (float, int) and math.isfinite(p) and p > 1 for p in prices.values()):
+            if best is None or window[1] > best[0][1]:
+                best = (window, prices)
+    if best is None:
+        return None
+    (oldest, latest), prices = best
+    return {"prices": prices, "odds_price_at": oldest.isoformat(), "odds_price_latest_at": latest.isoformat()}
+
+
 def _fixture_price(rows, pair, winner, checked):
     quotes = []
     for row in rows:
@@ -1318,10 +1358,12 @@ def _fixture_price(rows, pair, winner, checked):
                 if stamp and stamp <= checked and type(price) in (float, int) and math.isfinite(price) and price > 1:
                     quotes.append((stamp, price))
         market = fixture.get("match_winner_market") or row.get("match_winner_market") or {}
-        stamp = _instant(market.get("odds_price_at") or market.get("captured_at"))
+        # Only a source-reported price time counts; request/capture time is not
+        # evidence of when the price was offered. Stale prices are ignored.
+        window = _source_window(market, checked)
         price = market.get(f"player{ids.index(winner) + 1}_odds")
-        if stamp and stamp <= checked and type(price) in (float, int) and math.isfinite(price) and price > 1:
-            quotes.append((stamp, price))
+        if window and type(price) in (float, int) and math.isfinite(price) and price > 1:
+            quotes.append((window[1], price))
     if quotes:
         latest = max(stamp for stamp, _ in quotes)
         prices = {price for stamp, price in quotes if stamp == latest}
@@ -1344,9 +1386,9 @@ def _freeze_prediction(candidate, selected, frozen, fixtures=(), *, price_cutoff
         price = _fixture_price(fixtures, pair, record.get("predicted_winner_id"), price_cutoff or checked)
         if price is not None:
             record["odds"] = price
-    prices = {pid: _fixture_price(fixtures, pair, pid, price_cutoff or checked) for pid in pair}
-    if any(prices.values()):
-        record["player_prices"] = {pid: price for pid, price in prices.items() if price is not None}
+    paired = _paired_market(fixtures, pair, price_cutoff or checked) if fixtures else None
+    if paired:
+        record["player_prices"] = paired["prices"]
     record.update({
         "audit_version": 2, "event_id": eid, "edition_id": entry["id"], "player_ids": pair,
         "round": str(match.get("round_name") or ""),
@@ -1547,10 +1589,9 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                 fresh = fetch_prices(eid, event)
                 if fresh:
                     checked, rows, source = clock(), [fresh], "tennisapi"
-        if checked < scheduled and _fixture_price(rows, pair, winner, checked) is not None:
-            prices = {pid: _fixture_price(rows, pair, pid, checked) for pid in pair}
-            record["prematch_quote"] = {"captured_at": checked.isoformat(), "odds_source": source,
-                                        "prices": {pid: price for pid, price in prices.items() if price}}
+        paired = _paired_market(rows, pair, checked) if checked < scheduled else None
+        if paired and paired["prices"].get(winner):
+            record["prematch_quote"] = {"captured_at": checked.isoformat(), "odds_source": source, **paired}
             count("existing_predictions_priced")
     _sync_prediction_history(snapshot)
     return new_prediction_keys
@@ -1650,8 +1691,11 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                 key = ":".join((match["event_id"], *_pair(match)))
                 prediction = records.get(key)
                 if prediction and _valid_prediction(prediction, key, entry["id"]):
-                    match["prediction"] = {k: deepcopy(v) for k, v in prediction.items() if k != "odds"}
+                    match["prediction"] = {k: deepcopy(v) for k, v in prediction.items()
+                                           if k not in ("odds", "player_prices", "prematch_quote")}
                     price = prediction_price(prediction)
+                    # An issued/archived price is shown alone. Both sides are shown only
+                    # from the one stored quote that itself priced the pick (common origin).
                     if type(price) in (float, int) and math.isfinite(price) and price > 1:
                         match["prediction"]["odds"] = price
                         if prediction.get("prematch_quote") and not (prediction.get("odds") or prediction.get("historical_odds")):
