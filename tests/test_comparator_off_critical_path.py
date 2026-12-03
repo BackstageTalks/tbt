@@ -338,3 +338,15 @@ def test_headroom_reserve_boundary_against_container(tmp_path, morning, left, al
                                     "memory.current": str((8000 - left) * MIB)})
     morning.setattr(pipeline, "_available_mib", lambda: value)
     assert pipeline._optional_allowed("paired_capture") is allowed
+
+
+def test_deploy_receives_pipeline_digest_and_fails_closed_for_recovery():
+    workflow = (ROOT / ".github/workflows/data.yml").read_text(encoding="utf-8")
+    producer, deploy = workflow.split("name: Deploy current prediction generation", 1)
+    assert "comparator_digest: ${{ steps.comparator_result.outputs.digest }}" in producer
+    assert 'echo "digest=${COMPARATOR_VERIFIED_SHA256:-none}" >> "$GITHUB_OUTPUT"' in producer
+    assert "VERIFIED_COMPARATOR: ${{ needs.pipeline.outputs.comparator_digest }}" in deploy
+    rule = next(line for line in deploy.splitlines() if "REQUIRE_COMPARATOR_EVIDENCE:" in line)
+    assert "inputs.mode == 'deploy-current'" in rule and "'[deploy-current]'" in rule
+    assert deploy.index('export COMPARATOR_VERIFIED_SHA256="$VERIFIED_COMPARATOR"') < deploy.index("python scripts/prepare_feed.py")
+    assert deploy.index("export COMPARATOR_VERIFIED_SHA256=none") < deploy.index("python scripts/prepare_feed.py")

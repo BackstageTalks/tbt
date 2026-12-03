@@ -207,6 +207,7 @@ jobs:
       TBT_PAIRED_MARKET_SHADOW_ENABLED: ${{ vars.TBT_PAIRED_MARKET_SHADOW_ENABLED == 'true' && ((github.event_name == 'workflow_dispatch' && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh')) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-now]'))) && 'true' || 'false' }}
       PYTHONPATH: api:scripts
     outputs:
+      comparator_digest: ${{ steps.comparator_result.outputs.digest }}
       # The producer only emits this after uploading the run-scoped blob.
       point_input_attempt: ${{ steps.execute_operation.outputs.point_input_attempt }}
     steps:
@@ -721,6 +722,11 @@ jobs:
             echo "::warning::COMPARATOR_DEGRADED: no verified compatible comparator; prepare_feed publishes the offer without it (COMPARATOR_VERIFIED_SHA256=none)."
           fi
 
+      - name: Pass comparator verification to deploy
+        id: comparator_result
+        if: env.MODE == 'refresh' || env.MODE == 'current-refresh'
+        run: echo "digest=${COMPARATOR_VERIFIED_SHA256:-none}" >> "$GITHUB_OUTPUT"
+
       - name: Independently verify every targeted CDB statistics publication
         # Push-triggered operator batches and hourly runs both publish canonical
         # data; neither may claim success without exact remote partition readback.
@@ -1228,6 +1234,8 @@ jobs:
     outputs:
       stale_skip: ${{ steps.stale_preflight.outputs.stale == 'true' || steps.stale_before_upload.outputs.stale == 'true' }}
     env:
+      VERIFIED_COMPARATOR: ${{ needs.pipeline.outputs.comparator_digest }}
+      REQUIRE_COMPARATOR_EVIDENCE: ${{ inputs.mode == 'refresh' || inputs.mode == 'current-refresh' || inputs.mode == 'deploy-current' || contains(github.event.head_commit.message, '[refresh-now]') || contains(github.event.head_commit.message, '[deploy-current]') }}
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       # C-011 early publication: OFF unless the repository variable is exactly 'true'.
@@ -1267,6 +1275,11 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo 'Missing TBT_DATA_GH_TOKEN'; exit 1; }
+          if [[ -n "$VERIFIED_COMPARATOR" ]]; then
+            export COMPARATOR_VERIFIED_SHA256="$VERIFIED_COMPARATOR"
+          elif [[ "$REQUIRE_COMPARATOR_EVIDENCE" == true ]]; then
+            export COMPARATOR_VERIFIED_SHA256=none
+          fi
           python scripts/prepare_feed.py
           test -s api/data/feed.json
           python scripts/verify_presentation_feed.py api/data/feed.json --summary
