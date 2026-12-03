@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import json
 from datetime import date
@@ -10,32 +11,43 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import market_anchor_shadow as shadow
 
 MV = "v7.2.1-test"
+ROOT = Path(__file__).resolve().parents[1]
 
 
-def pub(i, section, pm, pk, odds, won, day):
+def pub(i, section, pm, o1, o2, won, day):
+    fair = (1 / o1) / (1 / o1 + 1 / o2)
+    snap = {"event_id": f"ev{i}", "scheduled_at": f"{day}T18:00:00+00:00", "provider_id": 1,
+            "market_captured_at": f"{day}T09:00:00+00:00", "selection_id": "p1", "odds": o1,
+            "players": {"player1": {"id": "p1"}, "player2": {"id": "p2"}},
+            "two_way_match_winner": {"player1_odds": o1, "player2_odds": o2, "provider_id": 1,
+                                     "captured_at": f"{day}T09:00:00Z"}}
     return {"market": "match_winner", "section": section, "publication_status": "published",
             "publication_key": f"{section}:{i}", "betting_day": day,
-            "issued_at": f"{day}T10:{i % 60:02d}:00",
-            "model_probability": pm, "fair_implied_probability": pk, "odds": odds,
-            "selection": "Secret Player Name", "result": {"correct": won}}
+            "issued_at": f"{day}T10:{i % 60:02d}:00+00:00", "provider_id": 1,
+            "model_probability": pm, "fair_implied_probability": round(fair, 4), "odds": o1,
+            "selection": "Secret Player Name", "issued_snapshot": snap, "result": {"correct": won}}
 
 
-def ledger(n=60):
+def ledger(n=300):
     rows = []
     for i in range(n):
         day = f"2026-11-{1 + i % 20:02d}"
-        pk = 0.5 + (i % 9) / 20
+        o1 = round(1.2 + (i % 9) / 10, 2)
         sec = ("top_daily", "value", "prime")[i % 3]
-        rows.append({"model_version": MV, "competition": "Challenger" if i % 2 else "Weird Cup 99",
+        rows.append({"model_version": MV, "event_id": f"ev{i}",
+                     "competition": "Challenger" if i % 2 else "Weird Cup 99",
                      "player1": "Secret Player Name", "player2": "Other Secret",
-                     "market_publications": [pub(i, sec, min(0.95, pk + 0.15), pk,
-                                                 round(1 / pk, 2), i % 4 != 0, day)]})
+                     "market_publications": [pub(i, sec, 0.7, o1, 2.6, i % 4 != 0, day)]})
     rows.append({"model_version": "other",
-                 "market_publications": [pub(999, "prime", .6, .6, 1.6, True, "2026-11-02")]})
+                 "market_publications": [pub(999, "prime", .6, 1.6, 2.4, True, "2026-11-02")]})
     rows[0]["market_publications"].append(dict(rows[0]["market_publications"][0]))  # duplicate key
     rows[1]["market_publications"][0]["result"] = {"status": "void"}
     rows[2]["market_publications"][0]["result"] = None
     return rows
+
+
+def build(led, **kw):
+    return shadow.build(led, MV, date(2026, 11, 1), date(2026, 11, 30), seed=kw.get("seed", 7))
 
 
 class BundleTest(unittest.TestCase):
@@ -67,14 +79,56 @@ class BundleTest(unittest.TestCase):
             self.assertEqual(shadow.verify_bundle(d, pinned), pinned["ledger.json"][2])
 
 
-class ReportTest(unittest.TestCase):
+class AdmissionTest(unittest.TestCase):
+    def reason(self, mutate):
+        led = ledger(4)
+        mutate(led[3], led[3]["market_publications"][0])
+        _, counts = shadow.settled_rows(led, MV, date(2026, 11, 1), date(2026, 11, 30))
+        return {k for k in counts if k.startswith("rejected_")}
+
+    def test_valid_row_admitted_with_rederived_fair(self):
+        rows, counts = shadow.settled_rows(ledger(4), MV, date(2026, 11, 1), date(2026, 11, 30))
+        self.assertEqual(counts["eligible"], 2)  # rows 0 and 3; 1 void, 2 pending
+        self.assertAlmostEqual(rows[-1]["pk"], (1 / 1.5) / (1 / 1.5 + 1 / 2.6))
+        self.assertNotIn("rejected_", "".join(counts))
+
+    def test_rejection_reasons(self):
+        snap = lambda p: p["issued_snapshot"]
+        cases = {
+            "no_issuance_snapshot": lambda r, p: p.pop("issued_snapshot"),
+            "event_mismatch": lambda r, p: r.update(event_id="other"),
+            "incomplete_pair": lambda r, p: snap(p)["two_way_match_winner"].pop("player2_odds"),
+            "source_mismatch": lambda r, p: snap(p)["two_way_match_winner"].update(provider_id=2),
+            "capture_mismatch": lambda r, p: snap(p).update(market_captured_at="2026-11-04T08:00:00Z"),
+            "timing_invalid": lambda r, p: snap(p).update(scheduled_at="2026-11-04T10:00:00Z"),
+            "selection_not_in_pair": lambda r, p: snap(p).update(selection_id="p9"),
+            "fair_mismatch": lambda r, p: p.update(fair_implied_probability=0.9),
+            "missing_model_probability": lambda r, p: p.update(model_probability=None),
+        }
+        self.assertEqual(set(cases), set(shadow.REJECTIONS))
+        for reason, mutate in cases.items():
+            with self.subTest(reason=reason):
+                self.assertEqual(self.reason(mutate), {"rejected_" + reason})
+
+    def test_capture_after_issue_rejected(self):
+        def late(r, p):
+            p["issued_snapshot"]["two_way_match_winner"]["captured_at"] = "2026-11-04T11:00:00Z"
+            p["issued_snapshot"]["market_captured_at"] = "2026-11-04T11:00:00Z"
+        self.assertEqual(self.reason(late), {"rejected_timing_invalid"})
+
+    def test_naive_timestamps_rejected(self):
+        self.assertEqual(self.reason(lambda r, p: p.update(issued_at="2026-11-04T10:03:00")),
+                         {"rejected_timing_invalid"})
+
+
+class PrivateReportTest(unittest.TestCase):
     def setUp(self):
-        self.rep = shadow.build(ledger(), MV, date(2026, 11, 1), date(2026, 11, 30), seed=7)
+        self.rep = build(ledger())
 
     def test_admission(self):
         a = self.rep["admission"]
         self.assertEqual((a["eligible"], a["void"], a["pending"], a["duplicate_or_unkeyed"]),
-                         (58, 1, 1, 1))
+                         (298, 1, 1, 1))
 
     def test_blend_endpoints(self):
         self.assertAlmostEqual(shadow.blend(0.8, 0.6, 1.0), 0.8)
@@ -84,23 +138,112 @@ class ReportTest(unittest.TestCase):
 
     def test_holdout_is_chronological_60_40(self):
         h = self.rep["holdout"]
-        self.assertEqual((h["train_n"], h["test_n"]), (34, 24))
+        self.assertEqual((h["train_n"], h["test_n"]), (178, 120))
         self.assertIn(h["fitted_w_model"], shadow.FIT_GRID)
         rows, _ = shadow.settled_rows(ledger(), MV, date(2026, 11, 1), date(2026, 11, 30))
         self.assertEqual([r["t"] for r in rows], sorted(r["t"] for r in rows))
 
     def test_bootstrap_deterministic_with_seed(self):
-        again = shadow.build(ledger(), MV, date(2026, 11, 1), date(2026, 11, 30), seed=7)
+        again = build(ledger())
         self.assertEqual(json.dumps(self.rep, sort_keys=True), json.dumps(again, sort_keys=True))
         ci = self.rep["sections"]["prime"]["roi_day_bootstrap_95"]
         self.assertLessEqual(ci["lower"], ci["upper"])
 
     def test_no_names_or_row_level_values(self):
-        out = json.dumps(self.rep) + shadow.markdown(self.rep, MV, "a", "b", "abc")
-        for s in ("Secret", "Weird", "Cup", "2026-11-0"):
+        out = json.dumps(self.rep)
+        for s in ("Secret", "Weird", "Cup", "2026-11-0", "ev1"):
             self.assertNotIn(s, out)
         self.assertEqual(set(self.rep["competitions"]), {"challenger", "other"})
         self.assertTrue(self.rep["top_what_if"]["limitation_published_rows_only"])
+
+    def test_small_population_fully_suppressed(self):
+        rep = build(ledger(40))
+        for key in ("overall", "holdout", "sections", "competitions", "top_what_if"):
+            self.assertEqual(rep[key], shadow.SUPPRESSED)
+        self.assertEqual(rep["admission"]["eligible"], 38)
+
+    def test_segment_below_threshold_suppressed(self):
+        led = ledger()
+        for i, rec in enumerate(led[:-1]):
+            if i % 3 == 2 and i > 120:  # leave ~40 prime rows
+                rec["market_publications"][0]["section"] = "value"
+        rep = build(led)
+        self.assertEqual(rep["sections"]["prime"], shadow.SUPPRESSED)
+        self.assertIsInstance(rep["sections"]["value"], dict)
+
+    def test_complement_below_threshold_suppressed(self):
+        """A segment whose complement is < 50 would be recoverable by differencing."""
+        led = ledger(120)
+        for i, rec in enumerate(led[:-1]):
+            if i >= 30:
+                rec["competition"] = "Challenger"
+        rep = build(led)
+        self.assertGreaterEqual(rep["admission"]["eligible"], 100)
+        self.assertEqual(rep["competitions"]["challenger"], shadow.SUPPRESSED)
+        self.assertEqual(rep["competitions"]["other"], shadow.SUPPRESSED)
+        self.assertFalse(shadow.publishable_segment(80, 118))
+        self.assertTrue(shadow.publishable_segment(50, 100))
+
+    def test_every_published_group_meets_threshold(self):
+        def walk(v):
+            if isinstance(v, dict):
+                if "n" in v:
+                    self.assertGreaterEqual(v["n"], shadow.MIN_REPORTABLE_N)
+                for c in v.values():
+                    walk(c)
+        walk(self.rep)
+
+    def test_schema_rejects_unexpected_strings(self):
+        bad = copy.deepcopy(self.rep)
+        bad["sections"]["prime"] = "Secret Player Name"
+        with self.assertRaises(shadow.AuditUnavailable):
+            shadow.aggregate_schema(shadow._unsuppress(bad), shadow.REPORT_FIELDS)
+
+
+class PublicFormatTest(unittest.TestCase):
+    def test_public_summary_counts_only(self):
+        rep = build(ledger())
+        pub = shadow.public_summary(rep["admission"], "abcdef123456")
+        md = shadow.public_markdown(pub, MV, "2026-11-01", "2026-11-30")
+        self.assertEqual(set(pub), {"status", "ledger_sha256_prefix", "eligible",
+                                    "rejected_by_reason", "not_admitted"})
+        self.assertEqual(pub["eligible"], 298)
+        for value in list(pub["rejected_by_reason"].values()) + list(pub["not_admitted"].values()):
+            self.assertIs(type(value), int)
+        for forbidden in ("brier", "roi", "hit", "log_loss", "mean", "Secret", "0.", "w_"):
+            self.assertNotIn(forbidden, md.lower() if forbidden.islower() else md)
+
+    def test_cli_writes_private_file_and_prints_nothing(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            data = json.dumps(ledger()).encode()
+            (Path(d) / "ledger.json").write_bytes(data)
+            orig = (shadow.pinned_assets, shadow.verify_bundle)
+            shadow.pinned_assets = lambda: {"ledger.json": (1, len(data), "f" * 64)}
+            shadow.verify_bundle = lambda *a: None
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    shadow.cli(["--model-version", MV, "--since", "2026-11-01", "--until", "2026-11-30",
+                                "--ledger-dir", d, "--out", f"{d}/p/private.json",
+                                "--public-out", f"{d}/p/public.md"])
+            finally:
+                shadow.pinned_assets, shadow.verify_bundle = orig
+            self.assertEqual(out.getvalue(), "")
+            private = json.loads(Path(f"{d}/p/private.json").read_text())
+            self.assertIn("brier", json.dumps(private["overall"]))
+            self.assertNotIn("brier", Path(f"{d}/p/public.md").read_text())
+
+
+class WorkflowTest(unittest.TestCase):
+    def test_no_artifact_and_private_destination(self):
+        wf = (ROOT / ".github/workflows/market-anchor-shadow.yml").read_text()
+        self.assertNotIn("upload-artifact", wf)
+        self.assertIn("DATA_REPO: BackstageTalks/tbt-data", wf)
+        self.assertIn('test "$state" = "true,true"', wf)
+        self.assertIn("cmp -s", wf)
+        self.assertNotIn(">> \"$GITHUB_STEP_SUMMARY\"\n          python", wf)
 
 
 if __name__ == "__main__":
