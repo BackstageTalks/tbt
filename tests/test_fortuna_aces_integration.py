@@ -2,20 +2,26 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import timedelta
+from datetime import date, timedelta
+import hashlib
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "api"), str(ROOT / "tests")]
 
 from ace_working_odds import selected_ace_odds, verified_ace_odds
-from fortuna_aces_quotes import attach_prices
-from test_fortuna_aces_quotes import card, report, MORNING, DAY
+from archive_fortuna_aces import archive
+from fortuna_aces_capture import INDEX, ORIGIN, collect
+from fortuna_aces_quotes import ARCHIVE_PREFIX, DATA_REPO, attach_prices, load_evening_report
+from test_archive_fortuna_aces import FakeGitHub
+from test_fortuna_aces_quotes import archive_name, card, html, report, CAPTURE, MORNING, DAY, URL
 from tbt.services.ace_ou_evidence import FIELD
 from tbt.services.market_selection import annotate_market_publication_candidates
 from tbt.services.publication import (
@@ -55,6 +61,100 @@ def issued_fixture(priced=None):
     if (prepared_count, issued_count) != (1, 1):
         raise AssertionError("Fixture publication must pass normal prepare/confirm gates")
     return feed, confirmed
+
+
+class FortunaCaptureArchiveIntegration(unittest.TestCase):
+    def collect_inventory(self, details, catalogs, *, stop_after_pacing=False):
+        categories = [f"{ORIGIN}/stavkovanie/tenis/test-cat-{n}?tab=matches"
+                      for n in range(catalogs - 1)]
+        selected = [URL, *(f"{URL}-{n}" for n in range(1, details))]
+        index = ''.join(f'<a href="{url}">Fixture</a>' for url in categories + selected)
+        finished = ('<div data-testing-selector="DetailPage">'
+                    '<section data-testing-selector="FinishedMatchSubpage">'
+                    '<div data-testing-selector="EmptyStateCard"></div></section></div>')
+        def get(url):
+            if url == INDEX:
+                return index
+            if url in categories:
+                return ""
+            if url in selected:
+                return html() if url == URL else finished
+            self.fail("Synthetic capture must not access any other URL")
+        kwargs = dict(get=get, now=CAPTURE, sleep_seconds=0)
+        if not stop_after_pacing:
+            return collect(date.fromisoformat(DAY), **kwargs)
+        clock = [0.]
+        def sleep(seconds):
+            clock[0] += seconds
+        with patch("fortuna_aces_capture.clock.monotonic", side_effect=lambda: clock[0]), patch("fortuna_aces_capture.clock.sleep", side_effect=sleep):
+            return collect(date.fromisoformat(DAY), **{**kwargs, "sleep_seconds": 0.6, "max_seconds": 1})
+
+    def archive_then_load(self, capture, *, old_archive_listed=False):
+        from datetime import datetime
+        terminal = datetime.fromisoformat(capture["completed_at"])
+        filename = archive_name(7, terminal=terminal)
+        folder = f"{ARCHIVE_PREFIX}/{DAY}"
+        fake = FakeGitHub(path=f"{folder}/{filename}", blob=True)
+        with TemporaryDirectory() as work:
+            path = Path(work) / "report.json"
+            raw = (json.dumps(capture, ensure_ascii=False) + "\n").encode()
+            path.write_bytes(raw)
+            receipt = archive(path, repo=DATA_REPO, run_id=7, attempt=1, runner=fake)
+        self.assertEqual(receipt["status"], "PERSISTED_VERIFIED_READBACK")
+        self.assertEqual(receipt["sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(fake.saved, raw)
+        self.assertEqual(len(fake.puts), 1)
+        def read(args):
+            self.assertNotIn("PUT", args)
+            if args[-1] == f"repos/{DATA_REPO}/contents/{folder}":
+                entries = [{"name": filename, "type": "file"}]
+                if old_archive_listed:
+                    entries.append({"name": archive_name(9, terminal=terminal - timedelta(seconds=1)),
+                                    "type": "file"})
+                return json.dumps(entries).encode()
+            if "/contents/" in args[-1]:
+                self.assertTrue(args[-1].endswith("/" + filename), "never revive an older price")
+            return fake(args)
+        return load_evening_report(betting_day=DAY, now=MORNING, runner=read)
+
+    def test_complete_large_capture_is_archived_read_back_and_attaches(self):
+        for details, catalogs in ((125, 9), (200, 13)):
+            with self.subTest(details=details, catalogs=catalogs):
+                capture = self.collect_inventory(details, catalogs)
+                self.assertEqual((capture["detail_requests"], capture["catalog_requests"],
+                                  capture["provider_requests"]), (details, catalogs, details + catalogs))
+                self.assertFalse(capture["coverage_truncated"])
+                self.assertEqual(capture["exact_aces_pairs"], 1)
+                loaded, status = self.archive_then_load(capture)
+                self.assertEqual(status, "loaded")
+                selected = card()
+                rows, counts = attach_prices([selected], loaded, now=MORNING, betting_day=DAY)
+                self.assertEqual(counts["matched_aces"], 1)
+                self.assertEqual((rows[0]["odds_source"], rows[0]["provider_id"], rows[0]["odds"]),
+                                 ("fortuna_sk", 4, 1.90))
+                self.assertIsNone(selected["odds"])
+
+    def test_impossible_counts_or_partial_coverage_do_not_revive_older_prices(self):
+        capture = self.collect_inventory(125, 9)
+        deadline = self.collect_inventory(2, 1, stop_after_pacing=True)
+        self.assertEqual(deadline["errors"][0]["reason"], "capture_time_budget_exceeded")
+        self.assertEqual(deadline["exact_aces_pairs"], 1)
+        self.assertTrue(deadline["coverage_truncated"])
+        for bad in (
+            {**capture, "detail_requests": 201, "provider_requests": 210},
+            {**capture, "catalog_requests": 14, "provider_requests": 139},
+            {**capture, "provider_requests": 135},
+            {**capture, "coverage_truncated": True},
+            self.collect_inventory(201, 1), deadline,
+        ):
+            with self.subTest(details=bad["detail_requests"], catalogs=bad["catalog_requests"],
+                              total=bad["provider_requests"], status=bad["status"]):
+                loaded, status = self.archive_then_load(bad, old_archive_listed=True)
+                self.assertEqual((loaded, status), (None, "invalid_latest_snapshot"))
+                selected = card()
+                rows, counts = attach_prices([selected], loaded, now=MORNING, betting_day=DAY)
+                self.assertEqual(counts["matched_aces"], 0)
+                self.assertEqual(rows, [selected])
 
 
 class FortunaPublicationIntegration(unittest.TestCase):

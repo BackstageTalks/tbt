@@ -15,6 +15,7 @@ class FortunaWorkflow(unittest.TestCase):
         child = workflow('fortuna-aces.yml')
         triggers = child.get('on', child.get(True))
         self.assertIn('workflow_call', triggers)
+        self.assertIn('scripts/fortuna_aces_bounds.py', triggers['push']['paths'])
         self.assertNotIn('schedule', triggers)
         self.assertNotIn('repository_dispatch', triggers)
         evening = workflow('propline-evening-odds.yml')

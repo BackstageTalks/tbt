@@ -26,14 +26,14 @@ import unicodedata
 from urllib.parse import parse_qs, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
+from fortuna_aces_bounds import MAX_CATEGORIES, MAX_EVENTS
+
 ORIGIN = "https://www.ifortuna.sk"
 INDEX = ORIGIN + "/stavkovanie/tenis?tab=matches"
 TZ = ZoneInfo("Europe/Bratislava")
 MAX_HTML_BYTES = 5_000_000
-MAX_EVENTS = 200
 DEFAULT_MAX_SECONDS = 300
 NEXT_DAY_MAX_SECONDS = 600
-MAX_CATEGORIES = 12
 SOURCE = "public_fortuna_sk"
 EVENT_ID = re.compile(r"ufo:mtch:[A-Za-z0-9-]+\Z")
 MARKET_ID = re.compile(r"ufo:mkt:[A-Za-z0-9-]+\Z")
