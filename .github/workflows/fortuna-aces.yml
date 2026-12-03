@@ -50,7 +50,7 @@ concurrency:
 jobs:
   capture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: ${{ inputs.target_window != 'today' && !inputs.allow_same_day && 14 || 8 }}
     # An optional provider must not make the parent morning run appear failed:
     # its once-per-day guard uses that conclusion to avoid another paid refresh.
     continue-on-error: ${{ inputs.optional || false }}
@@ -100,10 +100,12 @@ jobs:
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: |
-          args=(--target-day "$BETTING_DAY" --max-events 60 --out reports/fortuna-aces/odds.json
+          args=(--target-day "$BETTING_DAY" --out reports/fortuna-aces/odds.json
                 --private-scan-out "$RUNNER_TEMP/blinq-fortuna-ace-scan.json")
           if [[ "${ALLOW_SAME_DAY,,}" == 'true' || "$TARGET_WINDOW" == 'today' ]]; then
             args+=(--allow-same-day)
+          else
+            args+=(--max-seconds 600)
           fi
           python scripts/fortuna_aces_capture.py "${args[@]}"
       - name: Create immutable private evidence and verify exact read-back
