@@ -16,7 +16,7 @@ MAX_DISPERSION = .20
 MAX_PRICE_AGE = timedelta(hours=3)
 PROVENANCE_FIELDS = (
     "odds_source", "odds_bookmaker", "odds_bookmakers", "odds_bookmaker_count",
-    "odds_market_median", "odds_market_dispersion", "odds_price_at",
+    "odds_market_median", "odds_market_dispersion", "odds_price_at", "odds_price_latest_at",
     "odds_provider_event_id", "odds_price_basis", "odds_reference_median",
     "odds_source_id",
 )
@@ -59,6 +59,11 @@ def quote_time(row):
 def oldest_time(values):
     times = list(values)
     return min(times).isoformat() if times and all(t is not None for t in times) else None
+
+
+def newest_time(values):
+    times = list(values)
+    return max(times).isoformat() if times and all(t is not None for t in times) else None
 
 
 def decimal(value):
@@ -166,6 +171,7 @@ def representative_h2h(payload, row, *, captured_at, provider_event_id):
         "odds_market_dispersion": {"player1": spread[0], "player2": spread[1]},
         "odds_reference_median": {"player1": all_med[0], "player2": all_med[1]},
         "odds_price_at": oldest_time(t for b in classical for _, t in b[1]),
+        "odds_price_latest_at": newest_time(t for b in classical for _, t in b[1]),
         "odds_price_basis": "classical_median" if len(labels) > 1 else "single_classical_book",
         "odds_provider_event_id": str(provider_event_id),
     }

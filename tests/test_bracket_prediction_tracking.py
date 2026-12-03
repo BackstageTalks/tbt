@@ -557,7 +557,7 @@ def test_tournament_yield_freezes_selected_side_and_uses_only_priced_settlements
     snapshot, events = fixture(4)
     feed = {"upcoming": [{"event_id": str(i), "player1": {"id": "20"}, "player2": {"id": "10"},
                           "match_winner_market": {"player1_odds": 1.4, "player2_odds": 2.6,
-                                                  "odds_price_at": NOW.isoformat()}} for i in (1, 2, 4)]}
+                                                  "odds_price_at": NOW.isoformat(), "odds_price_latest_at": NOW.isoformat()}} for i in (1, 2, 4)]}
     update(snapshot, events, feed=feed)
     receipt_fixture(snapshot)
     update(snapshot, statuses={"1": terminal(), "2": terminal("20", status="loss"), "3": terminal()}, at=END)
@@ -585,7 +585,7 @@ def test_imminent_qualifier_gets_only_slot_and_both_propline_prices():
     events["2"]["scheduled_at"] = (NOW + timedelta(minutes=20)).isoformat()
     row = {"event_id": "2", "fixture": {"player1": {"id": "20"}, "player2": {"id": "10"}},
            "match_winner_market": {"source": "propline", "player1_odds": 1.65,
-                                   "player2_odds": 2.4, "odds_price_at": NOW.isoformat()}}
+                                   "player2_odds": 2.4, "odds_price_at": NOW.isoformat(), "odds_price_latest_at": NOW.isoformat()}}
     remaining = iter([True, False])
     bracket.update_bracket_predictions(snapshot, {"upcoming": [row]}, events, {},
                                        lambda *_: forecast(), lambda: NOW, lambda: next(remaining))
@@ -603,7 +603,7 @@ def test_draw_only_prediction_with_optional_provider_quote(price):
         if price:
             return {"player1": event["homeTeam"], "player2": event["awayTeam"],
                     "match_winner_market": {"player1_odds": price, "player2_odds": 1.7,
-                                            "odds_price_at": NOW.isoformat()}}
+                                            "odds_price_at": NOW.isoformat(), "odds_price_latest_at": NOW.isoformat()}}
 
     bracket.update_bracket_predictions(snapshot, {}, events, {}, lambda *_: forecast(),
                                        lambda: NOW, lambda: True, fetch_prices=fetch)
@@ -641,10 +641,11 @@ def test_retry_existing_pick_on_next_propline_board_then_settle_with_later_price
     for player, name in zip(match["players"], ["Alpha First", "Beta Second"]):
         player["name"] = name
     later = NOW + timedelta(minutes=5)
+    quoted = (NOW + timedelta(minutes=4)).isoformat()
     board = [{"id": "999", "home_team": "Beta Second", "away_team": "Alpha First",
               "commence_time": START.isoformat(), "bookmakers": [{"key": "pinnacle", "markets": [
-                  {"key": "h2h", "outcomes": [{"name": "Beta Second", "price": 1.65},
-                                               {"name": "Alpha First", "price": 2.4}]}]}]}]
+                  {"key": "h2h", "outcomes": [{"name": "Beta Second", "price": 1.65, "updated_at": quoted},
+                                               {"name": "Alpha First", "price": 2.4, "updated_at": quoted}]}]}]}]
 
     class Client:
         def get(self, path, params):
@@ -677,7 +678,7 @@ def _price_row(**market):
     (NOW + timedelta(seconds=1), None),
 ])
 def test_market_price_age_and_cutoff_boundaries(stamp, expected):
-    row = _price_row(odds_price_at=stamp.isoformat())
+    row = _price_row(odds_price_at=stamp.isoformat(), odds_price_latest_at=stamp.isoformat())
     assert bracket._fixture_price([row], ["10", "20"], "10", NOW) == expected
 
 
@@ -687,8 +688,9 @@ def test_naive_source_time_is_rejected():
 
 
 def test_stale_quote_is_ignored_when_a_fresh_one_exists():
-    stale = _price_row(odds_price_at=(NOW - timedelta(hours=8)).isoformat(), player2_odds=3.0)
-    fresh = _price_row(odds_price_at=(NOW - timedelta(hours=1)).isoformat())
+    old, new = (NOW - timedelta(hours=8)).isoformat(), (NOW - timedelta(hours=1)).isoformat()
+    stale = _price_row(odds_price_at=old, odds_price_latest_at=old, player2_odds=3.0)
+    fresh = _price_row(odds_price_at=new, odds_price_latest_at=new)
     assert bracket._fixture_price([stale, fresh], ["10", "20"], "10", NOW) == 2.25
 
 
@@ -697,3 +699,58 @@ def test_publication_issued_after_cutoff_cannot_price():
            "market_publications": [{"market": "match_winner", "selection_id": "10", "odds": 2.4,
                                     "issued_at": (NOW + timedelta(minutes=1)).isoformat()}]}
     assert bracket._fixture_price([row], ["10", "20"], "10", NOW) is None
+
+
+def test_one_side_after_cutoff_rejects_the_pair():
+    row = _price_row(odds_price_at=(NOW - timedelta(hours=1)).isoformat(),
+                     odds_price_latest_at=(NOW + timedelta(seconds=1)).isoformat())
+    assert bracket._fixture_price([row], ["10", "20"], "10", NOW) is None
+    assert bracket._paired_market([row], ["10", "20"], NOW) is None
+
+
+def test_player_prices_come_from_one_observation_only():
+    t = (NOW - timedelta(hours=1)).isoformat()
+    full = _price_row(odds_price_at=t, odds_price_latest_at=t)
+    paired = bracket._paired_market([full], ["10", "20"], NOW)
+    assert paired["prices"] == {"20": 1.7, "10": 2.25}
+    half = _price_row(odds_price_at=t, odds_price_latest_at=t, player1_odds=None)
+    assert bracket._paired_market([half], ["10", "20"], NOW) is None
+
+
+@pytest.mark.parametrize("quote,expected", [
+    ({"captured_at": NOW.isoformat(), "prices": {"10": 2.4}}, None),  # legacy retry, no source time
+    ({"captured_at": NOW.isoformat(), "prices": {"10": 2.4},
+      "odds_price_at": (NOW - timedelta(hours=7)).isoformat(),
+      "odds_price_latest_at": (NOW - timedelta(hours=1)).isoformat()}, None),  # one side too old
+    ({"captured_at": NOW.isoformat(), "prices": {"10": 2.4},
+      "odds_price_at": (NOW - timedelta(hours=1)).isoformat(),
+      "odds_price_latest_at": (NOW - timedelta(minutes=1)).isoformat()}, 2.4),
+])
+def test_stored_retry_quote_needs_source_times_and_is_not_rewritten(quote, expected):
+    rec = {"predicted_winner_id": "10", "scheduled_at": START.isoformat(), "prematch_quote": dict(quote)}
+    assert bracket.prediction_price(rec) == expected
+    assert rec["prematch_quote"] == quote
+
+
+def test_retry_without_source_time_keeps_result_but_adds_no_yield():
+    from retry_bracket_prices import retry
+    snapshot, events = fixture()
+    update(snapshot, events)
+    receipt_fixture(snapshot)
+    match = snapshot["tournaments"][0]["draws"][0]["rounds"][0]["matches"][0]
+    for player, name in zip(match["players"], ["Alpha First", "Beta Second"]):
+        player["name"] = name
+    board = [{"id": "999", "home_team": "Beta Second", "away_team": "Alpha First",
+              "commence_time": START.isoformat(), "bookmakers": [{"key": "pinnacle", "markets": [
+                  {"key": "h2h", "outcomes": [{"name": "Beta Second", "price": 1.65},
+                                               {"name": "Alpha First", "price": 2.4}]}]}]}]
+
+    class Client:
+        def get(self, path, params):
+            return board
+
+    retry(snapshot, Client(), lambda: NOW + timedelta(minutes=5))
+    assert bracket.prediction_price(record(snapshot)) is None
+    update(snapshot, statuses={"1": terminal()}, at=END)
+    summary = visible(snapshot)["prediction_summary"]
+    assert summary["evaluated"] == 1 and summary["yield_sample"] == 0
