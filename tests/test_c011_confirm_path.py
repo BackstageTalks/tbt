@@ -194,3 +194,151 @@ def test_flag_off_snapshot_is_unchanged():
     assert "prepared_offer_day" not in build_daily_offer_snapshot(legacy, now=now)
     assert build_confirmed_daily_offer_snapshot(legacy, ledger, now=now) == \
         build_confirmed_daily_offer_snapshot(legacy, ledger, now=now, offer_day_now=None)
+
+
+# --- Codex review #2035 follow-ups -------------------------------------------
+
+def nxt(day, n=1):
+    return (datetime.fromisoformat(day) + timedelta(days=n)).date().isoformat()
+
+
+@pytest.mark.parametrize("day", DAYS)
+def test_offer_clock_rejects_day_not_immediately_next_to_real_now(day):
+    feed, _, _ = scenario(day)
+    # D+2 marker with a valid-looking 05:44 generation while real now is D-1.
+    far = {**feed, "prepared_offer_day": nxt(day),
+           "generated_at": local(nxt(day), "05:44:00").isoformat()}
+    now = local(day, "05:52:00")
+    assert prepared_offer_clock(far, now) is now
+    later = local(day, "06:30:00")
+    assert prepared_offer_clock(far, later) is later
+    # Real now in D-2's betting day: D is not the immediately next day.
+    early = local(prev(day), "05:52:00")
+    assert prepared_offer_clock(feed, early) is early
+    # Future-dated generation relative to the real clock.
+    future = {**feed, "generated_at": local(day, "05:58:00").isoformat()}
+    probe = local(day, "05:45:00")
+    assert prepared_offer_clock(future, probe) is probe
+    # Window boundaries: 05:00:00 inclusive, 06:00:00 exclusive.
+    edge = {**feed, "generated_at": local(day, "05:00:00").isoformat()}
+    assert prepared_offer_clock(edge, local(day, "05:01:00")) == local(day, "06:00:00")
+    late = {**feed, "generated_at": local(day, "06:00:00").isoformat()}
+    probe = local(day, "05:59:00")
+    assert prepared_offer_clock(late, probe) is probe
+
+
+@pytest.mark.parametrize("day", DAYS)
+def test_feed_and_telegram_reject_far_prepared_day(day):
+    from tbt.services.feed import prepared_offer_fresh
+    feed, _, ledger = scenario(day)
+    gen = local(day, "05:44:00")
+    assert prepared_offer_fresh(feed, day, gen, now=local(day, "05:50:00"))
+    assert prepared_offer_fresh(feed, day, gen, now=local(day, "07:00:00"))
+    assert not prepared_offer_fresh(feed, day, gen, now=local(prev(day), "05:50:00"))
+    assert not prepared_offer_fresh(feed, day, gen, now=local(day, "05:30:00"))
+    now = local(day, "05:52:00")
+    snap = build_confirmed_daily_offer_snapshot(
+        feed, ledger, now=now, offer_day_now=prepared_offer_clock(feed, now))
+    with pytest.raises(RuntimeError, match="Wrong betting day"):
+        tg.select_groups(snap, C, local(nxt(day), "06:20:00"))
+
+
+@pytest.mark.parametrize("day", DAYS)
+def test_readback_target_day_check(day):
+    import verify_live_serving_readback as rb
+    feed, _, _ = scenario(day)
+    now = local(day, "05:52:00")
+    assert rb.expected_target_day(feed, prev(day), now=now) == day
+    with pytest.raises(ValueError):
+        rb.expected_target_day({**feed, "prepared_offer_day": nxt(day),
+                                "generated_at": local(nxt(day), "05:44:00").isoformat()},
+                               prev(day), now=now)
+    legacy = {k: v for k, v in feed.items() if k != "prepared_offer_day"}
+    assert rb.expected_target_day(legacy, prev(day), now=now) == prev(day)
+    with pytest.raises(ValueError):
+        rb.expected_target_day({**legacy, "generated_at": local(prev(day), "05:44:00").isoformat()},
+                               prev(day), now=now)
+    with pytest.raises(ValueError, match="verifier clock"):
+        rb.expected_target_day(feed, day, now=now)
+
+
+@pytest.mark.parametrize("day", DAYS)
+def test_flag_off_marker_does_not_move_confirm_clock(day, monkeypatch):
+    import confirm_prediction_publication as confirm
+    feed, _, _ = scenario(day)
+    now = local(day, "05:52:00")
+    monkeypatch.delenv("TBT_MORNING_EARLY_PUBLICATION", raising=False)
+    assert not confirm.early_publication_enabled()
+    monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", "true")
+    assert confirm.early_publication_enabled()
+
+
+@pytest.mark.parametrize("day", ["2026-12-02", "2027-07-02"])
+def test_publish_predictions_early_path_direct(tmp_path, monkeypatch, match_factory, day):
+    """Drive pipeline._publish_predictions at a frozen 05:44 for ON/OFF/absent."""
+    import json
+    from dataclasses import replace as dc_replace
+    from types import SimpleNamespace
+    import numpy as np
+    import pipeline
+    import prepare_feed
+    from tbt.services.engine import predict
+
+    clock = local(day, "05:44:00")
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock if tz is None else clock.astimezone(tz)
+
+    outputs = {}
+    for flag in ("true", "false", None):
+        assets = {}
+
+        class LocalRelease:
+            def __init__(self, repo, tag, directory):
+                self.repository, self.tag, self.directory = repo, tag, directory
+                directory.mkdir(parents=True, exist_ok=True)
+
+            def _asset_names(self):
+                return set(assets)
+
+            def download(self, **kwargs):
+                for k, v in assets.items():
+                    (self.directory / k).write_text(v)
+
+            def upload_bundle(self, paths, before_upload=None, **kwargs):
+                if before_upload:
+                    before_upload()
+                assets.update({p.name: p.read_text() for p in paths if p.suffix == ".json"})
+
+        if flag is None:
+            monkeypatch.delenv("TBT_MORNING_EARLY_PUBLICATION", raising=False)
+        else:
+            monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", flag)
+        monkeypatch.setenv("MORNING_REFRESH", "true")
+        monkeypatch.setenv("GH_TOKEN", "local-fixture")
+        monkeypatch.setattr(pipeline, "datetime", Frozen)
+        monkeypatch.setattr(pipeline, "ReleaseStore", LocalRelease, raising=False)
+        monkeypatch.setattr(pipeline, "_remote_daily_offer_snapshot", lambda repo: None)
+        monkeypatch.setattr(prepare_feed, "_read_confirmed_telegram_state",
+                            lambda repo: {"schema": 1, "attempts": {}})
+        model = SimpleNamespace(version="smoke",
+                                predict_proba=lambda frame: np.full(len(frame), .7))
+        fixture = dc_replace(match_factory("offer", "A", "B", None),
+                             scheduled_at=local(day, "12:00:00"))
+        predictions = predict(model, [], [fixture], clock)
+        store = LocalRelease("local", "fixture", tmp_path / f"m-{flag}")
+        pipeline._publish_predictions(store, [], predictions, [], model, {}, [fixture],
+                                      morning_refresh=True)
+        outputs[flag] = dict(assets)
+    on_feed = json.loads(outputs["true"]["feed.json"])
+    on_snap = json.loads(outputs["true"]["daily_offer_snapshot.json"])
+    assert on_feed["prepared_offer_day"] == day
+    assert on_snap["betting_day"] == day
+    assert on_snap["generated_at"] == clock.astimezone(timezone.utc).isoformat()
+    off_feed = json.loads(outputs["false"]["feed.json"])
+    assert "prepared_offer_day" not in off_feed
+    assert json.loads(outputs["false"]["daily_offer_snapshot.json"])["betting_day"] == prev(day)
+    # Flag OFF is byte-identical to the flag being absent (pre-C-011 behaviour).
+    assert outputs["false"] == outputs[None]

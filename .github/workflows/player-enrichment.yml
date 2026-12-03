@@ -178,6 +178,8 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+      # C-011 early publication: OFF unless the repository variable is exactly 'true'.
+      TBT_MORNING_EARLY_PUBLICATION: ${{ vars.TBT_MORNING_EARLY_PUBLICATION == 'true' && 'true' || 'false' }}
 
     steps:
       - uses: actions/checkout@v4

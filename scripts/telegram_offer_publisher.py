@@ -245,7 +245,7 @@ def select_groups(x,c,now):
     # C-011: an early (05:00-06:00) generation is accepted only via the same
     # strictly validated prepared_offer_day rule as the member feed.
     if (x.get("betting_day")!=today or generated>now+timedelta(minutes=5)
-            or (day(generated)!=today and not prepared_offer_fresh(x,today,generated))):
+            or (day(generated)!=today and not prepared_offer_fresh(x,today,generated,now=now))):
         raise RuntimeError("Wrong betting day")
     got={};seen=set()
     for k,key in SECTIONS.items():

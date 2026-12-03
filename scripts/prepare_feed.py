@@ -27,6 +27,7 @@ from tbt.services.publication import (
     prepared_offer_clock,
 )
 from telegram_offer_publisher import verify_frozen_daily_offer
+from morning_clock import early_publication_enabled
 
 
 PREDICTION_ASSETS = {"feed.json", "ledger.json"}
@@ -723,7 +724,8 @@ def main() -> None:
             telegram_state = _read_confirmed_telegram_state(repository)
             fence_now = datetime.now(timezone.utc)
             # C-011: a pre-06:00 prepared offer is fenced against its own day.
-            offer_now = prepared_offer_clock(payload, fence_now)
+            offer_now = (prepared_offer_clock(payload, fence_now)
+                         if early_publication_enabled() else fence_now)
             print("Exact Telegram sent/reserved offer fence:", json.dumps(
                 verify_frozen_daily_offer(
                     build_confirmed_daily_offer_snapshot(

@@ -369,7 +369,9 @@ def main(argv=None):
     now = datetime.now(timezone.utc)
     # C-011: betting-day attribution for a pre-06:00 prepared offer uses the
     # prepared day's opening; issued_at stays the real confirmation time.
-    offer_now = prepared_offer_clock(deployed_feed, now)
+    # Flag OFF: a stray marker never moves the target day.
+    offer_now = (prepared_offer_clock(deployed_feed, now)
+                 if early_publication_enabled() else now)
     prepared = offer_now is not now
     confirmed = confirm_publication(
         ledger,
@@ -413,6 +415,11 @@ def main(argv=None):
     run_id = str(os.getenv("GITHUB_RUN_ID") or "")
     if run_id.isdecimal() and int(run_id) > 0:
         daily_snapshot["final_offer"]["issuer_run_id"] = int(run_id)
+    if args.check_offer_starts:
+        # Gate BEFORE the snapshot/ledger become visible and before authority
+        # sync: a row issued at/after its start (or before 06:01) aborts here.
+        from offer_start_check import emit_offer_start_check
+        emit_offer_start_check(daily_snapshot, confirmed)
     write_json(directory / "daily_offer_snapshot.json", daily_snapshot)
     store.upload_bundle([
         directory / "ledger.json",

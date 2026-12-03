@@ -13,3 +13,14 @@ Oprava: `prepared_offer_clock` (publication.py) = 06:00 dňa D iba pre striktne 
 **Riziko:** D snapshot nahradí D-1 snapshot o 05:5x namiesto 06:0x (D-1 riadky ostávajú v ledgeri, feede a D-1 authority). Prepínač ostáva vypnutý.
 
 **Rollback:** revert PR; pri vypnutom prepínači feed bez `prepared_offer_day` → `prepared_offer_clock` vracia `now`, správanie nezmenené.
+
+## Oprava podľa Codex review #2035 (2026-12-03)
+
+- **Prepínač vo všetkých job-och:** `TBT_MORNING_EARLY_PUBLICATION` (iba presne `true`) je teraz aj v `deploy` job-e `data.yml` (spúšťa `prepare_feed`, readback a `confirm`), v `deploy` job-e `player-enrichment.yml` a v `ui-hotfix-deploy.yml`. Regresná poistka v confirm sa tak pri zapnutom prepínači naozaj aktivuje. Premenná sa nemení.
+- **Readback cieľového dňa:** `verify_live_serving_readback.py --require-target-day` (v `data.yml` iba pri zapnutom prepínači): feed s `prepared_offer_day` musí byť striktne platný pre presne ten deň voči reálnemu času; feed bez neho musí byť generovaný v obsluhovanom stávkovom dni. Aktuálnosť starého dňa pred 06:00 už nestačí.
+- **Prísny deň D:** `prepared_offer_fresh(..., now=)` vyžaduje, aby D bol aktuálny alebo bezprostredne nasledujúci stávkový deň voči reálnemu `now` a generácia nebola v budúcnosti; `prepared_offer_clock` navyše vyžaduje reálny deň presne D-1. D+2, D-2, budúca generácia a hranice 05:00/06:00 testované. Rovnaké pravidlo vo `visible_feed` aj Telegram `select_groups`.
+- **OFF s markerom:** confirm a `prepare_feed` používajú prepared clock iba pri zapnutom prepínači; inak presne `now`.
+- **Start-check pred zobrazením:** pri `--check-offer-starts` confirm spustí `emit_offer_start_check` na lokálnom snapshote ešte pred uploadom ledgeru/snapshotu a pred sync autority (pôvodná kontrola po readbacku ostáva).
+- **Priamy test `_publish_predictions`:** zmrazený čas 05:44 (CET aj CEST), ON → feed `prepared_offer_day=D`, snapshot D, reálny `generated_at`; OFF → bez markera, snapshot D-1, bajtovo zhodné s neprítomným prepínačom.
+
+**Testy:** `tests/test_c011_confirm_path.py` 51 passed; súvisiace sady (r55, Telegram, issued authority, morning*, deploy-current, dry morning, feed freshness, offer start check, serving readback, workflow kontrakty) 445 passed. Nie je to živý beh; prepínač ostáva vypnutý.

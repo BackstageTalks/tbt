@@ -785,7 +785,8 @@ def prepared_offer_clock(payload, now, *, timezone_name="Europe/Bratislava", sta
 
     Returns the opening 06:00 local instant of ``prepared_offer_day`` only when
     the payload is a strictly valid early generation for that day AND the real
-    clock is still in the previous betting day. Otherwise returns ``now``
+    clock is still in exactly the previous betting day (D-1, never D-2 or
+    earlier) and the generation is not future-dated. Otherwise returns ``now``
     unchanged, so payloads without ``prepared_offer_day`` (flag OFF) behave
     exactly as before. Never used for ``issued_at`` timestamps.
     """
@@ -798,12 +799,15 @@ def prepared_offer_clock(payload, now, *, timezone_name="Europe/Bratislava", sta
             str(payload.get("generated_at") or "").replace("Z", "+00:00"))
     except ValueError:
         return now
-    if (not prepared_offer_fresh(payload, prepared, generated,
-                                 timezone_name=timezone_name, start_hour=start_hour)
-            or _current_betting_day(now, timezone_name=timezone_name,
-                                    start_hour=start_hour) >= prepared):
+    if not isinstance(now, datetime) or now.tzinfo is None:
+        return now
+    if not prepared_offer_fresh(payload, prepared, generated, now=now,
+                                timezone_name=timezone_name, start_hour=start_hour):
         return now
     opening = datetime.fromisoformat(prepared).date()
+    if _current_betting_day(now, timezone_name=timezone_name, start_hour=start_hour) \
+            != (opening - timedelta(days=1)).isoformat():
+        return now
     return datetime(opening.year, opening.month, opening.day, int(start_hour),
                     tzinfo=ZoneInfo(timezone_name)).astimezone(timezone.utc)
 
