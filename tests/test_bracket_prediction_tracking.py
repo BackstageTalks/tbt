@@ -663,3 +663,37 @@ def test_retry_existing_pick_on_next_propline_board_then_settle_with_later_price
     assert visible(snapshot)["prediction_summary"]["yield_units"] == 1.4
     record(snapshot)["settlement_evidence"]["actual_started_at"] = later.isoformat()
     assert bracket.prediction_price(record(snapshot)) is None
+
+
+def _price_row(**market):
+    return {"event_id": "1", "player1": {"id": "20"}, "player2": {"id": "10"},
+            "match_winner_market": {"player1_odds": 1.7, "player2_odds": 2.25, **market}}
+
+
+@pytest.mark.parametrize("stamp,expected", [
+    (NOW - timedelta(hours=6), 2.25),  # exact max-age boundary is accepted
+    (NOW - timedelta(hours=6, seconds=1), None),
+    (NOW, 2.25),  # exact cutoff is accepted
+    (NOW + timedelta(seconds=1), None),
+])
+def test_market_price_age_and_cutoff_boundaries(stamp, expected):
+    row = _price_row(odds_price_at=stamp.isoformat())
+    assert bracket._fixture_price([row], ["10", "20"], "10", NOW) == expected
+
+
+def test_naive_source_time_is_rejected():
+    row = _price_row(odds_price_at=NOW.replace(tzinfo=None).isoformat())
+    assert bracket._fixture_price([row], ["10", "20"], "10", NOW) is None
+
+
+def test_stale_quote_is_ignored_when_a_fresh_one_exists():
+    stale = _price_row(odds_price_at=(NOW - timedelta(hours=8)).isoformat(), player2_odds=3.0)
+    fresh = _price_row(odds_price_at=(NOW - timedelta(hours=1)).isoformat())
+    assert bracket._fixture_price([stale, fresh], ["10", "20"], "10", NOW) == 2.25
+
+
+def test_publication_issued_after_cutoff_cannot_price():
+    row = {"event_id": "1", "player1": {"id": "20"}, "player2": {"id": "10"},
+           "market_publications": [{"market": "match_winner", "selection_id": "10", "odds": 2.4,
+                                    "issued_at": (NOW + timedelta(minutes=1)).isoformat()}]}
+    assert bracket._fixture_price([row], ["10", "20"], "10", NOW) is None
