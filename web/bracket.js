@@ -136,11 +136,11 @@
     if (!summary?.yield_sample || !Number.isFinite(summary.yield_units)) {
       return '—';
     }
-    const units = summary.yield_units;
+    const rate = summary.yield_units / summary.yield_sample;
     const value = new Intl.NumberFormat(document.documentElement.lang || 'sk', {
-      minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero',
-    }).format(units);
-    return value + ' u';
+      style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero',
+    }).format(rate);
+    return value;
   }
 
   function predictionSummary(summary) {
@@ -181,7 +181,7 @@
     gain.append(element('p', 'Yield', 'bracket-figure-label'),
       element('strong', yieldText(summary), 'bracket-summary-figure'),
       element('small', copy('Tipy s kurzom', 'Picks with odds', 'Tipy s kurzem') + ' ' + (summary.yield_sample || 0) + '/' + evaluated, 'bracket-figure-sample'));
-    gain.title = copy('Čistý zisk pri vklade 1 u na tip s uloženým kurzom', 'Net profit at 1 u per pick with recorded odds', 'Čistý zisk při vkladu 1 u na tip s uloženým kurzem');
+    gain.title = copy('Čistý zisk ako percento vkladov pri vklade 1 u na tip s kurzom', 'Net profit as a percentage of stakes at 1 u per priced pick', 'Čistý zisk jako procento vkladů při vkladu 1 u na tip s kurzem');
     metrics.append(main, balance, gain);
     panel.append(metrics, counts, footer);
     return panel;
@@ -492,11 +492,13 @@
     if (flag) line.insertAdjacentHTML('beforeend', flag);
     const rank = Number(meta.rank || player?.rank);
     if (Number.isInteger(rank) && rank > 0) name.append(element('small', ' #' + rank, 'bracket-rank'));
-    const odds = meta.odds ?? player?.match_winner_odds;
-    if (!value && !match.winner_id && Number.isFinite(odds) && odds > 1) {
-      score.textContent = copy('Kurz', 'Odds') + ' ' + odds.toFixed(2);
+    const picked = player?.id && player.id === match.prediction?.predicted_winner_id;
+    const odds = (picked ? match.prediction.odds : null) ?? match.prediction?.player_prices?.[player?.id] ?? meta.odds ?? player?.match_winner_odds;
+    line.append(name);
+    if (Number.isFinite(odds) && odds > 1) {
+      line.append(element('small', copy('Kurz', 'Odds') + ' ' + odds.toFixed(2), 'bracket-score'));
     }
-    line.append(name, score);
+    if (value) line.append(score);
     return line;
   }
 

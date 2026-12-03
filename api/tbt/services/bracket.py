@@ -89,6 +89,9 @@ def observed_match(event):
     if players[0]["id"] == players[1]["id"]:
         return None
     match = {"id": event_id, "parent_id": "", "event_id": event_id, "players": players, "winner_id": ""}
+    scheduled = provider_event_schedule(event)
+    if scheduled:
+        match["scheduled_at"] = scheduled.isoformat()
     winner_code = event.get("winnerCode")
     if (event.get("status") or {}).get("type") == "finished" and type(winner_code) is int and winner_code in (1, 2):
         winner = players[winner_code - 1]["id"]
@@ -514,7 +517,7 @@ def _bind_persistence_receipts(snapshot, modified, etag):
 
 def display_draws(entry):
     observed = entry.get("observed_matches", {})
-    if not entry["draws"]:
+    if not entry.get("draws"):
         return observed_draws(observed)
     draws = deepcopy(entry["draws"])
     for match in draw_matches(draws):
@@ -525,6 +528,8 @@ def display_draws(entry):
         known = {player["id"]: player for player in fixture["players"]}
         if known.keys() != {player["id"] for player in match["players"]}:
             continue
+        if fixture.get("scheduled_at"):
+            match["scheduled_at"] = fixture["scheduled_at"]
         for player in match["players"]:
             source = known[player["id"]]
             player["name"] = player["name"] or source["name"]
@@ -774,7 +779,7 @@ def prediction_summary(entry, draws, *, records=None):
     outcomes = [_effective_outcome(record, key, edition) for key, record in records.items()]
     profits = []
     for record, outcome in zip(records.values(), outcomes):
-        price = record.get("odds") if isinstance(record, dict) else None
+        price = (record.get("odds") or record.get("historical_odds")) if isinstance(record, dict) else None
         if outcome in ("correct", "incorrect") and type(price) in (float, int) and math.isfinite(price) and price > 1:
             profits.append(price - 1 if outcome == "correct" else -1)
     correct, incorrect = outcomes.count("correct"), outcomes.count("incorrect")
@@ -1290,7 +1295,14 @@ def _fixture_price(rows, pair, winner, checked):
         ids = [native_id((fixture.get(side) or {}).get("id")) for side in ("player1", "player2")]
         if sorted(ids) != pair or winner not in ids:
             continue
-        market = fixture.get("match_winner_market") or {}
+        for publication in row.get("market_publications") or []:
+            if (publication.get("market") == "match_winner"
+                    and native_id(publication.get("selection_id")) == winner):
+                stamp = _instant(publication.get("issued_at"))
+                price = publication.get("odds")
+                if stamp and stamp <= checked and type(price) in (float, int) and math.isfinite(price) and price > 1:
+                    quotes.append((stamp, price))
+        market = fixture.get("match_winner_market") or row.get("match_winner_market") or {}
         stamp = _instant(market.get("odds_price_at") or market.get("captured_at"))
         price = market.get(f"player{ids.index(winner) + 1}_odds")
         if stamp and stamp <= checked and type(price) in (float, int) and math.isfinite(price) and price > 1:
@@ -1303,7 +1315,7 @@ def _fixture_price(rows, pair, winner, checked):
     return None
 
 
-def _freeze_prediction(candidate, selected, frozen, fixtures=()):
+def _freeze_prediction(candidate, selected, frozen, fixtures=(), *, price_cutoff=None):
     entry, key, match, eid, pair, checked, scheduled, context = candidate
     if key in entry["predictions"] or not isinstance(selected, dict) or frozen >= scheduled:
         return
@@ -1314,9 +1326,12 @@ def _freeze_prediction(candidate, selected, frozen, fixtures=()):
         "predicted_winner_id", "probability", "quality", "model_version", "source", "odds", "issued_at", "artifact",
     ) if field in selected}
     if record.get("odds") is None and fixtures:
-        price = _fixture_price(fixtures, pair, record.get("predicted_winner_id"), checked)
+        price = _fixture_price(fixtures, pair, record.get("predicted_winner_id"), price_cutoff or checked)
         if price is not None:
             record["odds"] = price
+    prices = {pid: _fixture_price(fixtures, pair, pid, price_cutoff or checked) for pid in pair}
+    if any(prices.values()):
+        record["player_prices"] = {pid: price for pid, price in prices.items() if price is not None}
     record.update({
         "audit_version": 2, "event_id": eid, "edition_id": entry["id"], "player_ids": pair,
         "round": str(match.get("round_name") or ""),
@@ -1340,7 +1355,7 @@ def _freeze_prediction(candidate, selected, frozen, fixtures=()):
     return False
 
 
-def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock, can_compare, *, diagnostics=None):
+def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock, can_compare, *, diagnostics=None, fetch_prices=None):
     def count(key, amount=1):
         if diagnostics is not None:
             diagnostics[key] = diagnostics.get(key, 0) + amount
@@ -1359,7 +1374,7 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
         for key, record in archived["predictions"].items():
             _settle_prediction(record, key, edition, events, statuses, clock())
     offers, fixtures = {}, {}
-    for field in OFFER_FIELDS:
+    for field in (*OFFER_FIELDS, "results"):
         for row in feed.get(field) or []:
             if not isinstance(row, dict):
                 continue
@@ -1367,11 +1382,36 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
             eid = native_id(row.get("event_id") or fixture.get("event_id") or fixture.get("match_id") or row.get("id"))
             if eid:
                 fixtures.setdefault(eid, []).append(row)
+    for archived in history.values():
+        for record in archived["predictions"].values():
+            if not isinstance(record, dict) or record.get("odds") or record.get("historical_odds"):
+                continue
+            rows = fixtures.get(record.get("event_id"))
+            cutoff = _instant(record.get("frozen_at"))
+            if rows and cutoff:
+                price = _fixture_price(rows, record.get("player_ids"), record.get("predicted_winner_id"), cutoff)
+                if price is not None:
+                    record["historical_odds"] = price
     for field in ("top_daily_picks", "daily_picks", "prime_picks", "value_picks"):
         for row in feed.get(field) or []:
             if (str(row.get("market") or "match_winner") == "match_winner"
                     and row.get("publication_status") == "published" and row.get("issued_at")):
                 offers.setdefault(native_id(row.get("event_id")), []).append(row)
+    def freeze(candidate, selected):
+        if not isinstance(selected, dict):
+            return False
+        eid, pair = candidate[3:5]
+        rows = fixtures.get(eid, ())
+        checked = clock()
+        if (fetch_prices and checked < candidate[6] and not selected.get("odds")
+                and _fixture_price(rows, pair, selected.get("predicted_winner_id"), checked) is None):
+            fresh = fetch_prices(eid, events[eid])
+            if fresh:
+                checked = clock()
+                rows = [*rows, fresh]
+                return _freeze_prediction(candidate, selected, checked, rows, price_cutoff=checked)
+        return _freeze_prediction(candidate, selected, clock(), rows)
+
     fallback, seen = {}, set()
     for entry in snapshot["tournaments"]:
         records = entry.setdefault("predictions", {})
@@ -1433,7 +1473,7 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                     selected = _offer_prediction(candidates, pair)
                     candidate = (entry, key, {"round_name": round_row.get("name")}, eid, pair, checked, scheduled, context)
                     if selected is not None:
-                        if _freeze_prediction(candidate, selected, clock(), fixtures.get(candidate[3], ())):
+                        if freeze(candidate, selected):
                             new_prediction_keys.add((entry["id"], key))
                             count("offer_frozen")
                     elif context:
@@ -1447,7 +1487,12 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
     ordered = sorted(fallback)
     count("fallback_candidates", len(ordered))
     start = next((index for index, key in enumerate(ordered) if key > cursor), 0)
-    for position, cursor_key in enumerate(ordered[start:] + ordered[:start]):
+    rotated = ordered[start:] + ordered[:start]
+    # Give fixtures inside the next hour first use of the bounded inference
+    # window. Retain the rotating order within each group for unavailable pairs.
+    urgent_until = clock() + timedelta(hours=1)
+    rotated.sort(key=lambda key: fallback[key][6] > urgent_until)
+    for position, cursor_key in enumerate(rotated):
         if not can_compare():
             count("budget_skipped_candidates", len(ordered) - position)
             break
@@ -1458,7 +1503,7 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
         snapshot["prediction_cursor"] = cursor_key
         count("fallback_attempts")
         selected = predict(pair, context)
-        if _freeze_prediction(candidate, selected, clock(), fixtures.get(candidate[3], ())):
+        if freeze(candidate, selected):
             new_prediction_keys.add((entry["id"], key))
             count("fallback_frozen")
         else:
@@ -1562,8 +1607,9 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                 prediction = records.get(key)
                 if prediction and _valid_prediction(prediction, key, entry["id"]):
                     match["prediction"] = {k: deepcopy(v) for k, v in prediction.items() if k != "odds"}
-                    if type(prediction.get("odds")) in (float, int) and math.isfinite(prediction["odds"]) and prediction["odds"] > 1:
-                        match["prediction"]["odds"] = prediction["odds"]
+                    price = prediction.get("odds") or prediction.get("historical_odds")
+                    if type(price) in (float, int) and math.isfinite(price) and price > 1:
+                        match["prediction"]["odds"] = price
                     match["prediction"]["outcome"] = _effective_outcome(prediction, key, entry["id"])
                     if _publication_deadline_missed(prediction):
                         match["prediction"]["outcome_reason"] = "late_publication"

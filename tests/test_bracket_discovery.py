@@ -307,3 +307,11 @@ def test_archived_generic_prediction_receives_finished_evidence_without_an_issue
     assert archived["predictions"]["800:10:20"]["outcome"] == "correct"
     assert bracket.prediction_summary(archived, [])["evaluated"] == 1
     assert previous["tournaments"] == []
+
+def test_qualifier_without_daily_offer_is_discovered_from_draw():
+    ev = provider_event()
+    observed = bracket.observed_match(ev)
+    previous = {"tournaments": [{"id": EDITION, "draws": [], "observed_matches": {"900": observed}}]}
+    provider = Provider(responses={1: [ev]})
+    report = discover_bracket_events({}, previous, ObservedBracketEvents(lambda: NOW), NOW, provider, lambda: True)
+    assert report["future_targets"] == report["matched"] == 1
