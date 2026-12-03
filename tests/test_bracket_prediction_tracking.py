@@ -610,3 +610,35 @@ def test_draw_only_prediction_with_optional_provider_quote(price):
     assert calls == ["1"]
     assert record(snapshot)["predicted_winner_id"] == "10"
     assert record(snapshot).get("odds") == price
+
+def test_retry_existing_pick_on_next_propline_board_then_settle_with_later_price():
+    from retry_bracket_prices import retry
+    snapshot, events = fixture()
+    update(snapshot, events)
+    receipt_fixture(snapshot)
+    match = snapshot["tournaments"][0]["draws"][0]["rounds"][0]["matches"][0]
+    for player, name in zip(match["players"], ["Alpha First", "Beta Second"]):
+        player["name"] = name
+    later = NOW + timedelta(minutes=5)
+    board = [{"id": "999", "home_team": "Beta Second", "away_team": "Alpha First",
+              "commence_time": START.isoformat(), "bookmakers": [{"key": "pinnacle", "markets": [
+                  {"key": "h2h", "outcomes": [{"name": "Beta Second", "price": 1.65},
+                                               {"name": "Alpha First", "price": 2.4}]}]}]}]
+
+    class Client:
+        def get(self, path, params):
+            assert params == {"markets": "h2h"}
+            return self.board
+
+    client = Client()
+    client.board = []
+    assert retry(snapshot, client, lambda: later)["added"] == 0
+    client.board = board
+    assert retry(snapshot, client, lambda: later)["added"] == 1
+    assert retry(snapshot, client, lambda: later)["added"] == 0
+    assert record(snapshot).get("odds") is None
+    assert bracket.prediction_price(record(snapshot)) == 2.4
+    update(snapshot, statuses={"1": terminal()}, at=END)
+    assert visible(snapshot)["prediction_summary"]["yield_units"] == 1.4
+    record(snapshot)["settlement_evidence"]["actual_started_at"] = later.isoformat()
+    assert bracket.prediction_price(record(snapshot)) is None
