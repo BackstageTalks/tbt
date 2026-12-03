@@ -1301,7 +1301,7 @@ jobs:
           fi
 
       - name: Reject stale morning candidate immediately before Azure upload
-        if: (inputs.mode == 'deploy-current' || contains(github.event.head_commit.message, '[deploy-current]') || inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        if: (inputs.mode == 'deploy-current' || (env.TBT_MORNING_EARLY_PUBLICATION == 'true' && contains(github.event.head_commit.message, '[deploy-current]')) || inputs.morning_refresh || inputs.morning_parent_run_id != '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
         run: python scripts/morning_recovery.py fresh api/data/feed.json
 
       - name: Deploy refreshed feed and application
@@ -1364,7 +1364,7 @@ jobs:
         run: |
           set -euo pipefail
           start_check=()
-          if [[ "$MORNING_REFRESH" == true || "${MORNING_PARENT_RUN_ID:-}" != "" || "$DEPLOY_CURRENT" == true ]]; then
+          if [[ "$MORNING_REFRESH" == true || "${MORNING_PARENT_RUN_ID:-}" != "" || ( "${TBT_MORNING_EARLY_PUBLICATION:-false}" == true && "$DEPLOY_CURRENT" == true ) ]]; then
             start_check+=(--check-offer-starts)
           fi
           python scripts/confirm_prediction_publication.py \

@@ -115,7 +115,13 @@ def emit_offer_start_check(snapshot, ledger, *, private_report=None):
         alert("offer_start_check", "issued pick at or after start, or scheduled before 06:01")
         raise RuntimeError("Offer start check found an issuance violation")
     if report["status"] != "VERIFIED":
-        raise RuntimeError("Offer start check lacks complete issuance evidence")
+        # Flag OFF keeps main behaviour: report, alert, continue confirmation.
+        # Only C-011 early publication makes incomplete evidence fail closed.
+        from morning_clock import early_publication_enabled
+        from morning_recovery import alert
+        alert("offer_start_check", "incomplete issuance evidence (missing start or issued_at)")
+        if early_publication_enabled():
+            raise RuntimeError("Offer start check lacks complete issuance evidence")
     return report
 
 

@@ -25,3 +25,11 @@ Oprava: `prepared_offer_clock` (publication.py) = 06:00 dňa D iba pre striktne 
 
 **Testy:** `tests/test_c011_confirm_path.py` 51 passed; súvisiace sady (r55, Telegram, issued authority, morning*, deploy-current, dry morning, feed freshness, offer start check, serving readback, workflow kontrakty) 445 passed. Nie je to živý beh; prepínač ostáva vypnutý.
 Recovery checks start times of new TOP, VALUE and ace rows immediately before upload. Exact already-issued rows remain eligible for recovery. Confirmation rejects incomplete issuance evidence, including ordinary deploy-current. Windows focused suites: 66 passed; POSIX-only file mode assertion fails on NTFS.
+
+## Oprava review blokerov B1/B2 (2026-12-03)
+
+- **B1 (OFF = main):** `emit_offer_start_check` pri `INCOMPLETE` (preplánovaný zápas, chýbajúci `issued_at`) iba zaloguje alert a confirm pokračuje; výnimku hodí iba pri zapnutom `TBT_MORNING_EARLY_PUBLICATION`. `VIOLATION` sa nemení (vždy alert + výnimka).
+- **B2 (OFF = main):** `morning_recovery.py fresh` (teraz funkcia `fresh`) spúšťa `verify_new_offer_starts` iba pri zapnutom prepínači; rozšírenie `fresh` kroku o `[deploy-current]` commit a `--check-offer-starts` o deploy-current v `data.yml` je tiež podmienené prepínačom. Pri OFF je správanie zhodné s main.
+- **ON:** nové (nevydané) karty, ktoré už začali alebo majú neplatný/chýbajúci štart, sa pred uploadom vyradia z `feed.json` s alertom; presne vydané riadky ostávajú. Ak by vyradenie vyprázdnilo celú ponuku (alebo chýba sekcia), nevyradí sa nič a feed sa publikuje ako na main s alertom – nikdy prázdny deň. Pozn.: prepis `api/data/feed.json` nastáva až po príprave feedu; prepínač ostáva vypnutý.
+
+**Testy:** `tests/test_offer_start_check.py` – OFF regresie (preplánovaný zápas / bez `issued_at` → confirm pokračuje; začatá nová karta pri recovery → feed bajtovo nezmenený), ON (fail-closed INCOMPLETE, vyradenie začatej karty, vydaný riadok ostáva, prázdny/čiastočný/chýbajúci ledger → nikdy prázdny deň), VIOLATION pri oboch stavoch. Sady c011/offer_start/morning*/confirm/publication/telegram/deploy/comparator: 6723 passed, 3 failed (`test_preproduction_r61`, chýba `google.api_core` v prostredí).
