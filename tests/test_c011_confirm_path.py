@@ -342,3 +342,27 @@ def test_publish_predictions_early_path_direct(tmp_path, monkeypatch, match_fact
     assert json.loads(outputs["false"]["daily_offer_snapshot.json"])["betting_day"] == prev(day)
     # Flag OFF is byte-identical to the flag being absent (pre-C-011 behaviour).
     assert outputs["false"] == outputs[None]
+
+@pytest.mark.parametrize("day", DAYS)
+def test_new_offer_confirmed_at_0545_after_selection_at_0601(day):
+    from morning_clock import morning_selection_now
+    from tbt.services.publication import confirm_market_publications
+
+    now = local(day, "05:45:00")
+    future = top("future", day, "12:00:00")
+    early = top("early", day, "05:50:00")
+    feed = {"schema": 1, "prepared_offer_day": day, "generated_at": now.isoformat(),
+            "top_daily_picks": [early, future], "upcoming": [], "results": []}
+    ledger = [{"event_id": card["event_id"], "scheduled_at": card["scheduled_at"],
+               "market_publications": [publication_for(card, "top_daily", issued=False)]}
+              for card in (early, future)]
+    offer_now = prepared_offer_clock(feed, now)
+    assert morning_selection_now(now) == local(day, "06:01:00")
+    prepared, _ = carry_forward_prepared_offer(feed, [], ledger, now=now, offer_now=offer_now)
+    assert prepared["top_daily_picks"] == [future]
+    confirmed, count = confirm_market_publications(ledger, prepared, now)
+    assert count == 1
+    assert confirmed[1]["market_publications"][0]["issued_at"] == now.isoformat()
+    snapshot = build_confirmed_daily_offer_snapshot(prepared, confirmed, now=now, offer_day_now=offer_now)
+    assert snapshot["betting_day"] == day
+    assert [r["event_id"] for r in snapshot["top_daily_picks"]] == ["future"]

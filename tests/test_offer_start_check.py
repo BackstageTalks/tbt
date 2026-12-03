@@ -164,27 +164,17 @@ def _run_fresh(tmp_path, feed, ledger, now):
     return raw, json.loads(path.read_bytes())
 
 
-@pytest.mark.parametrize("flag", [None, "false", "1"])
-def test_off_started_new_card_at_recovery_uploads_unchanged_as_main(tmp_path, monkeypatch, flag):
-    if flag is None:
-        monkeypatch.delenv("TBT_MORNING_EARLY_PUBLICATION", raising=False)
-    else:
-        monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", flag)
+@pytest.mark.parametrize("flag", ["false", "true"])
+@pytest.mark.parametrize("start", ["06:59", "07:00"])
+def test_recovery_refuses_started_new_card_and_preserves_candidate(tmp_path, monkeypatch, flag, start):
+    monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", flag)
     day = "2026-12-01"
     now = stamp(day, "07:00")
-    feed = _recovery_feed([_row(day, "06:30", "started"), _row(day, "09:00", "later")], now)
-    raw, after = _run_fresh(tmp_path, feed, [], now)
-    assert (tmp_path / "feed.json").read_bytes() == raw  # no rewrite, no failure
-
-
-def test_on_drops_started_new_card_keeps_rest_and_alerts(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("TBT_MORNING_EARLY_PUBLICATION", "true")
-    day = "2026-12-01"
-    now = stamp(day, "07:00")
-    feed = _recovery_feed([_row(day, "06:30", "started"), _row(day, "09:00", "later")], now)
-    _, after = _run_fresh(tmp_path, feed, [], now)
-    assert [r["selection_id"] for r in after["top_daily_picks"]] == ["later"]
-    assert "dropped 1 started or invalid" in capsys.readouterr().err
+    feed = _recovery_feed([_row(day, "09:00", "later")], now)
+    feed["sg_picks"] = [{**_row(day, "10:00", "supplement"), "start_time": stamp(day, start).isoformat()}]
+    with pytest.raises(RuntimeError, match="start-time guard"):
+        _run_fresh(tmp_path, feed, [], now)
+    assert (tmp_path / "feed.json").read_bytes() == json.dumps(feed).encode()
 
 
 def test_on_keeps_exact_issued_started_row(tmp_path, monkeypatch):
@@ -202,9 +192,9 @@ def test_on_empty_or_partial_ledger_never_empties_the_day(tmp_path, monkeypatch,
     day = "2026-12-01"
     now = stamp(day, "07:00")
     feed = _recovery_feed([_row(day, "06:30", "a"), {**_row(day, "06:00", "b"), "scheduled_at": None}], now)
-    raw, after = _run_fresh(tmp_path, feed, ledger, now)
-    assert (tmp_path / "feed.json").read_bytes() == raw
-    assert "published unchanged" in capsys.readouterr().err
+    with pytest.raises(RuntimeError, match="Missing recovery issuance ledger" if ledger is None else "start-time guard"):
+        _run_fresh(tmp_path, feed, ledger, now)
+    assert (tmp_path / "feed.json").read_bytes() == json.dumps(feed).encode()
 
 
 def _rescheduled():
@@ -237,3 +227,24 @@ def test_violation_still_raises_regardless_of_flag(monkeypatch, flag):
         monkeypatch.delenv("TBT_MORNING_EARLY_PUBLICATION", raising=False)
     with pytest.raises(RuntimeError, match="issuance violation"):
         check.emit_offer_start_check(*fixture(start="07:00", issued="07:00"))
+
+@pytest.mark.parametrize("day", ["2026-12-01", "2027-03-28", "2027-10-31"])
+def test_0545_recovery_honours_0601_selection(tmp_path, day):
+    from morning_clock import morning_publication_delay, morning_selection_now
+    now = stamp(day, "05:45")
+    assert morning_publication_delay(now) == 0
+    assert morning_selection_now(now) == stamp(day, "06:01")
+    future = _recovery_feed([_row(day, "09:00", "future")], now)
+    raw, after = _run_fresh(tmp_path, future, [], now)
+    assert json.loads(raw) == after
+    future["top_daily_picks"][0]["scheduled_at"] = stamp(day, "05:50").isoformat()
+    with pytest.raises(RuntimeError, match="start-time guard"):
+        _run_fresh(tmp_path, future, [], now)
+
+def test_recovery_rejects_replay_missing_an_issued_card(tmp_path):
+    day = "2026-12-01"
+    _, ledger = fixture(day)
+    now = stamp(day, "07:00")
+    feed = _recovery_feed([_row(day, "09:00", "different")], now)
+    with pytest.raises(RuntimeError, match="omits an already-issued"):
+        _run_fresh(tmp_path, feed, ledger, now)

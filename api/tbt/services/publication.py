@@ -938,17 +938,53 @@ def _market_row_identity(row, key, *, timezone_name="Europe/Bratislava", start_h
     )
 
 
-def _market_row_before_cutoff(row, now, cutoff_minutes=PUBLICATION_CUTOFF_MINUTES):
-    raw = row.get("scheduled_at") or row.get("start_at") or row.get("start_time")
-    if not raw:
-        return False
-    try:
-        scheduled = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    if scheduled.tzinfo is None:
-        return False
-    return now < scheduled - timedelta(minutes=max(0, int(cutoff_minutes)))
+def _market_row_before_cutoff(row, now, cutoff_minutes=PUBLICATION_CUTOFF_MINUTES, *, selection_boundary=None):
+    # Recovery can carry both the original schedule and an updated start.
+    starts = [row[field] for field in ("scheduled_at", "start_at", "start_time")
+              if row.get(field) is not None]
+    cutoff = now + timedelta(minutes=max(0, int(cutoff_minutes)))
+    for raw in starts:
+        try:
+            scheduled = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        if scheduled.utcoffset() is None or scheduled <= cutoff:
+            return False
+        if selection_boundary is not None and scheduled < selection_boundary:
+            return False
+    return bool(starts)
+
+
+def _offer_match_market(row):
+    betting = row.get("betting") or {}
+    match = str(row.get("match_id") or row.get("event_id") or "").strip()
+    market = str(betting.get("market") or row.get("market") or "").strip().lower()
+    return (match, market) if match and market else None
+
+
+def _issued_offer_keys(ledger, day):
+    return {(str(source.get("match_id") or source.get("event_id") or "").strip(),
+             str(pub.get("market") or "").strip().lower())
+            for source in ledger if isinstance(source, dict)
+            for pub in source.get("market_publications") or [] if isinstance(pub, dict)
+            and pub.get("publication_status") == "published" and pub.get("issued_at")
+            and pub.get("betting_day") == day}
+
+
+def validate_issued_offer_preserved(feed, ledger, day):
+    """Refuse an incomplete replay if neither prior source restored an issued contract."""
+    expected = {_market_commitment_from_publication(source.get("event_id"), pub)
+                for source in ledger if isinstance(source, dict)
+                for pub in source.get("market_publications") or [] if isinstance(pub, dict)
+                and pub.get("section") in _MARKET_SECTION_KEYS and pub.get("betting_day") == day
+                and pub.get("publication_status") == "published" and pub.get("issued_at")}
+    if not expected:
+        return
+    for section, key in _MARKET_SECTION_KEYS.items():
+        for row in _section_feed_rows(feed, section, key):
+            expected.discard(_market_commitment_from_feed_row(row, section))
+    if expected:
+        raise RuntimeError("Prepared offer omits an already-issued market contract")
 
 
 # Freeze premium categories after the first confirmed morning publication.
@@ -1073,6 +1109,15 @@ def carry_forward_betting_day_market_rows(
         for source in prior_sources
     )
 
+    occupied = _issued_offer_keys(ledger, day)
+    supplement = bool(occupied) or frozen_after_confirmation
+    for source in prior_sources:
+        for key in set(_MARKET_SECTION_KEYS.values()):
+            for row in source.get(key) or []:
+                if (isinstance(row, dict) and _row_betting_day(row, timezone_name=timezone_name,
+                        start_hour=start_hour) == day and _issued_exact_market_row(row, key, ledger_index)):
+                    occupied.add(_offer_match_market(row))
+
     report = {
         "betting_day": day,
         "carried": {},
@@ -1178,6 +1223,9 @@ def carry_forward_betting_day_market_rows(
                     and not already_published):
                 skipped_post_confirmation += 1
                 continue
+            market_key = _offer_match_market(row)
+            if supplement and not already_published and (not market_key or market_key in occupied):
+                continue
             if not already_published and not _market_row_before_cutoff(
                 row,
                 now,
@@ -1195,6 +1243,7 @@ def carry_forward_betting_day_market_rows(
 
             kept.append(deepcopy(row))
             seen.add(ident)
+            occupied.add(market_key)
             new_count += 1
 
         result[key] = kept
@@ -1207,6 +1256,7 @@ def carry_forward_betting_day_market_rows(
             report["top_core_available"][key] = len(core_ids)
         report["total"][key] = len(kept)
 
+    validate_issued_offer_preserved(result, ledger, day)
     result["market_selection"] = {
         **(result.get("market_selection") or {}),
         "daily_offer_snapshot": report,
@@ -1649,11 +1699,13 @@ def confirm_market_publications(ledger, deployed_feed, now=None, *, require_prep
             if scheduled_at.tzinfo is None:
                 raise ValueError("Naive market publication schedule")
             cutoff = scheduled_at - timedelta(minutes=PUBLICATION_CUTOFF_MINUTES)
-            if now >= cutoff:
+            cards = deployed_rows[commitment]
+            if (now >= cutoff or not all(_market_row_before_cutoff(card, now) for card in cards)
+                    or not _market_row_before_cutoff(row, now)):
                 publication["publication_status"] = "expired_unpublished"
                 publication["excluded_reason"] = (
                     "not_confirmed_before_start"
-                    if now >= scheduled_at
+                    if not all(_market_row_before_cutoff(item, now, 0) for item in [row, *cards])
                     else "inside_publication_cutoff"
                 )
                 continue
