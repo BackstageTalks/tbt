@@ -115,10 +115,84 @@ def _memory_checkpoint(phase: str) -> int:
         return 0
 
 
+# #1945: phases whose own working set is small (private monthly candidate
+# archive + paired status). Judged on CURRENT free memory, not lifetime peak:
+# VmHWM already exceeds 10 GiB right after the mandatory history load
+# (10,518 MiB, run 46801318871), so a peak-based gate skipped them every morning.
+_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536}
+
+
+def _read_int_file(path: Path) -> int | None:
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if text == "max":
+        return -1  # explicit "no limit"
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _cgroup_available_mib(root: Path = Path("/sys/fs/cgroup")) -> tuple[int | None, bool]:
+    """(container headroom MiB, known). ``(None, True)`` = no container limit;
+    ``(None, False)`` = a cgroup exists but its limit/usage is unreadable."""
+    for limit_name, usage_name in (("memory.max", "memory.current"),
+                                   ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes")):
+        limit_path = root / limit_name
+        if not limit_path.exists():
+            continue
+        limit = _read_int_file(limit_path)
+        if limit == -1 or (limit is not None and limit >= 1 << 60):  # v1 "unlimited"
+            return None, True
+        usage = _read_int_file(root / usage_name)
+        if limit is None or usage is None or usage < 0:
+            return None, False
+        return max(0, limit - usage) // (1024 * 1024), True
+    return None, True
+
+
+def _available_mib(meminfo: Path = Path("/proc/meminfo"),
+                   cgroup_root: Path = Path("/sys/fs/cgroup")) -> int | None:
+    """Effective free memory: min(host MemAvailable, cgroup limit - usage),
+    after returning freed heap to the OS. None (fail closed) if either the host
+    value or an existing cgroup limit is unknown."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+    host = None
+    try:
+        for line in meminfo.read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                host = int(line.split()[1]) // 1024
+                break
+    except (OSError, ValueError, IndexError):
+        host = None
+    if host is None:
+        return None
+    container, known = _cgroup_available_mib(cgroup_root)
+    if not known:
+        return None
+    return host if container is None else min(host, container)
+
+
 def _optional_allowed(phase):
     if os.getenv("MORNING_REFRESH", "").lower() != "true":
         return True
-    if _memory_checkpoint(phase) > 10 * 1024:
+    peak = _memory_checkpoint(phase)
+    reserve = _HEADROOM_PHASES.get(phase)
+    if reserve is not None:
+        available = _available_mib()
+        allowed = available is not None and available >= reserve
+        print(json.dumps({"morning_memory_headroom": phase, "available_mib": available,
+                          "reserve_mib": reserve, "allowed": allowed}), flush=True)
+        if not allowed:
+            print(json.dumps({"warning": "morning_memory_budget", "skipped": phase}), flush=True)
+        return allowed
+    if peak > 10 * 1024:
         print(json.dumps({"warning": "morning_memory_budget", "skipped": phase}), flush=True)
         return False
     return True
