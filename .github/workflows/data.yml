@@ -707,14 +707,18 @@ jobs:
         continue-on-error: true
         run: |
           set -uo pipefail
-          if python scripts/verify_comparator_artifact.py --data-repository "$TBT_DATA_REPOSITORY"; then
+          # prepare_feed serves the comparator only if its bytes equal the
+          # digest verified here; "none" makes it publish without one.
+          echo "COMPARATOR_VERIFIED_SHA256=none" >> "$GITHUB_ENV"
+          verify() { python scripts/verify_comparator_artifact.py --data-repository "$TBT_DATA_REPOSITORY" --emit-env "$GITHUB_ENV" "$@"; }
+          if verify; then
             echo "::notice::Comparator from main pipeline step reused; read-back verified for this UTC day."
-          elif python scripts/build_comparator_artifact.py --data-repository "$TBT_DATA_REPOSITORY"; then
-            echo "::warning::Comparator read-back failed; fallback rebuild verified for this UTC day."
-          elif python scripts/verify_comparator_artifact.py --data-repository "$TBT_DATA_REPOSITORY" --allow-stale-cutoff; then
-            echo "::warning::COMPARATOR_DEGRADED: read-back and rebuild failed; keeping last verified compatible comparator (same champion, older cutoff)."
+          elif python scripts/build_comparator_artifact.py --data-repository "$TBT_DATA_REPOSITORY" && verify; then
+            echo "::warning::Comparator read-back failed; fallback rebuild verified (persisted read-back incl. index) for this UTC day."
+          elif verify --allow-stale-cutoff; then
+            echo "::warning::COMPARATOR_DEGRADED: read-back and rebuild failed; keeping last verified compatible comparator (same champion, cutoff <= 7 days old)."
           else
-            echo "::warning::COMPARATOR_DEGRADED: no verified compatible comparator; offer publication continues without it."
+            echo "::warning::COMPARATOR_DEGRADED: no verified compatible comparator; prepare_feed publishes the offer without it (COMPARATOR_VERIFIED_SHA256=none)."
           fi
 
       - name: Independently verify every targeted CDB statistics publication

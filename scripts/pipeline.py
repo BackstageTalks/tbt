@@ -122,20 +122,61 @@ def _memory_checkpoint(phase: str) -> int:
 _HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536}
 
 
-def _available_mib() -> int | None:
-    """MemAvailable after returning freed heap to the OS; None if unknown."""
+def _read_int_file(path: Path) -> int | None:
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if text == "max":
+        return -1  # explicit "no limit"
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _cgroup_available_mib(root: Path = Path("/sys/fs/cgroup")) -> tuple[int | None, bool]:
+    """(container headroom MiB, known). ``(None, True)`` = no container limit;
+    ``(None, False)`` = a cgroup exists but its limit/usage is unreadable."""
+    for limit_name, usage_name in (("memory.max", "memory.current"),
+                                   ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes")):
+        limit_path = root / limit_name
+        if not limit_path.exists():
+            continue
+        limit = _read_int_file(limit_path)
+        if limit == -1 or (limit is not None and limit >= 1 << 60):  # v1 "unlimited"
+            return None, True
+        usage = _read_int_file(root / usage_name)
+        if limit is None or usage is None or usage < 0:
+            return None, False
+        return max(0, limit - usage) // (1024 * 1024), True
+    return None, True
+
+
+def _available_mib(meminfo: Path = Path("/proc/meminfo"),
+                   cgroup_root: Path = Path("/sys/fs/cgroup")) -> int | None:
+    """Effective free memory: min(host MemAvailable, cgroup limit - usage),
+    after returning freed heap to the OS. None (fail closed) if either the host
+    value or an existing cgroup limit is unknown."""
     try:
         import ctypes
         ctypes.CDLL("libc.so.6").malloc_trim(0)
     except (OSError, AttributeError):
         pass
+    host = None
     try:
-        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+        for line in meminfo.read_text(encoding="utf-8").splitlines():
             if line.startswith("MemAvailable:"):
-                return int(line.split()[1]) // 1024
+                host = int(line.split()[1]) // 1024
+                break
     except (OSError, ValueError, IndexError):
-        pass
-    return None
+        host = None
+    if host is None:
+        return None
+    container, known = _cgroup_available_mib(cgroup_root)
+    if not known:
+        return None
+    return host if container is None else min(host, container)
 
 
 def _optional_allowed(phase):

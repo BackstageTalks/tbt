@@ -21,12 +21,32 @@ import os
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from _bootstrap import ROOT
 
 COMPARATOR_ASSET = "comparator.json.gz"
+# Degradation policy (#1974): with --allow-stale-cutoff a same-champion
+# artifact may be served with an older cutoff, but only a parsed, timezone-
+# aware UTC midnight cutoff that is not in the future and at most this old.
+STALE_CUTOFF_MAX_AGE_DAYS = 7
+
+
+def _cutoff_ok(value, today_utc: datetime, allow_stale: bool) -> bool:
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+        return False
+    if (parsed.hour, parsed.minute, parsed.second, parsed.microsecond) != (0, 0, 0, 0):
+        return False
+    today = today_utc.astimezone(timezone.utc).date()
+    age_days = (today - parsed.date()).days
+    if not allow_stale:
+        return age_days == 0
+    return 0 <= age_days <= STALE_CUTOFF_MAX_AGE_DAYS
 
 
 def _sha256(path: Path) -> str:
@@ -44,8 +64,6 @@ def evaluate(payload, *, champion_version, rank_required, today_utc,
     payload = payload if isinstance(payload, dict) else {}
     model = payload.get("model") if isinstance(payload.get("model"), dict) else {}
     source = payload.get("source") if isinstance(payload.get("source"), dict) else {}
-    expected_cutoff = datetime(today_utc.year, today_utc.month, today_utc.day,
-                               tzinfo=timezone.utc).isoformat()
     checks = {
         "checksum": bool(manifest_sha256) and manifest_sha256 == local_sha256,
         "schema": int(payload.get("schema") or 0) == 1 and int(model.get("schema") or 0) == 1
@@ -54,7 +72,7 @@ def evaluate(payload, *, champion_version, rank_required, today_utc,
         and bool(payload.get("generated_at")),
         "champion": bool(champion_version)
         and str(model.get("model_version") or "") == str(champion_version),
-        "cutoff_today_utc": allow_stale_cutoff or payload.get("cutoff_utc") == expected_cutoff,
+        "cutoff_today_utc": _cutoff_ok(payload.get("cutoff_utc"), today_utc, allow_stale_cutoff),
         "zero_provider_per_compare": int(source.get("provider_requests_per_user_compare", -1)) == 0,
         "rank_sources": not rank_required or (
             isinstance(payload.get("atp_rank_history"), dict)
@@ -88,7 +106,11 @@ def main(argv=None) -> int:
     parser.add_argument("--data-repository",
                         default=os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data"))
     parser.add_argument("--allow-stale-cutoff", action="store_true",
-                        help="Degradation check: accept an older UTC cutoff of the same champion.")
+                        help="Degradation check: accept an older UTC-midnight cutoff of the same "
+                             f"champion, at most {STALE_CUTOFF_MAX_AGE_DAYS} days old, never future.")
+    parser.add_argument("--emit-env", type=Path, default=None,
+                        help="On success append COMPARATOR_VERIFIED_SHA256=<sha> to this file "
+                             "(GITHUB_ENV), binding prepare_feed to the exact verified bytes.")
     args = parser.parse_args(argv)
 
     from release_store import ReleaseStore
@@ -127,6 +149,9 @@ def main(argv=None) -> int:
     except Exception as exc:
         status["error"] = f"{type(exc).__name__}: {str(exc)[:300]}"
     status["elapsed_s"] = round(time.monotonic() - started, 1)
+    if status["status"] == "verified" and args.emit_env is not None:
+        with args.emit_env.open("a", encoding="utf-8") as handle:
+            handle.write(f"COMPARATOR_VERIFIED_SHA256={status['sha256']}\n")
     print(json.dumps({"comparator_readback": status}, ensure_ascii=False, sort_keys=True), flush=True)
     return 0 if status["status"] == "verified" else 2
 

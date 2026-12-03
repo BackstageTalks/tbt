@@ -15,3 +15,16 @@
 **Risk:** reused artifact is built in-process from the same history/champion (same cutoff rule) instead of a re-download; OOM risk if `MemAvailable` is misreported (reserve 1.5 GiB vs ~150 MiB need).
 
 **Rollback:** revert this PR.
+
+## Codex review #2037 follow-up (2026-12-03)
+
+Merged `origin/claude/c011-confirm-path` (b65152c4) into the branch (merge commit, no conflicts).
+
+- **Optional comparator isolated in `prepare_feed.py`:** the mandatory download is now feed/ledger only (unchanged manifest/checksum verification, fail closed). The comparator is fetched afterwards by `_optional_comparator`: own asset download, SHA-256 vs the same bundle manifest, optional binding to the workflow-verified digest, deploy + index. *Any* exception (download, checksum, JSON, schema, SQLite/IO) degrades with `COMPARATOR_DEGRADED: <reason>` and removes partial serving files; it never re-raises.
+- **Bounded `--allow-stale-cutoff`:** cutoff must parse as a timezone-aware UTC midnight, not in the future, at most `STALE_CUTOFF_MAX_AGE_DAYS = 7` days old (policy: one week of same-champion staleness, after which the comparator is dropped instead). Reuse mode also rejects missing/invalid/future cutoffs.
+- **Workflow binding:** the comparator step sets `COMPARATOR_VERIFIED_SHA256=none` first; every successful read-back (`--emit-env $GITHUB_ENV`) overwrites it with the exact verified digest. A rebuild is accepted only after a fresh persisted read-back incl. index (`build && verify`). `prepare_feed` serves only byte-identical bytes; `none` publishes the offer without the comparator (`no_verified_comparator`), a swapped asset degrades as `digest_changed_since_readback`. Workflows other than the morning refresh leave the variable unset (manifest checksum only, as before).
+- **#1945 headroom uses effective memory:** `_available_mib` = min(host `MemAvailable`, cgroup v2/v1 limit − usage); `max`/no cgroup → host; unreadable cgroup limit/usage or host value → `None` (phase skipped, fail closed).
+
+**Tests (new, `tests/test_comparator_off_critical_path.py`, driving the real `prepare_feed.main()`):** unreadable/schema-invalid/checksum-mismatch/download-error/unlisted comparator and SQLite index failure → feed published, comparator absent, `COMPARATOR_DEGRADED`; mandatory feed/ledger failure still raises; `none` → no comparator download; digest swap between check and pack → degraded; offer feed identical with/without comparator; stale-cutoff matrix (7 d ok, 8 d/future/missing/naive/non-UTC/non-midnight rejected); cgroup cap, unlimited, v1, unknown limit, 1535/1536 MiB reserve boundary. Full `pytest --ignore-glob='tests/browser_*'`: 6,920 passed, 3 failed (same unrelated missing `google.api_core`).
+
+**Not observed:** no dispatch; the 6.5 min saving and archive pairs remain estimates until a real morning run.

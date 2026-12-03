@@ -488,6 +488,54 @@ def _deploy_comparator_artifact(source: Path) -> dict:
         "cutoff_utc": payload.get("cutoff_utc"),
     }
 
+def _comparator_degraded(reason: str, detail: str = "") -> dict:
+    for name in ("comparator.json.gz", "comparator-players.json", "comparator-serving.sqlite3"):
+        (ROOT / "api/data" / name).unlink(missing_ok=True)
+    status = {"available": False, "reason": reason}
+    if detail:
+        status["detail"] = detail[:200]
+    print(f"::warning::COMPARATOR_DEGRADED: {reason}" + (f": {status['detail']}" if detail else ""),
+          flush=True)
+    return status
+
+
+def _optional_comparator(store: ReleaseStore, cache: Path) -> dict:
+    """Fetch, verify and deploy the optional comparator in isolation (#1974).
+
+    Runs after the mandatory feed/ledger download, so the bundle manifest in
+    ``cache`` is the one that just verified feed/ledger. Any failure (listing,
+    download, checksum, digest binding, JSON, schema, SQLite/IO) degrades the
+    comparator with an explicit COMPARATOR_DEGRADED note; it never raises.
+
+    ``COMPARATOR_VERIFIED_SHA256`` (set by the morning workflow read-back):
+    ``none`` -> no verified comparator, publish without it; a hex digest ->
+    serve only the byte-identical artifact. Unset (other workflows) -> manifest
+    checksum only, as before.
+    """
+    verified = os.getenv("COMPARATOR_VERIFIED_SHA256")
+    if verified is not None and verified.strip().lower() in {"", "none"}:
+        return _comparator_degraded("no_verified_comparator")
+    try:
+        if COMPARATOR_ASSET not in store._asset_names():
+            return _comparator_degraded("release_asset_missing")
+        manifest = json.loads((cache / store.BUNDLE_MANIFEST).read_text(encoding="utf-8"))
+        expected = str(((manifest.get("files") or {}).get(COMPARATOR_ASSET) or {}).get("sha256") or "")
+        if len(expected) != 64:
+            return _comparator_degraded("no_checksum_coverage")
+        (cache / COMPARATOR_ASSET).unlink(missing_ok=True)
+        store._download_asset(COMPARATOR_ASSET)
+        actual = store._sha256(cache / COMPARATOR_ASSET)
+        if actual != expected:
+            return _comparator_degraded("checksum_mismatch")
+        if verified is not None and actual != verified.strip().lower():
+            return _comparator_degraded("digest_changed_since_readback")
+        status = _deploy_comparator_artifact(cache / COMPARATOR_ASSET)
+        status["sha256"] = actual
+        return status
+    except Exception as exc:  # noqa: BLE001 - optional surface, isolated by design
+        return _comparator_degraded("invalid_artifact", f"{type(exc).__name__}: {exc}")
+
+
 def _utc(value: object) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
@@ -679,25 +727,14 @@ def main() -> None:
                 "No private prediction candidate: refusing an empty production feed deployment"
             )
         if state == "complete":
-            assets = store._asset_names()
-            optional = (COMPARATOR_ASSET,) if COMPARATOR_ASSET in assets else ()
+            # Mandatory feed/ledger: full manifest/checksum verification, fail
+            # closed. The optional comparator is NOT part of this download
+            # (#1974 review): its failure must never stop the offer.
             store.download(
-                extra_names=("feed.json", "ledger.json", *optional),
+                extra_names=("feed.json", "ledger.json"),
                 required_names=("feed.json", "ledger.json"),
             )
-            try:
-                comparator_status = (
-                    _deploy_comparator_artifact(cache / COMPARATOR_ASSET)
-                    if optional
-                    else {"available": False, "reason": "release_asset_missing"}
-                )
-            except ValueError as exc:
-                # #1974: the comparator is an isolated product surface; an
-                # invalid artifact (already removed from api/data) degrades it
-                # with an explicit note and never blocks the daily offer.
-                comparator_status = {"available": False, "reason": "invalid_artifact",
-                                     "detail": str(exc)[:200]}
-                print("::warning::COMPARATOR_DEGRADED: " + comparator_status["detail"], flush=True)
+            comparator_status = _optional_comparator(store, cache)
             print("Comparator serving artifact:", json.dumps(comparator_status, ensure_ascii=False))
             _drop_void_only_rows_without_result(cache / "feed.json")
             payload = read_feed(cache / "feed.json")
