@@ -25,7 +25,8 @@ def pub(i, section, pm, o1, o2, won, day):
             "publication_key": f"{section}:{i}", "betting_day": day,
             "issued_at": f"{day}T10:{i % 60:02d}:00+00:00", "provider_id": 1,
             "model_probability": pm, "fair_implied_probability": round(fair, 4), "odds": o1,
-            "selection": "Secret Player Name", "issued_snapshot": snap, "result": {"correct": won}}
+            "selection": "Secret Player Name", "issued_snapshot": snap,
+            "result": {"correct": won, "settled_at": f"{day}T22:00:00+00:00"}}
 
 
 def ledger(n=300):
@@ -136,10 +137,14 @@ class PrivateReportTest(unittest.TestCase):
         self.assertTrue(0.6 < shadow.blend(0.8, 0.6, 0.5) < 0.8)
         self.assertEqual(set(self.rep["overall"]), {f"w_{w:.1f}" for w in shadow.WEIGHTS})
 
-    def test_holdout_is_chronological_60_40(self):
+    def test_holdout_splits_whole_days(self):
         h = self.rep["holdout"]
-        self.assertEqual((h["train_n"], h["test_n"]), (178, 120))
+        self.assertEqual((h["train_days"], h["test_days"]), (12, 8))
+        self.assertEqual(h["train_n"] + h["test_n"], 298)
         self.assertIn(h["fitted_w_model"], shadow.FIT_GRID)
+        rows, _ = shadow.settled_rows(ledger(), MV, date(2026, 11, 1), date(2026, 11, 30))
+        train, test, _ = shadow.split(rows)
+        self.assertLess(max(r["day"] for r in train), min(r["day"] for r in test))
         rows, _ = shadow.settled_rows(ledger(), MV, date(2026, 11, 1), date(2026, 11, 30))
         self.assertEqual([r["t"] for r in rows], sorted(r["t"] for r in rows))
 
@@ -154,7 +159,8 @@ class PrivateReportTest(unittest.TestCase):
         for s in ("Secret", "Weird", "Cup", "2026-11-0", "ev1"):
             self.assertNotIn(s, out)
         self.assertEqual(set(self.rep["competitions"]), {"challenger", "other"})
-        self.assertTrue(self.rep["top_what_if"]["limitation_published_rows_only"])
+        self.assertEqual(self.rep["top_what_if"], shadow.SUPPRESSED)  # holdout TOP n < 50
+        self.assertTrue(build(ledger(900))["top_what_if"]["limitation_published_rows_only"])
 
     def test_small_population_fully_suppressed(self):
         rep = build(ledger(40))
@@ -200,6 +206,95 @@ class PrivateReportTest(unittest.TestCase):
             shadow.aggregate_schema(shadow._unsuppress(bad), shadow.REPORT_FIELDS)
 
 
+class LeakageTest(unittest.TestCase):
+    def rows(self, led):
+        return shadow.settled_rows(led, MV, date(2026, 11, 1), date(2026, 11, 30))[0]
+
+    def test_result_settled_after_cut_not_in_fit(self):
+        led = ledger()
+        led[5]["market_publications"][0]["result"]["settled_at"] = "2026-11-25T00:00:00Z"
+        led[7]["market_publications"][0]["result"].pop("settled_at")
+        train, _, info = shadow.split(self.rows(led))
+        self.assertEqual(info["excluded_unsettled_before_cut"], 2)
+        self.assertNotIn("ev5", {r["event"] for r in train})
+        self.assertNotIn("ev7", {r["event"] for r in train})
+
+    def test_event_in_train_and_test_dropped_from_test(self):
+        led = ledger()
+        led[19]["event_id"] = "ev3"  # day 20 (test) shares a canonical event with day 4 (train)
+        led[19]["market_publications"][0]["issued_snapshot"]["event_id"] = "ev3"
+        train, test, info = shadow.split(self.rows(led))
+        self.assertEqual(info["excluded_event_overlap"], 1)
+        self.assertFalse({r["event"] for r in train} & {r["event"] for r in test})
+
+    def test_what_if_uses_holdout_rows_only(self):
+        rep = build(ledger(900))
+        rows = self.rows(ledger(900))
+        _, test, _ = shadow.split(rows)
+        test_top_days = len({r["day"] for r in test if r["section"] == "top_daily"})
+        self.assertEqual(rep["top_what_if"]["days"], test_top_days)
+        self.assertEqual(rep["top_what_if"]["blend_w_model"], rep["holdout"]["fitted_w_model"])
+
+    def test_prepared_snapshot_only_is_rejected(self):
+        led = ledger(4)
+        p = led[3]["market_publications"][0]
+        p["prepared_snapshot"] = p.pop("issued_snapshot")
+        _, counts = shadow.settled_rows(led, MV, date(2026, 11, 1), date(2026, 11, 30))
+        self.assertEqual(counts["rejected_no_issuance_snapshot"], 1)
+
+
+FAKE_GH = r'''#!/usr/bin/env bash
+mode="$FAKE_MODE"; store="$FAKE_STORE"
+echo "SECRET-CLIENT-DETAIL $*" >&2
+args="$*"
+if [[ "$args" == *"--method PUT"* ]]; then
+  [[ "$mode" == reject ]] && exit 1
+  for a in "$@"; do [[ "$a" == content=* ]] && printf '%s' "${a#content=}" > "$store"; done
+  exit 0
+fi
+if [[ "$args" == *"--jq .sha"* ]]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+if [[ "$args" == *"--jq .content"* ]]; then
+  [[ "$mode" == mismatch ]] && { printf 'e30K'; exit 0; }
+  cat "$store"; exit 0
+fi
+[[ "$mode" == public ]] && { echo "false,true"; exit 0; }
+echo "true,true"
+'''
+
+
+class PersistTest(unittest.TestCase):
+    def run_persist(self, mode):
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            bindir = Path(d) / "bin"
+            bindir.mkdir()
+            (bindir / "gh").write_text(FAKE_GH)
+            (bindir / "gh").chmod(0o755)
+            report = Path(d) / "private.json"
+            report.write_text('{"brier": 0.1}\n')
+            env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "FAKE_MODE": mode,
+                   "FAKE_STORE": str(Path(d) / "store"), "DATA_REPO": "o/r", "GH_TOKEN": "x"}
+            p = subprocess.run(["bash", str(ROOT / "scripts/market_anchor_persist.sh"), str(report),
+                                "research/market-anchor-shadow/2026-11-30-v7.json"],
+                               env=env, capture_output=True, text=True)
+            return p.returncode, p.stdout + p.stderr
+
+    def test_ok(self):
+        self.assertEqual(self.run_persist("ok"), (0, "MARKET_ANCHOR_PRIVATE_PERSISTED_VERIFIED\n"))
+
+    def test_failure_paths_print_fixed_message_only(self):
+        for mode, msg in (("public", "Private destination unavailable or not private\n"),
+                          ("reject", "Private write rejected\n"),
+                          ("mismatch", "Private read-back mismatch\n")):
+            with self.subTest(mode=mode):
+                code, out = self.run_persist(mode)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(out, msg)
+                self.assertNotIn("SECRET", out)
+                self.assertNotIn("brier", out)
+
+
 class PublicFormatTest(unittest.TestCase):
     def test_public_summary_counts_only(self):
         rep = build(ledger())
@@ -242,7 +337,8 @@ class WorkflowTest(unittest.TestCase):
         self.assertNotIn("upload-artifact", wf)
         self.assertIn("DATA_REPO: BackstageTalks/tbt-data", wf)
         self.assertIn('test "$state" = "true,true"', wf)
-        self.assertIn("cmp -s", wf)
+        self.assertIn("scripts/market_anchor_persist.sh", wf)
+        self.assertIn("cmp -s", (ROOT / "scripts/market_anchor_persist.sh").read_text())
         self.assertNotIn(">> \"$GITHUB_STEP_SUMMARY\"\n          python", wf)
 
 

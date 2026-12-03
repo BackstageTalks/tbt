@@ -25,3 +25,16 @@ has no artifact).
 dispatch inputs remain an operator-controlled differencing channel, but outputs are private.
 
 **Rollback**: revert this PR; the workflow has never run.
+
+## Doplnok po Codex re-review (b)
+
+**Zmena (Codex re-review #2040):**
+- Holdout delí celé betting days; fit len z výsledkov so `settled_at` pred hranicou (00:00 UTC deň rezu), test bez kanonických udalostí z trénu. Výstup uvádza `train_days`, `test_days`, `excluded_unsettled_before_cut`, `excluded_event_overlap`.
+- TOP what-if beží iba na holdout riadkoch s váhou z trénu (inak `suppressed`).
+- Fallback `prepared_snapshot` odstránený → `rejected_no_issuance_snapshot`.
+- Zápis/read-back presunutý do `scripts/market_anchor_persist.sh`: pevné hlášky, stderr klienta potlačený.
+
+**Testy:** `tests/test_market_anchor_shadow.py` – leakage (neskoré/chýbajúce settled_at, prekryv udalosti), what-if iba holdout, odmietnutie prepared_snapshot, offline falošný `gh` (verejný cieľ, odmietnutý zápis, nezhodný read-back, OK).
+
+**Riziko:** iba read-only shadow; žiadny vplyv na champion, KPI, ponuku. Workflow ostáva nespúšťaný.
+**Rollback:** revert commitu.

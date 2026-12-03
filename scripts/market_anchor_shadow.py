@@ -16,6 +16,9 @@ Privacy contract (Codex review of #2039):
   segment is reported only if both it AND its complement (eligible rows outside
   it) have n >= 50; otherwise its metrics could be recovered by differencing
   the overall figures against the other segments.
+* Holdout: split by whole betting days; the fit sees only results settled
+  before the cut and no event shared with the test days; the TOP what-if runs
+  on holdout rows only.
 * Admission: a row is admitted only with a frozen issuance snapshot of the same
   event holding a complete two-way Match Winner pair from one source, captured
   at or before ``issued_at``, which is before the scheduled start. Fair
@@ -136,9 +139,10 @@ REJECTIONS = ("no_issuance_snapshot", "event_mismatch", "incomplete_pair", "sour
 
 def market_evidence(rec, pub):
     """(fair_probability, odds) re-derived from proven pre-start pair evidence, or a reason."""
+    # Only the immutable issuance snapshot is accepted. ``prepared_snapshot`` has no
+    # proven binding to the confirmed issued record (Codex re-review of #2040), so a
+    # publication carrying only that is rejected rather than trusted.
     snap = pub.get("issued_snapshot")
-    if not isinstance(snap, dict):
-        snap = pub.get("prepared_snapshot")
     if not isinstance(snap, dict):
         return "no_issuance_snapshot"
     event = str(rec.get("event_id") or "").strip()
@@ -224,7 +228,8 @@ def settled_rows(ledger, model_version, since, until):
                 continue
             pk, odds = evidence
             counts["eligible"] += 1
-            rows.append({"day": d.toordinal(), "t": _utc(pub["issued_at"]).isoformat(),
+            rows.append({"day": d.toordinal(), "event": str(rec.get("event_id")).strip(),
+                         "settled": _utc(res.get("settled_at")), "t": _utc(pub["issued_at"]).isoformat(),
                          "section": pub["section"], "comp": competition_key(rec.get("competition")),
                          "pm": pm, "pk": pk, "odds": odds, "y": 1 if res["correct"] else 0})
     rows.sort(key=lambda r: (r["t"], r["day"]))
@@ -264,13 +269,35 @@ def fit_weight(rows):
     return min(FIT_GRID, key=lambda w: (scores(rows, w)["log_loss"] or 0.0, w))
 
 
-def holdout(rows):
-    cut = int(len(rows) * HOLDOUT_TRAIN_FRACTION)
-    train, test = rows[:cut], rows[cut:]
+def split(rows):
+    """Chronological split by whole betting days and canonical events.
+
+    Train: days before the cut day whose result was provably settled before the
+    cut (00:00 UTC of the cut day). Test: days from the cut on, minus any event
+    already present in train. Rows without a settlement time never enter the fit.
+    """
+    days = sorted({r["day"] for r in rows})
+    if len(days) < 2:
+        return [], [], {"train_days": 0, "test_days": 0, "excluded_unsettled_before_cut": 0,
+                        "excluded_event_overlap": 0}
+    cut = days[max(1, int(len(days) * HOLDOUT_TRAIN_FRACTION))]
+    boundary = datetime.fromordinal(cut).replace(tzinfo=timezone.utc)
+    before = [r for r in rows if r["day"] < cut]
+    train = [r for r in before if r["settled"] is not None and r["settled"] < boundary]
+    seen = {r["event"] for r in train}
+    after = [r for r in rows if r["day"] >= cut]
+    test = [r for r in after if r["event"] not in seen]
+    return train, test, {"train_days": len({r["day"] for r in train}),
+                         "test_days": len({r["day"] for r in test}),
+                         "excluded_unsettled_before_cut": len(before) - len(train),
+                         "excluded_event_overlap": len(after) - len(test)}
+
+
+def holdout(train, test, info):
     if not train or not test:
-        return {"train_n": len(train), "test_n": len(test), "fitted_w_model": None}
+        return {"train_n": len(train), "test_n": len(test), "fitted_w_model": None, **info}
     w = fit_weight(train)
-    return {"train_n": len(train), "test_n": len(test), "fitted_w_model": w,
+    return {"train_n": len(train), "test_n": len(test), "fitted_w_model": w, **info,
             "model": scores(test, 1.0), "market": scores(test, 0.0), "fitted_blend": scores(test, w)}
 
 
@@ -310,7 +337,7 @@ def group(rows, seed):
 
 
 def top_what_if(rows, w):
-    """Within each day's *published* TOP rows only: which rank-1 choice would hit."""
+    """Holdout days only, published TOP rows only: which rank-1 choice would hit."""
     by_day = defaultdict(list)
     for r in rows:
         if r["section"] == "top_daily":
@@ -348,17 +375,21 @@ def report(rows, counts, seed):
     if len(rows) < MIN_REPORTABLE_N:
         return {**base, **{k: SUPPRESSED for k in
                            ("overall", "holdout", "sections", "competitions", "top_what_if")}}
-    w_fit = holdout(rows)
-    w = w_fit["fitted_w_model"] if w_fit["fitted_w_model"] is not None else 0.0
-    if min(w_fit["train_n"], w_fit["test_n"]) < MIN_REPORTABLE_N:
+    train, test, info = split(rows)
+    w_fit = holdout(train, test, info)
+    w = w_fit["fitted_w_model"]
+    fit_ok = w is not None and min(w_fit["train_n"], w_fit["test_n"]) >= MIN_REPORTABLE_N
+    if not fit_ok:
         w_fit = SUPPRESSED
-    top = sum(r["section"] == "top_daily" for r in rows)
+    top = sum(r["section"] == "top_daily" for r in test)
     return {**base, "overall": blends(rows), "holdout": w_fit,
             "sections": {s: segment(rows, [r for r in rows if r["section"] == s], seed)
                          for s in SECTIONS},
             "competitions": {c: segment(rows, [r for r in rows if r["comp"] == c], seed)
                              for c in sorted({r["comp"] for r in rows})},
-            "top_what_if": top_what_if(rows, w) if publishable_segment(top, len(rows)) else SUPPRESSED}
+            # Uses the train-fitted weight on holdout rows only (no in-sample what-if).
+            "top_what_if": (top_what_if(test, w) if fit_ok and publishable_segment(top, len(test))
+                            else SUPPRESSED)}
 
 
 def public_summary(counts, sha_prefix):
@@ -386,7 +417,8 @@ REPORT_FIELDS = {
     "bootstrap_seed", "min_reportable_n", "considered", "pending", "void", "eligible",
     *(f"rejected_{r}" for r in REJECTIONS),
     "missing_betting_day", "duplicate_or_unkeyed", "n", "brier", "log_loss", "accuracy",
-    *(f"w_{w:.1f}" for w in WEIGHTS), "train_n", "test_n", "fitted_w_model", "model", "market",
+    *(f"w_{w:.1f}" for w in WEIGHTS), "train_n", "test_n", "fitted_w_model",
+    "train_days", "test_days", "excluded_unsettled_before_cut", "excluded_event_overlap", "model", "market",
     "fitted_blend", "blend", *SECTIONS, *COMPETITIONS, "other", "unknown", "wins", "losses", "days",
     "hit_rate", "mean_model_p", "mean_market_p", "flat_roi", "roi_day_bootstrap_95", "lower", "upper",
     "brier_model", "brier_market", "blend_w_model",
