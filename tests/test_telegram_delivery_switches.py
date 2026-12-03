@@ -130,3 +130,24 @@ def test_incomplete_receipt_without_stop_remains_ambiguous(tmp_path, monkeypatch
     with pytest.raises(RuntimeError, match="Incomplete Telegram"):
         tg.mark_sent(args)
     assert tg.load(args.state)["attempts"][OFFER_ID]["status"] == "reserved"
+
+
+def test_telegram_offer_checks_match_again_after_config_refresh(tmp_path, monkeypatch):
+    args, sent = reserve(tmp_path, monkeypatch, OFFER_ID, [])
+    order = []
+
+    def config_read(*_):
+        order.append("config")
+        return None
+
+    def guard(*_, **__):
+        order.append("start_guard")
+        if order.count("start_guard") == 2:
+            raise RuntimeError("match started during live config read")
+
+    monkeypatch.setattr(tg, "_live_stop_reason", config_read)
+    monkeypatch.setattr(tg, "guard_telegram_starts", guard)
+    with pytest.raises(RuntimeError, match="started during live config"):
+        tg.send(args)
+    assert order == ["start_guard", "config", "config", "start_guard"]
+    assert sent == []

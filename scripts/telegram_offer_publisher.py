@@ -898,23 +898,19 @@ def send(a):
         print(json.dumps({"status":"stopped","reason":reason,"confirmed":len(receipts)}))
         return True
 
+    if is_new_offer and is_new_offer[1] != day(now):
+        raise RuntimeError("Telegram offer reservation belongs to a different day")
+    reserved_rows = None
     if kind:
         frozen_state=load(out/"state.json")
         entry=(frozen_state.get("attempts") or {}).get(reserved_id) or {}
         if entry.get("status")!="reserved" or (out/"receipt.json").exists() or (out/"delivery-stopped.json").exists():
             raise RuntimeError("Telegram reservation cannot be replayed")
+        if is_new_offer:
+            reserved_rows = entry.get("rows")
+            guard_telegram_starts(reserved_rows, betting_day=is_new_offer[1], now=now)
         if should_stop():
             return
-    reserved_rows = None
-    if is_new_offer:
-        if is_new_offer[1] != day(now):
-            raise RuntimeError("Telegram offer reservation belongs to a different day")
-        frozen_state = load(Path(a.output)/"state.json")
-        entry = (frozen_state.get("attempts") or {}).get(reserved_id) or {}
-        if entry.get("status") != "reserved":
-            raise RuntimeError("Telegram offer reservation is not pending")
-        reserved_rows = entry.get("rows")
-        guard_telegram_starts(reserved_rows, betting_day=is_new_offer[1], now=now)
     if (day(now)>=EXACT_DAILY_FENCE_FROM and reserved_id.startswith(day(now)+":")
             and ":repost:" not in reserved_id):
         current=snapshot(Path(a.output)/"final-check")
@@ -952,11 +948,11 @@ def send(a):
         entities=telegram_link_entities(item["text"])
         if entities:
             body["entities"]=json.dumps(entities,ensure_ascii=False)
+        if should_stop():
+            return
         if is_new_offer:
             send_at = stamp(raw_now) if raw_now else datetime.now(timezone.utc)
             guard_telegram_starts(reserved_rows, betting_day=is_new_offer[1], now=send_at)
-        if should_stop():
-            return
         req=urllib.request.Request("https://api.telegram.org/bot"+token+"/sendMessage",data=urllib.parse.urlencode(body).encode(),method="POST")
         try:
             with urllib.request.urlopen(req,timeout=30) as f: answer=json.loads(f.read(16384))
