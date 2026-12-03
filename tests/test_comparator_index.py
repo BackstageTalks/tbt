@@ -68,3 +68,12 @@ def test_index_rejects_different_ids_with_same_verified_display_name(tmp_path):
             tmp_path / "nonexistent.sqlite3", directory,
             player1="id-1", player2="id-2", tour="atp",
         )
+
+def test_cached_index_is_bound_to_the_source_snapshot(tmp_path):
+    from tbt.services.comparator_index import cache_serving_index, verify_serving_index
+    source = build_serving_artifact(_model(), _history(), now=NOW)
+    path = cache_serving_index(source, tmp_path)
+    assert verify_serving_index(source, path)["players"] == len(source["players"])
+    path.write_bytes(path.read_bytes() + b"changed")
+    with pytest.raises(ComparatorIndexError, match="digest mismatch"):
+        verify_serving_index(source, path)
