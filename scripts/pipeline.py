@@ -12,6 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from _bootstrap import ROOT
+from morning_prices import public_counts, public_odds_report, public_refresh_report
 from morning_clock import (
     early_publication_enabled, morning_odds_gate_delay, morning_publication_delay,
     morning_selection_delay, morning_selection_now,
@@ -2438,8 +2439,8 @@ def main():
             # API PRO contract first, then exact PropLine fallback only.
             projection_discovery_report["ace_df_real_odds_policy"] = "rapidapi_first_propline_fallback"
 
-            print(json.dumps({"primary_match_winner_enrichment": odds_report,
-                              "primary_odds_prefetch": projection_discovery_report,
+            print(json.dumps({"primary_match_winner_enrichment": public_odds_report(odds_report),
+                              "primary_odds_prefetch": public_counts(projection_discovery_report, ("reserved_match_winner_requests", "requested_event_cap")),
                               "primary_request_count": provider.request_count,
                               "primary_request_limit": provider.request_limit,
                               "primary_rate_limit_remaining": getattr(provider, "rate_limit_remaining", None)}, default=str), flush=True)
@@ -2543,7 +2544,10 @@ def main():
                 prop_report["clv_followup"] = "published_offer_priority"
                 market_guard_references = prop_report.pop("match_winner_shadow_references", {})
                 projection_discovery_report["propline"] = prop_report
-                print(json.dumps({"propline_market_audit": prop_report}, ensure_ascii=False), flush=True)
+                print(json.dumps({"propline_market_audit": public_counts(prop_report, (
+                    "calls", "events_on_board", "matched_events", "events_queried", "errors",
+                    "match_winner_primary_preserved", "match_winner_fallback_attached",
+                    "doubles_match_winner_fallback_attached"))}, ensure_ascii=False), flush=True)
             else:
                 projection_discovery_report["propline"] = {
                     "enabled": False, "reason": (
@@ -2865,10 +2869,11 @@ def main():
                 print(json.dumps({"match_winner_prepublish_freshness": freshness}), flush=True)
             from morning_prices import refresh_stale_primary
             primary_refresh_rejects = {}
+            primary_refresh_totals = {}
             predictions = refresh_stale_primary(provider, predictions, prediction_ledger, prior_feed,
                                                 datetime.now(timezone.utc), clock=lambda: datetime.now(timezone.utc),
-                                                reject_counts=primary_refresh_rejects)
-            print(json.dumps({"primary_refresh_reject_reasons": primary_refresh_rejects}), flush=True)
+                                                reject_counts=primary_refresh_rejects, totals=primary_refresh_totals)
+            print(json.dumps({"primary_refresh_reject_reasons": primary_refresh_rejects, "primary_refresh_totals": primary_refresh_totals}), flush=True)
     except Exception as exc:
         refresh_error = exc
     finally:
@@ -3049,8 +3054,13 @@ def main():
             "ready_for_promotion_review": (shadow_report.get("gate") or {}).get("ready_for_promotion_review", False),
         },
     }
-    write_json(prediction_dir / "refresh_report.json", refresh_report)
-    print(json.dumps(refresh_report))
+    emit_public_refresh_report(prediction_dir, refresh_report)
+
+
+def emit_public_refresh_report(prediction_dir, report):
+    public = public_refresh_report(report)
+    write_json(prediction_dir / "refresh_report.json", public)
+    print(json.dumps(public))
 
 
 if __name__ == "__main__":

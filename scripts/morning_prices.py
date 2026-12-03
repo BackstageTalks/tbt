@@ -50,11 +50,14 @@ def source_summary(rows, primary_report, top, references):
         warnings.append("TOP market median coverage incomplete")
     return {"events": len(candidates), **counts, "top": len(top), "top_compared": comparable, "alerts": warnings}
 
-def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock, reject_counts=None):
+def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock, reject_counts=None, totals=None):
     from tbt.services.match_winner_quote import frozen_winner_events
     from tbt.services.market_selection import attach_match_winner_market, extract_match_winner_odds
     frozen = frozen_winner_events(ledger, prior_feed)
     out = []
+    if totals is None:
+        totals = {}
+    totals.update(attempts=0, withheld=0, call_errors=0)
     original_limit = provider.request_limit
     before = provider.request_count
     provider.request_limit = min(original_limit, before + 150)
@@ -71,7 +74,12 @@ def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock, rej
             start = aware_time(row.get("scheduled_at"))
             if start and start > clock() and provider.request_count < provider.request_limit:
                 try:
-                    payload = provider.event_odds(event, provider_id=1)
+                    totals["attempts"] += 1
+                    try:
+                        payload = provider.event_odds(event, provider_id=1)
+                    except (ProviderError, RuntimeError, OSError, ValueError):
+                        totals["call_errors"] += 1
+                        raise
                     reasons = set()
                     market = extract_match_winner_odds(
                         payload, row["player1"]["name"], row["player2"]["name"], reject_reasons=reasons
@@ -90,7 +98,38 @@ def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock, rej
                             reject_counts[code] = reject_counts.get(code, 0) + 1
                 except (ProviderError, RuntimeError, OSError, ValueError):
                     pass
+            if not clean.get("betting"):
+                totals["withheld"] += 1
             out.append(clean)
     finally:
         provider.request_limit = original_limit
     return out
+
+
+def public_counts(report, keys):
+    if not isinstance(report, dict):
+        return {}
+    return {key: report[key] for key in keys
+            if type(report.get(key)) is int and report[key] >= 0}
+
+
+def public_odds_report(report):
+    from tbt.providers.native_winner import WinnerRejectReason
+
+    report = report or {}
+    counts = public_counts(report, ("candidates", "eligible_candidates", "odds_requested",
+                                    "odds_available", "odds_unavailable", "errors",
+                                    "provider_call_attempts", "cache_hits", "skipped_budget"))
+    counts["primary_winner_reject_reasons"] = public_counts(
+        report.get("primary_winner_reject_reasons"), [reason.value for reason in WinnerRejectReason])
+    return counts
+
+
+def public_refresh_report(report):
+    counts = public_counts(report, ("requests", "upcoming", "top200", "daily", "prime",
+                                    "value", "ace", "sg", "doubles", "settled"))
+    counts["odds"] = public_odds_report(report.get("odds"))
+    counts["ace_winner"] = public_counts(report.get("ace_winner"), (
+        "selected", "presented", "fresh_published", "ledger_quarantined"))
+    counts["row_quarantine"] = public_counts(report.get("row_quarantine"), ("count",))
+    return counts

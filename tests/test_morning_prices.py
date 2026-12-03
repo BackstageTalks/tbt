@@ -77,3 +77,40 @@ def test_primary_refresh_reports_only_typed_source_rejections():
                                        clock=lambda: NOW, reject_counts=counts)
         assert counts == {code: 1}
         assert "betting" not in result[0]
+
+
+def test_public_refresh_report_excludes_nested_private_data_and_unknown_keys():
+    from morning_prices import public_refresh_report
+
+    private = {"name": "Fixture Player", "event_id": 321, "odds": 1.87}
+    report = {"requests": 13, "rows": [private], "daily": "Fixture Player",
+              "row_quarantine": {"count": 1, "rows": [private]},
+              "odds": {"primary_winner_reject_reasons": {"source_conflict": 1, **private},
+                       "native_winner_shape_samples": [private]}}
+    assert public_refresh_report(report) == {
+        "requests": 13, "row_quarantine": {"count": 1}, "ace_winner": {},
+        "odds": {"primary_winner_reject_reasons": {"source_conflict": 1}}}
+
+
+def test_failed_primary_call_has_one_attempt_and_one_withheld_row():
+    candidate = row()
+    candidate["betting"] = {"market": "match_winner", "provider_id": 1}
+    provider = Provider()
+    provider.request_limit, provider.request_count = 900, 0
+    provider.event_odds = Mock(side_effect=ProviderError("private"))
+    totals = {}
+    refresh_stale_primary(provider, [candidate], [], {}, NOW, clock=lambda: NOW, totals=totals)
+    assert totals == {"attempts": 1, "withheld": 1, "call_errors": 1}
+
+
+def test_public_artifact_matches_redacted_log(tmp_path, capsys):
+    import json
+    from pipeline import emit_public_refresh_report
+
+    private = {"name": "Private Name", "event_id": "private-event", "odds": 2.37}
+    emit_public_refresh_report(tmp_path, {"requests": 7, "ace_projection": private,
+                                         "odds": {"sample_offers": [private]}})
+    logged = json.loads(capsys.readouterr().out)
+    saved = json.loads((tmp_path / "refresh_report.json").read_bytes())
+    assert logged == saved == {"requests": 7, "ace_winner": {}, "row_quarantine": {},
+                               "odds": {"primary_winner_reject_reasons": {}}}
