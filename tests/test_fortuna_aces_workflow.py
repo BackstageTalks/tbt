@@ -42,6 +42,7 @@ class FortunaWorkflow(unittest.TestCase):
         self.assertLess(capture, archive)
         self.assertLess(archive, failure)
         self.assertIn("steps.capture.outcome != 'skipped'", steps[archive]['if'])
+        self.assertFalse(any(step.get('uses', '').startswith('actions/upload-artifact@') for step in steps))
         self.assertLessEqual(child['jobs']['capture']['timeout-minutes'], 8)
         self.assertNotIn('stage_aces_offer_cdb', str(child))
 

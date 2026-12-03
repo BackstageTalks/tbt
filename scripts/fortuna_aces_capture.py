@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 import gzip
 import hashlib
@@ -36,7 +37,24 @@ EVENT_ID = re.compile(r"ufo:mtch:[A-Za-z0-9-]+\Z")
 MARKET_ID = re.compile(r"ufo:mkt:[A-Za-z0-9-]+\Z")
 DATE_TIME = re.compile(r"\b(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\s+(\d{1,2}):(\d{2})\b")
 LINE = re.compile(r"\s*([+-]|viac ako|menej ako|over|under)\s*(\d{1,2}(?:[.,]\d+)?)\s*\Z")
+ACES_LABEL = re.compile(r"\b(es|esa|aces?)\b")
+MARKET_CARD = '[data-testing-selector="MatchDetailCard"]'
+FINISHED_DETAIL = ('[data-testing-selector="DetailPage"] '
+                   '[data-testing-selector="FinishedMatchSubpage"] '
+                   '[data-testing-selector="EmptyStateCard"]')
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+CAPTURE_REASONS = frozenset((
+    "ambiguous_bookmaker_local_time", "ambiguous_bookmaker_start_time",
+    "capture_time_budget_exceeded", "event_redirect_mismatch",
+    "invalid_fortuna_source", "missing_ambiguous_or_live_event",
+    "missing_or_ambiguous_players", "oversized_or_empty_html",
+    "public_market_cards_missing", "public_markets_not_rendered",
+    "public_page_unavailable", "source_host_not_permitted",
+))
+
+
+class DetailWithoutQuote(ValueError):
+    """A rendered detail that cannot supply a prematch ace price."""
 
 
 def norm(value):
@@ -145,7 +163,7 @@ def market_kind(label):
     # An explicit full-match label excludes totals, set/tiebreak props and
     # the unverified two/three-way Most Aces settlement contract.
     if (not label.startswith("zapas:")
-            or not re.search(r"\b(es|esa|aces?)\b", label)
+            or not ACES_LABEL.search(label)
             or not re.search(r"\b(pocet|total)\b", label)
             or re.search(r"\b(set\w*|tiebreak|tajbrejk|viac|najviac|most|more)\b", label)):
         return None
@@ -160,6 +178,8 @@ class _Detail(HTMLParser):
         self.captures = []
         self.ids, self.players, self.starts, self.cards = [], [], [], []
         self.active_cards = []
+        self.detail_depth = self.finished_depth = None
+        self.finished = self.offer_loaded = False
         self.live = False
 
     def handle_starttag(self, tag, attrs):
@@ -167,9 +187,17 @@ class _Detail(HTMLParser):
         depth = len(self.stack)
         selector = attrs.get("data-testing-selector")
         if selector == "DetailPage":
+            self.detail_depth = depth
             self.ids.append(attrs.get("data-id") or "")
             self.live |= (attrs.get("data-is-live") == "true"
                           or norm(attrs.get("data-status")) in ("live", "inplay", "in_play"))
+        if self.detail_depth is not None:
+            if selector == "FinishedMatchSubpage":
+                self.finished_depth = depth
+            if selector == "EmptyStateCard" and self.finished_depth is not None:
+                self.finished = True
+            if selector == "FixtureStripeContent" and attrs.get("is-loading") == "false":
+                self.offer_loaded = True
         if selector in ("LiveStartDateTime", "LiveMatchScore", "LiveScoreboard"):
             self.live = True
         if "participants-panel__participant-label" in (attrs.get("class") or "").split():
@@ -196,6 +224,10 @@ class _Detail(HTMLParser):
             return
         depth = len(self.stack) - 1 - self.stack[::-1].index(tag)
         del self.stack[depth:]
+        if self.detail_depth is not None and depth <= self.detail_depth:
+            self.detail_depth = None
+        if self.finished_depth is not None and depth <= self.finished_depth:
+            self.finished_depth = None
         for item in list(self.captures):
             if item[0] >= depth:
                 value = " ".join("".join(item[2]).split())
@@ -285,14 +317,22 @@ def parse_detail(html, url, captured_at):
     page = _Detail()
     page.feed(html)
     page.close()
-    if (page.live or len(set(page.ids)) != 1
+    if page.finished and page.ids == [""] and not (page.live or page.players or page.starts or page.cards):
+        raise DetailWithoutQuote("finished_events")
+    if (page.live or page.finished or len(set(page.ids)) != 1
             or not EVENT_ID.fullmatch(page.ids[0])):
         raise ValueError("missing_ambiguous_or_live_event")
     if len(page.players) != 2 or not all(page.players) or norm(page.players[0]) == norm(page.players[1]):
         raise ValueError("missing_or_ambiguous_players")
-    scheduled = _scheduled(page.starts)
     if not page.cards:
         raise ValueError("public_market_cards_missing")
+    if not page.starts and page.offer_loaded and all(
+        norm(card["label"]) and not ACES_LABEL.search(norm(card["label"])) for card in page.cards
+    ):
+        # A loaded offer can show its other markets while omitting the start
+        # time entirely. It supplies no eligible player-aces market to price.
+        raise DetailWithoutQuote("no_aces_without_start_events")
+    scheduled = _scheduled(page.starts)
     markets = [{"market_name": c["label"], "kind": "player_aces_ou",
                 "outcomes_observed": len(c["outcomes"]), "verified_pairs": _pairs(c, page.players)}
                for c in page.cards if market_kind(c["label"]) == "player_aces_ou"]
@@ -321,6 +361,14 @@ def _bounds(day):
             datetime.combine(day + timedelta(days=1), time(6), TZ).astimezone(timezone.utc))
 
 
+def _capture_error(url, exc):
+    result = {"url": url, "error": type(exc).__name__}
+    reason = str(exc)
+    if reason in CAPTURE_REASONS:
+        result["reason"] = reason
+    return result
+
+
 def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
             sleep_seconds=0.35, max_seconds=300, private_scan=None):
     if not isinstance(target_day, date) or isinstance(target_day, datetime):
@@ -344,6 +392,7 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
               "request_count_basis": "top_level_page_navigations",
               "candidate_urls": 0, "coverage_truncated": False, "events_in_target_window": [],
               "exact_aces_pairs": 0, "already_started_events": 0, "outside_target_events": 0,
+              "finished_events": 0, "no_aces_without_start_events": 0,
               "errors": [], "provider_paid_calls": 0, "cdb_writes": 0, "published_picks_changed": 0}
     deadline = clock.monotonic() + max_seconds
 
@@ -375,9 +424,9 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
                     if url not in links.urls:
                         links.urls.append(url)
             except (OSError, ValueError, RuntimeError) as exc:
-                report["errors"].append({"url": category, "error": type(exc).__name__})
+                report["errors"].append(_capture_error(category, exc))
     except (OSError, ValueError, RuntimeError) as exc:
-        report["errors"].append({"url": INDEX, "error": type(exc).__name__})
+        report["errors"].append(_capture_error(INDEX, exc))
     report["candidate_urls"] = len(links.urls)
     report["coverage_truncated"] |= len(links.urls) > max_events
     for url in select_diverse_urls(links.urls, max_events):
@@ -392,8 +441,10 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
                 report["events_in_target_window"].append(event)
             else:
                 report["outside_target_events"] += 1
+        except DetailWithoutQuote as exc:
+            report[str(exc)] += 1
         except (OSError, ValueError, RuntimeError) as exc:
-            report["errors"].append({"url": url, "error": type(exc).__name__})
+            report["errors"].append(_capture_error(url, exc))
             if clock.monotonic() >= deadline:
                 break
     report["completed_at"] = (now if fixed_clock else datetime.now(timezone.utc)).isoformat()
@@ -417,7 +468,7 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
 
 
 def collect_rendered(target_day, *, max_events=40, allow_same_day=False, private_scan=None):
-    from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
+    from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout, sync_playwright
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
@@ -433,12 +484,11 @@ def collect_rendered(target_day, *, max_events=40, allow_same_day=False, private
                     response = page.goto(url, wait_until="domcontentloaded", timeout=20_000)
                     if response is None or response.status != 200 or not _source_path(page.url):
                         raise RuntimeError("public_page_unavailable")
-                    is_detail = is_detail_url(url)
-                    if is_detail:
-                        page.wait_for_selector('[data-testing-selector="MatchDetailCard"]', timeout=12_000)
+                    if is_detail_url(url):
+                        page.wait_for_selector(f"{MARKET_CARD}, {FINISHED_DETAIL}", timeout=12_000)
                         if page.url.rstrip("/") != url.rstrip("/"):
                             raise RuntimeError("event_redirect_mismatch")
-                        cards = page.locator('[data-testing-selector="MatchDetailCard"]')
+                        cards = page.locator(MARKET_CARD)
                         for i in range(min(cards.count(), 150)):
                             card = cards.nth(i)
                             if (market_kind(card.get_attribute("aria-label") or "") != "player_aces_ou"
@@ -464,6 +514,8 @@ def collect_rendered(target_day, *, max_events=40, allow_same_day=False, private
                     return page.content() + "".join('<a href="' + escape(u, quote=True) + '"></a>' for u in sorted(seen))
                 except BrowserTimeout as exc:
                     raise RuntimeError("public_markets_not_rendered") from exc
+                except BrowserError as exc:
+                    raise RuntimeError("public_page_unavailable") from exc
 
             return collect(target_day, get=rendered, max_events=max_events, allow_same_day=allow_same_day,
                            private_scan=private_scan)
@@ -501,8 +553,13 @@ def main():
             local_write(args.private_scan_out, private_scan)
         except (OSError, RuntimeError, TypeError, ValueError):
             print(json.dumps({"ace_pairing_shadow": "FORTUNA_SCAN_FREEZE_UNAVAILABLE"}))
-    print(json.dumps({k: report.get(k) for k in ("status", "target_betting_day", "provider_requests",
-                      "candidate_urls", "exact_aces_pairs", "coverage_truncated", "cdb_writes")}))
+    summary = {k: report.get(k) for k in ("status", "target_betting_day", "provider_requests",
+               "candidate_urls", "exact_aces_pairs", "coverage_truncated", "cdb_writes",
+               "finished_events", "no_aces_without_start_events")}
+    summary["error_counts"] = dict(sorted(Counter(
+        item.get("reason", item["error"]) for item in report["errors"]
+    ).items()))
+    print(json.dumps(summary))
     if report["status"] == "source_unavailable" or report["coverage_truncated"]:
         raise SystemExit(2)
 

@@ -49,6 +49,13 @@ partial scan is different from a successfully rendered empty category or a
 valid match without an ace market. Partial scans never supply publication
 quotes.
 
+The collector counts a dedicated finished-match page as covered without
+requiring market cards. A loaded detail with labeled non-ace markets and no
+start time is counted separately and cannot supply a quote. A missing time
+with any ace label, ambiguous time, or missing market cards still makes
+coverage unavailable. Workflow logs include counts by failure reason.
+The raw capture and its detail inventory stay in the private archive.
+
 ## Archive and reader
 
 `scripts/archive_fortuna_aces.py` stores exact UTF-8 report bytes only in:
