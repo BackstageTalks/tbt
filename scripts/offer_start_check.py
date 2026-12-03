@@ -114,6 +114,8 @@ def emit_offer_start_check(snapshot, ledger, *, private_report=None):
         from morning_recovery import alert
         alert("offer_start_check", "issued pick at or after start, or scheduled before 06:01")
         raise RuntimeError("Offer start check found an issuance violation")
+    if report["status"] != "VERIFIED":
+        raise RuntimeError("Offer start check lacks complete issuance evidence")
     return report
 
 

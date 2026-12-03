@@ -85,6 +85,21 @@ def live_readback():
     return payload
 
 
+def verify_new_offer_starts(feed, ledger, now):
+    from offer_start_check import KEYS, guard_telegram_starts
+    from tbt.services.publication import _issued_exact_market_row, _market_ledger_index
+
+    issued = _market_ledger_index(ledger)
+    day = now.astimezone(ZONE).date().isoformat()
+    for key in KEYS:
+        rows = feed.get(key)
+        if not isinstance(rows, list):
+            raise ValueError("Missing offer section during pre-upload start check")
+        for row in rows:
+            if not _issued_exact_market_row(row, key, issued):
+                guard_telegram_starts([row], betting_day=day, now=now)
+
+
 def current_winner_prices(feed, now, ledger=None):
     from _bootstrap import ROOT
     from tbt.services.publication import _issued_exact_market_row, _market_ledger_index
@@ -192,6 +207,7 @@ if __name__ == "__main__":
         now = datetime.now(ZONE)
         ledger_path = Path(".cache/tbt/deploy-predictions/ledger.json")
         ledger = json.loads(ledger_path.read_bytes()) if ledger_path.is_file() else []
+        verify_new_offer_starts(feed, ledger, now)
         if not current_winner_prices(feed, now, ledger):
             raise SystemExit("Winner quotes need a guarded fresh generation")
         if not same_day(feed.get("generated_at"), now):

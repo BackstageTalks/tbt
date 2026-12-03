@@ -24,3 +24,4 @@ Oprava: `prepared_offer_clock` (publication.py) = 06:00 dňa D iba pre striktne 
 - **Priamy test `_publish_predictions`:** zmrazený čas 05:44 (CET aj CEST), ON → feed `prepared_offer_day=D`, snapshot D, reálny `generated_at`; OFF → bez markera, snapshot D-1, bajtovo zhodné s neprítomným prepínačom.
 
 **Testy:** `tests/test_c011_confirm_path.py` 51 passed; súvisiace sady (r55, Telegram, issued authority, morning*, deploy-current, dry morning, feed freshness, offer start check, serving readback, workflow kontrakty) 445 passed. Nie je to živý beh; prepínač ostáva vypnutý.
+Recovery checks start times of new TOP, VALUE and ace rows immediately before upload. Exact already-issued rows remain eligible for recovery. Confirmation rejects incomplete issuance evidence, including ordinary deploy-current. Windows focused suites: 66 passed; POSIX-only file mode assertion fails on NTFS.

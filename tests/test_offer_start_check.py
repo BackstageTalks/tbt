@@ -138,3 +138,18 @@ def test_stale_reservation_from_another_betting_day_cannot_send(tmp_path, monkey
     with pytest.raises(RuntimeError, match="different day"):
         tg.send(SimpleNamespace(output=tmp_path, now=stamp("2026-12-01", "06:20").isoformat()))
     assert not calls
+
+
+def test_recovery_after_start_allows_only_exact_prior_publication():
+    from morning_recovery import verify_new_offer_starts
+
+    feed, ledger = fixture()
+    now = stamp(feed["betting_day"], "07:00")
+    verify_new_offer_starts(feed, ledger, now)
+    with pytest.raises(RuntimeError, match="start-time guard"):
+        verify_new_offer_starts(feed, [], now)
+
+
+def test_confirmation_fails_when_issuance_time_is_unknown():
+    with pytest.raises(RuntimeError, match="complete issuance evidence"):
+        check.emit_offer_start_check(*fixture(issued=None))
