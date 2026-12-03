@@ -108,8 +108,8 @@ def test_authorized_issued_scope_cancellations_and_verified_reschedule():
     snap["schedule_updates"]["moved"] = {"source": "tennis_api_pro", "checked_at": NOW.isoformat(),
                                             "status": "scheduled", "scheduled_at": fixture("moved", 15)["scheduled_at"]}
     allowed = {e: (start, groups) for e, start, _, groups in reminders.authorized_fixtures(feed, snap, NOW)}
-    assert allowed == {"moved": (NOW + timedelta(minutes=15), ("TOP", "ACCA")),
-                       "acca": (NOW + timedelta(minutes=15), ("ACCA",)), "esa": (NOW + timedelta(minutes=15), ("ACES",))}
+    assert allowed == {"moved": (NOW + timedelta(minutes=15), ("TOP", "LOCKS")),
+                       "acca": (NOW + timedelta(minutes=15), ("LOCKS",)), "esa": (NOW + timedelta(minutes=15), ("ACES",))}
 
 
 def run(stores, *, sender, snapshot=None, authorize=None, now=NOW):
