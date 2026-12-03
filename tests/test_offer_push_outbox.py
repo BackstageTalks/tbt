@@ -166,6 +166,10 @@ def test_staging_precedes_effective_authority_and_does_not_change_persistence(mo
     monkeypatch.setattr(api, "persist_authority", lambda value: value)
     assert api.internal_issued_offer_authority(req).status_code == 200
     assert not table.rows
+    # A previously authorised schedule identity is not a published offer.
+    monkeypatch.setattr(api, "load_authority", lambda day: {**verified, "keys": ["3" * 64]})
+    assert api.internal_issued_offer_authority(req).status_code == 200
+    assert table.get_entity(partition_key="daily-" + DAY, row_key=push.EVENT_ROW)["keys_json"] == '["' + A + '"]'
 
 
 def test_visible_proof_ignores_locked_started_or_upcoming_rows(monkeypatch):

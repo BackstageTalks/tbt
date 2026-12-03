@@ -735,15 +735,16 @@ def internal_issued_offer_authority(req):
                 # ledger and snapshot. Stage before persisting serving authority
                 # to survive a crash after the offer becomes visible.
                 prior = load_authority(verified["betting_day"])
-                if not (prior and prior.get("keys")):
-                    projection_now = prepared_offer_clock(deployed, now)
-                    offer_keys = offer_push.visible_keys(
-                        visible_feed(deployed, now=projection_now), now=projection_now)
-                    keys = offer_keys.intersection(verified["keys"])
-                    if keys:
-                        offer_push.stage(_reminder_table(offer_push.TABLE),
-                                         day=verified["betting_day"], keys=keys, now=now,
-                                         newly_confirmed=True)
+                projection_now = prepared_offer_clock(deployed, now)
+                offer_keys = offer_push.visible_keys(
+                    visible_feed(deployed, now=projection_now), now=projection_now)
+                keys = offer_keys.intersection(verified["keys"])
+                # Unrelated authority (e.g. the generic fixture list) is not
+                # evidence that this day's market offer already went live.
+                if keys and not offer_keys.intersection((prior or {}).get("keys") or []):
+                    offer_push.stage(_reminder_table(offer_push.TABLE),
+                                     day=verified["betting_day"], keys=keys, now=now,
+                                     newly_confirmed=True)
             except Exception:
                 # Loss of push staging must never block normal offer issuance.
                 logging.warning("Daily offer notification staging unavailable", exc_info=False)
