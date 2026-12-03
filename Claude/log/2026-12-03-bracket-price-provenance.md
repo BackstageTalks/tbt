@@ -6,3 +6,5 @@
 **Rollback:** revert tohto PR.
 
 **Doplnok (review 6f9968d0):** pár kurzov musí mať oba zdrojové časy (`odds_price_at` najstarší, nový `odds_price_latest_at` najnovší) ≤ cutoff a ≥ cutoff − 6 h. `player_prices` a `prematch_quote` len zo spoločného pozorovania jedného trhu. `prediction_price` (retry kotácia) vyžaduje rovnaké okno voči min(čas získania, štart); legacy kotácie bez zdrojových časov ostávajú uložené, ale do yieldu nevstupujú (nič sa neprepisuje). Retry z PropLine ukladá časy z `updated_at`/`last_seen_at` bookmakera. Testy: s nainštalovanými azure/httpx 718 passed, 1 skipped (bracket + market_selection + match_winner_quote).
+
+**Doplnok 2 (review ce118c05):** retry skript pred priradením/`added`/uložením použije tú istú kontrolu `_source_window`; bez platného času 0 zápisov (`no_verified_source_time`). Uloženú kotáciu neprepisuje a tip s kotáciou už nedopytuje. Verejný výstup ukáže `player_prices` len ak ten istý pár ocenil aj tip; inak iba samostatný kurz tipu. `web/bracket.js`: pri existujúcej predikcii žiadne doplnenie z iných zdrojov. Testy: 907 passed; 1 fail mimo rozsahu (chýba pyarrow lokálne).

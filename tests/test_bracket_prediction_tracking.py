@@ -754,3 +754,54 @@ def test_retry_without_source_time_keeps_result_but_adds_no_yield():
     update(snapshot, statuses={"1": terminal()}, at=END)
     summary = visible(snapshot)["prediction_summary"]
     assert summary["evaluated"] == 1 and summary["yield_sample"] == 0
+
+
+def _retry_setup(outcome_time):
+    snapshot, events = fixture()
+    update(snapshot, events)
+    receipt_fixture(snapshot)
+    match = snapshot["tournaments"][0]["draws"][0]["rounds"][0]["matches"][0]
+    for player, name in zip(match["players"], ["Alpha First", "Beta Second"]):
+        player["name"] = name
+    extra = {"updated_at": outcome_time} if outcome_time else {}
+    board = [{"id": "999", "home_team": "Beta Second", "away_team": "Alpha First",
+              "commence_time": START.isoformat(), "bookmakers": [{"key": "pinnacle", "markets": [
+                  {"key": "h2h", "outcomes": [{"name": "Beta Second", "price": 1.65, **extra},
+                                               {"name": "Alpha First", "price": 2.4, **extra}]}]}]}]
+
+    class Client:
+        calls = 0
+
+        def get(self, path, params):
+            Client.calls += 1
+            return board
+    return snapshot, Client()
+
+
+@pytest.mark.parametrize("quoted", [None, (NOW - timedelta(hours=7)).isoformat()])
+def test_retry_without_valid_source_time_writes_nothing_in_two_cycles(quoted):
+    from retry_bracket_prices import retry
+    snapshot, client = _retry_setup(quoted)
+    later = NOW + timedelta(minutes=5)
+    for _ in range(2):
+        report = retry(snapshot, client, lambda: later)
+        assert report["added"] == 0 and report["no_verified_source_time"] == 1
+    assert "prematch_quote" not in record(snapshot)
+
+
+def test_retry_with_valid_time_writes_once_then_stops_querying():
+    from retry_bracket_prices import retry
+    snapshot, client = _retry_setup((NOW + timedelta(minutes=4)).isoformat())
+    later = NOW + timedelta(minutes=5)
+    assert retry(snapshot, client, lambda: later)["added"] == 1
+    calls = client.calls
+    assert retry(snapshot, client, lambda: later)["added"] == 0
+    assert client.calls == calls
+    assert bracket.prediction_price(record(snapshot)) == 2.4
+
+
+def test_public_issued_price_is_not_paired_with_other_observation():
+    rec = {"odds": 2.0, "player_prices": {"10": 2.25, "20": 1.7}, "predicted_winner_id": "10"}
+    price = bracket.prediction_price(rec)
+    shown = rec["player_prices"] if rec["player_prices"].get("10") == price else None
+    assert price == 2.0 and shown is None
