@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 import argparse
 import gzip
 import json
@@ -1262,10 +1264,17 @@ def _publish_predictions(
     if archive_ready and not morning_refresh:
         bundle.append(candidate_month_path)
     if isinstance(comparator_artifact, dict):
+        from tbt.services.comparator_index import cache_serving_index
         comparator_path = store.directory / "comparator.json.gz"
-        with gzip.open(comparator_path, "wt", encoding="utf-8", compresslevel=6) as handle:
-            json.dump(clean(comparator_artifact), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-        bundle.append(comparator_path)
+        try:
+            artifact = clean(comparator_artifact)
+            index_path = cache_serving_index(artifact, store.directory)
+            with gzip.open(comparator_path, "wt", encoding="utf-8", compresslevel=6) as handle:
+                json.dump(artifact, handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            bundle.extend([comparator_path, index_path])
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            comparator_artifact = None
+            print(f"::warning::COMPARATOR_DEGRADED: cache generation failed ({type(exc).__name__})")
     # Verify the sent/reserved TG contract at the native writer boundary,
     # after computing the candidate but immediately before remote mutation.
     # No new TOP/VALUE/ESÁ may silently appear in a finalized betting day.
@@ -1291,7 +1300,7 @@ def _publish_predictions(
         store.upload_bundle(
             bundle,
             before_upload=_telegram_offer_before_upload,
-            remove_names=("comparator.json.gz",) if not isinstance(comparator_artifact, dict) else (),
+            remove_names=("comparator.json.gz", "comparator-serving.sqlite3") if not isinstance(comparator_artifact, dict) else (),
         )
     except Exception:
         emit_paired_status()
