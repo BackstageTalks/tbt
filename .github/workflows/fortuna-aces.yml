@@ -124,11 +124,3 @@ jobs:
         run: |
           echo '::error::Fortuna coverage unavailable or incomplete; no archived quote may be attached from this capture.'
           exit 1
-      - name: Retain evidence on source failure
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: blinq-fortuna-aces-${{ github.run_id }}-${{ github.run_attempt }}
-          path: reports/fortuna-aces/odds.json
-          if-no-files-found: warn
-          retention-days: 14

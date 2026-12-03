@@ -144,6 +144,68 @@ class FortunaCapture(unittest.TestCase):
         report = self.capture(outage)
         self.assertEqual(report["status"], "source_unavailable")
         self.assertTrue(report["coverage_truncated"])
+        self.assertEqual(report["errors"][0]["reason"], "public_markets_not_rendered")
+
+    def test_finished_and_loaded_non_ace_details_do_not_block_an_exact_pair(self):
+        finished_url, no_start_url = URL + '-finished', URL + '-no-start'
+        finished = ('<div data-testing-selector="DetailPage">'
+                    '<section data-testing-selector="FinishedMatchSubpage">'
+                    '<div data-testing-selector="EmptyStateCard">Zápas skončil</div>'
+                    '</section></div>')
+        no_start = html(markets=[("Víťaz zápasu", [option("over"), option("under")])]).replace(
+            '<span data-testing-selector="PrematchStartDateTime">30. 11. 2026 13:00</span>',
+            '<section data-testing-selector="FixtureStripeContent" is-loading="false"></section>')
+        pages = {INDEX: ''.join(f'<a href="{url}">Match</a>' for url in (finished_url, no_start_url, URL)),
+                 finished_url: finished, no_start_url: no_start, URL: html()}
+        scan = {}
+        report = self.capture(pages.__getitem__, private_scan=scan)
+        self.assertEqual(report["status"], "audited")
+        self.assertFalse(report["coverage_truncated"])
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["finished_events"], 1)
+        self.assertEqual(report["no_aces_without_start_events"], 1)
+        self.assertEqual(report["exact_aces_pairs"], 1)
+        self.assertEqual([e["source_url"] for e in report["events_in_target_window"]], [URL])
+        self.assertCountEqual(scan["scanned_urls"], [finished_url, no_start_url, URL])
+        self.assertEqual([e["source_url"] for e in scan["bindings"]], [URL])
+
+    def test_missing_start_can_only_skip_a_rendered_offer_without_any_ace_label(self):
+        time_tag = '<span data-testing-selector="PrematchStartDateTime">30. 11. 2026 13:00</span>'
+        loaded = '<section data-testing-selector="FixtureStripeContent" is-loading="false"></section>'
+        loading = loaded.replace('"false"', '"true"')
+        regular_markets = [("Víťaz zápasu", [option("over"), option("under")])]
+        for source, reason in (
+            (html().replace(time_tag, loaded), "ambiguous_bookmaker_start_time"),
+            (html(markets=[("Počet es v 1. sete", [])]).replace(time_tag, loaded), "ambiguous_bookmaker_start_time"),
+            (html(markets=[("", [])]).replace(time_tag, loaded), "ambiguous_bookmaker_start_time"),
+            (html(markets=regular_markets).replace(time_tag, loading), "ambiguous_bookmaker_start_time"),
+            (html(markets=[]).replace(time_tag, loaded), "public_market_cards_missing"),
+            (html(markets=regular_markets).replace(time_tag, loaded + time_tag)
+             + time_tag.replace('13:00', '14:00'), "ambiguous_bookmaker_start_time"),
+        ):
+            with self.subTest(reason=reason, source=source):
+                report = self.capture(lambda url: f'<a href="{URL}">Match</a>' if url == INDEX else source)
+                self.assertEqual(report["status"], "source_unavailable")
+                self.assertTrue(report["coverage_truncated"])
+                self.assertEqual(report["errors"][0]["reason"], reason)
+                self.assertEqual(report["no_aces_without_start_events"], 0)
+
+    def test_empty_state_outside_the_finished_detail_never_masks_a_failure(self):
+        source = ('<div data-testing-selector="DetailPage"></div>'
+                  '<section data-testing-selector="FinishedMatchSubpage">'
+                  '<div data-testing-selector="EmptyStateCard"></div></section>')
+        report = self.capture(lambda url: f'<a href="{URL}">Match</a>' if url == INDEX else source)
+        self.assertEqual(report["finished_events"], 0)
+        self.assertEqual(report["status"], "source_unavailable")
+
+    def test_finished_marker_conflicting_with_market_cards_cannot_supply_a_quote(self):
+        terminal = ('<section data-testing-selector="FinishedMatchSubpage">'
+                    '<div data-testing-selector="EmptyStateCard"></div></section>')
+        source = html().removesuffix('</div>') + terminal + '</div>'
+        report = self.capture(lambda url: f'<a href="{URL}">Match</a>' if url == INDEX else source)
+        self.assertEqual(report["finished_events"], 0)
+        self.assertEqual(report["status"], "source_unavailable")
+        self.assertEqual(report["exact_aces_pairs"], 0)
 
     def test_already_started_and_outside_target_never_enter_consumer_list(self):
         for start in ("29. 11. 2026 21:00", "1. 12. 2026 13:00"):
