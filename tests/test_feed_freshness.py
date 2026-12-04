@@ -160,7 +160,7 @@ def test_active_aces_rank_1000_boundary_only_and_historical_results_preserved():
     assert payload["ace_picks"] == cards
 
 
-def test_active_aces_and_most_aces_only_main_atp_wta_but_results_immutable():
+def test_active_aces_all_ranked_levels_but_results_immutable():
     now=datetime.fromisoformat("2026-11-10T09:00:00+00:00")
     start="2026-11-10T14:00:00+00:00"
     cards=[
@@ -184,7 +184,8 @@ def test_active_aces_and_most_aces_only_main_atp_wta_but_results_immutable():
              "results":[{"event_id":"historical-itf","market":"aces","tour":"ITF"}]}
     visible=visible_feed(payload,now=now)
     assert [x["event_id"] for x in visible["ace_picks"]]==[
-        "atp", "wta", "comp_challenger", "comp_wta125", "challenger",
+        # Owner decision 4. 12. 2026: ranked ITF is eligible; unranked ITF is not.
+        "atp", "wta", "comp_challenger", "comp_itf", "comp_wta125", "challenger",
         "wta125", "atp_challenger", "df",
     ]
     assert visible["results"]==payload["results"]
