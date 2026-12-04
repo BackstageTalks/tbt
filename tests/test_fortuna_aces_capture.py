@@ -1,15 +1,20 @@
 """Offline source-shape regressions; synthetic HTML never proves live coverage."""
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+import io
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from fortuna_aces_capture import (
-    INDEX, Links, collect, decode_source_html, is_detail_url, parse_detail,
-    select_diverse_urls,
+    INDEX, MAX_EVENTS, Links, _validate_navigation, collect, decode_source_html, is_detail_url,
+    main, parse_detail, select_diverse_urls,
 )
 from test_fortuna_aces_quotes import CAPTURE, URL, html, option
 
@@ -124,6 +129,90 @@ class FortunaCapture(unittest.TestCase):
         self.assertEqual(report["exact_aces_pairs"], 1)
         self.assertFalse(report["coverage_truncated"])
         self.assertEqual(report["provider_paid_calls"], 0)
+
+    def test_cap_allows_125_and_200_inventory_but_201_is_incomplete(self):
+        for size in (125, 200, 201):
+            with self.subTest(size=size):
+                seen = []
+                index = ''.join(f'<a href="{URL}-{i}">Match</a>' for i in range(size))
+                def get(url):
+                    seen.append(url)
+                    return index if url == INDEX else html()
+                report = self.capture(get)
+                self.assertEqual(report["detail_limit"], 200)
+                self.assertEqual(report["detail_requests"], min(size, 200))
+                self.assertEqual(report["detail_cap_skipped"], max(0, size - 200))
+                self.assertEqual(report["detail_stop_skipped"], 0)
+                self.assertEqual(report["provider_requests"], len(seen))
+                self.assertEqual(report["coverage_truncated"], size == 201)
+                for key in ("provider_paid_calls", "cdb_writes", "published_picks_changed"):
+                    self.assertEqual(report[key], 0)
+        with self.assertRaisesRegex(ValueError, "1_to_200"):
+            self.capture(lambda _: self.fail("must reject before navigation"), max_events=201)
+
+    def test_cli_default_and_runtime_bounds_before_browser(self):
+        day = "2026-11-30"
+        with TemporaryDirectory() as work:
+            args = ["capture", "--target-day", day, "--out", str(Path(work) / "report.json")]
+            def offline(*a, **kw):
+                return {"status": "no_exact_aces_market_available", "coverage_truncated": False, "errors": []}
+            with patch("fortuna_aces_capture.collect_rendered", side_effect=offline) as rendered:
+                with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()):
+                    main()
+                self.assertEqual(rendered.call_args.kwargs["max_events"], MAX_EVENTS)
+                self.assertEqual(rendered.call_args.kwargs["max_seconds"], 300)
+                with patch.object(sys, "argv", args + ["--max-events", "200", "--max-seconds", "600"]), redirect_stdout(io.StringIO()):
+                    main()
+                self.assertEqual(rendered.call_args.kwargs["max_seconds"], 600)
+                rendered.reset_mock()
+                for bad_args in (["--max-events", "201"], ["--max-seconds", "601"],
+                                 ["--allow-same-day", "--max-seconds", "301"],
+                                 ["--max-seconds", "0"]):
+                    with self.subTest(bad_args=bad_args), patch.object(sys, "argv", args + bad_args), redirect_stderr(io.StringIO()):
+                        with self.assertRaises(SystemExit) as exc:
+                            main()
+                        self.assertEqual(exc.exception.code, 2)
+                rendered.assert_not_called()
+
+    def test_capped_clock_stops_after_pacing_before_next_request(self):
+        seen, sleeps, instant = [], [], [0.]
+        index = f'<a href="{URL}">Match</a><a href="{URL}-2">More</a>'
+        def sleep(seconds):
+            sleeps.append(seconds)
+            instant[0] += seconds
+        def get(url):
+            seen.append(url)
+            return index if url == INDEX else html()
+        with patch("fortuna_aces_capture.clock.monotonic", side_effect=lambda: instant[0]), patch("fortuna_aces_capture.clock.sleep", side_effect=sleep):
+            report = collect(date(2026, 11, 30), get=get, now=CAPTURE, sleep_seconds=0.6, max_seconds=1)
+        self.assertEqual(seen, [INDEX, URL])
+        self.assertEqual(sleeps, [0.6, 0.6])
+        self.assertEqual(report["detail_requests"], 1)
+        self.assertEqual(report["detail_stop_skipped"], 1)
+        self.assertEqual(report["status"], "source_unavailable")
+        self.assertTrue(report["coverage_truncated"])
+        self.assertEqual(report["errors"][0]["reason"], "capture_time_budget_exceeded")
+
+    def test_access_denial_or_rate_limit_stops_without_another_request(self):
+        first_detail = URL
+        category = "https://www.ifortuna.sk/stavkovanie/tenis/atp?tab=matches"
+        for status, reason in ((403, "public_access_denied"), (429, "public_rate_limited")):
+            for first_limit, prefix in ((INDEX, [INDEX]), (category, [INDEX, category]),
+                                        (first_detail, [INDEX, category, first_detail])):
+                with self.subTest(first_limit=first_limit, status=status):
+                    seen = []
+                    urls = (first_detail, first_detail + "-2", category)
+                    def get(url):
+                        seen.append(url)
+                        _validate_navigation(SimpleNamespace(status=status if url == first_limit else 200), url)
+                        return ''.join(f'<a href="{link}">Match</a>' for link in urls) if url == INDEX else ""
+                    report = self.capture(get)
+                    self.assertEqual(seen, prefix)
+                    self.assertEqual(report["provider_requests"], len(prefix))
+                    self.assertEqual(report["errors"][0]["reason"], reason)
+                    self.assertEqual(report["status"], "source_unavailable")
+                    self.assertTrue(report["coverage_truncated"])
+                    self.assertEqual(report["exact_aces_pairs"], 0)
 
     def test_shell_outage_and_verified_empty_category_are_different(self):
         shell = self.capture(lambda _: '<html><body>Loading...</body></html>')

@@ -14,6 +14,10 @@ LABELS={"top":"🏆 TOP","value":"💎 VALUE","aces":"🎯 ACES"}
 # Native Telegram FREE button (🆓) has no TOP/VALUE/ACES Unicode equivalents.
 # Keep compact, client-independent ASCII labels instead of simulated custom emoji.
 OFFER_ICONS={"top":"🅃","value":"🅅","aces":"🄰"}
+SENDING_FIELDS={"offer":"offer_sending_enabled","results":"results_sending_enabled"}
+OFFER_RESERVATION=r"([0-9]{4}-[0-9]{2}-[0-9]{2}):(?:daily|schedule|manual):[^:]+"
+TERMINAL_OR_RESERVED=("reserved","sent","stopped")
+STOP_REASONS=("disabled","configuration_unavailable")
 def load(p): return json.loads(Path(p).read_text(encoding="utf-8"))
 def save(p,x):
     p=Path(p);p.parent.mkdir(parents=True,exist_ok=True)
@@ -42,7 +46,22 @@ def config(url):
     for f in ("enabled","include_started","show_probability","show_odds","free_top_pick"):
         if type(v.get(f,False)) is not bool: raise ValueError("Invalid "+f)
     if type(s.get("enabled",False)) is not bool: raise ValueError("Invalid schedule enabled")
+    for kind in SENDING_FIELDS:
+        sending_enabled(v,kind)
     return v
+
+def sending_enabled(cfg,kind):
+    field=SENDING_FIELDS[kind]
+    value=cfg.get(field,True)
+    if type(value) is not bool:
+        raise ValueError("Invalid "+field)
+    return value
+
+def _live_stop_reason(url,kind):
+    try:
+        return None if sending_enabled(config(url),kind) else "disabled"
+    except (OSError,ValueError,TypeError,AttributeError,RuntimeError):
+        return "configuration_unavailable"
 def due(v,now):
     if not v.get("enabled") or not (any((v.get("sections") or {}).get(k) for k in SECTIONS) or v.get("free_top_pick",True)): return None
     r=v.get("manual_request") or {}
@@ -652,7 +671,7 @@ def _reissue_with_verified_aces_ou(confirmed, sent, now):
 
 
 def mark_sent(args):
-    """Called only after all message IDs were received; commit separate state read-back."""
+    """Finalize full sends or an explicit switch stop, never an ambiguous send."""
     out=Path(args.output)
     ident=(out/"ready").read_text(encoding="utf-8").strip()
     state=load(out/"state.json")
@@ -661,7 +680,22 @@ def mark_sent(args):
     if not attempt or not isinstance(receipt,list):
         raise RuntimeError("Missing confirmed Telegram receipt")
     expected=load(out/"messages.json")
-    if len(receipt)!=len(expected) or not all(isinstance(n,int) and n>0 for n in receipt):
+    if (not isinstance(expected,list) or not expected or
+            not all(type(n) is int and n>0 for n in receipt)):
+        raise RuntimeError("Invalid Telegram send receipt")
+    stopped=out/"delivery-stopped.json"
+    if stopped.exists():
+        stop=load(stopped)
+        if (not isinstance(stop,dict) or stop.get("id")!=ident or
+                stop.get("reason") not in STOP_REASONS or len(receipt)>=len(expected) or
+                attempt.get("status")!="reserved"):
+            raise RuntimeError("Invalid stopped Telegram delivery")
+        attempt.update(status="stopped",stop_reason=stop["reason"],
+                       stopped_at=datetime.now(timezone.utc).isoformat(),message_ids=receipt)
+        save(out/"state.json",state)
+        print(json.dumps({"status":"stopped","reason":stop["reason"],"confirmed":len(receipt)}))
+        return
+    if len(receipt)!=len(expected):
         raise RuntimeError("Incomplete Telegram send receipt")
     attempt["status"]="sent"
     attempt["sent_at"]=datetime.now(timezone.utc).isoformat()
@@ -676,12 +710,16 @@ def queue_daily(a):
     """Durable, data-free send intent. Commit this ledger before waiting for data."""
     now=stamp(a.now) if a.now else datetime.now(timezone.utc)
     ident=_daily_id(now)
+    reason=_live_stop_reason(a.config_url,"offer")
+    if reason:
+        print(json.dumps({"status":"skipped","reason":"offer_"+reason}))
+        return
     state=load(a.state) if Path(a.state).is_file() else {"schema":1,"attempts":{}}
     attempts=state.setdefault("attempts",{})
     if not isinstance(attempts,dict):raise RuntimeError("Invalid state")
     # Never schedule another premium batch for a day already reserved or sent.
     if any(key.startswith(day(now)+":") and isinstance(value,dict)
-           and value.get("status") in ("reserved","sent")
+           and value.get("status") in TERMINAL_OR_RESERVED
            for key,value in attempts.items()):
         print(json.dumps({"status":"skipped","reason":"already_reserved_or_sent","id":ident}))
         return
@@ -693,6 +731,9 @@ def queue_daily(a):
 def prepare(a):
     now=stamp(a.now) if a.now else datetime.now(timezone.utc);v=config(a.config_url)
     repost=getattr(a,"preview_format",False)
+    if not repost and not sending_enabled(v,"offer"):
+        print(json.dumps({"status":"skipped","reason":"offer_disabled"}))
+        return
     if getattr(a,"daily",False) or repost:
         # Explicit operator-approved issue; no mutation to Admin configuration.
         v={**v,"enabled":True,"sections":{k:True for k in SECTIONS},
@@ -718,7 +759,7 @@ def prepare(a):
     # never independently publish the same betting day's offer.
     # Explicit, separately tracked operator-approved format reposts are exempt.
     if not repost and any(k!=ident and k.startswith(day(now)+":")
-                       and isinstance(val,dict) and val.get("status") in ("reserved","sent")
+                       and isinstance(val,dict) and val.get("status") in TERMINAL_OR_RESERVED
                        for k,val in attempts.items()):
         print('{"status":"skipped","reason":"daily_offer_already_reserved"}');return
     if not repost and ident in attempts and attempts[ident].get("status")!="queued":
@@ -840,17 +881,36 @@ def send(a):
     now=stamp(raw_now) if raw_now else datetime.now(timezone.utc)
     reserved_id=(Path(a.output)/"ready").read_text(encoding="utf-8").strip()
     # Result/reformat deliveries are not newly issued picks.
-    is_new_offer = re.fullmatch(r"([0-9]{4}-[0-9]{2}-[0-9]{2}):(?:daily|schedule|manual):[^:]+", reserved_id)
+    is_new_offer = re.fullmatch(OFFER_RESERVATION,reserved_id)
+    kind=("results" if re.fullmatch(r"results:\d{4}-\d{2}-\d{2}",reserved_id)
+          else "offer" if is_new_offer or reserved_id.startswith("more-aces:") else None)
+    receipts=[]
+    out=Path(a.output)
+
+    def should_stop():
+        if not kind:
+            return False  # Existing separately authorized historical paths.
+        reason=_live_stop_reason(a.config_url,kind)
+        if not reason:
+            return False
+        save(out/"receipt.json",receipts)
+        save(out/"delivery-stopped.json",{"id":reserved_id,"reason":reason})
+        print(json.dumps({"status":"stopped","reason":reason,"confirmed":len(receipts)}))
+        return True
+
+    if is_new_offer and is_new_offer[1] != day(now):
+        raise RuntimeError("Telegram offer reservation belongs to a different day")
     reserved_rows = None
-    if is_new_offer:
-        if is_new_offer[1] != day(now):
-            raise RuntimeError("Telegram offer reservation belongs to a different day")
-        frozen_state = load(Path(a.output)/"state.json")
-        entry = (frozen_state.get("attempts") or {}).get(reserved_id) or {}
-        if entry.get("status") != "reserved":
-            raise RuntimeError("Telegram offer reservation is not pending")
-        reserved_rows = entry.get("rows")
-        guard_telegram_starts(reserved_rows, betting_day=is_new_offer[1], now=now)
+    if kind:
+        frozen_state=load(out/"state.json")
+        entry=(frozen_state.get("attempts") or {}).get(reserved_id) or {}
+        if entry.get("status")!="reserved" or (out/"receipt.json").exists() or (out/"delivery-stopped.json").exists():
+            raise RuntimeError("Telegram reservation cannot be replayed")
+        if is_new_offer:
+            reserved_rows = entry.get("rows")
+            guard_telegram_starts(reserved_rows, betting_day=is_new_offer[1], now=now)
+        if should_stop():
+            return
     if (day(now)>=EXACT_DAILY_FENCE_FROM and reserved_id.startswith(day(now)+":")
             and ":repost:" not in reserved_id):
         current=snapshot(Path(a.output)/"final-check")
@@ -879,8 +939,7 @@ def send(a):
         print("Telegram pre-send exact freeze:", json.dumps(
             verify_frozen_daily_offer(current,frozen,now), sort_keys=True,
         ))
-    receipts=[]
-    for item in load(Path(a.output)/"messages.json"):
+    for item in load(out/"messages.json"):
         if not isinstance(item,dict) or item.get("audience") not in ("free","premium","elite"): raise RuntimeError("Invalid reserved recipient")
         destination=chat
         # Telegram text_link entities keep the visible footer compact and
@@ -889,6 +948,8 @@ def send(a):
         entities=telegram_link_entities(item["text"])
         if entities:
             body["entities"]=json.dumps(entities,ensure_ascii=False)
+        if should_stop():
+            return
         if is_new_offer:
             send_at = stamp(raw_now) if raw_now else datetime.now(timezone.utc)
             guard_telegram_starts(reserved_rows, betting_day=is_new_offer[1], now=send_at)

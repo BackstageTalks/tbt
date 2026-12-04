@@ -20,7 +20,7 @@ def verify():
     assert rule["backup_min_data_depth"] == ui["backup_min_data_depth"] == 0.30
     assert empty["prime_rule"]["min_data_depth"] == config["prime"]["min_data_depth"] == 0.50
     assert empty["value_rule"]["min_data_depth"] == config["value"]["min_data_depth"] == 0.50
-    assert config["prime"]["label"] == "ACCA"
+    assert config["prime"]["label"] == "LOCKS"
     assert inspect.signature(enrich_current_betting_day_odds).parameters[
         "candidate_min_data_depth"].default == 0.50
     assert rule["min_surface_matches_each"] == ui["min_surface_matches"] == 5

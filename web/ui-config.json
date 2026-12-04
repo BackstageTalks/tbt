@@ -180,12 +180,12 @@
   },
   "elements": {
     "PRIME_PICKS_PANEL": {
-      "label": "ACCA panel",
+      "label": "LOCKS panel",
       "zone": "predictions",
       "kind": "panel",
       "order": 50,
       "content": {
-        "label": "ACCA panel"
+        "label": "LOCKS panel"
       },
       "watermark": {
         "enabled": false,
@@ -203,7 +203,7 @@
       }
     },
     "TOP_PICK_1": {
-      "label": "ACCA card 1",
+      "label": "LOCKS card 1",
       "zone": "predictions",
       "kind": "prediction_card",
       "order": 51,
@@ -224,7 +224,7 @@
       }
     },
     "TOP_PICK_2": {
-      "label": "ACCA card 2",
+      "label": "LOCKS card 2",
       "zone": "predictions",
       "kind": "prediction_card",
       "order": 52,
@@ -245,7 +245,7 @@
       }
     },
     "TOP_PICK_3": {
-      "label": "ACCA card 3",
+      "label": "LOCKS card 3",
       "zone": "predictions",
       "kind": "prediction_card",
       "order": 53,
@@ -266,7 +266,7 @@
       }
     },
     "TOP_PICK_4": {
-      "label": "ACCA card 4",
+      "label": "LOCKS card 4",
       "zone": "predictions",
       "kind": "prediction_card",
       "order": 54,
@@ -287,7 +287,7 @@
       }
     },
     "TOP_PICK_5": {
-      "label": "ACCA card 5",
+      "label": "LOCKS card 5",
       "zone": "predictions",
       "kind": "prediction_card",
       "order": 55,
@@ -308,7 +308,7 @@
       }
     },
     "TOP_PICK_6": {
-      "label": "ACCA card 6",
+      "label": "LOCKS card 6",
       "zone": "predictions",
       "kind": "prediction_card",
       "order": 56,
@@ -329,7 +329,7 @@
       }
     },
     "TOP_PICK_7": {
-      "label": "ACCA card 7",
+      "label": "LOCKS card 7",
       "zone": "predictions",
       "kind": "prediction_card",
       "order": 57,
@@ -350,7 +350,7 @@
       }
     },
     "TOP_PICK_8": {
-      "label": "ACCA card 8",
+      "label": "LOCKS card 8",
       "zone": "predictions",
       "kind": "prediction_card",
       "order": 58,
@@ -371,7 +371,7 @@
       }
     },
     "TOP_PICK_MORE": {
-      "label": "ACCA cards 9+",
+      "label": "LOCKS cards 9+",
       "zone": "predictions",
       "kind": "prediction_card",
       "order": 59,
@@ -392,12 +392,12 @@
       }
     },
     "SIDEBAR_PRIME": {
-      "label": "ACCA",
+      "label": "LOCKS",
       "zone": "sidebar",
       "kind": "navigation",
       "order": 3,
       "content": {
-        "label": "ACCA",
+        "label": "LOCKS",
         "route": "prime",
         "icon": "✦"
       },
@@ -939,7 +939,7 @@
   },
   "market_rules": {
     "prime": {
-      "label": "ACCA",
+      "label": "LOCKS",
       "market": "match_winner",
       "objective": "accuracy_first",
       "min_win_probability": 0.68,
@@ -1140,7 +1140,7 @@
     ],
     "sections": {
       "prime": {
-        "label": "ACCA",
+        "label": "LOCKS",
         "panel_id": "predictionsPanel",
         "sidebar_element": "SIDEBAR_PRIME",
         "sidebar_enabled": false,
@@ -1967,7 +1967,7 @@
           }
         },
         "prime": {
-          "label": "ACCA",
+          "label": "LOCKS",
           "enabled": true,
           "exclude_from_stats": false,
           "plans": {
@@ -2037,7 +2037,7 @@
           }
         },
         "top": {
-          "label": "ACCA",
+          "label": "LOCKS",
           "enabled": false,
           "plans": {
             "trial": {

@@ -175,7 +175,7 @@ def test_hero_manager_uses_current_desktop_mobile_creative_contract():
 def test_dashboard_market_structure_matches_approved_order_and_rules():
     cfg = _cfg()
     rules = cfg["market_rules"]
-    assert rules["prime"]["label"] == "ACCA"
+    assert rules["prime"]["label"] == "LOCKS"
     assert rules["prime"]["market"] == "match_winner"
     assert rules["prime"]["objective"] == "accuracy_first"
     assert rules["prime"]["min_win_probability"] == 0.68
@@ -251,7 +251,7 @@ def test_current_section_access_inventory_and_public_header_are_clean():
     nav = {item["content"]["route"]: item["content"]["label"] for item in nav_items}
     assert list(nav) == ["prime", "top_daily", "value", "doubles", "ace", "sg", "results"]
     assert "top200" not in nav
-    assert nav["prime"] == "ACCA"
+    assert nav["prime"] == "LOCKS"
     assert "predictions" not in nav  # old SIDEBAR_PREDICTIONS access stub is retired
     for removed in ("tournaments", "players", "stats", "model", "backtests", "account"):
         assert removed not in nav
