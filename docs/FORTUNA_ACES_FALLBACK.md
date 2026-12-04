@@ -41,8 +41,10 @@ both participants, timestamp, market labels and all O/U pairs. Compressed
 evidence stays in the private archive; the public card contains only compact
 quote provenance.
 
-The collector has at most 60 detail navigations, 12 linked category navigations
-and one index navigation, plus a five-minute scan deadline. `provider_requests`
+The collector and archive reader share hard bounds of 200 detail navigations,
+12 linked category navigations and one index navigation (213 total). Capture
+defaults to a five-minute deadline; next-day workflow runs may use ten minutes.
+An explicit HTTP 403 or 429 stops collection without retrying. `provider_requests`
 counts **top-level page navigations**, not automatic browser subrequests. No
 paid Tennis API or PropLine requests are made. A shell, blocked source or
 partial scan is different from a successfully rendered empty category or a
@@ -110,8 +112,8 @@ The reusable `.github/workflows/fortuna-aces.yml` is called by:
 
 There is no new native cron and no second subscriber to the legacy
 `blinq-fortuna-evening-odds-tick` dispatch. The morning capture requests today's
-betting day, including an explicit same-day option for late recovery. Each
-capture has an eight-minute job timeout. Both callers set `optional: true`:
+betting day, including an explicit same-day option for late recovery. The
+outer job timeout is eight minutes for same-day and 14 minutes for next-day. Both callers set `optional: true`:
 an unavailable optional provider must not turn a successful morning wrapper
 into a failed run and accidentally defeat its once-per-day paid-refresh guard.
 Source failures still produce diagnostics and, where the archive is reachable,

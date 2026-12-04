@@ -1653,7 +1653,10 @@ def validate_ui_config(payload: object) -> dict:
             raise ValueError("Telegram bot config must be an object")
         if any(key in bot for key in ("bot_token", "token", "chat_id", "TGB", "TGCH")):
             raise ValueError("Telegram credentials must be stored in GitHub Secrets")
-        for key in ("enabled", "include_started", "show_probability", "show_odds", "free_top_pick", "results_enabled"):
+        for key in (
+            "enabled", "include_started", "show_probability", "show_odds", "free_top_pick", "results_enabled",
+            "offer_sending_enabled", "results_sending_enabled",
+        ):
             if key in bot and not isinstance(bot[key], bool):
                 raise ValueError("Invalid Telegram flag " + key)
         sections = bot.get("sections", {})
@@ -1783,7 +1786,8 @@ def save_runtime_ui_config(payload: object, *, actor_id: str = "",
         raise AdminStorageUnavailable(
             "Unable to snapshot previous UI configuration or save new configuration"
         ) from exc
-    return {"saved": True, "updated_at": now, "previous_snapshot_id": snapshot_id}
+    return {"saved": True, "updated_at": now, "previous_snapshot_id": snapshot_id,
+            "config_revision": ui_config_revision(config)}
 
 
 def list_runtime_ui_snapshots(*, limit: int = 25) -> list[dict]:

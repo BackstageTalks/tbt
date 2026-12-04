@@ -188,6 +188,7 @@ def test_prepare_requires_regular_daily_receipt_and_keeps_private_ledger(tmp_pat
                                   "sent_at":NOW.isoformat(),
                                   "rows":[{"event_id":"existing"}]}}})
     monkeypatch.setattr(tg,"snapshot",lambda *_:snapshot())
+    monkeypatch.setattr(tg,"config",lambda *_:{})
     monkeypatch.setattr(more,"site_readback",lambda *_:site())
     args=SimpleNamespace(now=NOW.isoformat(),state=str(state_file),
                          output=str(tmp_path/"out"),api_url="https://example.com")
@@ -207,6 +208,7 @@ def test_no_send_without_confirmed_daily_or_no_future_website_ball(tmp_path,monk
     state_file=tmp_path/"state.json"
     tg.save(state_file,{"schema":1,"attempts":{}})
     monkeypatch.setattr(tg,"snapshot",lambda *_:snapshot([]))
+    monkeypatch.setattr(tg,"config",lambda *_:{})
     monkeypatch.setattr(more,"site_readback",lambda *_:site())
     args=SimpleNamespace(now=NOW.isoformat(),state=str(state_file),
                          output=str(tmp_path/"out"),api_url="https://example.com")

@@ -17,11 +17,12 @@ import re
 import subprocess
 import tempfile
 
+from fortuna_aces_bounds import MAX_ARCHIVE_BYTES
+
 
 DATA_REPO = "BackstageTalks/tbt-data"
 ARCHIVE_PREFIX = "research/fortuna-aces"
 ARCHIVE_BRANCH = "main"
-MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
 SOURCE = "public_fortuna_sk"
 STATUSES = frozenset(("audited", "no_exact_aces_market_available", "source_unavailable"))
 
