@@ -112,3 +112,26 @@ def test_manifest_cli_exports_no_observations(tmp_path):
     with pytest.raises(SystemExit) as exc:
         d.main(args)
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("field,value", [
+    ("match_id", None), ("match_id", ""), ("event_id", None), ("event_id", " "),
+])
+def test_missing_match_or_event_identity_excluded_and_counted(field, value):
+    bad = example()
+    bad[field] = value
+    report = d.build_monitor([example(), bad], config(), NOW, replicates=50)
+    assert report["n"] == 1
+    assert report["match_clusters"] == 1
+    assert report["counts"]["missing_match_or_event_id"] == 1
+    assert report["blend_minus_market"]["brier"]["bootstrap95"] is None
+
+
+def test_aggregate_never_builds_missing_identity_cluster():
+    good = {"champion": .8, "market": .6, "blend": .7, "y": 1, "match_cluster": "a"}
+    bad = {**good, "match_cluster": ""}
+    missing = {k: v for k, v in good.items() if k != "match_cluster"}
+    result = d.aggregate([good, bad, missing], config(), replicates=50)
+    assert result["n"] == 1 and result["match_clusters"] == 1
+    assert result["excluded_missing_cluster"] == 2
+    assert result["blend_minus_market"]["brier"]["bootstrap95"] is None

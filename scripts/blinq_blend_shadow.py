@@ -241,6 +241,14 @@ def collect(ledger, config, since, until, as_of, status_snapshot=None, *, settle
             if since <= d <= until:
                 counts["considered"] += 1
             event, selection, key = ident(rec.get("event_id")), ident(pub.get("selection_id")), pub.get("publication_key")
+            match = ident(rec.get("match_id"))
+            # Daily cluster bootstrap requires both real match and event identity.
+            # Never substitute a missing match ID with the event ID, or group
+            # unidentified matches into a fabricated common cluster.
+            if settlement_since is not None and (not match or not event):
+                if since <= d <= until:
+                    counts["missing_match_or_event_id"] += 1
+                continue
             if not event or not selection or not isinstance(key, str) or not key.strip():
                 if since <= d <= until:
                     counts["missing_identity"] += 1
@@ -297,7 +305,7 @@ def collect(ledger, config, since, until, as_of, status_snapshot=None, *, settle
         if settlement_since is not None:
             # Internal only: cluster two selections of the same match together
             # during the paired bootstrap. Never exported by the daily report.
-            records[-1]["match_cluster"] = ident(rec.get("match_id")) or ident(rec.get("event_id"))
+            records[-1]["match_cluster"] = ident(rec.get("match_id"))
     return sorted(records, key=lambda x: (x["day"], x["key"])), dict(sorted(counts.items()))
 
 

@@ -52,6 +52,10 @@ def paired_ci(groups, replicates=BOOTSTRAP_REPLICATES, seed=BOOTSTRAP_SEED):
 
 
 def aggregate(rows, config, *, replicates=BOOTSTRAP_REPLICATES):
+    # Defensive invariant for direct aggregate callers as well as collector.
+    accepted = [r for r in rows if shadow.ident(r.get("match_cluster"))]
+    missing_cluster = len(rows) - len(accepted)
+    rows = accepted
     n = len(rows)
     eps = config["logit_epsilon"]
     group_losses = defaultdict(list)
@@ -76,6 +80,7 @@ def aggregate(rows, config, *, replicates=BOOTSTRAP_REPLICATES):
         "status": "NOT_MEASURED" if not n else
                   "INSUFFICIENT_SAMPLE" if n < shadow.MIN_GROUP or len(groups) < 2 else "MEASURED",
         "n": n, "match_clusters": len(groups), "metrics": metrics,
+        "excluded_missing_cluster": missing_cluster,
         "blend_minus_market": {
             "brier": {"difference": math.fsum(g[1] for g in groups) / n if n else None,
                       "bootstrap95": ci_b},
