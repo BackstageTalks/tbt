@@ -294,7 +294,7 @@ def staging_fixture(rows, *, report_changes=None, corrupt=None):
                   linked=len(rows), stats_with_serve_return=sum(RATE in r['stats'] for r in rows),
                   last_complete_week='2022-01-03')
     report.update(report_changes or {})
-    body = gzip.compress(b''.join(json.dumps(r).encode() + b'\\n' for r in rows))
+    body = gzip.compress(b''.join(json.dumps(r).encode() + b'\n' for r in rows))
     if corrupt is not None:
         body = corrupt
     report_body = json.dumps(report).encode()
