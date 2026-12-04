@@ -1,0 +1,9 @@
+Aggregate the public match-winner guard log into three fixed counters. Distinguish late acquisition, missing source timestamp, and stale price on failed refreshes. Risk: log consumers must handle aggregate counters. Revert this commit to restore the prior diagnostic format.
+Offline verification: 47 tests passed in test_match_winner_quote.py and test_primary_winner_reject_reasons.py. Historical attribution remains open.
+Primary refresh now counts the parser's typed rejection reasons, including one-sided and conflicting sources. The three focused suites passed 52 tests.
+Follow-up: allowlist the published refresh report and primary/PropLine log fields. Count primary attempts, withheld rows and call errors separately. Regression reads back both written JSON and stdout; 62 focused tests passed.
+
+#2022 follow-up: count one odds_source_status per distinct morning singles candidate. Compare the selected player's fresh RapidAPI price to the source-timestamped PropLine reference using an absolute decimal difference strictly above 0.10. Preserve the primary quote; reuse already scheduled odds requests. The public status record contains only counts. Missing reference coverage limits conflict detection.
+Local regression: 45 passed across test_morning_prices, test_propline_live and test_match_winner_quote. A scheduled morning on this revision is still required. Rollback: revert this follow-up.
+
+4 December: replayed the draft changes on main 7912e72e. PropLine discovery and prepublication refresh now aggregate price-source times for complete two-sided book observations before the future-time filter. Invalid or future takes precedence over missing, then stale/fresh age (inclusive three hours). An absent usable quote is counted independently. Operational refresh scheduling retains its acquisition-time fallback. Offline coverage includes original request scope, issued feed/results bytes and missing, mixed, future, invalid and boundary times.

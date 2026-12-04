@@ -12,6 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from _bootstrap import ROOT
+from morning_prices import public_counts, public_odds_report, public_refresh_report
 from morning_clock import (
     early_publication_enabled, morning_odds_gate_delay, morning_publication_delay,
     morning_selection_delay, morning_selection_now,
@@ -2390,6 +2391,9 @@ def main():
         bookmaker_lines_by_event = {}
         prop_market_payloads = {}
         market_guard_references = {}
+        winner_skips = {}
+        default_winner_skip = None if projection_odds_cap else "disabled"
+        pre_refresh_priced = set()
         if args.morning_refresh and projection_odds_cap:
             # C-011: the ~15 min pre-odds gate follows the publication clock
             # (not-before in early mode, legacy 06:01 otherwise).
@@ -2438,8 +2442,8 @@ def main():
             # API PRO contract first, then exact PropLine fallback only.
             projection_discovery_report["ace_df_real_odds_policy"] = "rapidapi_first_propline_fallback"
 
-            print(json.dumps({"primary_match_winner_enrichment": odds_report,
-                              "primary_odds_prefetch": projection_discovery_report,
+            print(json.dumps({"primary_match_winner_enrichment": public_odds_report(odds_report),
+                              "primary_odds_prefetch": public_counts(projection_discovery_report, ("reserved_match_winner_requests", "requested_event_cap")),
                               "primary_request_count": provider.request_count,
                               "primary_request_limit": provider.request_limit,
                               "primary_rate_limit_remaining": getattr(provider, "rate_limit_remaining", None)}, default=str), flush=True)
@@ -2478,7 +2482,7 @@ def main():
                 )
                 prop_market_payloads, prop_report = discover_propline_fallback(
                     prop_client, predictions + doubles_predictions, propline_existing,
-                    now=now, max_events=args.propline_max_events,
+                    now=now, max_events=args.propline_max_events, winner_skips=winner_skips,
                 )
 
                 match_winner_fallback_attached = 0
@@ -2542,9 +2546,15 @@ def main():
                 ]
                 prop_report["clv_followup"] = "published_offer_priority"
                 market_guard_references = prop_report.pop("match_winner_shadow_references", {})
+                print(json.dumps({"source_time_status": prop_report["source_time_status"],
+                                  "no_usable_market": prop_report["no_usable_market"]}), flush=True)
                 projection_discovery_report["propline"] = prop_report
-                print(json.dumps({"propline_market_audit": prop_report}, ensure_ascii=False), flush=True)
+                print(json.dumps({"propline_market_audit": public_counts(prop_report, (
+                    "calls", "events_on_board", "matched_events", "events_queried", "errors",
+                    "match_winner_primary_preserved", "match_winner_fallback_attached",
+                    "doubles_match_winner_fallback_attached"))}, ensure_ascii=False), flush=True)
             else:
+                default_winner_skip = "disabled"
                 projection_discovery_report["propline"] = {
                     "enabled": False, "reason": (
                         "PROPL_secret_missing" if not prop_key else "disabled_by_event_cap"
@@ -2855,6 +2865,8 @@ def main():
                 time.sleep(delay)
             # Reuse the already-authorized PropLine client; no new board discovery,
             # no fresh client/quota reset, no requests in deploy-only recovery.
+            pre_refresh_priced = {str(r.get("event_id")) for r in predictions
+                                  if (r.get("betting") or {}).get("market") == "match_winner"}
             if prop_client is not None:
                 from tbt.services.match_winner_quote import refresh_stale_h2h
                 predictions, freshness = refresh_stale_h2h(
@@ -2864,8 +2876,12 @@ def main():
                 )
                 print(json.dumps({"match_winner_prepublish_freshness": freshness}), flush=True)
             from morning_prices import refresh_stale_primary
+            primary_refresh_rejects = {}
+            primary_refresh_totals = {}
             predictions = refresh_stale_primary(provider, predictions, prediction_ledger, prior_feed,
-                                                datetime.now(timezone.utc), clock=lambda: datetime.now(timezone.utc))
+                                                datetime.now(timezone.utc), clock=lambda: datetime.now(timezone.utc),
+                                                reject_counts=primary_refresh_rejects, totals=primary_refresh_totals)
+            print(json.dumps({"primary_refresh_reject_reasons": primary_refresh_rejects, "primary_refresh_totals": primary_refresh_totals}), flush=True)
     except Exception as exc:
         refresh_error = exc
     finally:
@@ -2957,15 +2973,18 @@ def main():
         from morning_prices import source_summary
         from morning_recovery import alert
         summary = source_summary(observed_predictions, odds_report, feed.get("top_daily_picks", []), market_guard_references)
-        print(json.dumps({"morning_winner_sources": summary}), flush=True)
+        from morning_prices import winner_status_counts
+        counts = winner_status_counts(observed_predictions, market_guard_references, (odds_report or {}).get("betting_day"),
+                                      datetime.now(timezone.utc), winner_skips, default_winner_skip, pre_refresh_priced)
+        print(json.dumps({"morning_winner_sources": {"odds_source_status": counts}}), flush=True)
         if summary["alerts"]:
             alert("winner prices", ", ".join(summary["alerts"]))
     if os.getenv("BLINQ_ODDS_MARKET_GUARD_SHADOW", "").strip().lower() == "true":
-        from tbt.services.match_winner_quote import shadow_record
+        from tbt.services.match_winner_quote import public_shadow_counts, shadow_record
         references = market_guard_references
         rows = [shadow_record(card, references.get(str(card.get("event_id") or "")))
                 for key in ("top_daily_picks", "value_picks") for card in feed.get(key, [])]
-        print(json.dumps({"match_winner_market_guard_shadow": [r for r in rows if r is not None]}), flush=True)
+        print(json.dumps({"match_winner_market_guard_shadow": public_shadow_counts(rows)}), flush=True)
     target = ROOT / "api/data/feed.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     write_json(target, feed)
@@ -3046,8 +3065,13 @@ def main():
             "ready_for_promotion_review": (shadow_report.get("gate") or {}).get("ready_for_promotion_review", False),
         },
     }
-    write_json(prediction_dir / "refresh_report.json", refresh_report)
-    print(json.dumps(refresh_report))
+    emit_public_refresh_report(prediction_dir, refresh_report)
+
+
+def emit_public_refresh_report(prediction_dir, report):
+    public = public_refresh_report(report)
+    write_json(prediction_dir / "refresh_report.json", public)
+    print(json.dumps(public))
 
 
 if __name__ == "__main__":

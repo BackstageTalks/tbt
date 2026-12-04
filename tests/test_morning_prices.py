@@ -59,3 +59,95 @@ def test_propline_winner_fallback_flag_default_on_and_off(monkeypatch):
     assert fn(feed, now) is True
     monkeypatch.setenv("BLINQ_PROPLINE_WINNER_FALLBACK", "false")
     assert fn(feed, now) is False
+
+
+def test_primary_refresh_reports_only_typed_source_rejections():
+    from test_primary_winner_reject_reasons import native, with_sources
+
+    for first, code in [(None, "source_missing_one_side"), ("private-a", "source_conflict")]:
+        candidate = row()
+        candidate["player1"]["name"] = "Player A"
+        candidate["player2"]["name"] = "Player B"
+        candidate["betting"] = {"market": "match_winner", "provider_id": 1}
+        provider = Provider()
+        provider.request_limit, provider.request_count = 900, 0
+        provider.event_odds = Mock(return_value=native(with_sources(first, "private-b")))
+        counts = {}
+        result = refresh_stale_primary(provider, [candidate], [], {}, NOW,
+                                       clock=lambda: NOW, reject_counts=counts)
+        assert counts == {code: 1}
+        assert "betting" not in result[0]
+
+
+def test_public_refresh_report_excludes_nested_private_data_and_unknown_keys():
+    from morning_prices import public_refresh_report
+
+    private = {"name": "Fixture Player", "event_id": 321, "odds": 1.87}
+    report = {"requests": 13, "rows": [private], "daily": "Fixture Player",
+              "row_quarantine": {"count": 1, "rows": [private]},
+              "odds": {"primary_winner_reject_reasons": {"source_conflict": 1, **private},
+                       "native_winner_shape_samples": [private]}}
+    assert public_refresh_report(report) == {
+        "requests": 13, "row_quarantine": {"count": 1}, "ace_winner": {},
+        "odds": {"primary_winner_reject_reasons": {"source_conflict": 1}}}
+
+
+def test_failed_primary_call_has_one_attempt_and_one_withheld_row():
+    candidate = row()
+    candidate["betting"] = {"market": "match_winner", "provider_id": 1}
+    provider = Provider()
+    provider.request_limit, provider.request_count = 900, 0
+    provider.event_odds = Mock(side_effect=ProviderError("private"))
+    totals = {}
+    refresh_stale_primary(provider, [candidate], [], {}, NOW, clock=lambda: NOW, totals=totals)
+    assert totals == {"attempts": 1, "withheld": 1, "call_errors": 1}
+
+
+def test_public_artifact_matches_redacted_log(tmp_path, capsys):
+    import json
+    from pipeline import emit_public_refresh_report
+
+    private = {"name": "Private Name", "event_id": "private-event", "odds": 2.37}
+    emit_public_refresh_report(tmp_path, {"requests": 7, "ace_projection": private,
+                                         "odds": {"sample_offers": [private]}})
+    logged = json.loads(capsys.readouterr().out)
+    saved = json.loads((tmp_path / "refresh_report.json").read_bytes())
+    assert logged == saved == {"requests": 7, "ace_winner": {}, "row_quarantine": {},
+                               "odds": {"primary_winner_reject_reasons": {}}}
+
+def test_winner_status_counts_use_absolute_difference_and_preserve_primary():
+    from morning_prices import winner_status_counts
+
+    def primary(event, odds):
+        return {"event_id": event, "betting": {"market": "match_winner", "provider_id": 1,
+                "selection_id": "a", "odds": odds, "odds_price_at": NOW.isoformat(), "captured_at": NOW.isoformat()}}
+
+    rows = [primary("edge", 1.8), primary("high", 1.81), primary("low", 1.59)]
+    rows += [{"event_id": event} for event in ("old", "unpriced", "limited")]
+    ref = {"by_player_id": {"a": 1.7}, "odds_price_at": NOW.isoformat()}
+    original = deepcopy(rows)
+    counts = winner_status_counts(rows + rows[:1], dict.fromkeys(("edge", "high", "low"), ref),
+                                  None, NOW, {"limited": "budget"}, None, {"old"})
+    assert {k: v for k, v in counts.items() if v} == {
+        "ok": 1, "conflict": 2, "stale": 1, "missing": 1, "propline_skipped_budget": 1}
+    assert rows == original
+
+def test_recent_capture_without_source_time_is_stale_for_diagnostics():
+    from morning_prices import stale, operationally_stale
+    quote = {"captured_at": NOW.isoformat()}
+    assert stale(quote, NOW)
+    assert not operationally_stale(quote, NOW)
+
+def test_diagnostics_leave_published_feed_and_results_byte_identical():
+    import json
+    from morning_prices import winner_status_counts
+    frozen = row()
+    frozen["betting"] = {"market": "match_winner", "provider_id": 1, "odds": 1.8,
+                         "captured_at": NOW.isoformat()}
+    feed = {"top_daily_picks": [frozen], "results": [{**deepcopy(frozen), "outcome": "won"}]}
+    before = json.dumps(feed).encode()
+    provider = Mock(request_limit=900, request_count=0)
+    rows = refresh_stale_primary(provider, [frozen], [], feed, NOW, clock=lambda: NOW)
+    assert winner_status_counts(rows, {}, None, NOW, {}, None, set())["stale"] == 1
+    provider.event_odds.assert_not_called()
+    assert json.dumps(feed).encode() == before
