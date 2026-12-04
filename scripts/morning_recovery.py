@@ -86,41 +86,66 @@ def live_readback():
 
 
 def verify_new_offer_starts(feed, ledger, now):
-    """C-011 (flag ON only): drop started/invalid NEW cards before upload.
+    """Flag ON: filter unsafe additions without changing issued contracts."""
+    from _bootstrap import ROOT  # register application imports for the CLI
+    from tbt.services.publication import (
+        PUBLICATION_CUTOFF_MINUTES, _MARKET_SECTION_KEYS, _issued_exact_market_row, _market_ledger_index,
+        _market_row_before_cutoff, _issued_offer_keys, _offer_match_market, validate_issued_offer_preserved,
+    )
+    from offer_start_check import _selection_boundary
 
-    Exact already-issued rows always stay. Dropped rows raise an alert. If
-    dropping would leave the whole offer empty, nothing is dropped and the feed
-    is published as on main, again with an alert (never an empty day).
-    Returns the number of dropped rows; mutates ``feed`` in place.
-    """
-    from offer_start_check import KEYS, guard_telegram_starts
-    from tbt.services.publication import _issued_exact_market_row, _market_ledger_index
-
-    issued = _market_ledger_index(ledger if isinstance(ledger, list) else [])
+    if not isinstance(feed, dict) or not isinstance(ledger, list):
+        raise RuntimeError("Invalid recovery offer or issuance ledger")
+    issued = _market_ledger_index(ledger)
     day = now.astimezone(ZONE).date().isoformat()
+    validate_issued_offer_preserved(feed, ledger, day)
+    occupied = _issued_offer_keys(ledger, day)
+    supplement = bool(occupied)
+    keys = tuple(dict.fromkeys(_MARKET_SECTION_KEYS.values()))
+    for key in keys:
+        rows = feed.get(key, [])
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise RuntimeError("Invalid offer section or card before upload")
+        occupied.update(_offer_match_market(row) for row in rows
+                        if _issued_exact_market_row(row, key, issued))
+    boundary = _selection_boundary(day)
     kept, dropped, total = {}, 0, 0
-    for key in KEYS:
-        rows = feed.get(key)
-        if not isinstance(rows, list):
-            alert("offer_start_check", "missing offer section before upload; published unchanged")
-            return 0
+    for key in keys:
+        if key not in feed:
+            continue
         kept[key] = []
-        for row in rows:
+        for row in feed[key]:
             total += 1
-            if not (isinstance(row, dict) and _issued_exact_market_row(row, key, issued)):
-                try:
-                    guard_telegram_starts([row], betting_day=day, now=now)
-                except RuntimeError:
-                    dropped += 1
-                    continue
+            if _issued_exact_market_row(row, key, issued):
+                kept[key].append(row)
+                continue
+            market_key = _offer_match_market(row)
+            if not market_key:
+                raise RuntimeError("Invalid offer match/market identity before upload")
+            source = issued.get(str(row.get("event_id") or "")) or {}
+            schedules = [row]
+            if any(source.get(field) for field in ("scheduled_at", "start_at", "start_time")):
+                schedules.append(source)
+            if (not all(_market_row_before_cutoff(record, now, PUBLICATION_CUTOFF_MINUTES,
+                                                   selection_boundary=boundary)
+                        for record in schedules)
+                    or (supplement and market_key in occupied)):
+                dropped += 1
+                continue
+            occupied.add(market_key)
             kept[key].append(row)
     if not dropped:
         return 0
+    # Owner-approved availability fallback matches main only if absolutely
+    # no cards survive. Do not claim these cards passed the start-time guard;
+    # confirmation and the Telegram fence remain independent protections.
     if dropped == total:
         alert("offer_start_check", "all new cards started or invalid; published unchanged")
         return 0
+    candidate = {**feed, **kept}
+    validate_issued_offer_preserved(candidate, ledger, day)
     feed.update(kept)
-    alert("offer_start_check", f"dropped {dropped} started or invalid new card(s) before upload")
+    alert("offer_start_check", f"dropped {dropped} unsafe or duplicate new card(s) before upload")
     return dropped
 
 
@@ -217,7 +242,7 @@ def supervise(deadline=False):
 
 
 def fresh(feed_path, now, ledger_path=Path(".cache/tbt/deploy-predictions/ledger.json")):
-    """Last gate before Azure upload. Flag OFF: exactly main behaviour."""
+    """Last gate before Azure upload. Flag OFF retains main's byte behaviour."""
     feed = json.loads(Path(feed_path).read_bytes())
     ledger = json.loads(ledger_path.read_bytes()) if ledger_path.is_file() else []
     from morning_clock import early_publication_enabled

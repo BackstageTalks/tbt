@@ -519,3 +519,22 @@ def test_issued_ledger_locks_morning_categories_even_without_prior_snapshot():
     for key in ("top_daily_picks", "value_picks", "ace_picks"):
         assert report["skipped_post_confirmation"][key] == 1
     assert validate_no_late_telegram_offer_rows(merged, ledger, now=now)["locked"]
+
+def test_supplements_are_append_only_by_match_and_market_across_categories():
+    day = "2026-09-21"
+    now = datetime.fromisoformat(day + "T10:00:00+00:00")
+    issued = winner_row("old", day + "T08:00:00+00:00", selection="Alpha", odds=1.7)
+    issued["match_id"] = "canonical-old"
+    same_match = winner_row("alias", day + "T18:00:00+00:00", selection="Beta", odds=2.1)
+    same_match["match_id"] = "canonical-old"
+    extra = winner_row("new", day + "T18:00:00+00:00", selection="Alpha", odds=1.8)
+    prior = {"top_daily_picks": [issued]}
+    ledger = [{"event_id": "old", "market_publications": [publication_for(issued, "top_daily")]}]
+    candidate = {"prime_picks": [same_match, extra, deepcopy(extra)]}
+    first, _ = carry_forward_betting_day_market_rows(candidate, prior, ledger, now=now)
+    assert first["top_daily_picks"] == [issued] and first["prime_picks"] == [extra]
+    ledger.append({"event_id": "new", "market_publications": [publication_for(extra, "prime")]})
+    changed = deepcopy(extra)
+    changed["betting"]["odds"] = 2.2
+    again, _ = carry_forward_betting_day_market_rows({"prime_picks": [changed]}, first, ledger, now=now)
+    assert again["prime_picks"] == [extra] and again["top_daily_picks"] == [issued]
