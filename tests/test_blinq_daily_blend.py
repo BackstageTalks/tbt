@@ -123,7 +123,7 @@ def test_missing_match_or_event_identity_excluded_and_counted(field, value):
     report = d.build_monitor([example(), bad], config(), NOW, replicates=50)
     assert report["n"] == 1
     assert report["match_clusters"] == 1
-    assert report["counts"]["missing_match_or_event_id"] == 1
+    assert report["admission_counts_all_available_issued_history"]["missing_match_or_event_id"] == 1
     assert report["blend_minus_market"]["brier"]["bootstrap95"] is None
 
 
