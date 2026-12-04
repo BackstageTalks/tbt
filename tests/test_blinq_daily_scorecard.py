@@ -100,12 +100,34 @@ def test_workflow_scorecard_after_settlement_pipeline():
     assert workflow.index("id: daily_scorecard") < workflow.index("id: daily_scorecard_upload")
     assert "steps.daily_scorecard.outcome == 'failure'" in workflow
     assert "scripts.blinq_daily_scorecard" in workflow
+    start = workflow.index("id: daily_scorecard")
+    upload = workflow.index("id: daily_scorecard_upload")
+    end = workflow.index("- name: Warn if daily scorecard unavailable")
+    assert "continue-on-error: true" in workflow[start:upload]
+    assert "continue-on-error" not in workflow[upload:end]
 
 
 
-def test_optional_blend_hook_does_not_require_other_pr(monkeypatch):
-    monkeypatch.setattr(d, "find_spec", lambda _: None)
-    assert "blend_monitor" not in build([])
-    monkeypatch.setattr(d, "optional_blend_monitor",
-                        lambda ledger, cutoff: {"status": "NOT_MEASURED", "n": 0})
-    assert build([])["blend_monitor"] == {"status": "NOT_MEASURED", "n": 0}
+def test_unscoped_invalid_entries_reported_once_and_scoped_invalid_only_in_window():
+    bad_day = row(2, 0, True)
+    bad_day["market_publications"][0]["betting_day"] = "invalid"
+    bad_section = row(3, 0, True)
+    del bad_section["market_publications"][0]["section"]
+    old_bad = row(4, 20, True)
+    del old_bad["market_publications"][0]["selection_id"]
+    result = build([row(1, 0, True), {"market_publications": "invalid"},
+                    {"market_publications": [None]}, bad_day, bad_section, old_bad])
+    top = result["performance"]["TOP"]
+    assert top["7d"]["status"] == "MEASURED" and top["7d"]["n"] == 1
+    assert top["7d"]["invalid"] == 0
+    assert top["30d"]["invalid"] == 1 and top["all"]["invalid"] == 1
+    assert result["performance"]["VALUE"]["all"]["invalid"] == 0
+    assert result["data_quality"] == {
+        "unscoped_invalid": 4,
+        "unscoped_invalid_by_reason": {
+            "malformed_publication": 1, "malformed_publications_list": 1,
+            "missing_category_or_betting_day": 2,
+        },
+    }
+    assert "Unscoped invalid ledger entries (reported once): 4" in d.markdown(result)
+    assert "blend_monitor" not in result

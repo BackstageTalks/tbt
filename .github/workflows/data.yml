@@ -713,7 +713,6 @@ jobs:
       - name: Upload aggregate daily scorecard
         id: daily_scorecard_upload
         if: ${{ steps.daily_scorecard.outcome == 'success' }}
-        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blinq-daily-scorecard-${{ github.run_id }}
@@ -724,7 +723,7 @@ jobs:
       - name: Warn if daily scorecard unavailable
         if: ${{ always() && (steps.daily_scorecard.outcome == 'failure' || steps.daily_scorecard_upload.outcome == 'failure') }}
         run: |
-          echo "::warning::Daily scorecard computation or upload failed; publication continues."
+          echo "::warning::Daily scorecard computation or upload failed; inspect the step outcome."
           echo "Daily scorecard unavailable (computation or artifact upload failed)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Refresh comparator snapshot from latest canonical history

@@ -171,7 +171,7 @@ def unavailable(key, a, keys, *missing, value=None):
                      list(dict.fromkeys(reasons + list(missing))))
 
 
-def issued_rows(ledger, end, as_of, *, window_days=ROLLING_DAYS):
+def issued_rows(ledger, end, as_of, *, window_days=ROLLING_DAYS, unscoped=None):
     """Deduplicate identical published contracts; flag conflicting duplicates.
 
     Bet day is the explicitly frozen day (including approved early publication),
@@ -181,16 +181,24 @@ def issued_rows(ledger, end, as_of, *, window_days=ROLLING_DAYS):
     start = date.min if window_days is None else end - timedelta(days=window_days - 1)
     rows, conflicts = {}, set()
     invalid = Counter()
+    # Daily projection can collect malformed rows with no reliable category/day
+    # separately. Default preserves the approved C-031 criterion semantics.
+    def reject_unscoped(kind, section=None):
+        if unscoped is None:
+            invalid[section or "ledger"] += 1
+        else:
+            unscoped[kind] += 1
+
     for rec in ledger:
         pubs = rec.get("market_publications", [])
         if pubs is None:
             pubs = []
         if not isinstance(pubs, list):
-            invalid["ledger"] += 1
+            reject_unscoped("malformed_publications_list")
             continue
         for pub in pubs:
             if not isinstance(pub, dict):
-                invalid["ledger"] += 1
+                reject_unscoped("malformed_publication")
                 continue
             if pub.get("publication_status") != "published":
                 continue
@@ -205,7 +213,10 @@ def issued_rows(ledger, end, as_of, *, window_days=ROLLING_DAYS):
             canonical = identity(rec.get("match_id")) or event
             market, selection = identity(pub.get("market")), identity(pub.get("selection_id"))
             if not all((section, d, issued, event, canonical, market, selection)):
-                invalid[section or "ledger"] += 1
+                if not section or d is None:
+                    reject_unscoped("missing_category_or_betting_day", section)
+                else:
+                    invalid[section] += 1
                 continue
             key = (canonical, market, section, selection, d)
             # Ignore exact duplicates but never silently choose conflicting evidence.

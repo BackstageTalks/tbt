@@ -9,7 +9,6 @@ import argparse
 from collections import Counter
 from datetime import datetime
 import json
-from importlib.util import find_spec
 import math
 from pathlib import Path
 
@@ -60,7 +59,7 @@ def category(rows, invalid, section, as_of):
             matches.setdefault(key, sig)
     for key in conflicting:
         matches.pop(key, None)
-    invalid_n = invalid[section] + invalid["ledger"] + len(conflicting) + counts["invalid_outcome"]
+    invalid_n = invalid[section] + len(conflicting) + counts["invalid_outcome"]
     decided = list(matches.values())
     n = len(decided)
     wins = sum(r[2] for r in decided)
@@ -83,19 +82,6 @@ def category(rows, invalid, section, as_of):
     }
 
 
-def optional_blend_monitor(ledger, as_of):
-    # C-039.D can merge before or after this PR. No dependency, provider
-    # call or change of C-031 criteria. Its aggregate-only monitor is reused.
-    if find_spec("scripts.blinq_daily_blend") is None:
-        return None
-    try:
-        from scripts import blinq_daily_blend as monitor
-        config, _, _ = monitor.shadow.read(monitor.shadow.CONFIG)
-        return monitor.build_monitor(ledger, config, as_of)
-    except (ImportError, OSError, ValueError, TypeError, OverflowError, KeyError):
-        return {"status": "NOT_MEASURED", "reason": "shadow_monitor_unavailable"}
-
-
 def build_daily(artifacts, as_of, end):
     ledger = artifacts["ledger"][0]
     if ledger is None:
@@ -104,8 +90,12 @@ def build_daily(artifacts, as_of, end):
         raise ValueError("Invalid daily report cutoff")
     original = s.build(artifacts, as_of, end)
     performance = {label: {} for label in SECTIONS.values()}
+    unscoped_invalid = Counter()
     for window, days in WINDOWS.items():
-        rows, invalid = s.issued_rows(ledger, end, as_of, window_days=days)
+        # Count unassignable records once (all-time), never against unrelated
+        # dates or categories. Date/category-attributable defects stay scoped.
+        quality = unscoped_invalid if days is None else Counter()
+        rows, invalid = s.issued_rows(ledger, end, as_of, window_days=days, unscoped=quality)
         for section, label in SECTIONS.items():
             performance[label][window] = category(rows, invalid, section, as_of)
     # Strict projection: no underlying publication identities, probabilities,
@@ -118,10 +108,11 @@ def build_daily(artifacts, as_of, end):
         "roi_basis": "unit_stake_decided_contracts_all_prices_required",
         "criteria": [{"id": item["id"], "status": item["status"]} for item in original["criteria"]],
         "performance": performance,
+        "data_quality": {
+            "unscoped_invalid": sum(unscoped_invalid.values()),
+            "unscoped_invalid_by_reason": dict(sorted(unscoped_invalid.items())),
+        },
     }
-    blend = optional_blend_monitor(ledger, as_of)
-    if blend is not None:
-        report["blend_monitor"] = blend
     return report
 
 
@@ -142,6 +133,8 @@ def markdown(report):
                 f"| {label} | {window} | {v['n']} | {percent(v['hit_rate'])} | "
                 f"{ci} | {percent(v['roi'])} | {v['status']} |"
             )
+    quality = report["data_quality"]
+    lines += ["", f"Unscoped invalid ledger entries (reported once): {quality['unscoped_invalid']}."]
     counts = Counter(item["status"] for item in report["criteria"])
     lines += ["", "C-031 criteria: " + " / ".join(
         f"{k}={counts[k]}" for k in ("PASS", "FAIL", "INSUFFICIENT_SAMPLE", "NOT_MEASURED")
