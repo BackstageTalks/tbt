@@ -463,3 +463,65 @@ def test_without_exact_ids_text_must_match_exactly():
     # Only one ID matching is not "exact": still needs exact text.
     identity2 = {**identity, "player1_id": "11", "winner_id": "11"}
     assert itf.verified_event(identity2, event) is None
+
+
+def _xw_row(event_id, provider, canonical, names=("Alpha One", "Beta Two"), winner=0, level="itf futures"):
+    """provider/canonical: [home_id, away_id]; names in home/away order."""
+    m = match()
+    identity = itf.canonical_identity(m)
+    identity.update(player1_id=canonical[0], player2_id=canonical[1],
+                    player1_name=names[0], player2_name=names[1],
+                    winner_id=canonical[winner], tournament_level=level)
+    raw = {"id": event_id, "homeTeam": {"id": int(provider[0]), "name": names[0]},
+           "awayTeam": {"id": int(provider[1]), "name": names[1]},
+           "status": {"type": "finished"}, "winnerCode": winner + 1,
+           "startTimestamp": int(m.scheduled_at.timestamp()), "tournament": {"name": "Croatia F2"}}
+    return {"canonical_identity": identity, "source_event": raw}
+
+
+def test_crosswalk_requires_two_independent_events_and_bijection():
+    one = [_xw_row(1, ["11", "500"], ["11", "hist-a"])]
+    assert itf.build_crosswalk(one) == {}  # a single event is never enough
+    two = one + [_xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"))]
+    assert itf.build_crosswalk(two) == {"500": "hist-a"}
+    # Same provider ID pointing at two canonical IDs -> ambiguous, unresolved.
+    conflict = two + [_xw_row(3, ["13", "500"], ["13", "hist-b"], names=("Delta Four", "Beta Two"))]
+    assert "500" not in itf.build_crosswalk(conflict)
+    # Two provider IDs onto one canonical ID -> not bijective, unresolved.
+    split = two + [_xw_row(4, ["14", "501"], ["14", "hist-a"], names=("Eps Five", "Beta Two")),
+                   _xw_row(5, ["15", "501"], ["15", "hist-a"], names=("Zeta Six", "Beta Two"))]
+    assert itf.build_crosswalk(split) == {}
+
+
+def test_crosswalk_rejects_name_week_winner_or_level_mismatch():
+    base = [_xw_row(1, ["11", "500"], ["11", "hist-a"]),
+            _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"))]
+    bad_name = _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Twoo"))
+    bad_name["canonical_identity"]["player2_name"] = "Beta Two"
+    assert itf.build_crosswalk([base[0], bad_name]) == {}
+    wrong_winner = _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"))
+    wrong_winner["canonical_identity"]["winner_id"] = "hist-a"
+    assert itf.build_crosswalk([base[0], wrong_winner]) == {}
+    atp = _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"), level="atp challenger")
+    assert itf.build_crosswalk([base[0], atp]) == {}
+
+
+def test_verified_event_uses_crosswalk_only_with_exact_full_names():
+    row = _xw_row(9, ["11", "500"], ["11", "hist-a"])
+    xw = {"500": "hist-a"}
+    assert itf.verified_event(row["canonical_identity"], row["source_event"], xw) is True
+    assert itf.verified_event(row["canonical_identity"], row["source_event"]) is None
+    renamed = dict(row["source_event"], awayTeam={"id": 500, "name": "B. Two"})
+    assert itf.verified_event(row["canonical_identity"], renamed, xw) is None
+
+
+def test_partial_receipt_is_valid_only_with_matching_status():
+    a, b = pairs(); pair = {"data": a, "report": b}
+    partial = dict(receipt(pair), status="VERIFIED_PARTIAL", unresolved_rows=355)
+    assert itf.receipt_valid(pair, partial)
+    assert not itf.receipt_valid(pair, dict(partial, status="VERIFIED"))
+    assert not itf.receipt_valid(pair, dict(receipt(pair), status="VERIFIED_PARTIAL"))
+    assert not itf.receipt_valid(pair, dict(partial, unresolved_rows=-1))
+    body = json.dumps(partial).encode()
+    r = asset("itf-import-receipt-" + itf.key(pair) + ".json", body, 3)
+    assert itf.pending([[a], [b, r]], read=lambda _: body) == []
