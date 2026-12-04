@@ -693,9 +693,9 @@ def test_public_offer_day_matches_bratislava_six_am_boundary_and_fails_closed():
     )
 
 
-def test_expanded_tour_categories_generate_top_value_but_not_acca():
-    # Same proven pre-match prices and evidence rules; lower divisions are
-    # eligible for TOP/Value only. No synthetic prices or forced minimum.
+def test_expanded_tour_categories_generate_top_value_and_acca():
+    # Same proven pre-match prices and evidence rules for every division.
+    # LOCKS/ACCA (legacy key prime) keeps its pre-#1753 universe: all levels.
     rows = []
     for key, competition, tour, tournament in [
         ("atp-main", "ATP", "ATP", "ATP 500"),
@@ -729,7 +729,7 @@ def test_expanded_tour_categories_generate_top_value_but_not_acca():
     assert len(published["top_daily_picks"]) == 5
     assert published["top_daily_picks"][0]["event_id"] == "atp-main"
     assert {r["event_id"] for r in out["value_picks"]} == {"value-challenger", "value-bjk"}
-    assert {r["event_id"] for r in out["prime_picks"]} == {"main-short"}
+    assert {r["event_id"] for r in out["prime_picks"]} == {"main-short", "cup-short"}
     assert rows == original
 
 
@@ -762,3 +762,23 @@ def test_explicit_top60_and_value60_boundaries_without_forced_fill():
     assert result["market_selection"]["top_daily_rule"]["core_min_probability"] == .60
     assert result["market_selection"]["value_rule"]["min_probability"] == .60
     assert cards == before
+
+
+def test_locks_not_empty_off_season_with_only_lower_divisions():
+    # 22. 11.-4. 12. 2026 regression: no ATP/WTA main-tour matches left LOCKS
+    # empty although proven short prices existed on Challenger/WTA 125/ITF.
+    rows = []
+    for key, competition, tour, tournament in [
+        ("ch", "Challenger", "ATP", "ATP Challenger 75"),
+        ("w125", "WTA 125", "WTA", "WTA 125"),
+        ("itf", "ITF Men", "ITF", "ITF M25"),
+    ]:
+        card = row(key, .90, 1.30, 3.50, depth=1.0)
+        card.update(competition=competition, tour=tour, tournament=tournament)
+        rows.append(card)
+    out = select_market_sections(rows)
+    assert {r["event_id"] for r in out["prime_picks"]} == {"ch", "w125", "itf"}
+    # Price policy is unchanged: 1.50 and above never enters LOCKS.
+    high = row("ch-high", .90, 1.50, 3.50, depth=1.0)
+    high.update(competition="Challenger", tour="ATP", tournament="ATP Challenger 75")
+    assert select_market_sections([high])["prime_picks"] == []

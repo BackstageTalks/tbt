@@ -1443,11 +1443,12 @@ def select_market_sections(
         ):
             value_qualified.append(card)
 
-        # The scope expansion is TOP/VALUE-only; ACCA keeps the original
-        # ATP/WTA main-tour universe and unchanged short-price policy.
-        from .top_policy import competition_group
-        if (competition_group(card) in {"ATP", "WTA"}
-                and odds < PRIME_MAX_ODDS_EXCLUSIVE
+        # LOCKS/ACCA (legacy key: prime): restore the pre-#1753 universe.
+        # #1753 limited ACCA to ATP/WTA main tour by mistake (its comment
+        # claimed that was the original scope; the original had no competition
+        # filter). Off-season that emptied LOCKS from 22. 11. Ledger evidence:
+        # ITF 86.6 %, Challenger 83.1 %, WTA 125 86.8 % (Wilson lower >= 79 %).
+        if (odds < PRIME_MAX_ODDS_EXCLUSIVE
                 and _passes_candidate_gate(
             card, min_probability=fallback_floor,
             min_data_depth=prime_min_data_depth,
