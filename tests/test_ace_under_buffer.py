@@ -136,12 +136,12 @@ def test_cushion_rule_over_and_under_from_offer(monkeypatch):
     assert ok and card["ou_side"] == "under" and card["market_line"] == 17.5
 
 
-def test_cushion_rule_accepts_one_sided_over(monkeypatch):
+def test_cushion_rule_rejects_unverified_alternate_one_sided_over(monkeypatch):
     monkeypatch.setenv("TBT_ACES_CUSHION_RULE", "true")
     payload = {"markets": [{"marketName": "Player A Total Aces", "choiceName": "Over",
                             "choiceGroup": "3.5", "decimalOdds": 1.7}]}
     card, ok, _ = _attach_ace(_card(5.2), payload, "2026-11-01T11:00:00+00:00", 2)
-    assert ok and card["ou_side"] == "over" and card["market_line"] == 3.5
+    assert not ok and card["price_status"] == "projection_only"
 
 
 def test_cushion_rule_off_keeps_ev_logic(monkeypatch):
