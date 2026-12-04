@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -155,7 +156,12 @@ def _decimal(value):
     return value if 1.001 <= value < 100 else None
 
 
-def _normalize_events(events, sport):
+def _quote_state(node):
+    return {key: node[key] for key in ("live", "in_play", "is_live", "isLive", "suspended", "active")
+            if key in node}
+
+
+def _normalize_events(events, sport, *, requested=None, observed=None):
     rows = []
     for event in events if isinstance(events, list) else []:
         event_id = str(event.get("id") or "")
@@ -175,12 +181,13 @@ def _normalize_events(events, sport):
                     price = _decimal(outcome.get("price"))
                     name = str(outcome.get("name") or "").strip()
                     if price is not None and name:
-                        outcomes.append({"name": name, "price": price})
+                        outcomes.append({"name": name, "price": price, **_quote_state(outcome)})
                 if len(outcomes) == 2:
                     markets.append({
                         "key": "h2h",
                         "last_update": market.get("last_update"),
                         "outcomes": outcomes,
+                        **_quote_state(market),
                     })
             if markets:
                 books.append({
@@ -188,6 +195,7 @@ def _normalize_events(events, sport):
                     "title": book.get("title"),
                     "last_update": book.get("last_update"),
                     "markets": markets,
+                    **_quote_state(book),
                 })
         if books:
             rows.append({
@@ -198,6 +206,9 @@ def _normalize_events(events, sport):
                 "home_team": home,
                 "away_team": away,
                 "bookmakers": books,
+                **({"captured_at": requested.isoformat(), "observed_at": observed.isoformat()}
+                   if requested is not None and observed is not None else {}),
+                **_quote_state(event),
             })
     return rows
 
@@ -243,6 +254,7 @@ def collect(*, key, available_credits, now=None, max_sports=MAX_SPORTS,
         if report["provider_remaining"] is not None and report["provider_remaining"] <= provider_reserve:
             report["status"] = "provider_reserve_reached"
             break
+        requested = datetime.now(timezone.utc)
         events, q = _get(
             f"/sports/{sport['key']}/odds/",
             {
@@ -260,7 +272,8 @@ def collect(*, key, available_credits, now=None, max_sports=MAX_SPORTS,
             break
         report["credits_spent"] += cost
         report["provider_remaining"] = q["remaining"]
-        normalized = _normalize_events(events, sport)
+        observed = datetime.now(timezone.utc)
+        normalized = _normalize_events(events, sport, requested=requested, observed=observed)
         report["sports_checked"].append({
             "sport_key": sport.get("key"),
             "title": sport.get("title"),
@@ -293,6 +306,24 @@ def _today_usage(folder):
     return total
 
 
+def _require_private_archive():
+    if DATA_REPO.casefold() != "backstagetalks/tbt-data":
+        raise RuntimeError("CLV archive must use the authorized private repository")
+    request = urllib.request.Request("https://api.github.com/repos/" + DATA_REPO, headers={
+        "Authorization": "Bearer " + GH_TOKEN,
+        "Accept": "application/vnd.github+json",
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=15) as result:
+            repo = json.load(result)
+    except (OSError, ValueError):
+        raise RuntimeError("CLV archive visibility could not be verified") from None
+    if (not isinstance(repo, dict)
+            or str(repo.get("full_name") or "").casefold() != DATA_REPO.casefold()
+            or repo.get("private") is not True or repo.get("visibility") != "private"):
+        raise RuntimeError("CLV archive was not verified private")
+
+
 def _save(folder, report):
     now = datetime.now(timezone.utc)
     run_id = os.getenv("GITHUB_RUN_ID") or str(int(time.time()))
@@ -302,16 +333,25 @@ def _save(folder, report):
         json.dumps(report, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     )
     path = folder + "/" + name
-    _gh(path, method="PUT", data={
-        "message": "research: archive The Odds API tennis CLV snapshot",
-        "content": base64.b64encode(payload).decode("ascii"),
-    })
+    _require_private_archive()
+    expected = hashlib.sha1(f"blob {len(payload)}".encode("ascii") + bytes([0]) + payload).hexdigest()
+    try:
+        _gh(path, method="PUT", data={
+            "message": "research: archive The Odds API tennis CLV snapshot",
+            "content": base64.b64encode(payload).decode("ascii"),
+        })
+    except RuntimeError:
+        pass  # A response failure may follow a committed write.
+    saved = _gh(path, missing_ok=True)
+    if not isinstance(saved, dict) or saved.get("sha") != expected or saved.get("size") != len(payload):
+        raise RuntimeError("Private CLV snapshot read-back was not verified")
     return path
 
 
 def main():
     if not KEY or not GH_TOKEN:
         raise SystemExit("Missing THE_ODDS_API_KEY or TBT_DATA_GH_TOKEN")
+    _require_private_archive()
     now = datetime.now(timezone.utc)
     folder = ROOT_PATH + "/" + now.date().isoformat()
     used = _today_usage(folder)

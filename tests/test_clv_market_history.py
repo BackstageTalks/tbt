@@ -48,7 +48,7 @@ def sample(*, p1="Karolina Muchova", p2="Rebecca Sramkova",
     return {
         "schema": 1, "events": [{
             "event_id": source_event_id, "home_team": p1,
-            "away_team": p2, "captured_at": captured,
+            "away_team": p2, "captured_at": captured, "observed_at": captured,
             "commence_time": kickoff, "bookmakers": books,
         }],
     }
@@ -215,3 +215,76 @@ def test_detects_mutated_readback(monkeypatch):
     monkeypatch.setattr(table, "get_entity", corrupted)
     with pytest.raises(clv.AdminStorageUnavailable, match="mismatch"):
         clv.persist_quotes(quotes)
+
+
+@pytest.mark.parametrize("layer,field,value", [
+    ("event", "isLive", True),
+    ("book", "active", False),
+    ("market", "suspended", True),
+    ("market", "live", True),
+    ("choice", "active", False),
+    ("choice", "suspended", "true"),
+])
+def test_unavailable_quote_is_not_verified(layer, field, value):
+    body = sample()
+    event = body["events"][0]
+    book = event["bookmakers"][0]
+    market = book["markets"][0]
+    {"event": event, "book": book, "market": market, "choice": market["outcomes"][0]}[layer][field] = value
+    quotes, _ = clv.extract_verified_quotes(body, offer(),
+                                           now=datetime(2026, 11, 2, 15, 5, tzinfo=timezone.utc))
+    assert quotes == []
+
+
+@pytest.mark.parametrize("observed", [None, "2026-11-02T15:00:07Z", "2026-11-02T15:00:00Z",
+                                      "2026-11-02T14:59:57Z"])
+def test_acceptance_rejects_late_missing_and_inverted_receipt(observed):
+    body = sample(captured="2026-11-02T14:59:58Z")
+    body["events"][0]["observed_at"] = observed
+    quotes, _ = clv.extract_verified_quotes(body, offer(),
+                                           now=datetime(2026, 11, 2, 15, 5, tzinfo=timezone.utc))
+    assert quotes == []
+
+
+def test_receipt_is_the_history_time_and_legacy_rows_are_not_verified(monkeypatch):
+    table = FakeTable()
+    monkeypatch.setattr(clv, "_table", lambda *_: table)
+    now = datetime(2026, 11, 2, 13, tzinfo=timezone.utc)
+    body = sample()
+    body["events"][0]["observed_at"] = "2026-11-02T12:00:07Z"
+    quotes, _ = clv.extract_verified_quotes(body, offer(), now=now)
+    record, = quotes
+    assert record["captured_at"] == "2026-11-02T12:00:07+00:00"
+    legacy = {key: value for key, value in record.items()
+              if key not in {"observed_at", "scheduled_cutoff_at"}}
+    table.create_entity(clv._entity(legacy))
+    assert clv.read_event_history("321", now=now) is None
+    clv.persist_quotes([record])
+    assert len(table.rows) == 2
+    assert clv.read_event_history("321", now=now)["history"] == [record]
+
+
+def test_conflicting_same_time_points_and_ambiguous_source_are_not_stitched(monkeypatch):
+    table = FakeTable()
+    monkeypatch.setattr(clv, "_table", lambda *_: table)
+    now = datetime(2026, 11, 2, 13, tzinfo=timezone.utc)
+    quotes, _ = clv.extract_verified_quotes(sample(), offer(), now=now)
+    quote, = quotes
+    clv.persist_quotes([quote, {**quote, "odds1": 2.2}])
+    assert clv.read_event_history("321", now=now) is None
+    later = "2026-11-02T12:01:00+00:00"
+    clv.persist_quotes([{**quote, "captured_at": later, "observed_at": later, "source_event_id": "654321"}])
+    assert clv.read_event_history("321", now=now) is None
+
+
+def test_explicit_decimal_longshot_and_conflicting_units():
+    assert clv._price(11.0, "decimal") == 11.0
+    assert clv._price(11.0) is None
+    assert clv._price(150, "american") == 2.5
+    body = sample()
+    event = body["events"][0]
+    event["odds_format"] = "decimal"
+    market = event["bookmakers"][0]["markets"][0]
+    market["odds_format"] = "american"
+    assert not clv.extract_verified_quotes(body, offer(),
+                                           now=datetime(2026, 11, 2, 13, tzinfo=timezone.utc))[0]

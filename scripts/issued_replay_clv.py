@@ -15,6 +15,7 @@ PROVIDERS = {"propline", "the_odds"}
 SECTIONS = {"top_daily", "prime", "value", "ace"}
 TOURS = {"atp", "wta", "atp_challenger", "wta_125", "itf", "itf_men", "itf_women"}
 CHANGE_DAY = date(2026, 12, 1)
+NON_TRADABLE_FLAGS = ("live", "in_play", "is_live", "isLive", "suspended")
 
 
 def _mapping(value):
@@ -157,7 +158,40 @@ def _candidate(row):
             selected_odds, other, captured, issued, scheduled, actual, canonical_scheduled or scheduled), None
 
 
-def _market_pair(market, market_key, line, side, name, opponent):
+def _tradable(node):
+    return (
+        all(node[key] is False for key in NON_TRADABLE_FLAGS if key in node)
+        and ("active" not in node or node["active"] is True)
+    )
+
+
+def _archive_format(*nodes):
+    formats = [_label(node["odds_format"]).casefold() for node in nodes if "odds_format" in node]
+    if not formats:
+        return "legacy_decimal"
+    if any(value not in {"decimal", "american"} or value != formats[0] for value in formats):
+        return None
+    return formats[0]
+
+
+def _archive_price(value, odds_format):
+    if odds_format != "american":
+        price = _decimal(value)
+        # Untagged 100 is ambiguous (+100 US or 100 decimal); old decimal
+        # archives below the unambiguous American range remain comparable.
+        return None if odds_format == "legacy_decimal" and price == 100 else price
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+        if not isfinite(number) or not number.is_integer() or not 100 <= abs(number) <= 1_000_000:
+            return None
+        return _decimal(1 + (number / 100 if number > 0 else 100 / -number))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _market_pair(market, market_key, line, side, name, opponent, odds_format):
     outcomes = _rows(market.get("outcomes"))
     quote = []
     if market_key == "h2h":
@@ -165,17 +199,17 @@ def _market_pair(market, market_key, line, side, name, opponent):
             return None
         for outcome in outcomes:
             node = _mapping(outcome)
-            if node.get("suspended") is True or node.get("active") is False:
+            if not _tradable(node):
                 return None
-            quote.append((_name(node.get("name")), _decimal(node.get("price"))))
+            quote.append((_name(node.get("name")), _archive_price(node.get("price"), odds_format)))
         keys = (name, opponent)
     else:
         for outcome in outcomes:
             node = _mapping(outcome)
             if _line(node.get("point")) == line and _name(node.get("description")) == name:
-                if node.get("suspended") is True or node.get("active") is False:
+                if not _tradable(node):
                     return None
-                quote.append((_label(node.get("name")).lower(), _decimal(node.get("price"))))
+                quote.append((_label(node.get("name")).lower(), _archive_price(node.get("price"), odds_format)))
         keys = (side, "under" if side == "over" else "over")
     pair = dict(quote)
     if len(quote) != 2 or set(pair) != set(keys) or any(v is None for v in pair.values()):
@@ -204,11 +238,15 @@ def _archives(snapshots):
             if not event_id:
                 continue
             observed = _time(event.get("observed_at"))
-            recorded = _time(event.get("captured_at")) or _time(archive.get("captured_at"))
+            recorded = _time(event.get("request_started_at", event.get("captured_at", archive.get("captured_at"))))
             archive_finished = _time(archive.get("_archive_finished_at"))
             # Current collectors stamp before sending their HTTP requests.
             # Only an explicit per-event observation is exact. Otherwise a
             # loader-verified archive finish bounds a real observation interval.
+            if (("observed_at" in event and observed is None)
+                    or (any(key in event for key in ("request_started_at", "captured_at")) and recorded is None)):
+                inventory[source + "_event_capture_missing"] += 1
+                continue
             if observed is not None:
                 if ((recorded and observed < recorded) or
                         (archive_finished and observed > archive_finished)):
@@ -222,19 +260,19 @@ def _archives(snapshots):
                 continue
             kickoff = _time(event.get("commence_time"))
             pair = {_name(event.get("home_team")), _name(event.get("away_team"))}
-            if (not kickoff or len(pair) != 2 or "" in pair
-                    or any(event.get(tag) is True for tag in ("live", "in_play", "is_live"))):
+            if not kickoff or len(pair) != 2 or "" in pair or not _tradable(event):
                 continue
             for book in _rows(event.get("bookmakers")):
                 book = _mapping(book)
                 exact = tuple(set(_label(book.get(field)) for field in ("key", "title", "name")) - {""})
-                if not exact or book.get("suspended") is True or book.get("active") is False:
+                if not exact or not _tradable(book):
                     continue
                 for market in _rows(book.get("markets")):
                     market = _mapping(market)
-                    if (market.get("key") not in {"h2h", "player_aces"} or market.get("suspended") is True
-                            or market.get("active") is False
-                            or any(market.get(tag) is True for tag in ("live", "in_play", "is_live"))):
+                    if market.get("key") not in {"h2h", "player_aces"} or not _tradable(market):
+                        continue
+                    odds_format = _archive_format(archive, event, book, market)
+                    if odds_format is None:
                         continue
                     # A physical provider/market timestamp is required in
                     # addition to the archive's acquisition clock.
@@ -245,7 +283,7 @@ def _archives(snapshots):
                     for alias in exact:
                         book_id = _label(book.get("key")) or alias
                         index[(source, event_id, alias, market["key"])].append(
-                            (earliest, latest, kickoff, pair, book_id, market)
+                            (earliest, latest, kickoff, pair, book_id, market, odds_format)
                         )
     return index, inventory
 
@@ -280,10 +318,10 @@ def _measures(contract, index):
     cutoff = starts if actual is not None else starts - SCHEDULE_FALLBACK_BUFFER
     close, earlier, source_books = [], [], set()
     target = canonical_scheduled - timedelta(hours=24)
-    for lower, upper, kickoff, participants, book_id, market in index.get((provider, eid, book, key), ()):
+    for lower, upper, kickoff, participants, book_id, market, odds_format in index.get((provider, eid, book, key), ()):
         if kickoff not in {scheduled, actual, canonical_scheduled} or participants != {name, opponent} or upper >= cutoff:
             continue
-        pair = _market_pair(market, key, line, side, name, opponent)
+        pair = _market_pair(market, key, line, side, name, opponent, odds_format)
         if pair is None:
             continue
         if issued < lower and starts - lower <= CLOSE_WINDOW:

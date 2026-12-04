@@ -101,6 +101,13 @@ def _market_stats(rows):
     return result
 
 
+def _available(node):
+    return (isinstance(node, dict)
+            and all(node[field] is False for field in ("live", "in_play", "is_live", "isLive", "suspended")
+                    if field in node)
+            and ("active" not in node or node["active"] is True))
+
+
 def evaluate(snapshots):
     series = defaultdict(list)
     series_priority = {}
@@ -110,22 +117,33 @@ def evaluate(snapshots):
     for snap in snapshots:
         calls += snap.get("api_calls", 0)
         for event in snap.get("events", []):
+            if not _available(event):
+                continue
             kickoff = parse_time(event.get("commence_time"))
-            observed = parse_time(event.get("captured_at"))
+            requested = parse_time(event.get("captured_at"))
+            observed = parse_time(event.get("observed_at"))
             event_id = event.get("event_id")
-            if not kickoff or not observed or observed >= kickoff:
+            if not (event_id and kickoff and requested and observed and requested <= observed < kickoff):
                 continue
             observed_matches.add(event_id)
             priority = bool(event.get("blinq_priority"))
             if priority:
                 observed_blinq_matches.add(event_id)
             for book in event.get("bookmakers", []):
+                if not _available(book):
+                    continue
                 book_id = book.get("key") or book.get("title") or book.get("name")
+                if not book_id:
+                    continue
                 for market in book.get("markets", []):
+                    if not _available(market):
+                        continue
                     market_id = market.get("key")
                     if market_id not in MARKETS_WITH_CLV:
                         continue
                     for outcome in market.get("outcomes", []):
+                        if not _available(outcome):
+                            continue
                         odds = decimal(outcome.get("price"))
                         if odds is None:
                             continue
@@ -140,7 +158,12 @@ def evaluate(snapshots):
     near_close_count = 0
     near_close_blinq_count = 0
     for key, observations in series.items():
-        observations.sort(key=lambda row: row[0])
+        by_time = defaultdict(set)
+        for observed, start, price in observations:
+            by_time[observed].add((start, price))
+        observations = [(seen, *next(iter(keys))) for seen, keys in sorted(by_time.items()) if len(keys) == 1]
+        if not observations or len({row[1] for row in observations}) != 1:
+            continue
         kickoff = observations[0][1]
         early = [row for row in observations
                  if timedelta(hours=2) <= kickoff - row[0] <= timedelta(hours=36)]
@@ -209,8 +232,6 @@ def main():
     print(f"CLV research report: {len(snapshots)} archives, "
           f"{result['archived_api_calls']} provider calls, "
           f"{result['comparable_series']} comparable price moves.")
-    for market, stats in result["by_market"].items():
-        print(market, stats)
 
 if __name__ == "__main__":
     main()

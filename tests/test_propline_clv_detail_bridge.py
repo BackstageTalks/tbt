@@ -18,6 +18,7 @@ def event(tier):
         "home_team": "A", "away_team": "B",
         "commence_time": "2026-11-02T15:00:00Z",
         "captured_at": "2026-11-02T12:00:00Z",
+        "observed_at": "2026-11-02T12:00:07Z",
         "bookmakers": [
             {"key": "Book A", "markets": [
                 {"key": "h2h", "outcomes": [
@@ -49,6 +50,8 @@ def test_publishes_only_top_value_h2h_without_extra_provider_calls(monkeypatch):
     assert posted[0][0] == "https://blinq.example/api/v1/internal/clv-snapshot"
     assert posted[0][1]["X-Blinq-Worker-Token"] == "secret"
     assert len(posted[0][3]["events"]) == 2
+    assert {e["captured_at"] for e in posted[0][3]["events"]} == {"2026-11-02T12:00:07+00:00"}
+    assert {e["request_started_at"] for e in posted[0][3]["events"]} == {"2026-11-02T12:00:00+00:00"}
     assert all(len(b["markets"]) == 1 and b["markets"][0]["key"] == "h2h"
                for e in posted[0][3]["events"] for b in e["bookmakers"])
 
@@ -67,3 +70,15 @@ def test_missing_worker_secret_is_not_claimed_published(monkeypatch):
     monkeypatch.setenv("BLINQ_PUBLIC_BASE_URL", "https://blinq.example")
     with pytest.raises(RuntimeError, match="not configured"):
         collector.publish_detail_clv({"events": [event("top")]})
+
+
+def test_never_posts_late_or_unverified_receipt_to_legacy_receiver(monkeypatch):
+    monkeypatch.setenv("BLINQ_LIVE_WORKER_TOKEN", "offline-token")
+    monkeypatch.setenv("BLINQ_PUBLIC_BASE_URL", "https://blinq.example")
+    monkeypatch.setattr(collector, "request_json", lambda *a, **k: pytest.fail("unexpected bridge call"))
+    late = event("top")
+    late["captured_at"] = "2026-11-02T14:59:58Z"
+    late["observed_at"] = "2026-11-02T15:00:07Z"
+    missing = event("value")
+    del missing["observed_at"]
+    assert collector.publish_detail_clv({"events": [late, missing]})["status"] == "no_eligible_h2h"

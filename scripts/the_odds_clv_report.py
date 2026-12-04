@@ -91,29 +91,42 @@ def read_archives(days):
                 )
 
 
+def _available(node):
+    return (isinstance(node, dict)
+            and all(node[field] is False for field in ("live", "in_play", "is_live", "isLive", "suspended")
+                    if field in node)
+            and ("active" not in node or node["active"] is True))
+
+
 def _book_observations(snapshots):
     rows = []
     for snap in snapshots:
-        captured = _time(snap.get("captured_at"))
-        if captured is None:
-            continue
         for event in snap.get("events") or []:
+            if not _available(event) or not event.get("event_id"):
+                continue
             kickoff = _time(event.get("commence_time"))
-            if kickoff is None or not captured < kickoff:
+            requested = _time(event.get("captured_at"))
+            captured = _time(event.get("observed_at"))
+            if not (kickoff and requested and captured and requested <= captured < kickoff):
                 continue
             for book in event.get("bookmakers") or []:
+                if not _available(book):
+                    continue
                 book_id = str(book.get("key") or book.get("title") or "")
+                if not book_id:
+                    continue
                 for market in book.get("markets") or []:
-                    if market.get("key") != "h2h":
+                    if not _available(market) or market.get("key") != "h2h":
                         continue
                     outcomes = market.get("outcomes") or []
-                    if len(outcomes) != 2:
+                    if len(outcomes) != 2 or not all(_available(outcome) for outcome in outcomes):
                         continue
                     try:
                         prices = {str(o["name"]): float(o["price"]) for o in outcomes}
                     except (KeyError, TypeError, ValueError):
                         continue
-                    if len(prices) != 2 or any(price <= 1 for price in prices.values()):
+                    if (len(prices) != 2 or set(prices) != {event.get("home_team"), event.get("away_team")}
+                            or any(not 1 < price <= 100 for price in prices.values())):
                         continue
                     implied = {name: 1.0 / price for name, price in prices.items()}
                     margin = sum(implied.values())
@@ -129,7 +142,11 @@ def _book_observations(snapshots):
                         "prices": prices,
                         "fair": fair,
                     })
-    return rows
+    grouped = defaultdict(list)
+    for row in rows:
+        grouped[(row["event_id"], row["bookmaker"], row["captured_at"])].append(row)
+    return [items[0] for items in grouped.values()
+            if len({(item["commence_time"], tuple(sorted(item["prices"].items()))) for item in items}) == 1]
 
 
 def evaluate(snapshots, ledger=()):

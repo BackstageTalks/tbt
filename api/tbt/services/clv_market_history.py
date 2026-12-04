@@ -42,27 +42,37 @@ def _pair(first, second):
     return tuple(sorted((a, b))) if a and b and a != b else None
 
 
-def _price(value):
-    """Normalize the provider-native h2h price into decimal odds.
-
-    PropLine research archives use American moneyline prices (+150, -222).
-    This is the same conversion as the existing propline_clv_report.decimal,
-    not a synthetic, model-derived or placeholder price. Already-decimal
-    provider values (1.001..10) are preserved without double conversion.
-    """
+def _price(value, odds_format=None):
+    """Parse documented units; reject ambiguous unlabelled mid-range values."""
     try:
+        if isinstance(value, bool):
+            return None
         n = float(value)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return None
-    if not (n == n and abs(n) < 1000000):
-        return None
-    if n >= 10:
-        decimal = 1 + n / 100
-    elif n <= -10:
-        decimal = 1 + 100 / abs(n)
-    else:
+    if odds_format is None:
+        # Keep supported legacy format in its non-overlapping ranges.
+        odds_format = "american" if abs(n) >= 100 else "decimal" if 1 < n < 10 else ""
+    if odds_format == "american" and 100 <= abs(n) < 1_000_000 and n.is_integer():
+        decimal = 1 + (n / 100 if n > 0 else 100 / -n)
+    elif odds_format == "decimal":
         decimal = n
+    else:
+        return None
     return round(decimal, 4) if 1.001 <= decimal < 100 else None
+
+
+def _quote_format(*levels):
+    formats = set()
+    for node in levels:
+        if "odds_format" in node:
+            value = node["odds_format"]
+            if value not in ("american", "decimal"):
+                return ""
+            formats.add(value)
+    if len(formats) > 1:
+        return ""
+    return next(iter(formats), None)
 
 
 def _offer_rows(feed):
@@ -86,6 +96,15 @@ def _offer_rows(feed):
     return indexed
 
 
+def _available(node):
+    """Explicit live, suspended or inactive observations cannot prove a quote."""
+    return (
+        all(node.get(field) is False for field in ("live", "in_play", "is_live", "isLive", "suspended")
+            if field in node)
+        and ("active" not in node or node["active"] is True)
+    )
+
+
 def extract_verified_quotes(payload, feed, *, now=None):
     """Map raw research observations to uniquely matched issued matches."""
     now = now or datetime.now(timezone.utc)
@@ -98,17 +117,18 @@ def extract_verified_quotes(payload, feed, *, now=None):
     output = {}
     rejected = 0
     for event in events:
-        if not isinstance(event, dict):
+        if not isinstance(event, dict) or not _available(event):
             rejected += 1
             continue
         pair = _pair(event.get("home_team"), event.get("away_team"))
         kickoff = _time(event.get("commence_time"))
-        captured = _time(event.get("captured_at"))
+        observed = _time(event.get("observed_at"))
+        requested = _time(event.get("request_started_at") or event.get("captured_at"))
         source_id = str(event.get("event_id") or "").strip()
-        if (not pair or not kickoff or not captured
+        if (not pair or not kickoff or not observed or not requested
                 or not re.fullmatch(r"[0-9]{1,32}", source_id)
-                or captured >= kickoff or captured > now + timedelta(minutes=2)
-                or now - captured > timedelta(hours=50)):
+                or requested > observed or observed >= kickoff or observed > now + timedelta(minutes=2)
+                or now - observed > timedelta(hours=50)):
             rejected += 1
             continue
         matches = [(eid, offer_kickoff, p1, p2) for (eid, offered_pair),
@@ -121,7 +141,7 @@ def extract_verified_quotes(payload, feed, *, now=None):
             rejected += 1
             continue
         event_id, target_start, p1, p2 = matches[0]
-        if captured >= target_start:
+        if observed >= target_start:
             rejected += 1
             continue
         books = event.get("bookmakers")
@@ -129,7 +149,7 @@ def extract_verified_quotes(payload, feed, *, now=None):
             rejected += 1
             continue
         for book in books[:12]:
-            if not isinstance(book, dict):
+            if not isinstance(book, dict) or not _available(book):
                 continue
             book_id = str(book.get("key") or book.get("title") or book.get("name") or "").strip()
             if not book_id or len(book_id) > 96:
@@ -138,13 +158,17 @@ def extract_verified_quotes(payload, feed, *, now=None):
             if not isinstance(markets, list):
                 continue
             for market in markets:
-                if not isinstance(market, dict) or market.get("key") != "h2h":
+                if not isinstance(market, dict) or market.get("key") != "h2h" or not _available(market):
                     continue
                 outcomes = market.get("outcomes")
-                if not isinstance(outcomes, list) or len(outcomes) != 2:
+                if (not isinstance(outcomes, list) or len(outcomes) != 2
+                        or any(not isinstance(node, dict) or not _available(node) for node in outcomes)):
                     continue
-                parsed = {_name(o.get("name")): _price(o.get("price"))
-                          for o in outcomes if isinstance(o, dict)}
+                odds_format = _quote_format(event, book, market, *outcomes)
+                if odds_format == "":
+                    continue
+                parsed = {_name(o.get("name")): _price(o.get("price"), odds_format)
+                          for o in outcomes}
                 if len(parsed) != 2:
                     continue
                 odds1, odds2 = parsed.get(_name(p1)), parsed.get(_name(p2))
@@ -156,7 +180,9 @@ def extract_verified_quotes(payload, feed, *, now=None):
                     "bookmaker": book_id,
                     "provider": "propline",
                     "market": "h2h",
-                    "captured_at": captured.isoformat(),
+                    "captured_at": observed.isoformat(),
+                    "observed_at": observed.isoformat(),
+                    "scheduled_cutoff_at": min(kickoff, target_start).isoformat(),
                     "odds1": odds1,
                     "odds2": odds2,
                 }
@@ -206,12 +232,18 @@ def _valid_stored_record(raw, event_id, *, now):
         return None
     if raw.get("provider") != "propline" or raw.get("market") != "h2h":
         return None
-    if not str(raw.get("bookmaker") or ""):
+    if (not isinstance(raw.get("bookmaker"), str) or not raw["bookmaker"].strip()
+            or not isinstance(raw.get("source_event_id"), str)
+            or not re.fullmatch(r"[0-9]{1,32}", raw["source_event_id"])):
         return None
-    if _price(raw.get("odds1")) is None or _price(raw.get("odds2")) is None:
+    if any(type(raw.get(key)) not in (int, float) or not 1.001 <= raw[key] < 100
+           for key in ("odds1", "odds2")):
         return None
-    observed = _time(raw.get("captured_at"))
-    if observed is None or observed > now + timedelta(minutes=2):
+    observed = _time(raw.get("observed_at"))
+    recorded = _time(raw.get("captured_at"))
+    cutoff = _time(raw.get("scheduled_cutoff_at"))
+    if not (observed and observed == recorded and cutoff and observed < cutoff
+            and observed <= now + timedelta(minutes=2)):
         return None
     return raw
 
@@ -232,11 +264,24 @@ def read_event_history(event_id, *, now=None):
         item = _valid_stored_record(item, event_id, now=now)
         if item:
             groups[item["bookmaker"]].append(item)
-    if not groups:
+    clean = {}
+    for book, items in groups.items():
+        # A book alias or two native event IDs must not form one history.
+        native_ids = {item.get("source_event_id") for item in items}
+        if len(native_ids) != 1 or None in native_ids:
+            continue
+        by_stamp = defaultdict(list)
+        for item in items:
+            by_stamp[_time(item["observed_at"])].append(item)
+        series = [same_time[0] for same_time in by_stamp.values()
+                  if len({(item["odds1"], item["odds2"]) for item in same_time}) == 1]
+        if series:
+            clean[book] = series
+    if not clean:
         return None
     # One exact bookmaker and one exact provider only. Prefer actual time-series
     # coverage and recency, not an attractive-looking change percentage.
-    book, series = max(groups.items(), key=lambda pair: (
+    book, series = max(clean.items(), key=lambda pair: (
         len({item["captured_at"] for item in pair[1]}),
         max(item["captured_at"] for item in pair[1]),
         pair[0],

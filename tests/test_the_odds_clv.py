@@ -88,6 +88,8 @@ def _snapshot(captured, price_a, price_b):
         "captured_at": captured.isoformat(),
         "events": [{
             "event_id": "odds-event",
+            "captured_at": captured.isoformat(),
+            "observed_at": captured.isoformat(),
             "sport_key": "tennis_atp_test",
             "commence_time": datetime(2026, 9, 30, 14, tzinfo=timezone.utc).isoformat(),
             "home_team": "Player A",
@@ -135,8 +137,9 @@ def test_workflow_is_hourly_bounded_and_publication_triggered():
     data = (ROOT / ".github/workflows/data.yml").read_text(encoding="utf-8")
     status = (ROOT / ".github/workflows/match-status.yml").read_text(encoding="utf-8")
     assert "workflow_dispatch:" in workflow
-    assert "  push:" in workflow
-    assert '"scripts/the_odds_clv_collect.py"' in workflow
+    assert "  push:" not in workflow
+    assert "upload-artifact" not in workflow
+    assert "python scripts/the_odds_clv_collect.py" in workflow
     assert "  schedule:" not in workflow
     assert 'CLV_DAILY_CREDIT_CAP: "300"' in workflow
     assert 'CLV_MAX_SPORTS_PER_RUN: "8"' in workflow
@@ -170,3 +173,37 @@ def test_report_accepts_first_post_issue_snapshot_within_15_minutes():
     assert row["issue_sample_relation"] == "post_issue_proxy"
     assert row["issue_sample_time"] == (kickoff - timedelta(minutes=55)).isoformat()
     assert row["price_clv_pct"] > 0
+
+
+def test_normalized_board_preserves_transport_clock_and_declared_quote_state():
+    from the_odds_clv_collect import _normalize_events
+    before = datetime(2026, 9, 30, 13, 59, 58, tzinfo=timezone.utc)
+    after = before + timedelta(seconds=9)
+    rows = _normalize_events([{
+        "id": "test", "home_team": "Synthetic A", "away_team": "Synthetic B",
+        "commence_time": "2026-09-30T14:00:00+00:00", "isLive": True,
+        "bookmakers": [{"key": "test", "suspended": True, "markets": [{
+            "key": "h2h", "active": False, "outcomes": [
+                {"name": "Synthetic A", "price": 2.0, "active": False},
+                {"name": "Synthetic B", "price": 1.8},
+            ],
+        }]}],
+    }], {"key": "test"}, requested=before, observed=after)
+    row, = rows
+    assert row["observed_at"] == after.isoformat() and row["captured_at"] == before.isoformat()
+    assert row["isLive"] is True
+    book, = row["bookmakers"]
+    assert book["suspended"] is True
+    market, = book["markets"]
+    assert market["active"] is False
+    assert market["outcomes"][0]["active"] is False
+
+
+def test_report_rejects_late_live_and_request_only_quotes():
+    from the_odds_clv_report import _book_observations
+    base = datetime(2026, 9, 30, 13, 59, 58, tzinfo=timezone.utc)
+    late, unavailable, legacy = [_snapshot(base, 2.0, 1.8) for _ in range(3)]
+    late["events"][0]["observed_at"] = (base + timedelta(seconds=9)).isoformat()
+    unavailable["events"][0]["bookmakers"][0]["markets"][0]["isLive"] = True
+    del legacy["events"][0]["observed_at"]
+    assert _book_observations([late, unavailable, legacy]) == []

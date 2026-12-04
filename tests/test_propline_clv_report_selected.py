@@ -15,6 +15,7 @@ def _snapshot(captured, price, *, priority=True):
             "event_id": "evt",
             "commence_time": "2026-09-30T14:00:00+00:00",
             "captured_at": captured,
+            "observed_at": captured,
             "blinq_priority": priority,
             "bookmakers": [{
                 "key": "book",
@@ -54,6 +55,7 @@ def _player_market_snapshot(captured, market, player, point, price, *,
             "event_id": "evt",
             "commence_time": "2026-09-30T14:00:00+00:00",
             "captured_at": captured,
+            "observed_at": captured,
             "blinq_priority": True,
             "bookmakers": [{"key": book, "markets": [{
                 "key": market,
@@ -109,3 +111,14 @@ def test_report_tracks_break_points_and_games_won_only_for_exact_lines():
     assert set(data["by_market"]) == {
         "player_break_points_won", "player_games_won", "total_aces"
     }
+
+
+def test_legacy_and_late_points_are_not_comparable():
+    first = _snapshot("2026-09-30T10:00:00+00:00", 2)
+    legacy = _snapshot("2026-09-30T13:00:00+00:00", 1.8)
+    del legacy["events"][0]["observed_at"]
+    late = _snapshot("2026-09-30T13:59:58+00:00", 1.8)
+    late["events"][0]["observed_at"] = "2026-09-30T14:00:07+00:00"
+    live = _snapshot("2026-09-30T13:59:58+00:00", 1.8)
+    live["events"][0]["bookmakers"][0]["markets"][0]["isLive"] = True
+    assert evaluate([first, legacy, late, live])["comparable_series"] == 0

@@ -1,0 +1,7 @@
+# CLV observation and provenance hardening
+
+- Keep request-start and response receipt distinct. Detail ingestion requires an explicit valid receipt before both scheduled starts, rejects live/suspended/inactive data, and stops labelling legacy rows without receipt evidence as verified. No legacy row is overwritten or deleted. Scheduled boundaries do not independently establish actual start.
+- Keep provider/book/event series separate; reject contradictory prices at the same instant, preserve readiness flags through collectors and replay, validate explicit odds units, and label Detail movement as movement rather than issued-pick CLV. Exact-over-bounded policy in the strict offline closing proxy is unchanged.
+- Public collector workflows no longer upload raw snapshots or detailed research reports. Verify private destination before collection/writes and verify Git blob read-back. Existing hourly and publication dispatches stay; merge itself no longer triggers paid collection.
+- Local tests cover synthetic timestamps, state propagation, privacy, existing feed contracts, exact-source frontend behaviour and replay. No production/provider requests or persistence during testing. Risk: legacy or ambiguous history can show fewer points; new valid points repopulate normally.
+- Revert code only with reviewer approval. Never restore public raw upload as a rollback or rewrite archived history. No prediction selection, KPI, champion or CDB change.
