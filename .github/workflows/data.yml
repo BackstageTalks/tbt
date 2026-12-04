@@ -725,6 +725,33 @@ jobs:
         if: env.MODE == 'refresh' || env.MODE == 'current-refresh'
         run: echo "digest=${COMPARATOR_VERIFIED_SHA256:-none}" >> "$GITHUB_OUTPUT"
 
+      - name: Daily 30-day blend shadow monitor
+        id: daily_blend_monitor
+        if: ${{ success() && env.MORNING_REFRESH == 'true' && (env.MODE == 'refresh' || env.MODE == 'current-refresh') }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.blinq_daily_blend \
+            --ledger .cache/tbt/predictions/ledger.json \
+            --manifest .cache/tbt/predictions/_tbt_bundle_manifest.json \
+            --out-dir "$RUNNER_TEMP/blinq-blend-monitor"
+
+      - name: Upload aggregate blend shadow monitor
+        id: daily_blend_monitor_upload
+        if: ${{ steps.daily_blend_monitor.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blinq-daily-blend-monitor-${{ github.run_id }}
+          path: ${{ runner.temp }}/blinq-blend-monitor/blend-monitor-*.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Warn if daily blend monitor unavailable
+        if: ${{ always() && (steps.daily_blend_monitor.outcome == 'failure' || steps.daily_blend_monitor_upload.outcome == 'failure') }}
+        run: echo "::warning::Daily blend monitor unavailable; no production selection change."
+
       - name: Independently verify every targeted CDB statistics publication
         # Push-triggered operator batches and hourly runs both publish canonical
         # data; neither may claim success without exact remote partition readback.
