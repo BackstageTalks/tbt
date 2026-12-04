@@ -298,7 +298,161 @@ def _attach_sg(card: dict[str, Any], payload: Any, captured_at: str, provider_id
     })
     return out, True, "priced"
 
-def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_id: int) -> tuple[dict[str, Any], bool, str]:
+
+# Single real price cannot identify bookmaker overround. Require a conservative
+# 2 percentage-point safety buffer ABOVE raw break-even, not an invented fair p.
+ONE_SIDED_SAFETY_MARGIN = .02
+
+
+def _strict_clock(value):
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return dt.astimezone(timezone.utc) if dt.tzinfo is not None else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _strict_half_line(value):
+    if isinstance(value, bool) or not re.fullmatch(r"\d+(?:[.,]\d+)?", str(value).strip()):
+        return None
+    line = _number(str(value).replace(",", "."))
+    return line if line is not None and .5 <= line <= 40.5 and line % 1 == .5 else None
+
+
+def _strict_single_ace_options(payload, card, selected_name, selected_id):
+    """Only explicit full-match named-player O/U; no N+ or numbered alias.
+
+    The payload is bound to the exact event/provider request by the caller.
+    Reject ambiguous prices and conflicting line/player metadata rather than
+    using a first matching price. No cross-book or cross-market pairing.
+    """
+    subject = _normal(selected_name)
+    if len(subject.split()) < 2:
+        return []
+    p1, p2 = _card_players(card)
+    if (not all(str(p.get("id") or "").strip() and len(_normal(p.get("name")).split()) >= 2
+                for p in (p1, p2)) or str(p1["id"]) == str(p2["id"])
+            or _normal(p1["name"]) == _normal(p2["name"])):
+        return []
+    event = str(card.get("event_id") or "").strip()
+    if not event:
+        return []
+    allowed = {subject + " total aces", subject + " aces",
+               "total aces " + subject, "player aces " + subject,
+               subject + " player aces"}
+    groups, invalid = {}, set()
+    for raw, market_name in _walk_market_rows(payload):
+        name = _normal(market_name)
+        if name not in allowed:
+            continue
+        label = re.fullmatch(r"(over|under)(?:\s+(\d+(?:[.,]\d+)?))?", _normal(_outcome_text(raw)))
+        if not label:
+            continue
+        side = label.group(1)
+        fields = [raw[k] for k in ("line", "handicap", "total", "points", "threshold",
+                                    "specifier", "choiceGroup", "choice_group") if k in raw and raw[k] not in (None, "")]
+        if label.group(2):
+            fields.append(label.group(2))
+        lines = [_strict_half_line(v) for v in fields]
+        if not lines or any(v is None or v != lines[0] for v in lines):
+            # An ambiguous explicit market cannot prove a missing opposite.
+            invalid.add(name)
+            continue
+        line = lines[0]
+        if any(_normal(raw[k]) != subject for k in ("playerName", "player_name",
+                     "participantName", "participant_name") if raw.get(k) not in (None, "")):
+            invalid.add(name)
+            continue
+        if any(str(raw[k]) != selected_id for k in ("playerId", "player_id", "participantId",
+                     "participant_id") if raw.get(k) not in (None, "")):
+            invalid.add(name)
+            continue
+        if any(str(raw[k]) != event for k in ("eventId", "event_id") if raw.get(k) not in (None, "")):
+            invalid.add(name)
+            continue
+        if any(str(raw[k]) != "1" for k in ("providerId", "provider_id") if raw.get(k) not in (None, "")):
+            invalid.add(name)
+            continue
+        if _over_under(_outcome_text(raw), raw) != side:
+            invalid.add(name)
+            continue
+        # Reject explicit post-start or future quote metadata later in timing check.
+        odds = _price(raw)
+        groups.setdefault((name, line), []).append((side, odds, raw))
+    result = []
+    for (name, line), items in sorted(groups.items()):
+        if name in invalid or len(items) != 1:
+            continue
+        side, odds, raw = items[0]
+        if odds is None or not 1.50 <= odds <= 100 or odds == 2:
+            continue
+        # Reuse the same native parser with its explicit one-sided switch,
+        # only after strict contract/identity normalization.
+        normalized = {"marketName": selected_name + " Total Aces",
+                      "choiceName": side, "line": line, "decimalOdds": odds}
+        parsed = extract_player_total_ou({"rows": [normalized]}, "aces",
+                                         selected_name, allow_one_sided=True)
+        if len(parsed) == 1 and set(parsed[0]) & {"over", "under"} == {side}:
+            result.append((side, parsed[0], raw))
+    return result
+
+
+def _attach_single_ace(card, payload, captured_at, provider_id, selected_name, selected_id, mean):
+    out = deepcopy(card)
+    # No archive/alternate book or unproven receipt is admitted by this path.
+    # In particular, PropLine milestone N+ settlement is not assumed equivalent.
+    capture = _strict_clock(captured_at)
+    start = _strict_clock(card.get("scheduled_at"))
+    if (provider_id != 1 or capture is None or start is None or
+            not capture < start or capture > datetime.now(timezone.utc) or
+            card.get("issued_at") or card.get("publication_status") == "published"):
+        return out, False, "one_sided_unverified_capture"
+    eligible = []
+    for side, option, raw in _strict_single_ace_options(payload, card, selected_name, selected_id):
+        # If explicit quote timestamps exist, they must agree with the receipt
+        # ordering. Do not repair invalid provider time with the fetch clock.
+        stamps = [_strict_clock(raw[k]) for k in ("captured_at", "last_update", "updated_at",
+                   "updatedAt", "odds_price_at", "timestamp") if raw.get(k) is not None]
+        if any(t is None or t > capture or t >= start for t in stamps):
+            continue
+        if raw.get("live") is True or raw.get("isLive") is True:
+            continue
+        line, odds = option["line"], option[side]
+        if card.get("market_line") is not None and _strict_half_line(card["market_line"]) != line:
+            continue
+        if card.get("ou_side") and _normal(card["ou_side"]) != side:
+            continue
+        if side == "under" and not ace_under_eligible(mean, line):
+            continue
+        if aces_cushion_rule_enabled() and (mean - line if side == "over" else line - mean) < ACES_OVER_CUSHION - 1e-9:
+            continue
+        over = _player_ou_probability(mean, "aces", line)
+        p = over if side == "over" else 1 - over
+        conservative = min(1., 1 / odds + ONE_SIDED_SAFETY_MARGIN)
+        if p < .60 or p < conservative:
+            continue
+        eligible.append((p * odds - 1, p, odds, side, line, option))
+    if not eligible:
+        return out, False, "one_sided_no_verified_qualified_line"
+    ev, p, odds, side, line, option = max(eligible, key=lambda x: (x[0], x[1], x[2], x[3], -x[4]))
+    conservative = min(1., 1 / odds + ONE_SIDED_SAFETY_MARGIN)
+    label = f"{selected_name} {side.title()} {line:.1f} Aces"
+    out.update({"selection": label, "pick": label, "market_type": "Player Aces Over/Under",
+                "projection_label": "Hráč · Aces O/U", "price_contract": "player_total_ou",
+                "ou_side": side, "market_line": line, "model_probability": round(p, 4),
+                "odds": round(odds, 3), "price_status": "priced_projection", "provider_id": provider_id,
+                "captured_at": capture.isoformat(), "odds_market_name": option["market_name"],
+                "odds_contract_version": ACE_DF_REAL_ODDS_CONTRACT,
+                "one_sided": True, "one_sided_safety_margin": ONE_SIDED_SAFETY_MARGIN,
+                "raw_implied_probability": 1 / odds, "fair_implied_probability": None,
+                "conservative_market_probability": conservative, "edge": p - conservative,
+                "expected_value": round(ev, 4), "one_sided_margin_basis": "safety_buffer_not_measured_overround"})
+    if aces_cushion_rule_enabled():
+        out.update({"ace_cushion": round(abs(mean-line), 2), "selection_rule": "blinq_cushion_v1"})
+    return out, True, "priced_player_total_ou_one_sided"
+
+
+def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_id: int, *, single_capture=None) -> tuple[dict[str, Any], bool, str]:
     out = deepcopy(card)
     metric = str(out.get("market") or "").strip().lower()
     p1, p2 = _card_players(out)
@@ -338,9 +492,10 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
     mean = _number(out.get("projection"))
     if mean is None or mean < 0:
         return out, False, "missing_player_count_projection"
+    if metric == "aces" and not options:
+        return _attach_single_ace(out, payload, single_capture, provider_id, selected_name, selected_id, mean)
     if metric == "aces" and aces_cushion_rule_enabled():
-        one_sided = extract_player_total_ou(payload, metric, selected_name,
-                                            player_slot=slot, allow_one_sided=True)
+        one_sided = options  # Complete pairs retain the existing selection path.
         picked = choose_cushion_ace_line(mean, one_sided)
         if picked is None:
             if one_sided:
@@ -530,7 +685,7 @@ def _is_dfs_book(name: Any) -> bool:
     return any(tag in text for tag in _DFS_BOOKS)
 
 
-def enrich_projection_odds(provider: Any, ace_picks: list[dict[str, Any]], sg_picks: list[dict[str, Any]], *, max_events: int = 40, provider_id: int = 1, prefetched_payloads: dict[str, Any] | None = None, alternate_market_payloads: dict[str, dict[str, dict]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+def enrich_projection_odds(provider: Any, ace_picks: list[dict[str, Any]], sg_picks: list[dict[str, Any]], *, max_events: int = 40, provider_id: int = 1, prefetched_payloads: dict[str, Any] | None = None, alternate_market_payloads: dict[str, dict[str, dict]] | None = None, prefetched_at: dict | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Attach exact provider prices to already-selected projection cards.
 
     Cards remain projection-only when no exact market is available.  This is a
@@ -549,6 +704,7 @@ def enrich_projection_odds(provider: Any, ace_picks: list[dict[str, Any]], sg_pi
     event_ids = list(by_event)[:max(0, int(max_events))]
     payloads: dict[str, Any] = dict(prefetched_payloads) if prefetched_payloads is not None else {}
     errors = 0
+    single_captures = dict(prefetched_at or {})
     for event_id in event_ids:
         if event_id in payloads:
             continue
@@ -559,6 +715,7 @@ def enrich_projection_odds(provider: Any, ace_picks: list[dict[str, Any]], sg_pi
             continue
         try:
             payloads[event_id] = provider.event_odds(event_id, provider_id=provider_id)
+            single_captures[event_id] = datetime.now(timezone.utc).isoformat()
         except Exception:
             errors += 1
             payloads[event_id] = None
@@ -597,7 +754,7 @@ def enrich_projection_odds(provider: Any, ace_picks: list[dict[str, Any]], sg_pi
             # Primary provider is authoritative when it exposes an exact
             # contract. PropLine is a true fallback, never an override.
             updated, ok, reason = (
-                _attach_ace(row, payload, captured_at, provider_id)
+                _attach_ace(row, payload, captured_at, provider_id, single_capture=single_captures.get(event_id))
                 if kind == "ace" else
                 _attach_sg(row, payload, captured_at, provider_id)
             ) if payload is not None else (deepcopy(row), False, "primary_payload_unavailable")
@@ -688,6 +845,9 @@ def enrich_projection_odds(provider: Any, ace_picks: list[dict[str, Any]], sg_pi
         "attached_by_provider": attached_by_provider,
         "eligible_cards": eligible,
         "priced_cards": priced,
+        "one_sided": any(row.get("one_sided") is True for row in ace),
+        "one_sided_aces": sum(row.get("one_sided") is True and row.get("market") == "aces" for row in ace),
+        "one_sided_safety_margin": ONE_SIDED_SAFETY_MARGIN,
         "fail_closed_unpriced": {key: max(0, eligible[key] - priced[key]) for key in eligible},
         "unpriced_reasons": reasons,
         "observed_market_names_top40": top_markets,

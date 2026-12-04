@@ -2669,6 +2669,7 @@ def main():
                 provider, ace_picks, sg_picks,
                 max_events=projection_odds_cap, provider_id=1,
                 prefetched_payloads=projection_market_cache,
+                prefetched_at=projection_market_capture_times,
                 alternate_market_payloads=prop_market_payloads,
             )
             projection_odds_report.update(attachment_report)
