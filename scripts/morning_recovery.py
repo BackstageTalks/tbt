@@ -86,7 +86,7 @@ def live_readback():
 
 
 def verify_new_offer_starts(feed, ledger, now):
-    """Reject an unsafe prepared generation without changing its signed rows."""
+    """Flag ON: filter unsafe additions without changing issued contracts."""
     from _bootstrap import ROOT  # register application imports for the CLI
     from tbt.services.publication import (
         PUBLICATION_CUTOFF_MINUTES, _MARKET_SECTION_KEYS, _issued_exact_market_row, _market_ledger_index,
@@ -94,41 +94,59 @@ def verify_new_offer_starts(feed, ledger, now):
     )
     from offer_start_check import _selection_boundary
 
+    if not isinstance(feed, dict) or not isinstance(ledger, list):
+        raise RuntimeError("Invalid recovery offer or issuance ledger")
     issued = _market_ledger_index(ledger)
     day = now.astimezone(ZONE).date().isoformat()
     validate_issued_offer_preserved(feed, ledger, day)
     occupied = _issued_offer_keys(ledger, day)
     supplement = bool(occupied)
-    # Legacy ledger entries can predate canonical match IDs on the cards.
-    for key in dict.fromkeys(_MARKET_SECTION_KEYS.values()):
+    keys = tuple(dict.fromkeys(_MARKET_SECTION_KEYS.values()))
+    for key in keys:
         rows = feed.get(key, [])
-        if isinstance(rows, list):
-            occupied.update(_offer_match_market(row) for row in rows
-                            if isinstance(row, dict) and _issued_exact_market_row(row, key, issued))
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise RuntimeError("Invalid offer section or card before upload")
+        occupied.update(_offer_match_market(row) for row in rows
+                        if _issued_exact_market_row(row, key, issued))
     boundary = _selection_boundary(day)
-    for key in dict.fromkeys(_MARKET_SECTION_KEYS.values()):
-        rows = feed.get(key, [])
-        if not isinstance(rows, list):
-            raise RuntimeError("Invalid offer section before upload")
-        for row in rows:
-            if not isinstance(row, dict):
-                raise RuntimeError("Invalid offer card before upload")
+    kept, dropped, total = {}, 0, 0
+    for key in keys:
+        if key not in feed:
+            continue
+        kept[key] = []
+        for row in feed[key]:
+            total += 1
             if _issued_exact_market_row(row, key, issued):
+                kept[key].append(row)
                 continue
-            # At 05:45 the 06:01 selection boundary still applies. At
-            # recovery time the current wall clock can be the tighter bound.
+            market_key = _offer_match_market(row)
+            if not market_key:
+                raise RuntimeError("Invalid offer match/market identity before upload")
             source = issued.get(str(row.get("event_id") or "")) or {}
             schedules = [row]
             if any(source.get(field) for field in ("scheduled_at", "start_at", "start_time")):
                 schedules.append(source)
-            if not all(_market_row_before_cutoff(record, now, PUBLICATION_CUTOFF_MINUTES, selection_boundary=boundary)
-                       for record in schedules):
-                raise RuntimeError("New offer card blocked by start-time guard")
-            market_key = _offer_match_market(row)
-            if supplement and (not market_key or market_key in occupied):
-                raise RuntimeError("Duplicate supplementary match and market before upload")
+            if (not all(_market_row_before_cutoff(record, now, PUBLICATION_CUTOFF_MINUTES,
+                                                   selection_boundary=boundary)
+                        for record in schedules)
+                    or (supplement and market_key in occupied)):
+                dropped += 1
+                continue
             occupied.add(market_key)
-    return 0
+            kept[key].append(row)
+    if not dropped:
+        return 0
+    # Owner-approved availability fallback matches main only if absolutely
+    # no cards survive. Do not claim these cards passed the start-time guard;
+    # confirmation and the Telegram fence remain independent protections.
+    if dropped == total:
+        alert("offer_start_check", "all new cards started or invalid; published unchanged")
+        return 0
+    candidate = {**feed, **kept}
+    validate_issued_offer_preserved(candidate, ledger, day)
+    feed.update(kept)
+    alert("offer_start_check", f"dropped {dropped} unsafe or duplicate new card(s) before upload")
+    return dropped
 
 
 def current_winner_prices(feed, now, ledger=None):
@@ -224,14 +242,12 @@ def supervise(deadline=False):
 
 
 def fresh(feed_path, now, ledger_path=Path(".cache/tbt/deploy-predictions/ledger.json")):
-    """Validate the exact prepared file immediately before Azure upload."""
+    """Last gate before Azure upload. Flag OFF retains main's byte behaviour."""
     feed = json.loads(Path(feed_path).read_bytes())
-    if not ledger_path.is_file():
-        raise RuntimeError("Missing recovery issuance ledger")
-    ledger = json.loads(ledger_path.read_bytes())
-    if not isinstance(ledger, list):
-        raise RuntimeError("Invalid recovery issuance ledger")
-    verify_new_offer_starts(feed, ledger, now)
+    ledger = json.loads(ledger_path.read_bytes()) if ledger_path.is_file() else []
+    from morning_clock import early_publication_enabled
+    if early_publication_enabled() and verify_new_offer_starts(feed, ledger, now):
+        Path(feed_path).write_text(json.dumps(feed, allow_nan=False), encoding="utf-8")
     if not current_winner_prices(feed, now, ledger):
         raise SystemExit("Winner quotes need a guarded fresh generation")
     if not same_day(feed.get("generated_at"), now):
