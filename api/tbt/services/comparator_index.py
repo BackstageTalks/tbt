@@ -1,6 +1,6 @@
 """Compact, read-only serving index for canonical Match Comparator predictions.
 
-Generated once alongside the release snapshot. Deployment reads the saved index. The
+Generated during deployment *only* from the verified release snapshot. The
 portable champion, player states, H2H and source lineage stay identical; each
 request loads only two canonical players' feature states. No training or
 provider calls in the public runtime.
@@ -18,6 +18,10 @@ from ..data.player_identity import comparator_name_key
 
 
 INDEX_SCHEMA = 4
+# Every feature_state key except the per-player / per-pair tables is stored
+# verbatim in a small header, so FeatureBuilder.from_state sees the same
+# flags and quality baselines as the full artifact (#2061).
+_FEATURE_STATE_TABLES = frozenset({"players", "h2h", "surface_h2h"})
 H2H_BUCKETS = 256
 
 
@@ -64,6 +68,14 @@ def verify_serving_index(artifact, path):
         schema = db.execute("SELECT value FROM metadata WHERE key='schema'").fetchone()
         if not schema or _decode(schema[0]) != INDEX_SCHEMA:
             raise ComparatorIndexError("cached serving index schema mismatch")
+        metadata = {key: _decode(value) for key, value in db.execute("SELECT key,value FROM metadata")}
+        required = {"schema", "core", "market_core", "feature_state_schema", "feature_state_header"}
+        source = artifact["feature_state"]
+        header = {key: value for key, value in source.items() if key not in _FEATURE_STATE_TABLES}
+        if (not required.issubset(metadata) or "feature_state_metadata" in metadata
+                or metadata["feature_state_header"] != header
+                or metadata["feature_state_schema"] != source["schema_version"]):
+            raise ComparatorIndexError("cached serving index metadata mismatch")
         if db.execute("SELECT COUNT(*) FROM player_states").fetchone()[0] != len(artifact["players"]):
             raise ComparatorIndexError("cached serving index player count mismatch")
     return descriptor
@@ -115,8 +127,10 @@ def build_comparator_index(artifact: Mapping, target: Path) -> dict:
         conn.executemany("INSERT INTO metadata(key,value) VALUES (?,?)", [
             ("schema", _encode(INDEX_SCHEMA)),
             ("core", _encode(core)),
-            ("feature_state_metadata", _encode({k: v for k, v in source.items()
-                                               if k not in {"players", "h2h", "surface_h2h"}})),
+            ("feature_state_schema", _encode(int(source_schema))),
+            ("feature_state_header", _encode({
+                key: value for key, value in source.items() if key not in _FEATURE_STATE_TABLES
+            })),
             ("market_core", _encode({key: value for key, value in market_state.items() if key != "players"})),
         ])
         conn.executemany(
@@ -234,6 +248,9 @@ def load_pair_artifact(path: Path, directory: Mapping, *, player1: str, player2:
             for l, r, surface, wl, wr in candidates
             if (l == key1 and r == key2) or (l == key2 and r == key1)
         ]
+        header = metadata("feature_state_header")
+        if not isinstance(header, dict):
+            raise ComparatorIndexError("index_metadata_missing")
         h2h, surface_h2h = [], []
         for l, r, surf, wins_l, wins_r in records:
             record = {"left": l, "right": r, "wins_left": wins_l, "wins_right": wins_r}
@@ -246,7 +263,8 @@ def load_pair_artifact(path: Path, directory: Mapping, *, player1: str, player2:
             "players": [left, right],
             "market_state": {**market_core, "players": markets} if market_core else None,
             "feature_state": {
-                **metadata("feature_state_metadata"),
+                **header,
+                "schema_version": metadata("feature_state_schema"),
                 "players": states,
                 "h2h": h2h,
                 "surface_h2h": surface_h2h,

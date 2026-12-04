@@ -480,6 +480,9 @@ def prepare(args):
     # Match-status worker dispatches us after each 30-minute reconciliation.
     # Also accept legacy external ticks without the obsolete 07:00 time gate.
     cfg=tg.config(args.config_url)
+    if not tg.sending_enabled(cfg,"results"):
+        print(json.dumps({"status":"skipped","reason":"results_delivery_disabled"}))
+        return
     # Operator-approved automatic ELITE settlement follows the existing
     # match-status clock, even if legacy Admin schedule/toggles are disabled.
     # Explicit ELITE destination secret and exact verified archive remain mandatory.
