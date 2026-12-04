@@ -1,0 +1,5 @@
+# TOP/VALUE accuracy (#1972, #2029, #2024)
+
+One private daily aggregate of issued TOP and VALUE match-winner contracts. Release and manifest digests are verified before scoring. The report uses immutable issued probabilities and odds with the result attached to that publication, retaining legacy issued contracts. Grade settled wins/losses only. Show Wilson 95% hit intervals and conservative Hoeffding 95% Brier intervals, sample sizes, void and ungraded counts. Include the requested bands, category totals, 1–7 December monitor and a single 2 December TOP row. No individual offers or private metrics in public logs.
+
+Keep #2039 running during the overlap. Its metrics job skips computation only after two consecutive successful scheduled replacement report dates on main and 48 elapsed hours from the first completion. Missing evidence keeps the old report active. No workflow dispatch, provider calls, writes to CDB, or production switch in this PR. Verified local generation against ledger 830594818 / manifest 830595644. Run pytest tests/test_top_value_accuracy.py. Rollback: revert this PR.
