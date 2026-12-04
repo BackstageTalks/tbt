@@ -1411,10 +1411,11 @@ class RapidTennisClient:
 
             if category_tour is not None and category_tour != tour:
                 continue
-            # Only the prospective Match Winner slate can use extended tiers.
-            # Historical downloads and CDB import retain the established 250+
-            # scope and must not pay for newly excluded historical categories.
-            eligible = (is_250_plus if historical else is_match_winner_offer_scope)
+            # Historical downloads must cover every tier the offer can issue,
+            # otherwise issued Challenger/WTA 125 picks never receive a
+            # completed match and the ledger result stays null (#2071: 0
+            # settled picks since 22. 11. after #1755). Same scope both ways.
+            eligible = is_match_winner_offer_scope
             if not eligible(tour, category_id=category_id, labels=(category_name,)):
                 continue
 

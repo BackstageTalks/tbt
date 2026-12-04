@@ -48,7 +48,7 @@ def test_match_scope_uses_cdb_native_source_without_mutation():
     assert row.provider_payload == original
 
 
-def test_daily_provider_does_not_pay_to_open_lower_categories():
+def test_daily_provider_opens_offer_tiers_but_not_itf():
     client = object.__new__(RapidTennisClient)
     called = []
     categories = [
@@ -65,8 +65,9 @@ def test_daily_provider_does_not_pay_to_open_lower_categories():
     day = date(2026, 11, 21)
     client.matches_for_day("atp", day, historical=True)
     client.matches_for_day("wta", day, historical=True)
-    # Native historical calendar and CDB ingest remain 250+ only.
-    assert called == [3, -100, 6, -100]
+    # Historical ingest follows the offer scope (#2071): Challenger and
+    # WTA 125 are opened; ITF stays closed until a separate ITF policy.
+    assert called == [72, 3, -100, 871, 6, -100]
     called.clear()
     client.doubles_for_day(day, historical=True)
     assert called == [3, 6, -100]
@@ -139,7 +140,8 @@ def test_cup_event_tour_requires_explicit_competition_and_singles():
     }) is False
 
 
-def test_historical_scope_does_not_expand_into_challenger_wta125_or_cups():
+def test_historical_scope_matches_offer_scope_so_issued_picks_settle():
+    # #2071: issued Challenger/WTA 125 picks need their completed matches.
     client = object.__new__(RapidTennisClient)
     visited = []
     categories = [
@@ -155,8 +157,8 @@ def test_historical_scope_does_not_expand_into_challenger_wta125_or_cups():
     day = date(2026, 11, 22)
     client.matches_for_day("atp", day, historical=True)
     client.matches_for_day("wta", day, historical=True)
-    assert visited == [3, 6]
+    historical = list(visited)
     visited.clear()
     client.matches_for_day("atp", day, historical=False)
     client.matches_for_day("wta", day, historical=False)
-    assert visited == [72, 82001, 3, 871, 82002, 6]
+    assert historical == visited == [72, 82001, 3, 871, 82002, 6]
