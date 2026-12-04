@@ -107,7 +107,7 @@ def receipt_valid(pair, receipt):
             and receipt.get('existing_values_overwritten') == 0)
 
 
-def pending(pages, read=read_asset):
+def unreceipted(pages, read=read_asset):
     pairs, by_name = inventory(pages)
     todo = []
     for pair in pairs:
@@ -119,12 +119,116 @@ def pending(pages, read=read_asset):
     return todo
 
 
-def state(todo, now, *, enabled):
+LEGACY_FIELDS = {'match_id', 'provider_event_id', 'week', 'stats',
+                 'raw_statistics', 'home_is_player1', 'provider_context'}
+IDENTITY_FIELDS = {'canonical_identity', 'source_event'}
+
+
+def read_batch(pair, read=read_asset):
+    """Checksum-verified content and report; never infer a format from timestamps."""
+    report = json.loads(read(pair['report']))
+    if (not isinstance(report, dict) or type(report.get('schema')) is not int
+            or report['schema'] != 1 or type(report.get('cdb_writes')) is not int
+            or report['cdb_writes'] != 0):
+        raise ValueError('Not a staging-only report')
+    batch = [json.loads(line) for line in gzip.decompress(read(pair['data'])).splitlines() if line.strip()]
+    if any(not isinstance(row, dict) or not isinstance(row.get('stats'), dict) for row in batch):
+        raise ValueError('Invalid staging row')
+    if (type(report.get('stats_rows')) is not int
+            or sum(bool(row['stats']) for row in batch) != report['stats_rows']):
+        raise ValueError('Staging report row count mismatch')
+    return report, batch
+
+
+def legacy_row(row):
+    """Recognize the exact old producer envelope, not merely missing evidence."""
+    if set(row) != LEGACY_FIELDS or type(row['home_is_player1']) is not bool:
+        return False
+    eid = str(row['provider_event_id'])
+    if (not isinstance(row['match_id'], str) or not row['match_id']
+            or not eid.isascii() or not eid.isdigit() or int(eid) <= 0):
+        return False
+    try:
+        date.fromisoformat(row['week'])
+        context = row['provider_context']
+        stats = context['_tbt_statistics']
+        stamp(stats['fetched_at'])
+        return (str(context['_tbt_provider_event_id']) == eid
+                and str(stats['event_id']) == eid and stats['schema'] == 3
+                and stats['source'] == 'tennisapi1'
+                and stats['origin'] == 'itf_week_gapfill_stage'
+                and stats['status'] == ('ok' if row['stats'] else 'unavailable'))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+
+
+def batch_kind(report, batch):
+    if not batch:
+        return 'unknown'
+    if all(IDENTITY_FIELDS <= row.keys() for row in batch):
+        return 'current'
+    if not all(legacy_row(row) for row in batch):
+        return 'unknown'
+    # Linked may include an incomplete final week that was never persisted.
+    if (type(report.get('linked')) is not int or report['linked'] < len(batch)
+            or type(report.get('stats_with_serve_return')) is not int
+            or report['stats_with_serve_return'] != sum('p1_service_points_won' in row['stats'] for row in batch)):
+        return 'unknown'
+    try:
+        last = date.fromisoformat(report['last_complete_week'])
+        # A budget stop persisted the rows of one partially collected week
+        # after last_complete_week (seen in 4 of the 17 real batches). Allow
+        # exactly that week; anything later stays unknown. Quarantine never
+        # imports, so this cannot admit unproven data.
+        limit = last + timedelta(days=7) if report.get('stopped') == 'budget' else last
+        if any(date.fromisoformat(row['week']) > limit for row in batch):
+            return 'unknown'
+    except (KeyError, TypeError, ValueError):
+        return 'unknown'
+    return 'legacy_unprovable'
+
+
+def classify_pending(pages, read=read_asset):
+    todo, legacy = [], []
+    for pair in unreceipted(pages, read=read):
+        try:
+            kind = batch_kind(*read_batch(pair, read=read))
+        except Exception:
+            # Download, digest, gzip, JSON or report uncertainty never clears the gate.
+            kind = 'unknown'
+        (legacy if kind == 'legacy_unprovable' else todo).append(pair)
+    return todo, legacy
+
+
+def pending(pages, read=read_asset):
+    return classify_pending(pages, read=read)[0]
+
+
+def import_batches(pairs, read=read_asset):
+    """Exclude legacy even for --all; never partially import an uncertain batch."""
+    active, legacy, rows = [], [], []
+    for pair in pairs:
+        report, batch = read_batch(pair, read=read)
+        kind = batch_kind(report, batch)
+        if kind == 'legacy_unprovable':
+            legacy.append(pair)
+            continue
+        if kind != 'current':
+            raise ValueError('Uncertain ITF staging format; remains pending')
+        active.append(pair)
+        rows.extend((key(pair), row) for row in batch)
+    return active, legacy, rows
+
+
+def state(todo, now, *, enabled, legacy=()):
     oldest = min((stamp(p['data']['updated_at']) for p in todo), default=None)
+    oldest_legacy = min((stamp(p['data']['updated_at']) for p in legacy), default=None)
     blocked = oldest is not None and now - oldest >= timedelta(hours=48)
     return {'schema': 1, 'status': 'blocked' if blocked else 'pending' if todo else 'clear',
             'auto_enabled': enabled, 'pending_assets': len(todo),
             'oldest_pending_at': oldest.isoformat() if oldest else None,
+            'legacy_unprovable_assets': len(legacy),
+            'oldest_legacy_unprovable_at': oldest_legacy.isoformat() if oldest_legacy else None,
             'observed_at': now.isoformat()}
 
 
@@ -186,8 +290,11 @@ def proof(match, row):
     existing_ids = {str(v) for v in (context.get(k) for k in
                     ('_tbt_provider_event_id', 'provider_event_id', 'event_id', 'eventId', 'id'))
                     if v is not None and str(v).isascii() and str(v).isdigit() and int(str(v)) > 0}
-    if marker.get('event_id') is not None:
-        existing_ids.add(str(marker['event_id']))
+    marker_id = str(marker.get('event_id', ''))
+    # A nonnumeric canonical namespace is not a Tennis API event ID.
+    # It provides no provider proof: the full source-event gate still applies.
+    if marker_id.isascii() and marker_id.isdigit():
+        existing_ids.add(marker_id)
     if existing_ids - {eid} or marker.get('status') == 'mismatch':
         return None
     statistics = context.get('_tbt_statistics') or {}
@@ -337,6 +444,7 @@ def public_preflight(result):
         'provider_requests': 0,
         'production_mutated': False,
         'batch_count': len(by_asset),
+        'legacy_unprovable_assets': result.get('legacy_unprovable_assets', 0),
         'batches_ready': sum(1 for b in by_asset if b.get('unresolved_rows') == 0),
         'totals': {k: sum(b.get(k, 0) for b in by_asset) for k in counters},
         'guarded_stage': {k: stage.get(k, 0) for k in (
@@ -352,17 +460,9 @@ def prepare(root, history, *, include_all=False):
     from tbt.services.statistics_enrichment import conflict_family, _parse_verified_statistics
     from tbt.errors import ProviderError
     rates = {f'{side}_{k}' for side in ('p1', 'p2') for k in RATE_FIELDS}
-    pairs = inventory(release_assets())[0] if include_all else pending(release_assets())
-    rows = []
-    for pair in pairs:
-        report = json.loads(read_asset(pair['report']))
-        if report.get('schema') != 1 or report.get('cdb_writes') != 0:
-            raise ValueError('Not a staging-only report')
-        raw = read_asset(pair['data'])
-        batch = [json.loads(line) for line in gzip.decompress(raw).splitlines() if line.strip()]
-        if sum(bool(r.get('stats')) for r in batch) != report.get('stats_rows'):
-            raise ValueError('Staging report row count mismatch')
-        rows.extend((key(pair), r) for r in batch)
+    pages = release_assets()
+    candidates = inventory(pages)[0] if include_all else unreceipted(pages)
+    pairs, legacy, rows = import_batches(candidates)
     wanted = {str(r.get('match_id') or '') for _, r in rows}
     matches = {}
     owners = defaultdict(set)
@@ -397,7 +497,8 @@ def prepare(root, history, *, include_all=False):
     if exact['missing_match'] or exact['invalid'] or exact['duplicate_input']:
         raise ValueError('Guarded importer disagrees with ITF preflight')
     result = {'schema': 1, 'provider_requests': 0, 'production_mutated': False,
-              'pairs': pairs, 'counts_by_asset': counts, 'guarded_stage': exact}
+              'pairs': pairs, 'counts_by_asset': counts, 'guarded_stage': exact,
+              'legacy_unprovable_assets': len(legacy)}
     dump(root / 'itf-preflight.json', result)
     public = public_preflight(result)
     dump(root / 'itf-preflight-summary.json', public)
@@ -468,7 +569,12 @@ def publish_status(result):
     token = os.environ['BLINQ_SHARED_API_BUDGET_TOKEN']
     if not token:
         raise ValueError('Worker credential missing')
-    req = urllib.request.Request(endpoint, method='POST', data=json.dumps(result).encode(),
+    # The deployed private Admin endpoint accepts exactly the v1 envelope.
+    # Preserve the full quarantine summary in CLI/status JSON, without breaking
+    # telemetry or silently changing the existing backend schema.
+    wire = {k: result[k] for k in ('schema', 'status', 'auto_enabled', 'pending_assets',
+                                   'oldest_pending_at', 'observed_at')}
+    req = urllib.request.Request(endpoint, method='POST', data=json.dumps(wire).encode(),
                                  headers={'X-Blinq-Worker-Token': token, 'Content-Type': 'application/json'})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=15) as response:
         saved = json.load(response)
@@ -494,13 +600,15 @@ def main():
         receipts(a.root); return
     enabled = os.getenv('BLINQ_ITF_AUTO_IMPORT') == 'true'
     try:
-        todo = pending(release_assets())
+        todo, legacy = classify_pending(release_assets())
     except Exception:
         if a.mode == 'status':
             publish_status({'schema': 1, 'status': 'unavailable', 'auto_enabled': enabled,
-                            'pending_assets': None, 'oldest_pending_at': None, 'observed_at': now.isoformat()})
+                            'pending_assets': None, 'oldest_pending_at': None,
+                            'legacy_unprovable_assets': None, 'oldest_legacy_unprovable_at': None,
+                            'observed_at': now.isoformat()})
         raise
-    result = state(todo, now, enabled=enabled)
+    result = state(todo, now, enabled=enabled, legacy=legacy)
     dump(a.root / 'itf-status.json', result)
     print(json.dumps(result, sort_keys=True))
     if a.mode == 'status':
