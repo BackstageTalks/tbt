@@ -245,36 +245,45 @@ def canonical_identity(match):
 
 
 def verified_event(identity, raw):
-    """Require exact full names, same tournament and week, finished winner,
-    unique provider IDs, and explicit orientation; never accept surnames alone.
-    Source calendar week is a bounded date range, not a fabricated match date.
+    """Verify one provider event against one canonical ITF match.
+
+    Always: unique numeric provider IDs, ITF level, finished with a winner,
+    start within the canonical week, matching winner and explicit orientation.
+    Identity is then proven EITHER by exact full names and exact tournament
+    text, OR (#2065, 4. 12. 2026) by exact equality of BOTH player IDs, in
+    which case cosmetic name/tournament text differences ("M25 Rovinj" vs
+    "Croatia F2, Singles") are tolerated. Never accept surnames alone.
     """
     try:
         home, away = raw['homeTeam'], raw['awayTeam']
         pid = [str(home['id']), str(away['id'])]
         names = [norm(home['name']), norm(away['name'])]
         c_names = [norm(identity['player1_name']), norm(identity['player2_name'])]
-        c_ids = [identity['player1_id'], identity['player2_id']]
+        c_ids = [str(identity['player1_id']), str(identity['player2_id'])]
         if (not str(raw['id']).isdigit() or any(not p.isdigit() for p in pid) or len(set(pid)) != 2
                 or any(not p or p == 'None' for p in c_ids) or len(set(c_ids)) != 2
-                or any(len(n.split()) < 2 for n in names + c_names) or len(set(names)) != 2
-                or sorted(names) != sorted(c_names) or not norm(identity['tournament'])
-                or norm(raw['tournament']['name']) != norm(identity['tournament'])
                 or 'itf' not in identity['tournament_level'].lower()
                 or raw['status']['type'] != 'finished' or type(raw['winnerCode']) is not int
                 or raw['winnerCode'] not in (1, 2)):
             return None
+        ids_exact = sorted(pid) == sorted(c_ids)
+        if ids_exact:
+            home_p1 = pid[0] == c_ids[0]
+        else:
+            if (any(len(n.split()) < 2 for n in names + c_names) or len(set(names)) != 2
+                    or sorted(names) != sorted(c_names) or not norm(identity['tournament'])
+                    or norm(raw['tournament']['name']) != norm(identity['tournament'])):
+                return None
+            home_p1 = names[0] == c_names[0]
         week = date.fromisoformat(identity['week'])
         event_day = datetime.fromtimestamp(int(raw['startTimestamp']), timezone.utc).date()
         if not week <= event_day < week + timedelta(days=7):
             return None
-        home_p1 = names[0] == c_names[0]
         winner = c_ids[(raw['winnerCode'] - 1) if home_p1 else (2 - raw['winnerCode'])]
-        if winner != identity['winner_id']:
+        if winner != str(identity['winner_id']):
             return None
-        # Full names + tournament + week + winner are corroborating evidence.
-        # Require direct player ID equality, or a previously verified canonical
-        # event identity supplied separately by the importer. Never infer ID map.
+        # proof() still requires direct player ID equality with the canonical
+        # match; a different ID namespace needs a verified crosswalk.
         return home_p1
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return None
