@@ -5,3 +5,5 @@
 - Tests: deterministic synthetic paired loss/CI, exact settlement boundary including old issue, dedup/invalid market/future outcome, manifest mismatch, aggregate-only output.
 - Local checkout unavailable (DNS); full pytest and exact-head change-note checker/CI pending; no run claimed yet. C-038.2 draft #2096 not in main at base; optional integration coordinated there.
 - Rollback: revert PR; no production data change.
+
+- Shared action audit updated identically to #2096: explicit implementation/step-ID audit of each additional pinned upload action, original 18 checks unchanged. Initial C-038.2 CI found the count mismatch, fixed here independently to preserve mergeability in either order. Scorecard optional hook is in #2096. New exact-head CI pending.
