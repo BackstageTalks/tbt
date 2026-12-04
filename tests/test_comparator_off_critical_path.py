@@ -78,7 +78,7 @@ def test_degradation_mode_accepts_only_older_cutoff_of_same_champion():
     assert run(wrong, allow_stale_cutoff=True)["champion"] is False
 
 
-def test_workflow_rebuilds_only_as_fallback_and_never_blocks_offer():
+def test_workflow_reads_cached_comparator_and_never_rebuilds():
     workflow = (ROOT / ".github/workflows/data.yml").read_text(encoding="utf-8")
     step = workflow.split("- name: Refresh comparator snapshot from latest canonical history", 1)[1]
     step = step.split("\n      - name:", 1)[0]
@@ -86,11 +86,8 @@ def test_workflow_rebuilds_only_as_fallback_and_never_blocks_offer():
     assert "set -e" not in step.replace("set -uo pipefail", "")
     default = step.index('echo "COMPARATOR_VERIFIED_SHA256=none" >> "$GITHUB_ENV"')
     verify = step.index("if verify; then")
-    rebuild = step.index("elif python scripts/build_comparator_artifact.py")
-    stale = step.index("elif verify --allow-stale-cutoff")
-    assert default < verify < rebuild < stale
-    # A rebuild is accepted only after its own persisted read-back (incl. index).
-    assert '--data-repository "$TBT_DATA_REPOSITORY" && verify; then' in step
+    assert "build_comparator_artifact.py" not in step
+    assert default < verify < step.index("elif verify --allow-stale-cutoff")
     assert '--emit-env "$GITHUB_ENV"' in step
     assert step.count("COMPARATOR_DEGRADED") == 2
 
@@ -171,13 +168,14 @@ def _store(comparator, *, manifest_sha=None, download_error=None, listed=True,
             (self.directory / "ledger.json").write_text(json.dumps(_ledger_for_feed(feed)))
             sha = manifest_sha or hashlib.sha256(comparator or b"").hexdigest()
             (self.directory / self.BUNDLE_MANIFEST).write_text(json.dumps(
-                {"files": {"comparator.json.gz": {"sha256": sha}}}))
+                {"files": {"comparator.json.gz": {"sha256": sha},
+                "comparator-serving.sqlite3": {"sha256": hashlib.sha256(b"db").hexdigest()}}}))
 
         def _download_asset(self, name):
             Store.calls.append(("asset", name))
             if download_error:
                 raise download_error
-            (self.directory / name).write_bytes(comparator)
+            (self.directory / name).write_bytes(comparator if name == "comparator.json.gz" else b"db")
     return Store
 
 
@@ -187,8 +185,7 @@ def deploy(monkeypatch, tmp_path):
     monkeypatch.setattr(prepare_feed, "_read_confirmed_telegram_state",
                         lambda _repo: {"schema": 1, "attempts": {}})
     monkeypatch.setattr(prepare_feed, "_attach_player_assets", lambda payload, repository: payload)
-    monkeypatch.setattr(prepare_feed, "build_comparator_index",
-                        lambda payload, path: (path.write_bytes(b"db"), {"rows": 1})[1])
+    monkeypatch.setattr(prepare_feed, "verify_serving_index", lambda payload, path: {"rows": 1})
     monkeypatch.setenv("GH_TOKEN", "token")
     monkeypatch.delenv("COMPARATOR_VERIFIED_SHA256", raising=False)
 
@@ -229,7 +226,7 @@ def test_index_sqlite_failure_degrades_instead_of_reraising(deploy, monkeypatch,
     def broken(payload, path):
         path.write_bytes(b"partial")
         raise sqlite3.OperationalError("disk I/O error")
-    monkeypatch.setattr(prepare_feed, "build_comparator_index", broken)
+    monkeypatch.setattr(prepare_feed, "verify_serving_index", broken)
     api = deploy(_store(GOOD))
     assert (api / "feed.json").is_file() and not _served(api)
     assert "COMPARATOR_DEGRADED: invalid_artifact: OperationalError" in capsys.readouterr().out

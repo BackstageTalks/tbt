@@ -60,9 +60,14 @@ def match_card_context(result, *, feed=None, event_id="", now, point_analysis=Fa
             selection = str(row.get("selection_id") or (row.get("betting") or {}).get("selection_id") or row.get("winner_id") or "")
             if row.get("publication_status") != "published" or not issued or issued > now or selection not in pair:
                 continue
-            probability = _number(row.get("blinq_probability"), 0, 1)
-            odds = _number(row.get("odds"), 1, math.inf)
-            quotes.add((selection, probability, odds if odds and odds > 1 else None))
+            betting = row.get("betting") or {}
+            probability = _number(row.get("blinq_probability", betting.get("blinq_probability")), 0, 1)
+            model = _number(betting.get("model_probability", row.get("raw_model_probability", row.get("model_probability"))), 0, 1)
+            odds = _number(row.get("odds", betting.get("odds")), 1, math.inf)
+            sides = [(row.get(side) or fixture.get(side) or {}) for side in ("player1", "player2")]
+            side_probs = tuple(sorted((str(side.get("id")), _number(side.get("probability"), 0, 1))
+                                      for side in sides))
+            quotes.add((selection, probability, odds if odds and odds > 1 else None, model, side_probs))
     if not witnesses or len({row[0] for row in witnesses}) > 1:
         return context
     if point_analysis:
@@ -83,7 +88,11 @@ def match_card_context(result, *, feed=None, event_id="", now, point_analysis=Fa
             if cards[0].get("weather"):
                 context["analysis_v2"]["weather"] = cards[0]["weather"]
     if len(quotes) == 1:
-        context["selection_id"], context["blinq_probability"], context["odds"] = quotes.pop()
+        context["selection_id"], context["blinq_probability"], context["odds"], model, side_probs = quotes.pop()
+        if model is not None:
+            context["model_probability"] = model
+            if all(p is not None for _, p in side_probs) and dict(side_probs).get(context["selection_id"]) == model:
+                context["player_probabilities"] = dict(side_probs)
     known_settings = {row[2] for row in witnesses if row[2] is not None}
     if result["surface"] != "indoor_hard" and len(known_settings) == 1:
         context["setting"] = "indoor" if known_settings.pop() else "outdoor"
@@ -96,3 +105,20 @@ def match_card_context(result, *, feed=None, event_id="", now, point_analysis=Fa
         if prior:
             context["court_speed"] = {**prior, "as_of": speed["as_of"]}
     return context
+
+def apply_issued_probabilities(result, context):
+    """Use the issued model line only on the authorized fixture response."""
+    selected = context.get("selection_id")
+    probability = context.get("model_probability")
+    if probability is None:
+        return result
+    out = dict(result)
+    for side in ("player1", "player2"):
+        player = result[side]
+        value = probability if str(player["player_id"]) == selected else round(1 - probability, 15)
+        value = context.get("player_probabilities", {}).get(str(player["player_id"]), value)
+        out[side] = {**player, "probability": value, "fair_odds": round(1 / value, 3) if value else None}
+    winner = max((out["player1"], out["player2"]), key=lambda player: player["probability"])
+    out["winner"] = {key: winner.get(key) for key in ("player_id", "name")}
+    out["confidence"] = {**result.get("confidence", {}), "model_probability": winner["probability"]}
+    return out

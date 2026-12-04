@@ -702,7 +702,7 @@ jobs:
         # #1974: the main pipeline already uploaded a comparator built from the
         # same history/champion. Reuse it only after an independent persisted
         # read-back (checksum, schema, champion, today's UTC cutoff, index).
-        # Rebuild is a fallback; a failed fallback degrades the comparator
+        # A missing cache degrades the comparator
         # with an explicit note and never blocks the offer.
         if: ${{ success() && (env.MODE == 'refresh' || env.MODE == 'current-refresh') }}
         continue-on-error: true
@@ -714,10 +714,8 @@ jobs:
           verify() { python scripts/verify_comparator_artifact.py --data-repository "$TBT_DATA_REPOSITORY" --emit-env "$GITHUB_ENV" "$@"; }
           if verify; then
             echo "::notice::Comparator from main pipeline step reused; read-back verified for this UTC day."
-          elif python scripts/build_comparator_artifact.py --data-repository "$TBT_DATA_REPOSITORY" && verify; then
-            echo "::warning::Comparator read-back failed; fallback rebuild verified (persisted read-back incl. index) for this UTC day."
           elif verify --allow-stale-cutoff; then
-            echo "::warning::COMPARATOR_DEGRADED: read-back and rebuild failed; keeping last verified compatible comparator (same champion, cutoff <= 7 days old)."
+            echo "::warning::COMPARATOR_DEGRADED: current-day cache unavailable; keeping last verified compatible comparator (same champion, cutoff <= 7 days old)."
           else
             echo "::warning::COMPARATOR_DEGRADED: no verified compatible comparator; prepare_feed publishes the offer without it (COMPARATOR_VERIFIED_SHA256=none)."
           fi

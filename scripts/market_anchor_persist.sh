@@ -16,7 +16,7 @@ report="${1:-}"
 target="${2:-}"
 [[ -n "${DATA_REPO:-}" && -n "${GH_TOKEN:-}" ]] || fail "Private destination token is not bound"
 [[ -s "$report" ]] || fail "Private report missing"
-[[ "$target" =~ ^research/market-anchor-shadow/[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]{1,80}\.json$ ]] \
+[[ "$target" =~ ^research/top-value-accuracy/[0-9]{4}-[0-9]{2}-[0-9]{2}\.json$ || "$target" =~ ^research/market-anchor-shadow/[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]{1,80}\.json$ ]] \
   || fail "Private destination path invalid"
 
 work="$(mktemp -d)"
