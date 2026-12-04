@@ -137,3 +137,23 @@ def test_private_manifest_bound_output(tmp_path, capsys):
     ledger.write_text("[]")
     with pytest.raises(ValueError, match="manifest mismatch"):
         s.checked_ledger(ledger, manifest)
+
+
+def test_publication_key_collision_across_events_rejected():
+    a, b = example(), example()
+    b["event_id"], b["match_id"] = "999", "m999"
+    b["market_publications"][0]["issued_snapshot"]["event_id"] = "999"
+    result = build([a, b])
+    assert result["observations"] == []
+    assert result["counts"]["conflicting_publication_key"] == 2
+
+
+def test_earliest_is_global_not_only_selected_day():
+    older, later = example(), example()
+    p = older["market_publications"][0]
+    p["betting_day"] = "2026-11-30"
+    p["issued_at"] = p["issued_snapshot"]["confirmed_at"] = "2026-11-30T12:00:00Z"
+    p["publication_key"] = "earlier"
+    result = build([older, later])
+    assert result["observations"] == []
+    assert result["counts"]["earlier_outside_window"] == 1

@@ -91,6 +91,8 @@ def checked_ledger(path, manifest_path):
 
 
 def validate_config(c):
+    if not isinstance(c, dict):
+        raise ValueError("Invalid configuration")
     w = obj(c.get("coefficients"))
     p = obj(c.get("provenance"))
     ds = obj(p.get("dataset"))
@@ -219,7 +221,7 @@ def outcome(pub, proof, as_of):
 
 
 def collect(ledger, config, since, until, as_of, status_snapshot=None):
-    counts, records, seen = Counter(), [], {}
+    counts, records, seen, key_owners = Counter(), [], {}, defaultdict(set)
     for rec in ledger:
         pubs = rec.get("market_publications") or []
         if not isinstance(pubs, list):
@@ -236,29 +238,44 @@ def collect(ledger, config, since, until, as_of, status_snapshot=None):
             if d is None:
                 counts["missing_betting_day"] += 1
                 continue
-            if not since <= d <= until:
+            if since <= d <= until:
+                counts["considered"] += 1
+            event, selection, key = ident(rec.get("event_id")), ident(pub.get("selection_id")), pub.get("publication_key")
+            if not event or not selection or not isinstance(key, str) or not key.strip():
+                if since <= d <= until:
+                    counts["missing_identity"] += 1
                 continue
-            counts["considered"] += 1
-            event, selection, key = ident(rec.get("event_id")), ident(pub.get("selection_id")), ident(pub.get("publication_key"))
-            if not all((event, selection, key)):
-                counts["missing_identity"] += 1
+            issued = stamp(pub.get("issued_at"))
+            if issued is not None and issued > as_of:
+                if since <= d <= until:
+                    counts["future_issuance"] += 1
                 continue
             canonical = ident(rec.get("match_id")) or event
             identity = (canonical, selection)
+            key_owners[key].add(identity)
             seen.setdefault(identity, []).append((rec, pub, d))
     # Exactly one earliest publication per match/selection across sections and days.
     # Do not silently substitute a later, more convenient quote when earliest fails.
     for candidates in seen.values():
+        in_window = sum(since <= d <= until for _, _, d in candidates)
+        if not in_window:
+            continue
         if any(stamp(p.get("issued_at")) is None for _, p, _ in candidates):
-            counts["unverifiable_earliest"] += len(candidates)
+            counts["unverifiable_earliest"] += in_window
+            continue
+        if any(len(key_owners[p["publication_key"]]) != 1 for _, p, _ in candidates):
+            counts["conflicting_publication_key"] += in_window
             continue
         candidates.sort(key=lambda t: (stamp(t[1]["issued_at"]), t[1]["publication_key"]))
         rec, pub, d = candidates[0]
         tied = [t for t in candidates if stamp(t[1]["issued_at"]) == stamp(pub["issued_at"])]
         if any(t != candidates[0] for t in tied):
-            counts["ambiguous_earliest"] += len(candidates)
+            counts["ambiguous_earliest"] += in_window
             continue
-        counts["duplicate_or_later"] += len(candidates) - 1
+        if not since <= d <= until:
+            counts["earlier_outside_window"] += in_window
+            continue
+        counts["duplicate_or_later"] += in_window - 1
         proof, reason = evidence(rec, pub, status_snapshot, as_of)
         if proof is None:
             counts["rejected_" + reason] += 1
@@ -314,8 +331,10 @@ def report(ledger, config, since, until, as_of, sources, status_snapshot=None):
     # A retrospective score is not a new independent test. Even the original
     # holdout is already known when these coefficients are adopted.
     last = config["provenance"]["dataset"]["last_day"]
+    adoption = config["provenance"]["date"]
     cohorts = {"retrospective_not_new_validation": [r for r in rows if r["day"] <= last],
-               "post_research_period": [r for r in rows if r["day"] > last]}
+               "post_research_before_or_on_adoption": [r for r in rows if last < r["day"] <= adoption],
+               "after_adoption_day": [r for r in rows if r["day"] > adoption]}
     summaries = {}
     for label, cohort in cohorts.items():
         by_tour = {t: metrics([r for r in cohort if r["tour"] == t], config)
@@ -329,7 +348,7 @@ def report(ledger, config, since, until, as_of, sources, status_snapshot=None):
             "sources": sources, "configuration": config, "counts": counts, "cohorts": summaries,
             "notes": ["Scheduled-only admission does not prove actual kickoff.",
                       "No market evidence means no blend; no imputation.",
-                      "Post-research-period observations before configuration adoption are retrospective.",
+                      "Post-research observations through the adoption date remain retrospective; later dates are a prospective cohort only after independent time-valid readback.",
                       "No coefficient fitting or production ranking/selection changes."],
             # Private only, pseudonymous publication hash (not anonymous).
             "observations": rows}
