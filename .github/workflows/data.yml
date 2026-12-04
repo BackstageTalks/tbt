@@ -695,6 +695,38 @@ jobs:
             python scripts/pipeline.py "${args[@]}"
           fi
 
+      # The selected operation has already reconciled results and written the
+      # manifest-bound private prediction ledger. Export aggregate metrics only.
+      - name: Daily scorecard after settlement
+        id: daily_scorecard
+        if: ${{ success() && env.MORNING_REFRESH == 'true' && (env.MODE == 'refresh' || env.MODE == 'current-refresh') }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.blinq_daily_scorecard \
+            --ledger .cache/tbt/predictions/ledger.json \
+            --manifest .cache/tbt/predictions/_tbt_bundle_manifest.json \
+            --out-dir "$RUNNER_TEMP/blinq-scorecard" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload aggregate daily scorecard
+        id: daily_scorecard_upload
+        if: ${{ steps.daily_scorecard.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blinq-daily-scorecard-${{ github.run_id }}
+          path: ${{ runner.temp }}/blinq-scorecard/scorecard-*.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Warn if daily scorecard unavailable
+        if: ${{ always() && (steps.daily_scorecard.outcome == 'failure' || steps.daily_scorecard_upload.outcome == 'failure') }}
+        run: |
+          echo "::warning::Daily scorecard computation or upload failed; publication continues."
+          echo "Daily scorecard unavailable (computation or artifact upload failed)." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Refresh comparator snapshot from latest canonical history
         # The paid morning refresh completed before this step. Do not introduce
         # per-visitor provider calls or block unrelated offer publication when

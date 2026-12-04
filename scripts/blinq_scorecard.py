@@ -171,14 +171,14 @@ def unavailable(key, a, keys, *missing, value=None):
                      list(dict.fromkeys(reasons + list(missing))))
 
 
-def issued_rows(ledger, end, as_of):
+def issued_rows(ledger, end, as_of, *, window_days=ROLLING_DAYS):
     """Deduplicate identical published contracts; flag conflicting duplicates.
 
     Bet day is the explicitly frozen day (including approved early publication),
     never inferred from a 06:00 subtraction. Results are not taken from a
     match-level or mutable prepared record.
     """
-    start = end - timedelta(days=ROLLING_DAYS - 1)
+    start = date.min if window_days is None else end - timedelta(days=window_days - 1)
     rows, conflicts = {}, set()
     invalid = Counter()
     for rec in ledger:
