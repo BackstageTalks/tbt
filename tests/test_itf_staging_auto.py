@@ -416,3 +416,50 @@ def test_budget_stop_partial_week_is_quarantined_only_within_one_week(stopped, n
     pages, pair, read = staging_fixture([legacy_observation(), late], report_changes=changes)
     todo, legacy = itf.classify_pending(pages, read=read)
     assert (legacy == [pair] and todo == []) if expected == 'legacy' else (todo == [pair] and legacy == [])
+
+
+def _identity_event(*, home=("11", "First Player"), away=("22", "Second Player"),
+                    tournament="Croatia F2, Singles", winner_code=1):
+    m = match()
+    identity = itf.canonical_identity(m)
+    identity.update(tournament="M25 Rovinj", tournament_level="itf futures")
+    event = {"id": 123, "homeTeam": {"id": int(home[0]), "name": home[1]},
+             "awayTeam": {"id": int(away[0]), "name": away[1]},
+             "tournament": {"name": tournament}, "status": {"type": "finished"},
+             "winnerCode": winner_code, "startTimestamp": int(m.scheduled_at.timestamp())}
+    return identity, event
+
+
+def test_exact_player_ids_tolerate_tournament_and_name_text():
+    identity, event = _identity_event()
+    identity["player1_id"], identity["player2_id"] = "11", "22"
+    identity["winner_id"] = "11"
+    assert itf.verified_event(identity, event) is True
+    # Same IDs, swapped sides: orientation comes from IDs, not names.
+    swapped = {**event, "homeTeam": event["awayTeam"], "awayTeam": event["homeTeam"], "winnerCode": 2}
+    assert itf.verified_event(identity, swapped) is False
+    # Different spelling of a name is tolerated only because both IDs match.
+    renamed = {**event, "homeTeam": {"id": 11, "name": "F. Player-Jr"}}
+    assert itf.verified_event(identity, renamed) is True
+
+
+def test_exact_ids_still_require_winner_week_level_and_finished():
+    identity, event = _identity_event()
+    identity["player1_id"], identity["player2_id"] = "11", "22"
+    identity["winner_id"] = "11"
+    assert itf.verified_event(identity, {**event, "winnerCode": 2}) is None
+    assert itf.verified_event(identity, {**event, "startTimestamp": event["startTimestamp"] + 8 * 86400}) is None
+    assert itf.verified_event({**identity, "tournament_level": "atp challenger"}, event) is None
+    assert itf.verified_event(identity, {**event, "status": {"type": "inprogress"}}) is None
+
+
+def test_without_exact_ids_text_must_match_exactly():
+    identity, event = _identity_event()
+    identity["player1_id"], identity["player2_id"] = "hist-a", "hist-b"
+    identity["winner_id"] = "hist-a"
+    identity["player1_name"], identity["player2_name"] = "First Player", "Second Player"
+    # Tournament text differs and IDs are from another namespace -> rejected.
+    assert itf.verified_event(identity, event) is None
+    # Only one ID matching is not "exact": still needs exact text.
+    identity2 = {**identity, "player1_id": "11", "winner_id": "11"}
+    assert itf.verified_event(identity2, event) is None
