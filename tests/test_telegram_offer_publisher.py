@@ -174,7 +174,8 @@ def test_ace_projection_is_player_specific_and_missing_data_is_not_fabricated():
 def test_daily_queue_is_durable_idempotent_and_full_offer_override(tmp_path, monkeypatch):
     from types import SimpleNamespace
     state_path=tmp_path/"state.json"
-    args=SimpleNamespace(now=NOW.isoformat(),state=str(state_path))
+    args=SimpleNamespace(now=NOW.isoformat(),state=str(state_path),config_url="https://unit.invalid/api/v1/ui-config")
+    monkeypatch.setattr(tg,"config",lambda *_:settings())
     tg.queue_daily(args)
     queued=tg.load(state_path)
     ident=tg._daily_id(NOW)
@@ -204,7 +205,7 @@ def test_daily_queue_is_durable_idempotent_and_full_offer_override(tmp_path, mon
     assert [r["market"] for r in result["attempts"][ident]["rows"][-2:]]==["match_winner","aces"]
     assert result["attempts"][ident]["rows"][-1]["section"]=="ace"
     assert result["free_aces_picks"][tg.day(NOW)]==msgs[1]["free_aces_identity"]
-    tg.queue_daily(SimpleNamespace(now=NOW.isoformat(),state=str(out/"state.json")))
+    tg.queue_daily(SimpleNamespace(now=NOW.isoformat(),state=str(out/"state.json"),config_url=args.config_url))
     assert tg.load(out/"state.json")["attempts"][ident]["status"]=="reserved"
 
 

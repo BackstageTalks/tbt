@@ -423,7 +423,7 @@ jobs:
         run: |
           python -m pip install playwright==1.57.0
           python -m playwright install chromium
-          PYTHONPATH=api:scripts python -m pytest -q tests/test_browser_bracket_tournament_stats.py
+          PYTHONPATH=api:scripts python -m pytest -q tests/test_browser_bracket_tournament_stats.py tests/test_admin_telegram_sending.py
           python tests/browser_bracket_finish.py --out "$BLINQ_SCREENSHOTS/bracket"
           python tests/browser_private_info_screenshots.py
           python tests/browser_info_live_title_presets.py

@@ -15,6 +15,7 @@ class FortunaWorkflow(unittest.TestCase):
         child = workflow('fortuna-aces.yml')
         triggers = child.get('on', child.get(True))
         self.assertIn('workflow_call', triggers)
+        self.assertIn('scripts/fortuna_aces_bounds.py', triggers['push']['paths'])
         self.assertNotIn('schedule', triggers)
         self.assertNotIn('repository_dispatch', triggers)
         evening = workflow('propline-evening-odds.yml')
@@ -32,6 +33,13 @@ class FortunaWorkflow(unittest.TestCase):
         source = (ROOT / '.github/workflows/morning-refresh.yml').read_text()
         self.assertIn('run.get("conclusion") == "success"', source)
 
+    def test_workflow_uses_the_cli_detail_cap_and_extends_next_day_only(self):
+        steps = workflow('fortuna-aces.yml')['jobs']['capture']['steps']
+        run = next(s['run'] for s in steps if s.get('id') == 'capture')
+        self.assertNotIn('--max-events', run)
+        self.assertIn("""if [[ "${ALLOW_SAME_DAY,,}" == 'true' || "$TARGET_WINDOW" == 'today' ]]; then""", run)
+        self.assertIn('args+=(--allow-same-day)\nelse\n  args+=(--max-seconds 600)', run)
+
     def test_source_failure_is_archived_before_it_is_reported(self):
         child = workflow('fortuna-aces.yml')
         steps = child['jobs']['capture']['steps']
@@ -43,7 +51,8 @@ class FortunaWorkflow(unittest.TestCase):
         self.assertLess(archive, failure)
         self.assertIn("steps.capture.outcome != 'skipped'", steps[archive]['if'])
         self.assertFalse(any(step.get('uses', '').startswith('actions/upload-artifact@') for step in steps))
-        self.assertLessEqual(child['jobs']['capture']['timeout-minutes'], 8)
+        self.assertEqual(child['jobs']['capture']['timeout-minutes'],
+                         "${{ inputs.target_window != 'today' && !inputs.allow_same_day && 14 || 8 }}")
         self.assertNotIn('stage_aces_offer_cdb', str(child))
 
 
