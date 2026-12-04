@@ -19,6 +19,8 @@ def test_comparator_directory_is_derived_from_verified_serving_artifact(tmp_path
         "generated_at": "2026-10-08T08:00:00+00:00",
         "cutoff_utc": "2026-10-08T00:00:00+00:00",
     }
+    from tbt.services.comparator_index import cache_serving_index
+    cache_serving_index(source, path.parent)
     with gzip.open(path, "wt", encoding="utf-8") as stream:
         json.dump(source, stream)
 

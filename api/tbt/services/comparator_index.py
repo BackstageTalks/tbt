@@ -44,6 +44,43 @@ def _decode(raw: bytes):
     return json.loads(zlib.decompress(raw).decode("utf-8"))
 
 
+INDEX_ASSET = "comparator-serving.sqlite3"
+
+
+def file_digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def cache_serving_index(artifact, directory):
+    path = Path(directory) / INDEX_ASSET
+    report = build_comparator_index(artifact, path)
+    artifact["serving_index"] = {**report, "sha256": file_digest(path)}
+    return path
+
+
+def verify_serving_index(artifact, path):
+    descriptor = artifact.get("serving_index") or {}
+    if not descriptor.get("sha256") or file_digest(path) != descriptor["sha256"]:
+        raise ComparatorIndexError("cached serving index digest mismatch")
+    from contextlib import closing
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        schema = db.execute("SELECT value FROM metadata WHERE key='schema'").fetchone()
+        if not schema or _decode(schema[0]) != INDEX_SCHEMA:
+            raise ComparatorIndexError("cached serving index schema mismatch")
+        metadata = {key: _decode(value) for key, value in db.execute("SELECT key,value FROM metadata")}
+        required = {"schema", "core", "market_core", "feature_state_schema", "feature_state_header"}
+        source = artifact["feature_state"]
+        header = {key: value for key, value in source.items() if key not in _FEATURE_STATE_TABLES}
+        if (not required.issubset(metadata) or "feature_state_metadata" in metadata
+                or metadata["feature_state_header"] != header
+                or metadata["feature_state_schema"] != source["schema_version"]):
+            raise ComparatorIndexError("cached serving index metadata mismatch")
+        if db.execute("SELECT COUNT(*) FROM player_states").fetchone()[0] != len(artifact["players"]):
+            raise ComparatorIndexError("cached serving index player count mismatch")
+    return descriptor
+
+
 def build_comparator_index(artifact: Mapping, target: Path) -> dict:
     """Write a replace-atomically indexed serving copy, without editing source."""
     target = Path(target)

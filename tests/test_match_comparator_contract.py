@@ -10,7 +10,7 @@ def test_match_comparator_release_and_runtime_contract():
     auth = Path("web/auth.js").read_text(encoding="utf-8")
 
     assert '"comparator.json.gz"' in pipeline
-    assert 'remove_names=("comparator.json.gz",)' in pipeline
+    assert 'remove_names=("comparator.json.gz", "comparator-serving.sqlite3")' in pipeline
     assert 'COMPARATOR_ASSET = "comparator.json.gz"' in deploy
     assert 'gzip.open(source, "rt"' in deploy
     assert 'COMPARATOR_INDEX = Path(__file__).parent / "data/comparator-serving.sqlite3"' in api

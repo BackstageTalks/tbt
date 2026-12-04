@@ -16,7 +16,7 @@ from _bootstrap import ROOT
 from release_store import ReleaseStore
 from tbt.services.bracket_presentation import build_index as build_bracket_index
 from tbt.services.feed import empty_feed, read_feed, sanitize_public_results
-from tbt.services.comparator_index import build_comparator_index
+from tbt.services.comparator_index import INDEX_ASSET, verify_serving_index
 from tbt.services.countries import normalize_country_code
 from tbt.services.publication import (
     validate_market_publication_candidate,
@@ -465,7 +465,9 @@ def _deploy_comparator_artifact(source: Path) -> dict:
     }
     temporary = directory.with_suffix(".json.tmp")
     try:
-        index_report = build_comparator_index(payload, index_path)
+        cached_index = source.parent / INDEX_ASSET
+        index_report = verify_serving_index(payload, cached_index)
+        shutil.copyfile(cached_index, index_path)
         temporary.write_text(json.dumps(search_directory, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         # The checksum-verified source stays in the private release/cache. Do
         # not ship the bulky gzip alongside the indexed serving copy; it is no
@@ -529,6 +531,13 @@ def _optional_comparator(store: ReleaseStore, cache: Path) -> dict:
             return _comparator_degraded("checksum_mismatch")
         if verified is not None and actual != verified.strip().lower():
             return _comparator_degraded("digest_changed_since_readback")
+        index_digest = (manifest["files"].get(INDEX_ASSET) or {}).get("sha256")
+        if not index_digest:
+            return _comparator_degraded("cached_index_missing")
+        (cache / INDEX_ASSET).unlink(missing_ok=True)
+        store._download_asset(INDEX_ASSET)
+        if store._sha256(cache / INDEX_ASSET) != index_digest:
+            return _comparator_degraded("cached_index_checksum_mismatch")
         status = _deploy_comparator_artifact(cache / COMPARATOR_ASSET)
         status["sha256"] = actual
         return status

@@ -82,3 +82,41 @@ def test_offer_visibility_is_rechecked_per_caller_on_shared_pair_cache(monkeypat
     assert second["match_context"]["blinq_probability"] is None
     assert "_court_speed_display" not in first and "_court_speed_display" not in second
     assert calls == [1]
+
+def test_twenty_issued_matches_match_authorized_offer_on_cold_and_warm_requests(monkeypatch):
+    from types import SimpleNamespace
+    import function_app as api
+    now = datetime.now(timezone.utc)
+    rows = []
+    for i in range(20):
+        players = [{"id": str(100 + 2*i+j)} for j in range(2)]
+        model = (55+i)/100
+        selection = i % 2
+        for j, player in enumerate(players):
+            player["probability"] = model if j == selection else 1-model
+        rows.append({"event_id": str(1000+i), "player1": players[0], "player2": players[1],
+                     "tour": "ATP", "surface": "hard", "scheduled_at": (now+timedelta(days=1)).isoformat(),
+                     "issued_at": (now-timedelta(hours=1)).isoformat(), "publication_status": "published",
+                     "betting": {"market": "match_winner", "selection_id": players[selection]["id"],
+                                 "odds": (150+i)/100, "model_probability": model, "blinq_probability": model-.03}})
+    monkeypatch.setattr(api, "_comparator_user", lambda *args: ({}, None))
+    monkeypatch.setattr(api, "_COMPARATOR_RESULT_CACHE", {})
+    monkeypatch.setattr(api, "_load_comparator_players", lambda: {"generated_at": "fixture", "model_version": "v"})
+    monkeypatch.setattr(api, "load_pair_artifact", lambda *args, **kw: {})
+    monkeypatch.setattr(api, "compare_from_artifact", lambda _, player1, player2, tour, surface, best_of:
+                        {"player1": {"player_id": player1, "probability": .5},
+                         "player2": {"player_id": player2, "probability": .5}, "tour": tour, "surface": surface})
+    monkeypatch.setattr(api, "_authorized_feed_payload", lambda req: {"top_daily_picks": rows})
+    monkeypatch.setattr(api, "response", lambda body, status=200: body)
+    for row in rows:
+        bet = row["betting"]
+        req = SimpleNamespace(params={}, get_json=lambda: {"event_id": row["event_id"], "tour": "atp",
+                              "surface": "hard", "player1_id": row["player2"]["id"], "player2_id": row["player1"]["id"]})
+        for cache in ("miss", "hit"):
+            result = api.comparator_compare(req)
+            assert result["cache"] == cache
+            context = result["match_context"]
+            for field in ("odds", "blinq_probability", "model_probability", "selection_id"):
+                assert context[field] == bet[field]
+            assert result["player1"]["probability"] == row["player2"]["probability"]
+            assert result["player2"]["probability"] == row["player1"]["probability"]

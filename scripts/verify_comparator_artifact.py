@@ -8,7 +8,7 @@ the independent persisted read-back instead: fresh download with bundle
 checksum coverage, schema, champion identity, today's UTC cutoff, the
 zero-provider contract, required rank sources and an indexing test.
 
-Exit 0: verified for reuse. Exit 2: read-back failed (caller may rebuild).
+Exit 0: verified for reuse. Exit 2: read-back failed (caller may check compatible cache).
 No provider/API requests; no writes to any release.
 """
 from __future__ import annotations
@@ -19,7 +19,6 @@ import hashlib
 import json
 import os
 import sys
-import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -114,7 +113,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     from release_store import ReleaseStore
-    from tbt.services.comparator_index import build_comparator_index
+    from tbt.services.comparator_index import INDEX_ASSET, verify_serving_index
 
     started = time.monotonic()
     cache = ROOT / ".cache" / "tbt" / "comparator-readback"
@@ -124,7 +123,7 @@ def main(argv=None) -> int:
     try:
         champion_version, rank_required = _champion(args.data_repository, cache / "model")
         store = ReleaseStore(args.data_repository, "tbt-predictions-v1", verify_dir)
-        store.download(extra_names=(COMPARATOR_ASSET,), required_names=(COMPARATOR_ASSET,),
+        store.download(extra_names=(COMPARATOR_ASSET, INDEX_ASSET), required_names=(COMPARATOR_ASSET, INDEX_ASSET),
                        require_bundle_manifest=True)
         manifest = json.loads((verify_dir / store.BUNDLE_MANIFEST).read_text(encoding="utf-8"))
         manifest_sha = str(((manifest.get("files") or {}).get(COMPARATOR_ASSET) or {}).get("sha256") or "")
@@ -133,8 +132,7 @@ def main(argv=None) -> int:
             payload = json.load(handle)
 
         def index_test(artifact):
-            with tempfile.TemporaryDirectory(prefix="blinq-comparator-index-") as temp:
-                return build_comparator_index(artifact, Path(temp) / "index.sqlite3")
+            return verify_serving_index(artifact, verify_dir / INDEX_ASSET)
 
         checks = evaluate(payload, champion_version=champion_version, rank_required=rank_required,
                           today_utc=datetime.now(timezone.utc), manifest_sha256=manifest_sha,

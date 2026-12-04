@@ -69,6 +69,15 @@ def test_index_rejects_different_ids_with_same_verified_display_name(tmp_path):
             player1="id-1", player2="id-2", tour="atp",
         )
 
+def test_cached_index_is_bound_to_the_source_snapshot(tmp_path):
+    from tbt.services.comparator_index import cache_serving_index, verify_serving_index
+    source = build_serving_artifact(_model(), _history(), now=NOW)
+    path = cache_serving_index(source, tmp_path)
+    assert verify_serving_index(source, path)["players"] == len(source["players"])
+    path.write_bytes(path.read_bytes() + b"changed")
+    with pytest.raises(ComparatorIndexError, match="digest mismatch"):
+        verify_serving_index(source, path)
+
 
 def test_index_round_trips_feature_state_header_and_rejects_old_schema(tmp_path):
     """#2061: flags and quality baselines must survive the index (ATP + WTA)."""
@@ -96,3 +105,16 @@ def test_index_round_trips_feature_state_header_and_rejects_old_schema(tmp_path)
         conn.execute("UPDATE metadata SET value=? WHERE key='schema'", (_encode(3),))
     with pytest.raises(ComparatorIndexError, match="unsupported_index_schema"):
         load_pair_artifact(db, directory, player1="a", player2="b", tour="atp")
+
+def test_incompatible_cached_index_is_rejected_before_serving(tmp_path):
+    import sqlite3
+    from tbt.services.comparator_index import cache_serving_index, file_digest, verify_serving_index
+    source = build_serving_artifact(_model(), _history(), now=NOW)
+    path = cache_serving_index(source, tmp_path)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE metadata SET key='feature_state_metadata' WHERE key='feature_state_header'")
+    source["serving_index"]["sha256"] = file_digest(path)
+    with pytest.raises(ComparatorIndexError, match="metadata mismatch"):
+        verify_serving_index(source, path)
+    with pytest.raises(ComparatorIndexError, match="index_metadata_missing"):
+        load_pair_artifact(path, {**source, "model_version": source["model"]["model_version"]}, player1="a", player2="b", tour="atp")
