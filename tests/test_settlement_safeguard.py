@@ -109,3 +109,26 @@ def test_publications_and_conflict():
     p = Provider()
     e, reasons, report = s.collect(p, [row(), bad], [], NOW)
     assert not e and not p.calls and reasons["123"] == "conflicting_identity_or_final_results"
+
+def test_actual_engine_reconciliation_and_late_verified_result():
+    from tbt.services.engine import reconcile_ledger
+    from tbt.schemas import MatchRecord
+
+    r = row(age=80)
+    final = MatchRecord("synthetic", "atp", NOW - timedelta(hours=80),
+                        "10", "Synthetic A", "20", "Synthetic B",
+                        winner_id="10", status="finished", provider_payload={"id": "123"})
+    p = Provider()
+    evidence, reasons, _ = s.collect(p, [r], [final], NOW)
+    resolved = reconcile_ledger([r], [], s.settlement_history([], evidence), NOW)
+    assert resolved[0]["result"]["correct"] is True
+    assert s.void_unresolved(resolved, NOW, reasons) == 0
+    assert not p.calls
+    missing = deepcopy(r)
+    assert s.void_unresolved([missing], NOW, {"123": "no_verified_result"}) == 1
+    later = NOW + timedelta(hours=2)
+    corrected = reconcile_ledger([missing], [], [final], later)[0]["result"]
+    assert corrected["correct"] is True
+    assert corrected["winner_id"] == "10"
+    assert "unresolved_reason" not in corrected and "reason" not in corrected
+    assert corrected["settled_at"] == later.isoformat()

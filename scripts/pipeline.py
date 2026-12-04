@@ -2095,6 +2095,13 @@ def main():
         # in-memory only, canonical history stays read-only).
         # This is a local cap for optional collection. The shared budget is charged per request.
         provider.request_limit = max(provider.request_count, allowance - odds_reserve)
+        if args.morning_refresh:
+            # Even a deferred/failed provider pass has an explicit reason;
+            # ordinary reconciliation still gets priority before 72h VOID.
+            settlement_backfill_reasons = {
+                key: "settlement_backfill_deferred"
+                for key in settlement_safeguard.pending_events(prediction_ledger, now)
+            }
         try:
             if not _optional_allowed("settlement_statistics"):
                 raise MemoryError("morning memory budget")
