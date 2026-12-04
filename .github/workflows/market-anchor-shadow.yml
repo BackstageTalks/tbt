@@ -26,6 +26,7 @@ on:
     - cron: '17 7 * * 1'
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -46,7 +47,17 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
+      - name: Check two-day overlap with the daily accuracy report
+        id: overlap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          retired=$(gh run list --workflow top-value-accuracy.yml --branch main --event schedule \
+            --limit 100 --json event,conclusion,headBranch,updatedAt | python scripts/accuracy_overlap.py) || retired=false
+          echo "retired=$retired" >> "$GITHUB_OUTPUT"
       - name: Fail closed unless the private destination is reachable and private
+        if: steps.overlap.outputs.retired != 'true'
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
         shell: bash
@@ -57,6 +68,7 @@ jobs:
             || { echo "Private destination unavailable or not private"; exit 1; }
           test "$state" = "true,true" || { echo "Private destination unavailable or not private"; exit 1; }
       - name: Compute shadow report (private JSON + counts-only public summary)
+        if: steps.overlap.outputs.retired != 'true'
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_READ_GH_TOKEN }}
           SHADOW_MODEL: ${{ inputs.model_version || 'v7.2.1-v201-20261022T134742452543Z' }}
@@ -74,6 +86,7 @@ jobs:
             --public-out "$RUNNER_TEMP/market-anchor/public.md"
           echo "SHADOW_FILE=research/market-anchor-shadow/${until_day}-${SHADOW_MODEL}.json" >> "$GITHUB_ENV"
       - name: Persist metrics to the private repo and verify read-back
+        if: steps.overlap.outputs.retired != 'true'
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
         shell: bash
@@ -83,6 +96,7 @@ jobs:
           bash scripts/market_anchor_persist.sh "$RUNNER_TEMP/market-anchor/private.json" "$SHADOW_FILE"
           rm -f "$RUNNER_TEMP/market-anchor/private.json"
       - name: Public summary (status, digest, counts only)
+        if: steps.overlap.outputs.retired != 'true'
         shell: bash
         run: |
           set -euo pipefail
