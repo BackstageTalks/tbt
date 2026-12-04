@@ -92,6 +92,34 @@ def aggregate(rows, config, *, replicates=BOOTSTRAP_REPLICATES):
     }
 
 
+# Fair (margin-free) market odds bands of the ISSUED selection.
+ODDS_BANDS = ((1.0, 1.3), (1.3, 1.5), (1.5, 1.7), (1.7, 1.9), (1.9, 2.2),
+              (2.2, 2.6), (2.6, 3.5), (3.5, None))
+
+
+def odds_band_calibration(rows):
+    """Own, auditable equivalent of a provider "actual": hit rate of BlinQ's
+    issued tips per fair-odds band, with n and Wilson 95 %. Scope: issued
+    BlinQ tips only, not the whole market. Bands under MIN_GROUP are marked
+    INSUFFICIENT_SAMPLE ("malo dat")."""
+    bands = []
+    for lo, hi in ODDS_BANDS:
+        sel = [r for r in rows if r["market"] > 0
+               and lo <= 1 / r["market"] and (hi is None or 1 / r["market"] < hi)]
+        n = len(sel)
+        wins = sum(1 for r in sel if r["y"])
+        bands.append({
+            "fair_odds_from": lo, "fair_odds_to": hi, "n": n, "wins": wins,
+            "hit_rate": wins / n if n else None,
+            "mean_market_probability": math.fsum(r["market"] for r in sel) / n if n else None,
+            "wilson95": list(scorecard.wilson(wins, n)) if n else None,
+            "status": "NOT_MEASURED" if not n else
+                      "INSUFFICIENT_SAMPLE" if n < shadow.MIN_GROUP else "MEASURED",
+        })
+    return {"scope": "issued_blinq_tips_only_not_whole_market",
+            "basis": "fair_market_odds_of_issued_selection", "bands": bands}
+
+
 def build_monitor(ledger, config, as_of, status_snapshot=None, *, replicates=BOOTSTRAP_REPLICATES):
     shadow.validate_config(config)
     if as_of.tzinfo is None:
@@ -109,6 +137,8 @@ def build_monitor(ledger, config, as_of, status_snapshot=None, *, replicates=BOO
         "window_basis": "verified_settlement_timestamp_inclusive_rolling_30_days",
         "since": since.isoformat(), "as_of": as_of.isoformat(),
         **result,
+        "odds_band_calibration": odds_band_calibration(
+            [r for r in rows if shadow.ident(r.get("match_cluster"))]),
         "timing_basis": {k: sum(r["timing_basis"] == k for r in rows)
                          for k in ("actual_start_verified", "frozen_scheduled_start_only")},
         "admission_counts_all_available_issued_history": counts,

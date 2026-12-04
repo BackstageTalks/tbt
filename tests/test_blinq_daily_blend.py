@@ -135,3 +135,25 @@ def test_aggregate_never_builds_missing_identity_cluster():
     assert result["n"] == 1 and result["match_clusters"] == 1
     assert result["excluded_missing_cluster"] == 2
     assert result["blend_minus_market"]["brier"]["bootstrap95"] is None
+
+
+def test_odds_band_calibration_counts_wilson_and_small_sample():
+    rows = ([{"market": .58, "y": 1}] * 30 + [{"market": .58, "y": 0}] * 25   # 1.72 → 1.7–1.9
+            + [{"market": .45, "y": 1}] * 3)                                   # 2.22 → 2.2–2.6
+    out = d.odds_band_calibration(rows)
+    assert out["scope"] == "issued_blinq_tips_only_not_whole_market"
+    by = {b["fair_odds_from"]: b for b in out["bands"]}
+    b = by[1.7]
+    assert b["n"] == 55 and b["wins"] == 30 and b["status"] == "MEASURED"
+    assert abs(b["hit_rate"] - 30 / 55) < 1e-12
+    assert b["wilson95"][0] < b["hit_rate"] < b["wilson95"][1]
+    assert by[2.2]["n"] == 3 and by[2.2]["status"] == "INSUFFICIENT_SAMPLE"
+    assert by[1.0]["status"] == "NOT_MEASURED" and by[1.0]["wilson95"] is None
+    assert sum(x["n"] for x in out["bands"]) == len(rows)
+
+
+def test_monitor_report_includes_band_table_without_identifiers():
+    report = d.build_monitor([example()], config(), NOW, replicates=50)
+    cal = report["odds_band_calibration"]
+    assert sum(b["n"] for b in cal["bands"]) == report["n"]
+    assert "synthetic-publication" not in json.dumps(cal)
