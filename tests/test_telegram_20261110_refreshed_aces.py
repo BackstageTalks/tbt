@@ -128,7 +128,8 @@ def test_legacy_nov10_challenger_kept_and_stale_website_receipts_fail_closed():
     assert task.main_tour_aces(candidate("c","ATP","Challenger Open")) is True
     assert task.main_tour_aces(candidate("w","WTA","WTA 125")) is True
     assert task.main_tour_aces(candidate("w-main","WTA","WTA 250")) is True
-    assert task.main_tour_aces(candidate("i","ATP","ITF Futures Open")) is False
+    assert task.main_tour_aces(candidate("i","ATP","ITF Futures Open")) is True
+    assert task.main_tour_aces(candidate("j","ATP","Junior Championships")) is False
     missing_rank=candidate("r","ATP","Challenger Open")
     missing_rank["player2"]["rank"]=None
     assert task.main_tour_aces(missing_rank) is False

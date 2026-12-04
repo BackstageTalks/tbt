@@ -237,7 +237,7 @@ def test_workflow_wires_only_existing_telegram_sender_and_ledger():
     assert 'group: blinq-telegram-ledger' in job
 
 
-def test_more_aces_keeps_ranked_atp_wta_250_but_rejects_unsupported_tours():
+def test_more_aces_keeps_ranked_all_levels_but_rejects_unsupported_tours():
     rows=[
         row(event="atp")|{"tour":"ATP"},
         row(event="wta")|{"tour":"WTA","competition":"WTA 250"},
@@ -247,7 +247,7 @@ def test_more_aces_keeps_ranked_atp_wta_250_but_rejects_unsupported_tours():
         row(event="unknown")|{"tour":None},
     ]
     result=more.offered_rows(snapshot(rows),NOW)
-    assert [r["event_id"] for r in result]==["atp","wta","wta125"]
+    assert [r["event_id"] for r in result]==["atp","wta","itf","challenger","wta125"]
 
 
 def test_legacy_most_aces_preserves_nov8_challenger_and_wta125():

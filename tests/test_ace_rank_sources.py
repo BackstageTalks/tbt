@@ -68,8 +68,9 @@ def test_stale_future_and_undated_profiles_never_supplement():
         assert report["status"] == "skipped"
 
 
-def test_profile_does_not_grant_itf_or_unknown_tour_eligibility():
-    for tour in ("ITF", "unknown"):
+def test_profile_does_not_grant_unknown_tour_eligibility():
+    # ITF is eligible since the owner decision of 4. 12. 2026; unknown tours never.
+    for tour in ("unknown", "UTR"):
         rows, _ = supplement_ace_ranks([match(tour=tour)], profiles(), now=NOW)
         assert ace_eligibility_reason(rows[0]) == "unsupported_tour"
 
