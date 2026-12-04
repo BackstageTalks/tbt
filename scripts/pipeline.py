@@ -2546,6 +2546,8 @@ def main():
                 ]
                 prop_report["clv_followup"] = "published_offer_priority"
                 market_guard_references = prop_report.pop("match_winner_shadow_references", {})
+                print(json.dumps({"source_time_status": prop_report["source_time_status"],
+                                  "no_usable_market": prop_report["no_usable_market"]}), flush=True)
                 projection_discovery_report["propline"] = prop_report
                 print(json.dumps({"propline_market_audit": public_counts(prop_report, (
                     "calls", "events_on_board", "matched_events", "events_queried", "errors",

@@ -206,3 +206,26 @@ def test_public_shadow_counts_drop_all_row_details():
                "comparable": True, "would_block_top": False}
     assert public_shadow_counts([None, private]) == {
         "observed": 1, "comparable": 1, "would_block_top": 0}
+
+def test_source_times_observed_before_filter_without_changing_quote():
+    import json
+    from tbt.services.match_winner_quote import source_time_status
+    row = fixture("Beta", "Alpha", "123")
+    for left, right, expected in [
+        (NOW, NOW - timedelta(hours=3), "all_fresh"),
+        (NOW, NOW - timedelta(hours=3, seconds=1), "mixed_stale_fresh"),
+        (NOW - timedelta(days=1), NOW - timedelta(hours=4), "all_stale"),
+        (None, NOW, "missing"),
+        ("broken", None, "future_or_invalid"),
+        (NOW + timedelta(seconds=1), NOW, "future_or_invalid"),
+    ]:
+        b = book("pinnacle", row, 2, 1.8)
+        for side, stamp in zip(b["markets"][0]["outcomes"], (left, right)):
+            side["last_seen_at"] = stamp.isoformat() if isinstance(stamp, datetime) else stamp
+        payload = {"bookmakers": [b]}
+        baseline = resolve(row, [b])
+        observations = []
+        observed = representative_h2h(payload, row, captured_at=NOW, provider_event_id="123",
+                                      observations=observations)
+        assert json.dumps(observed).encode() == json.dumps(baseline).encode()
+        assert source_time_status(observations, NOW) == expected

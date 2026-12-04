@@ -120,7 +120,7 @@ def test_winner_status_counts_use_absolute_difference_and_preserve_primary():
 
     def primary(event, odds):
         return {"event_id": event, "betting": {"market": "match_winner", "provider_id": 1,
-                "selection_id": "a", "odds": odds, "captured_at": NOW.isoformat()}}
+                "selection_id": "a", "odds": odds, "odds_price_at": NOW.isoformat(), "captured_at": NOW.isoformat()}}
 
     rows = [primary("edge", 1.8), primary("high", 1.81), primary("low", 1.59)]
     rows += [{"event_id": event} for event in ("old", "unpriced", "limited")]
@@ -131,3 +131,23 @@ def test_winner_status_counts_use_absolute_difference_and_preserve_primary():
     assert {k: v for k, v in counts.items() if v} == {
         "ok": 1, "conflict": 2, "stale": 1, "missing": 1, "propline_skipped_budget": 1}
     assert rows == original
+
+def test_recent_capture_without_source_time_is_stale_for_diagnostics():
+    from morning_prices import stale, operationally_stale
+    quote = {"captured_at": NOW.isoformat()}
+    assert stale(quote, NOW)
+    assert not operationally_stale(quote, NOW)
+
+def test_diagnostics_leave_published_feed_and_results_byte_identical():
+    import json
+    from morning_prices import winner_status_counts
+    frozen = row()
+    frozen["betting"] = {"market": "match_winner", "provider_id": 1, "odds": 1.8,
+                         "captured_at": NOW.isoformat()}
+    feed = {"top_daily_picks": [frozen], "results": [{**deepcopy(frozen), "outcome": "won"}]}
+    before = json.dumps(feed).encode()
+    provider = Mock(request_limit=900, request_count=0)
+    rows = refresh_stale_primary(provider, [frozen], [], feed, NOW, clock=lambda: NOW)
+    assert winner_status_counts(rows, {}, None, NOW, {}, None, set())["stale"] == 1
+    provider.event_odds.assert_not_called()
+    assert json.dumps(feed).encode() == before

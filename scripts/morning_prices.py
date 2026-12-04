@@ -12,6 +12,12 @@ def reserved_for_winners(limit):
 
 
 def stale(quote, now):
+    stamp = aware_time(quote.get("odds_price_at"))
+    return stamp is None or not timedelta(0) <= now - stamp <= MAX_PRICE_AGE
+
+
+def operationally_stale(quote, now):
+    # Preserve the existing refresh schedule independently of source-time diagnostics.
     stamp = aware_time(quote.get("odds_price_at")) or aware_time(quote.get("captured_at"))
     return stamp is None or not timedelta(0) <= now - stamp <= MAX_PRICE_AGE
 
@@ -109,7 +115,7 @@ def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock, rej
         for row in rows:
             bet = row.get("betting") or {}
             event = str(row.get("event_id") or "")
-            if event in frozen or bet.get("provider_id") != 1 or not stale(bet, now):
+            if event in frozen or bet.get("provider_id") != 1 or not operationally_stale(bet, now):
                 out.append(row)
                 continue
             clean = dict(row)
@@ -129,7 +135,7 @@ def refresh_stale_primary(provider, rows, ledger, prior_feed, now, *, clock, rej
                         payload, row["player1"]["name"], row["player2"]["name"], reject_reasons=reasons
                     )
                     captured = clock()
-                    if market and captured < start and not stale(dict(market, captured_at=captured.isoformat()), captured):
+                    if market and captured < start and not operationally_stale(dict(market, captured_at=captured.isoformat()), captured):
                         clean = attach_match_winner_market(clean, market, captured_at=captured, provider_id=1,
                                                            betting_day=bet.get("betting_day"))
                     elif reject_counts is not None:

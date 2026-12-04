@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from tbt.services.market_selection import extract_match_winner_odds
-from tbt.services.match_winner_quote import representative_h2h
+from tbt.services.match_winner_quote import diagnosed_h2h
 import os
 from tbt.services.projection_odds import (
     aces_cushion_rule_enabled, extract_match_total_odds, extract_player_total_ou,
@@ -402,6 +402,8 @@ def discover_propline_fallback(
                               "sample_offers": {
                                   "match_winner": [], "aces": [], "double_faults": [],
                                   "sets": [], "games": []}}
+    report["source_time_status"] = {}
+    report["no_usable_market"] = 0
     report["match_winner_rejections"] = {}
     report["match_winner_shadow_references"] = {}
     if winner_skips is None:
@@ -449,7 +451,7 @@ def discover_propline_fallback(
             for market_name in advertised:
                 report["markets_advertised_by_type"][market_name] += 1
             wanted = [key for key in KEYS if key in available and METRIC[key] in missing]
-            if (shadow or wanted) and "h2h" in available and "h2h" not in wanted:
+            if shadow and "h2h" in available and "h2h" not in wanted:
                 wanted.append("h2h")
             if not wanted:
                 report["events_skipped_no_target_market"] += 1
@@ -463,8 +465,8 @@ def discover_propline_fallback(
                 continue
             report["odds_payload_events"] += 1
             if "h2h" in wanted:
-                quote, reason = representative_h2h(payload, row, captured_at=captured,
-                                                    provider_event_id=prop_id)
+                quote, reason = diagnosed_h2h(payload, row, captured_at=captured,
+                                              provider_event_id=prop_id, report=report)
                 if quote is None:
                     counts = report["match_winner_rejections"]
                     counts[reason] = counts.get(reason, 0) + 1
