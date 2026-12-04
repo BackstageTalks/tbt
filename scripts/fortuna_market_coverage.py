@@ -24,7 +24,7 @@ from archive_fortuna_aces import (
 
 LEVELS = ("ATP", "WTA", "Challenger", "WTA125", "ITF", "OTHER_OR_UNKNOWN")
 MAIN = ("ATP", "WTA")
-MARKER_PATH = "research/fortuna-aces/market-coverage/first-main-tour-aces.json"
+MARKER_PATH = "research/fortuna-aces/market-coverage/first-main-tour-priced-aces.json"
 
 
 def tour(url):
@@ -171,6 +171,7 @@ def build(report, scan=None):
             "opened_without_verified_target_evidence": opened_unknown,
         }
     first_candidate = any(levels[l]["aces_market_matches"] for l in MAIN)
+    priced_candidate = any(levels[l]["aces_priced_matches"] for l in MAIN)
     status = ("PARTIAL_OR_UNKNOWN" if report.get("coverage_truncated") is not False
               or report.get("status") == "source_unavailable" or inventory is None
               or rejected or conflicting else "VERIFIED_CAPTURE")
@@ -180,6 +181,7 @@ def build(report, scan=None):
         "status": status, "levels": levels,
         "rejected_details": rejected, "conflicting_event_ids": len(conflicting),
         "main_tour_aces_observed": first_candidate,
+        "main_tour_priced_aces_observed": priced_candidate,
         "extra_provider_requests": 0,
         "note": "Counts are verified captured target-window details, not exhaustive offer coverage.",
     }
@@ -187,7 +189,7 @@ def build(report, scan=None):
 
 def valid_marker(raw):
     marker = json.loads(raw)
-    if (marker.get("schema") != 1
+    if (marker.get("schema") != 1 or marker.get("basis") != "priced_aces"
             or not isinstance(marker.get("levels"), list)
             or not marker["levels"] or any(x not in MAIN for x in marker["levels"])):
         raise ArchiveError("invalid_first_seen_marker")
@@ -197,7 +199,7 @@ def valid_marker(raw):
 
 
 def record_first(report, *, runner=None):
-    if not report["main_tour_aces_observed"]:
+    if not report["main_tour_priced_aces_observed"]:
         return "NOT_OBSERVED"
     runner = runner or _run
     meta = _get_json(["gh", "api", f"repos/{DATA_REPO}"], runner)
@@ -207,11 +209,12 @@ def record_first(report, *, runner=None):
     if previous is not None:
         valid_marker(previous)
         return "ALREADY_RECORDED"
-    marker = {"schema": 1, "first_observed_betting_day": report["target_betting_day"],
+    marker = {"schema": 1, "basis": "priced_aces",
+              "first_observed_betting_day": report["target_betting_day"],
               "first_observed_at": _timestamp(report["capture_completed_at"]).isoformat(),
-              "levels": [l for l in MAIN if report["levels"][l]["aces_market_matches"]]}
+              "levels": [l for l in MAIN if report["levels"][l]["aces_priced_matches"]]}
     raw = (json.dumps(marker, sort_keys=True) + "\n").encode()
-    payload = {"message": "research: Fortuna first verified main-tour aces [skip ci]",
+    payload = {"message": "research: Fortuna first verified priced main-tour aces [skip ci]",
                "branch": ARCHIVE_BRANCH, "content": base64.b64encode(raw).decode("ascii")}
     with tempfile.TemporaryDirectory(prefix="blinq-fortuna-market-coverage-") as directory:
         body = Path(directory) / "create.json"
@@ -241,10 +244,10 @@ def markdown(report):
                      f"{kinds} | {row['aces_market_matches']} | {row['aces_priced_matches']} | "
                      f"{missing if missing is not None else 'unknown'} |")
     lines += ["", "Unopened / unverified links are unknown, not evidence that a market is absent.",
-              f"First main-tour aces marker: {report.get('first_seen_status', 'NOT_CHECKED')}."]
+              f"First priced main-tour aces marker: {report.get('first_seen_status', 'NOT_CHECKED')}."]
     if report.get("first_seen_status") == "FIRST_OBSERVED":
-        lines += ["", "**⚠ FIRST VERIFIED MAIN-TOUR ACES MARKET OBSERVED.** "
-                  "See priced coverage separately; this is not a prediction or price-selection change."]
+        lines += ["", "**⚠ FIRST VERIFIED MAIN-TOUR PRICED ACES MARKET OBSERVED.** "
+                  "At least one open price was verified; this is not a prediction or price-selection change."]
     return "\n".join(lines) + "\n"
 
 
@@ -268,7 +271,7 @@ def main(argv=None):
                 report["first_seen_status"] = "MARKER_UNVERIFIED"
                 print("::warning::Fortuna first-seen marker could not be verified; no first-seen claim.")
         if report["first_seen_status"] == "FIRST_OBSERVED":
-            print("::warning::First verified main-tour Fortuna aces market observed.")
+            print("::warning::First verified priced main-tour Fortuna aces market observed.")
         args.out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with args.out.open("x", encoding="utf-8") as handle:
             json.dump(report, handle, indent=2, allow_nan=False)

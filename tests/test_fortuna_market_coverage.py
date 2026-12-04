@@ -50,6 +50,7 @@ def test_all_levels_market_types_unknown_and_dedup():
     for level in ("ATP", "WTA", "Challenger", "WTA125", "ITF"):
         assert r["levels"][level]["verified_target_matches"] == 1
     assert r["main_tour_aces_observed"] is True
+    assert r["main_tour_priced_aces_observed"] is True
     assert r["extra_provider_requests"] == 0
     assert "synthetic-" not in json.dumps(r)
     assert m.tour(url("srl-1", 10)) is None
@@ -62,12 +63,16 @@ def test_no_open_odds_corrupt_evidence_and_unknown():
     assert r["levels"]["ATP"]["aces_market_matches"] == 1
     assert r["levels"]["ATP"]["aces_priced_matches"] == 0
     assert r["levels"]["ATP"]["matches_with_odds"] == 0
+    assert r["main_tour_aces_observed"] is True
+    assert r["main_tour_priced_aces_observed"] is False
+    assert m.record_first(r, runner=lambda _: pytest.fail("unpriced market must not contact archive")) == "NOT_OBSERVED"
     raw["events_in_target_window"][0]["source_sha256"] = "0" * 64
     r = m.build(raw)
     assert r["status"] == "PARTIAL_OR_UNKNOWN"
     assert r["rejected_details"] == 1
     assert r["levels"]["ATP"]["unopened_candidate_urls"] is None
     assert not r["main_tour_aces_observed"]
+    assert not r["main_tour_priced_aces_observed"]
 
 
 def test_first_marker_create_only_and_no_repeat(monkeypatch):
@@ -88,6 +93,15 @@ def test_first_marker_create_only_and_no_repeat(monkeypatch):
     assert m.record_first(report, runner=runner) == "ALREADY_RECORDED"
     assert len(calls) == 1
     report["first_seen_status"] = "FIRST_OBSERVED"
-    assert "FIRST VERIFIED MAIN-TOUR" in m.markdown(report)
-    report["main_tour_aces_observed"] = False
+    assert "FIRST VERIFIED MAIN-TOUR PRICED ACES" in m.markdown(report)
+    assert json.loads(store[m.MARKER_PATH])["basis"] == "priced_aces"
+    report["main_tour_priced_aces_observed"] = False
     assert m.record_first(report, runner=runner) == "NOT_OBSERVED"
+
+
+def test_coverage_workflow_requires_successful_capture():
+    from pathlib import Path
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/fortuna-aces.yml").read_text()
+    coverage = workflow.split("id: fortuna_market_coverage", 1)[1].split("- name:", 1)[0]
+    assert "steps.capture.outcome == 'success'" in coverage
+    assert "steps.capture.outcome != 'skipped'" not in coverage

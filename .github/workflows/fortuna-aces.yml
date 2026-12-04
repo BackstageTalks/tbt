@@ -114,7 +114,7 @@ jobs:
         run: python scripts/archive_fortuna_aces.py --report reports/fortuna-aces/odds.json
       - name: Daily Fortuna market coverage from existing capture
         id: fortuna_market_coverage
-        if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         run: |
