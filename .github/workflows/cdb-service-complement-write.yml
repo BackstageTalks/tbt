@@ -120,7 +120,7 @@ jobs:
             assert counts["examined"] == request.get("expected_full_canonical_matches"), "Full canonical count drift"
             assert counts.get("contradictory_observed_rates",0) == request.get("expected_quarantined_conflicts"), "Quarantine count drift"
             assert report["changed_years"] == request["expected_changed_years"], "Staged year scope drift"
-          assert counts["examined"] >= 993759, "CDB row-count regression"
+          __import__("cdb_row_floor").check(counts["examined"], "CDB row-count regression")
           assert counts.get("contradictory_observed_rates",0) >= 0
           assert counts.get("new_stat_values",0) >= counts.get("staged_matches",0)
           assert counts.get("staged_matches",0) < counts["examined"]
