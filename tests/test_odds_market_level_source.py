@@ -1,4 +1,5 @@
-from tbt.services.market_selection import WinnerRejectReason, _extract_legacy_winner
+from tbt.services.market_selection import (
+    WinnerRejectReason, _extract_legacy_winner, extract_match_winner_odds)
 
 
 def _choice(name, frac, sid):
@@ -42,3 +43,13 @@ def test_flat_rows_without_container_keep_row_source_behaviour():
                {"marketName": "Full time", "name": "2", "fractionalValue": "6/4", "sourceId": 5}]
     q = _extract_legacy_winner(payload, "Alpha Player", "Beta Player", set())
     assert q is not None and q["source_id"] == 5
+
+
+def test_production_entry_point_keeps_market_provenance():
+    payload = {"markets": [_market(178243793, _choice("1", "73/100", 1223181719),
+                                   _choice("2", "11/10", 1223181728))], "eventId": 14232981}
+    reasons = set()
+    q = extract_match_winner_odds(payload, "Alpha Player", "Beta Player", reject_reasons=reasons)
+    assert q is not None, reasons
+    assert round(q["player1_odds"], 2) == 1.73 and round(q["player2_odds"], 2) == 2.10
+    assert str(q["source_id"]) == "178243793"
