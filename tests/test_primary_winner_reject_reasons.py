@@ -152,3 +152,25 @@ def test_defensive_fallback_is_fixed_not_payload_text(monkeypatch):
     reasons = set()
     assert extract_match_winner_odds(native(two()), "A", "B", reject_reasons=reasons) is None
     assert reasons == {Reason.OTHER}
+
+
+def test_multi_source_response_uses_complete_single_source_pair():
+    # Legacy (non-native) shape lists several bookmakers in one market. The
+    # first row of each side came from different sources and the whole
+    # response was rejected as SOURCE_CONFLICT although complete
+    # single-source pairs followed in the same response.
+    market = with_sources("book-a", "book-b")
+    market["choices"] = market["choices"] + with_sources("book-b", "book-a")["choices"]
+    del market["marketId"]
+    reasons = set()
+    quote = extract_match_winner_odds(native(market), "Player A", "Player B", reject_reasons=reasons)
+    assert quote is not None and reasons == set()
+    assert str(quote["source_id"]) == "book-a" and quote["source_id_known"] is True
+    assert quote["odds_price_basis"] == "primary_single_source_pair"
+
+
+def test_only_cross_source_sides_still_rejected_as_conflict():
+    reasons = set()
+    assert extract_match_winner_odds(native(with_sources("book-a", "book-b")), "Player A", "Player B",
+                                     reject_reasons=reasons) is None
+    assert reasons == {Reason.SOURCE_CONFLICT}
