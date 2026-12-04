@@ -22,7 +22,7 @@ from tbt.data.history_snapshot import (
 from tbt.data.history_safety import sanitize_history_identities, quarantine_budget, merge_trusted_history_batch
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.providers.rapidapi import RapidTennisClient
-from tbt.tour_scope import match_is_250_plus
+from tbt.tour_scope import match_is_250_plus_or_native_itf
 from tbt.services.statistics_enrichment import StatisticsEnricher
 from tbt.services.statistics_enrichment import STATISTICS_SCHEMA_VERSION
 from tbt.services.statistics_gapfill import identity_quarantined, event_id, missing_fields, retry_due, recent_score_identity_conflict
@@ -706,7 +706,7 @@ def main():
         return [
             row for row in matches
             if (str(_provider_event_id(row) or "") not in protected_provider_ids
-                and (historical_key in keys(row, oldest_primary_year) if historical_key else match_is_250_plus(row)))
+                and (historical_key in keys(row, oldest_primary_year) if historical_key else match_is_250_plus_or_native_itf(row)))
         ]
     progress_file = directory / "download_progress.json"
     progress = read_json(progress_file, {"schema": 1, "completed_days": []})

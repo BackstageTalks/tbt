@@ -1218,12 +1218,16 @@ def value_level_ok(card: dict[str, Any]) -> bool:
     """Admin 'Ponuka': Value only in listed competitions (empty = all).
     ITF is split by tour: ITF-M (ATP tour) / ITF-W (WTA tour)."""
     raw = str(os.environ.get("TBT_VALUE_LEVELS", "")).strip()
-    if not raw:
-        return True
     from .top_policy import competition_group
     group = competition_group(card)
     if group == "ITF":
-        group = "ITF-M" if str(card.get("tour") or "").upper() == "ATP" else "ITF-W"
+        # Owner 4 Dec: only ITF-M may be eligible for new VALUE, subject to
+        # the configured list. Do not modify the admin settings themselves.
+        if str(card.get("tour") or "").upper() != "ATP":
+            return False
+        group = "ITF-M"
+    if not raw:
+        return True
     return group in {x.strip() for x in raw.split(",") if x.strip()}
 
 
