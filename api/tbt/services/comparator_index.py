@@ -17,7 +17,7 @@ from typing import Mapping
 from ..data.player_identity import comparator_name_key
 
 
-INDEX_SCHEMA = 3
+INDEX_SCHEMA = 4
 H2H_BUCKETS = 256
 
 
@@ -86,7 +86,8 @@ def build_comparator_index(artifact: Mapping, target: Path) -> dict:
         conn.executemany("INSERT INTO metadata(key,value) VALUES (?,?)", [
             ("schema", _encode(INDEX_SCHEMA)),
             ("core", _encode(core)),
-            ("feature_state_schema", _encode(int(source_schema))),
+            ("feature_state_metadata", _encode({k: v for k, v in source.items()
+                                               if k not in {"players", "h2h", "surface_h2h"}})),
             ("market_core", _encode({key: value for key, value in market_state.items() if key != "players"})),
         ])
         conn.executemany(
@@ -216,7 +217,7 @@ def load_pair_artifact(path: Path, directory: Mapping, *, player1: str, player2:
             "players": [left, right],
             "market_state": {**market_core, "players": markets} if market_core else None,
             "feature_state": {
-                "schema_version": metadata("feature_state_schema"),
+                **metadata("feature_state_metadata"),
                 "players": states,
                 "h2h": h2h,
                 "surface_h2h": surface_h2h,
