@@ -26,12 +26,14 @@ import unicodedata
 from urllib.parse import parse_qs, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
+from fortuna_aces_bounds import MAX_CATEGORIES, MAX_EVENTS
+
 ORIGIN = "https://www.ifortuna.sk"
 INDEX = ORIGIN + "/stavkovanie/tenis?tab=matches"
 TZ = ZoneInfo("Europe/Bratislava")
 MAX_HTML_BYTES = 5_000_000
-MAX_EVENTS = 60
-MAX_CATEGORIES = 12
+DEFAULT_MAX_SECONDS = 300
+NEXT_DAY_MAX_SECONDS = 600
 SOURCE = "public_fortuna_sk"
 EVENT_ID = re.compile(r"ufo:mtch:[A-Za-z0-9-]+\Z")
 MARKET_ID = re.compile(r"ufo:mkt:[A-Za-z0-9-]+\Z")
@@ -49,8 +51,12 @@ CAPTURE_REASONS = frozenset((
     "invalid_fortuna_source", "missing_ambiguous_or_live_event",
     "missing_or_ambiguous_players", "oversized_or_empty_html",
     "public_market_cards_missing", "public_markets_not_rendered",
-    "public_page_unavailable", "source_host_not_permitted",
+    "public_page_unavailable", "public_rate_limited", "public_access_denied", "source_host_not_permitted",
 ))
+
+
+class CaptureStopped(RuntimeError):
+    """A hard time or provider backoff gate; do not make further requests."""
 
 
 class DetailWithoutQuote(ValueError):
@@ -369,12 +375,19 @@ def _capture_error(url, exc):
     return result
 
 
-def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
-            sleep_seconds=0.35, max_seconds=300, private_scan=None):
+def _time_limit(allow_same_day):
+    return DEFAULT_MAX_SECONDS if allow_same_day else NEXT_DAY_MAX_SECONDS
+
+
+def collect(target_day, *, get, now=None, max_events=MAX_EVENTS, allow_same_day=False,
+            sleep_seconds=0.35, max_seconds=DEFAULT_MAX_SECONDS, private_scan=None):
     if not isinstance(target_day, date) or isinstance(target_day, datetime):
         raise ValueError("invalid_target_day")
     if isinstance(max_events, bool) or not isinstance(max_events, int) or not 1 <= max_events <= MAX_EVENTS:
-        raise ValueError("max_events_must_be_1_to_60")
+        raise ValueError(f"max_events_must_be_1_to_{MAX_EVENTS}")
+    time_limit = _time_limit(allow_same_day)
+    if type(max_seconds) is not int or not 1 <= max_seconds <= time_limit:
+        raise ValueError(f"max_seconds_must_be_1_to_{time_limit}")
     fixed_clock = now is not None
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
@@ -390,7 +403,8 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
               "target_start": start.isoformat(), "target_end": end.isoformat(),
               "provider_requests": 0, "catalog_requests": 0, "detail_requests": 0,
               "request_count_basis": "top_level_page_navigations",
-              "candidate_urls": 0, "coverage_truncated": False, "events_in_target_window": [],
+              "candidate_urls": 0, "detail_limit": max_events, "detail_cap_skipped": 0,
+              "detail_stop_skipped": 0, "coverage_truncated": False, "events_in_target_window": [],
               "exact_aces_pairs": 0, "already_started_events": 0, "outside_target_events": 0,
               "finished_events": 0, "no_aces_without_start_events": 0,
               "errors": [], "provider_paid_calls": 0, "cdb_writes": 0, "published_picks_changed": 0}
@@ -398,18 +412,24 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
 
     def fetch(url, kind):
         if clock.monotonic() >= deadline:
-            raise RuntimeError("capture_time_budget_exceeded")
+            raise CaptureStopped("capture_time_budget_exceeded")
         if report["provider_requests"] and sleep_seconds:
             clock.sleep(sleep_seconds)
+            if clock.monotonic() >= deadline:
+                raise CaptureStopped("capture_time_budget_exceeded")
         report["provider_requests"] += 1
         report[kind + "_requests"] += 1
         if private_scan is not None and kind == "detail":
             opened.append(url)
-        return get(url)
+        html = get(url)
+        if clock.monotonic() >= deadline:
+            raise CaptureStopped("capture_time_budget_exceeded")
+        return html
 
     opened = []
     links = Links()
     empty_index = False
+    stopped = False
     try:
         index_html = fetch(INDEX, "catalog")
         links.feed(index_html)
@@ -425,11 +445,17 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
                         links.urls.append(url)
             except (OSError, ValueError, RuntimeError) as exc:
                 report["errors"].append(_capture_error(category, exc))
+                if isinstance(exc, CaptureStopped):
+                    stopped = True
+                    break
     except (OSError, ValueError, RuntimeError) as exc:
         report["errors"].append(_capture_error(INDEX, exc))
+        stopped = isinstance(exc, CaptureStopped)
     report["candidate_urls"] = len(links.urls)
-    report["coverage_truncated"] |= len(links.urls) > max_events
-    for url in select_diverse_urls(links.urls, max_events):
+    detail_urls = select_diverse_urls(links.urls, max_events)
+    report["detail_cap_skipped"] = len(links.urls) - len(detail_urls)
+    report["coverage_truncated"] |= bool(report["detail_cap_skipped"])
+    for url in (() if stopped else detail_urls):
         try:
             html = fetch(url, "detail")
             captured = now if fixed_clock else datetime.now(timezone.utc)
@@ -445,8 +471,11 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
             report[str(exc)] += 1
         except (OSError, ValueError, RuntimeError) as exc:
             report["errors"].append(_capture_error(url, exc))
-            if clock.monotonic() >= deadline:
+            if isinstance(exc, CaptureStopped) or clock.monotonic() >= deadline:
+                stopped = True
                 break
+    if stopped:
+        report["detail_stop_skipped"] = len(detail_urls) - report["detail_requests"]
     report["completed_at"] = (now if fixed_clock else datetime.now(timezone.utc)).isoformat()
     report["exact_aces_pairs"] = sum(len(m["verified_pairs"])
         for e in report["events_in_target_window"] for m in e["aces_markets"])
@@ -467,7 +496,17 @@ def collect(target_day, *, get, now=None, max_events=40, allow_same_day=False,
     return report
 
 
-def collect_rendered(target_day, *, max_events=40, allow_same_day=False, private_scan=None):
+def _validate_navigation(response, current_url):
+    if response is not None and response.status == 403:
+        raise CaptureStopped("public_access_denied")
+    if response is not None and response.status == 429:
+        raise CaptureStopped("public_rate_limited")
+    if response is None or response.status != 200 or not _source_path(current_url):
+        raise RuntimeError("public_page_unavailable")
+
+
+def collect_rendered(target_day, *, max_events=MAX_EVENTS, allow_same_day=False,
+                     max_seconds=DEFAULT_MAX_SECONDS, private_scan=None):
     from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout, sync_playwright
 
     with sync_playwright() as playwright:
@@ -482,8 +521,7 @@ def collect_rendered(target_day, *, max_events=40, allow_same_day=False, private
                     raise ValueError("source_host_not_permitted")
                 try:
                     response = page.goto(url, wait_until="domcontentloaded", timeout=20_000)
-                    if response is None or response.status != 200 or not _source_path(page.url):
-                        raise RuntimeError("public_page_unavailable")
+                    _validate_navigation(response, page.url)
                     if is_detail_url(url):
                         page.wait_for_selector(f"{MARKET_CARD}, {FINISHED_DETAIL}", timeout=12_000)
                         if page.url.rstrip("/") != url.rstrip("/"):
@@ -518,7 +556,7 @@ def collect_rendered(target_day, *, max_events=40, allow_same_day=False, private
                     raise RuntimeError("public_page_unavailable") from exc
 
             return collect(target_day, get=rendered, max_events=max_events, allow_same_day=allow_same_day,
-                           private_scan=private_scan)
+                           max_seconds=max_seconds, private_scan=private_scan)
         finally:
             browser.close()
 
@@ -526,16 +564,21 @@ def collect_rendered(target_day, *, max_events=40, allow_same_day=False, private
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target-day", type=date.fromisoformat, required=True)
-    parser.add_argument("--max-events", type=int, default=40)
+    parser.add_argument("--max-events", type=int, default=MAX_EVENTS)
+    parser.add_argument("--max-seconds", type=int, default=DEFAULT_MAX_SECONDS)
     parser.add_argument("--allow-same-day", action="store_true")
     parser.add_argument("--out", default="reports/fortuna-aces/odds.json")
     parser.add_argument("--private-scan-out")
     args = parser.parse_args()
     if not 1 <= args.max_events <= MAX_EVENTS:
-        parser.error("max-events must be 1..60")
+        parser.error(f"max-events must be 1..{MAX_EVENTS}")
+    time_limit = _time_limit(args.allow_same_day)
+    if not 1 <= args.max_seconds <= time_limit:
+        parser.error(f"max-seconds must be 1..{time_limit}")
     private_scan = {} if args.private_scan_out else None
     try:
         report = collect_rendered(args.target_day, max_events=args.max_events, allow_same_day=args.allow_same_day,
+                                  max_seconds=args.max_seconds,
                                   **({"private_scan": private_scan} if private_scan is not None else {}))
     except Exception as exc:
         # Browser installation/startup failure is not a zero-market success.
@@ -554,7 +597,8 @@ def main():
         except (OSError, RuntimeError, TypeError, ValueError):
             print(json.dumps({"ace_pairing_shadow": "FORTUNA_SCAN_FREEZE_UNAVAILABLE"}))
     summary = {k: report.get(k) for k in ("status", "target_betting_day", "provider_requests",
-               "candidate_urls", "exact_aces_pairs", "coverage_truncated", "cdb_writes",
+               "candidate_urls", "detail_requests", "detail_limit", "detail_cap_skipped",
+               "detail_stop_skipped", "exact_aces_pairs", "coverage_truncated", "cdb_writes",
                "finished_events", "no_aces_without_start_events")}
     summary["error_counts"] = dict(sorted(Counter(
         item.get("reason", item["error"]) for item in report["errors"]
