@@ -19,6 +19,7 @@ from .admin_storage import AdminStorageUnavailable, _table
 TABLE = "BlinQClvQuotes"
 SECTIONS = ("top_daily_picks", "daily_picks", "value_picks")
 MAX_QUOTES_PER_EVENT = 64
+MAX_QUOTE_AGE = timedelta(minutes=15)
 
 
 def _time(value):
@@ -102,6 +103,7 @@ def _available(node):
         all(node.get(field) is False for field in ("live", "in_play", "is_live", "isLive", "suspended")
             if field in node)
         and ("active" not in node or node["active"] is True)
+        and node.get("suspended_at") is None
     )
 
 
@@ -123,7 +125,7 @@ def extract_verified_quotes(payload, feed, *, now=None):
         pair = _pair(event.get("home_team"), event.get("away_team"))
         kickoff = _time(event.get("commence_time"))
         observed = _time(event.get("observed_at"))
-        requested = _time(event.get("request_started_at") or event.get("captured_at"))
+        requested = _time(event.get("request_started_at", event.get("captured_at")))
         source_id = str(event.get("event_id") or "").strip()
         if (not pair or not kickoff or not observed or not requested
                 or not re.fullmatch(r"[0-9]{1,32}", source_id)
@@ -164,6 +166,12 @@ def extract_verified_quotes(payload, feed, *, now=None):
                 if (not isinstance(outcomes, list) or len(outcomes) != 2
                         or any(not isinstance(node, dict) or not _available(node) for node in outcomes)):
                     continue
+                # The provider clock is distinct from our transport receipt.
+                # A present but malformed market value cannot fall back to a
+                # fresher bookmaker clock and mask a bad source timestamp.
+                source_clock = _time(market.get("last_update", book.get("last_update")))
+                if source_clock is None or not timedelta(0) <= observed - source_clock <= MAX_QUOTE_AGE:
+                    continue
                 odds_format = _quote_format(event, book, market, *outcomes)
                 if odds_format == "":
                     continue
@@ -180,7 +188,8 @@ def extract_verified_quotes(payload, feed, *, now=None):
                     "bookmaker": book_id,
                     "provider": "propline",
                     "market": "h2h",
-                    "captured_at": observed.isoformat(),
+                    "captured_at": source_clock.isoformat(),
+                    "source_updated_at": source_clock.isoformat(),
                     "observed_at": observed.isoformat(),
                     "scheduled_cutoff_at": min(kickoff, target_start).isoformat(),
                     "odds1": odds1,
@@ -241,8 +250,10 @@ def _valid_stored_record(raw, event_id, *, now):
         return None
     observed = _time(raw.get("observed_at"))
     recorded = _time(raw.get("captured_at"))
+    source_clock = _time(raw.get("source_updated_at"))
     cutoff = _time(raw.get("scheduled_cutoff_at"))
-    if not (observed and observed == recorded and cutoff and observed < cutoff
+    if not (observed and source_clock and source_clock == recorded and cutoff and observed < cutoff
+            and timedelta(0) <= observed - source_clock <= MAX_QUOTE_AGE
             and observed <= now + timedelta(minutes=2)):
         return None
     return raw
@@ -272,8 +283,8 @@ def read_event_history(event_id, *, now=None):
             continue
         by_stamp = defaultdict(list)
         for item in items:
-            by_stamp[_time(item["observed_at"])].append(item)
-        series = [same_time[0] for same_time in by_stamp.values()
+            by_stamp[_time(item["source_updated_at"])].append(item)
+        series = [min(same_time, key=lambda item: _time(item["observed_at"])) for same_time in by_stamp.values()
                   if len({(item["odds1"], item["odds2"]) for item in same_time}) == 1]
         if series:
             clean[book] = series

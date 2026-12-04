@@ -37,7 +37,7 @@ def _github(path):
         raise RuntimeError("CLV archive read HTTP " + str(exc.code)) from None
 
 
-STATE_FIELDS = ("live", "in_play", "is_live", "isLive", "suspended", "active")
+STATE_FIELDS = ("live", "in_play", "is_live", "isLive", "suspended", "active", "suspended_at")
 
 
 def _stamp(value):
@@ -88,6 +88,7 @@ def h2h_events(snapshot):
                     "markets": markets,
                     **_state(book),
                     **_format(book),
+                    **({"last_update": book["last_update"]} if "last_update" in book else {}),
                 })
         if books:
             result.append({

@@ -19,6 +19,7 @@ from pathlib import Path
 DATA_REPO = os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data")
 TOKEN = os.getenv("TBT_DATA_GH_TOKEN", "").strip()
 ROOT = "research/the_odds_clv"
+MAX_SOURCE_AGE = timedelta(minutes=15)
 
 
 def _gh(path, missing_ok=False):
@@ -64,8 +65,8 @@ def _norm(value):
 def _time(value):
     try:
         value = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
-    except (TypeError, ValueError):
+        return value.astimezone(timezone.utc) if value.tzinfo is not None else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -98,16 +99,22 @@ def _available(node):
             and ("active" not in node or node["active"] is True))
 
 
-def _book_observations(snapshots):
+def _book_observations(snapshots, *, exclusions=None):
     rows = []
     for snap in snapshots:
         for event in snap.get("events") or []:
+            if not isinstance(event, dict):
+                continue
+            if event.get("observed_at") is None:
+                if exclusions is not None:
+                    exclusions["legacy_unverified_receipt"] += 1
+                continue
             if not _available(event) or not event.get("event_id"):
                 continue
             kickoff = _time(event.get("commence_time"))
             requested = _time(event.get("captured_at"))
-            captured = _time(event.get("observed_at"))
-            if not (kickoff and requested and captured and requested <= captured < kickoff):
+            observed = _time(event.get("observed_at"))
+            if not (kickoff and requested and observed and requested <= observed < kickoff):
                 continue
             for book in event.get("bookmakers") or []:
                 if not _available(book):
@@ -117,6 +124,12 @@ def _book_observations(snapshots):
                     continue
                 for market in book.get("markets") or []:
                     if not _available(market) or market.get("key") != "h2h":
+                        continue
+                    # Only absence of the market key permits bookmaker fallback;
+                    # explicitly malformed or null clocks do not prove freshness.
+                    update = market["last_update"] if "last_update" in market else book.get("last_update")
+                    source_updated = _time(update)
+                    if source_updated is None or not timedelta(0) <= observed - source_updated <= MAX_SOURCE_AGE:
                         continue
                     outcomes = market.get("outcomes") or []
                     if len(outcomes) != 2 or not all(_available(outcome) for outcome in outcomes):
@@ -135,7 +148,8 @@ def _book_observations(snapshots):
                         "event_id": str(event.get("event_id") or ""),
                         "sport_key": event.get("sport_key"),
                         "commence_time": kickoff,
-                        "captured_at": captured,
+                        "source_updated_at": source_updated,
+                        "observed_at": observed,
                         "home_team": event.get("home_team"),
                         "away_team": event.get("away_team"),
                         "bookmaker": book_id,
@@ -144,13 +158,16 @@ def _book_observations(snapshots):
                     })
     grouped = defaultdict(list)
     for row in rows:
-        grouped[(row["event_id"], row["bookmaker"], row["captured_at"])].append(row)
-    return [items[0] for items in grouped.values()
+        grouped[(row["event_id"], row["bookmaker"], row["source_updated_at"])].append(row)
+    # A repeated, identical provider snapshot becomes known at its first
+    # proven receipt, regardless of archive order. Conflicting quotes abstain.
+    return [min(items, key=lambda row: row["observed_at"]) for items in grouped.values()
             if len({(item["commence_time"], tuple(sorted(item["prices"].items()))) for item in items}) == 1]
 
 
 def evaluate(snapshots, ledger=()):
-    observations = _book_observations(snapshots)
+    exclusions = {"legacy_unverified_receipt": 0}
+    observations = _book_observations(snapshots, exclusions=exclusions)
     by_series = defaultdict(list)
     for row in observations:
         pair = tuple(sorted((_norm(row["home_team"]), _norm(row["away_team"]))))
@@ -158,10 +175,10 @@ def evaluate(snapshots, ledger=()):
 
     movement = []
     for (_, bookmaker, pair), series in by_series.items():
-        series.sort(key=lambda row: row["captured_at"])
+        series.sort(key=lambda row: row["source_updated_at"])
         kickoff = series[0]["commence_time"]
-        early = [r for r in series if timedelta(hours=2) <= kickoff-r["captured_at"] <= timedelta(hours=36)]
-        late = [r for r in series if timedelta(0) < kickoff-r["captured_at"] <= timedelta(minutes=90)]
+        early = [r for r in series if timedelta(hours=2) <= kickoff-r["source_updated_at"] <= timedelta(hours=36)]
+        late = [r for r in series if timedelta(0) < kickoff-r["source_updated_at"] <= timedelta(minutes=90)]
         if not early or not late:
             continue
         first, close = early[0], late[-1]
@@ -173,8 +190,8 @@ def evaluate(snapshots, ledger=()):
                 "bookmaker": bookmaker,
                 "players": list(pair),
                 "selection": selection,
-                "entry_time": first["captured_at"].isoformat(),
-                "close_proxy_time": close["captured_at"].isoformat(),
+                "entry_time": first["source_updated_at"].isoformat(),
+                "close_proxy_time": close["source_updated_at"].isoformat(),
                 "entry_decimal": round(first["prices"][selection], 4),
                 "close_proxy_decimal": round(close["prices"][selection], 4),
                 "price_clv_pct": round(100*(first["prices"][selection]/close["prices"][selection]-1), 3),
@@ -203,22 +220,22 @@ def evaluate(snapshots, ledger=()):
         for bookmaker in sorted({row["bookmaker"] for row in candidates}):
             book = sorted(
                 [row for row in candidates if row["bookmaker"] == bookmaker],
-                key=lambda row: row["captured_at"],
+                key=lambda row: row["source_updated_at"],
             )
             pre_issue = [
                 row for row in book
-                if row["captured_at"] <= issued
-                and issued-row["captured_at"] <= timedelta(hours=2)
+                if row["source_updated_at"] <= row["observed_at"] <= issued
+                and issued-row["source_updated_at"] <= timedelta(hours=2)
             ]
             post_issue = [
                 row for row in book
-                if issued < row["captured_at"] <= issued + timedelta(minutes=15)
-                and row["captured_at"] < kickoff
+                if issued < row["observed_at"] <= issued + timedelta(minutes=15)
+                and row["observed_at"] < kickoff
             ]
             close = [
                 row for row in book
-                if issued < row["captured_at"] < kickoff
-                and kickoff-row["captured_at"] <= timedelta(minutes=90)
+                if issued < row["source_updated_at"] <= row["observed_at"] < kickoff
+                and kickoff-row["source_updated_at"] <= timedelta(minutes=90)
             ]
             if not close or (not pre_issue and not post_issue):
                 continue
@@ -226,9 +243,11 @@ def evaluate(snapshots, ledger=()):
                 before = pre_issue[-1]
                 issue_relation = "pre_issue"
             else:
-                before = post_issue[0]
+                before = min(post_issue, key=lambda row: row["observed_at"])
                 issue_relation = "post_issue_proxy"
             final = close[-1]
+            if final["source_updated_at"] <= before["source_updated_at"]:
+                continue
             actual_name = next((name for name in before["prices"] if _norm(name) == _norm(selection)), None)
             close_name = next((name for name in final["prices"] if _norm(name) == _norm(selection)), None)
             if actual_name is None or close_name is None:
@@ -238,9 +257,10 @@ def evaluate(snapshots, ledger=()):
                 "bookmaker": bookmaker,
                 "selection": selection,
                 "issued_at": issued.isoformat(),
-                "issue_sample_time": before["captured_at"].isoformat(),
+                "issue_sample_time": before["source_updated_at"].isoformat(),
                 "issue_sample_relation": issue_relation,
-                "close_proxy_time": final["captured_at"].isoformat(),
+                "issue_sample_observed_at": before["observed_at"].isoformat(),
+                "close_proxy_time": final["source_updated_at"].isoformat(),
                 "issue_decimal": round(before["prices"][actual_name], 4),
                 "close_proxy_decimal": round(final["prices"][close_name], 4),
                 "price_clv_pct": round(100*(before["prices"][actual_name]/final["prices"][close_name]-1), 3),
@@ -254,6 +274,7 @@ def evaluate(snapshots, ledger=()):
         "schema": 1,
         "method": "same bookmaker h2h; latest pre-issue sample vs last sample within 90m of start",
         "limits": [
+            "Series sample times use the source update clock, at most 15 minutes before verified receipt.",
             "Close is an observed pre-start proxy, not an official bookmaker closing line.",
             "Issue price prefers the last sample within 2h before issue; publication capture may be used as a first post-issue proxy only within 15 minutes.",
             "Only exact normalized player-pair matches within two hours of scheduled start are linked.",
@@ -261,6 +282,7 @@ def evaluate(snapshots, ledger=()):
         ],
         "archive_files": len(snapshots),
         "observation_rows": len(observations),
+        "legacy_unverified_receipt": exclusions["legacy_unverified_receipt"],
         "comparable_board_moves": len(movement),
         "blinq_comparable_bookmaker_series": len(selected),
         "blinq_clv": {
@@ -298,6 +320,7 @@ def main():
     print(json.dumps({
         "archive_files": result["archive_files"],
         "observation_rows": result["observation_rows"],
+        "legacy_unverified_receipt": result["legacy_unverified_receipt"],
         "blinq_comparable_bookmaker_series": result["blinq_comparable_bookmaker_series"],
         "blinq_clv": result["blinq_clv"],
     }, ensure_ascii=False))

@@ -66,23 +66,27 @@ def read_archives(days):
                 yield json.loads(gzip.decompress(base64.b64decode(
                     obj["content"].replace("\n", ""))))
 
-def decimal(price):
+def decimal(price, odds_format=None):
+    if isinstance(price, bool):
+        return None
     try:
         price = float(price)
-        if price >= 10:
-            return 1 + price / 100
-        if price <= -10:
-            return 1 + 100 / abs(price)
-        if 1.001 <= price < 10:
-            return price
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    return None
+    if odds_format is None:
+        odds_format = "american" if abs(price) >= 100 else "decimal" if 1 < price < 10 else ""
+    if odds_format == "american" and 100 <= abs(price) < 1_000_000 and price.is_integer():
+        price = 1 + (price / 100 if price > 0 else 100 / -price)
+    elif odds_format != "decimal":
+        return None
+    return price if 1.001 <= price < 100 else None
+
 
 def parse_time(value):
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed.astimezone(timezone.utc) if parsed.tzinfo is not None else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 def _market_stats(rows):
@@ -105,7 +109,8 @@ def _available(node):
     return (isinstance(node, dict)
             and all(node[field] is False for field in ("live", "in_play", "is_live", "isLive", "suspended")
                     if field in node)
-            and ("active" not in node or node["active"] is True))
+            and ("active" not in node or node["active"] is True)
+            and node.get("suspended_at") is None)
 
 
 def evaluate(snapshots):
@@ -114,9 +119,15 @@ def evaluate(snapshots):
     observed_matches = set()
     observed_blinq_matches = set()
     calls = 0
+    legacy_unverified_receipt = 0
     for snap in snapshots:
         calls += snap.get("api_calls", 0)
         for event in snap.get("events", []):
+            if not isinstance(event, dict):
+                continue
+            if event.get("observed_at") is None:
+                legacy_unverified_receipt += 1
+                continue
             if not _available(event):
                 continue
             kickoff = parse_time(event.get("commence_time"))
@@ -144,7 +155,13 @@ def evaluate(snapshots):
                     for outcome in market.get("outcomes", []):
                         if not _available(outcome):
                             continue
-                        odds = decimal(outcome.get("price"))
+                        node_formats = [layer["odds_format"] for layer in (event, book, market, outcome)
+                                        if "odds_format" in layer]
+                        if (any(unit not in ("american", "decimal") for unit in node_formats)
+                                or len(set(node_formats)) > 1):
+                            continue
+                        odds_format = node_formats[0] if node_formats else snap.get("odds_format")
+                        odds = decimal(outcome.get("price"), odds_format)
                         if odds is None:
                             continue
                         # Same point & side, same bookmaker: never compare unlike lines.
@@ -207,6 +224,7 @@ def evaluate(snapshots):
             "movement remains evaluation-only and is not evidence of edge by itself.",
         ],
         "archived_api_calls": calls,
+        "legacy_unverified_receipt": legacy_unverified_receipt,
         "unique_events": len(observed_matches),
         "blinq_priority_events": len(observed_blinq_matches),
         "observed_market_selection_series": len(series),
@@ -231,7 +249,8 @@ def main():
     output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"CLV research report: {len(snapshots)} archives, "
           f"{result['archived_api_calls']} provider calls, "
-          f"{result['comparable_series']} comparable price moves.")
+          f"{result['comparable_series']} comparable price moves, "
+          f"legacy_unverified_receipt={result['legacy_unverified_receipt']}.")
 
 if __name__ == "__main__":
     main()

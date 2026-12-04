@@ -21,7 +21,11 @@ from pathlib import Path
 from release_store import ReleaseStore
 
 API = "https://api.prop-line.com/v1"
-QUOTE_STATE = ("live", "in_play", "is_live", "isLive", "suspended", "active")
+QUOTE_STATE = ("live", "in_play", "is_live", "isLive", "suspended", "active", "suspended_at")
+# PropLine /odds documents American `price`; explicit metadata may identify
+# another representation. Do not guess from the size of an unlabelled price.
+# https://prop-line.com/docs#event-odds
+DEFAULT_ODDS_FORMAT = "american"
 GH_API = "https://api.github.com"
 DATA_REPO = os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data")
 ROOT = "research/propline_clv"
@@ -276,7 +280,6 @@ def save_snapshot(folder, record):
     local.parent.mkdir(parents=True, exist_ok=True)
     local.write_bytes(payload)
 
-    require_private_archive()
     path = folder + "/" + name
     expected_sha = _git_blob_sha(payload)
     encoded = base64.b64encode(payload).decode("ascii")
@@ -324,7 +327,7 @@ def publish_detail_clv(report):
             if h2h:
                 books.append({
                     "key": book.get("key"), "title": book.get("title"),
-                    **{k: book[k] for k in (*QUOTE_STATE, "odds_format")
+                    **{k: book[k] for k in (*QUOTE_STATE, "odds_format", "last_update")
                        if k in book},
                     "markets": h2h,
                 })
@@ -339,8 +342,8 @@ def publish_detail_clv(report):
                 "captured_at": observed.isoformat(),
                 "request_started_at": requested.isoformat(),
                 "observed_at": observed.isoformat(),
-                **{k: event[k] for k in (*QUOTE_STATE, "odds_format")
-                   if k in event},
+                "odds_format": event.get("odds_format", report.get("odds_format", DEFAULT_ODDS_FORMAT)),
+                **{k: event[k] for k in QUOTE_STATE if k in event},
                 "bookmakers": books,
             })
     if not events:
@@ -375,6 +378,7 @@ def main():
     pacing_cap = paced_daily_limit(now)
     remaining = max(0, min(DAILY_LIMIT, pacing_cap) - already)
     report = {"schema": 1, "captured_at": now.isoformat(), "api_calls": 0,
+              "odds_format": DEFAULT_ODDS_FORMAT,
               "previous_calls_today": already, "quota": {}, "events": [],
               "window_hours": 48, "research_only": True,
               "research_daily_cap": DAILY_LIMIT,
@@ -420,7 +424,7 @@ def main():
                         row["observed_at"] = datetime.now(timezone.utc).isoformat()
                         if isinstance(odds, dict):
                             for key in QUOTE_STATE:
-                                safe = True if key == "active" else False
+                                safe = True if key == "active" else None if key == "suspended_at" else False
                                 if key in odds and (key not in row or row[key] is safe):
                                     row[key] = odds[key]
                             if "odds_format" in odds:
@@ -429,6 +433,7 @@ def main():
                         row["bookmakers"] = odds.get("bookmakers", []) if isinstance(odds, dict) else []
                 except (RuntimeError, ValueError) as exc:
                     row["error"] = str(exc)
+                row.setdefault("odds_format", DEFAULT_ODDS_FORMAT)
                 report["events"].append(row)
                 time.sleep(0.15)
         except (RuntimeError, ValueError) as exc:

@@ -1640,13 +1640,18 @@
            (declaredSourceEvent&&sourceEvent!==declaredSourceEvent))continue;
         const captured=stamp(item.captured_at??item.timestamp??item.sourceAddTime??item.time);
         const observed=stamp(item.observed_at);
-        // Legacy PropLine rows stamped the request, not the response. They
-        // remain stored historically, but cannot prove a plotted observation.
-        if(provider==='propline'&&(!Number.isFinite(observed)||observed!==captured))continue;
-        const timestamp=item.observed_at==null?captured:observed;
-        if(!beforeCutoff(timestamp)||(Number.isFinite(captured)&&timestamp<captured))continue;
+        const sourceUpdated=stamp(item.source_updated_at);
+        // Plot a proven PropLine source time, not the request or the receipt
+        // clock. The receipt must also predate both cutoffs.
+        const propLine=provider==='propline';
+        if(propLine&&(!beforeCutoff(observed)||!Number.isFinite(sourceUpdated)||
+           sourceUpdated!==captured||observed<sourceUpdated||observed-sourceUpdated>15*60*1000))continue;
+        const timestamp=propLine?sourceUpdated:item.observed_at==null?captured:observed;
+        if(!beforeCutoff(timestamp)||(!propLine&&Number.isFinite(captured)&&timestamp<captured))continue;
         const storedCutoff=stamp(item.scheduled_cutoff_at);
-        if(item.scheduled_cutoff_at!=null&&(!Number.isFinite(storedCutoff)||timestamp>=storedCutoff))continue;
+        if(propLine&&!Number.isFinite(storedCutoff))continue;
+        if(item.scheduled_cutoff_at!=null&&(!Number.isFinite(storedCutoff)||timestamp>=storedCutoff||
+           (Number.isFinite(observed)&&observed>=storedCutoff)))continue;
         const pick=number(item.pick_odds??item.selected_odds??(side===1?item.odds1??item.od1:item.odds2??item.od2));
         const opponent=number(item.opponent_odds??(side===1?item.odds2??item.od2:item.odds1??item.od1));
         if(pick!=null&&opponent!=null)points.push({timestamp,pick,opponent,book,provider,sourceEvent});
@@ -1675,10 +1680,13 @@
     const identities=new Set(points.map(identity));
     const sourceEvents=new Set(points.map(point=>point.sourceEvent).filter(Boolean));
     const candidates=identities.size===1&&sourceEvents.size<=1?points:[];
+    const currentSourceTime=stamp(winnerMarket.odds_price_at??betting.odds_price_at);
+    const currentSeriesTime=currentProvider==='propline'?currentSourceTime:currentTime;
     const comparableCurrent=Boolean(currentQuote&&currentSingleBook&&candidates.length&&
-      identity(currentQuote)===identity(candidates[0])&&
+      identity(currentQuote)===identity(candidates[0])&&beforeCutoff(currentSeriesTime)&&
+      (currentProvider!=='propline'||(currentSourceTime<=currentTime&&currentTime-currentSourceTime<=15*60*1000))&&
       (sourceEvents.size===0?!currentQuote.sourceEvent:sourceEvents.has(currentQuote.sourceEvent)));
-    if(comparableCurrent)candidates.push(currentQuote);
+    if(comparableCurrent)candidates.push({...currentQuote,timestamp:currentSeriesTime});
 
     // Duplicates agree or the entire instant is unusable, independent of
     // input order and regardless of whether a conflicting point was issued.
@@ -1690,7 +1698,7 @@
       else if(!previous)byTime.set(point.timestamp,point);
     }
     const series=[...byTime.values()].filter(point=>!conflicts.has(point.timestamp)).sort((a,b)=>a.timestamp-b.timestamp);
-    if(comparableCurrent&&conflicts.has(currentQuote.timestamp))currentQuote=null;
+    if(comparableCurrent&&conflicts.has(currentSeriesTime))currentQuote=null;
     const pickName=String(row?.winner_id)===String(row?.player1?.id)?row?.player1?.name:row?.player2?.name;
     const opponentName=String(row?.winner_id)===String(row?.player1?.id)?row?.player2?.name:row?.player1?.name;
     const heading='<div class="market-trend-heading"><div><small>MARKET INTELLIGENCE</small><h3>'+label('Market trend','Trend trhu','Trend trhu')+'</h3></div></div>';

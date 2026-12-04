@@ -185,7 +185,7 @@ def _normalize_events(events, sport, *, requested=None, observed=None):
                 if len(outcomes) == 2:
                     markets.append({
                         "key": "h2h",
-                        "last_update": market.get("last_update"),
+                        **({"last_update": market["last_update"]} if "last_update" in market else {}),
                         "outcomes": outcomes,
                         **_quote_state(market),
                     })
@@ -193,7 +193,7 @@ def _normalize_events(events, sport, *, requested=None, observed=None):
                 books.append({
                     "key": book.get("key"),
                     "title": book.get("title"),
-                    "last_update": book.get("last_update"),
+                    **({"last_update": book["last_update"]} if "last_update" in book else {}),
                     "markets": markets,
                     **_quote_state(book),
                 })

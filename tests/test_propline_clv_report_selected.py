@@ -121,4 +121,20 @@ def test_legacy_and_late_points_are_not_comparable():
     late["events"][0]["observed_at"] = "2026-09-30T14:00:07+00:00"
     live = _snapshot("2026-09-30T13:59:58+00:00", 1.8)
     live["events"][0]["bookmakers"][0]["markets"][0]["isLive"] = True
-    assert evaluate([first, legacy, late, live])["comparable_series"] == 0
+    from copy import deepcopy
+
+    legacy["events"][0]["bookmakers"].append(deepcopy(legacy["events"][0]["bookmakers"][0]))
+    malformed = _snapshot("2026-09-30T13:00:00+00:00", 1.8)
+    malformed["events"][0]["observed_at"] = "2026-09-30T13:00:00"
+    report = evaluate([first, legacy, late, live, malformed])
+    assert report["comparable_series"] == 0
+    assert report["legacy_unverified_receipt"] == 1
+
+
+def test_report_preserves_explicit_decimal_odds_above_ten():
+    first = _snapshot("2026-09-30T10:00:00+00:00", 11.5)
+    last = _snapshot("2026-09-30T13:00:00+00:00", 10.1)
+    first["odds_format"] = last["odds_format"] = "decimal"
+    result = evaluate([first, last])
+    assert result["examples"][0]["entry_decimal"] == 11.5
+    assert result["examples"][0]["late_decimal"] == 10.1

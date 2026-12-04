@@ -5,3 +5,6 @@
 - Public collector workflows no longer upload raw snapshots or detailed research reports. Verify private destination before collection/writes and verify Git blob read-back. Existing hourly and publication dispatches stay; merge itself no longer triggers paid collection.
 - Local tests cover synthetic timestamps, state propagation, privacy, existing feed contracts, exact-source frontend behaviour and replay. No production/provider requests or persistence during testing. Risk: legacy or ambiguous history can show fewer points; new valid points repopulate normally.
 - Revert code only with reviewer approval. Never restore public raw upload as a rollback or rewrite archived history. No prediction selection, KPI, champion or CDB change.
+
+- Review: Detail and The Odds report reject missing, future or more-than-15-minute-old source clocks and use the accepted source clock as the series timestamp. Receipt remains independently required before cutoff. Both legacy research reports count events missing receipt under `legacy_unverified_receipt`. PropLine stores the declared units or documents the American `price` default.
+- Rollout: the PropLine-backed CLV Detail history starts empty until new valid collector runs; old rows without `observed_at` remain untouched and are not displayed as verified. The current issued quote is unaffected.

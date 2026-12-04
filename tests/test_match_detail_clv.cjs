@@ -28,12 +28,13 @@ const currentOnly=ctx.renderMatchMarketTrend(row);
 assert.match(currentOnly,/Overený aktuálny kurz/);
 assert.match(currentOnly,/druhý overený záznam/);
 assert.doesNotMatch(currentOnly,/market-trend-chart/);
-const point=(time,odds1,odds2=1.8)=>({
+const point=(time,odds1,odds2=1.8,observed=time)=>({
   event_id:'fixture-match',provider:'propline',bookmaker:'Book A',
-  source_event_id:'fixture-provider-event',captured_at:time,observed_at:time,odds1,odds2,
+  source_event_id:'fixture-provider-event',captured_at:time,source_updated_at:time,observed_at:observed,
+  scheduled_cutoff_at:'2026-11-02T15:00:00Z',odds1,odds2,
 });
 const first=point('2026-11-02T12:00:00Z',2.4,1.6);
-const last=point('2026-11-02T14:30:00Z',2.1);
+const last=point('2026-11-02T14:30:00Z',2.1,1.8,'2026-11-02T14:31:00Z');
 const history={
   provider:'propline',bookmaker:'Book A',
   verified:true,exact_event_id_used:true,history:[first,last],
@@ -60,7 +61,13 @@ for(const alternate of [
   {...last,isLive:true},
   {...last,active:false},
   {...last,observed_at:null},
-  {...last,observed_at:'2026-11-02T14:31:00Z'},
+  {...last,observed_at:'2026-11-02T14:29:59Z'},
+  {...last,observed_at:'2026-11-02T14:45:01Z'},
+  {...last,observed_at:'2026-11-02T15:00:00Z'},
+  {...last,source_updated_at:'2026-11-02T14:29:59Z'},
+  {...last,source_updated_at:undefined},
+  {...last,scheduled_cutoff_at:undefined},
+  {...last,scheduled_cutoff_at:last.observed_at},
   {...last,captured_at:'2026-11-02T14:30:00',observed_at:'2026-11-02T14:30:00'},
   {...last,scheduled_cutoff_at:'2026-11-02T14:30:00Z'},
 ]){
@@ -77,13 +84,20 @@ assert.match(sameBookDifferentProvider,/Iný overený zdroj[^<]*TennisAPI · Boo
 assert.doesNotMatch(sameBookDifferentProvider,/2\.40 → 3\.00/);
 const sameSourceMarket={
   ...row.match_winner_market,source:'propline',provider_id:2,bookmaker:'Book A',
-  odds_provider_event_id:'fixture-provider-event',
+  odds_provider_event_id:'fixture-provider-event',odds_price_at:'2026-11-02T14:44:00Z',
 };
 const sameSource=render(history.history,{
   betting:{odds_source:'propline'},match_winner_market:sameSourceMarket,
 });
 assert.match(sameSource,/2\.40 → 3\.00/);
 assert.doesNotMatch(sameSource,/Iný overený zdroj/);
+const missingCurrentMarketClock=render(history.history,{
+  betting:{odds_source:'propline'},match_winner_market:{...sameSourceMarket,odds_price_at:undefined},
+});
+assert.match(missingCurrentMarketClock,/2\.40 → 2\.10/);
+assert.match(missingCurrentMarketClock,/Iný overený zdroj/);
+const exactAgeBoundary=render([first,{...last,observed_at:'2026-11-02T14:45:00Z'}]);
+assert.match(exactAgeBoundary,/2\.40 → 2\.10/);
 const median=render(history.history,{
   betting:{odds_source:'propline'},match_winner_market:{...sameSourceMarket,odds_price_basis:'classical_median'},
 });
@@ -117,7 +131,7 @@ const identical=render([first,last,{...last}]);
 assert.match(identical,/2\.40 → 2\.10/);
 assert.match(identical,/2 meraní/);
 const conflictAgainstCurrent=render(history.history,{
-  betting:{odds_source:'propline'},match_winner_market:{...sameSourceMarket,captured_at:last.captured_at},
+  betting:{odds_source:'propline'},match_winner_market:{...sameSourceMarket,captured_at:last.observed_at,odds_price_at:last.captured_at},
 });
 assert.match(conflictAgainstCurrent,/2\.40/);
 assert.doesNotMatch(conflictAgainstCurrent,/market-trend-chart|2\.10|3\.00/);

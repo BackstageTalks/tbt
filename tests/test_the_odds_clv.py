@@ -98,6 +98,7 @@ def _snapshot(captured, price_a, price_b):
                 "key": "book",
                 "markets": [{
                     "key": "h2h",
+                    "last_update": captured.isoformat(),
                     "outcomes": [
                         {"name": "Player A", "price": price_a},
                         {"name": "Player B", "price": price_b},
@@ -207,3 +208,73 @@ def test_report_rejects_late_live_and_request_only_quotes():
     unavailable["events"][0]["bookmakers"][0]["markets"][0]["isLive"] = True
     del legacy["events"][0]["observed_at"]
     assert _book_observations([late, unavailable, legacy]) == []
+
+
+def test_report_requires_fresh_source_clock_against_receipt_and_does_not_guess():
+    from the_odds_clv_report import _book_observations
+
+    observed = datetime(2026, 9, 30, 13, 30, tzinfo=timezone.utc)
+
+    def form(update):
+        snapshot = _snapshot(observed, 2.0, 1.8)
+        event = snapshot["events"][0]
+        # Request and receipt differ; freshness must not be measured at request.
+        event["captured_at"] = (observed - timedelta(seconds=10)).isoformat()
+        book = event["bookmakers"][0]
+        book["last_update"] = observed.isoformat()
+        book["markets"][0]["last_update"] = update
+        return snapshot
+
+    boundary = observed - timedelta(minutes=15)
+    for clock in (observed - timedelta(hours=5), boundary - timedelta(seconds=1), observed + timedelta(seconds=1)):
+        assert _book_observations([form(clock.isoformat())]) == []
+    for malformed in (None, "", "garbage", "2026-09-30T13:29:00", 123):
+        assert _book_observations([form(malformed)]) == []
+    [row] = _book_observations([form(boundary.isoformat())])
+    assert (row["source_updated_at"], row["observed_at"]) == (boundary, observed)
+
+    fallback = form(None)
+    book = fallback["events"][0]["bookmakers"][0]
+    del book["markets"][0]["last_update"]
+    book["last_update"] = (observed - timedelta(minutes=7)).isoformat()
+    assert _book_observations([fallback])[0]["source_updated_at"] == observed - timedelta(minutes=7)
+    del book["last_update"]
+    assert _book_observations([fallback]) == []
+
+
+def test_report_uses_source_time_but_classifies_entry_by_receipt_without_lookahead():
+    kickoff = datetime(2026, 9, 30, 14, tzinfo=timezone.utc)
+    issue = kickoff - timedelta(hours=1)
+    after_issue = _snapshot(issue + timedelta(seconds=12), 1.95, 1.85)
+    book = after_issue["events"][0]["bookmakers"][0]
+    quote_source = issue - timedelta(minutes=5)
+    book["markets"][0]["last_update"] = quote_source.isoformat()
+    close = _snapshot(kickoff - timedelta(minutes=20), 1.80, 2.00)
+    ledger = [{
+        "event_id": "blinq-event", "scheduled_at": kickoff.isoformat(), "issued_at": issue.isoformat(),
+        "winner_id": "a", "player1": {"id": "a", "name": "Player A"}, "player2": {"id": "b", "name": "Player B"},
+    }]
+    [entry] = evaluate([after_issue, close], ledger)["blinq_examples"]
+    assert entry["issue_sample_time"] == quote_source.isoformat()
+    assert entry["issue_sample_observed_at"] == (issue + timedelta(seconds=12)).isoformat()
+    assert entry["issue_sample_relation"] == "post_issue_proxy"
+
+    # A physical receipt outside the explicit post-issue proxy window is
+    # ineligible even when the underlying source quote itself is fresh.
+    no_pre_issue = _snapshot(issue + timedelta(minutes=16), 1.95, 1.85)
+    no_pre_issue["events"][0]["bookmakers"][0]["markets"][0]["last_update"] = (issue + timedelta(minutes=2)).isoformat()
+    assert evaluate([no_pre_issue, close], ledger)["blinq_comparable_bookmaker_series"] == 0
+
+
+def test_report_counts_legacy_once_per_event_and_keeps_malformed_distinct():
+    from copy import deepcopy
+
+    observed = datetime(2026, 9, 30, 13, 30, tzinfo=timezone.utc)
+    legacy, malformed, good = (_snapshot(observed, 2.0, 1.8) for _ in range(3))
+    event = legacy["events"][0]
+    del event["observed_at"]
+    event["bookmakers"].append(deepcopy(event["bookmakers"][0]))
+    malformed["events"][0]["observed_at"] = "garbage"
+    report = evaluate([legacy, malformed, good])
+    assert report["legacy_unverified_receipt"] == 1
+    assert report["observation_rows"] == 1

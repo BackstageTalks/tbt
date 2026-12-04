@@ -172,5 +172,6 @@ def test_private_archive_gate_rejects_public_repo_before_remote_write(monkeypatc
         "full_name": "BackstageTalks/tbt-data", "private": False, "visibility": "public",
     })
     monkeypatch.setattr(collector, "github", lambda *_a, **_kw: pytest.fail("unexpected archive call"))
+    monkeypatch.setattr(collector, "prop", lambda *_a, **_kw: pytest.fail("unexpected provider call"))
     with pytest.raises(RuntimeError, match="not verified private"):
-        collector.save_snapshot("research/propline_clv/2026-10-07", {"events": []})
+        collector.main()

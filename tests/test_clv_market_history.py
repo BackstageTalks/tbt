@@ -45,6 +45,9 @@ def sample(*, p1="Karolina Muchova", p2="Rebecca Sramkova",
                 {"name": p2, "price": 1.8},
             ]}],
         }]
+    for book in books:
+        for market in book["markets"]:
+            market.setdefault("last_update", captured)
     return {
         "schema": 1, "events": [{
             "event_id": source_event_id, "home_team": p1,
@@ -246,7 +249,7 @@ def test_acceptance_rejects_late_missing_and_inverted_receipt(observed):
     assert quotes == []
 
 
-def test_receipt_is_the_history_time_and_legacy_rows_are_not_verified(monkeypatch):
+def test_source_is_history_time_and_legacy_rows_are_not_verified(monkeypatch):
     table = FakeTable()
     monkeypatch.setattr(clv, "_table", lambda *_: table)
     now = datetime(2026, 11, 2, 13, tzinfo=timezone.utc)
@@ -254,9 +257,10 @@ def test_receipt_is_the_history_time_and_legacy_rows_are_not_verified(monkeypatc
     body["events"][0]["observed_at"] = "2026-11-02T12:00:07Z"
     quotes, _ = clv.extract_verified_quotes(body, offer(), now=now)
     record, = quotes
-    assert record["captured_at"] == "2026-11-02T12:00:07+00:00"
+    assert record["captured_at"] == record["source_updated_at"] == "2026-11-02T12:00:00+00:00"
+    assert record["observed_at"] == "2026-11-02T12:00:07+00:00"
     legacy = {key: value for key, value in record.items()
-              if key not in {"observed_at", "scheduled_cutoff_at"}}
+              if key not in {"observed_at", "source_updated_at", "scheduled_cutoff_at"}}
     table.create_entity(clv._entity(legacy))
     assert clv.read_event_history("321", now=now) is None
     clv.persist_quotes([record])
@@ -273,7 +277,7 @@ def test_conflicting_same_time_points_and_ambiguous_source_are_not_stitched(monk
     clv.persist_quotes([quote, {**quote, "odds1": 2.2}])
     assert clv.read_event_history("321", now=now) is None
     later = "2026-11-02T12:01:00+00:00"
-    clv.persist_quotes([{**quote, "captured_at": later, "observed_at": later, "source_event_id": "654321"}])
+    clv.persist_quotes([{**quote, "captured_at": later, "source_updated_at": later, "observed_at": later, "source_event_id": "654321"}])
     assert clv.read_event_history("321", now=now) is None
 
 
@@ -288,3 +292,38 @@ def test_explicit_decimal_longshot_and_conflicting_units():
     market["odds_format"] = "american"
     assert not clv.extract_verified_quotes(body, offer(),
                                            now=datetime(2026, 11, 2, 13, tzinfo=timezone.utc))[0]
+
+
+def test_five_hour_old_quote_is_rejected_even_when_downloaded_before_start():
+    body = sample(captured="2026-11-02T14:58:58Z")
+    event = body["events"][0]
+    event["observed_at"] = "2026-11-02T14:59:00Z"
+    event["bookmakers"][0]["markets"][0]["last_update"] = "2026-11-02T09:59:00Z"
+    assert clv.extract_verified_quotes(body, offer(),
+                                      now=datetime(2026, 11, 2, 15, 5, tzinfo=timezone.utc))[0] == []
+
+
+@pytest.mark.parametrize("market_time,book_time,accepted", [
+    ("missing", "2026-11-02T14:44:00Z", True),
+    ("missing", "2026-11-02T14:43:59Z", False),
+    ("missing", None, False),
+    ("bad", "2026-11-02T14:58:00Z", False),
+    (None, "2026-11-02T14:58:00Z", False),
+    ("2026-11-02T14:59:01Z", None, False),
+])
+def test_source_clock_fallback_boundary_and_future(market_time, book_time, accepted):
+    body = sample(captured="2026-11-02T14:58:58Z")
+    event = body["events"][0]
+    event["observed_at"] = "2026-11-02T14:59:00Z"
+    book = event["bookmakers"][0]
+    book["last_update"] = book_time
+    market = book["markets"][0]
+    if market_time == "missing":
+        del market["last_update"]
+    else:
+        market["last_update"] = market_time
+    quotes, _ = clv.extract_verified_quotes(body, offer(), now=datetime(2026, 11, 2, 15, 5, tzinfo=timezone.utc))
+    assert bool(quotes) is accepted
+    if accepted:
+        assert quotes[0]["captured_at"] == "2026-11-02T14:44:00+00:00"
+        assert quotes[0]["observed_at"] == "2026-11-02T14:59:00+00:00"

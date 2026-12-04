@@ -82,3 +82,25 @@ def test_never_posts_late_or_unverified_receipt_to_legacy_receiver(monkeypatch):
     missing = event("value")
     del missing["observed_at"]
     assert collector.publish_detail_clv({"events": [late, missing]})["status"] == "no_eligible_h2h"
+
+
+def test_bridge_preserves_book_source_clock_and_explicit_decimal_format(monkeypatch):
+    monkeypatch.setenv("BLINQ_LIVE_WORKER_TOKEN", "offline-token")
+    monkeypatch.setenv("BLINQ_PUBLIC_BASE_URL", "https://blinq.example")
+    posted = []
+    def fake(*_a, **kwargs):
+        import json
+        posted.extend(json.loads(kwargs["payload"])["events"])
+        return {"ok": True, "accepted": 1, "verified": 1}
+    monkeypatch.setattr(collector, "request_json", fake)
+    row = event("top")
+    row["odds_format"] = "decimal"
+    row["bookmakers"][0]["last_update"] = "2026-11-02T11:55:00Z"
+    row["bookmakers"][0]["markets"][0]["outcomes"][0]["price"] = 11.5
+    collector.publish_detail_clv({"events": [row]})
+    assert posted[0]["odds_format"] == "decimal"
+    assert posted[0]["bookmakers"][0]["last_update"] == "2026-11-02T11:55:00Z"
+    assert posted[0]["bookmakers"][0]["markets"][0]["outcomes"][0]["price"] == 11.5
+    del row["odds_format"]
+    collector.publish_detail_clv({"events": [row]})
+    assert posted[1]["odds_format"] == "american"
