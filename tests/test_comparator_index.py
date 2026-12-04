@@ -68,3 +68,31 @@ def test_index_rejects_different_ids_with_same_verified_display_name(tmp_path):
             tmp_path / "nonexistent.sqlite3", directory,
             player1="id-1", player2="id-2", tour="atp",
         )
+
+
+def test_index_round_trips_feature_state_header_and_rejects_old_schema(tmp_path):
+    """#2061: flags and quality baselines must survive the index (ATP + WTA)."""
+    import sqlite3
+    from tbt.services.comparator_index import INDEX_SCHEMA, _encode
+    source = build_serving_artifact(_model(), _history(), now=NOW)
+    state = source["feature_state"]
+    state["independent_serve_return"] = True
+    state["independent_direct_rates"] = True
+    state["point_weighted_quality"] = True
+    state["quality_baselines"] = [
+        {"tour": tour, "surface": "hard", "field": field, "won": 610.0, "points": 1000.0}
+        for tour in ("atp", "wta") for field in ("serve_quality", "return_quality")
+    ]
+    db = tmp_path / "idx.sqlite3"
+    build_comparator_index(source, db)
+    directory = {"players": source["players"], "generated_at": source["generated_at"],
+                 "model_version": source["model"]["model_version"]}
+    actual = load_pair_artifact(db, directory, player1="a", player2="b", tour="atp")["feature_state"]
+    for key, value in state.items():
+        if key not in {"players", "h2h", "surface_h2h"}:
+            assert actual[key] == value, key
+    assert INDEX_SCHEMA == 4
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE metadata SET value=? WHERE key='schema'", (_encode(3),))
+    with pytest.raises(ComparatorIndexError, match="unsupported_index_schema"):
+        load_pair_artifact(db, directory, player1="a", player2="b", tour="atp")
