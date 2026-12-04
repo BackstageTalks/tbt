@@ -1,5 +1,6 @@
 import gzip
 import hashlib
+import io
 import json
 import sys
 from datetime import datetime, timedelta, timezone
@@ -380,3 +381,23 @@ def test_hist_js_marker_requires_full_event_proof_and_rejects_numeric_conflicts(
     elif change == 'mismatch-marker':
         m.provider_payload['_tbt_event_identity']['status'] = 'mismatch'
     assert itf.proof(m, r) is expected
+
+
+def test_quarantine_status_preserves_deployed_admin_wire_contract(monkeypatch):
+    pages, pair, read = staging_fixture([legacy_observation()])
+    todo, legacy = itf.classify_pending(pages, read=read)
+    result = itf.state(todo, NOW, enabled=False, legacy=legacy)
+    assert result['legacy_unprovable_assets'] == 1
+    assert result['oldest_legacy_unprovable_at'] is not None
+    monkeypatch.setenv('BLINQ_SHARED_API_BUDGET_URL', 'https://example.invalid/api/v1/internal/api-budget/reserve')
+    monkeypatch.setenv('BLINQ_SHARED_API_BUDGET_TOKEN', 'synthetic-only')
+    captured = []
+    def open_status(req, timeout):
+        captured.append(json.loads(req.data))
+        return io.BytesIO(json.dumps({'stored': True, 'observed_at': result['observed_at']}).encode())
+    monkeypatch.setattr(itf.urllib.request, 'build_opener', lambda *args: SimpleNamespace(open=open_status))
+    itf.publish_status(result)
+    assert captured == [{k: result[k] for k in ('schema', 'status', 'auto_enabled',
+                         'pending_assets', 'oldest_pending_at', 'observed_at')}]
+    assert captured[0]['status'] == 'clear'
+    assert result['legacy_unprovable_assets'] == 1

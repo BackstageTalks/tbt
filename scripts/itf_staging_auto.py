@@ -564,7 +564,12 @@ def publish_status(result):
     token = os.environ['BLINQ_SHARED_API_BUDGET_TOKEN']
     if not token:
         raise ValueError('Worker credential missing')
-    req = urllib.request.Request(endpoint, method='POST', data=json.dumps(result).encode(),
+    # The deployed private Admin endpoint accepts exactly the v1 envelope.
+    # Preserve the full quarantine summary in CLI/status JSON, without breaking
+    # telemetry or silently changing the existing backend schema.
+    wire = {k: result[k] for k in ('schema', 'status', 'auto_enabled', 'pending_assets',
+                                   'oldest_pending_at', 'observed_at')}
+    req = urllib.request.Request(endpoint, method='POST', data=json.dumps(wire).encode(),
                                  headers={'X-Blinq-Worker-Token': token, 'Content-Type': 'application/json'})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=15) as response:
         saved = json.load(response)
