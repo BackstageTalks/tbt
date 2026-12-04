@@ -99,3 +99,20 @@ def test_section_policy_stays_explicit(monkeypatch):
     assert value_level_ok(challenger) and not value_level_ok(female)
     monkeypatch.delenv("TBT_VALUE_LEVELS")
     assert not value_level_ok(female)
+
+
+def test_no_new_itf_df_or_sg_publications(monkeypatch):
+    from datetime import datetime, timezone
+    from tbt.services.ace_selection import eligible_projection
+    from tbt.services import sg_selection
+    row = {"tour":"atp","competition":"ITF Men","tournament":"M25 Example",
+           "player1":{"id":"11"},"player2":{"id":"22"}}
+    monkeypatch.setenv("TBT_ACE_MIN_STAT_MATCHES","10")
+    assert eligible_projection(row, "aces", (20,20))
+    assert not eligible_projection(row, "double_faults", (20,20))
+    monkeypatch.setattr(sg_selection, "_history_index", lambda *args: ({},{},0,{}))
+    def unexpected(*args, **kwargs):
+        raise AssertionError("ITF SG must stop before projection")
+    monkeypatch.setattr(sg_selection, "infer_best_of", unexpected)
+    cards, _ = sg_selection.select_sg_picks([], [row], now=datetime(2026,12,4,tzinfo=timezone.utc))
+    assert cards == []

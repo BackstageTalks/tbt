@@ -152,7 +152,7 @@ def _mapping(value):
 
 def _native_id(value):
     text = str(value).strip() if type(value) in (str, int) else ""
-    return text if re.fullmatch(r"[1-9]\d*", text) else ""
+    return text if re.fullmatch(r"[1-9][0-9]*", text) else ""
 
 
 def _full_name(value):
@@ -179,7 +179,7 @@ def native_itf_event_identity(raw, tour, category_id, *, labels=()):
     if str(raw.get("matchType") or raw.get("eventType") or "").casefold() in {
             "team", "tie", "doubles", "double", "mixed doubles"}:
         return None
-    event_ids = [_native_id(raw[k]) for k in ("id", "eventId", "event_id", "_tbt_provider_event_id")
+    event_ids = [_native_id(raw[k]) for k in ("id", "eventId", "event_id", "_tbt_provider_event_id", "provider_event_id")
                  if raw.get(k) not in (None, "")]
     if not event_ids or not event_ids[0] or len(set(event_ids)) != 1:
         return None

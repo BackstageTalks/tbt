@@ -724,6 +724,9 @@ def eligible_projection(row, market, samples, *, shadow=False):
     from .top_policy import competition_group
     if min(samples) < minimum_stat_matches():
         return False
+    # C-037 opens ITF for ESÁ/Viac Es, not new DF offers.
+    if market == "double_faults" and not shadow and competition_group(row) == "ITF":
+        return False
     qualifying = any("qual" in str(row.get(key) or "").lower() for key in ("round_name", "round", "tournament"))
     return (market != "double_faults" or shadow or qualifying
             or os.getenv("TBT_DF_ATP_WTA_ENABLED", "").lower() == "true"
