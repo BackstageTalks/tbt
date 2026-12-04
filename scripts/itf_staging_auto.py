@@ -176,7 +176,12 @@ def batch_kind(report, batch):
         return 'unknown'
     try:
         last = date.fromisoformat(report['last_complete_week'])
-        if any(date.fromisoformat(row['week']) > last for row in batch):
+        # A budget stop persisted the rows of one partially collected week
+        # after last_complete_week (seen in 4 of the 17 real batches). Allow
+        # exactly that week; anything later stays unknown. Quarantine never
+        # imports, so this cannot admit unproven data.
+        limit = last + timedelta(days=7) if report.get('stopped') == 'budget' else last
+        if any(date.fromisoformat(row['week']) > limit for row in batch):
             return 'unknown'
     except (KeyError, TypeError, ValueError):
         return 'unknown'

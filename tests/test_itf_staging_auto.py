@@ -401,3 +401,18 @@ def test_quarantine_status_preserves_deployed_admin_wire_contract(monkeypatch):
                          'pending_assets', 'oldest_pending_at', 'observed_at')}]
     assert captured[0]['status'] == 'clear'
     assert result['legacy_unprovable_assets'] == 1
+
+
+@pytest.mark.parametrize('stopped,next_weeks,expected', [
+    ('budget', 7, 'legacy'),     # real shape: one partial week persisted after a budget stop
+    ('budget', 14, 'pending'),   # more than one extra week is not explained
+    (None, 7, 'pending'),        # without a budget stop, no extra week is allowed
+])
+def test_budget_stop_partial_week_is_quarantined_only_within_one_week(stopped, next_weeks, expected):
+    from datetime import date, timedelta
+    late = legacy_observation()
+    late['week'] = (date(2022, 1, 3) + timedelta(days=next_weeks)).isoformat()
+    changes = {'stopped': stopped} if stopped else {}
+    pages, pair, read = staging_fixture([legacy_observation(), late], report_changes=changes)
+    todo, legacy = itf.classify_pending(pages, read=read)
+    assert (legacy == [pair] and todo == []) if expected == 'legacy' else (todo == [pair] and legacy == [])
