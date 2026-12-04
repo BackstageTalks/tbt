@@ -1419,8 +1419,15 @@ class RapidTennisClient:
             if not eligible(tour, category_id=category_id, labels=(category_name,)):
                 continue
 
+            # Team cups (Davis/BJK) mix country-vs-country ties with rubbers;
+            # their individual-player checks run only for the prospective
+            # slate, so they never enter canonical history (Codex review #2076).
+            if historical and team_cup_tour(category_name):
+                continue
             for raw in self.category_events(category_id, day):
                 if not self._is_singles_event(raw):
+                    continue
+                if historical and team_cup_tour(category_name, self._event_text(raw)):
                     continue
 
                 event_tour = self._event_tour(

@@ -5,3 +5,5 @@
 **Riziko:** viac API požiadaviek pri historickom príjme (Challenger, WTA 125); v rámci existujúcich limitov, vlastník potvrdil prioritu dát pred šetrením kvóty. Výber, kurzy, KPI ani vydané tipy sa nemenia; výsledky dopĺňa existujúci `reconcile_ledger()`.
 **Overenie po nasadení:** ďalší denný beh musí vyhodnotiť tipy od 22. 11.; ak lookback nepokryje celé obdobie, jednorazový beh so `--start 2026-11-22`.
 **Rollback:** revert tohto PR.
+
+**Doplnok (Codex review P1, dc693e17):** Davis/BJK Cup sa z historického príjmu vynechávajú. Kontroly jednotlivcov a zápasov krajín bežia len pre ponuku, takže by do CDB mohli preniknúť ID krajín. Challenger a WTA 125 ostávajú. Testy 180 passed.

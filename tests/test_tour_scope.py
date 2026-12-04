@@ -161,4 +161,7 @@ def test_historical_scope_matches_offer_scope_so_issued_picks_settle():
     visited.clear()
     client.matches_for_day("atp", day, historical=False)
     client.matches_for_day("wta", day, historical=False)
-    assert historical == visited == [72, 82001, 3, 871, 82002, 6]
+    assert visited == [72, 82001, 3, 871, 82002, 6]
+    # Team cups stay out of canonical history: country ties and rubbers
+    # are validated only for the prospective slate (Codex review #2076).
+    assert historical == [72, 3, 871, 6]
