@@ -123,7 +123,7 @@ jobs:
           assert request.get("expected_provider_quarantine") == 0
           assert counts.get("conflicting_rate_pairs_quarantined",0) == request.get("expected_quarantined_conflicting_pairs"), "Quarantine count drift"
           assert set(map(int,report["changed_years"])) <= set(map(int,request["expected_changed_years"])), "Staged years widened unexpectedly"
-          assert counts["examined"] >= 993759, "CDB row-count regression"
+          __import__("cdb_row_floor").check(counts["examined"], "CDB row-count regression")
           assert counts.get("conflicting_rate_pairs_quarantined",0) >= 0
           assert counts.get("new_stat_values",0) >= counts.get("staged_matches",0)
           assert counts.get("staged_matches",0) < counts["examined"]
