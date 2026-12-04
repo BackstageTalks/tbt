@@ -125,16 +125,6 @@ jobs:
             --out "$RUNNER_TEMP/blinq-fortuna-market-coverage.json" \
             --summary "$GITHUB_STEP_SUMMARY" --record-first
 
-      - name: Upload aggregate Fortuna market coverage
-        if: ${{ steps.fortuna_market_coverage.outcome == 'success' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: fortuna-market-coverage-${{ steps.day.outputs.date }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/blinq-fortuna-market-coverage.json
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Verify private Fortuna detail inventory
         if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
         continue-on-error: true
