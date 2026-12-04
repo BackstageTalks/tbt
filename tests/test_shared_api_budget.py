@@ -671,3 +671,87 @@ def test_direct_runtime_persistent_busy_slot_fails_closed_without_daily_spend(mo
         shared_budget.reserve("match", now=NOW)
     assert attempts == [0] * 12
     assert table.version == 0
+
+
+class _FakeShared:
+    def __call__(self, *a, **k):
+        return None
+
+    def close(self):
+        pass
+
+
+def _header_client(monkeypatch, responses):
+    monkeypatch.setenv("BLINQ_PROVIDER_REQUEST_RESERVE", "500")
+    monkeypatch.setenv("BLINQ_REQUIRE_PROVIDER_RATE_LIMIT_HEADER", "true")
+    client = RapidTennisClient(Settings(rapidapi_key="test"))
+    client.client.close()
+    seq = iter(responses)
+    client.client = httpx.Client(transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, headers=next(seq), json={"events": []})))
+    client._throttle = lambda: None
+    client.request_limit = 10000
+    return client
+
+
+def test_missing_header_tolerated_only_with_shared_budget_and_bounded(monkeypatch):
+    # T24 4. 12.: one response without the header stopped a whole collection
+    # at 71/15 000 although every request was reserved in the shared budget.
+    client = _header_client(monkeypatch, [{}, {}, {}])
+    client.request_budget = client._shared_reservation = _FakeShared()  # shared ledger active
+    try:
+        assert client.live_events() == []
+        assert client.live_events() == []
+        with pytest.raises(RequestBudgetExceeded, match="remaining header missing"):
+            client.live_events()  # third consecutive miss still stops
+    finally:
+        client.close()
+
+
+def test_local_only_budget_never_relaxes_header_guard(monkeypatch):
+    # Codex review #2086 P1: LocalRequestBudget is not a shared reservation.
+    client = _header_client(monkeypatch, [{}])
+    client.request_budget = lambda *a, **k: None
+    client._shared_reservation = None
+    try:
+        with pytest.raises(RequestBudgetExceeded, match="remaining header missing"):
+            client.live_events()
+    finally:
+        client.close()
+
+
+def test_tolerated_miss_debits_last_known_remaining(monkeypatch):
+    # Codex review #2086 P2: 1501 left with reserve 1500 -> one headerless
+    # request uses the last unit and the pre-request guard stops the next.
+    monkeypatch.setenv("BLINQ_PROVIDER_REQUEST_RESERVE", "1500")
+    client = _header_client(monkeypatch, [{"x-ratelimit-requests-remaining": "1501"}, {}, {}])
+    monkeypatch.setenv("BLINQ_PROVIDER_REQUEST_RESERVE", "1500")
+    client.request_budget = client._shared_reservation = _FakeShared()
+    try:
+        assert client.live_events() == []
+        assert client.live_events() == []
+        assert client.rate_limit_remaining == 1500
+        with pytest.raises(RequestBudgetExceeded):
+            client.live_events()
+    finally:
+        client.close()
+
+
+def test_header_presence_resets_tolerance_and_low_remaining_never_tolerated(monkeypatch):
+    client = _header_client(monkeypatch, [{}, {"x-ratelimit-requests-remaining": "9000"}, {}, {}])
+    client.request_budget = client._shared_reservation = _FakeShared()
+    try:
+        for _ in range(4):
+            assert client.live_events() == []
+    finally:
+        client.close()
+    low = _header_client(monkeypatch, [{"x-ratelimit-requests-remaining": "600"}, {}])
+    low.request_budget = low._shared_reservation = _FakeShared()
+    low.rate_limit_remaining = None
+    try:
+        assert low.live_events() == []
+        low.rate_limit_remaining = 400  # last known below the 500 reserve
+        with pytest.raises(RequestBudgetExceeded):
+            low.live_events()
+    finally:
+        low.close()
