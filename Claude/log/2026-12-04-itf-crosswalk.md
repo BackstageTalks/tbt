@@ -8,3 +8,5 @@
 **Testy:** 4 nové (crosswalk ≥ 2 udalosti a bijekcia, odmietnutie mena/víťaza/úrovne, použitie len s presnými menami, čiastočný receipt); ITF + writer-lock 73 passed; celá sada 6968 passed, 3 failed (Firestore, padajú rovnako na main).
 **Riziko:** zápis do CDB len cez existujúci chránený import (zámok, prewrite, readback, nulový druhý beh) a až po zapnutí `BLINQ_ITF_AUTO_IMPORT` vlastníkom. Najprv dry-run.
 **Rollback:** revert tohto PR.
+
+**Doplnok (Codex review #2078):** P1: dôkaz pre crosswalk sa započíta iba ak zápas existuje v aktuálnom CDB, staged identita sa presne zhoduje s `canonical_identity` a provider udalosť patrí jedinému zápasu (rovnaké pravidlá ako import). P2: potvrdené dávky v novom formáte sa načítajú ako dôkaz len na čítanie, takže mapovanie po receipte nezmizne; importujú sa naďalej len nepotvrdené dávky. Reálna dávka: 210 párov, 2 279 riadkov (bez zmeny). Nový test P1; ITF testy passed.

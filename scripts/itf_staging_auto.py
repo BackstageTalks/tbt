@@ -301,7 +301,7 @@ def verified_event(identity, raw, crosswalk=None):
         return None
 
 
-def build_crosswalk(rows, *, min_events=2):
+def build_crosswalk(rows, *, matches=None, owners=None, min_events=2):
     """Provider player ID -> canonical player ID, proven only by evidence.
 
     Evidence = one staged row whose source event has exact full names of both
@@ -313,8 +313,23 @@ def build_crosswalk(rows, *, min_events=2):
     """
     evidence = defaultdict(lambda: defaultdict(set))
     canonical_seen = set()
+    rows = list(rows)
+    event_mids = defaultdict(set)
+    for row in rows:
+        event_mids[str(row.get('provider_event_id') or '')].add(str(row.get('match_id') or ''))
     for row in rows:
         identity, raw = row.get('canonical_identity') or {}, row.get('source_event') or {}
+        mid, eid = str(row.get('match_id') or ''), str(row.get('provider_event_id') or '')
+        # Evidence must agree with the authoritative canonical snapshot and
+        # own its provider event uniquely (Codex review #2078 P1).
+        if matches is not None:
+            match = matches.get(mid)
+            if match is None or identity != canonical_identity(match):
+                continue
+            if set((owners or {}).get(eid, ())) - {mid} or len(event_mids[eid]) != 1:
+                continue
+            if str(raw.get('id')) != eid:
+                continue
         try:
             pid = [str(raw['homeTeam']['id']), str(raw['awayTeam']['id'])]
             c_ids = [str(identity['player1_id']), str(identity['player2_id'])]
@@ -540,10 +555,24 @@ def prepare(root, history, *, include_all=False):
     pages = release_assets()
     candidates = inventory(pages)[0] if include_all else unreceipted(pages)
     pairs, legacy, rows = import_batches(candidates)
-    wanted = {str(r.get('match_id') or '') for _, r in rows}
+    # Receipted current-format batches stay read-only crosswalk evidence so a
+    # mapping never disappears after its batch is receipted (review #2078 P2).
+    candidate_keys = {key(p) for p in pairs}
+    evidence_rows = [r for _, r in rows]
+    for pair in inventory(pages)[0]:
+        if key(pair) in candidate_keys:
+            continue
+        try:
+            report, batch = read_batch(pair)
+        except Exception:
+            continue
+        if batch_kind(report, batch) == 'current':
+            evidence_rows.extend(batch)
+    wanted = {str(r.get('match_id') or '') for _, r in rows} | {
+        str(r.get('match_id') or '') for r in evidence_rows}
     matches = {}
     owners = defaultdict(set)
-    wanted_events = {str(r.get('provider_event_id') or '') for _, r in rows}
+    wanted_events = {str(r.get('provider_event_id') or '') for r in evidence_rows}
     for year in importer._years(history):
         for m in importer._year(history, year):
             raw = m.provider_payload or {}
@@ -561,7 +590,7 @@ def prepare(root, history, *, include_all=False):
             return _parse_verified_statistics(raw, orientation)
         except ProviderError as exc:
             raise ValueError('Provider statistics invalid') from exc
-    crosswalk = build_crosswalk(r for _, r in rows)
+    crosswalk = build_crosswalk(evidence_rows, matches=matches, owners=owners)
     filtered, counts = prepare_rows(rows, matches, ALLOWED, rates, conflict_family, parse, owners, crosswalk)
     for pair in pairs:
         counters = counts.setdefault(key(pair), {})

@@ -525,3 +525,17 @@ def test_partial_receipt_is_valid_only_with_matching_status():
     body = json.dumps(partial).encode()
     r = asset("itf-import-receipt-" + itf.key(pair) + ".json", body, 3)
     assert itf.pending([[a], [b, r]], read=lambda _: body) == []
+
+
+def test_crosswalk_ignores_evidence_rejected_by_canonical_snapshot():
+    # Codex review #2078 P1: missing/stale canonical matches or contested
+    # events must not authorize a mapping.
+    rows = [_xw_row(1, ["11", "500"], ["11", "hist-a"]),
+            _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"))]
+    for i, row in enumerate(rows):
+        row["match_id"] = f"m{i}"; row["provider_event_id"] = row["source_event"]["id"]
+    assert itf.build_crosswalk(rows) == {"500": "hist-a"}  # no snapshot given
+    assert itf.build_crosswalk(rows, matches={}, owners={}) == {}  # matches missing
+    real = match()
+    stale = {"m0": real, "m1": real}  # canonical identity differs from staged rows
+    assert itf.build_crosswalk(rows, matches=stale, owners={}) == {}
