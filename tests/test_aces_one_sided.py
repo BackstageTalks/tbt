@@ -73,3 +73,12 @@ def test_cached_capture_report_is_not_retimed(monkeypatch):
     assert a[0]["captured_at"] == "2026-11-01T10:00:00+00:00"
     a, _, report = enrich_projection_odds(object(), [card()], [], prefetched_payloads=payload)
     assert report["one_sided"] is False and a[0]["price_status"] == "projection_only"
+
+
+def test_wrong_event_echo_in_cached_payload_rejected(monkeypatch):
+    monkeypatch.delenv("TBT_ACES_CUSHION_RULE", raising=False)
+    payload = {"123": {"eventId": "999", "rows": [quote()]}}
+    a, _, report = enrich_projection_odds(object(), [card()], [], prefetched_payloads=payload,
+                                          prefetched_at={"123": CAP})
+    assert report["one_sided"] is False
+    assert a[0]["price_status"] == "projection_only"

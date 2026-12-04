@@ -337,6 +337,15 @@ def _strict_single_ace_options(payload, card, selected_name, selected_id):
     event = str(card.get("event_id") or "").strip()
     if not event:
         return []
+    # The winner reader can leave a rejected wrong-event payload in its cache.
+    if isinstance(payload, dict) and any(
+            str(payload[k]) != event for k in ("eventId", "event_id")
+            if payload.get(k) is not None):
+        return []
+    if isinstance(payload, dict) and any(
+            str(payload[k]) != "1" for k in ("providerId", "provider_id")
+            if payload.get(k) is not None):
+        return []
     allowed = {subject + " total aces", subject + " aces",
                "total aces " + subject, "player aces " + subject,
                subject + " player aces"}
@@ -373,7 +382,9 @@ def _strict_single_ace_options(payload, card, selected_name, selected_id):
         if any(str(raw[k]) != "1" for k in ("providerId", "provider_id") if raw.get(k) not in (None, "")):
             invalid.add(name)
             continue
-        if _over_under(_outcome_text(raw), raw) != side:
+        codes = [_normal(raw[k]) for k in ("choiceCode", "choice_code", "outcomeCode", "outcome_code", "type")
+                 if raw.get(k) not in (None, "")]
+        if any(c in {"o", "over", "u", "under"} and c not in {side, side[0]} for c in codes):
             invalid.add(name)
             continue
         # Reject explicit post-start or future quote metadata later in timing check.
@@ -405,7 +416,9 @@ def _attach_single_ace(card, payload, captured_at, provider_id, selected_name, s
     start = _strict_clock(card.get("scheduled_at"))
     if (provider_id != 1 or capture is None or start is None or
             not capture < start or capture > datetime.now(timezone.utc) or
-            card.get("issued_at") or card.get("publication_status") == "published"):
+            card.get("issued_at") or card.get("publication_status") == "published"
+            or _normal(card.get("status")) in {"live", "in progress", "started", "finished",
+                                               "retired", "walkover", "cancelled", "canceled"}):
         return out, False, "one_sided_unverified_capture"
     eligible = []
     for side, option, raw in _strict_single_ace_options(payload, card, selected_name, selected_id):
