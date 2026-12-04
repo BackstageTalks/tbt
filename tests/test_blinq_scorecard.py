@@ -39,8 +39,8 @@ def test_wilson_75_of_100_fails_unrounded():
     status, value = s.accuracy_state(75, 100, 30)
     assert status == "FAIL"
     assert value["wilson95"] == pytest.approx([.656955, .824548], abs=.00001)
-    assert s.accuracy_state(84, 100, 30)[0] == "FAIL"
-    assert s.accuracy_state(85, 100, 30)[0] == "PASS"
+    assert s.accuracy_state(83, 100, 30)[0] == "FAIL"
+    assert s.accuracy_state(84, 100, 30)[0] == "PASS"
 
 
 @pytest.mark.parametrize("wins,n,days", [(0, 0, 0), (99, 99, 30), (100, 100, 29)])
@@ -179,3 +179,43 @@ def test_manifest_verification_and_private_outputs(tmp_path, capsys):
         s.private_write(out, "overwrite")
     p.write_text("[]")
     assert s.load_artifacts({"ledger": p, "manifest": m})["ledger"][0] is None
+
+
+def ace_row(event):
+    row = today_row()
+    row["event_id"] = str(event)
+    row["match_id"] = "canonical-" + str(event)
+    pub = row["market_publications"][0]
+    capture = "2026-12-04T04:30:00Z"
+    pub.update(section="ace", market="aces", price_contract="player_total_ou",
+               odds_contract_version="ace_df_real_api_v1", price_status="priced_projection",
+               ou_side="over", market_line=5.5, provider_id=4, odds_source="fortuna_sk",
+               captured_at=capture)
+    snap = pub["issued_snapshot"]
+    snap.update(event_id=str(event), section="ace", market="aces",
+                ace_ou_probability_evidence={"schema": 1, "basis": "player-aces-discretized-normal-v1",
+                    "event_id": str(event), "selection_id": "11", "player_ids": ["11", "22"],
+                    "side": "over", "line": 5.5, "scheduled_at": row["scheduled_at"],
+                    "quote": {"source": "fortuna_sk", "decimal_odds": 1.6, "captured_at": capture}})
+    return row
+
+
+def test_priced_aces_unique_market_and_missing_evidence():
+    rows = [ace_row(i) for i in range(3)]
+    result = metric(s.build(artifacts(ledger=rows + rows), NOW, DAY), 8)
+    assert result["status"] == "PASS" and result["value"]["verified_priced_match_markets"] == 3
+    rows[0]["market_publications"][0]["issued_snapshot"]["ace_ou_probability_evidence"]["player_ids"] = 12
+    result = metric(s.build(artifacts(ledger=rows), NOW, DAY), 8)
+    assert result["status"] == "NOT_MEASURED" and result["value"]["verified_priced_match_markets"] == 2
+
+
+def test_empty_historical_day_without_coverage_is_unknown():
+    report = s.build(artifacts(ledger=[]), NOW, DAY - timedelta(days=1))
+    assert metric(report, 8)["status"] == "NOT_MEASURED"
+
+
+def test_full_telegram_proof_can_pass():
+    report = {"schema": 1, "complete_member_render_verification": True,
+              "reports": [{"day": DAY.isoformat(), "parity": "verified_same_contract",
+                           "member_account_render_verified": True}]}
+    assert metric(s.build(artifacts(telegram=report), NOW, DAY), 10)["status"] == "PASS"

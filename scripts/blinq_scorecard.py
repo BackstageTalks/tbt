@@ -65,7 +65,10 @@ def nat(value):
 
 
 def number(value):
-    return type(value) in (int, float) and math.isfinite(value)
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def odds(value):
@@ -276,7 +279,8 @@ def confirmed(row):
               "market": row["market"], "selection_id": row["selection"]}
     if any(identity(snap.get(k)) != v for k, v in fields.items()):
         return {}
-    if odds(pub.get("odds")) != odds(snap.get("odds")):
+    price = odds(pub.get("odds"))
+    if price is None or price != odds(snap.get("odds")):
         return {}
     schedule = clock(snap.get("scheduled_at"))
     if schedule is None or schedule != clock(rec.get("scheduled_at")):
@@ -334,6 +338,9 @@ def ace_quote(row, snap):
     capture = clock(quote.get("captured_at"))
     scheduled = clock(snap.get("scheduled_at"))
     line = pub.get("market_line")
+    evidence_players = ev.get("player_ids")
+    if not isinstance(evidence_players, list) or len(evidence_players) != 2:
+        return False
     return (bool(snap) and row["market"] == "aces"
             and pub.get("price_contract") == "player_total_ou"
             and pub.get("odds_contract_version") == "ace_df_real_api_v1"
@@ -342,7 +349,9 @@ def ace_quote(row, snap):
             and 0 <= line <= 100 and line * 2 == int(line * 2)
             and ev.get("schema") == 1 and identity(ev.get("event_id")) == row["event"]
             and identity(ev.get("selection_id")) == row["selection"]
-            and set(map(identity, ev.get("player_ids") or [])) == player_ids(row)
+            and set(map(identity, evidence_players)) == player_ids(row)
+            and ev.get("basis") == "player-aces-discretized-normal-v1"
+            and clock(ev.get("scheduled_at")) == scheduled
             and len(player_ids(row)) == 2 and row["selection"] in player_ids(row)
             and ev.get("side") == pub.get("ou_side") and ev.get("line") == line
             and quote.get("source") in {"rapidapi", "propline", "fortuna_sk"}
@@ -512,7 +521,8 @@ def build(a, as_of, end):
         # an unfinished day, invalid rows or unknown contracts cannot prove failure.
         if count >= 3:
             result[8] = criterion(8, "PASS", value, source(a, "ledger", "starts"))
-        elif end < as_of.astimezone(ZONE).date() and not ace_unknown and not invalid["ace"] and not invalid["ledger"]:
+        elif (today and end < as_of.astimezone(ZONE).date() and not ace_unknown
+              and not invalid["ace"] and not invalid["ledger"]):
             result[8] = criterion(8, "FAIL", value, source(a, "ledger", "starts"))
         else:
             result[8] = unavailable(8, a, ["ledger", "starts"], "complete day or all price contracts not yet proven", value=value)
@@ -531,6 +541,11 @@ def build(a, as_of, end):
     scoped = [r for r in reports if isinstance(r, dict) and r.get("day") == end.isoformat()] if isinstance(reports, list) else []
     if telegram.get("schema") == 1 and len(scoped) == 1 and scoped[0].get("parity") == "mismatch":
         result[10] = criterion(10, "FAIL", {"days_with_disagreement": 1}, source(a, "telegram"))
+    elif (telegram.get("schema") == 1 and len(scoped) == 1
+          and scoped[0].get("parity") == "verified_same_contract"
+          and telegram.get("complete_member_render_verification") is True
+          and scoped[0].get("member_account_render_verified") is True):
+        result[10] = criterion(10, "PASS", {"days_with_disagreement": 0}, source(a, "telegram"))
     else:
         result[10] = unavailable(10, a, ["telegram"],
             "same-day issued identity/results parity and complete independent member render required",
