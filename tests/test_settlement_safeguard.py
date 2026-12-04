@@ -2,6 +2,9 @@
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from pathlib import Path
+
+import pytest
 
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.services import settlement_safeguard as s
@@ -71,7 +74,8 @@ def test_cap_and_budget_fail_closed():
     assert len(e) == 200 and list(reasons.values()).count("event_cap_reached") == 5
     p = Provider(exhausted=True)
     e, reasons, report = s.collect(p, rows, [], NOW)
-    assert report["attempted_events"] == 1 and report["budget_stopped"]
+    assert report["attempted_events"] == 0 and report["budget_stopped"]
+    assert report["budget_refused"] == 1 and report["requests_used"] == 0
     assert not p.calls and not e and set(reasons.values()) == {"shared_budget_exhausted"}
     print("synthetic: cap=200/205, budget_exhausted=fail_closed")
 
@@ -82,13 +86,13 @@ def test_void_boundary_no_invented_result_and_idempotence():
     original = deepcopy(settled)
     rows = [older, edge, younger, settled]
     _, reasons, _ = s.collect(Provider(final=False), rows, [], NOW)
-    assert s.void_unresolved(rows, NOW, reasons) == 2
+    assert s.void_unresolved(rows, NOW, reasons, morning_refresh=True) == 2
     assert older["result"]["status"] == "void"
     assert older["result"]["reason"] == "void_unresolved"
     assert older["result"]["correct"] is None
     assert "winner_id" not in older["result"]
     assert younger["result"] is None and settled == original
-    assert s.void_unresolved(rows, NOW, reasons) == 0
+    assert s.void_unresolved(rows, NOW, reasons, morning_refresh=True) == 0
     print("synthetic: void_unresolved=2, already_settled_untouched=1, repeat=0")
 
 
@@ -100,7 +104,7 @@ def test_publications_and_conflict():
     r["market_publications"] = [pub, {**pub, "market": "games", "issued_at": None}]
     p = Provider(final=False)
     _, reasons, _ = s.collect(p, [r], [], NOW)
-    assert s.void_unresolved([r], NOW, reasons) == 1
+    assert s.void_unresolved([r], NOW, reasons, morning_refresh=True) == 1
     assert pub["result"]["staked_units"] == 0
     assert "excluded_reason" not in pub
     assert r["market_publications"][1]["result"] is None
@@ -122,13 +126,69 @@ def test_actual_engine_reconciliation_and_late_verified_result():
     evidence, reasons, _ = s.collect(p, [r], [final], NOW)
     resolved = reconcile_ledger([r], [], s.settlement_history([], evidence), NOW)
     assert resolved[0]["result"]["correct"] is True
-    assert s.void_unresolved(resolved, NOW, reasons) == 0
+    assert s.void_unresolved(resolved, NOW, reasons, morning_refresh=True) == 0
     assert not p.calls
     missing = deepcopy(r)
-    assert s.void_unresolved([missing], NOW, {"123": "no_verified_result"}) == 1
+    assert s.void_unresolved([missing], NOW, {"123": "provider_result_or_statistics_unavailable"}, morning_refresh=True) == 1
     later = NOW + timedelta(hours=2)
     corrected = reconcile_ledger([missing], [], [final], later)[0]["result"]
     assert corrected["correct"] is True
     assert corrected["winner_id"] == "10"
     assert "unresolved_reason" not in corrected and "reason" not in corrected
     assert corrected["settled_at"] == later.isoformat()
+
+
+@pytest.mark.parametrize("reason", [
+    "event_cap_reached", "shared_budget_exhausted", "settlement_backfill_deferred",
+    "stored_final_result_or_market_stats_unavailable", "verified_final_result", "unknown",
+])
+def test_unattempted_or_successful_event_stays_pending_after_72h(reason):
+    r = row(age=80)
+    assert s.void_unresolved([r], NOW, {"123": reason}, morning_refresh=True) == 0
+    assert r["result"] is None
+
+
+def test_cap_and_budget_real_flow_do_not_void_deferred():
+    rows = [row("123", 80), row("456", 80)]
+    p = Provider(final=False)
+    _, reasons, report = s.collect(p, rows, [], NOW, limit=1)
+    assert report["attempted_events"] == 1 and report["budget_refused"] == 0
+    assert s.void_unresolved(rows, NOW, reasons, morning_refresh=True) == 1
+    assert rows[0]["result"]["reason"] == "void_unresolved" and rows[1]["result"] is None
+    rows = [row("123", 80), row("456", 80)]
+    _, reasons, report = s.collect(Provider(exhausted=True), rows, [], NOW)
+    assert report["attempted_events"] == 0 and report["budget_refused"] == 1
+    assert s.void_unresolved(rows, NOW, reasons, morning_refresh=True) == 0
+    assert all(r["result"] is None for r in rows)
+
+
+def test_refusal_after_detail_counts_real_event_but_does_not_void():
+    class StatsRefused(Provider):
+        def event_statistics(self, key):
+            raise RequestBudgetExceeded("shared budget")
+    r = row(age=80)
+    r["market_publications"] = [{
+        "market": "aces", "issued_at": r["issued_at"],
+        "publication_status": "published", "result": None,
+    }]
+    _, reasons, report = s.collect(StatsRefused(), [r], [], NOW)
+    assert report["attempted_events"] == 1 and report["requests_used"] == 1
+    assert report["budget_refused"] == 1
+    assert s.void_unresolved([r], NOW, reasons, morning_refresh=True) == 0
+    assert r["market_publications"][0]["result"] is None
+
+
+def test_void_only_in_morning_and_target_window_starts_after_36h():
+    r = row(age=80)
+    reason = {"123": "provider_result_or_statistics_unavailable"}
+    assert s.void_unresolved([r], NOW, reason) == 0
+    assert s.void_unresolved([r], NOW, reason, morning_refresh=False) == 0
+    assert s.void_unresolved([r], NOW, reason, morning_refresh=True) == 1
+    p = Provider()
+    rows = [row("24", 24), row("36", 36), row("37", 37)]
+    _, _, report = s.collect(p, rows, [], NOW)
+    assert p.calls == ["37"] and report["eligible_events"] == 1
+    pipeline = (Path(__file__).resolve().parents[1] / "scripts/pipeline.py").read_text()
+    assert "if morning_refresh and settlement_backfill_reasons is not None:" in pipeline
+    assert "if args.morning_refresh:\n                settlement_backfill_evidence, settlement_backfill_reasons, targeted_report" in pipeline
+    assert "_enrich_pending_ace_df_settlement_stats(\n                provider, recent_ledger, matches, now=now" in pipeline

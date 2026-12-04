@@ -146,6 +146,7 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS):
             by_key[key].append(match)
     evidence, reasons = {}, {}
     attempted = 0
+    budget_refused = 0
     before = provider.request_count
     budget_stopped = False
     for key, entry in pending.items():
@@ -171,7 +172,9 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS):
         if not re.fullmatch(r"[1-9][0-9]{0,20}", key):
             reasons[key] = "unverified_provider_event_id"
             continue
-        attempted += 1
+        # Only count events for which a guarded HTTP attempt really started.
+        # A refusal before spending quota does not consume an event attempt.
+        event_requests_before = provider.request_count
         try:
             verified, home = _detail(provider, key, entry, now)
             if match is not None:
@@ -189,14 +192,32 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS):
                 # Supplement missing stats only; never overwrite a verified value.
                 match.stats = {**(match.stats or {}),
                                **{k: v for k, v in stats.items() if k in needed and v is not None}}
-            reasons[key] = "verified_final_result_or_market_stats_unavailable"
+            missing = _needs_stats(match, entry["markets"])
+            # Structured set/game totals come from the verified event detail.
+            if not _match_void_reason(match):
+                for market, field in (("sets", "total_sets"), ("games", "total_games")):
+                    if market in entry["markets"]:
+                        value = (match.stats or {}).get(field)
+                        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                                or not math.isfinite(value) or value <= 0):
+                            missing.add(field)
+            reasons[key] = ("provider_result_or_statistics_unavailable"
+                            if missing and provider.request_count > event_requests_before
+                            else "verified_final_result")
         except RequestBudgetExceeded:
             budget_stopped = True
+            budget_refused += 1
             reasons[key] = "shared_budget_exhausted"
         except (ProviderError, NoSupportedStatisticsError, ValueError, TypeError, KeyError, AttributeError):
-            reasons[key] = "provider_result_or_statistics_unavailable"
+            reasons[key] = ("provider_result_or_statistics_unavailable"
+                            if provider.request_count > event_requests_before
+                            else "settlement_backfill_deferred")
+        finally:
+            if provider.request_count > event_requests_before:
+                attempted += 1
     return evidence, reasons, {
         "eligible_events": len(pending), "attempted_events": attempted,
+        "budget_refused": budget_refused,
         "verified_final_events": len(evidence), "budget_stopped": budget_stopped,
         "requests_used": provider.request_count - before,
         "reasons": dict(Counter(reasons.values())),
@@ -220,13 +241,22 @@ def settlement_history(history, evidence):
     ]
 
 
-def void_unresolved(records, now, reasons):
-    """Run after reconciliation; preserve VOID semantics and original commitments."""
+def void_unresolved(records, now, reasons, *, morning_refresh=False):
+    """Only morning reconciliation may void verified failures, never deferred work."""
+    if not morning_refresh:
+        return 0
     count = 0
     for row in records:
         scheduled = _time(row.get("scheduled_at"))
         key = str(row.get("event_id") or "")
-        if not scheduled or now - scheduled < VOID_AFTER or key not in reasons:
+        reason = reasons.get(key)
+        # Explicit failed-evidence classes only. Cap/budget/deferred/unknown
+        # and a successful result are not failed settlement attempts.
+        eligible_failure = isinstance(reason, str) and (
+            reason == "provider_result_or_statistics_unavailable"
+            or reason.startswith(("conflicting_", "unverified_"))
+        )
+        if not scheduled or now - scheduled < VOID_AFTER or not eligible_failure:
             continue
         for pub, _ in _pending_publications(row, scheduled):
             result = {

@@ -976,7 +976,9 @@ def _publish_predictions(
     settlement_rows = list(settlement_source) + list(doubles_matches or [])
     records = reconcile_ledger(ledger, ledger_predictions, settlement_rows, now)
     if morning_refresh and settlement_backfill_reasons is not None:
-        count = settlement_safeguard.void_unresolved(records, now, settlement_backfill_reasons)
+        count = settlement_safeguard.void_unresolved(
+            records, now, settlement_backfill_reasons, morning_refresh=morning_refresh
+        )
         print(json.dumps({"settlement_safeguard": {"void_unresolved": count}}), flush=True)
     feed_upcoming = list(upcoming) + list(doubles_upcoming or [])
     feed = serving_feed(records, model, matches, report, feed_upcoming, now)
