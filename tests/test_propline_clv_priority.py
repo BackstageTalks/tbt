@@ -58,8 +58,8 @@ def test_clv_routing_uses_hourly_propline_and_hourly_bounded_the_odds_consensus(
     assert 'CLV_PROVIDER_RESERVE: "100"' in odds
     assert "  schedule:" not in odds
     assert "GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}" in propline
-    assert "  push:" in propline
-    assert '"scripts/propline_clv_collect.py"' in propline
+    assert "  push:" not in propline
+    assert "workflow_dispatch:" in propline
     assert "if: needs.collect.result == 'success'" in propline
 
 
@@ -132,11 +132,13 @@ def test_clv_snapshot_keeps_artifact_when_permanent_write_stays_down(monkeypatch
     assert (tmp_path / "reports/propline_clv_snapshot.json.gz").is_file()
 
 
-def test_clv_workflow_uploads_raw_snapshot_fallback():
+def test_clv_workflow_never_uploads_individual_quotes():
     workflow = (ROOT / ".github/workflows/propline-clv-pilot.yml").read_text(
         encoding="utf-8"
     )
-    assert "reports/propline_clv_snapshot.json.gz" in workflow
+    assert "upload-artifact" not in workflow
+    assert "reports/propline_clv_snapshot" not in workflow
+    assert "reports/propline_clv_report.json" not in workflow
 
 
 def test_clv_research_pacing_keeps_late_day_capacity_without_expanding_quota():
