@@ -89,7 +89,7 @@ def verify_new_offer_starts(feed, ledger, now):
     """Reject an unsafe prepared generation without changing its signed rows."""
     from _bootstrap import ROOT  # register application imports for the CLI
     from tbt.services.publication import (
-        _MARKET_SECTION_KEYS, _issued_exact_market_row, _market_ledger_index,
+        PUBLICATION_CUTOFF_MINUTES, _MARKET_SECTION_KEYS, _issued_exact_market_row, _market_ledger_index,
         _market_row_before_cutoff, _issued_offer_keys, _offer_match_market, validate_issued_offer_preserved,
     )
     from offer_start_check import _selection_boundary
@@ -121,7 +121,7 @@ def verify_new_offer_starts(feed, ledger, now):
             schedules = [row]
             if any(source.get(field) for field in ("scheduled_at", "start_at", "start_time")):
                 schedules.append(source)
-            if not all(_market_row_before_cutoff(record, now, 0, selection_boundary=boundary)
+            if not all(_market_row_before_cutoff(record, now, PUBLICATION_CUTOFF_MINUTES, selection_boundary=boundary)
                        for record in schedules):
                 raise RuntimeError("New offer card blocked by start-time guard")
             market_key = _offer_match_market(row)

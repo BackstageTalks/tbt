@@ -248,3 +248,18 @@ def test_recovery_rejects_replay_missing_an_issued_card(tmp_path):
     feed = _recovery_feed([_row(day, "09:00", "different")], now)
     with pytest.raises(RuntimeError, match="omits an already-issued"):
         _run_fresh(tmp_path, feed, ledger, now)
+
+
+@pytest.mark.parametrize("card_start,ledger_start,allowed", [
+    ("06:07", "07:00", False), ("07:00", "06:07", False), ("06:10", "06:10", True),
+])
+def test_preupload_recovery_reserve(tmp_path, card_start, ledger_start, allowed):
+    day = "2026-12-01"
+    now = stamp(day, "06:04")
+    feed = _recovery_feed([_row(day, card_start, "candidate")], now)
+    ledger = [_row(day, ledger_start, "candidate")]
+    if allowed:
+        _run_fresh(tmp_path, feed, ledger, now)
+    else:
+        with pytest.raises(RuntimeError, match="start-time guard"):
+            _run_fresh(tmp_path, feed, ledger, now)
