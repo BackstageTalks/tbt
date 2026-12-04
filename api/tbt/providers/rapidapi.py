@@ -188,14 +188,22 @@ class RapidTennisClient:
         last known provider remaining count, if any, is above the reserve.
         More than MAX_MISSING_RATE_LIMIT_HEADERS consecutive misses still stop.
         """
-        if getattr(self, "request_budget", None) is None:
+        # Only a real shared-ledger reservation counts; a local-only budget
+        # (e.g. LocalRequestBudget) does not prove global quota (review P1).
+        if getattr(self, "_shared_reservation", None) is None:
             return False
         reserve = safe_int(os.getenv("BLINQ_PROVIDER_REQUEST_RESERVE", "500")) or 500
         last = getattr(self, "rate_limit_remaining", None)
         if last is not None and last <= reserve:
             return False
         self.missing_rate_limit_headers = getattr(self, "missing_rate_limit_headers", 0) + 1
-        return self.missing_rate_limit_headers <= self.MAX_MISSING_RATE_LIMIT_HEADERS
+        if self.missing_rate_limit_headers > self.MAX_MISSING_RATE_LIMIT_HEADERS:
+            return False
+        # Debit the tolerated request so the pre-request reserve guard keeps
+        # working from a conservative remaining count (review P2).
+        if last is not None:
+            self.rate_limit_remaining = last - 1
+        return True
 
     def close(self) -> None:
         self.client.close()
