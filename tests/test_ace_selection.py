@@ -233,3 +233,16 @@ def test_aces_all_levels_eligible_but_juniors_unknown_and_unranked_excluded():
     assert ace_eligibility_reason({**base, "tour": "UTR"}) == "unsupported_tour"
     assert ace_eligibility_reason({**base, "tour": "WTA", "competition": "WTA 250",
                                    "player1": {**base["player1"], "rank": None}}) == "missing_player_rank"
+
+
+def test_junior_or_unknown_exclusion_never_aborts_selection():
+    # Codex review #2073 P1: a junior row raised KeyError in the gate counters.
+    from tbt.services.ace_selection import select_ace_picks
+    now = datetime(2026, 12, 5, 8, tzinfo=timezone.utc)
+    junior = {**prediction(now + timedelta(hours=4)), "event_id": "j1",
+              "tour": "WTA", "competition": "WTA Junior"}
+    exhibition = {**prediction(now + timedelta(hours=4)), "event_id": "x1",
+                  "tour": "ATP", "tournament": "Exhibition Cup"}
+    cards, report = select_ace_picks([], [junior, exhibition], now=now)
+    assert not any(c["event_id"] in {"j1", "x1"} for c in cards if c.get("market") == "aces")
+    assert report["aces_gate_counts"]["excluded_juniors_or_exhibition"] == 2
