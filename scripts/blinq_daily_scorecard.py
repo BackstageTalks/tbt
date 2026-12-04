@@ -9,6 +9,7 @@ import argparse
 from collections import Counter
 from datetime import datetime
 import json
+from importlib.util import find_spec
 import math
 from pathlib import Path
 
@@ -82,6 +83,19 @@ def category(rows, invalid, section, as_of):
     }
 
 
+def optional_blend_monitor(ledger, as_of):
+    # C-039.D can merge before or after this PR. No dependency, provider
+    # call or change of C-031 criteria. Its aggregate-only monitor is reused.
+    if find_spec("scripts.blinq_daily_blend") is None:
+        return None
+    try:
+        from scripts import blinq_daily_blend as monitor
+        config, _, _ = monitor.shadow.read(monitor.shadow.CONFIG)
+        return monitor.build_monitor(ledger, config, as_of)
+    except (ImportError, OSError, ValueError, TypeError, OverflowError, KeyError):
+        return {"status": "NOT_MEASURED", "reason": "shadow_monitor_unavailable"}
+
+
 def build_daily(artifacts, as_of, end):
     ledger = artifacts["ledger"][0]
     if ledger is None:
@@ -96,7 +110,7 @@ def build_daily(artifacts, as_of, end):
             performance[label][window] = category(rows, invalid, section, as_of)
     # Strict projection: no underlying publication identities, probabilities,
     # price rows, sources, hashes, or private criterion detail in this artifact.
-    return {
+    report = {
         "schema": 1, "betting_day": end.isoformat(),
         "as_of": as_of.astimezone(s.UTC).isoformat(),
         "window_basis": "inclusive_frozen_betting_days_settled_as_of_cutoff",
@@ -105,6 +119,10 @@ def build_daily(artifacts, as_of, end):
         "criteria": [{"id": item["id"], "status": item["status"]} for item in original["criteria"]],
         "performance": performance,
     }
+    blend = optional_blend_monitor(ledger, as_of)
+    if blend is not None:
+        report["blend_monitor"] = blend
+    return report
 
 
 def markdown(report):

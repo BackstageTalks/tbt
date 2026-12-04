@@ -100,3 +100,12 @@ def test_workflow_scorecard_after_settlement_pipeline():
     assert workflow.index("id: daily_scorecard") < workflow.index("id: daily_scorecard_upload")
     assert "steps.daily_scorecard.outcome == 'failure'" in workflow
     assert "scripts.blinq_daily_scorecard" in workflow
+
+
+
+def test_optional_blend_hook_does_not_require_other_pr(monkeypatch):
+    monkeypatch.setattr(d, "find_spec", lambda _: None)
+    assert "blend_monitor" not in build([])
+    monkeypatch.setattr(d, "optional_blend_monitor",
+                        lambda ledger, cutoff: {"status": "NOT_MEASURED", "n": 0})
+    assert build([])["blend_monitor"] == {"status": "NOT_MEASURED", "n": 0}
