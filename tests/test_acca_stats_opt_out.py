@@ -1,4 +1,4 @@
-"""Global ACCA STATS exclusion is independent of public visibility and immutable Results."""
+"""Global LOCKS STATS exclusion is independent of public visibility and immutable Results."""
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
@@ -35,8 +35,8 @@ def _ui(exclude: bool, *, enabled: bool = True, tab: str = "prime") -> dict:
 
 
 def test_acca_stats_toggle_preserves_historical_publications_and_other_markets():
-    # The same event/selection is in TOP and ACCA. After excluding ACCA,
-    # deduplication must still keep TOP even when the ACCA copy is older.
+    # The same event/selection is in TOP and LOCKS. After excluding LOCKS,
+    # deduplication must still keep TOP even when the LOCKS copy is older.
     top = _pub("top_daily", won=False, selection="a", odds=2.0)
     top["issued_at"] = "2026-10-23T10:00:00Z"
     acca = _pub("prime", won=True, selection="a", odds=1.08)
@@ -50,7 +50,7 @@ def test_acca_stats_toggle_preserves_historical_publications_and_other_markets()
     snapshot = deepcopy(feed)
     enabled = selected_dashboard_cards(feed, _ui(False), now=NOW)
     disabled = selected_dashboard_cards(feed, _ui(True), now=NOW)
-    assert enabled[0]["value"] == 1.0  # ACCA wins tie when it is enabled
+    assert enabled[0]["value"] == 1.0  # LOCKS wins tie when it is enabled
     assert disabled[0]["value"] == .5  # TOP loss and VALUE win remain
     assert enabled[1]["value"] == pytest.approx((1.08 + 1.8) / 2)
     assert disabled[1]["value"] == pytest.approx((2.0 + 1.8) / 2)
@@ -93,7 +93,7 @@ def test_admin_ui_statistics_toggle_only_filters_metrics_not_results_table():
 
 
 def test_global_acca_off_blocks_stats_flow_even_when_standalone_opt_out_is_unchecked():
-    # ACCA ON + exclude OFF counts an ACCA entry. Turning the global category
+    # LOCKS ON + exclude OFF counts an LOCKS entry. Turning the global category
     # OFF must stop its contribution to every Results-based KPI automatically.
     acca = _pub("prime", won=True, selection="a", odds=1.08)
     top = _pub("top_daily", won=False, selection="a", odds=2.00)
@@ -114,7 +114,7 @@ def test_global_acca_off_blocks_stats_flow_even_when_standalone_opt_out_is_unche
     assert global_off[0]["value"] == .5
     assert global_off[1]["value"] == pytest.approx(1.9)
     assert global_off[2]["value"] == pytest.approx(-.2)
-    assert feed == original  # Keeps ACCA publications in historical Results.
+    assert feed == original  # Keeps LOCKS publications in historical Results.
 
 
 def test_global_acca_off_does_not_hide_non_acca_publications_in_the_same_match():
@@ -139,8 +139,8 @@ def test_global_acca_off_is_a_server_and_client_stats_gate_not_a_visibility_only
     server = getsource(dashboard_kpis._excluded_stats_sections)
     assert 'tabs[tab_id].get("enabled") is False' in server
     assert 'tabs[tab_id].get("exclude_from_stats") is True' in server
-    assert "ACCA aktívna" in app
-    assert "záložka aj prísun ACCA zápasov do STATS" in app
+    assert "LOCKS aktívna" in app
+    assert "záložka aj prísun LOCKS zápasov do STATS" in app
 
 
 ALL_STATS_TABS = {

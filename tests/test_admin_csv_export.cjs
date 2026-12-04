@@ -61,7 +61,7 @@ const predictions = csv.predictionRows([
   }},
 ]);
 assert.equal(predictions.length, 3);
-assert.deepEqual(predictions.map(r => r['Kategória']), ['TOP', 'ACCA', 'Dvojchyby']);
+assert.deepEqual(predictions.map(r => r['Kategória']), ['TOP', 'LOCKS', 'Dvojchyby']);
 assert.equal(predictions[0]['Model_pravdepodobnosť_%'], 70);
 assert.equal(predictions[2]['Kurz'], '');
 assert.equal(predictions[2]['Projekcia'], 4.8);

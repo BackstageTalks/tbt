@@ -8,7 +8,7 @@
   'use strict';
 
   const CATEGORY_NAMES = Object.freeze({
-    top_daily: 'TOP', prime: 'ACCA', value: 'Value', doubles: 'Štvorhra',
+    top_daily: 'TOP', prime: 'LOCKS', value: 'Value', doubles: 'Štvorhra',
     ace: 'Esá', ace_winner: 'Viac es', double_faults: 'Dvojchyby', sets: 'Sety', games: 'Gamy',
   });
   const MAIN_COLUMNS = [
