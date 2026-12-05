@@ -16,6 +16,7 @@ from tbt.services.hourly_http_metrics import usable_payload
 from ..config import Settings, settings
 from ..errors import ConfigurationError, ProviderError
 from .budget import RequestBudgetExceeded
+from .quota_clock import rollover_pause, rollover_pause_message
 from .score import parse_event_score
 from ..schemas import MatchRecord
 from ..tour_scope import (is_250_plus, is_match_winner_offer_scope, team_cup_tour,
@@ -37,10 +38,9 @@ DEFAULT_PROVIDER_REQUEST_RESERVE = 500
 
 
 def _enforce_provider_day_hard_stop() -> None:
-    """No paid TennisAPI request from 17:07 to 17:10 UTC."""
-    now = datetime.now(timezone.utc)
-    if now.hour == 17 and 7 <= now.minute < 10:
-        raise RequestBudgetExceeded("Provider rollover safety stop: 17:07–17:10 UTC")
+    """Guard the provider's fixed UTC rollover before any paid request."""
+    if rollover_pause(datetime.now(timezone.utc)):
+        raise RequestBudgetExceeded(rollover_pause_message())
 
 
 def _provider_request_reserve() -> int:

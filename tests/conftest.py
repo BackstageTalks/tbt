@@ -37,9 +37,9 @@ def match_factory():
 
 # Provider-unit tests use mocked HTTP/storage and must not depend on the UTC
 # wall clock of the GitHub runner. Otherwise a harmless CI run during the
-# protected 17:07–17:10 UTC RapidAPI reset fails unrelated contract assertions.
+# protected 22:07–22:10 UTC RapidAPI reset fails unrelated contract assertions.
 # This fixture NEVER changes production code or bypasses rollover verification:
-# the dedicated safety tests pass an explicit 17:08 UTC and assert denial.
+# the dedicated safety tests pass an explicit 22:08 UTC and assert denial.
 _PROVIDER_CLOCK_TEST_MODULES = frozenset({
     "test_history_download_budget.py",
     "test_history_downloader.py",

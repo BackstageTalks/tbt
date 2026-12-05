@@ -1,4 +1,4 @@
-"""No-provider-spend contract for the 16:50 BlinQ shared-budget admin email."""
+"""No-provider-spend contract for the reset-relative BlinQ shared-budget admin email."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -11,14 +11,14 @@ from tbt.services.api_budget_underuse_alert import (
     ALERT_BELOW, BudgetAlertUnavailable, check_due, send_underuse_alert,
 )
 
-CET = datetime(2026, 11, 22, 15, 50, tzinfo=timezone.utc)
-CEST = datetime(2026, 7, 15, 14, 50, tzinfo=timezone.utc)
+CET = datetime(2026, 11, 22, 20, 50, tzinfo=timezone.utc)
+CEST = datetime(2026, 7, 15, 20, 50, tzinfo=timezone.utc)
 
 
 def snapshot(spent=11249, *, summer=False):
-    reset = "2026-07-15T17:09:00+00:00" if summer else "2026-11-22T17:09:00+00:00"
+    reset = "2026-07-15T22:09:00+00:00" if summer else "2026-11-22T22:09:00+00:00"
     return {
-        "schema": 2, "window": "provider_day_17_09_utc",
+        "schema": 2, "window": "provider_day_22_09_utc",
         "provider_plan_limit": 15000,
         "global_limit": 14500,
         "reserved_provider_headroom": 500,
@@ -60,17 +60,18 @@ def cfg(*, recipients="ops@example.test"):
 
 
 @pytest.mark.parametrize(("at", "summer"), [(CET, False), (CEST, True)])
-def test_only_real_provider_day_and_dst_aware_1650_is_eligible(at, summer):
+def test_only_real_provider_day_and_dst_aware_alert_is_eligible(at, summer):
     result = check_due(at, snapshot(11249, summer=summer))
     assert result["status"] == "notify"
     assert result["threshold_requests"] == 11250
     assert result["global_spent"] == 11249
     assert result["percent"] < 75
-    assert result["reset_local"].startswith("2026-07-15T19:09" if summer else "2026-11-22T18:09")
+    assert result["reset_local"].startswith("2026-07-16T00:09" if summer else "2026-11-22T23:09")
+    assert result["target_local"] == ("22:50" if summer else "21:50")
 
 
 @pytest.mark.parametrize("minutes", [-2, -1, 16, 20, 60])
-def test_no_mail_outside_1650_1705_catchup_window(minutes):
+def test_no_mail_outside_reset_relative_catchup_window(minutes):
     assert check_due(CET + timedelta(minutes=minutes), snapshot())["status"] == "not_due"
 
 
@@ -90,10 +91,11 @@ def test_strictly_less_than_75_percent_of_provider_15000(spent, expected):
     {"global_limit": 15000},
     {"reserved_provider_headroom": 0},
     {"window": "UTC midnight"},
+    {"window": "provider_day_17_09_utc"},
     {"global_spent": True},
     {"global_spent": 0},
     {"global_remaining": 9999},
-    {"next_reset_utc": "2026-11-23T17:09:00+00:00"},
+    {"next_reset_utc": "2026-11-23T22:09:00+00:00"},
     {"next_reset_utc": "garbage"},
 ])
 def test_unknown_or_corrupt_budget_never_sends(corruption):
@@ -177,7 +179,7 @@ def test_external_clock_workflows_do_not_add_native_cron():
     clock = (root / ".github/workflows/match-status.yml").read_text()
     assert "schedule:" not in alert
     assert "workflow_dispatch:" in alert
-    assert "Europe/Bratislava" in alert
+    assert "budget_notice_window" in clock
     assert "api-budget-underuse-notify.yml" in clock
     assert "X-Blinq-Worker-Token:" in alert
     assert "--retry 0" in alert

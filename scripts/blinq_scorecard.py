@@ -16,6 +16,14 @@ from pathlib import Path
 from statistics import NormalDist
 from zoneinfo import ZoneInfo
 
+if __package__:
+    from . import _bootstrap
+else:
+    import _bootstrap
+
+from tbt.providers.quota_clock import PROVIDER_BUDGET_WINDOW, next_provider_reset, provider_day_start
+from tbt.providers.shared_budget import GLOBAL_CEILING, PROVIDER_PLAN_LIMIT, SLOT_OFFSET_SECONDS, SLOT_SECONDS
+
 ZONE = ZoneInfo("Europe/Bratislava")
 UTC = timezone.utc
 N_MIN = 100
@@ -411,15 +419,15 @@ def api_metric(a, as_of):
         start_slot = b.get("provider_day_start_slot")
         spent, plan, limit = b.get("global_spent"), b.get("provider_plan_limit"), b.get("global_limit")
         try:
-            observed = datetime.fromtimestamp(slot * 300 + 240, UTC) if nat(slot) else None
-            period_start = datetime.fromtimestamp(start_slot * 300 + 240, UTC) if nat(start_slot) else None
+            observed = datetime.fromtimestamp(slot * SLOT_SECONDS + SLOT_OFFSET_SECONDS, UTC) if nat(slot) else None
+            period_start = datetime.fromtimestamp(start_slot * SLOT_SECONDS + SLOT_OFFSET_SECONDS, UTC) if nat(start_slot) else None
         except (ValueError, OverflowError, OSError):
             observed = period_start = None
-        if (b.get("schema") == 2 and b.get("window") == "provider_day_17_09_utc"
-                and plan == 15000 and limit == 14500 and nat(spent)
+        if (b.get("schema") == 2 and b.get("window") == PROVIDER_BUDGET_WINDOW
+                and plan == PROVIDER_PLAN_LIMIT and limit == GLOBAL_CEILING and nat(spent)
                 and observed and period_start and reset and period_start <= observed < reset
-                and reset - period_start == timedelta(days=1)
-                and reset.time() == time(17, 9) and observed <= as_of < reset
+                and period_start == provider_day_start(observed) and reset == next_provider_reset(observed)
+                and observed <= as_of < reset
                 and as_of - observed < timedelta(minutes=10)):
             violation = spent > limit or b.get("global_remaining") != max(0, limit - spent)
             value["utilization"] = {"status": "FAIL" if violation else "NOT_MEASURED",

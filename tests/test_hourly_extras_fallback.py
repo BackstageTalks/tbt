@@ -8,8 +8,8 @@ from scripts.hourly_extras_fallback import plan
 
 
 RUN_ID = "43902745969"
-NOW = datetime(2026, 11, 16, 15, 16, tzinfo=timezone.utc)
-CUTOFF = datetime(2026, 11, 16, 17, 7, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 16, 19, 16, tzinfo=timezone.utc)
+CUTOFF = datetime(2026, 11, 16, 21, 30, tzinfo=timezone.utc)
 
 
 def verified(*, paid=215, gained=52, reason="cross_tour_paid_statistics_unavailable"):
@@ -111,9 +111,9 @@ def test_rejects_unbounded_or_invalid_per_run_maximum(max_calls):
 
 
 @pytest.mark.parametrize("now", [
-    datetime(2026, 11, 16, 16, 55, tzinfo=timezone.utc),
-    datetime(2026, 11, 16, 17, 8, tzinfo=timezone.utc),
-    datetime(2026, 11, 16, 17, 9, tzinfo=timezone.utc),
+    datetime(2026, 11, 16, 21, 18, tzinfo=timezone.utc),
+    datetime(2026, 11, 16, 22, 8, tzinfo=timezone.utc),
+    datetime(2026, 11, 16, 22, 9, tzinfo=timezone.utc),
 ])
 def test_rejects_late_dispatch_and_provider_reset(now):
     result = select(now=now)
@@ -122,7 +122,7 @@ def test_rejects_late_dispatch_and_provider_reset(now):
 
 
 def test_initial_provider_day_is_reserved_for_primary_statistics():
-    early = datetime(2026, 11, 15, 20, 0, tzinfo=timezone.utc)
+    early = datetime(2026, 11, 16, 1, 0, tzinfo=timezone.utc)
     result = select(now=early)
     assert result["allowed"] is False
     assert result["reason"] == "reserve_early_provider_day_for_primary_statistics"
@@ -166,11 +166,11 @@ def test_external_cron_and_orchestrator_contract_are_unchanged():
     root = Path(__file__).resolve().parents[1]
     hourly = (root / ".github/workflows/data-hourly-quota-gapfill.yml").read_text()
     assert "group: tbt-hourly-api-gapfill-orchestrator" in hourly
-    assert 'or budget.get("global_limit") != 14500' in hourly
-    assert 'or budget.get("reserved_provider_headroom") != 500' in hourly
+    assert 'or budget.get("global_limit") != GLOBAL_CEILING' in hourly
+    assert 'or budget.get("reserved_provider_headroom") != PROVIDER_RESERVE' in hourly
     assert "from scripts.api_writer_wait import read_cdb_writer_lock" in hourly
     assert "from scripts.api_writer_wait import wait_for_writer" in hourly
-    assert "BLINQ_NATIVE_SCHEDULES_ENABLED == 'true'" in hourly
+    assert "github.event_name != 'schedule'" in hourly or "\n  schedule:" not in hourly
 
 def test_verified_paid_zero_gain_plateau_can_use_residual_extras_budget():
     data = verified(paid=300, gained=8,

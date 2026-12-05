@@ -13,6 +13,8 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from tbt.providers.quota_clock import daytime_history_cutoff, history_window
+
 
 REASONS = frozenset({
     "cross_tour_paid_statistics_unavailable",
@@ -43,14 +45,11 @@ def plan(download, readback, evidence, *, original_limit: int, run_id: str,
         return skip("untrusted_provider_time")
     now = now.astimezone(timezone.utc)
     cutoff = cutoff.astimezone(timezone.utc)
-    next_reset = now.replace(hour=17, minute=9, second=0, microsecond=0)
-    if now >= next_reset:
-        next_reset += timedelta(days=1)
-    if cutoff != next_reset - timedelta(minutes=2):
+    if cutoff != daytime_history_cutoff(now):
         return skip("cutoff_not_current_provider_day")
     # The second native importer bootstraps local history from private CDB.
     # Refuse starts too near rollover, never borrow the next provider day.
-    if cutoff - now > timedelta(hours=4):
+    if history_window(now) != "day" or cutoff - now > timedelta(hours=4):
         return skip("reserve_early_provider_day_for_primary_statistics")
     if cutoff - now <= timedelta(minutes=12):
         return skip("insufficient_time_before_utc_cutoff")

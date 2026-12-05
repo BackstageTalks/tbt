@@ -410,11 +410,11 @@ def test_daily_extras_slots_keep_250_plus_first_and_share_provider_budget():
     # existing 5,000 run cap, subject to its verified gates and global reserve.
     assert "extras_slot = early_collection_mode(" in dispatch
     assert "extras_slot = stage_hour in (14, 17)" not in dispatch
-    assert "limit = 3000 if new_day_start else (14500 if final_topup else caps[stage_hour])" in dispatch
+    assert "max(0, NIGHT_HISTORY_CAP - history_spent)" in dispatch
     assert "proposed = min(proposed, 450)" in dispatch
     assert 'payload["inputs"]["mode"] = "extras"' in dispatch
     assert '"start": "2016-01-01"' in dispatch
-    assert "14500" in dispatch and "reserved_provider_headroom" in dispatch
+    assert "GLOBAL_CEILING" in dispatch and "reserved_provider_headroom" in dispatch
     assert 'report["extras_priority_policy"] = "non_itf_first_then_newest_season_and_verified_identity"' in source
     assert 'report["extras_candidate_rows_by_year"]' in source
     assert 'output_report["extras_processed_by_year"]' in source
