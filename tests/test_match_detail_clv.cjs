@@ -25,7 +25,14 @@ const row={
   },
 };
 const currentOnly=ctx.renderMatchMarketTrend(row);
-assert.match(currentOnly,/Overený aktuálny kurz/);
+assert.ok(currentOnly.includes('<span>Overený kurz</span> · <time datetime="2026-11-02T14:45:00.000Z">'));
+const quoteTimeText=new Date(row.match_winner_market.captured_at).toLocaleString('sk-SK',{
+  day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',
+});
+assert.ok(currentOnly.includes('>'+quoteTimeText+'</time>'),'visible timestamp must remain the stored quote time');
+assert.equal((currentOnly.match(/<time datetime=/g)||[]).length,1);
+assert.doesNotMatch(currentOnly,/aktuálny kurz|Pozorované CLV/);
+assert.match(currentOnly,/3\.00/);
 assert.match(currentOnly,/druhý overený záznam/);
 assert.doesNotMatch(currentOnly,/market-trend-chart/);
 const point=(time,odds1,odds2=1.8,observed=time)=>({
@@ -116,7 +123,7 @@ const postStart=render([...history.history,late],{
 assert.match(postStart,/2\.40 → 2\.10/);
 assert.doesNotMatch(postStart,/8\.80|3\.00/);
 assert.doesNotMatch(render([first,last],{actual_started_at:last.observed_at}),/market-trend-chart|3\.00/);
-assert.doesNotMatch(render([first,last],{scheduled_at:undefined}),/market-trend-chart|Overený aktuálny kurz/);
+assert.doesNotMatch(render([first,last],{scheduled_at:undefined}),/market-trend-chart|Overený kurz/);
 assert.doesNotMatch(render([first,last],{scheduled_at:last.captured_at}),/market-trend-chart|3\.00/);
 
 const conflict={...last,odds1:3.1};
