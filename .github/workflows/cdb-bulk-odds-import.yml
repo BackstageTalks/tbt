@@ -117,7 +117,11 @@ jobs:
             assert report["changed_years"]==request.get("expected_changed_years"), "Year scope drift"
             assert counts.get("staged_matches",0)>0, "No positive count delta"
           assert counts.get("invalid",0)==0, "Invalid staged values"
-          assert counts.get("new_stat_values",0)==0 and counts.get("winner_conflict",0) <= 0.02*max(1,counts.get("staged_matches",0)), "Too many winner conflicts"
+          # A no-op re-stage (everything already imported) writes nothing, so
+          # its winner conflicts cannot reach the CDB; the ratio applies only
+          # when something is staged.
+          staged=counts.get("staged_matches",0)
+          assert counts.get("new_stat_values",0)==0 and (staged==0 or counts.get("winner_conflict",0) <= 0.02*staged), "Too many winner conflicts"
           valid_years=set(map(int,json.loads((root/"history/history_manifest.json").read_text())["years"]))
           assert report["changed_years"]==sorted(set(report["changed_years"]))
           assert all(int(y) in valid_years for y in report["changed_years"]), "Staged year absent from canonical snapshot"
@@ -320,21 +324,7 @@ jobs:
           print("BP_INTEGER_COUNTS_REMOTE_SECOND_RUN_ZERO_DELTA_PASS",r["counts"],flush=True)
           PY
 
-      - name: Retain provenance and independent readback evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: cdb-bulk-odds-${{ github.run_id }}
-          path: |
-            .cache/tbt/cdb-bulk-odds/source-snapshot.json
-            .cache/tbt/cdb-bulk-odds/stage/report.json
-            .cache/tbt/cdb-bulk-odds/write/report.json
-            .cache/tbt/cdb-bulk-odds/local-readback/report.json
-            .cache/tbt/cdb-bulk-odds/persisted-download.json
-            .cache/tbt/cdb-bulk-odds/persisted-readback/report.json
-            .cache/tbt/cdb-bulk-odds/idempotence/report.json
-          if-no-files-found: warn
-          retention-days: 45
+      # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
 
       - name: Release global canonical writer lock
         if: always()

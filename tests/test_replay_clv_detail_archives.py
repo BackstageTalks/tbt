@@ -12,6 +12,7 @@ def _event(market="h2h"):
     return {
         "event_id": "8888", "home_team": "A", "away_team": "B",
         "captured_at": "2026-11-01T10:00:00+00:00",
+        "observed_at": "2026-11-01T10:00:01+00:00",
         "commence_time": "2026-11-01T13:00:00+00:00",
         "bookmakers": [{"key": "X", "markets": [
             {"key": market, "outcomes": [
@@ -28,6 +29,30 @@ def test_replay_removes_player_props_without_touching_original():
     assert len(clean) == 1
     assert clean[0]["bookmakers"][0]["markets"][0]["key"] == "h2h"
     assert obj["events"][1]["bookmakers"][0]["markets"][0]["key"] == "player_aces"
+
+
+def test_replay_forwards_original_timing_and_status_evidence():
+    event = _event()
+    event["isLive"] = True
+    event["bookmakers"][0]["suspended"] = True
+    event["bookmakers"][0]["markets"][0]["outcomes"][1]["active"] = False
+    [item] = replay.h2h_events({"schema": 1, "odds_format": "american", "events": [event]})
+    assert item["captured_at"] == item["observed_at"] == event["observed_at"]
+    assert item["request_started_at"] == event["captured_at"]
+    assert item["isLive"] is True
+    assert item["odds_format"] == "american"
+    assert item["bookmakers"][0]["suspended"] is True
+    assert item["bookmakers"][0]["markets"][0]["outcomes"][1]["active"] is False
+    assert event["captured_at"] != item["captured_at"]
+
+
+def test_replay_never_promotes_legacy_invalid_or_late_clocks():
+    legacy = _event()
+    legacy.pop("observed_at")
+    assert replay.h2h_events({"schema": 1, "events": [legacy]}) == []
+    for value in (None, "2026-11-01T10:05:00", "2026-11-01T09:59:59Z", "2026-11-01T13:00:00Z",
+                  "2026-11-01T13:00:07Z"):
+        assert replay.h2h_events({"schema": 1, "events": [dict(_event(), observed_at=value)]}) == []
 
 
 def test_replay_rejects_unrecognized_schema():
