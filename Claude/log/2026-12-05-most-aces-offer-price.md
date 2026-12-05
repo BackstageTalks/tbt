@@ -10,3 +10,6 @@
 - Local C-045 validation: 44 targeted pytest tests, 88 subtests, Node projection and Results equivalence checks passed.
 
 - Exact C-045 code head `2a6239a81723cf30f04d6596fdda042c205f1dc2`: [CI run 47524678944](https://github.com/BackstageTalks/tbt/actions/runs/47524678944/job/145688403019) was observed running before this note update. This notes-only commit is a separate revision and must pass its own required checks. The local frontend JavaScript CI command group also passed.
+
+- C-047 privacy regression only: synthetic per-market rows containing market IDs, option IDs and decimal prices stay in memory, with no files, job summary, stdout, sockets, child processes, or production/CI import. The separate display diff is not in this revision.
+- Proof: previous exact C-045 head `6d0f70a6` passed [CI run 47525062822](https://github.com/BackstageTalks/tbt/actions/runs/47525062822/job/145689750499); deploy skipped. Local C-047 privacy-only verification: 46 targeted pytest tests, 88 subtests and the change-log check.

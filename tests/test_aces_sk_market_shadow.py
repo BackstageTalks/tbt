@@ -48,3 +48,55 @@ def test_never_confirms_started_issued_or_ambiguous():
     for fields in ({"issued_at": MORNING.isoformat()}, {"runtime_match_started": True},
                    {"projection": None}, {"scheduled_at": "2026-11-30T14:00:00+00:00"}):
         assert not score([{**card(), **fields}], report())
+
+
+def test_shadow_market_rows_never_write_job_summary_or_artifact(tmp_path, monkeypatch, capsys):
+    """The offline scorer must never emit its per-market rows in a CI runner."""
+    import socket
+    import subprocess
+
+    def unexpected_export(*_args, **_kwargs):
+        pytest.fail("The shadow scorer must not use a socket or child process")
+
+    monkeypatch.setattr(socket, "socket", unexpected_export)
+    monkeypatch.setattr(subprocess, "Popen", unexpected_export)
+    runner = tmp_path / "runner"
+    artifacts = runner / "artifacts"
+    artifacts.mkdir(parents=True)
+    summary = runner / "step-summary.md"
+    summary.write_text("unchanged existing summary\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.setenv("RUNNER_TEMP", str(runner))
+    monkeypatch.setenv("ARTIFACT_DIR", str(artifacts))
+    before = sorted(path.relative_to(tmp_path) for path in tmp_path.rglob("*"))
+
+    rows = score([card()], report())
+
+    assert len(rows) == 2  # Prove there was real per-market output to protect.
+    for row in rows:
+        assert row["market_id"] and row["option_id"] and row["decimal_price"] > 1
+    assert summary.read_text(encoding="utf-8") == "unchanged existing summary\n"
+    assert not list(artifacts.iterdir())
+    assert sorted(path.relative_to(tmp_path) for path in tmp_path.rglob("*")) == before
+    assert capsys.readouterr() == ("", "")
+
+
+def test_no_workflow_or_production_python_entrypoint_imports_shadow_scorer():
+    """Keep the per-market pricing helper out of all CI/publishing paths."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    helper = root / "scripts" / "aces_sk_market_shadow.py"
+    paths = (
+        list((root / ".github" / "workflows").glob("*.y*ml"))
+        + list((root / "scripts").rglob("*.py"))
+        + list((root / "api").rglob("*.py"))
+    )
+    for path in paths:
+        if path != helper:
+            code = path.read_text(encoding="utf-8")
+            assert "aces_sk_market_shadow" not in code, path.relative_to(root)
+            assert "score_fortuna_lines" not in code, path.relative_to(root)
