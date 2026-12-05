@@ -5810,6 +5810,7 @@ function adminActivityRows(){
     const act=String(row.action||'');
     if(act==='paid_membership_downgraded')return 'Platený → ROOKIE';
     if(act==='account_access_changed')return 'Zmena prístupu';
+    if(act==='free_membership_reactivated')return 'Účet reaktivovaný na FREE';
     if(act==='telegram_cleanup_confirmed')return 'Telegram vybavený';
     if(act==='account_email_delivery'){
       const subject=String(row.after?.subject||'');
@@ -5829,6 +5830,7 @@ function adminActivityRows(){
   }
   function adminActivityBucket(row){
     if(row.action==='paid_membership_downgraded'&&row.outcome==='success')return 'rookie';
+    if(row.action==='free_membership_reactivated'&&row.outcome==='success')return 'reactivated';
     if(row.action==='account_email_delivery'&&['sent','failed','pending'].includes(row.outcome))return row.outcome;
     return 'other';
   }
@@ -5884,8 +5886,9 @@ function adminActivityRows(){
     const scheduled=events.filter(row=>row.action==='account_email_delivery'&&row.outcome==='pending').length;
     const retention=Number(activity?.settings?.retention_days||90);
     const options=[7,14,30,60,90,180,365].map(days=>`<option value="${days}"${retention===days?' selected':''}>${days} dní</option>`).join('');
-    const view=['tg','rookie','sent','failed','pending','other'].includes(state.adminActivityView)?state.adminActivityView:'tg';
+    const view=['tg','rookie','sent','failed','pending','reactivated','other'].includes(state.adminActivityView)?state.adminActivityView:'tg';
     const other=events.filter(row=>adminActivityBucket(row)==='other').length;
+    const reactivated=events.filter(row=>adminActivityBucket(row)==='reactivated').length;
     const card=(key,label,count,attention=false)=>`<button type="button" class="admin-activity-stat${attention?' is-attention':''}${view===key?' is-selected':''}" data-admin-activity-view="${key}" aria-pressed="${view===key}" aria-controls="adminActivityCurrentView"><span>${label}</span><strong>${count}</strong></button>`;
     const cards=`<div class="admin-activity-stats" role="group" aria-label="Filtrovať aktivitu účtov">
       ${card('tg','Na kontrolu v Telegrame',pending.length,true)}
@@ -5905,7 +5908,7 @@ function adminActivityRows(){
       </div>`;
     }).join('');
     const rows=renderAdminActivityEventRows();
-    const viewNames={"tg":["Na kontrolu v Telegrame","Skončené platené členstvo → ROOKIE. Over, či účet patrí do platenej TG skupiny. Ak áno, odstráň ho pred potvrdením kontroly."],"rookie":["Prechody na ROOKIE","História úspešných prechodov z platených členstiev na ROOKIE."],"sent":["E-maily · SMTP prijaté","E-maily, ktoré SMTP server prijal. Prijatie neznamená doručenie do schránky."],"failed":["Chyby odoslania","Zaznamenané odmietnutia alebo jednoznačné chyby pri odosielaní e-mailov."],"pending":["E-maily · naplánované","Zaznamenané odoslania čakajúce na potvrdený výsledok. Nemusia byť ešte doručené."],"other":["Ostatné udalosti","Ostatné zaznamenané zmeny prístupu a potvrdenia Telegramu."]};
+    const viewNames={"tg":["Na kontrolu v Telegrame","Skončené platené členstvo → ROOKIE. Over, či účet patrí do platenej TG skupiny. Ak áno, odstráň ho pred potvrdením kontroly."],"rookie":["Prechody na ROOKIE","História úspešných prechodov z platených členstiev na ROOKIE."],"sent":["E-maily · SMTP prijaté","E-maily, ktoré SMTP server prijal. Prijatie neznamená doručenie do schránky."],"failed":["Chyby odoslania","Zaznamenané odmietnutia alebo jednoznačné chyby pri odosielaní e-mailov."],"pending":["E-maily · naplánované","Zaznamenané odoslania čakajúce na potvrdený výsledok. Nemusia byť ešte doručené."],"reactivated":["Reaktivácie FREE","Účty, ktoré si úspešne obnovili bezplatný prístup."],"other":["Ostatné udalosti","Ostatné zaznamenané zmeny prístupu a potvrdenia Telegramu."]};
     const [viewTitle,viewDescription]=viewNames[view]||viewNames.tg;
     return `<section class="admin-activity-panel" aria-label="Aktivita a upozornenia účtov">
       <div class="admin-activity-header"><div><small>ADMIN / ACCOUNT ACTIVITY</small><h3>Aktivita účtov a upozornenia</h3><p>Vyber kategóriu. Zobrazuje sa vždy iba jeden pohľad.</p></div>
@@ -5915,7 +5918,9 @@ function adminActivityRows(){
         ${cards}
         ${state.adminActivityLoading&&!activity?'<div class="admin-activity-notice">Načítavam udalosti…</div>':''}
         ${state.adminActivityError?`<div class="admin-activity-notice is-error" role="alert">${escapeHtml(state.adminActivityError)}</div>`:''}
-        <div class="admin-activity-view-switch"><button type="button" class="admin-activity-other${view==='other'?' is-selected':''}" data-admin-activity-view="other" aria-pressed="${view==='other'}" aria-controls="adminActivityCurrentView">Ostatné udalosti <strong>${other}</strong></button></div>
+        <div class="admin-activity-view-switch">
+          <button type="button" class="admin-activity-other${view==='reactivated'?' is-selected':''}" data-admin-activity-view="reactivated" aria-pressed="${view==='reactivated'}" aria-controls="adminActivityCurrentView">Reaktivácie FREE <strong>${reactivated}</strong></button>
+          <button type="button" class="admin-activity-other${view==='other'?' is-selected':''}" data-admin-activity-view="other" aria-pressed="${view==='other'}" aria-controls="adminActivityCurrentView">Ostatné udalosti <strong>${other}</strong></button></div>
         <section class="admin-activity-current" id="adminActivityCurrentView" aria-label="${viewTitle}">
           ${view==='tg'?`<section class="admin-tg-cleanup" aria-label="Odstránenie z Telegramu">
             <header><div><h4>Na kontrolu v Telegrame <span>${pending.length}</span></h4><p>${viewDescription}</p></div></header>
@@ -8551,7 +8556,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const activityViewButton=event.target.closest('[data-admin-activity-view]');
       if(activityViewButton){
         const next=String(activityViewButton.dataset.adminActivityView||'');
-        if(!['tg','rookie','sent','failed','pending','other'].includes(next))return;
+        if(!['tg','rookie','sent','failed','pending','reactivated','other'].includes(next))return;
         state.adminActivityView=next;state.adminActivitySearch='';
         const panel=host.querySelector('.admin-activity-panel');
         if(panel)panel.outerHTML=renderAdminAccountActivity();else rerenderAdmin();

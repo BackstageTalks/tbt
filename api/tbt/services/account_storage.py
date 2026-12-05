@@ -529,9 +529,14 @@ def record_account_event(*, actor_id: object, target_id: object, action: str,
     target = str(target_id or "").strip()[:256]
     if not actor or not target:
         raise ValueError("Audit actor and target are required")
-    if action not in {"account_email_delivery", "paid_membership_downgraded", "account_access_changed", "telegram_cleanup_confirmed"}:
+    if action not in {
+        "account_email_delivery", "paid_membership_downgraded", "account_access_changed",
+        "telegram_cleanup_confirmed", "free_membership_reactivated",
+    }:
         raise ValueError("Unsupported operational audit action")
     if outcome not in {"success", "sent", "failed", "pending"}:
+        raise ValueError("Unsupported operational audit outcome")
+    if action == "free_membership_reactivated" and outcome != "success":
         raise ValueError("Unsupported operational audit outcome")
     if outcome == "pending" and action != "account_email_delivery":
         raise ValueError("Unsupported operational audit outcome")

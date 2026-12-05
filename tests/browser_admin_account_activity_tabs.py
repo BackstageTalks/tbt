@@ -51,7 +51,9 @@ def open_activity(page):
           {target_id:'u3',occurred_at:at,action:'account_email_delivery',
            outcome:'pending',after:{email:'pending@example.test',subject:'pending notice'}},
           {target_id:'u2',occurred_at:at,action:'account_access_changed',
-           outcome:'success',before:{from_plan:'rookie'},after:{email:'failed@example.test',to_plan:'elite'}}
+           outcome:'success',before:{from_plan:'rookie'},after:{email:'failed@example.test',to_plan:'elite'}},
+          {target_id:'u1',occurred_at:at,action:'free_membership_reactivated',
+           outcome:'success',before:{from_plan:'rookie'},after:{to_plan:'rookie'}}
         ],
         tg_pending:[{event_id:'tg-1',target_id:'u1',occurred_at:at,email:'first@example.test',
                      telegram_nick:'@firstuser',from_plan:'legend',expired_at:at}],
@@ -65,7 +67,7 @@ def open_activity(page):
 def check_selection(page,key,label,count):
     page.locator(f'[data-admin-activity-view="{key}"]').click()
     assert page.locator(f'[data-admin-activity-view="{key}"]').get_attribute('aria-pressed')=='true'
-    assert page.locator('.admin-activity-stats [aria-pressed="true"]').count()==(0 if key=='other' else 1)
+    assert page.locator('.admin-activity-stats [aria-pressed="true"]').count()==(0 if key in {'other','reactivated'} else 1)
     assert page.locator('.admin-activity-history h4').inner_text()==label
     assert page.locator('.admin-activity-event').count()==count
     assert page.locator('.admin-tg-cleanup').count()==0
@@ -99,6 +101,9 @@ def main():
                 assert 'smtp_not_accepted' in page.locator('.admin-activity-event').inner_text()
                 check_selection(page,'pending','E-maily · naplánované',1)
                 assert 'Naplánované' in page.locator('.admin-activity-event').inner_text()
+                check_selection(page,'reactivated','Reaktivácie FREE',1)
+                assert 'Účet reaktivovaný na FREE' in page.locator('.admin-activity-event').inner_text()
+                assert '@firstuser' in page.locator('.admin-activity-event').inner_text()
                 check_selection(page,'other','Ostatné udalosti',1)
                 assert 'Zmena prístupu' in page.locator('.admin-activity-event').inner_text()
                 assert not page.locator('#adminActivityRetention').is_visible()
