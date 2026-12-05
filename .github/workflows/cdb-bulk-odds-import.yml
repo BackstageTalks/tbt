@@ -320,21 +320,7 @@ jobs:
           print("BP_INTEGER_COUNTS_REMOTE_SECOND_RUN_ZERO_DELTA_PASS",r["counts"],flush=True)
           PY
 
-      - name: Retain provenance and independent readback evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: cdb-bulk-odds-${{ github.run_id }}
-          path: |
-            .cache/tbt/cdb-bulk-odds/source-snapshot.json
-            .cache/tbt/cdb-bulk-odds/stage/report.json
-            .cache/tbt/cdb-bulk-odds/write/report.json
-            .cache/tbt/cdb-bulk-odds/local-readback/report.json
-            .cache/tbt/cdb-bulk-odds/persisted-download.json
-            .cache/tbt/cdb-bulk-odds/persisted-readback/report.json
-            .cache/tbt/cdb-bulk-odds/idempotence/report.json
-          if-no-files-found: warn
-          retention-days: 45
+      # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
 
       - name: Release global canonical writer lock
         if: always()

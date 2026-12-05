@@ -224,11 +224,4 @@ jobs:
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: python scripts/stage_aces_offer_cdb.py --day "$BETTING_DAY" --report reports/propline-evening/odds.json --out reports/cdb --apply
-      - name: Keep local evidence even if provider access is blocked
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: blinq-propline-evening-research-${{ github.run_id }}
-          path: reports/propline-evening/odds.json
-          if-no-files-found: warn
-          retention-days: 14
+      # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
