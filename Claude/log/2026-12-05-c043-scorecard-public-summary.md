@@ -6,3 +6,7 @@
 - Risk and rollback: fewer public details by design; a failed manifest or invalid metric produces only a generic warning. Revert C-043 to restore generic-only public summaries; no changes to ledger data or provider usage.
 
 - C-042 hosted CI on code head `72cdedbf613fdbddf5427a0aef228ec4bc232721`: [run 47515006701](https://github.com/BackstageTalks/tbt/actions/runs/47515006701) passed the full backend pytest and real-browser checks. This entry is documentation-only; exact-head checks remain required after the note update.
+
+- C-045: the stack base is unchanged here; the separate retarget to main is not in this commit. Suppress every numeric cell, including the sample size, below five observations in the public job summary. Private/detailed scorecard and all existing decision rules remain unchanged. Offline tests cover n=0–5, invalid public metrics, the executed workflow step and cleanup.
+
+- Local C-045 validation: 27 focused pytest tests passed, including the workflow security audit and scorecard regressions.

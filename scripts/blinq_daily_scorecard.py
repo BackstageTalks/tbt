@@ -187,6 +187,11 @@ def public_markdown(report):
             n = metric["n"]
             if not s.nat(n):
                 raise ValueError("Invalid public scorecard sample size")
+            if n < 5:
+                # Small cohorts stay in the private report only. Do not expose
+                # their exact count or any statistics in the public CI summary.
+                lines.append(f"| {label} | {window} | — | — | — | — |")
+                continue
             interval = metric["wilson95"]
             if interval is None:
                 ci = "—"
