@@ -35,7 +35,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 
 from release_store import ReleaseStore
 from date_window import history_window
-from hourly_extras_queue import HourlyExtrasQueue
+from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
 from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
 from audit_statistics_inventory import _quality_ready, statistics_value_change
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
@@ -796,8 +796,11 @@ def main():
         clock = datetime.now(timezone.utc)
         cutoff = datetime.fromisoformat(os.environ["BLINQ_API_AUTOFILL_STOP_AT_UTC"].replace("Z","+00:00"))
         os.environ["BLINQ_API_AUTOFILL_STOP_AT_UTC"] = (deadline(clock,cutoff) or clock).isoformat()
+    guard_extras_yield = extras_yield_guard_enabled(
+        mode=args.mode, publish=args.publish, hourly_phase=hourly_phase,
+    )
     provider = RapidTennisClient(request_budget=None)
-    if hourly_phase in {"primary", "historical", "fallback"}:
+    if hourly_phase in {"primary", "historical", "fallback"} or guard_extras_yield:
         from tbt.services.hourly_http_metrics import HourlyHttpMetrics
 
         provider.http_metrics = HourlyHttpMetrics()
@@ -920,7 +923,9 @@ def main():
             report["extras_first_100_by_year"] = dict(Counter(
                 str(m.scheduled_at.year) for m in pending[:100]
             ))
-            recovery = HourlyExtrasQueue(pending, TARGETS["extras"]) if hourly_phase == "fallback" else None
+            # Direct scheduled and manual publication must not drain the day
+            # on empty responses just because they did not enter via fallback.
+            recovery = HourlyExtrasQueue(pending, TARGETS["extras"]) if guard_extras_yield else None
             for index, match in enumerate(recovery if recovery is not None else pending, 1):
                 before = dict(match.provider_payload or {})
                 before_calls = provider.request_count
