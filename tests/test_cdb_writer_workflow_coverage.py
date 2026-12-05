@@ -69,3 +69,23 @@ def test_pairwise_push_dryrun_never_falls_through_to_writer_approval():
     assert '--isolate-provider-collisions' not in text
     assert 'assert safety["status"] == "IDENTITY_SAFE"' in text
     assert 'assert r.get("quarantined_rows_proven_unchanged", 0) == 0' in text
+
+
+def test_every_public_cdb_lock_acquisition_waits():
+    import re
+
+    acquisitions = []
+    for path in sorted(ROOT.glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        for line in text.splitlines():
+            if "python scripts/cdb_global_writer_lock.py acquire" not in line:
+                continue
+            acquisitions.append(path.name)
+            valid = re.search(r"--wait-seconds [1-9][0-9]*\b", line)
+            if path.name == "data.yml" and '--wait-seconds "$writer_wait"' in line:
+                assert "cdb_collection_writer_window.py" in text
+                assert '$(date -u +%s) < latest_start' in text
+                assert '"BLINQ_API_AUTOFILL_STOP_AT_UTC=$provider_stop"' in text
+                continue
+            assert valid, (path.name, line)
+    assert len(acquisitions) >= len(WRITERS)
