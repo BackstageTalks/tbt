@@ -3261,12 +3261,10 @@
     // Verified PropLine/RapidAPI totals can use the established flat selection
     // identity. Never require evidence unique to the newer exact Fortuna shape.
     const flatVerifiedTotal=isTotal&&!fortuna&&!p1&&!p2&&selection;
-    // A provider price that passed its verifier is shown as before (main).
-    // The stricter identity/timing evidence only decides the Fortuna mark.
-    if(Number.isFinite(provider)&&provider>=1.01){
-      const proven=Boolean(row?.event_id)&&(exactPlayer||flatVerifiedTotal)&&captured<scheduled
-        &&(issued===null||(captured<=issued&&issued<scheduled));
-      return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),fortuna:fortuna&&proven};
+    if(Number.isFinite(provider)&&provider>=1.01&&row?.event_id
+      &&(exactPlayer||flatVerifiedTotal)&&captured<scheduled
+      &&(issued===null||(captured<=issued&&issued<scheduled))){
+      return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),fortuna};
     }
     if(isTotal)return null;
     const frozen=verifiedFrozenMostAcesLocalOdds(row);
