@@ -1,4 +1,9 @@
-"""One bounded recovery probe for the scheduled post-match extras fallback."""
+"""One bounded recovery probe for post-match extras publication."""
+
+
+def extras_yield_guard_enabled(*, mode, publish, hourly_phase):
+    """Reuse the paid-yield stop for every scheduled or manual CDB extras write."""
+    return mode == "extras" and (publish or hourly_phase == "fallback")
 
 
 def _cohort(match):
