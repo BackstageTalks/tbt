@@ -10,12 +10,19 @@ import shutil
 import subprocess
 import sys
 
+import pandas as pd
+
+from cdb_dedupe_hist_js import COLS, plan_year
 from gen_dedup_restore_input import generate, read_dedup_stage
+from tbt.data.history_snapshot import load_snapshot, partition_path
 
 REPO = "BackstageTalks/tbt-data"
 PREWRITE = "blinq-cdb-dedupe-prewrite-45490719990-1"
 EVIDENCE = "blinq-cdb-dedupe-evidence-45490719990-1"
 BUNDLE = "_tbt_bundle_manifest.json"
+# Independently observed in the original job 138787994556 before mutation.
+PREWRITE_BUNDLE_SHA256 = "6c610a0a176cc5f68af5fc231808456d283a51befb8cccc10b2b4cf3976b8750"
+BACKUP_YEARS = (2016, 2022, 2023, 2024, 2025, 2026)
 EXPECTED = (674, 7894, [2022, 2023, 2024, 2025, 2026])
 EXPECTED_MAPPING = 36_775
 POLICY = "hist_js_exact_duplicate_removal_v1"
@@ -66,6 +73,19 @@ def verify_sources(before, evidence):
     _check({"history_manifest.json", BUNDLE}.issubset(backup)
            and set(staged) == {"stage.jsonl", "batch.json", "report.json"},
            "Required backup or evidence asset missing")
+    _check(backup[BUNDLE] == PREWRITE_BUNDLE_SHA256,
+           "Backup is not the independently verified prewrite bundle")
+    expected_assets = {"history_manifest.json", BUNDLE} | {
+        f"history-{year:04d}.parquet" for year in BACKUP_YEARS
+    }
+    _check(set(backup) == expected_assets, "Unexpected prewrite partition inventory")
+    bundle = _json(before / BUNDLE)
+    _check(bundle.get("schema") == 1, "Invalid prewrite bundle schema")
+    for name in sorted(expected_assets - {BUNDLE}):
+        entry = bundle["files"].get(name, {})
+        _check(entry.get("sha256") == backup[name]
+               and entry.get("bytes") == (before / name).stat().st_size,
+               "Prewrite asset does not match the pinned bundle")
     batch = _json(evidence / "batch.json")
     _check(batch.get("batch_id") == "blinq-cdb-dedupe-45490719990-1"
            and batch.get("policy") == POLICY
@@ -76,11 +96,17 @@ def verify_sources(before, evidence):
     _check(len(mapping) == EXPECTED_MAPPING and all(r.get("policy") == POLICY for r in mapping),
            "Dedup mapping count or policy mismatch")
     history = _json(before / "history_manifest.json")["years"]
-    for year in {row["utc_year"] for row in mapping}:
+    reconstructed = []
+    for year in BACKUP_YEARS:
         part = f"history-{year:04d}.parquet"
         metadata = history.get(str(year), {})
         _check(part in backup and metadata.get("asset") == part
                and metadata.get("sha256") == backup[part], "Prewrite partition does not match its manifest")
+        # No independently logged stage digest. Reproduce the original planner
+        # on pinned source bytes to reject a coherently replaced evidence release.
+        rows, _ = plan_year(pd.read_parquet(before / part, columns=COLS), year)
+        reconstructed.extend(rows)
+    _check(reconstructed == mapping, "Evidence does not match historical dedup plan replay")
     return mapping
 
 
@@ -113,6 +139,36 @@ def _check_repo():
     )
     _check(result.returncode == 0 and result.stdout.strip() == "PRIVATE",
            "Private data repository could not be verified")
+
+
+
+def score_integrity_counts(current, stage_file):
+    additions_by_year = {}
+    for line in stage_file.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        additions_by_year.setdefault(row["utc_year"], {})[row["match_id"]] = row["additions"]
+    counts = {"score_total_violations": 0, "score_winner_violations": 0}
+    seen = 0
+    for year, touched in sorted(additions_by_year.items()):
+        for match in load_snapshot(partition_path(current, year)):
+            keys = touched.get(match.match_id)
+            if keys is None:
+                continue
+            seen += 1
+            stats = match.stats or {}
+            for suffix in ("games", "sets"):
+                operands = (f"total_{suffix}", f"p1_{suffix}_won", f"p2_{suffix}_won")
+                got = [stats.get(key) for key in operands]
+                if keys.keys() & set(operands) and all(value is not None for value in got):
+                    counts["score_total_violations"] += int(got[0] != got[1] + got[2])
+            set_keys = ("p1_sets_won", "p2_sets_won")
+            one, two = (stats.get(key) for key in set_keys)
+            if keys.keys() & set(set_keys) and one is not None and two is not None:
+                if match.status.lower() in {"finished", "completed", "ended", "ft", "final"}:
+                    winner = match.player1_id if one > two else match.player2_id if two > one else None
+                    counts["score_winner_violations"] += int(winner is None or winner != match.winner_id)
+    _check(seen == sum(map(len, additions_by_year.values())), "Incomplete score integrity readback")
+    return counts
 
 
 def rehearse(root, request):
@@ -172,6 +228,7 @@ def rehearse(root, request):
         "existing_values_overwritten": checked["existing_values_overwritten"],
         "provider_requests": 0,
         "production_writes": 0,
+        **score_integrity_counts(current, batch),
     }
 
 
@@ -187,6 +244,8 @@ def main():
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
             for label, count in result.items():
                 summary.write(f"- {label}: {count}\n")
+        _check(result["score_total_violations"] == result["score_winner_violations"] == 0,
+               "Score consistency failed after local rehearsal")
     except RehearsalError as exc:
         raise SystemExit(f"C-040 blocked: {exc}") from None
     except Exception:

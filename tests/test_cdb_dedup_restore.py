@@ -128,7 +128,8 @@ def _write_snapshot(directory, rows):
         "match_id": row.match_id, "scheduled_at": datetime(2024, 3, 1, tzinfo=timezone.utc),
         "player1_id": row.player1_id, "player2_id": row.player2_id,
         "player1_name": row.player1_name, "player2_name": row.player2_name,
-        "winner_id": "a", "tournament": "Synthetic", "stats_json": json.dumps(row.stats),
+        "winner_id": "a", "status": "finished", "tournament": "Synthetic",
+        "stats_json": json.dumps(row.stats),
     } for row in rows]).to_parquet(part, index=False)
     (directory / "history_manifest.json").write_text(json.dumps({
         "years": {"2024": {"asset": part.name, "sha256": runner._sha(part), "rows": len(rows)}}
@@ -143,14 +144,23 @@ def _checksums(directory):
     ))
 
 
-def _archives(tmp_path):
+def _archives(tmp_path, monkeypatch):
     before, evidence = tmp_path / "source-before", tmp_path / "source-evidence"
-    part = _write_snapshot(before, [match("old", {GAME: 6, OTHER: 3, "p1_aces": 7})])
-    (before / runner.BUNDLE).write_text("{}")
+    part = _write_snapshot(before, [
+        match("hist-js:old", {GAME: 6, OTHER: 3, "p1_aces": 7}),
+        match("keep", {}),
+    ])
+    (before / runner.BUNDLE).write_text(json.dumps({"schema": 1, "files": {
+        path.name: {"sha256": runner._sha(path), "bytes": path.stat().st_size}
+        for path in before.iterdir()
+    }}))
+    monkeypatch.setattr(runner, "PREWRITE_BUNDLE_SHA256", runner._sha(before / runner.BUNDLE))
+    monkeypatch.setattr(runner, "BACKUP_YEARS", (YEAR,))
     _checksums(before)
     evidence.mkdir()
     stage = evidence / "stage.jsonl"
-    stage.write_text(json.dumps(mapping("old")[0]) + "\n")
+    original = {**mapping("hist-js:old")[0], "schema": 1, "stat_additions": {"p1_aces": 7.0}}
+    stage.write_text(json.dumps(original) + "\n")
     (evidence / "report.json").write_text("{}")
     (evidence / "batch.json").write_text(json.dumps({
         "batch_id": "blinq-cdb-dedupe-45490719990-1", "policy": runner.POLICY, "removed_rows": 1,
@@ -160,10 +170,10 @@ def _archives(tmp_path):
     return before, evidence, part
 
 
-@pytest.mark.parametrize("damage", ["backup", "stage", "batch", "count", "inventory", "path"])
+@pytest.mark.parametrize("damage", ["backup", "stage", "batch", "count", "inventory", "path", "bundle", "manifests", "coherent-stage"])
 def test_verify_sources_fails_closed(monkeypatch, tmp_path, damage):
     monkeypatch.setattr(runner, "EXPECTED_MAPPING", 1)
-    before, evidence, part = _archives(tmp_path)
+    before, evidence, part = _archives(tmp_path, monkeypatch)
     assert len(runner.verify_sources(before, evidence)) == 1
     if damage == "backup":
         part.write_bytes(b"corrupt")
@@ -176,8 +186,24 @@ def test_verify_sources_fails_closed(monkeypatch, tmp_path, damage):
         monkeypatch.setattr(runner, "EXPECTED_MAPPING", 2)
     elif damage == "inventory":
         (before / "unlisted-file").write_text("")
-    else:
+    elif damage == "path":
         (before / "SHA256SUMS").write_text(f"{runner._sha(part)}  ../{part.name}\n")
+    elif damage == "bundle":
+        (before / runner.BUNDLE).write_text("{}")
+        _checksums(before)
+    elif damage == "manifests":
+        (before / "history_manifest.json").write_text("{}")
+        _checksums(before)
+    elif damage == "coherent-stage":
+        stage = evidence / "stage.jsonl"
+        altered = json.loads(stage.read_text())
+        altered["keep_id"] = "different-keeper"
+        stage.write_text(json.dumps(altered) + "\n")
+        batch_file = evidence / "batch.json"
+        batch = json.loads(batch_file.read_text())
+        batch["stage_sha256"] = runner._sha(stage)
+        batch_file.write_text(json.dumps(batch))
+        _checksums(evidence)
     with pytest.raises(runner.RehearsalError):
         runner.verify_sources(before, evidence)
 
@@ -186,7 +212,7 @@ def test_verify_sources_fails_closed(monkeypatch, tmp_path, damage):
 def test_rehearsal_runs_real_local_stage_write_and_readback(monkeypatch, tmp_path, existing):
     monkeypatch.chdir(ROOT)
     monkeypatch.setattr(runner, "EXPECTED_MAPPING", 1)
-    before, evidence, _ = _archives(tmp_path)
+    before, evidence, _ = _archives(tmp_path, monkeypatch)
     kept = {OTHER: 3 if existing == "both" else existing}
     if existing == "both":
         kept[GAME] = 6
@@ -219,3 +245,16 @@ def test_rehearsal_runs_real_local_stage_write_and_readback(monkeypatch, tmp_pat
     assert all(type(count) is int for count in result.values())
     assert runner._sha(canonical) == original_digest
     assert load_snapshot(root / "history" / canonical.name)[0].stats == {GAME: 6, OTHER: 3}
+
+def test_score_validation_detects_inconsistent_restored_total_and_winner(tmp_path):
+    current = tmp_path / "history"
+    _write_snapshot(current, [match("keep", {
+        "p1_games_won": 12, "p2_games_won": 5, "total_games": 20,
+        "p1_sets_won": 0, "p2_sets_won": 2, "total_sets": 2,
+    })])
+    stage = tmp_path / "stage.jsonl"
+    stage.write_text(json.dumps({"utc_year": YEAR, "match_id": "keep",
+                                 "additions": {"total_games": 20, "p2_sets_won": 2}}) + "\n")
+    assert runner.score_integrity_counts(current, stage) == {
+        "score_total_violations": 1, "score_winner_violations": 1,
+    }

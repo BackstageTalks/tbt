@@ -54,6 +54,10 @@ jobs:
             source="$(jq -er '.source // "legacy"' .github/cdb-staged-stats-request.json)"
           fi
           [[ "$source" == legacy || "$source" == dedup-restore ]]
+          if [[ "$source" == dedup-restore && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "Manual legacy import is unavailable: the active request is C-040 dry-run, triggered only by a reviewed main request push. Use an explicit ITF mode for ITF." >&2
+            exit 1
+          fi
           printf 'source=%s\n' "$source" >> "$GITHUB_OUTPUT"
 
   dedup-restore:

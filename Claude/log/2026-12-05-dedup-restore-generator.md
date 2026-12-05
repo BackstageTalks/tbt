@@ -33,3 +33,18 @@
   and real stage/local write/complete readback on synthetic Parquet). See
   the exact PR checks for the full backend suite. The real private dry-run has
   not yet executed.
+
+### Review follow-up
+
+- Pin the original prewrite bundle digest from run 45490719990, job 138787994556
+  at 21:25:35 UTC (before the dedup write). Verify the annual manifest and
+  six affected partitions against that bundle. Replay the unchanged dedup
+  planner from the original run on those trusted partitions and compare the
+  full plan with the supplied stage: replacing both stage and its nearby
+  checksums cannot pass the independent replay.
+- Fail explicitly if a default manual legacy dispatch encounters the C-040
+  request. Explicit ITF modes are unchanged.
+- Verify game/set totals and finished-match winners on touched complete score
+  groups after local rehearsal. Report only aggregate violations and fail on
+  any violation. 99 focused tests pass, including coherently replaced evidence
+  and a conflicting total/winner; hosted checks rerun for this revision.
