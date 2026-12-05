@@ -89,8 +89,15 @@ def pending_events(ledger, now):
         if not scheduled or not key or now - scheduled <= BACKFILL_AFTER:
             continue
         pubs = defaultdict(set)
+        issued_offer_winner = False
         for pub, market in _pending_publications(row, scheduled):
             pubs[market].add(_publication_identity(row, pub, market, scheduled))
+            if (pub is not row and market == "match_winner"
+                    and pub.get("section") in {"top_daily", "value"}
+                    and pub.get("publication_status") == "published"
+                    and isinstance(pub.get("issued_snapshot"), dict)
+                    and pub["issued_snapshot"]):
+                issued_offer_winner = True
         markets = set(pubs)
         if not markets:
             continue
@@ -100,11 +107,13 @@ def pending_events(ledger, now):
             if entry["players"] != expected or entry["scheduled"] != scheduled:
                 conflicted.add(key)
             entry["markets"].update(markets)
+            entry["issued_offer_winner"] |= issued_offer_winner
             for market, identities in pubs.items():
                 entry["publications"][market].update(identities)
         else:
             candidates[key] = {"row": row, "scheduled": scheduled, "players": expected,
-                               "markets": markets, "publications": pubs}
+                               "markets": markets, "publications": pubs,
+                               "issued_offer_winner": issued_offer_winner}
     for key in conflicted:
         candidates[key]["conflicting"] = True
     return dict(sorted(candidates.items(), key=lambda item: (item[1]["scheduled"], item[0])))
@@ -196,7 +205,10 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS):
             for publication in entry["publications"][market]:
                 diag.failures[publication] = reason
 
-    for key, entry in pending.items():
+    # Preserve oldest-first order within each group. Confirmed TOP/VALUE winner
+    # selections get first use of the existing budget, not an extra allowance.
+    ordered = sorted(pending.items(), key=lambda item: not item[1]["issued_offer_winner"])
+    for key, entry in ordered:
         local = by_key.get(key, [])
         if entry.get("conflicting") or (local and (
             not all(_identity(m, key, entry["players"], now) for m in local)
