@@ -1,8 +1,10 @@
 {
   "workflow": "cdb-staged-stats-import.yml",
   "source": "dedup-restore",
-  "mode": "dry-run",
-  "approved_by_operator": false,
+  "mode": "write",
+  "approved_by_operator": true,
+  "reviewed_dry_run_id": 47512392806,
+  "approved_in_chat": "2026-12-05 owner: schválený ostrý zápis C-040 po dry-rune 47512392806 (674/7894, 0 drift, 0 overwritten)",
   "expected_staged_matches": 674,
   "expected_new_stat_values": 7894,
   "expected_changed_years": [2022, 2023, 2024, 2025, 2026]

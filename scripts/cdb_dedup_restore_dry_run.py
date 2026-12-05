@@ -171,8 +171,26 @@ def score_integrity_counts(current, stage_file):
     return counts
 
 
-def rehearse(root, request):
-    validate_request(request)
+def run_importer(root, history, mode, out, *args):
+    env = dict(os.environ, TBT_STAGED_ALLOW_SCORE="1")
+    # These are local-only subprocesses; do not pass release credentials.
+    env.pop("GH_TOKEN", None)
+    env.pop("GITHUB_TOKEN", None)
+    _run(sys.executable, "scripts/import_cdb_staged_stats.py", "--mode", mode,
+         "--history-dir", str(history), "--out-dir", str(root / out), *map(str, args),
+         reason=f"Local {mode} failed", env=env)
+    return _json(root / out / "report.json")
+
+
+def verify_local_report(checked, matches, values):
+    _check(checked["status"] == "verified"
+           and checked["enriched_matches"] == matches and checked["new_stat_values"] == values
+           and checked["existing_values_overwritten"] == checked["unverified_identities"] == 0,
+           "Complete readback did not match stage")
+
+
+def prepare_rehearsal(root, expected, *, require_exact=False):
+    """Use immutable archived mapping and a fresh coherent canonical snapshot."""
     _check_repo()
     root.mkdir(mode=0o700, parents=True)
     before, evidence = root / "dedup-before", root / "dedup-evidence"
@@ -186,43 +204,36 @@ def rehearse(root, request):
     source = root / "restore.jsonl.gz"
     generated = generate(before, current, source, mapping)
 
-    def importer(mode, out, *args):
-        env = dict(os.environ, TBT_STAGED_ALLOW_SCORE="1")
-        # No credential is needed by these local importer subprocesses.
-        env.pop("GH_TOKEN", None)
-        _run(sys.executable, "scripts/import_cdb_staged_stats.py", "--mode", mode,
-             "--history-dir", str(current), "--out-dir", str(root / out), *map(str, args),
-             reason=f"Local {mode} failed", env=env)
-        return _json(root / out / "report.json")
-
-    stage = importer("stage", "stage", "--input", source)
+    stage = run_importer(root, current, "stage", "stage", "--input", source)
     counts, years = stage["counts"], stage["changed_years"]
     matches, values = (counts[k] for k in ("staged_matches", "new_stat_values"))
     _check(stage["production_mutated"] is False and stage["provider_requests"] == 0
            and (matches, values) == (generated["matches"], generated["values"])
            and not any(counts.get(k, 0) for k in (
                "invalid", "duplicate_input", "missing_match", "nothing_new", "dropped_unapproved_fields"))
-           and years == sorted(set(years)) and set(years).issubset(EXPECTED[2]),
+           and years == sorted(set(years)) and set(years).issubset(expected[2]),
            "Generated input disagrees with stage or contains invalid rows")
+    exact = (matches, values, years) == expected
+    if require_exact:
+        _check(exact and matches > 0 and values > 0 and bool(years),
+               "Fresh restore scope differs from the approved dry-run")
     batch = root / "stage" / "stage.jsonl"
     shutil.copytree(current, frozen)
-    wrote = importer("write", "rehearsal", "--stage-file", batch)
-    checked = importer("verify", "readback", "--stage-file", batch, "--before-dir", frozen)
+    wrote = run_importer(root, current, "write", "rehearsal", "--stage-file", batch)
+    checked = run_importer(root, current, "verify", "readback", "--stage-file", batch,
+                           "--before-dir", frozen)
     _check(wrote["updated"] == matches and wrote["new_stat_values"] == values
            and wrote["changed_years"] == years and wrote["production_mutated"] is False
-           and wrote["provider_requests"] == 0 and checked["status"] == "verified"
-           and checked["enriched_matches"] == matches and checked["new_stat_values"] == values
-           and checked["existing_values_overwritten"] == checked["unverified_identities"] == 0,
-           "Full local readback did not match stage")
-    exact = (matches, values, years) == EXPECTED
+           and wrote["provider_requests"] == 0, "Full local write did not match stage")
+    verify_local_report(checked, matches, values)
     return {
         "dedup_mapping_rows": len(mapping),
         "staged_matches": matches,
         "new_stat_values": values,
         "changed_year_count": len(years),
-        "expected_staged_matches": EXPECTED[0],
-        "expected_new_stat_values": EXPECTED[1],
-        "expected_changed_year_count": len(EXPECTED[2]),
+        "expected_staged_matches": expected[0],
+        "expected_new_stat_values": expected[1],
+        "expected_changed_year_count": len(expected[2]),
         "count_or_year_drift": int(not exact),
         "verified_matches": checked["enriched_matches"],
         "existing_values_overwritten": checked["existing_values_overwritten"],
@@ -230,6 +241,11 @@ def rehearse(root, request):
         "production_writes": 0,
         **score_integrity_counts(current, batch),
     }
+
+
+def rehearse(root, request):
+    validate_request(request)
+    return prepare_rehearsal(root, EXPECTED)
 
 
 def main():

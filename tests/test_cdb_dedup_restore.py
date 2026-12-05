@@ -18,7 +18,17 @@ YEAR = 2024
 GAME = "p1_set1_games"
 OTHER = "p2_set1_games"
 ROOT = Path(__file__).resolve().parents[1]
-REQUEST = json.loads((ROOT / ".github/cdb-staged-stats-request.json").read_text())
+# Synthetic dry-run fixture stays a dry-run even when the owner later
+# approves a one-shot production request in the checked-in runner JSON.
+REQUEST = {
+    "workflow": "cdb-staged-stats-import.yml",
+    "source": "dedup-restore",
+    "mode": "dry-run",
+    "approved_by_operator": False,
+    "expected_staged_matches": runner.EXPECTED[0],
+    "expected_new_stat_values": runner.EXPECTED[1],
+    "expected_changed_years": runner.EXPECTED[2],
+}
 
 
 def match(mid, stats, ids=("a", "b"), names=("Player A", "Player B")):
