@@ -1,0 +1,6 @@
+# C-050 — Verify private API usage readback as exact GitHub Contents bytes
+
+- In natural pipeline run 47539542407 the collector reported 100 verified provider attempts and zero new statistics. The subsequent archive step printed the generic telemetry error. The private shard nevertheless existed and passed independent Git blob hash and run-identity checks (100 empty statistics responses). One shard does not establish a provider-wide outage or daily totals.
+- Decode bounded GitHub Contents envelopes and check expected path, exact size and Git blob hash before immutable write confirmation or a pinned daily read. Reject malformed or wrong file metadata. Existing privacy check, single ambiguous-write readback, explicit-conflict-only retry, and aggregate-only reporting remain in force. Failure output uses a fixed reason code and never prints details.
+- Offline: reproduced the robustness gap with raw output that changed bytes; this does not establish that the real runner used that exact failure mode. 37 tests passed (usage, ledger, morning attestation and workflow security). No paid provider request, schedule, CDB, pick or production change.
+- Rollback: revert this reader change only. Shard format, location, privacy requirements and writer schema remain unchanged. After review, verify from the next natural run; absence of verified metrics still means unknown.
