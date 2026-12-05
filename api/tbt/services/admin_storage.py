@@ -962,10 +962,58 @@ def save_match_status_snapshot(payload: object) -> dict:
             "status": state,
             "source": "tennis_api_pro",
         }
+    # C-017 shadow: explicit provider start state per exact issued event.
+    # Private snapshot only; nothing blocks, settles or displays from it yet.
+    start_observations = {}
+    raw_start = data.get("start_observations")
+    raw_start = raw_start if isinstance(raw_start, dict) else {}
+    for eid, item in raw_start.items():
+        if not isinstance(item, dict):
+            continue
+        key = str(eid or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", key):
+            continue
+        if item.get("source") != "tennis_api_pro":
+            continue
+        state = str(item.get("state") or "").strip()
+        if state not in {"live", "finished", "notstarted", "unknown"}:
+            continue
+        try:
+            observed = datetime.fromisoformat(str(item.get("observed_at") or "").replace("Z", "+00:00"))
+            if observed.tzinfo is None:
+                continue
+            if not (-120 <= (datetime.now(timezone.utc) - observed).total_seconds() <= 86400):
+                continue
+        except (ValueError, TypeError, OverflowError):
+            continue
+        clean_start = {
+            "state": state,
+            "observed_at": observed.astimezone(timezone.utc).isoformat(),
+            "source": "tennis_api_pro",
+        }
+        try:
+            provider_start = datetime.fromisoformat(
+                str(item.get("provider_scheduled_at") or "").replace("Z", "+00:00"))
+            if provider_start.tzinfo is not None:
+                clean_start["provider_scheduled_at"] = provider_start.astimezone(timezone.utc).isoformat()
+        except (ValueError, TypeError, OverflowError):
+            pass
+        start_observations[key] = clean_start
+    raw_coverage = data.get("start_observation_coverage")
+    raw_coverage = raw_coverage if isinstance(raw_coverage, dict) else {}
+    start_coverage = {}
+    for field in ("open_future", "fresh_observed", "fresh_missing",
+                  "started_while_scheduled_future", "explicit_notstarted", "unknown_state"):
+        try:
+            start_coverage[field] = max(0, min(100_000, int(raw_coverage.get(field) or 0)))
+        except (TypeError, ValueError, OverflowError):
+            start_coverage[field] = 0
     safe = {
         "schema": 1,
         "updated_at": str(data.get("updated_at") or now)[:64],
         "statuses": statuses,
+        "start_observations": start_observations,
+        "start_observation_coverage": start_coverage,
         "schedule_updates": schedule_updates,
         "schedule_verified": len(schedule_updates),
         "prestart_checked": max(0, int(data.get("prestart_checked") or 0)),

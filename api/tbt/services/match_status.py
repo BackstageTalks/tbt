@@ -1531,6 +1531,103 @@ def verified_schedule_observation(
     }
 
 
+START_OBSERVATION_STATES = frozenset({"live", "finished", "notstarted", "unknown"})
+START_OBSERVATION_FRESH = timedelta(minutes=15)
+
+
+def start_observation(
+    row: dict[str, Any], event: dict[str, Any], now: datetime
+) -> dict[str, str] | None:
+    """C-017 shadow: the provider's explicit start state for one issued event.
+
+    Bound to the exact provider event ID AND both player IDs. Unlike the
+    display overlay, a 'live' state is NEVER downgraded because the provider's
+    scheduled time is in the future: that contradiction is exactly what the
+    pre-send guard must see. Absence from a live list is not 'notstarted'.
+    Shadow only: nothing reads this to block, settle or display.
+    """
+    if _provider_event_id(event) != _event_id(row):
+        return None
+    home = event.get("homeTeam") if isinstance(event.get("homeTeam"), dict) else {}
+    away = event.get("awayTeam") if isinstance(event.get("awayTeam"), dict) else {}
+    identity = {_player_id(row, "player1"), _player_id(row, "player2")}
+    provider_identity = {str(home.get("id") or ""), str(away.get("id") or "")}
+    if "" in identity or "" in provider_identity or identity != provider_identity:
+        return None
+    raw_status = event.get("status")
+    status_type = (
+        str(raw_status.get("type") or "").strip().lower()
+        if isinstance(raw_status, dict)
+        else str(raw_status or "").strip().lower()
+    )
+    state = (
+        "live" if status_type.startswith(("inprogress", "in progress", "live", "started"))
+        else "finished" if status_type in {"finished", "ended", "completed"}
+        else "notstarted" if status_type in {"notstarted", "not started"}
+        else "unknown"
+    )
+    observation = {
+        "state": state,
+        "observed_at": now.isoformat(),
+        "source": "tennis_api_pro",
+    }
+    scheduled = provider_event_schedule(event)
+    if scheduled is not None:
+        observation["provider_scheduled_at"] = scheduled.isoformat()
+    return observation
+
+
+def _fresh_start_observation(value: Any, *, now: datetime) -> dict[str, str] | None:
+    if not isinstance(value, dict) or value.get("source") != "tennis_api_pro":
+        return None
+    if value.get("state") not in START_OBSERVATION_STATES:
+        return None
+    observed = _parse_time(value.get("observed_at"))
+    if observed is None or observed > now + timedelta(minutes=2):
+        return None
+    if now - observed > timedelta(hours=24):
+        return None
+    return dict(value)
+
+
+def start_observation_coverage(
+    rows: dict[str, dict[str, Any]],
+    observations: dict[str, dict[str, str]],
+    terminal_ids: set[str],
+    now: datetime,
+) -> dict[str, int]:
+    """Aggregate counts only; no event IDs. Measures whether a pre-send veto
+    would have fresh evidence for every issued card that has not started."""
+    open_rows = observed = live_future = notstarted = unknown = 0
+    for eid, row in rows.items():
+        if eid in terminal_ids:
+            continue
+        scheduled = _parse_time(row.get("scheduled_at") or row.get("date"))
+        if scheduled is None or scheduled <= now:
+            continue
+        open_rows += 1
+        item = observations.get(eid)
+        when = _parse_time((item or {}).get("observed_at"))
+        if item is None or when is None or now - when > START_OBSERVATION_FRESH:
+            continue
+        observed += 1
+        state = item.get("state")
+        if state in {"live", "finished"}:
+            live_future += 1
+        elif state == "notstarted":
+            notstarted += 1
+        else:
+            unknown += 1
+    return {
+        "open_future": open_rows,
+        "fresh_observed": observed,
+        "fresh_missing": open_rows - observed,
+        "started_while_scheduled_future": live_future,
+        "explicit_notstarted": notstarted,
+        "unknown_state": unknown,
+    }
+
+
 def _fresh_verified_schedule(
     value: Any, *, now: datetime
 ) -> dict[str, str] | None:
@@ -1690,6 +1787,13 @@ def scan_match_statuses(
         and (fresh := _fresh_verified_schedule(value, now=now)) is not None
     }
     schedule_verified_this_run = 0
+    prior_start = prior.get("start_observations")
+    prior_start = prior_start if isinstance(prior_start, dict) else {}
+    start_observations = {
+        str(eid): fresh for eid, value in prior_start.items()
+        if str(eid) in tracked_ids
+        and (fresh := _fresh_start_observation(value, now=now)) is not None
+    }
     def observed_rows(payload):
         candidates = _provider_rows(payload)
         # Share the fresh response with the independent draw tracker. Generic
@@ -1711,6 +1815,9 @@ def scan_match_statuses(
         if observed is not None:
             schedule_updates[eid] = observed
             schedule_verified_this_run += 1
+        started = start_observation(row, event, now)
+        if started is not None:
+            start_observations[eid] = started
 
     statuses: dict[str, dict[str, Any]] = {
         str(eid): dict(value)
@@ -1817,6 +1924,16 @@ def scan_match_statuses(
             }
             if bracket_events is not None:
                 bracket_events.update(live_by_id)
+            # C-017 shadow, zero extra requests: the live list already fetched
+            # also covers issued rows that are NOT yet due. Record only the
+            # start observation; display overlay and settlement stay unchanged.
+            for live_eid, live_event in live_by_id.items():
+                live_row = rows.get(live_eid)
+                if live_row is None or live_eid in statuses:
+                    continue
+                started = start_observation(live_row, live_event, now)
+                if started is not None:
+                    start_observations[live_eid] = started
         except Exception as exc:
             code = _provider_error_code(exc)
             provider_errors[code] = provider_errors.get(code, 0) + 1
@@ -2257,4 +2374,8 @@ def scan_match_statuses(
         "prestart_checked": prestart_checked,
         "prestart_verified": prestart_verified,
         "prestart_attempts": prestart_attempts,
+        "start_observations": start_observations,
+        "start_observation_coverage": start_observation_coverage(
+            rows, start_observations, set(statuses), now,
+        ),
     }
