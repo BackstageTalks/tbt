@@ -151,3 +151,24 @@ def test_diagnostics_leave_published_feed_and_results_byte_identical():
     assert winner_status_counts(rows, {}, None, NOW, {}, None, set())["stale"] == 1
     provider.event_odds.assert_not_called()
     assert json.dumps(feed).encode() == before
+
+
+def test_fortuna_public_report_keeps_only_verified_aggregate_and_unknown_state():
+    from morning_prices import public_refresh_report
+
+    key = "fortuna_aces_attachment"
+    result = public_refresh_report({key: {
+        "source_status": "loaded", "eligible_events": 2, "eligible_exact_pairs": 1,
+        "matched_aces": 1, "prices": [{"price": 1.91}], "event_id": "private",
+        "unmatched_aces": 1,
+    }})[key]
+    assert result == {"source_status": "loaded", "eligible_events": 2,
+                      "eligible_exact_pairs": 1, "matched_aces": 1}
+    for status in ("no_evening_snapshot", "invalid_latest_snapshot", "not_checked_no_candidates"):
+        assert public_refresh_report({key: {"source_status": status, "matched_aces": 0}})[key] == {
+            "source_status": status}
+    assert public_refresh_report({key: {"source_status": "unavailable:secret", "matched_aces": 0}})[key] == {
+        "source_status": "unavailable"}
+    assert public_refresh_report({key: {"source_status": "loaded", "eligible_exact_pairs": 0,
+                                         "matched_aces": 0}})[key] == {
+        "source_status": "loaded", "eligible_exact_pairs": 0, "matched_aces": 0}
