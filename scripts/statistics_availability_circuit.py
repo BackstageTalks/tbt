@@ -199,3 +199,37 @@ class StatisticsAvailabilityCircuit:
             "policy": ("Paid, recent, cross-tour observations; no change to "
                        "CDB import, shared quota, manual/BP modes or external cron"),
         }
+
+
+class DaytimeItfEmptyProbe:
+    """Defer only a repeatedly empty ITF tour/year in the current daytime run."""
+
+    EMPTY_PAID_MATCHES = 24
+
+    def __init__(self, itf_ids):
+        self._itf_ids = frozenset(itf_ids)
+        self._streaks = {}
+
+    @staticmethod
+    def _cohort(match):
+        return str(match.tour or "unknown").lower(), match.scheduled_at.year
+
+    def defer(self, match):
+        return (id(match) in self._itf_ids
+                and len(self._streaks.get(self._cohort(match), ())) >= self.EMPTY_PAID_MATCHES)
+
+    def observe(self, match, status, paid_statistics_attempts, added_fields):
+        if id(match) not in self._itf_ids or paid_statistics_attempts <= 0:
+            return
+        from tbt.services.statistics_gapfill import event_id
+
+        native_event = event_id(match)
+        if native_event is None:
+            return
+        cohort = self._cohort(match)
+        marker = (match.provider_payload or {}).get("_tbt_statistics") or {}
+        if (status == "unavailable" and not added_fields
+                and marker.get("reason") == "empty_whole_match_statistics"):
+            self._streaks.setdefault(cohort, set()).add(native_event)
+        else:
+            self._streaks.pop(cohort, None)
