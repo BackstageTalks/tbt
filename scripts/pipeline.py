@@ -2019,6 +2019,7 @@ def main():
     ace_shadow_rows = None
     line_first_shadow_rows = None
     ace_winner_report = None
+    fortuna_attachment_report = None
     sg_picks = []
     sg_report = None
     doubles_picks = []
@@ -2703,6 +2704,8 @@ def main():
         # Fortuna fills only exact unpriced, unissued player O/U contracts
         # left after the primary and PropLine readers. No live provider calls
         # in the model process and no change to model selection or old offers.
+        if args.morning_refresh and not ace_picks:
+            fortuna_attachment_report = {"source_status": "not_checked_no_candidates"}
         if args.morning_refresh and ace_picks:
             try:
                 observed_at = datetime.now(timezone.utc)
@@ -2716,10 +2719,15 @@ def main():
                 projection_odds_report["fortuna_aces_archive"] = {
                     "source_status": fortuna_status, **fortuna_stats,
                 }
+                # No archive is an unknown coverage result, not a measured zero.
+                fortuna_attachment_report = {"source_status": fortuna_status}
+                if fortuna_report is not None:
+                    fortuna_attachment_report.update(fortuna_stats)
             except Exception as exc:
                 projection_odds_report["fortuna_aces_archive"] = {
                     "source_status": "unavailable:" + type(exc).__name__, "matched_aces": 0,
                 }
+                fortuna_attachment_report = {"source_status": "unavailable"}
         # Owner-approved research only. Model probability/EV is attached to
         # archived N+ bookmaker quotes in the EXISTING private shadow release;
         # production ESÁ/O-U selector, published feed and KPI never see it.
@@ -3041,6 +3049,7 @@ def main():
             ),
         },
         "ace_projection": ace_report or {},
+        "fortuna_aces_attachment": fortuna_attachment_report,
         "propline_aces_shadow": propline_aces_shadow_result,
         "ace_df_settlement_statistics": ace_df_settlement_stats_report or {},
         "sg": len(feed.get("sg_picks", [])),

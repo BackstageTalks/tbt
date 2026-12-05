@@ -105,3 +105,17 @@ def test_coverage_workflow_requires_successful_capture():
     coverage = workflow.split("id: fortuna_market_coverage", 1)[1].split("- name:", 1)[0]
     assert "steps.capture.outcome == 'success'" in coverage
     assert "steps.capture.outcome != 'skipped'" not in coverage
+
+
+def test_exact_pair_is_not_any_open_ace_price():
+    report, scan = capture_report([
+        event("atp", 8, [("Zápas: Počet es Ben Shelton", [option("over"), option("under")])]),
+        event("itf-muzi", 9, [("Zápas: Počet es Ben Shelton", [option("over")])]),
+        event("wta", 10, [("Zápas: Počet es Ben Shelton", [])]),
+    ])
+    view = m.build(report, scan)
+    keys = ("aces_market_matches", "aces_priced_matches", "aces_exact_pairs")
+    assert tuple(view["levels"]["ATP"][k] for k in keys) == (1, 1, 1)
+    assert tuple(view["levels"]["ITF"][k] for k in keys) == (1, 1, 0)
+    assert tuple(view["levels"]["WTA"][k] for k in keys) == (1, 0, 0)
+    assert "Exact O/U pairs" in m.markdown(view)

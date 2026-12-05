@@ -101,7 +101,9 @@ def verified_detail(event, target_day):
     parser.close()
     observed = {market_type(c["label"]) for c in parser.cards}
     priced = {market_type(c["label"]) for c in parser.cards if has_open_price(c)}
-    return event["event_id"], url, level, observed, priced
+    exact_pairs = sum(len(m["verified_pairs"]) for m in replayed["aces_markets"]
+                      if m["kind"] == "player_aces_ou")
+    return event["event_id"], url, level, observed, priced, exact_pairs
 
 
 def checked_scan(report, scan):
@@ -134,11 +136,11 @@ def build(report, scan=None):
     accepted, conflicting, rejected = {}, set(), 0
     for event in events:
         try:
-            ident, url, level, observed, priced = verified_detail(event, day)
+            ident, url, level, observed, priced, exact_pairs = verified_detail(event, day)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, ArchiveError):
             rejected += 1
             continue
-        row = (url, level, observed, priced)
+        row = (url, level, observed, priced, exact_pairs)
         if ident in accepted and accepted[ident] != row:
             conflicting.add(ident)
         else:
@@ -151,7 +153,7 @@ def build(report, scan=None):
     for level in LEVELS:
         rows = [r for r in accepted.values() if r[1] == level]
         observed, priced = Counter(), Counter()
-        for _, _, a, b in rows:
+        for _, _, a, b, _ in rows:
             observed.update(a)
             priced.update(b)
         missing = None
@@ -167,6 +169,8 @@ def build(report, scan=None):
                              for k in sorted(set(observed) | set(priced))},
             "aces_market_matches": observed["aces"],
             "aces_priced_matches": priced["aces"],
+            "aces_exact_pair_matches": sum(r[4] > 0 for r in rows),
+            "aces_exact_pairs": sum(r[4] for r in rows),
             "unopened_candidate_urls": missing,
             "opened_without_verified_target_evidence": opened_unknown,
         }
@@ -235,13 +239,14 @@ def record_first(report, *, runner=None):
 def markdown(report):
     lines = [f"### Fortuna captured markets — {report['target_betting_day']}",
              f"Evidence: {report['status']}; extra provider requests: 0.",
-             "", "| Level | Verified matches | With odds | Market types observed | Aces markets | Aces priced | Unopened links |",
-             "|---|---:|---:|---|---:|---:|---:|"]
+             "", "| Level | Verified matches | With odds | Market types observed | Aces markets | Aces priced | Exact O/U pairs | Unopened links |",
+             "|---|---:|---:|---|---:|---:|---:|---:|"]
     for level, row in report["levels"].items():
         kinds = ", ".join(sorted(row["market_types"])) or "—"
         missing = row["unopened_candidate_urls"]
         lines.append(f"| {level} | {row['verified_target_matches']} | {row['matches_with_odds']} | "
                      f"{kinds} | {row['aces_market_matches']} | {row['aces_priced_matches']} | "
+                     f"{row['aces_exact_pairs']} | "
                      f"{missing if missing is not None else 'unknown'} |")
     lines += ["", "Unopened / unverified links are unknown, not evidence that a market is absent.",
               f"First priced main-tour aces marker: {report.get('first_seen_status', 'NOT_CHECKED')}."]

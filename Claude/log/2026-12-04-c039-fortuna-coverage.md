@@ -6,3 +6,6 @@
 - Rollback: revert code; keep private historical marker as evidence.
 
 - Review: alert and persistent marker now require aces_priced_matches > 0 on ATP/WTA. Unpriced observations alone cannot trigger an archive write or alert. Separate priced marker path prevents legacy unpriced markers suppressing a real price alert. Coverage runs only on capture.outcome == success. Regression tests cover both conditions. The CI run above is actual evidence for the prior revision; revised exact-head CI must be checked before ready.
+
+- Autonomous morning diagnostics: the existing capture summary now distinguishes observed Aces, any open price, and complete verified player O/U pairs. The morning report separately allowlists replay-verified eligible pairs and actual source attachments from the archive the matcher used. These are separate stages, not assumed to be the same capture. Missing, invalid or unchecked archive coverage is explicit and is never published as a measured zero. No raw offer rows, IDs, booking links or prices are added, and no new provider calls or changes to the selector.
+- Exact follow-up offline tests: 56 passed and 88 subtests. Synthetic replay distinguishes ATP observed/open/complete 1/1/1, ITF 1/1/0, and WTA 1/0/0. Redaction verifies both known zero and unknown input. Natural morning operation and current-head hosted CI remain gates.
