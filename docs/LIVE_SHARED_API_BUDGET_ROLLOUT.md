@@ -1,22 +1,16 @@
 # Shared Tennis RapidAPI quota — rollout
 
-## Capacity and scope
+The RapidAPI plan is **15,000 requests per provider billing day**. BlinQ has a
+**14,500 request global ceiling** and protects **500 requests (3.33%)**.
+The provider day starts at **22:09 UTC**, as confirmed by the owner from the
+RapidAPI dashboard on 2026-12-05. Bratislava displays 23:09 CET in winter and
+00:09 CEST on the next local calendar date in summer.
 
-The provider plan is treated as **15,000 requests per provider billing day**.
-BlinQ enforces a fail-closed **14,500 request global ceiling** and permanently
-keeps **500 requests (3.33%)** as provider headroom.
-
-The durable ledger is aligned to the verified provider-day reset used by the
-runtime guard: **17:09 UTC**. The Admin and internal read-only budget status
-also expose `next_reset_bratislava` automatically using IANA
-`Europe/Bratislava`: **18:09 SEČ (CET) in winter / 19:09 SELČ (CEST)
-in summer**. UTC remains the accounting source of truth; never hardcode
-local seasonal clock times in the provider-day writer.
-ALL billable TennisAPI requests are blocked at **17:07–17:10 UTC**,
-regardless of priority. A guarded **17:10–17:13 UTC** new provider-day
-statistics startup is limited to a cumulative 3,000 requests.
-Usage is stored in five-minute buckets, but the accounting window is the
-current provider day, not a generic rolling 24-hour window.
+The shared CAS ledger uses absolute five-minute buckets aligned to the reset,
+not a rolling 24-hour limit or a calendar-day counter. Attempts at 22:08:59 and
+22:09:00 fall in different provider days; paid requests are refused in the
+universal safety pause **22:07–22:10 UTC**. The first permitted opportunistic
+night dispatch is from 22:30 UTC.
 
 | Purpose | Provider-day allocation |
 | --- | ---: |
@@ -28,76 +22,34 @@ current provider day, not a generic rolling 24-hour window.
 | **Provider reserve kept untouched** | **500** |
 | **Provider plan** | **15,000** |
 
-LIVE and Match Status retain bounded purpose allocations. Refresh and
-history/backfill may each use remaining provider-day capacity up to the same
-14,500 global ceiling. The global ceiling is always authoritative, so the
-500 provider reserve remains untouched.
+- Existing external scheduling remains authoritative. Match Status routes an
+  eligible tick to the existing guarded orchestrator, with one night slot per
+  provider day and no competing native GitHub scheduler. Keep Auto API 21:30 SK
+  as the final scheduled closeout, not a second night collector.
+- The night history sub-ceiling is 5,000 cumulative in the shared ledger. It
+  stops by 04:00 Bratislava, never after 03:00 UTC. In summer it stops by 02:00
+  UTC. This cap is within the shared allowance, not an additional allocation.
+- Opportunistic history waits through morning. After 05:15 Bratislava, daytime
+  dispatch also requires a verified same-day morning publication receipt.
+  Post-publication history works on eligible missing data and is stopped by
+  21:30 UTC. Neither a green generic workflow nor a stale offer opens daytime.
+- Each actual billable attempt, including retries, is reserved atomically before
+  HTTP. Never refund uncertain requests or bypass the independent 6/s maximum,
+  provider-header floor, writer lock or identity guards. Fail closed on missing
+  ledger or unknown provider headroom.
 
-An API request is reserved **before every billable upstream attempt, including
-retries**. Cancelled, timed-out or ambiguous requests are never refunded:
-overcounting one uncertain request is safer than allowing an uncounted paid
-request.
+Runtime clock: `api/tbt/providers/quota_clock.py`. Shared accounting, reserve,
+purpose limits and distributed pacing are enforced in
+`api/tbt/providers/shared_budget.py` and the runtime provider client.
 
-The ledger protects only callers instrumented through the BlinQ shared budget
-guard. Direct/manual use of the same RapidAPI key outside BlinQ is not visible to
-this ledger, which is why the 500-request provider reserve remains mandatory.
+## Cutover and rollback
 
-## Runtime source of truth
-
-The authoritative values live in
-`api/tbt/providers/shared_budget.py`:
-
-- `PROVIDER_PLAN_LIMIT = 15000`
-- `PROVIDER_RESERVE = 500`
-- `GLOBAL_CEILING = 14500`
-- reset: `17:09 UTC (18:09 winter / 19:09 summer in Bratislava)`
-- `PURPOSE_CAPS = {live: 3000, match: 2500, refresh: 14500, history: 14500}`
-  (`history` is opportunistic; the shared 14,500 global ceiling still applies)
-
-CI contains a documentation contract test so future edits must keep this file
-synchronized with those runtime constants.
-
-## Production operation
-
-1. Confirm `BLINQ_LIVE_WORKER_TOKEN` exists in both GitHub Actions secrets and
-   Azure Functions application settings.
-2. Admin diagnostics must be able to read the shared budget store. If storage is
-   unavailable or unreadable, paid callers intentionally fail closed.
-3. Before enabling or changing a paid scheduler, inspect both the BlinQ ledger
-   and the provider's own remaining allowance. The BlinQ ledger cannot account
-   for out-of-band key usage.
-4. Match Status currently uses the **match** allocation and is triggered by the
-   external scheduler at its configured cadence. LIVE Radar uses the **live**
-   allocation.
-5. Refresh jobs use the **refresh** allocation. History/statistics/autofill jobs
-   use the **history** class, which can consume otherwise-unused global headroom
-   but can never exceed the 14,500 global ceiling.
-6. The Ops journal records 80% and 96.67% threshold crossings for both the global
-   budget and the active purpose cap.
-
-## Failure and recovery
-
-- Shared storage unavailable, missing budget credentials, malformed ledger or
-  reservation API failure: **fail closed**, do not send paid provider requests.
-- Purpose cap or global ceiling exhausted: stop the paid workload and preserve
-  the last verified production state.
-- A timeout after reservation may overcount usage. Do not automatically refund.
-- The next provider day starts at **17:09 UTC (18:09 winter / 19:09 summer in Bratislava)** and old buckets are
-  excluded automatically.
-- If an external/manual caller uses the provider key outside the shared guard,
-  its requests are not visible to BlinQ. Keep the provider reserve intact and
-  reconcile against the provider dashboard when investigating quota mismatch.
-
-## Auxiliary safety layers
-
-Local history reservation helpers and the SQLite counter now use the same
-**17:09 UTC** provider-day boundary, the **17:07–17:10 UTC** hard stop,
-and a maximum of **14,500** calls. Previous-day local reservations expire
-at the provider-day boundary, not at midnight or after an arbitrary rolling
-24-hour period. The shared ETag ledger and actual provider remaining-call
-response headers are still required for paid work.
-
-The historical one-night optimizer may recheck the provider only after
-**17:11 UTC**, verifying the provider's actual remaining-call header instead
-of assuming midnight or a successful reset. API jobs are not re-enabled
-by these code changes.
+Do not run old and new writable runtimes against the same budget row.
+An old writer may have pruned earlier portions of the new provider day at the
+former reset. Keep all paid consumers quiesced until the runtime and scheduler
+agree on the same budget window and the next actual provider reset has started.
+Read back canonical ledger window, exact next UTC reset and provider headroom
+from existing production evidence. Never manually zero the ledger or refill a
+second time. No scheduler activation or paid validation is part of the PR.
+If rollout or rollback cannot prove the true day and spend, keep collection
+paused. A code revert alone is not safe accounting rollback mid-cycle.

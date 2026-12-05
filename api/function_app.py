@@ -142,6 +142,7 @@ from tbt.services.result_exclusions import (
     apply_result_exclusions,
 )
 from tbt.providers.rapidapi import RapidTennisClient
+from tbt.providers.quota_clock import PROVIDER_BUDGET_WINDOW
 from tbt.providers.shared_budget import (
     reserve as reserve_shared_api_budget,
     status as shared_api_budget_status,
@@ -2856,7 +2857,7 @@ def internal_live_radar_status(req):
         valid_budget = (
             isinstance(budget, dict)
             and budget.get("schema") == 2
-            and budget.get("window") == "provider_day_17_09_utc"
+            and budget.get("window") == PROVIDER_BUDGET_WINDOW
             and budget.get("provider_plan_limit") == PROVIDER_PLAN_LIMIT
             and budget.get("reserved_provider_headroom") == PROVIDER_RESERVE
             and budget.get("global_limit") == GLOBAL_CEILING
@@ -5439,13 +5440,22 @@ def internal_tennis_raw_cache(req):
         publish as publish_tennis_raw, abort as abort_tennis_raw,
         CacheStoreUnavailable,
     )
+    from tbt.services.tennis_verified_cache_policy import PERMANENT
+
+    def cache_age(value, kind):
+        return PERMANENT if kind is not None and value == PERMANENT else float(value)
+
     try:
         if str(getattr(req, "method", "GET")).upper() == "GET":
             params = getattr(req, "params", {}) or {}
+            kind = params.get("kind")
             result = read_tennis_raw(
                 str(params.get("key", "")),
-                max_age=float(params.get("max_age", 0)),
+                max_age=cache_age(params.get("max_age", 0), kind),
+                kind=kind,
             )
+            if kind is not None:
+                result["verified_cache_protocol"] = 2
         else:
             data = req.get_json()
             if not isinstance(data, dict):
@@ -5454,10 +5464,10 @@ def internal_tennis_raw_cache(req):
             key = data.get("key")
             owner = data.get("owner")
             if action == "claim":
-                result = claim_tennis_raw(key, owner, max_age=data.get("max_age", 0))
+                result = claim_tennis_raw(key, owner, max_age=data.get("max_age", 0), kind=data.get("kind"))
             elif action == "publish":
                 result = publish_tennis_raw(
-                    key, owner, data.get("payload"), data.get("parser_version", "")
+                    key, owner, data.get("payload"), data.get("parser_version", ""), kind=data.get("kind")
                 )
             elif action == "abort":
                 result = abort_tennis_raw(key, owner)

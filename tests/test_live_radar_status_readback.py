@@ -23,12 +23,12 @@ def budget():
         "global_spent": 2100,
         "global_remaining": 12400,
         "schema": 2,
-        "window": "provider_day_17_09_utc",
+        "window": "provider_day_22_09_utc",
         "spent": {"live": 300, "match": 0, "refresh": 0, "history": 1800},
         "purpose_limits": {"live": 3000},
-        "next_reset_utc": "2026-10-26T17:09:00+00:00",
-        "next_reset_bratislava": "2026-10-26T18:09:00+01:00",
-        "next_reset_bratislava_time": "18:09",
+        "next_reset_utc": "2026-10-26T22:09:00+00:00",
+        "next_reset_bratislava": "2026-10-26T23:09:00+01:00",
+        "next_reset_bratislava_time": "23:09",
         "next_reset_bratislava_zone": "CET",
     }
 
@@ -68,6 +68,8 @@ def test_stale_heartbeat_and_budget_corruption_fail_closed(monkeypatch):
     setup(monkeypatch, {"last_success_at": age, "scanned_at": age})
     assert function_app.internal_live_radar_status(Request()).status_code == 503
     setup(monkeypatch, shared={**budget(), "global_spent": 14701})
+    assert payload(function_app.internal_live_radar_status(Request()))["error"] == "api_budget_invalid"
+    setup(monkeypatch, shared={**budget(), "window": "provider_day_17_09_utc"})
     assert payload(function_app.internal_live_radar_status(Request()))["error"] == "api_budget_invalid"
 
 

@@ -971,12 +971,27 @@ def enrich_current_betting_day_odds(
             else:
                 if has_prefetch:
                     report["failed_prefetch_retried"] += 1
-                report["provider_call_attempts"] += 1
-                payload = provider.event_odds(event_id, provider_id=provider_id)
+                observed_fetch = getattr(type(provider), "event_odds_observed", None)
+                use_receipt = (prefetched_at is not None and callable(observed_fetch)
+                               and getattr(provider, "_verified_raw_cache", None) is not None)
+                if use_receipt:
+                    before = provider.request_count
+                    try:
+                        payload, capture_at = provider.event_odds_observed(
+                            event_id, provider_id=provider_id, expected_players=(p1.get("id"), p2.get("id")))
+                    finally:
+                        count = max(0, provider.request_count - before)
+                        report["provider_call_attempts"] += count
+                    if count == 0:
+                        report["cache_hits"] += 1
+                else:
+                    report["provider_call_attempts"] += 1
+                    payload = provider.event_odds(event_id, provider_id=provider_id)
+                    capture_at = datetime.now(timezone.utc)
                 if prefetched_payloads is not None:
                     prefetched_payloads[event_id] = payload
                 if prefetched_at is not None:
-                    prefetched_at[event_id] = datetime.now(timezone.utc)
+                    prefetched_at[event_id] = capture_at
             # If the provider echoes the event identity, it must match the
             # requested fixture. Do not treat a wrong-event response as a price.
             if isinstance(payload, dict) and payload.get("eventId", payload.get("event_id")) is not None and str(payload.get("eventId", payload.get("event_id"))) != event_id:

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Archive the exact already-paid Actions ZIP to a private, unpublished draft."""
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -27,13 +28,52 @@ BINARY_ACCEPT = "application/octet-stream"
 VERSION = "2022-11-28"
 
 
+SAFE_PHASES = frozenset({
+    "source_meta", "source_download", "target_check", "release_create", "asset_upload", "readback",
+})
+
+
+def safe_phase(value):
+    return value if type(value) is str and value in SAFE_PHASES else None
+
+
+def safe_status(value):
+    return value if type(value) is int and 100 <= value <= 599 else None
+
+
 class ArchiveError(RuntimeError):
-    """Fixed diagnostic only; must not contain credentials, URLs or odds data."""
+    """Keep operator-facing fields separate from exception text."""
+
+    def __init__(self, message, *, phase=None, http_status=None):
+        super().__init__(message)
+        self.phase = safe_phase(phase)
+        self.http_status = safe_status(http_status)
+
+    def public_diagnostic(self):
+        # Never output str(self), a provider body, headers, URLs or causes.
+        phase = safe_phase(self.phase)
+        status = safe_status(self.http_status)
+        return f"phase={phase or 'none'} http_status={status if status is not None else 'none'}"
 
 
-def require(condition, message):
+@contextmanager
+def archive_phase(phase):
+    try:
+        yield
+    except ArchiveError as error:
+        # Keep a more specific nested phase, such as a private-repo check
+        # during readback. Only known phases and actual int codes survive.
+        error.phase = safe_phase(error.phase) or safe_phase(phase)
+        error.http_status = safe_status(error.http_status)
+        raise
+    except Exception:
+        # urllib and JSON errors may include a signed URL or response body.
+        raise ArchiveError("GitHub operation did not complete.", phase=phase) from None
+
+
+def require(condition, message, *, http_status=None):
     if not condition:
-        raise ArchiveError(message)
+        raise ArchiveError(message, http_status=http_status)
 
 
 def sha256(data):
@@ -51,17 +91,20 @@ class NoAutomaticRedirect(urllib.request.HTTPRedirectHandler):
 
 def signed_download_location(location):
     """Trust GitHub's HTTPS blob hosts only; do not forward API credentials."""
-    if not location:
+    if type(location) is not str or not location:
         return False
-    url = urllib.parse.urlsplit(location)
-    return (
-        url.scheme == "https"
-        and url.username is None
-        and url.password is None
-        and url.port in (None, 443)
-        and bool(url.hostname)
-        and url.hostname.endswith((".blob.core.windows.net", ".githubusercontent.com"))
-    )
+    try:
+        url = urllib.parse.urlsplit(location)
+        return (
+            url.scheme == "https"
+            and url.username is None
+            and url.password is None
+            and url.port in (None, 443)
+            and bool(url.hostname)
+            and url.hostname.endswith((".blob.core.windows.net", ".githubusercontent.com"))
+        )
+    except ValueError:
+        return False
 
 
 class GitHub:
@@ -83,22 +126,27 @@ class GitHub:
         for hop in range(4):
             try:
                 with self.opener.open(req, timeout=40) as response:
-                    require(response.status == (200 if data is None else 201), "Unexpected GitHub status.")
+                    status = safe_status(response.status)
+                    require(status == (200 if data is None else 201),
+                            "Unexpected GitHub status.", http_status=status)
                     result = response.read(limit + 1)
-                    require(len(result) <= limit, "GitHub response exceeds the expected bound.")
+                    require(len(result) <= limit, "GitHub response exceeds the expected bound.",
+                            http_status=status)
                     return result
             except urllib.error.HTTPError as error:
                 with error:
-                    location = error.headers.get("Location")
+                    status = safe_status(error.code)
+                    location = error.headers.get("Location") if error.headers is not None else None
                     if (
                         download and data is None and hop < 3
-                        and error.code in {301, 302, 303, 307, 308}
+                        and status in {301, 302, 303, 307, 308}
                         and signed_download_location(location)
                     ):
                         # Create a new request rather than copying the authorization header.
                         req = urllib.request.Request(location, headers={"Accept": BINARY_ACCEPT})
                         continue
-                    raise ArchiveError("GitHub request failed or redirect not allowed.") from None
+                    raise ArchiveError("GitHub request failed or redirect not allowed.",
+                                       http_status=status) from None
         raise ArchiveError("GitHub binary read exceeded the redirect limit.")
 
     def json(self, path, payload=None):
@@ -108,8 +156,10 @@ class GitHub:
             content_type="application/json" if data is not None else None,
         ))
 
-    def download(self, path, size):
-        return self.request(API, path, accept=BINARY_ACCEPT, limit=size, download=True)
+    def download(self, path, size, *, accept=BINARY_ACCEPT):
+        # Actions artifact /zip answers 415 to application/octet-stream and
+        # 302 to the JSON media type; release assets need octet-stream.
+        return self.request(API, path, accept=accept, limit=size, download=True)
 
     def upload(self, release_id, name, data):
         require(type(release_id) is int and release_id > 0, "Invalid destination release ID.")
@@ -127,6 +177,7 @@ TARGET_PREFIX = f"/repos/{TARGET_REPO}"
 RELEASES_PATH = TARGET_PREFIX + "/releases"
 
 
+@archive_phase("target_check")
 def check_private(target):
     repo = target.json(TARGET_PREFIX)
     require(
@@ -152,6 +203,7 @@ def validate_release(release):
     return release["id"]
 
 
+@archive_phase("target_check")
 def find_release(target):
     # The tag-specific API is unsuitable for a draft. With Contents:write the
     # list endpoint includes unpublished drafts. Scan all pages for ambiguity.
@@ -185,6 +237,7 @@ def asset_id(asset, name):
     return asset["id"]
 
 
+@archive_phase("readback")
 def inventory(target, release_id):
     check_private(target)
     release = target.json(f"{RELEASES_PATH}/{release_id}")
@@ -200,6 +253,7 @@ def inventory(target, release_id):
     return by_name
 
 
+@archive_phase("readback")
 def verify_asset(target, name, ident):
     size, digest = asset_specs()[name]
     contents = target.download(f"{RELEASES_PATH}/assets/{ident}", size)
@@ -209,22 +263,24 @@ def verify_asset(target, name, ident):
 
 
 def source_zip(source):
-    meta = source.json(SOURCE_PREFIX)
-    require(
-        meta.get("id") == ARTIFACT_ID
-        and meta.get("workflow_run", {}).get("id") == SOURCE_RUN_ID
-        and meta.get("name") == SOURCE_NAME
-        and meta.get("expired") is False
-        and meta.get("size_in_bytes") == ZIP_SIZE
-        and meta.get("digest") == "sha256:" + ZIP_SHA256,
-        "Source artifact identity, size or digest failed verification.",
-    )
-    zipped = source.download(SOURCE_PREFIX + "/zip", ZIP_SIZE)
-    require(
-        len(zipped) == ZIP_SIZE and sha256(zipped) == ZIP_SHA256,
-        "Source ZIP bytes did not match the pinned digest.",
-    )
-    return zipped
+    with archive_phase("source_meta"):
+        meta = source.json(SOURCE_PREFIX)
+        require(
+            meta.get("id") == ARTIFACT_ID
+            and meta.get("workflow_run", {}).get("id") == SOURCE_RUN_ID
+            and meta.get("name") == SOURCE_NAME
+            and meta.get("expired") is False
+            and meta.get("size_in_bytes") == ZIP_SIZE
+            and meta.get("digest") == "sha256:" + ZIP_SHA256,
+            "Source artifact identity, size or digest failed verification.",
+        )
+    with archive_phase("source_download"):
+        zipped = source.download(SOURCE_PREFIX + "/zip", ZIP_SIZE, accept=JSON_ACCEPT)
+        require(
+            len(zipped) == ZIP_SIZE and sha256(zipped) == ZIP_SHA256,
+            "Source ZIP bytes did not match the pinned digest.",
+        )
+        return zipped
 
 
 def archive(source, target):
@@ -242,19 +298,23 @@ def archive(source, target):
         pending[SUMS_NAME] = expected_sums()
     if release_id is None:
         check_private(target)
-        release_id = validate_release(target.json(RELEASES_PATH, {
-            "tag_name": TAG, "target_commitish": "main", "name": TAG,
-            "body": RELEASE_BODY, "draft": True, "prerelease": True,
-        }))
-    require(find_release(target) == release_id, "Private draft release inventory changed.")
+        with archive_phase("release_create"):
+            release_id = validate_release(target.json(RELEASES_PATH, {
+                "tag_name": TAG, "target_commitish": "main", "name": TAG,
+                "body": RELEASE_BODY, "draft": True, "prerelease": True,
+            }))
+    with archive_phase("target_check"):
+        require(find_release(target) == release_id, "Private draft release inventory changed.")
     for name, contents in pending.items():
         latest = inventory(target, release_id)
-        require(latest == assets, "Private asset inventory changed; no overwrite attempted.")
-        assets[name] = asset_id(target.upload(release_id, name, contents), name)
+        with archive_phase("asset_upload"):
+            require(latest == assets, "Private asset inventory changed; no overwrite attempted.")
+            assets[name] = asset_id(target.upload(release_id, name, contents), name)
     # Use a fresh release/asset inventory and authenticated download by numeric
     # asset ID, not response echoes, the upload stream or public browser URLs.
     latest = inventory(target, release_id)
-    require(latest == assets and set(latest) == set(asset_specs()), "Private archive is incomplete.")
+    with archive_phase("readback"):
+        require(latest == assets and set(latest) == set(asset_specs()), "Private archive is incomplete.")
     if pending:
         for name, ident in latest.items():
             verify_asset(target, name, ident)
@@ -262,19 +322,21 @@ def archive(source, target):
 
 
 def main():
+    if not (
+        os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        and os.environ.get("GITHUB_REF") == "refs/heads/main"
+        and os.environ.get("GITHUB_REPOSITORY") == SOURCE_REPO
+    ):
+        raise SystemExit("C-041 requires a manual workflow run on the source repository's main.")
     try:
-        require(
-            os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and os.environ.get("GITHUB_REF") == "refs/heads/main"
-            and os.environ.get("GITHUB_REPOSITORY") == SOURCE_REPO,
-            "C-041 requires a manual workflow run on the source repository's main.",
-        )
-        source = GitHub(os.environ.get("C041_SOURCE_ACTIONS_TOKEN", ""))
-        target = GitHub(os.environ.get("C041_PRIVATE_RELEASE_TOKEN", ""))
+        with archive_phase("source_meta"):
+            source = GitHub(os.environ.get("C041_SOURCE_ACTIONS_TOKEN", ""))
+        with archive_phase("target_check"):
+            target = GitHub(os.environ.get("C041_PRIVATE_RELEASE_TOKEN", ""))
         archive(source, target)
         print("C-041 verified: identical ZIP and checksum manifest read back from a private draft.")
     except ArchiveError as exc:
-        raise SystemExit(f"C-041 blocked: {exc}") from None
+        raise SystemExit(f"C-041 blocked: {exc.public_diagnostic()}") from None
     except Exception:
         # Even transport errors can include signed storage URLs in their text.
         raise SystemExit("C-041 blocked: private transfer or verification failed.") from None

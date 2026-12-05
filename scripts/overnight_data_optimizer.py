@@ -17,6 +17,7 @@ import time
 from typing import Any
 
 from _bootstrap import ROOT
+from tbt.providers.quota_clock import provider_day_start
 
 OUT = ROOT / ".cache/tbt/overnight-20260926"
 HISTORY = ROOT / ".cache/tbt/history"
@@ -28,14 +29,9 @@ def utcnow() -> datetime:
 
 
 def next_quota_probe_after_reset(now: datetime) -> datetime:
-    """Next safe provider usage probe at 17:11 UTC, independent of DST."""
-    if now.tzinfo is None:
-        raise ValueError("Quota probe time must be timezone-aware")
-    utc = now.astimezone(timezone.utc)
-    probe_at = utc.replace(hour=17, minute=11, second=0, microsecond=0)
-    if utc >= probe_at:
-        probe_at += timedelta(days=1)
-    return probe_at
+    """The first planned probe occurs two minutes after a provider-day reset."""
+    probe_at = provider_day_start(now) + timedelta(minutes=2)
+    return probe_at if now < probe_at else probe_at + timedelta(days=1)
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -221,7 +217,7 @@ finally:
             remaining = probe("quota_probe_initial")
             if remaining is None or budget(remaining, report["requests_used"],
                                             max_spend=args.max_spend, reserve=args.reserve) < 350:
-                # Subscription-day reset is 17:09 UTC, not midnight.
+                # Use the provider-day clock, not civil midnight.
                 # The provider header, not an assumed reset, authorizes work.
                 retry_at = next_quota_probe_after_reset(utcnow())
                 if utcnow() < retry_at < deadline - timedelta(minutes=70):

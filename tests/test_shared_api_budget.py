@@ -7,7 +7,7 @@ import pytest
 
 from tbt.config import Settings
 from tbt.errors import ConfigurationError
-from tbt.providers import shared_budget
+from tbt.providers import quota_clock, shared_budget
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.providers.rapidapi import RapidTennisClient
 
@@ -57,24 +57,24 @@ def test_default_provider_client_uses_shared_14500_ceiling():
 
 
 
-def test_live_provider_hard_stop_is_still_strict_at_1708(monkeypatch):
+def test_live_provider_hard_stop_is_still_strict_at_2208(monkeypatch):
     """Fixture freezes ordinary mocks, not actual production rollover policy."""
     from tbt.providers import rapidapi
 
     class RolloverDatetime(datetime):
         @classmethod
         def now(cls, tz=None):
-            instant = datetime(2026, 11, 6, 17, 8, tzinfo=timezone.utc)
+            instant = datetime(2026, 11, 6, 22, 8, tzinfo=timezone.utc)
             return instant.astimezone(tz) if tz is not None else instant.replace(tzinfo=None)
 
     monkeypatch.setattr(rapidapi, "datetime", RolloverDatetime)
-    with pytest.raises(RequestBudgetExceeded, match="17:07"):
+    with pytest.raises(RequestBudgetExceeded, match="22:07"):
         rapidapi._enforce_provider_day_hard_stop()
 
     class SafeDatetime(datetime):
         @classmethod
         def now(cls, tz=None):
-            instant = datetime(2026, 11, 6, 17, 10, tzinfo=timezone.utc)
+            instant = datetime(2026, 11, 6, 22, 10, tzinfo=timezone.utc)
             return instant.astimezone(tz) if tz is not None else instant.replace(tzinfo=None)
 
     monkeypatch.setattr(rapidapi, "datetime", SafeDatetime)
@@ -88,21 +88,21 @@ def test_mocked_provider_unit_clock_stable_outside_real_reset_window():
     )
 
 
-def test_absolute_provider_hard_stop_between_1707_and_1710():
+def test_absolute_provider_hard_stop_between_2207_and_2210():
     for minute in (7, 8, 9):
-        with pytest.raises(shared_budget.SharedBudgetExhausted, match="17:07"):
+        with pytest.raises(shared_budget.SharedBudgetExhausted, match="22:07"):
             shared_budget.calculate(None, "live", 1,
-                                    now=datetime(2026, 9, 27, 17, minute, tzinfo=timezone.utc))
+                                    now=datetime(2026, 9, 27, 22, minute, tzinfo=timezone.utc))
     _, result = shared_budget.calculate(None, "live", 1,
-                                        now=datetime(2026, 9, 27, 17, 10, tzinfo=timezone.utc))
+                                        now=datetime(2026, 9, 27, 22, 10, tzinfo=timezone.utc))
     assert result["global_spent"] == 1
     assert result["global_remaining"] == 14499
 
 
 @pytest.mark.parametrize("day", [(2026, 9, 27), (2026, 10, 25)])
-def test_provider_day_resets_at_1709_utc(day):
-    before_reset = datetime(*day, 17, 6, tzinfo=timezone.utc)
-    at_reset = datetime(*day, 17, 10, tzinfo=timezone.utc)
+def test_provider_day_resets_at_2209_utc(day):
+    before_reset = datetime(*day, 22, 6, tzinfo=timezone.utc)
+    at_reset = datetime(*day, 22, 10, tzinfo=timezone.utc)
 
     ledger, result = shared_budget.calculate(None, "refresh", 1000, now=before_reset)
     assert result["global_spent"] == 1000
@@ -110,7 +110,74 @@ def test_provider_day_resets_at_1709_utc(day):
     ledger, result = shared_budget.calculate(ledger, "refresh", 1000, now=at_reset)
     assert result["global_spent"] == 1000
     assert result["global_remaining"] == 13500
-    assert result["window"] == "provider_day_17_09_utc"
+    assert result["window"] == quota_clock.PROVIDER_BUDGET_WINDOW
+
+
+def test_exact_provider_day_boundary_and_midnight_are_not_reservation_boundaries():
+    utc = timezone.utc
+    day = datetime(2026, 12, 5, tzinfo=utc)
+    previous = day.replace(hour=22, minute=8, second=59)
+    edge = day.replace(hour=22, minute=9)
+    assert quota_clock.provider_day_start(previous) == edge - timedelta(days=1)
+    assert quota_clock.provider_day_start(edge) == edge
+    assert quota_clock.provider_day_start(day + timedelta(days=1)) == edge
+    for moment, expected in (
+        (day.replace(hour=22, minute=6, second=59), False),
+        (day.replace(hour=22, minute=7), True), (previous, True), (edge, True),
+        (day.replace(hour=22, minute=9, second=59), True),
+        (day.replace(hour=22, minute=10), False),
+    ):
+        assert quota_clock.rollover_pause(moment) is expected
+    # Reading ledger state remains possible even during the paid pause.
+    old, _ = shared_budget.calculate(None, "live", 7, now=day.replace(hour=22, minute=6))
+    for moment, spent in ((previous, 7), (edge, 0), (day + timedelta(days=1), 0)):
+        slot = shared_budget._now_slot(moment)
+        assert shared_budget._summary(shared_budget._normalized(old, slot), slot)["global_spent"] == spent
+
+
+@pytest.mark.parametrize(
+    ("month", "night_stop", "start_morning"),
+    [(12, 3, 4), (7, 2, 3)],
+)
+def test_history_window_protects_local_morning_and_preserves_critical_purposes(
+    month, night_stop, start_morning
+):
+    utc = timezone.utc
+    reset_day = datetime(2026, month, 5, tzinfo=utc)
+    night_day = reset_day + timedelta(days=1)
+    night_start = reset_day.replace(hour=22, minute=30)
+    stop = night_day.replace(hour=night_stop)
+    morning = night_day.replace(hour=start_morning, minute=15)
+    day_stop = night_day.replace(hour=21, minute=30)
+    assert quota_clock.nightly_history_window(night_start) == (night_start, stop)
+    assert quota_clock.morning_offer_start(night_start) == morning
+    for blocked in (
+        night_start - timedelta(seconds=1), stop,
+        morning - timedelta(seconds=1), day_stop,
+    ):
+        with pytest.raises(shared_budget.SharedBudgetExhausted, match="Historical collection"):
+            shared_budget.calculate(None, "history", 1, now=blocked)
+        for critical in ("live", "match", "refresh"):
+            shared_budget.calculate(None, critical, 1, now=blocked)
+    for allowed in (night_start, stop - timedelta(seconds=1), morning,
+                    day_stop - timedelta(seconds=1)):
+        shared_budget.calculate(None, "history", 1, now=allowed)
+
+
+def test_night_history_same_provider_day_cap_including_after_midnight():
+    utc = timezone.utc
+    first = datetime(2026, 12, 5, 22, 30, tzinfo=utc)
+    midnight = datetime(2026, 12, 6, 0, 0, tzinfo=utc)
+    ledger, _ = shared_budget.calculate(None, "history", 3000, now=first)
+    ledger, usage = shared_budget.calculate(ledger, "history", 2000, now=midnight)
+    assert usage["spent"]["history"] == 5000
+    assert usage["global_remaining"] == 9500
+    with pytest.raises(shared_budget.SharedBudgetExhausted, match="Night history allocation"):
+        shared_budget.calculate(ledger, "history", 1, now=midnight)
+    _, daytime = shared_budget.calculate(
+        ledger, "history", 1, now=midnight.replace(hour=5),
+    )
+    assert daytime["spent"]["history"] == 5001
 
 
 def test_corrupt_ledger_and_bad_request_fail_closed():
@@ -179,6 +246,25 @@ def test_parallel_reservations_never_overspend(monkeypatch):
     assert len([value for value in outcomes if value is not None]) == 10
     assert shared_budget.status(now=NOW, table=table)["global_spent"] == 10
     assert table.version == 10
+
+
+def test_parallel_history_calls_cannot_overspend_night_cap(monkeypatch):
+    cap = 9
+    table = AtomicFakeTable()
+    monkeypatch.setattr(shared_budget, "NIGHT_HISTORY_CAP", cap)
+    monkeypatch.setattr(shared_budget, "MAX_RETRIES", 40)
+    now = datetime(2026, 12, 5, 23, 0, tzinfo=timezone.utc)
+
+    def attempt(_):
+        try:
+            return shared_budget.reserve("history", now=now, table=table)
+        except shared_budget.SharedBudgetExhausted:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(attempt, range(24)))
+    assert len([value for value in outcomes if value is not None]) == cap
+    assert shared_budget.status(now=now, table=table)["spent"]["history"] == cap
 
 
 def test_budget_storage_outage_blocks_paid_provider_calls():
@@ -387,7 +473,7 @@ def test_remote_budget_receipt_must_confirm_live_500_reserve_contract(monkeypatc
     from tbt.providers.shared_budget import HttpReservation
     current = {
         "schema": 2,
-        "window": "provider_day_17_09_utc",
+        "window": quota_clock.PROVIDER_BUDGET_WINDOW,
         "provider_plan_limit": 15000,
         "global_limit": 14500,
         "reserved_provider_headroom": 500,
@@ -522,23 +608,23 @@ def test_guarded_research_http_stops_on_provider_reserve(monkeypatch):
         assert quota.count == 1
         assert client.attempts == len(calls) == 1
 
-def test_schema1_rolling_bucket_migration_at_new_1709_boundary():
-    legacy = int(datetime(2026, 10, 25, 17, 5, tzinfo=timezone.utc).timestamp()) // 300
+def test_schema1_rolling_bucket_migration_at_new_2209_boundary():
+    legacy = int(datetime(2026, 10, 25, 22, 5, tzinfo=timezone.utc).timestamp()) // 300
     ledger = {"schema": 1, "buckets": [[legacy, 30, 0, 0, 0]]}
-    for now in (datetime(2026, 10, 25, 17, 10, 0, tzinfo=timezone.utc),
-                datetime(2026, 10, 25, 17, 10, 50, tzinfo=timezone.utc)):
+    for now in (datetime(2026, 10, 25, 22, 10, 0, tzinfo=timezone.utc),
+                datetime(2026, 10, 25, 22, 10, 50, tzinfo=timezone.utc)):
         migrated, status = shared_budget.calculate(ledger, "refresh", 1, now=now)
         assert migrated["schema"] == status["schema"] == 2
         assert status["global_spent"] == 31
-        assert status["next_reset_utc"] == "2026-10-26T17:09:00+00:00"
+        assert status["next_reset_utc"] == "2026-10-26T22:09:00+00:00"
 
 
 def test_dst_local_clock_has_the_same_utc_provider_reset():
     from zoneinfo import ZoneInfo
     zone = ZoneInfo("Europe/Bratislava")
     for moment, expected in (
-        (datetime(2026, 9, 27, 17, 9, tzinfo=timezone.utc), "19:09"),
-        (datetime(2026, 10, 25, 17, 9, tzinfo=timezone.utc), "18:09"),
+        (datetime(2026, 9, 27, 22, 9, tzinfo=timezone.utc), "00:09"),
+        (datetime(2026, 10, 25, 22, 9, tzinfo=timezone.utc), "23:09"),
     ):
         assert moment.astimezone(zone).strftime("%H:%M") == expected
         assert shared_budget._provider_day_next_reset(shared_budget._now_slot(moment)) == moment + timedelta(days=1)
@@ -546,10 +632,10 @@ def test_dst_local_clock_has_the_same_utc_provider_reset():
 @pytest.mark.parametrize(
     "before_reset, local_time, zone_name, utc_offset",
     [
-        (datetime(2026, 7, 15, 17, 0, tzinfo=timezone.utc), "19:09", "CEST", "+02:00"),
-        (datetime(2026, 10, 25, 17, 0, tzinfo=timezone.utc), "18:09", "CET", "+01:00"),
-        (datetime(2027, 3, 28, 17, 0, tzinfo=timezone.utc), "19:09", "CEST", "+02:00"),
-        (datetime(2027, 10, 31, 17, 0, tzinfo=timezone.utc), "18:09", "CET", "+01:00"),
+        (datetime(2026, 7, 15, 22, 0, tzinfo=timezone.utc), "00:09", "CEST", "+02:00"),
+        (datetime(2026, 10, 25, 22, 0, tzinfo=timezone.utc), "23:09", "CET", "+01:00"),
+        (datetime(2027, 3, 28, 22, 0, tzinfo=timezone.utc), "00:09", "CEST", "+02:00"),
+        (datetime(2027, 10, 31, 22, 0, tzinfo=timezone.utc), "23:09", "CET", "+01:00"),
     ],
 )
 def test_provider_budget_exposes_bratislava_dst_display_without_changing_utc(
@@ -567,8 +653,8 @@ def test_provider_budget_exposes_bratislava_dst_display_without_changing_utc(
 
 def test_provider_budget_local_reset_date_rolls_over_without_drift():
     for before, expected_utc in (
-        (datetime(2026, 7, 15, 17, 11, tzinfo=timezone.utc), "2026-07-16T17:09:00+00:00"),
-        (datetime(2026, 10, 25, 17, 11, tzinfo=timezone.utc), "2026-10-26T17:09:00+00:00"),
+        (datetime(2026, 7, 15, 22, 11, tzinfo=timezone.utc), "2026-07-16T22:09:00+00:00"),
+        (datetime(2026, 10, 25, 22, 11, tzinfo=timezone.utc), "2026-10-26T22:09:00+00:00"),
     ):
         snap = shared_budget._summary([], shared_budget._now_slot(before))
         assert snap["next_reset_utc"] == expected_utc

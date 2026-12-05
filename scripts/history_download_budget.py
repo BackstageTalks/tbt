@@ -1,4 +1,4 @@
-"""Local RapidAPI safeguards on the UTC 17:09 provider-day calendar.
+"""Local RapidAPI safeguards on the fixed UTC provider-day calendar.
 
 These conservative helpers never bypass the authoritative Azure ETag budget.
 """
@@ -6,32 +6,18 @@ from __future__ import annotations
 
 import sqlite3
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from tbt.providers.budget import RequestBudgetExceeded
-from tbt.providers.shared_budget import (
-    DAILY_STOP_MINUTE, GLOBAL_CEILING, RESET_HOUR, RESET_MINUTE,
+from tbt.providers.quota_clock import (
+    next_provider_reset, provider_day_start, rollover_pause, rollover_pause_message,
 )
-
-
-def provider_day_start(now: datetime) -> datetime:
-    """UTC subscription-day boundary, independent of Bratislava DST."""
-    if now.tzinfo is None:
-        raise ValueError("Provider budget time must be timezone-aware")
-    utc = now.astimezone(timezone.utc)
-    start = utc.replace(hour=RESET_HOUR, minute=RESET_MINUTE,
-                        second=0, microsecond=0)
-    return start if utc >= start else start - timedelta(days=1)
-
-
-def next_provider_reset(now: datetime) -> datetime:
-    return provider_day_start(now) + timedelta(days=1)
+from tbt.providers.shared_budget import GLOBAL_CEILING
 
 
 def _check_rollover(now: datetime) -> None:
-    utc = now.astimezone(timezone.utc)
-    if utc.hour == RESET_HOUR and DAILY_STOP_MINUTE <= utc.minute <= RESET_MINUTE:
-        raise RequestBudgetExceeded("Provider rollover safety stop: 17:07–17:10 UTC")
+    if rollover_pause(now):
+        raise RequestBudgetExceeded(rollover_pause_message())
 
 
 def reserve_allocation(ledger, requested, now=None, run_id="local", purpose="history"):

@@ -1,4 +1,4 @@
-name: BlinQ API underuse admin notice (16:50 Bratislava)
+name: BlinQ API underuse admin notice (before provider reset)
 # Reuse existing externally scheduled 15-minute match-status clock.
 # No native GitHub cron and no paid tennis-provider call.
 on:
@@ -16,30 +16,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Wait for local 16:50 and require same-day notification window
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Wait for the UTC pre-reset notification window
         id: clock
         shell: bash
         run: |
           set -euo pipefail
-          delay="$(python - <<'PY'
-          from datetime import datetime, time
+          delay="$(PYTHONPATH=api python - <<'PYTIME'
+          from datetime import datetime, timezone
           from math import ceil
-          from zoneinfo import ZoneInfo
-          local = datetime.now(ZoneInfo("Europe/Bratislava"))
-          target = local.replace(hour=16, minute=50, second=0, microsecond=0)
-          if local.time() < time(16, 45) or local.time() >= time(17, 6):
-              print(-1)
-          else:
-              print(max(0, ceil((target - local).total_seconds())))
-          PY
+          from tbt.providers.quota_clock import budget_notice_window
+          now = datetime.now(timezone.utc)
+          earliest, target, latest = budget_notice_window(now)
+          print(max(0, ceil((target - now).total_seconds())) if earliest <= now < latest else -1)
+          PYTIME
           )"
           if (( delay < 0 )); then
             echo "due=false" >> "$GITHUB_OUTPUT"
-            echo "Skipped: outside 16:45–17:05 Bratislava window"
+            echo "Skipped: outside the pre-reset notification window"
             exit 0
           fi
           if (( delay > 0 )); then
-            echo "Waiting ${delay}s until 16:50 Europe/Bratislava"
+            echo "Waiting ${delay}s until the pre-reset notification target"
             sleep "$delay"
           fi
           echo "due=true" >> "$GITHUB_OUTPUT"

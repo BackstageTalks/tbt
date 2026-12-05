@@ -467,7 +467,10 @@ jobs:
         run: python scripts/fetch_adaptive_verified_prior.py
 
       - name: Verify private raw cache capability without Tennis API calls
-        if: env.MODE == 'statistics'
+        if: env.MODE == 'statistics' || env.MODE == 'refresh' || env.MODE == 'current-refresh'
+        env:
+          BLINQ_TENNIS_RAW_CACHE_TRY_V2: '1'
+          BLINQ_TENNIS_RAW_CACHE_V2_ONLY: ${{ env.MODE == 'statistics' && '0' || '1' }}
         run: python scripts/verify_private_tennis_cache_ready.py
 
       - name: Acquire global cross-repository canonical writer

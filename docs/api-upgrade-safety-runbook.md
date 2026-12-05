@@ -33,7 +33,7 @@ V tomto prostredí boli potrebné pytest, pydantic, pydantic-settings, pandas, n
 | Market 13 | zatiaľ výskumný kandidát, bez aktivácie | Konkrétna odpoveď s ID, názvami volieb a rozsahom match/set; pravidlá vyhodnotenia a samostatné testy. |
 | PBP | existujúci štrukturálny inventár + PIT kontrola | Zhoda skóre, gemov, servisov, tie-breakov a agregátov; kompletnosť musí doložiť samostatný audit. |
 | Publikovanie | existujúce market-selection regresie | End-to-end simulácia výpadku, prázdnej ponuky, retry, zastaraných cien a duplicitného spustenia. Automatická obnova sa ešte neimplementovala. |
-| API limit | shared_api_budget + probe kontrakt testy | Reálne spoločné účtovanie všetkých jobov/retry, limit 14 500, rezerva 500, 6/s, reset 17:09 UTC, cutoff 17:07 UTC, history 12 000/run. |
+| API limit | shared_api_budget + probe kontrakt testy | Reálne spoločné účtovanie všetkých jobov/retry, limit 14 500, rezerva 500, 6/s, reset 22:09 UTC, pauza 22:07–22:10 UTC, denné dopĺňanie stop 21:30 UTC, history 12 000/run. |
 | Read-back | verify_cdb_enrichment.py + exact writer verifier | Nové nezávislé načítanie persisted partitions; súlad staged buniek, úplný rozdiel pred/po, nulové vedľajšie zmeny. |
 
 ## Pracovný postup a stop podmienky

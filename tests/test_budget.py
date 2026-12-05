@@ -28,7 +28,7 @@ def client(handler):
 @pytest.fixture
 def provider_clock(monkeypatch):
     class FixedClock(datetime):
-        observed = datetime(2026, 12, 1, 17, 6, tzinfo=timezone.utc)
+        observed = datetime(2026, 12, 1, 22, 6, tzinfo=timezone.utc)
 
         @classmethod
         def now(cls, tz=None):

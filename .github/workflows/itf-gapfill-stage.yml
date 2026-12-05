@@ -16,12 +16,13 @@ on:
         required: false
         default: '5000'
       owner_evening_cap:
-        description: Owner-approved one-off global cap for 18-23h Bratislava (0 = off, max 10000; per run still <= 5000)
+        description: Optional restrictive shared ceiling for this run (0 = default; never expands the collection window)
         required: false
         default: '0'
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: blinq-itf-gapfill-stage
@@ -43,53 +44,69 @@ jobs:
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       BLINQ_ITF_AUTO_IMPORT: ${{ vars.BLINQ_ITF_AUTO_IMPORT || 'false' }}
     steps:
-      - name: Protect the morning prediction window (04:00-07:30 Bratislava)
-        run: |
-          now=$(TZ=Europe/Bratislava date +%H%M)
-          if (( 10#$now >= 400 && 10#$now < 730 )); then
-            echo "::error::Morning prediction window: gap-fill refused"; exit 1
-          fi
-      - name: Hourly global quota schedule (cap this run so the night never drains the day)
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Allow daytime ITF only after confirmed same-day morning publication
         id: quota
         env:
           BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
           WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+          ACTIONS_READ_TOKEN: ${{ github.token }}
           OWNER_EVENING_CAP: ${{ inputs.owner_evening_cap || '0' }}
         shell: python
         run: |
           import json, os, urllib.request
-          from datetime import datetime
-          from zoneinfo import ZoneInfo
-          req = urllib.request.Request(os.environ["BUDGET_URL"], headers={"X-Blinq-Worker-Token": os.environ["WORKER_TOKEN"]})
-          resp = json.load(urllib.request.urlopen(req, timeout=15))
-          if resp.get("ok") is not True or not isinstance(resp.get("budget"), dict):
-              raise SystemExit("Shared budget did not confirm status; no run")
-          spent = int(resp["budget"]["global_spent"])
-          h = datetime.now(ZoneInfo("Europe/Bratislava")).hour
-          # Daytime only (owner can watch it). Cumulative global ceiling by
-          # Bratislava hour; provider day resets at 18:09 Bratislava.
-          ceiling = {11: 5000, 12: 6600, 13: 8200, 14: 9800, 15: 11400, 16: 13050, 17: 14500}.get(h, 0)  # 90 % by 16h, top-up at 17:30, reset 18:09
-          if ceiling == 0 and 18 <= h <= 23:
-              # Manual owner-approved evening pull after the 18:09 reset; scheduled crons never set it.
-              ceiling = max(0, min(10000, int(os.environ.get("OWNER_EVENING_CAP") or 0)))
-          allowed = max(0, min(5000, ceiling - spent))
-          print(f"global_spent={spent} hour={h} ceiling={ceiling} allowed_this_run={allowed}")
+          from datetime import datetime, timezone
+          from c046_morning_evidence import read_morning_publication
+          from tbt.providers.quota_clock import PROVIDER_BUDGET_WINDOW, history_window, next_provider_reset
+
+          def get_json(url, headers):
+              req = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(req, timeout=15) as response:
+                  return json.load(response)
+
+          now = datetime.now(timezone.utc)
+          allowed = 0
+          if history_window(now) == "day" and read_morning_publication(
+              now, os.environ["GITHUB_REPOSITORY"],
+              lambda url: get_json(url, {"Authorization": f"Bearer {os.environ['ACTIONS_READ_TOKEN']}",
+                                         "Accept": "application/vnd.github+json"})):
+              resp = get_json(os.environ["BUDGET_URL"], {"X-Blinq-Worker-Token": os.environ["WORKER_TOKEN"]})
+              budget = resp.get("budget")
+              if (resp.get("ok") is not True or not isinstance(budget, dict)
+                 or budget.get("window") != PROVIDER_BUDGET_WINDOW
+                 or budget.get("next_reset_utc") != next_provider_reset(now).isoformat()
+                 or budget.get("provider_plan_limit") != 15000 or budget.get("global_limit") != 14500
+                 or budget.get("reserved_provider_headroom") != 500):
+                  raise SystemExit("Unverified provider-day budget; no collection")
+              spent, remaining = budget.get("global_spent"), budget.get("global_remaining")
+              history = (budget.get("remaining") or {}).get("history")
+              if (type(spent) is not int or type(remaining) is not int or type(history) is not int
+                      or not 0 <= spent <= 14500 or remaining != 14500 - spent or not 0 <= history <= remaining):
+                  raise SystemExit("Inconsistent shared provider-day budget; no collection")
+              optional = int(os.environ.get("OWNER_EVENING_CAP") or 0)
+              if not 0 <= optional <= 10000:
+                  raise SystemExit("Invalid restrictive operator cap")
+              ceiling = optional or 14500
+              allowed = max(0, min(5000, ceiling - spent, remaining, history))
+          print(f"ITF daytime gate allowed_this_run={allowed}")
           with open(os.environ["GITHUB_ENV"], "a") as fp:
               fp.write(f"QUOTA_ALLOWED={allowed}\n")
               if allowed < 100:
                   fp.write("DONE=1\n")
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: api/requirements-train.txt
       - name: Refuse paid staging when the oldest unverified batch is 48h old
+        if: env.DONE != '1'
         run: python scripts/itf_staging_auto.py gate --root .cache/itf-gate
-      - run: python -m pip install -r api/requirements-train.txt
+      - if: env.DONE != '1'
+        run: python -m pip install -r api/requirements-train.txt
       - name: Resolve range (continue after last completed week)
+        if: env.DONE != '1'
         env:
           IN_START: ${{ inputs.start }}
           IN_END: ${{ inputs.end }}
