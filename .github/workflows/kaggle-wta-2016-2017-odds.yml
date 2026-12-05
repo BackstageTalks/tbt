@@ -406,20 +406,7 @@ jobs:
             gh api --method PUT "repos/$TBT_DATA_REPOSITORY/contents/$path"               -f message="Audit Kaggle WTA 2016-2017 odds run $RUN_ID"               -f content="$encoded" >/dev/null
           fi
 
-      - name: Upload evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: blinq-kaggle-wta-odds-${{ github.run_id }}
-          path: |
-            .cache/tbt/kaggle-wta/source-audit.json
-            .cache/tbt/kaggle-wta/link/report.json
-            .cache/tbt/kaggle-wta/link/review.jsonl.gz
-            .cache/tbt/kaggle-wta/link/quarantine.jsonl.gz
-            .cache/tbt/kaggle-wta/dry-run/report.json
-            .cache/tbt/kaggle-wta/write/report.json
-          if-no-files-found: warn
-          retention-days: 14
+      # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
       
       - name: Release cross-repository canonical writer lock
         if: always()
