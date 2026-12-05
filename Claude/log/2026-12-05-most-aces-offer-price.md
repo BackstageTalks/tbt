@@ -13,3 +13,7 @@
 
 - C-047 privacy regression only: synthetic per-market rows containing market IDs, option IDs and decimal prices stay in memory, with no files, job summary, stdout, sockets, child processes, or production/CI import. The separate display diff is not in this revision.
 - Proof: previous exact C-045 head `6d0f70a6` passed [CI run 47525062822](https://github.com/BackstageTalks/tbt/actions/runs/47525062822/job/145689750499); deploy skipped. Local C-047 privacy-only verification: 46 targeted pytest tests, 88 subtests and the change-log check.
+
+## Addendum (Claude) — display regression fix
+- Review finding: `aceOfferPrice` hid a verified provider total (e.g. PropLine/Fortuna without player IDs) unless extra identity/timing evidence existed. Now any price that passed `verifiedMostAcesApiProOdds` / `verifiedAceProviderOdds` is shown as on main; the stricter evidence (event_id, exact player or flat selection, captured < scheduled, issued window) only decides the Fortuna mark.
+- Local: full pytest 7291 passed (3 local-only r61 import failures); ace node checks ok.
