@@ -69,3 +69,24 @@ def test_private_cache_redirect_cannot_forward_worker_token():
     handler = gate.DenyWorkerTokenRedirect()
     assert handler.redirect_request(request, None, 302, "Found", {},
                                     "https://attacker.test/collect") is None
+
+
+def test_verified_v2_requires_explicit_private_store_protocol_marker():
+    def verified(req, timeout):
+        assert "kind=verified_final_detail_v2" in req.full_url
+        return Reply(b'{"ok":true,"status":"miss","verified_cache_protocol":2}')
+    assert gate.verify_cache_service(CACHE, "synthetic", opener=verified, verified_v2=True)
+    assert not gate.verify_cache_service(CACHE, "synthetic", opener=lambda *_a, **_kw: Reply(),
+                                         verified_v2=True)
+
+
+def test_refresh_only_uses_verified_v2_or_keeps_guarded_original(monkeypatch, tmp_path):
+    envfile = tmp_path / "github-env"
+    envfile.write_text("")
+    monkeypatch.setenv("GITHUB_ENV", str(envfile))
+    monkeypatch.setenv("BLINQ_SHARED_API_BUDGET_URL", BUDGET)
+    monkeypatch.setenv("BLINQ_SHARED_API_BUDGET_TOKEN", "synthetic")
+    monkeypatch.setenv("BLINQ_TENNIS_RAW_CACHE_V2_ONLY", "1")
+    monkeypatch.setattr(gate, "verify_cache_service", lambda *args, **kw: kw["verified_v2"])
+    gate.main()
+    assert "BLINQ_TENNIS_RAW_CACHE_V2_VERIFIED=1" in envfile.read_text()

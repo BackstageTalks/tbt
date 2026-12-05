@@ -169,6 +169,17 @@ class RapidTennisClient:
         self.rate_limit_remaining = None
         self.missing_rate_limit_headers = 0
         self._category_cache: dict[str, list[dict[str, Any]]] = {}
+        self._schedule_cache_received: dict[object, float] = {}
+        self._prematch_odds_authority: dict[str, dict] = {}
+        self._verified_raw_cache = None
+        if os.getenv("BLINQ_TENNIS_RAW_CACHE_V2_VERIFIED") == "1":
+            if self._shared_reservation is None or not real_key or cfg.rapidapi_key != real_key:
+                raise ConfigurationError("Verified remote cache needs the existing shared provider guard")
+            from ..services.tennis_remote_cache_client import HttpRawResponseCache
+            self._verified_raw_cache = HttpRawResponseCache(
+                os.getenv("BLINQ_TENNIS_RAW_CACHE_URL", ""),
+                os.getenv("BLINQ_SHARED_API_BUDGET_TOKEN", ""),
+            )
         self.calendar_batch_metrics = {"requests": 0, "days_cached": 0, "invalid_responses": 0}
         self._event_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
         # Provider payloads occasionally contain an impossible self-match
@@ -210,6 +221,9 @@ class RapidTennisClient:
         shared = getattr(self, "_shared_reservation", None)
         if shared is not None:
             shared.close()
+        cache = getattr(self, "_verified_raw_cache", None)
+        if cache is not None:
+            cache.close()
 
     def configure_runtime_fast_fail(
         self,
@@ -291,6 +305,7 @@ class RapidTennisClient:
         *,
         enrichment: bool = False,
         optional_not_found: bool = False,
+        with_receipt: bool = False,
     ) -> Any:
         url = (
             f"{self.cfg.rapidapi_base_url}"
@@ -344,6 +359,7 @@ class RapidTennisClient:
                     params=params or {},
                 )
 
+                received_at = time.time() if with_receipt else None
                 status = response.status_code
                 result = "empty" if status in {200, 204} else "http"
                 remaining = response.headers.get("x-ratelimit-requests-remaining")
@@ -358,7 +374,7 @@ class RapidTennisClient:
                     )
 
                 if response.status_code in {204} or (optional_not_found and response.status_code == 404):
-                    return {}
+                    return ({}, received_at) if with_receipt else {}
 
                 if response.status_code == 429:
                     if attempt + 1 >= attempts:
@@ -397,13 +413,13 @@ class RapidTennisClient:
                 response.raise_for_status()
 
                 if not response.content:
-                    return {}
+                    return ({}, received_at) if with_receipt else {}
 
                 result = "invalid_json"
                 payload = response.json()
                 if getattr(self, "http_metrics", None) is not None:
                     result = "data" if usable_payload(path, payload) else "empty"
-                return payload
+                return (payload, received_at) if with_receipt else payload
 
             except (
                 httpx.HTTPError,
@@ -424,6 +440,35 @@ class RapidTennisClient:
             f"RapidAPI request failed: "
             f"{path}: {last_error}"
         )
+
+    def _verified_json(self, path, *, kind, enrichment=False, final_detail=None,
+                       required_fields=(), force=False):
+        """Cache lookup precedes the existing throttled and reserved HTTP loader."""
+        def load():
+            return self._get(path, enrichment=enrichment, with_receipt=True)
+
+        cache = getattr(self, "_verified_raw_cache", None)
+        if cache is None or force:
+            return load()
+        return cache.get_or_load_verified(
+            provider="tennisapi1", host=self.cfg.rapidapi_host, endpoint=path, kind=kind,
+            parser_version="raw-v2", final_detail=final_detail,
+            required_fields=required_fields, loader=load,
+        )
+
+    def _schedule_json(self, path):
+        if getattr(self, "_verified_raw_cache", None) is None:
+            return self._get(path), None  # Old behavior and callers remain unchanged.
+        return self._verified_json(path, kind="schedule_v2")
+
+    def _cached_schedule(self, entries, key):
+        if key not in entries:
+            return None
+        if getattr(self, "_verified_raw_cache", None) is not None:
+            stamp = self._schedule_cache_received.get(key)
+            if stamp is None or not 0 <= time.time() - stamp < 3600:
+                return None
+        return entries[key]
 
     def _get_bytes(
         self,
@@ -875,6 +920,53 @@ class RapidTennisClient:
             enrichment=True,
         )
 
+    def event_odds_observed(self, event_id: str | int, provider_id: int = 1, *, expected_players=None, force=False):
+        """Return real receipt separately; never retimestamp an odds-cache hit."""
+        provider_id = int(provider_id)
+        if provider_id < 1:
+            raise ValueError("provider_id must be >= 1")
+        path = f"/api/tennis/event/{event_id}/odds/{provider_id}/all"
+        authority = getattr(self, "_prematch_odds_authority", {}).get(str(event_id))
+        from ..services.tennis_verified_cache_policy import prematch_context
+        proof = prematch_context(authority, event_id, now=time.time())
+        eligible = (getattr(self, "_verified_raw_cache", None) is not None and not force and proof is not None
+                    and isinstance(expected_players, (tuple, list)) and len(expected_players) == 2
+                    and tuple(map(str, expected_players)) == (proof[0].home, proof[0].away))
+        if eligible:
+            payload, received = self._verified_json(
+                path, kind="prematch_odds_v2", enrichment=True, final_detail=authority)
+        else:
+            payload, received = self._get(path, enrichment=True, with_receipt=True)
+        return payload, datetime.fromtimestamp(received, timezone.utc)
+
+    def _remember_prematch_authority(self, rows, received):
+        if received is None or getattr(self, "_verified_raw_cache", None) is None:
+            return
+        scope = getattr(self, "_prematch_odds_authority", None)
+        if scope is None:
+            return
+        from ..services.tennis_verified_cache_policy import prematch_context
+        current = time.time()
+        for row in rows:
+            event = row.get("event", row)
+            if not isinstance(event, dict) or event.get("id") is None:
+                continue
+            event_id = str(event["id"])
+            selected = {name: event[name] for name in (
+                "id", "status", "homeTeam", "awayTeam", "startTimestamp", "actual_started_at",
+                "actualStartTimestamp") if name in event}
+            context = {"detail": {"event": selected}, "observed_at": received}
+            if prematch_context(context, event_id, now=current) is not None:
+                previous = scope.get(event_id)
+                # Same or older contradictory observations must never replace
+                # newer status evidence or revive a started event.
+                if not previous or previous["observed_at"] < received:
+                    scope[event_id] = context
+            else:
+                previous = scope.get(event_id)
+                if previous is not None and received >= previous["observed_at"]:
+                    scope[event_id] = {"detail": {"event": selected}, "observed_at": received}
+
     @staticmethod
     def _data(
         payload: Any,
@@ -1286,15 +1378,19 @@ class RapidTennisClient:
             self.calendar_batch_metrics = {
                 "requests": 0, "days_cached": 0, "invalid_responses": 0}
         pending = sorted(day for day in requested
-                         if day.isoformat() not in self._category_cache)
+                         if self._cached_schedule(self._category_cache, day.isoformat()) is None)
         if len(pending) < 2:
             return 0
         month, year = pending[0].month, pending[0].year
         self.calendar_batch_metrics["requests"] += 1
-        payload = self._get(
-            f"/api/tennis/calendar/{month}/{year}/categories",
-            params={"days": ",".join(str(day.day) for day in pending)},
-        )
+        path = f"/api/tennis/calendar/{month}/{year}/categories"
+        params = {"days": ",".join(str(day.day) for day in pending)}
+        verified = getattr(self, "_verified_raw_cache", None) is not None
+        if verified:
+            payload, received = self._get(path, params=params, with_receipt=True)
+        else:
+            payload = self._get(path, params=params)
+            received = None
         if (not isinstance(payload, dict) or payload.get("error")
                 or payload.get("success") is False):
             self.calendar_batch_metrics["invalid_responses"] += 1
@@ -1317,22 +1413,25 @@ class RapidTennisClient:
                 return 0
             staged[day.isoformat()] = categories
         self._category_cache.update(staged)
+        if received is not None:
+            self._schedule_cache_received.update({key: received for key, rows in staged.items() if rows})
         self.calendar_batch_metrics["days_cached"] += len(staged)
         return len(staged)
 
     def calendar_categories(self, day: date) -> list[dict[str, Any]]:
         key = day.isoformat()
-        cached = self._category_cache.get(key)
+        cached = self._cached_schedule(self._category_cache, key)
         if cached is not None:
             return cached
 
         token = self._day_token(day)
-        payload = self._get(
-            f"/api/tennis/calendar/{token}/categories"
-        )
+        payload, received = self._schedule_json(f"/api/tennis/calendar/{token}/categories")
         rows = self._response_rows(payload, "categories")
 
-        self._category_cache[key] = rows
+        if rows or received is None:
+            self._category_cache[key] = rows
+        if rows and received is not None:
+            self._schedule_cache_received[key] = received
         return rows
 
     def category_events(
@@ -1341,17 +1440,19 @@ class RapidTennisClient:
         day: date,
     ) -> list[dict[str, Any]]:
         cache_key = (day.isoformat(), int(category_id))
-        cached = self._event_cache.get(cache_key)
+        cached = self._cached_schedule(self._event_cache, cache_key)
         if cached is not None:
             return cached
 
         token = self._day_token(day)
-        payload = self._get(
-            f"/api/tennis/category/{category_id}/events/{token}"
-        )
+        payload, received = self._schedule_json(f"/api/tennis/category/{category_id}/events/{token}")
         rows = self._response_rows(payload, "events")
+        self._remember_prematch_authority(rows, received)
 
-        self._event_cache[cache_key] = rows
+        if rows or received is None:
+            self._event_cache[cache_key] = rows
+        if rows and received is not None:
+            self._schedule_cache_received[cache_key] = received
         return rows
 
     @classmethod

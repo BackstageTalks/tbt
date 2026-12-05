@@ -1,0 +1,7 @@
+# C-039.B: Verified TennisAPI request cache
+
+- Introduce a v2 namespace on the existing authenticated private storage and CAS leases. Legacy rows, TTL, quota and CDB writer remain unchanged. Permanently retain only exact final identity and verified requested ALL-statistics coverage; live and explicit refresh paths retain ordinary guarded HTTP.
+- Cache eligible schedules for 3600 seconds and exact two-way pre-match odds up to 600 seconds. Require recent explicit not-started identity and exact ordered players for odds, preserve original response receipt, and never reuse odds at the saved start. Do not add paid requests just to establish cache eligibility.
+- Require a verified version-2 read from the private endpoint before enabling it in the hosted statistics/morning jobs. A compatible old route retains the original behavior; an authenticated service fault fails closed. Logic is unchanged until the protocol is deployed.
+- Local offline evidence: 197 focused tests passed. Duplicate cross-instance schedule requests produced one shared budget reservation and one simulated provider request. Permanent read after a simulated restart used the original receipt and spent no second request; live/force odds bypass and timestamp boundaries were exercised.
+- Risks: missing coverage or stale status reduces cache hits, not validation gates. Roll back by disabling the v2 probe or reverting the patch, keeping private storage and all original response observations unchanged. No migration, real provider calls, quota reset, deployment, or CDB mutation during verification.

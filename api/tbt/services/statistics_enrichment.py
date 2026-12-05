@@ -219,13 +219,29 @@ class StatisticsEnricher:
         # Resolve identity from the same event ID as the statistics. Canonical
         # match order can differ from provider home/away, including archived rows.
         identity = raw.get("_tbt_event_identity", {})
+        verified_cache = getattr(self.provider, "_verified_raw_cache", None)
+        detail_path = f"/api/tennis/event/{event_id}"
+        detail = None
         if identity.get("event_id") == str(event_id) and identity.get("status") == "finished":
             home, away = identity.get("home"), identity.get("away")
+            if verified_cache is not None:
+                from .tennis_verified_cache_policy import final_detail_identity
+                if final_detail_identity(raw, event_id) is not None:
+                    detail = {key: raw[key] for key in ("id", "status", "homeTeam", "awayTeam") if key in raw}
+                    if "event" in raw:
+                        detail = {"event": raw["event"]}
+                else:
+                    detail = verified_cache.read_verified_final_detail(
+                        provider="tennisapi1", host=self.provider.cfg.rapidapi_host, endpoint=detail_path)
         else:
             # Detail responses can initially report an incomplete event even
             # for a canonical completed match. Do not retain that stale status
             # in the local HTTP cache for an entire week.
-            detail = self._get(f"/api/tennis/event/{event_id}", max_age=86400)
+            if verified_cache is None:
+                detail = self._get(detail_path, max_age=86400)
+            else:
+                detail, _ = self.provider._verified_json(
+                    detail_path, kind="verified_final_detail_v2", enrichment=True)
             event = detail.get("event", detail)
             if event.get("id") is not None and str(event["id"]) != str(event_id):
                 raise ProviderError("Event detail ID mismatch; refusing statistics attachment")
@@ -273,7 +289,29 @@ class StatisticsEnricher:
         raw = {**raw, "_tbt_event_identity": {
             "event_id": str(event_id), "home": home, "away": away, "status": "finished",
         }}
-        payload = self._get(f"/api/tennis/event/{event_id}/statistics", max_age=45 * 86400)
+        stats_path = detail_path + "/statistics"
+        if verified_cache is None:
+            payload = self._get(stats_path, max_age=45 * 86400)
+        else:
+            from .tennis_verified_cache_policy import final_detail_identity
+            proof = final_detail_identity(detail, event_id)
+            required = missing_fields(match, break_points_focus=self.break_points_focus)
+            # Provider home aligns with canonical P2 for some archived matches.
+            # The v2 coverage contract is expressed in provider home/away order.
+            if home != match.player1_id:
+                required = [("p2_" if field.startswith("p1_") else "p1_") + field[3:]
+                            for field in required]
+            if proof is not None and (proof.home, proof.away) == (str(home), str(away)) and required:
+                payload, _ = self.provider._verified_json(
+                    stats_path, kind="verified_final_statistics_v2", enrichment=True, final_detail=detail,
+                    required_fields=["canonical:" + field for field in required])
+            else:
+                # Legacy final markers alone are not raw proof. Missing values
+                # take the existing guarded path without a new price/identity
+                # call merely to populate a cache.
+                payload = self.provider._get(stats_path, enrichment=True)
+            if not isinstance(payload, dict):
+                raise ProviderError("Expected object from event/statistics endpoint")
         claimed_id = payload.get("eventId", payload.get("event_id"))
         if claimed_id is not None and str(claimed_id) != str(event_id):
             raise ProviderError("Statistics event ID mismatch; refusing statistics attachment")
