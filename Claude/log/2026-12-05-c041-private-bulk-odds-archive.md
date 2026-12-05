@@ -20,3 +20,5 @@
 - Rollback: disable the migration workflow if needed. Leave both the original
   source and any private draft intact; do not broaden access or restore any
   public upload. Consumer cutover and verified cleanup are separate steps.
+
+- C-042 hosted CI on code head `905ddf1d6fd9dce17cc989e6536f60f451bf089f`: [run 47515044832](https://github.com/BackstageTalks/tbt/actions/runs/47515044832) passed the full backend pytest and real-browser checks. This entry is documentation-only; exact-head checks remain required after the note update.
