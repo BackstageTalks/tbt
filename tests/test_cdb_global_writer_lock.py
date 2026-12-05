@@ -152,3 +152,19 @@ def test_missing_new_lock_ref_fails_closed_after_bounded_reads(monkeypatch, tmp_
     assert sleeps == [1, 1, 1]
     assert state["creates"] == 1
     assert path.is_file()  # retain local evidence; do not unlock blindly
+
+
+def test_contending_collection_waits_then_acquires_only_after_release(monkeypatch, tmp_path):
+    state = configure(monkeypatch)
+    state["ref"] = "c" * 40
+    path = tmp_path / "lock.json"
+
+    def previous_owner_releases(seconds):
+        assert seconds > 0
+        assert state["ref"] == "c" * 40 and not path.exists()
+        state["ref"] = None
+
+    monkeypatch.setattr(lock.time, "sleep", previous_owner_releases)
+    acquired = lock.acquire(lock.DEFAULT_REPOSITORY, path, wait_seconds=1200)
+    assert acquired["tag_sha"] == "b" * 40 and state["creates"] == 2
+    lock.release(lock.DEFAULT_REPOSITORY, path)
