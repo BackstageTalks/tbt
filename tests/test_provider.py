@@ -299,3 +299,73 @@ def test_provider_monthly_batch_preserves_shared_quota_stop(monkeypatch):
     assert client._category_cache == {}
     with pytest.raises(ValueError):
         client.prefetch_calendar_categories([date(2026, 10, 31), days[0]])
+
+
+def test_verified_schedule_hit_precedes_throttle_and_budget(monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import httpx
+    from tbt.providers import rapidapi
+
+    monkeypatch.setattr(rapidapi, "_enforce_provider_day_hard_stop", lambda: None)
+    monkeypatch.setattr(rapidapi, "_require_provider_remaining_header", lambda: False)
+    paid_cache = {}
+    class FakePrivateCache:
+        def get_or_load_verified(self, **contract):
+            assert contract["kind"] == "schedule_v2"
+            key = contract["endpoint"]
+            if key not in paid_cache:
+                paid_cache[key] = contract["loader"]()
+            return paid_cache[key]
+
+    def client():
+        c = RapidTennisClient.__new__(RapidTennisClient)
+        c.cfg = SimpleNamespace(rapidapi_key="synthetic", rapidapi_host="tennisapi1.p.rapidapi.com",
+                                rapidapi_base_url="https://tennisapi1.p.rapidapi.com")
+        c._verified_raw_cache = FakePrivateCache()
+        c._category_cache, c._schedule_cache_received = {}, {}
+        c._throttle, c.request_budget = Mock(), Mock()
+        c.request_count, c.retry_attempts = 0, 1
+        c.request_limit, c.rate_limit_remaining = 10, None
+        url = c.cfg.rapidapi_base_url + "/api/tennis/calendar/5/12/2026/categories"
+        c.client = Mock()
+        c.client.get.return_value = httpx.Response(200, json={"categories": [{"id": 3}]},
+                                                   request=httpx.Request("GET", url))
+        return c
+
+    one, two = client(), client()
+    day = date(2026, 12, 5)
+    assert one.calendar_categories(day) == two.calendar_categories(day) == [{"id": 3}]
+    assert one.request_count == 1
+    one._throttle.assert_called_once()
+    one.request_budget.assert_called_once()
+    assert two.request_count == 0
+    two._throttle.assert_not_called()
+    two.request_budget.assert_not_called()
+    two.client.get.assert_not_called()
+    assert one._schedule_cache_received == two._schedule_cache_received
+
+
+def test_observed_odds_preserves_cached_receipt_and_bypasses_for_wrong_order_or_force(monkeypatch):
+    from unittest.mock import Mock
+    from tbt.providers import rapidapi
+
+    monkeypatch.setattr(rapidapi.time, "time", lambda: 1090)
+    c = RapidTennisClient.__new__(RapidTennisClient)
+    c._verified_raw_cache = object()
+    c._prematch_odds_authority = {"123": {"observed_at": 1080, "detail": {
+        "id": 123, "status": {"type": "notstarted"}, "startTimestamp": 2000,
+        "homeTeam": {"id": 1}, "awayTeam": {"id": 2},
+    }}}
+    c._verified_json = Mock(return_value=({"eventId": 123}, 1075))
+    c._get = Mock(return_value=({"eventId": 123}, 1090))
+    payload, fetched = c.event_odds_observed(123, expected_players=("1", "2"))
+    assert payload == {"eventId": 123} and fetched.timestamp() == 1075
+    c._get.assert_not_called()
+    for args in ({"expected_players": ("2", "1")}, {"expected_players": ("1", "2"), "force": True}):
+        assert c.event_odds_observed(123, **args)[1].timestamp() == 1090
+    c._prematch_odds_authority["123"]["detail"]["status"]["type"] = "inprogress"
+    assert c.event_odds_observed(123, expected_players=("1", "2"))[1].timestamp() == 1090
+    c._verified_json.assert_called_once()
+    assert c._get.call_count == 3

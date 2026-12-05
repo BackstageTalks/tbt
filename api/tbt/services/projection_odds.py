@@ -786,7 +786,18 @@ def prefetch_projection_market_board(
             stopped_on_budget = True
             continue
         try:
-            payload = initial_payloads[event_id] if cached else provider.event_odds(event_id, provider_id=provider_id)
+            captured = None
+            observed_fetch = getattr(type(provider), "event_odds_observed", None)
+            if cached:
+                payload = initial_payloads[event_id]
+            elif (captured_times is not None and callable(observed_fetch)
+                  and getattr(provider, "_verified_raw_cache", None) is not None):
+                p1_id = (row.get("player1") or {}).get("id") if isinstance(row.get("player1"), dict) else None
+                p2_id = (row.get("player2") or {}).get("id") if isinstance(row.get("player2"), dict) else None
+                payload, captured = provider.event_odds_observed(
+                    event_id, provider_id=provider_id, expected_players=(p1_id, p2_id))
+            else:
+                payload = provider.event_odds(event_id, provider_id=provider_id)
         except RequestBudgetExceeded:
             stopped_on_budget = True
             break
@@ -801,7 +812,7 @@ def prefetch_projection_market_board(
             continue
         payloads[event_id] = payload
         if not cached and captured_times is not None:
-            captured_times[event_id] = datetime.now(timezone.utc)
+            captured_times[event_id] = captured if captured is not None else datetime.now(timezone.utc)
         supported = set()
         for metric in ("games", "sets"):
             if extract_match_total_odds(payload, metric):

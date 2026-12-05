@@ -37,12 +37,13 @@ def cache_endpoint(budget_url, explicit=""):
     return target
 
 
-def verify_cache_service(endpoint, token, *, explicit=False, opener=None):
+def verify_cache_service(endpoint, token, *, explicit=False, opener=None, verified_v2=False):
     if opener is None:
         opener = build_opener(DenyWorkerTokenRedirect()).open
     if not token:
         raise CacheCapabilityError("Missing internal worker credential")
-    req = Request(endpoint + "?key=" + "0" * 64 + "&max_age=0",
+    query = ("&max_age=permanent&kind=verified_final_detail_v2" if verified_v2 else "&max_age=0")
+    req = Request(endpoint + "?key=" + "0" * 64 + query,
                   method="GET",
                   headers={"X-Blinq-Worker-Token": token, "Accept": "application/json"})
     try:
@@ -50,13 +51,13 @@ def verify_cache_service(endpoint, token, *, explicit=False, opener=None):
             status = int(getattr(resp, "status", 0))
             content = resp.read(4096)
     except HTTPError as exc:
-        if exc.code == 404 and not explicit:
+        if (exc.code == 404 and not explicit) or (verified_v2 and exc.code in (400, 404)):
             return False
         raise CacheCapabilityError("Private raw cache endpoint unavailable") from exc
     except (URLError, OSError, TimeoutError) as exc:
         raise CacheCapabilityError("Private raw cache network unavailable") from exc
     if status != 200:
-        if status == 404 and not explicit:
+        if (status == 404 and not explicit) or (verified_v2 and status in (400, 404)):
             return False
         raise CacheCapabilityError("Private cache endpoint did not verify")
     try:
@@ -66,16 +67,20 @@ def verify_cache_service(endpoint, token, *, explicit=False, opener=None):
     if (not isinstance(data, dict) or data.get("ok") is not True
             or data.get("status") != "miss"):
         raise CacheCapabilityError("Private cache storage readback unavailable")
-    return True
+    return not verified_v2 or (type(data.get("verified_cache_protocol")) is int
+                               and data["verified_cache_protocol"] == 2)
 
 
 def main():
     explicit = os.getenv("BLINQ_TENNIS_RAW_CACHE_URL", "").strip()
     endpoint = cache_endpoint(os.getenv("BLINQ_SHARED_API_BUDGET_URL", ""), explicit)
     token = os.getenv("BLINQ_SHARED_API_BUDGET_TOKEN", "").strip()
-    verified = verify_cache_service(endpoint, token, explicit=bool(explicit))
-    if not verified:
-        print("Private raw cache endpoint not yet deployed; keeping guarded original collector.")
+    v2_only = os.getenv("BLINQ_TENNIS_RAW_CACHE_V2_ONLY") == "1"
+    verified = False if v2_only else verify_cache_service(endpoint, token, explicit=bool(explicit))
+    try_v2 = v2_only or os.getenv("BLINQ_TENNIS_RAW_CACHE_TRY_V2") == "1"
+    verified_v2 = try_v2 and verify_cache_service(endpoint, token, explicit=bool(explicit), verified_v2=True)
+    if not verified and not verified_v2:
+        print("Private raw cache protocol not yet deployed; keeping guarded original collector.")
         return
     env_file = os.getenv("GITHUB_ENV", "").strip()
     if not env_file:
@@ -86,6 +91,8 @@ def main():
         # server. A stale budget runtime must now fail closed, not allow 6/s
         # bypass by old clients during a staged rollout.
         out.write("BLINQ_SHARED_RPS_REQUIRED=true\n")
+        if verified_v2:
+            out.write("BLINQ_TENNIS_RAW_CACHE_V2_VERIFIED=1\n")
     print("Private raw cache and shared 6/s server capability verified (zero provider calls).")
 
 
