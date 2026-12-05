@@ -2727,8 +2727,8 @@
     return aceLeaderHintHtml({...publication,aces_superiority_hint:selectedName||name,
       aces_superiority_player_id:'',projection_subject_id:''},player,name);
   }
-  function hubNumberHtml(value,label=''){
-    return `<span class="hub-number-stack"><strong>${escapeHtml(value)}</strong>${label?`<small>${escapeHtml(label)}</small>`:''}</span>`;
+  function hubNumberHtml(value,label='',fortuna=false){
+    return `<span class="hub-number-stack"><strong>${escapeHtml(value)}${fortuna?fortunaOddsMarkHtml():''}</strong>${label?`<small>${escapeHtml(label)}</small>`:''}</span>`;
   }
   function hubSeeAllProjectionHtml(value,label,confidence,row){
     const n=Number(confidence),confidenceText=Number.isFinite(n)?pct(n):'—';
@@ -3030,9 +3030,11 @@
   function aceProjectionDetailHtml(row){
     const d=aceProjectionDetailData(row),match=normalize(row);
     if(!d.useful)return '';
-    const metric=(label,value,wide=false)=>value===null||value===undefined||value===''?'' : `<div class="ace-detail-metric${wide?' wide':''}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(String(value))}</strong></div>`;
+    const metric=(label,value,wide=false,fortuna=false)=>value===null||value===undefined||value===''?'' : `<div class="ace-detail-metric${wide?' wide':''}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(String(value))}${fortuna?fortunaOddsMarkHtml():''}</strong></div>`;
     const metrics=[];
     metrics.push(metric(d.market,lcopy('Prediction','Predikcia','Predikce')+' '+d.projection.toFixed(2),true));
+    const oddsPrice=aceOfferPrice(row);
+    if(oddsPrice)metrics.push(metric(oddsPrice.label,oddsPrice.value,false,oddsPrice.fortuna));
     if(Number.isFinite(d.opponentProjection)&&d.opponentProjection>0)metrics.push(metric(lcopy('Opponent prediction','Predikcia súpera','Predikce soupeře'),d.opponentProjection.toFixed(2)));
     if(Number.isFinite(d.gap)&&d.gap>0)metrics.push(metric(lcopy('Prediction gap','Rozdiel predikcie','Rozdíl predikce'),'+'+d.gap.toFixed(2)));
     if(Number.isFinite(d.confidence)&&d.confidence>0)metrics.push(metric(lcopy('Model confidence','Istota modelu','Jistota modelu'),pct(d.confidence)));
@@ -3240,6 +3242,36 @@
     }
     return Number.isFinite(computed)&&computed>=1.50&&computed<=1.70?computed:NaN;
   }
+  function fortunaOddsMarkHtml(){
+    return '&thinsp;<svg role="img" aria-label="Fortuna SK" width="11" height="11" viewBox="0 0 12 12"><title>Fortuna SK</title><rect width="12" height="12" rx="2" fill="#e8c92f"/><path fill="#151518" d="M4 3h5v1.5H5.5V6H8v1.5H5.5V10H4z"/></svg>';
+  }
+  function aceOfferPrice(row){
+    const market=String(row?.market||'').toLowerCase();
+    const isMost=market==='most_aces', isTotal=market==='aces';
+    if(!isMost&&!isTotal)return null;
+    const provider=isMost?verifiedMostAcesApiProOdds(row):
+      row?.price_contract==='player_total_ou'?verifiedAceProviderOdds(row):NaN;
+    const captured=Date.parse(String(row?.captured_at||''));
+    const scheduled=Date.parse(String(row?.scheduled_at||''));
+    const issued=row?.issued_at==null?null:Date.parse(String(row.issued_at));
+    const selection=String(row?.selection_id||'');
+    const p1=String(row?.player1?.id||''),p2=String(row?.player2?.id||'');
+    const fortuna=String(row?.odds_source||'').toLowerCase()==='fortuna_sk';
+    const exactPlayer=p1&&p2&&p1!==p2&&(selection===p1||selection===p2);
+    // Verified PropLine/RapidAPI totals can use the established flat selection
+    // identity. Never require evidence unique to the newer exact Fortuna shape.
+    const flatVerifiedTotal=isTotal&&!fortuna&&!p1&&!p2&&selection;
+    if(Number.isFinite(provider)&&provider>=1.01&&row?.event_id
+      &&(exactPlayer||flatVerifiedTotal)&&captured<scheduled
+      &&(issued===null||(captured<=issued&&issued<scheduled))){
+      return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),fortuna};
+    }
+    if(isTotal)return null;
+    const frozen=verifiedFrozenMostAcesLocalOdds(row);
+    const local=Number.isFinite(frozen)?frozen:localMostAcesDisplayOdds(row);
+    return Number.isFinite(local)?{value:local.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),fortuna:false}:
+      {value:'—',label:lcopy('No verified bookmaker odds','Bez overeného kurzu','Bez ověřeného kurzu'),fortuna:false};
+  }
   // Locally statistically grounded ACES odds: approved 1.60–1.80 range.
   // Stable event/selection hash chooses cents inside that range. These local
   // statistical odds are NOT placeholders or external bookmaker quotes.
@@ -3343,18 +3375,9 @@
     const odds=[row?.odds,row?.betting?.odds].map(value=>firstFinite(value)).find(value=>Number.isFinite(value)&&value>1);
     const realOddsText=Number.isFinite(odds)&&odds>1?odds.toFixed(2):'—';
     // An exact provider O/U wins; otherwise show the local BlinQ O/U price.
-    if(String(row?.market||'').toLowerCase()==='most_aces'){
-      const api=verifiedMostAcesApiProOdds(row);
-      if(Number.isFinite(api))return hubNumberHtml(api.toFixed(2));
-      const frozen=verifiedFrozenMostAcesLocalOdds(row);
-      if(Number.isFinite(frozen))return hubNumberHtml(frozen.toFixed(2));
-      const local=localMostAcesDisplayOdds(row);
-      if(Number.isFinite(local))return hubNumberHtml(local.toFixed(2));
-      return hubNumberHtml('—',lcopy('No Most Aces odds','Bez kurzu Viac es','Bez kurzu Více es'));
-    }
+    const price=aceOfferPrice(row);
+    if(price)return hubNumberHtml(price.value,price.label,price.fortuna);
     if(String(row?.market||'').toLowerCase()==='aces'){
-      if(row?.price_contract==='player_total_ou'&&Number.isFinite(verifiedAceProviderOdds(row)))
-        return hubNumberHtml(Number(row.odds).toFixed(2));
       const local=row?.statistical_ace_odds==null?NaN:Number(row.statistical_ace_odds);
       const line=row?.ui_local_ace_ou_line==null?NaN:Number(row.ui_local_ace_ou_line);
       if(Number.isFinite(line)&&Number.isFinite(local)&&local>=1.60&&local<=1.80)
@@ -3628,7 +3651,8 @@
 
   function marketPreviewCard(row,key,index=0,locked=false,compact=false){
     if(locked)return lockedPickCard(key,index);
-    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const aceLocal=row?.ui_local_ace_ou_line!=null&&Number.isFinite(Number(row.ui_local_ace_ou_line))?Number(row?.statistical_ace_odds):NaN;const odds=key==='ace'&&row?.market==='aces'?(Number.isFinite(verifiedAceProviderOdds(row))&&row?.price_contract==='player_total_ou'?Number(row.odds):aceLocal):row?.market==='most_aces'?(Number.isFinite(verifiedMostAcesApiProOdds(row))?verifiedMostAcesApiProOdds(row):Number.isFinite(verifiedFrozenMostAcesLocalOdds(row))?verifiedFrozenMostAcesLocalOdds(row):localMostAcesDisplayOdds(row)):Number(row?.odds);
+    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const aceLocal=row?.ui_local_ace_ou_line!=null&&Number.isFinite(Number(row.ui_local_ace_ou_line))?Number(row?.statistical_ace_odds):NaN;const odds=key==='ace'&&row?.market==='aces'?aceLocal:row?.market==='most_aces'?NaN:Number(row?.odds);
+    const acesPrice=aceOfferPrice(row);
     const projection=Number(row?.projection),opponentProjection=Number(row?.opponent_projection),projectionGap=Number(row?.projection_gap),projectionConfidence=Number(row?.projection_confidence);const samples=row?.projection_samples||{};const projectionOnly=(row?.price_status==='projection_only'||(key==='ace'&&row?.market==='aces'&&row?.ui_local_ace_ou_line!=null))&&Number.isFinite(projection);
     let badge='',mainValue='—',confidenceClass='low',pickLabel=publicText(key==='prime'?'LOCKS Prediction':key==='value'?'Value Prediction':key==='ace'?'Ace / DF Prediction':key==='sg'?'Set / Game Prediction':'TOP Prediction'),note='',metrics=[];
     if(projectionOnly){
@@ -3660,8 +3684,12 @@
       else{metrics=[[publicText('Odds'),Number.isFinite(odds)?odds.toFixed(2):'—'],[lcopy('Data','Dáta','Data'),dataDepthMetric(row,false)],[publicText('Surface'),surfaceSampleLabel(row)]];}
       badge=probability==null?publicText('MODEL'):confidenceLabel(confidenceBand(probability));mainValue=probability==null?'—':pct(probability);confidenceClass=probability==null?'low':confidenceBand(probability);
     }
+    if(acesPrice){
+      metrics=metrics.filter(([label])=>label!==publicText('Odds')&&label!==lcopy('Odds','Kurz','Kurz'));
+      metrics.unshift([acesPrice.label,acesPrice.value,acesPrice.fortuna]);
+    }
     const p1Photo=playerPhotoSource(row,p1,'player1'),p2Photo=playerPhotoSource(row,p2,'player2');const avatar=(player,side)=>sideAvatarHtml(row,player,side,'player-avatar');const p1Name=p1.name||row?.player1_name||'Player 1',p2Name=p2.name||row?.player2_name||'Player 2';
-    const metricHtml=metrics.map(([label,value])=>{const raw=String(value??'');const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}</strong></span>`}).join('');
+    const metricHtml=metrics.map(([label,value,fortuna])=>{const raw=String(value??'');const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}${fortuna?fortunaOddsMarkHtml():''}</strong></span>`}).join('');
     const footer=`<div class="card-metrics-bar match-kpi-bar">${metricHtml}</div><div class="card-link-row"><button class="card-more-link" type="button" data-route="${escapeHtml(key)}">${escapeHtml(publicText('See more →'))}</button></div>`;
     const optionalNote=note&&!compact?`<div class="market-card-note">${escapeHtml(note)}</div>`:'';
     const tournamentMeta=tournamentDisplayMeta(row);
