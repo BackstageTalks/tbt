@@ -104,6 +104,31 @@ def main() -> int:
                         assert "Více o cookies" in cookies
                         assert "Oficiální BlinQ" in telegram
                     context.close()
+            # Start another page on the manifest's neutral launch URL, just
+            # like a fresh instance of the installed app on the same origin.
+            start = json.loads((WEB / "manifest.webmanifest").read_text())["start_url"]
+            for device, expected in (("en-GB", "en"), ("cs-CZ", "cs"), ("es-ES", "sk")):
+                with browser.new_context(locale=device, viewport={"width": 390, "height": 900}) as device_context:
+                    device_context.route("**/*", static_route)
+                    device_context.new_page().goto(ORIGIN + start, wait_until="networkidle")
+                    assert device_context.pages[0].evaluate("document.documentElement.lang") == expected
+            with browser.new_context(locale="sk-SK", viewport={"width": 390, "height": 900}) as context:
+                context.route("**/*", static_route)
+                page = context.new_page()
+                page.goto(ORIGIN + start, wait_until="networkidle")
+                assert page.evaluate("document.documentElement.lang") == "sk"
+                with page.expect_navigation():
+                    page.locator("#authLanguages [data-lang='en']").evaluate("link => { link.click(); }")
+                assert page.evaluate("document.documentElement.lang") == "en"
+                launched = context.new_page()
+                launched.goto(ORIGIN + start, wait_until="networkidle")
+                assert launched.evaluate("document.documentElement.lang") == "en"
+                launched.goto(ORIGIN + "/?lang=cz#predictions", wait_until="networkidle")
+                assert launched.evaluate("document.documentElement.lang") == "cs"
+                launched.goto(ORIGIN + "/?lang=unsupported", wait_until="networkidle")
+                assert launched.evaluate("document.documentElement.lang") == "en"
+                launched.goto(ORIGIN + start, wait_until="networkidle")
+                assert launched.evaluate("document.documentElement.lang") == "en"
         finally:
             browser.close()
     print("BlinQ r43 real-browser contract: PASS")

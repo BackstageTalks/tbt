@@ -243,10 +243,30 @@
   const accessStates = ['active','locked','blurred','hidden'];
   const membershipHierarchy = ['rookie','pro','elite','legend','goat'];
   const accessContexts = ['expired',...membershipHierarchy];
-  const requestedLocale = String(new URLSearchParams(location.search).get('lang')||'').toLowerCase();
-  // v6.5.13: the public site is Slovak-first. Czech and English are optional public mutations.
-  // Internal identifiers, API payloads and Admin remain English.
-  const locale = ['sk','cz','en','de','pl','hu'].includes(requestedLocale) ? requestedLocale : 'sk';
+  const supportedLocales=['sk','cz','en','de','pl','hu'];
+  const localePreferenceKey='blinq_ui_locale_v1';
+  function resolvePublicLocale(search){
+    const requested=String(new URLSearchParams(search).get('lang')||'').toLowerCase();
+    if(supportedLocales.includes(requested))return requested;
+    try{
+      const saved=localStorage.getItem(localePreferenceKey);
+      if(supportedLocales.includes(saved))return saved;
+    }catch{} // A denied storage read must not stop app startup.
+    // The browser reports the device/user language; BCP 47 Czech uses "cs".
+    const deviceLocales=[...(navigator.languages||[]),navigator.language];
+    for(const deviceLocale of deviceLocales){
+      const base=String(deviceLocale||'').toLowerCase().split(/[-_]/,1)[0];
+      const mapped=base==='cs'?'cz':base;
+      if(supportedLocales.includes(mapped))return mapped;
+    }
+    return 'sk';
+  }
+  function rememberPublicLocale(lang){
+    if(!supportedLocales.includes(lang))return;
+    try{localStorage.setItem(localePreferenceKey,lang);}catch{}
+  }
+  // Slovak remains the fallback. Only the user's language selector saves a preference.
+  const locale=resolvePublicLocale(location.search);
   const localeTag = ({sk:'sk-SK',cz:'cs-CZ',en:'en-GB',de:'de-DE',pl:'pl-PL',hu:'hu-HU'})[locale] || 'sk-SK';
   document.documentElement.lang = locale==='cz' ? 'cs' : locale;
   const PUBLIC_TRANSLATIONS = {
@@ -1304,7 +1324,12 @@
         document.querySelector('#footerLanguages [data-lang="'+select.value+'"]')?.click();
       };
     }
-    document.querySelectorAll('#footerLanguages [data-lang],#authLanguages [data-lang]').forEach(link=>{const lang=link.dataset.lang||'sk';link.href=link.closest('#authLanguages')?`?lang=${encodeURIComponent(lang)}`:`?lang=${encodeURIComponent(lang)}#${encodeURIComponent(state.route||'predictions')}`;link.classList.toggle('active',lang===locale);});
+    document.querySelectorAll('#footerLanguages [data-lang],#authLanguages [data-lang]').forEach(link=>{
+      const lang=link.dataset.lang||'sk';
+      link.href=link.closest('#authLanguages')?`?lang=${encodeURIComponent(lang)}`:`?lang=${encodeURIComponent(lang)}#${encodeURIComponent(state.route||'predictions')}`;
+      link.classList.toggle('active',lang===locale);
+      link.onclick=()=>rememberPublicLocale(lang);
+    });
   }
   const cookieConsentKey='blinq_cookie_consent_v1';
   function cookieConsentValue(){try{return localStorage.getItem(cookieConsentKey)||'';}catch{return '';}}
@@ -11234,6 +11259,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     markBootTiming('Spustenie JS');
     setupEvents();window.BlinqUI.init();setupLiveRefresh();
     const hash=location.hash.replace(/^#/,'');if(routeMeta[hash])state.route=hash;
+    updateLanguageLinks();
 
     // Authentication is a core subsystem. Editable UI/content configuration is
     // presentation state and must never be able to disable sign-in or delay the
