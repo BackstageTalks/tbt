@@ -295,3 +295,43 @@ def test_failed_detail_does_not_void_a_skipped_stats_lookup_with_local_final():
     assert s.void_unresolved([r], NOW, diag, morning_refresh=True) == 1
     assert r["result"] is None and r["market_publications"][0]["result"] is None
     assert r["market_publications"][1]["result"]["status"] == "void"
+
+
+def _winner_publication(r, section, *, frozen=True):
+    pub = {"market": "match_winner", "section": section,
+           "publication_status": "published", "issued_at": r["issued_at"],
+           "publication_key": f"{section}:{r['event_id']}",
+           "selection_id": "10", "result": None}
+    if frozen:
+        pub["issued_snapshot"] = {"schema": 1}
+    r.setdefault("market_publications", []).append(pub)
+    return r
+
+
+def test_frozen_top_value_settlement_precedes_old_background_under_same_cap():
+    stale = row("111", age=500)
+    legacy = _winner_publication(row("112", age=490), "top_daily", frozen=False)
+    value = _winner_publication(row("222", age=120), "value")
+    top = _winner_publication(row("333", age=100), "top_daily")
+    provider = Provider()
+    evidence, diag, report = s.collect(provider, [stale, legacy, top, value], [], NOW, limit=2)
+    assert provider.calls == ["222", "333"]
+    assert report["requests_used"] == 2
+    assert set(evidence) == {"222", "333"}
+    assert diag.reasons["111"] == "event_cap_reached"
+    assert diag.reasons["112"] == "event_cap_reached"
+    assert s.void_unresolved([stale, legacy], NOW, diag, morning_refresh=True) == 0
+
+
+def test_priority_survives_duplicate_row_without_bypassing_identity_guard():
+    stale = row("111", age=500)
+    issued = _winner_publication(row("222", age=120), "top_daily")
+    provider = Provider()
+    s.collect(provider, [stale, row("222", 120), issued], [], NOW, limit=1)
+    assert provider.calls == ["222"]
+    conflicting = row("222", 120)
+    conflicting["player2"] = {"id": "30"}
+    provider = Provider()
+    _, diag, _ = s.collect(provider, [stale, conflicting, issued], [], NOW, limit=1)
+    assert provider.calls == ["111"]
+    assert diag.reasons["222"] == "conflicting_identity_or_final_results"
