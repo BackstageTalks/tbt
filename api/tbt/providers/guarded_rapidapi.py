@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .api_usage_ledger import UsageSpool, payload_outcome
 from .budget import RequestBudgetExceeded
 from .rapidapi import (
     DEFAULT_PROVIDER_REQUEST_RESERVE,
@@ -31,6 +32,7 @@ class GuardedRapidApiHttp:
         if self.budget is None:
             raise SharedBudgetUnavailable("Paid RapidAPI calls require an atomic shared budget")
         self.client = httpx.Client(timeout=timeout)
+        self._usage_spool = UsageSpool.from_environment()
         self.attempts = 0
         self.remaining = None
         self._last_request_at = 0.0
@@ -68,16 +70,43 @@ class GuardedRapidApiHttp:
         options = {"params": params}
         if timeout is not None:
             options["timeout"] = timeout
-        response = self.client.get(
-            url,
-            headers={
-                "X-RapidAPI-Key": self.key,
-                "X-RapidAPI-Host": self.host,
-                "Accept": "application/json",
-            },
-            **options,
-        )
-        remaining = response.headers.get("x-ratelimit-requests-remaining")
+        spool = self._usage_spool
+        usage_id = spool.begin(parts.path, self.host) if spool else None
+        status = remaining = None
+        outcome = "transport"
+        try:
+            response = self.client.get(
+                url,
+                headers={
+                    "X-RapidAPI-Key": self.key,
+                    "X-RapidAPI-Host": self.host,
+                    "Accept": "application/json",
+                },
+                **options,
+            )
+            status = response.status_code
+            remaining = response.headers.get("x-ratelimit-requests-remaining")
+            if status == 204:
+                outcome = "empty"
+            elif not 200 <= status < 300:
+                outcome = "http"
+            elif spool is not None:
+                if not response.content:
+                    outcome = "empty"
+                else:
+                    try:
+                        # The ephemeral identity uses the complete request URL
+                        # so distinct URLs cannot share an unchanged witness.
+                        outcome = spool.detect_unchanged(
+                            self.host, url, params, response.content,
+                            payload_outcome(parts.path, response.json()),
+                        )
+                    except ValueError:
+                        outcome = "invalid_json"
+        finally:
+            if spool is not None:
+                spool.finish(usage_id, status=status, outcome=outcome, remaining=remaining,
+                             missing_header=(remaining is None) if status is not None else None)
         try:
             if remaining is None or not str(remaining).strip().isdigit():
                 raise ValueError("Missing or invalid provider quota")

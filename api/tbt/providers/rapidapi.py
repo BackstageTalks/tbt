@@ -15,6 +15,7 @@ from tbt.services.hourly_http_metrics import usable_payload
 
 from ..config import Settings, settings
 from ..errors import ConfigurationError, ProviderError
+from .api_usage_ledger import UsageSpool, payload_outcome
 from .budget import RequestBudgetExceeded
 from .quota_clock import rollover_pause, rollover_pause_message
 from .score import parse_event_score
@@ -163,6 +164,7 @@ class RapidTennisClient:
             self._min_request_interval = 0.66
         self.request_count = 0
         self.http_metrics = None
+        self._usage_spool = UsageSpool.from_environment()
         # Per-client ceiling may never advertise more than the shared provider-day cap.
         self.request_limit = GLOBAL_CEILING
         # Latency-sensitive workers may opt out of retries without affecting batch jobs.
@@ -299,6 +301,11 @@ class RapidTennisClient:
 
         return max(delay, 0.0)
 
+    def _record_usage_cache(self, path, payload) -> None:
+        spool = getattr(self, "_usage_spool", None)
+        if spool is not None:
+            spool.cache(path, self.cfg.rapidapi_host, payload)
+
     def _get(
         self,
         path: str,
@@ -351,6 +358,10 @@ class RapidTennisClient:
 
             status = None
             result = "transport"
+            usage_outcome = "transport"
+            remaining = None
+            spool = getattr(self, "_usage_spool", None)
+            usage_id = spool.begin(path, self.cfg.rapidapi_host) if spool else None
             try:
                 self._last_request_at = time.monotonic()
                 self.request_count += 1
@@ -363,6 +374,8 @@ class RapidTennisClient:
                 received_at = time.time() if with_receipt else None
                 status = response.status_code
                 result = "empty" if status in {200, 204} else "http"
+                usage_outcome = ("empty" if status == 204 else
+                                 "unknown" if 200 <= status < 300 else "http")
                 remaining = response.headers.get("x-ratelimit-requests-remaining")
                 if remaining is not None:
                     self.missing_rate_limit_headers = 0
@@ -375,6 +388,7 @@ class RapidTennisClient:
                     )
 
                 if response.status_code in {204} or (optional_not_found and response.status_code == 404):
+                    usage_outcome = "empty"
                     return ({}, received_at) if with_receipt else {}
 
                 if response.status_code == 429:
@@ -414,10 +428,15 @@ class RapidTennisClient:
                 response.raise_for_status()
 
                 if not response.content:
+                    usage_outcome = "empty"
                     return ({}, received_at) if with_receipt else {}
 
-                result = "invalid_json"
+                result = usage_outcome = "invalid_json"
                 payload = response.json()
+                if spool is not None:
+                    usage_outcome = spool.detect_unchanged(
+                        self.cfg.rapidapi_host, path, params, response.content, payload_outcome(path, payload),
+                    )
                 if getattr(self, "http_metrics", None) is not None:
                     result = "data" if usable_payload(path, payload) else "empty"
                 return (payload, received_at) if with_receipt else payload
@@ -434,6 +453,9 @@ class RapidTennisClient:
                     self.http_metrics.rejections["provider_remaining_header"] += 1
                 raise
             finally:
+                if spool is not None:
+                    spool.finish(usage_id, status=status, outcome=usage_outcome, remaining=remaining,
+                                 missing_header=(remaining is None) if status is not None else None)
                 if getattr(self, "http_metrics", None) is not None:
                     self.http_metrics.record(path, status, result)
 
@@ -445,17 +467,24 @@ class RapidTennisClient:
     def _verified_json(self, path, *, kind, enrichment=False, final_detail=None,
                        required_fields=(), force=False):
         """Cache lookup precedes the existing throttled and reserved HTTP loader."""
+        loaded = False
+
         def load():
+            nonlocal loaded
+            loaded = True
             return self._get(path, enrichment=enrichment, with_receipt=True)
 
         cache = getattr(self, "_verified_raw_cache", None)
         if cache is None or force:
             return load()
-        return cache.get_or_load_verified(
+        payload, received = cache.get_or_load_verified(
             provider="tennisapi1", host=self.cfg.rapidapi_host, endpoint=path, kind=kind,
             parser_version="raw-v2", final_detail=final_detail,
             required_fields=required_fields, loader=load,
         )
+        if not loaded:
+            self._record_usage_cache(path, payload)
+        return payload, received
 
     def _schedule_json(self, path):
         if getattr(self, "_verified_raw_cache", None) is None:
@@ -505,6 +534,10 @@ class RapidTennisClient:
             headers["Accept"] = "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8"
             status = None
             result = "transport"
+            usage_outcome = "transport"
+            remaining = None
+            spool = getattr(self, "_usage_spool", None)
+            usage_id = spool.begin(path, self.cfg.rapidapi_host) if spool else None
             try:
                 self._last_request_at = time.monotonic()
                 self.request_count += 1
@@ -516,6 +549,8 @@ class RapidTennisClient:
                 )
                 status = response.status_code
                 result = "empty" if status in {200, 204} else "http"
+                usage_outcome = ("empty" if status == 204 else
+                                 "unknown" if 200 <= status < 300 else "http")
                 remaining = response.headers.get("x-ratelimit-requests-remaining")
                 if remaining is not None:
                     self.missing_rate_limit_headers = 0
@@ -528,6 +563,7 @@ class RapidTennisClient:
                     )
 
                 if response.status_code in {204, 404}:
+                    usage_outcome = "empty"
                     return None
                 if response.status_code == 429:
                     delay = self._retry_after_seconds(response.headers.get("Retry-After"))
@@ -548,8 +584,13 @@ class RapidTennisClient:
                     )
                 response.raise_for_status()
                 if not response.content:
+                    usage_outcome = "empty"
                     return None
-                result = "data"
+                result = usage_outcome = "data"
+                if spool is not None:
+                    usage_outcome = spool.detect_unchanged(
+                        self.cfg.rapidapi_host, path, params, response.content, usage_outcome,
+                    )
                 return response.content, str(response.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
             except httpx.HTTPError as exc:
                 last_error = exc
@@ -559,6 +600,9 @@ class RapidTennisClient:
                     self.http_metrics.rejections["provider_remaining_header"] += 1
                 raise
             finally:
+                if spool is not None:
+                    spool.finish(usage_id, status=status, outcome=usage_outcome, remaining=remaining,
+                                 missing_header=(remaining is None) if status is not None else None)
                 if getattr(self, "http_metrics", None) is not None:
                     self.http_metrics.record(path, status, result)
 
@@ -1421,12 +1465,14 @@ class RapidTennisClient:
 
     def calendar_categories(self, day: date) -> list[dict[str, Any]]:
         key = day.isoformat()
+        token = self._day_token(day)
+        path = f"/api/tennis/calendar/{token}/categories"
         cached = self._cached_schedule(self._category_cache, key)
         if cached is not None:
+            self._record_usage_cache(path, cached)
             return cached
 
-        token = self._day_token(day)
-        payload, received = self._schedule_json(f"/api/tennis/calendar/{token}/categories")
+        payload, received = self._schedule_json(path)
         rows = self._response_rows(payload, "categories")
 
         if rows or received is None:
@@ -1441,12 +1487,14 @@ class RapidTennisClient:
         day: date,
     ) -> list[dict[str, Any]]:
         cache_key = (day.isoformat(), int(category_id))
+        token = self._day_token(day)
+        path = f"/api/tennis/category/{category_id}/events/{token}"
         cached = self._cached_schedule(self._event_cache, cache_key)
         if cached is not None:
+            self._record_usage_cache(path, cached)
             return cached
 
-        token = self._day_token(day)
-        payload, received = self._schedule_json(f"/api/tennis/category/{category_id}/events/{token}")
+        payload, received = self._schedule_json(path)
         rows = self._response_rows(payload, "events")
         self._remember_prematch_authority(rows, received)
 

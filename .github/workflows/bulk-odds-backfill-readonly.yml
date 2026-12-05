@@ -35,6 +35,10 @@ jobs:
       BLINQ_RAPIDAPI_MAX_RPS: '3'
       PYTHONPATH: api:scripts
     steps:
+      - name: Configure private TennisAPI usage spool
+        if: ${{ github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -65,3 +69,12 @@ jobs:
           END: ${{ inputs.end }}
         run: python scripts/backfill_daily_bulk_odds.py --start "$START" --end "$END" --max-requests "$MAX" --out .cache/bulk-odds
       # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
+
+      - name: Archive private TennisAPI usage
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py

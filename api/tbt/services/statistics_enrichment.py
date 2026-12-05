@@ -11,7 +11,10 @@ from datetime import datetime, timezone
 from ..errors import ProviderError
 from ..providers.statistics import (COUNT_ALIASES, RATE_ALIASES, ConflictingStatisticsError, NoSupportedStatisticsError, complete_opponent_service_rates, parse_statistics, inventory_statistics_keys)
 from ..providers.tennisapi_extra import normalize_set_statistics_home_away
-from .statistics_gapfill import event_id as resolve_event_id, missing_fields, retry_due, recent_score_identity_conflict
+from .statistics_gapfill import (
+    canonical_statistics_complete, event_id as resolve_event_id, missing_fields,
+    recent_score_identity_conflict, retry_due,
+)
 from .tennis_response_cache import RawResponseCache
 from .tennis_remote_cache_client import HttpRawResponseCache
 
@@ -216,6 +219,12 @@ class StatisticsEnricher:
         # yield canonical statistics. Reuse that evidence during its cooldown.
         if recent_score_identity_conflict(match):
             return "cached"
+        # No amount of provider evidence can add a NULL-only value to a row
+        # complete for this job. Check canonical values, not the presence,
+        # age, or provenance of a previous provider response. This also covers
+        # callers that don't use the historical candidate planner.
+        if canonical_statistics_complete(match, break_points_focus=self.break_points_focus):
+            return "canonical_stats_complete"
         # Resolve identity from the same event ID as the statistics. Canonical
         # match order can differ from provider home/away, including archived rows.
         identity = raw.get("_tbt_event_identity", {})

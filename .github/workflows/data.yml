@@ -211,6 +211,10 @@ jobs:
       # The producer only emits this after uploading the run-scoped blob.
       point_input_attempt: ${{ steps.execute_operation.outputs.point_input_attempt }}
     steps:
+      - name: Configure private TennisAPI usage spool
+        if: ${{ github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Enforce per-run Tennis API hard cap
@@ -1172,6 +1176,15 @@ jobs:
         shell: bash
         run: python scripts/cdb_global_writer_lock.py release --if-held
 
+      - name: Archive private TennisAPI usage
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py
+
   orphan_lock_release:
     # A lost runner never reaches the in-job release step and would block every
     # CDB writer. Fresh runner, same run/attempt identity: deletes ONLY this
@@ -1633,6 +1646,10 @@ jobs:
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       MAX_REQUESTS: ${{ inputs.max_requests || 14500 }}
     steps:
+      - name: Configure private TennisAPI usage spool
+        if: ${{ github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - name: Checkout latest presentation assets
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -1643,6 +1660,15 @@ jobs:
           cache: pip
           cache-dependency-path: api/requirements-train.txt
       - run: python -m pip install -r api/requirements-train.txt
+
+      - name: Report previous provider-day TennisAPI aggregates
+        if: ${{ github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py --previous-day
 
       - name: Load the actual morning request count
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -1690,3 +1716,12 @@ jobs:
           gh workflow run data.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f mode=deploy-current -f max_requests=1
           echo "Queued no-provider deploy-current for refreshed player assets."
+
+      - name: Archive private TennisAPI usage
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py

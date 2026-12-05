@@ -134,9 +134,9 @@ def test_release_critical_data_cdb_model_actions_pinned():
     # Daily scorecard runs privately on runner temp; no artifact action is
     # authorized. The previously merged blend monitor retains its own pin.
     assert "daily_scorecard_upload" not in data
+    assert "api_usage_report_upload" not in data
     for implementation, step_id in (
         ("blinq_daily_blend.py", "daily_blend_monitor_upload"),
-        ("api_usage_report.py", "api_usage_report_upload"),
     ):
         present = (ROOT / "scripts" / implementation).is_file()
         blocks = [b for b in data.split("\n      - name: ")

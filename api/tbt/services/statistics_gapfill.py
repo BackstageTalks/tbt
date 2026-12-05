@@ -13,6 +13,17 @@ def missing_fields(match, *, break_points_focus=False):
     return [key for key in fields if (match.stats or {}).get(key) is None]
 
 
+def canonical_statistics_complete(match, *, break_points_focus=False):
+    """The selected canonical fill scope has no NULLs left to supplement.
+
+    Zero counts and zero rates are populated. Do not fetch a row merely to
+    cross-check/replace populated values; the importer is strictly NULL-only.
+    Optional breakpoint work has its own scope, independent of the routine
+    serve/return and ace/DF targets.
+    """
+    return not missing_fields(match, break_points_focus=break_points_focus)
+
+
 def event_id(match):
     raw = match.provider_payload or {}
     values = [raw.get(k) for k in
