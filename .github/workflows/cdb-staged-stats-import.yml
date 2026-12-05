@@ -16,7 +16,7 @@ on:
       - '.github/cdb-staged-stats-request.json'
   push:
     branches: [main]
-    paths: ['.github/cdb-staged-stats-request.json']
+    paths: ['.github/cdb-staged-stats-request.json', 'scripts/cdb_dedup_restore_write.py']
   workflow_dispatch:
     inputs:
       itf_mode:
