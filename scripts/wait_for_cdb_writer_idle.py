@@ -24,6 +24,10 @@ class GateBlocked(RuntimeError):
     """Cannot independently confirm a safe read-only waiting condition."""
 
 
+class WriterWaitExpired(GateBlocked):
+    """Only a confirmed busy writer timed out; no permission error was suppressed."""
+
+
 def gh_get(path: str, *, lock_missing_ok: bool = False) -> dict | None:
     if not os.environ.get("GH_TOKEN"):
         raise GateBlocked("Authenticated GH_TOKEN is required for read-only private writer checks")
@@ -95,7 +99,7 @@ def wait(max_seconds: int, interval_seconds: int,
         if state != "BUSY":
             raise GateBlocked("Unrecognized CDB writer read-only result")
         if clock() >= deadline:
-            raise GateBlocked("CDB writer remained busy through bounded preflight window")
+            raise WriterWaitExpired("CDB writer remained busy through bounded preflight window")
         sleep(min(interval_seconds, max(1, deadline - clock())))
 
 
