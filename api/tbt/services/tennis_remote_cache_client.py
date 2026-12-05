@@ -132,21 +132,25 @@ class HttpRawResponseCache:
         import re
 
         from .tennis_verified_cache_policy import (
-            TTL, final_detail_identity, normalize_required_fields, parse_cache_age, prematch_context,
-            recorded_time, verified_cache_identity, verified_envelope,
+            STATISTICS_KINDS, TTL, final_detail_identity, normalize_required_fields, parse_cache_age,
+            prematch_context, recorded_time, statistics_receipt_mature, verified_cache_identity, verified_envelope,
         )
 
         if kind not in TTL:
             raise ValueError("Unknown verified cache kind")
-        ttl = parse_cache_age(kind, max_age)
         required = normalize_required_fields(required_fields)
         authority = None
         cutoff = None
-        if kind == "verified_final_statistics_v2":
+        if kind in STATISTICS_KINDS:
             match = re.fullmatch(r"/api/tennis/event/([0-9]{1,32})/statistics", endpoint)
             authority = final_detail_identity(final_detail, match[1]) if match else None
             if authority is None or not required:
                 raise ValueError("Verified statistics cache needs final identity and coverage")
+            if kind == "verified_final_statistics_v2" and not statistics_receipt_mature(
+                    final_detail, authority.event, as_of=now()):
+                # Separate keys make it impossible to promote a short-lived
+                # receipt by reading it after the 6h settlement window.
+                kind = "recent_final_statistics_v2"
         elif kind == "prematch_odds_v2":
             match = re.fullmatch(r"/api/tennis/event/([0-9]{1,32})/odds/([1-9][0-9]*)/all", endpoint)
             proof = prematch_context(final_detail, match[1], now=now()) if match else None
@@ -155,6 +159,7 @@ class HttpRawResponseCache:
             authority, cutoff = proof
         elif final_detail is not None:
             raise ValueError("Unexpected verified detail context")
+        ttl = parse_cache_age(kind, max_age)
         key, _ = verified_cache_identity(provider, host, endpoint, params, kind=kind,
                                          final_identity=authority, required_fields=required, scheduled_at=cutoff)
         lookup = {"key": key, "kind": kind, "max_age": ttl}

@@ -227,7 +227,7 @@ class StatisticsEnricher:
             if verified_cache is not None:
                 from .tennis_verified_cache_policy import final_detail_identity
                 if final_detail_identity(raw, event_id) is not None:
-                    detail = {key: raw[key] for key in ("id", "status", "homeTeam", "awayTeam") if key in raw}
+                    detail = {key: raw[key] for key in ("id", "status", "homeTeam", "awayTeam", "startTimestamp", "endTimestamp") if key in raw}
                     if "event" in raw:
                         detail = {"event": raw["event"]}
                 else:
@@ -291,7 +291,11 @@ class StatisticsEnricher:
         }}
         stats_path = detail_path + "/statistics"
         if verified_cache is None:
-            payload = self._get(stats_path, max_age=45 * 86400)
+            from .tennis_verified_cache_policy import legacy_statistics_ttl
+
+            ttl = legacy_statistics_ttl(detail if detail is not None else raw, event_id,
+                                        as_of=datetime.now(timezone.utc).timestamp())
+            payload = self._get(stats_path, max_age=ttl)
         else:
             from .tennis_verified_cache_policy import final_detail_identity
             proof = final_detail_identity(detail, event_id)

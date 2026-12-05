@@ -99,3 +99,21 @@ def test_canonical_coverage_accepts_native_home_value_keys_but_not_other_targets
     ]
     assert has_required_final_statistics(raw, authority, 123, ["canonical:p1_aces"])
     assert not has_required_final_statistics(raw, authority, 123, ["canonical:p1_double_faults"])
+
+
+def test_statistics_permanence_boundary_requires_exact_positive_provider_end():
+    from tbt.services.tennis_verified_cache_policy import legacy_statistics_ttl, statistics_receipt_mature
+
+    detail = event()
+    for missing in (None, False, "1000", 0, float("inf"), 9000):
+        detail["event"]["endTimestamp"] = missing
+        assert not statistics_receipt_mature(detail, 123, as_of=22600)
+        assert legacy_statistics_ttl(detail, 123, as_of=22600) == 600
+    detail["event"]["endTimestamp"] = 1000
+    assert not statistics_receipt_mature(detail, 123, as_of=22599)
+    assert legacy_statistics_ttl(detail, 123, as_of=22599) == 600
+    assert statistics_receipt_mature(detail, 123, as_of=22600)
+    assert legacy_statistics_ttl(detail, 123, as_of=22601) == 1
+    assert not statistics_receipt_mature(detail, 124, as_of=22600)
+    detail["event"]["startTimestamp"] = 1001
+    assert not statistics_receipt_mature(detail, 123, as_of=22600)

@@ -10,9 +10,13 @@ import re
 from .tennis_response_cache import cache_identity
 
 PERMANENT = "permanent"
+STATISTICS_SETTLE_SECONDS = 6 * 3600
+RECENT_STATISTICS_TTL = 10 * 60
+STATISTICS_KINDS = frozenset({"verified_final_statistics_v2", "recent_final_statistics_v2"})
 TTL = {
     "verified_final_detail_v2": PERMANENT,
     "verified_final_statistics_v2": PERMANENT,
+    "recent_final_statistics_v2": RECENT_STATISTICS_TTL,
     "prematch_odds_v2": 600,
     "schedule_v2": 3600,
 }
@@ -50,6 +54,35 @@ def final_detail_identity(payload, expected_event):
     if not home or not away or home == away:
         return None
     return FinalEventIdentity(_id(expected_event), home, away)
+
+
+def _statistics_maturity_age(final_detail, requested_event, *, as_of):
+    """Seconds since the provider's end time plus the stabilization window."""
+    import math
+
+    if final_detail_identity(final_detail, requested_event) is None:
+        return None
+    event = final_detail.get("event", final_detail)
+    end = event.get("endTimestamp")
+    start = event.get("startTimestamp")
+    if type(end) is not int or end <= 0 or (type(start) is int and end < start):
+        return None
+    if type(as_of) not in (int, float) or not math.isfinite(as_of):
+        return None
+    return as_of - end - STATISTICS_SETTLE_SECONDS
+
+
+def statistics_receipt_mature(final_detail, requested_event, *, as_of):
+    age = _statistics_maturity_age(final_detail, requested_event, as_of=as_of)
+    return age is not None and age >= 0
+
+
+def legacy_statistics_ttl(final_detail, requested_event, *, as_of):
+    """An old short-TTL receipt cannot become long-lived when the lookup ages."""
+    age = _statistics_maturity_age(final_detail, requested_event, as_of=as_of)
+    if age is None or age <= 0:
+        return RECENT_STATISTICS_TTL
+    return min(age, 45 * 86400)
 
 
 def has_final_statistics(payload, authority, requested_event):
@@ -90,7 +123,7 @@ def verified_cache_identity(provider, host, endpoint, params=None, *, kind, fina
     if kind not in TTL:
         raise ValueError("Unknown verified cache kind")
     key, canonical = cache_identity(provider, host, endpoint, params)
-    if kind == "verified_final_statistics_v2":
+    if kind in STATISTICS_KINDS:
         matched = re.fullmatch(r"/api/tennis/event/([0-9]{1,32})/statistics", endpoint)
         if not matched or not isinstance(final_identity, FinalEventIdentity) or matched[1] != final_identity.event:
             raise ValueError("Statistics cache needs matching final event authority")
@@ -335,12 +368,15 @@ def verified_envelope(kind, key, envelope, *, now, max_receipt_age=900):
                 or final_detail_identity(envelope["payload"], matched[1]) is None):
             raise ValueError("Unverified final event detail")
         expected, _ = verified_cache_identity(*args, kind=kind)
-    elif kind == "verified_final_statistics_v2":
+    elif kind in STATISTICS_KINDS:
         matched = re.fullmatch(r"/api/tennis/event/([0-9]{1,32})/statistics", endpoint)
         proof = final_detail_identity(envelope["final_detail"], matched[1]) if matched else None
         if (proof is None or not has_required_final_statistics(envelope["payload"], proof, proof.event,
                                                                envelope["required_fields"])):
             raise ValueError("Unverified final event statistics")
+        if kind == "verified_final_statistics_v2" and not statistics_receipt_mature(
+                envelope["final_detail"], proof.event, as_of=fetched):
+            raise ValueError("Permanent statistics receipt is not six hours after provider endTimestamp")
         expected, _ = verified_cache_identity(*args, kind=kind, final_identity=proof,
                                               required_fields=envelope["required_fields"])
     elif kind == "schedule_v2":

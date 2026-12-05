@@ -362,6 +362,8 @@ def test_verified_cache_final_statistics_require_bound_event_and_demanded_fields
     from tbt.services.tennis_verified_cache_policy import final_detail_identity, verified_cache_identity
     table = FakeTable()
     _, _, detail = _v2_final_fixture()
+    detail["payload"]["event"]["endTimestamp"] = 1001
+    detail["fetched_at"] = 22601
     proof = final_detail_identity(detail["payload"], "123")
     kind = "verified_final_statistics_v2"
     endpoint = "/api/tennis/event/123/statistics"
@@ -372,15 +374,15 @@ def test_verified_cache_final_statistics_require_bound_event_and_demanded_fields
     payload = {"statistics": [{"period": "ALL", "groups": [{"statisticsItems": [
         {"name": "Aces", "home": "0", "away": "3"},
     ]}]}]}
-    claim(key, OWNER, max_age="permanent", table=table, now=1000, kind=kind)
+    claim(key, OWNER, max_age="permanent", table=table, now=22600, kind=kind)
     with pytest.raises(ValueError, match="Unverified final event statistics"):
-        publish(key, OWNER, {**base, "payload": payload}, "v2", table=table, now=1002, kind=kind)
+        publish(key, OWNER, {**base, "payload": payload}, "v2", table=table, now=22602, kind=kind)
     assert len(table.items) == 1
     payload["statistics"][0]["groups"][0]["statisticsItems"].append(
         {"name": "Double faults", "home": "1", "away": "2"})
     assert publish(key, OWNER, {**base, "payload": payload}, "v2",
-                   table=table, now=1003, kind=kind)["status"] == "stored"
-    assert read(key, max_age="permanent", table=table, now=1e9, kind=kind)["fetched_at"] == 1001
+                   table=table, now=22603, kind=kind)["status"] == "stored"
+    assert read(key, max_age="permanent", table=table, now=1e9, kind=kind)["fetched_at"] == 22601
 
 
 def test_verified_http_clients_reuse_final_receipt_after_restart(monkeypatch):
@@ -471,3 +473,81 @@ def test_prematch_odds_never_served_at_cutoff_or_with_live_or_wrong_event():
             "v2", kind=kind, table=table, now=1003)
     assert read(key, max_age=600, table=table, now=1199, kind=kind)["fetched_at"] == 1001
     assert read(key, max_age=600, table=table, now=1200, kind=kind)["status"] == "miss"
+
+
+def test_recent_verified_statistics_cannot_be_promoted_on_read(monkeypatch):
+    from tbt.services.tennis_remote_cache_client import HttpRawResponseCache
+    from tbt.services.tennis_verified_cache_policy import final_detail_identity, verified_cache_identity
+
+    table = FakeTable()
+    _, _, detail = _v2_final_fixture()
+    detail["payload"]["event"]["endTimestamp"] = 1000
+    payload = {"statistics": [{"period": "ALL", "groups": [{"statisticsItems": [
+        {"name": "Aces", "home": 1, "away": 2},
+    ]}]}]}
+    server_time = [22000]
+    seen = []
+    calls = []
+
+    def backend(method, *, params=None, body=None):
+        stamp = server_time[0]
+        if method == "GET":
+            seen.append((params["kind"], params["max_age"], params["key"]))
+            return read(params["key"], max_age=params["max_age"], kind=params["kind"], table=table, now=stamp)
+        if body["action"] == "claim":
+            return claim(body["key"], body["owner"], max_age=body["max_age"], kind=body["kind"],
+                         table=table, now=stamp)
+        if body["action"] == "publish":
+            return publish(body["key"], body["owner"], body["payload"], body["parser_version"],
+                           kind=body["kind"], table=table, now=stamp)
+        return abort(body["key"], body["owner"], table=table)
+
+    def guarded():
+        calls.append(server_time[0])
+        return payload, server_time[0]
+
+    client = HttpRawResponseCache("https://example.test/api/v1/internal/tennis-raw-cache", "synthetic-worker")
+    monkeypatch.setattr(client, "_request", backend)
+    cfg = dict(provider=detail["provider"], host=detail["host"], endpoint=detail["endpoint"] + "/statistics",
+               kind="verified_final_statistics_v2", loader=guarded, parser_version="v2",
+               final_detail=detail["payload"], required_fields=["Aces"], now=lambda: server_time[0])
+    try:
+        assert client.get_or_load_verified(**cfg) == (payload, 22000)
+        server_time[0] = 22599
+        assert client.get_or_load_verified(**cfg) == (payload, 22000)
+        warm = seen[-1]
+        assert warm[:2] == ("recent_final_statistics_v2", 600)
+
+        server_time[0] = 22600
+        assert client.get_or_load_verified(**cfg) == (payload, 22600)
+        cold = seen[-1]
+        assert cold[:2] == ("verified_final_statistics_v2", "permanent")
+        assert cold[2] != warm[2]
+        server_time[0] += 60 * 86400
+        assert client.get_or_load_verified(**cfg) == (payload, 22600)
+        assert calls == [22000, 22600]
+    finally:
+        client.close()
+
+
+def test_server_rejects_early_receipt_even_if_the_write_is_after_six_hours():
+    from tbt.services.tennis_verified_cache_policy import final_detail_identity, verified_cache_identity
+    table = FakeTable()
+    _, _, detail = _v2_final_fixture()
+    detail["payload"]["event"]["endTimestamp"] = 1000
+    kind = "verified_final_statistics_v2"
+    endpoint = detail["endpoint"] + "/statistics"
+    proof = final_detail_identity(detail["payload"], "123")
+    key, _ = verified_cache_identity(detail["provider"], detail["host"], endpoint,
+                                     kind=kind, final_identity=proof, required_fields=["Aces"])
+    payload = {"statistics": [{"period": "ALL", "groups": [{"statisticsItems": [
+        {"name": "Aces", "home": 1, "away": 2},
+    ]}]}]}
+    envelope = {**detail, "endpoint": endpoint, "final_detail": detail["payload"], "payload": payload,
+                "required_fields": ["Aces"], "fetched_at": 22599}
+    claim(key, OWNER, max_age="permanent", table=table, now=22600, kind=kind)
+    with pytest.raises(ValueError, match="six hours"):
+        publish(key, OWNER, envelope, "v2", table=table, now=22600, kind=kind)
+    assert read(key, max_age="permanent", table=table, now=22601, kind=kind)["status"] == "busy"
+    assert publish(key, OWNER, {**envelope, "fetched_at": 22600}, "v2", table=table,
+                   now=22601, kind=kind)["status"] == "stored"
