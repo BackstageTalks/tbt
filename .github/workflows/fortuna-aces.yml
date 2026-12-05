@@ -112,6 +112,19 @@ jobs:
       - name: Create immutable private evidence and verify exact read-back
         if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
         run: python scripts/archive_fortuna_aces.py --report reports/fortuna-aces/odds.json
+      - name: Daily Fortuna market coverage from existing capture
+        id: fortuna_market_coverage
+        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/fortuna_market_coverage.py \
+            --report reports/fortuna-aces/odds.json \
+            --scan "$RUNNER_TEMP/blinq-fortuna-ace-scan.json" \
+            --out "$RUNNER_TEMP/blinq-fortuna-market-coverage.json" \
+            --summary "$GITHUB_STEP_SUMMARY" --record-first
+
       - name: Verify private Fortuna detail inventory
         if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
         continue-on-error: true

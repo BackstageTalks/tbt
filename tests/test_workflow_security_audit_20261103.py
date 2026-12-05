@@ -131,8 +131,10 @@ def test_release_critical_data_cdb_model_actions_pinned():
     # artifact action when its implementation file is present. The original
     # 18 actions still have the same strict count and SHA checks.
     data = (WF / "data.yml").read_text(encoding="utf-8")
+    # Daily scorecard runs privately on runner temp; no artifact action is
+    # authorized. The previously merged blend monitor retains its own pin.
+    assert "daily_scorecard_upload" not in data
     for implementation, step_id in (
-        ("blinq_daily_scorecard.py", "daily_scorecard_upload"),
         ("blinq_daily_blend.py", "daily_blend_monitor_upload"),
         ("api_usage_report.py", "api_usage_report_upload"),
     ):

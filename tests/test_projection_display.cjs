@@ -24,7 +24,11 @@ const cardStart=source.indexOf('  function marketPreviewCard(');
 const cardEnd=source.indexOf('  function renderMarketSection(',cardStart);
 const appContext={lcopy:(_en,sk)=>sk,firstFinite:Number,acePlaceholderOdds:()=>false,localAceOuModelBand:()=>null,hubNumberHtml:(value,label,fortuna)=>[value,label,fortuna]};
 vm.createContext(appContext);
-vm.runInContext(source.slice(priceStart,priceEnd)+source.slice(tableStart,tableEnd),appContext);
+const localWinnerStart=source.indexOf('  function authenticAceWinnerProjection(');
+const localWinnerEnd=source.indexOf('  function authenticMarketSectionRow(',localWinnerStart);
+assert(localWinnerStart>=0&&localWinnerEnd>localWinnerStart);
+vm.runInContext(source.slice(localWinnerStart,localWinnerEnd)+source.slice(priceStart,priceEnd)+
+ source.slice(tableStart,tableEnd),appContext);
 const stats={market:'most_aces', event_id:'fixture-example', selection_id:'P1',
  player1:{id:'P1'},player2:{id:'P2'},scheduled_at:'2026-12-06T15:00:00Z',
  price_status:'priced_projection',price_contract:'player_superiority',
@@ -47,6 +51,11 @@ const local={...stats,projection_model:'ace-count-projection-v4',projection_conf
  projection:8,opponent_projection:5,price_basis:'blinq_user_most_aces_confidence_band_v1',
  odds_contract_version:'most_aces_local_statistical_v1'};
 assert.deepEqual(appContext.projectionOddsHtml(local),['1.64','Kurz',false]);
+const localSignal={...local,price_status:'projection_only',odds:null,odds_source:null,
+ ace_winner_source:'issued_aces_signal_only',statistical_more_aces_price_basis:'blinq_user_most_aces_confidence_band_v1'};
+assert.deepEqual(appContext.projectionOddsHtml(localSignal),['1.64','Kurz',false]);
+assert.deepEqual(appContext.projectionOddsHtml({...localSignal,statistical_more_aces_odds:1.55}),
+ ['—','Bez overeného kurzu',false]);
 assert.match(appContext.fortunaOddsMarkHtml(),/<svg role="img" aria-label="Fortuna SK" width="11"/);
 assert.match(source.slice(cardStart,cardEnd),/acesPrice=aceOfferPrice\(row\)/);
 const total={...exact,market:'aces',price_contract:'player_total_ou',
@@ -56,6 +65,12 @@ const total={...exact,market:'aces',price_contract:'player_total_ou',
  odds_pair:{over:1.9,under:1.87},
  odds_source_url:'https://www.ifortuna.sk/stavkovanie/tenis/atp/test-tour/test-match'};
 assert.deepEqual(appContext.projectionOddsHtml(total),['1.87','Kurz',true]);
+const {player1,player2,...flatTotal}=total;
+const propline={...flatTotal,odds_source:'propline',provider_id:2,odds_bookmaker:'Example Book',odds:2.125};
+assert.deepEqual(appContext.projectionOddsHtml(propline),['2.13','Kurz',false]);
+assert.deepEqual(appContext.projectionOddsHtml({...propline,captured_at:propline.scheduled_at}),
+ ['—','Bez O/U kurzu',undefined]);
+assert.deepEqual(appContext.projectionOddsHtml(flatTotal),['—','Bez O/U kurzu',undefined]);
 assert.deepEqual(appContext.projectionOddsHtml({...total,ou_side:'over'}),['—','Bez O/U kurzu',undefined]);
 assert.deepEqual(appContext.projectionOddsHtml({...total,captured_at:'2026-12-06T13:00:01Z'}),['—','Bez O/U kurzu',undefined]);
 console.log('Most Aces offer: unverified price hidden, frozen BlinQ price plain, only exact Fortuna badged, no model mutation.');

@@ -695,6 +695,30 @@ jobs:
             python scripts/pipeline.py "${args[@]}"
           fi
 
+      # The selected operation has already reconciled results and written the
+      # manifest-bound private prediction ledger. Do not export metrics.
+      - name: Daily scorecard after settlement
+        id: daily_scorecard
+        if: ${{ success() && env.MORNING_REFRESH == 'true' && (env.MODE == 'refresh' || env.MODE == 'current-refresh') }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          scorecard_dir="$(mktemp -d "$RUNNER_TEMP/blinq-scorecard.XXXXXX")"
+          trap 'rm -rf -- "$scorecard_dir"' EXIT
+          python -m scripts.blinq_daily_scorecard \
+            --ledger .cache/tbt/predictions/ledger.json \
+            --manifest .cache/tbt/predictions/_tbt_bundle_manifest.json \
+            --out-dir "$scorecard_dir" \
+            --summary "$scorecard_dir/scorecard.md" >/dev/null 2>&1
+          echo "Daily scorecard computed; no data exported." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Warn if daily scorecard unavailable
+        if: ${{ always() && steps.daily_scorecard.outcome == 'failure' }}
+        run: |
+          echo "::warning::Daily scorecard computation failed; no data exported."
+          echo "Daily scorecard unavailable." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Refresh comparator snapshot from latest canonical history
         # The paid morning refresh completed before this step. Do not introduce
         # per-visitor provider calls or block unrelated offer publication when

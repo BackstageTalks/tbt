@@ -22,7 +22,7 @@ from tbt.data.history_snapshot import (
 from tbt.data.history_safety import sanitize_history_identities, quarantine_budget, merge_trusted_history_batch
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.providers.rapidapi import RapidTennisClient
-from tbt.tour_scope import match_is_250_plus
+from tbt.tour_scope import match_is_250_plus_or_native_itf, match_is_itf_like
 from tbt.services.statistics_enrichment import StatisticsEnricher
 from tbt.services.statistics_enrichment import STATISTICS_SCHEMA_VERSION
 from tbt.services.statistics_gapfill import identity_quarantined, event_id, missing_fields, retry_due, recent_score_identity_conflict
@@ -31,6 +31,8 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 
 from release_store import ReleaseStore
 from date_window import history_window
+from hourly_extras_queue import HourlyExtrasQueue
+from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
 from audit_statistics_inventory import _quality_ready, statistics_value_change
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
 from statistics_availability_circuit import StatisticsAvailabilityCircuit
@@ -514,6 +516,7 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
         candidates = _balanced_targeted_gap_order(
             candidates, bucket_total, bucket_ready,
             verified_prior=verified_prior)
+    candidates.sort(key=lambda row: match_is_itf_like(row[-1]))
     first_1000 = candidates[:1000]
     priority_preview = dict(Counter(
         f"{str(entry[-1].tour or 'unknown').lower()}:{entry[-1].scheduled_at.year}"
@@ -581,7 +584,7 @@ def _extras_candidates(matches, start, end):
                     and ident.get("status") == "finished"
                     and {ident.get("home"), ident.get("away")}
                     == {match.player1_id, match.player2_id})
-        return (-match.scheduled_at.year, int(not verified),
+        return (match_is_itf_like(match), -match.scheduled_at.year, int(not verified),
                 -match.scheduled_at.timestamp(), str(match.match_id))
     return sorted(rows, key=key)
 
@@ -626,6 +629,10 @@ def main():
         parser.error(str(exc))
     if not 1 <= args.max_requests <= 12000:
         parser.error("max-requests must be 1..12000")
+    try:
+        itf_budget = ItfEnrichmentBudget(itf_enrichment_max() if args.mode in {"statistics", "extras"} else 0)
+    except ValueError as exc:
+        parser.error(str(exc))
     if not 1 <= args.identity_max_days <= 366:
         parser.error("identity-max-days must be 1..366")
     if not settings.rapidapi_key:
@@ -706,7 +713,7 @@ def main():
         return [
             row for row in matches
             if (str(_provider_event_id(row) or "") not in protected_provider_ids
-                and (historical_key in keys(row, oldest_primary_year) if historical_key else match_is_250_plus(row)))
+                and (historical_key in keys(row, oldest_primary_year) if historical_key else match_is_250_plus_or_native_itf(row)))
         ]
     progress_file = directory / "download_progress.json"
     progress = read_json(progress_file, {"schema": 1, "completed_days": []})
@@ -905,16 +912,18 @@ def main():
             report["extras_candidate_rows_by_year"] = dict(Counter(
                 str(m.scheduled_at.year) for m in pending
             ))
-            report["extras_priority_policy"] = "newest_season_first_then_verified_identity"
+            report["extras_priority_policy"] = "non_itf_first_then_newest_season_and_verified_identity"
             report["extras_first_100_by_year"] = dict(Counter(
                 str(m.scheduled_at.year) for m in pending[:100]
             ))
-            for index, match in enumerate(pending, 1):
+            recovery = HourlyExtrasQueue(pending, TARGETS["extras"]) if hourly_phase == "fallback" else None
+            for index, match in enumerate(recovery if recovery is not None else pending, 1):
                 before = dict(match.provider_payload or {})
                 before_calls = provider.request_count
                 endpoint_before = {key: endpoint_calls(key) for key in (MARKETS, PBP)}
                 try:
-                    outcome = enrich_event_extras(match, provider)
+                    with itf_budget.for_candidate(provider, match):
+                        outcome = enrich_event_extras(match, provider)
                     report["extras_" + outcome["status"]] += 1
                     if outcome["status"] == "processed":
                         extras_processed_by_year[str(match.scheduled_at.year)] += 1
@@ -924,6 +933,9 @@ def main():
                         report["extras_provider5_fallback_attempted"] += 1
                         if outcome["markets"] == "available":
                             report["extras_provider5_winner_available"] += 1
+                except ItfEnrichmentCapReached:
+                    report["itf_enrichment_cap_reached"] = 1
+                    break
                 except RequestBudgetExceeded:
                     # Reaching the allocated API cap is a normal checkpoint stop,
                     # not a rejected provider event. The outer handler saves progress.
@@ -951,9 +963,12 @@ def main():
                                 if marker.get("status") == "available" and endpoint_calls(endpoint) > endpoint_before[endpoint]:
                                     endpoint_gains.setdefault(endpoint, Counter())["extras"] += 1
                     report["extras_requests"] += provider.request_count - before_calls
-                if hourly_phase == "fallback" and report["extras_requests"] >= 100:
+                if recovery is not None:
                     positive = sum(values.get("extras", 0) for values in endpoint_gains.values())
-                    if positive < TARGETS["extras"] * report["extras_requests"]:
+                    recovery.observe(report["extras_requests"], positive)
+                    if recovery.blocked:
+                        report["extras_low_yield_cohorts_skipped"] = len(recovery.blocked)
+                    if recovery.stopped:
                         report["extras_low_yield_stop"] = 1
                         break
                 if index % 40 == 0:
@@ -977,6 +992,7 @@ def main():
                 historical_high_yield=high_yield_setting == "true",
                 target_tour=args.target_tour, break_points_focus=args.break_points_focus,
                 verified_prior=prior if high_yield_setting == "true" else None)
+            normal_statistics, itf_statistics = split_enrichment_priority(statistics_candidates)
             write_json(directory / "statistics_gap_plan.json", statistics_plan)
             report["statistics_candidate_rows"] = int(statistics_plan["candidate_rows"])
             report["statistics_already_quality_ready"] = int(statistics_plan["already_quality_ready"])
@@ -984,12 +1000,13 @@ def main():
             # statistics requests retain their existing deterministic order.
             if args.targeted_statistics and high_yield_setting == "true":
                 priority_ids = set()
-                if hourly_phase == "primary" and args.publish and statistics_candidates:
+                if hourly_phase == "primary" and args.publish and normal_statistics:
                     from historical_statistics_cohorts import primary_priority
-                    priority_ids = primary_priority(statistics_candidates, args.data_repository)
+                    priority_ids = primary_priority(normal_statistics, args.data_repository)
                 statistics_adaptive_queue = AdaptiveStatisticsQueue(
                     statistics_candidates, statistics_plan["bucket_coverage"],
-                    verified_prior=prior, priority_ids=priority_ids)
+                    verified_prior=prior, priority_ids=priority_ids,
+                    tail_ids=(id(match) for match in itf_statistics))
                 statistics_plan["online_adaptive_priority"] = True
                 # Previous independently verified CDB no-gain cohorts allow
                 # a smaller cross-tour recovery probe. The circuit falls back
@@ -1003,14 +1020,28 @@ def main():
                     verified_prior=prior, eligible_cohorts=eligible_cohorts)
             print(json.dumps({"statistics_gap_plan": statistics_plan}, ensure_ascii=False), flush=True)
             processed = 0
-            for match in (statistics_adaptive_queue if statistics_adaptive_queue is not None
-                          else statistics_candidates):
+            paid_statistics = (statistics_adaptive_queue if statistics_adaptive_queue is not None
+                               else statistics_candidates)
+            for match in paid_statistics:
                 processed += 1
                 stats_before = dict(match.stats or {})
                 per_set_before = (match.provider_payload or {}).get("_tbt_statistics_by_set")
                 requests_before = provider.request_count
                 prior_stats_calls = endpoint_calls(STATS)
-                status = enricher.enrich(match)
+                try:
+                    with itf_budget.for_candidate(provider, match):
+                        status = enricher.enrich(match)
+                except ItfEnrichmentCapReached:
+                    report["itf_enrichment_cap_reached"] = 1
+                    # A blocked retry may follow actual HTTP attempts. Keep
+                    # observed paid totals and the adaptive audit reconciled.
+                    if statistics_adaptive_queue is not None:
+                        statistics_adaptive_queue.record(match, provider.request_count - requests_before, {})
+                    break
+                except RequestBudgetExceeded:
+                    if statistics_adaptive_queue is not None:
+                        statistics_adaptive_queue.record(match, provider.request_count - requests_before, {})
+                    raise
                 if endpoint_calls(STATS) > prior_stats_calls:
                     endpoint_gains.setdefault(STATS, Counter()).update(paid_units(stats_before, match.stats or {}))
                 if historical_key:
@@ -1092,6 +1123,9 @@ def main():
         report["stored_matches"] = len(matches)
         report["completed_days"] = len(progress["completed_days"])
         report["allocated_requests"] = allocation
+        if args.mode in {"statistics", "extras"}:
+            report["itf_enrichment_max"] = itf_budget.maximum
+            report["itf_enrichment_paid_requests"] = itf_budget.requests
         report["existing_cdb_conflict_rows_preserved"] = int(
             history_safety.get("quarantined_rows") or 0
         )

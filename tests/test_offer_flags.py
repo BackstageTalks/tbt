@@ -9,7 +9,8 @@ def test_value_level_filter(monkeypatch):
     itf_m = {"tournament_level": "ITF Men", "tour": "ATP"}
     itf_w = {"tournament_level": "ITF Women", "tour": "WTA"}
     monkeypatch.delenv("TBT_VALUE_LEVELS", raising=False)
-    assert value_level_ok(itf_w)  # empty = unchanged behaviour
+    assert not value_level_ok(itf_w)  # C-037: explicit owner ITF-W hold
+    assert value_level_ok(atp) and value_level_ok(itf_m)
     monkeypatch.setenv("TBT_VALUE_LEVELS", "ATP,ITF-M")
     assert value_level_ok(atp) and value_level_ok(itf_m)
     assert not value_level_ok(itf_w)

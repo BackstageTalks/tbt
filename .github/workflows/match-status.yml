@@ -275,6 +275,22 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --ref main
           echo "API_1650_ALERT_DISPATCH_SUBMITTED; Azure claim controls at-most-once delivery"
 
+      - name: Recover confirmed daily offer notification (separate opt-in)
+        # Dormant until explicitly activated; reuse the existing scheduler.
+        if: success() && vars.BLINQ_OFFER_PUSH_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        continue-on-error: true
+        env:
+          BLINQ_BASE_URL: ${{ vars.BLINQ_PUBLIC_BASE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
+          BLINQ_LIVE_WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BLINQ_LIVE_WORKER_TOKEN"
+          curl --fail-with-body --silent --show-error --retry 0 --max-time 45 \
+            -X POST -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN" \
+            "${BLINQ_BASE_URL%/}/api/v1/internal/offer-push-worker"
+
+
   retry-bracket-prices:
     needs: match-status
     runs-on: ubuntu-latest

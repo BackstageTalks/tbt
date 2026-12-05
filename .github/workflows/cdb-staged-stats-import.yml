@@ -5,6 +5,11 @@ on:
     paths:
       - '.github/workflows/cdb-staged-stats-import.yml'
       - 'scripts/import_cdb_staged_stats.py'
+      - 'scripts/gen_dedup_restore_input.py'
+      - 'scripts/cdb_dedup_restore_dry_run.py'
+      - 'scripts/cdb_dedup_restore_write.py'
+      - 'tests/test_cdb_dedup_restore.py'
+      - 'tests/test_cdb_dedup_restore_write.py'
       - 'scripts/itf_staging_auto.py'
       - 'tests/test_itf_staging_auto.py'
       - 'data/staging/**'
@@ -31,8 +36,96 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      source: ${{ steps.request.outputs.source }}
+      mode: ${{ steps.request.outputs.mode }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: request
+        shell: bash
+        env:
+          ITF_MODE: ${{ inputs.itf_mode || 'legacy' }}
+        run: |
+          set -euo pipefail
+          source=legacy
+          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == pull_request ||
+                ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ITF_MODE" == legacy ) ]]; then
+            source="$(jq -er '.source // "legacy"' .github/cdb-staged-stats-request.json)"
+          fi
+          [[ "$source" == legacy || "$source" == dedup-restore ]]
+          if [[ "$source" == dedup-restore && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "Manual legacy import is unavailable: the active C-040 request is triggered only by a reviewed main request push. Use an explicit ITF mode for ITF." >&2
+            exit 1
+          fi
+          mode=legacy
+          if [[ "$source" == dedup-restore ]]; then
+            mode="$(jq -er '.mode' .github/cdb-staged-stats-request.json)"
+            [[ "$mode" == dry-run || "$mode" == write ]]
+          fi
+          printf 'source=%s\nmode=%s\n' "$source" "$mode" >> "$GITHUB_OUTPUT"
+
+  dedup-restore:
+    needs: route
+    if: needs.route.outputs.source == 'dedup-restore' && needs.route.outputs.mode == 'dry-run' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r api/requirements-train.txt
+      - name: Rehearse restore using only private source assets and local writes
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+        run: python scripts/cdb_dedup_restore_dry_run.py
+
+  dedup-restore-write:
+    needs: route
+    if: needs.route.outputs.source == 'dedup-restore' && needs.route.outputs.mode == 'write' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r api/requirements-train.txt
+      - name: Apply exact approved scope with private backup and readback
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+        run: python scripts/cdb_dedup_restore_write.py
+      - name: Release any lock retained after interruption
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! python scripts/cdb_global_writer_lock.py release --if-held >/dev/null 2>&1; then
+            echo "C-040 writer lock cleanup needs operator review." >&2
+            exit 1
+          fi
+
   enrich:
-    if: github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true'
+    needs: route
+    if: needs.route.outputs.source == 'legacy' && (github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -44,7 +137,10 @@ jobs:
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
       BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

@@ -124,9 +124,9 @@ from tbt.services.media_storage import (
 )
 from tbt.services.push_notifications import (
     delete_subscription, push_storage_diagnostics, save_subscription, subscription_preferences, sync_push_access, webpush_config,
-    PUSH_TABLE,
+    PUSH_TABLE, _clean_subscription, _get_subscription_row, _subscription_from_row,
 )
-from tbt.services import match_reminders
+from tbt.services import match_reminders, offer_push
 from tbt.services.admin_storage import _table as _reminder_table
 from tbt.services.ops_storage import record_system_event, list_system_events
 from tbt.services.feed import read_feed, read_serving_source_cached, visible_feed, serving_artifact_readback, _row_betting_day
@@ -729,6 +729,25 @@ def internal_issued_offer_authority(req):
         deployed = read_feed(FEED)
         verified = validate_authority(candidate, deployed,
                                       now=prepared_offer_clock(deployed, now))
+        if offer_push.enabled():
+            try:
+                # The sync caller has already re-read the confirmed private
+                # ledger and snapshot. Stage before persisting serving authority
+                # to survive a crash after the offer becomes visible.
+                prior = load_authority(verified["betting_day"])
+                projection_now = prepared_offer_clock(deployed, now)
+                offer_keys = offer_push.visible_keys(
+                    visible_feed(deployed, now=projection_now), now=projection_now)
+                keys = offer_keys.intersection(verified["keys"])
+                # Unrelated authority (e.g. the generic fixture list) is not
+                # evidence that this day's market offer already went live.
+                if keys and not offer_keys.intersection((prior or {}).get("keys") or []):
+                    offer_push.stage(_reminder_table(offer_push.TABLE),
+                                     day=verified["betting_day"], keys=keys, now=now,
+                                     newly_confirmed=True)
+            except Exception:
+                # Loss of push staging must never block normal offer issuance.
+                logging.warning("Daily offer notification staging unavailable", exc_info=False)
         saved = persist_authority(verified)
         return response({
             "ok": True, "betting_day": saved["betting_day"],
@@ -2170,12 +2189,13 @@ def internal_clv_snapshot(req):
         # lost before the pick's display day. Public entitlement/day filtering
         # still applies ONLY at v1/feed, after quote history is persisted.
         issued_feed = read_feed(FEED)
-        quotes, rejected = extract_verified_quotes(payload, issued_feed)
+        diagnostics = {}
+        quotes, rejected = extract_verified_quotes(payload, issued_feed, diagnostics=diagnostics)
         saved = persist_quotes(quotes) if quotes else {
             "written": 0, "already_present": 0, "verified": 0,
         }
         return response({
-            "ok": True, "accepted": len(quotes), "rejected_events": rejected,
+            "ok": True, "rejected_events": rejected, **diagnostics,
             **saved,
         })
     except (ValueError, TypeError) as exc:
@@ -3671,6 +3691,68 @@ def internal_match_reminders_worker(req):
         return response({"status": "worker_unavailable", "provider_requests": 0}, 503)
 
 
+@app.route(route="v1/internal/offer-push-worker", methods=["POST"])
+def internal_offer_push_worker(req):
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    if not offer_push.enabled() or not webpush_config()["enabled"]:
+        return response({"status": "disabled", "attempts": 0})
+    clock = lambda: datetime.now(timezone.utc)
+    now = clock()
+    try:
+        feed = visible_feed(read_serving_source_cached(FEED), now=now)
+        day = feed["daily_offer_day"]
+        authority = load_authority(day)
+        keys = (offer_push.visible_keys(feed, now=now).intersection(authority["keys"])
+                if authority and authority.get("confirmed_only") is True
+                and authority.get("betting_day") == day else set())
+        if not keys:
+            return response({"status": "not_confirmed_visible", "attempts": 0})
+        ui, _, ui_storage_ready = load_effective_ui_config()
+        if not ui_storage_ready:
+            return response({"status": "access_unavailable", "attempts": 0}, 503)
+        prefs = _reminder_table(PUSH_TABLE)
+
+        def recheck(row, event_keys):
+            from tbt.services.auth import firebase_get_user
+
+            current = _get_subscription_row(prefs, offer_push.OFFER_PARTITION, row["RowKey"])
+            # A different owner or changed subscription is not the selected
+            # device consent (including revocation followed by re-subscribe).
+            if not current or dict(current) != dict(row):
+                return None
+            try:
+                user = firebase_get_user(settings, current["user_id"])
+            except AuthUnavailable as exc:
+                raise AdminStorageUnavailable("Offer push identity unavailable") from exc
+            if (not user or not user.get("email_verified") or user.get("firebase_disabled")
+                    or is_suspended(user)):
+                return None
+            at = clock()
+            profile = _profile_for(user, required=True)
+            access = public_account(user, cfg=settings, now=at, profile=profile)
+            if not _push_allowed(access):
+                return None
+            allocations, _ = build_daily_access_state(
+                access, feed, ui, existing_day=str(profile.get("daily_access_day") or ""),
+                existing_allocations=profile.get("daily_access_allocations") or {},
+            )
+            access["_daily_allocations"], access["_access_day"] = allocations["sections"], allocations["day"]
+            authorised, _ = filter_feed_for_access(feed, access, ui)
+            if not offer_push.visible_keys(authorised, now=at).intersection(event_keys):
+                return None
+            return _clean_subscription(_subscription_from_row(current))
+
+        return response(offer_push.drain(
+            _reminder_table(offer_push.TABLE), now=now, serving_day=day, verified_visible_keys=keys,
+            recipients=lambda: prefs.query_entities(query_filter="PartitionKey eq 'offer'"),
+            recheck=recheck, send=offer_push.transport, clock=clock,
+        ))
+    except Exception:
+        logging.warning("Daily offer push worker unavailable", exc_info=False)
+        return response({"status": "worker_unavailable", "attempts": "unknown"}, 503)
+
+
 @app.route(route="v1/push/preferences", methods=["POST"])
 def push_preferences(req):
     try:
@@ -3728,6 +3810,7 @@ def push_config(req):
         eligible = _push_allowed(account)
         cfg = webpush_config()
         return response({**cfg, "eligible": bool(eligible),
+                         "offer_notifications_ready": bool(eligible and cfg["enabled"] and offer_push.enabled()),
                          "match_reminders": match_reminders.readiness() if eligible else {"ready": False}})
     except AuthUnavailable:
         return response({"error": "auth_unavailable"}, 503)
@@ -3758,6 +3841,8 @@ def push_subscription(req):
             return response({"error": "membership_required"}, 403)
         if payload.get("channel") == "match_reminders" and not match_reminders.readiness()["ready"]:
             return response({"error": "match_reminders_not_ready"}, 503)
+        if payload.get("channel") == "offers" and not offer_push.enabled():
+            return response({"error": "offer_push_not_ready"}, 503)
         cfg = webpush_config()
         if not cfg.get("enabled"):
             return response({"error": "webpush_not_configured"}, 503)
