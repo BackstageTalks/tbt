@@ -1,5 +1,6 @@
 'use strict';
 const fs = require('node:fs');
+const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const app = fs.readFileSync('web/app.js','utf8');
 const css = fs.readFileSync('web/blinq-app.css','utf8');
@@ -62,17 +63,32 @@ assert.equal(daily.includes('aria-hidden="true">→</span>'),false);
 assert.match(css,/hub-action-cell \.hub-detail/);
 
 // Match detail Market Intelligence must understand secondary-provider fallback
-// provenance and show a verified current quote even before two CLV snapshots exist.
+// provenance and show a verified current quote before a market trend is possible.
 const marketTrend = app.split('function renderMatchMarketTrend')[1].split('function renderMotivationPanel')[0];
 for (const token of [
   'match_winner_market',
   'odds_bookmaker',
   'odds_source',
   'Verified current quote',
-  'A second verified snapshot is needed to draw the CLV trend.'
+  'A second verified observation is needed to draw the market trend.'
 ]) assert.ok(marketTrend.includes(token), token);
 assert.match(marketTrend,/provider_id/);
 assert.match(marketTrend,/captured_at/);
+const renderTrend=vm.runInNewContext('(function renderMatchMarketTrend'+marketTrend+')',{
+  lcopy:en=>en, escapeHtml:String, contentLocale:()=> 'en',
+});
+const singleVerified=renderTrend({
+  event_id:'fixture',scheduled_at:'2026-12-05T15:00:00Z',winner_id:'1',
+  player1:{id:'1'},player2:{id:'2'},
+  betting:{odds_source:'propline',odds_bookmaker:'Example Book'},
+  match_winner_market:{provider_id:2,captured_at:'2026-12-05T14:45:00Z',player1_odds:2.1,player2_odds:1.75},
+});
+assert.match(singleVerified,/Verified current quote/);
+assert.match(singleVerified,/Pick odds: <strong>2\.10<\/strong>/);
+assert.match(singleVerified,/PropLine · Example Book/);
+assert.match(singleVerified,/A second verified observation is needed to draw the market trend/);
+assert.match(singleVerified,/movement between observations, not the closing value of the issued prediction/);
+assert.doesNotMatch(singleVerified,/market-trend-chart|Observed CLV proxy/);
 
 // Admin health cards expose the concrete runtime checks requested for launch.
 for (const label of ['PLAYER IMAGES','TOURNAMENT LOGOS','INFO STORAGE','LIVE DATA']) assert.ok(app.includes(label), label);
