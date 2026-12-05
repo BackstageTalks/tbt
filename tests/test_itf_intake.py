@@ -101,15 +101,25 @@ def test_section_policy_stays_explicit(monkeypatch):
     assert not value_level_ok(female)
 
 
-def test_no_new_itf_df_or_sg_publications(monkeypatch):
-    from datetime import datetime, timezone
+@pytest.mark.parametrize("tour,competition,tournament", [
+    ("atp", "ITF Men", "M25 Example"),
+    ("wta", "ITF Women", "W35 Example"),
+])
+def test_itf_keeps_standard_double_fault_eligibility(monkeypatch, tour, competition, tournament):
     from tbt.services.ace_selection import eligible_projection
+    row = {"tour": tour, "competition": competition, "tournament": tournament}
+    monkeypatch.setenv("TBT_ACE_MIN_STAT_MATCHES", "10")
+    monkeypatch.delenv("TBT_DF_ATP_WTA_ENABLED", raising=False)
+    assert eligible_projection(row, "aces", (20, 20))
+    assert eligible_projection(row, "double_faults", (20, 20))
+    assert not eligible_projection(row, "double_faults", (9, 20))
+
+
+def test_no_new_itf_sg_publications(monkeypatch):
+    from datetime import datetime, timezone
     from tbt.services import sg_selection
     row = {"tour":"atp","competition":"ITF Men","tournament":"M25 Example",
            "player1":{"id":"11"},"player2":{"id":"22"}}
-    monkeypatch.setenv("TBT_ACE_MIN_STAT_MATCHES","10")
-    assert eligible_projection(row, "aces", (20,20))
-    assert not eligible_projection(row, "double_faults", (20,20))
     monkeypatch.setattr(sg_selection, "_history_index", lambda *args: ({},{},0,{}))
     def unexpected(*args, **kwargs):
         raise AssertionError("ITF SG must stop before projection")

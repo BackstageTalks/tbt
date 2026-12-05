@@ -168,6 +168,7 @@ class RapidTennisClient:
         # Latency-sensitive workers may opt out of retries without affecting batch jobs.
         self.retry_attempts = 5
         self.rate_limit_remaining = None
+        self.missing_rate_limit_headers = 0
         self._category_cache: dict[str, list[dict[str, Any]]] = {}
         self.calendar_batch_metrics = {"requests": 0, "days_cached": 0, "invalid_responses": 0}
         self._event_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
@@ -175,6 +176,35 @@ class RapidTennisClient:
         # (home.id == away.id). Keep an explicit diagnostic quarantine so one
         # corrupt event cannot abort an otherwise valid historical day.
         self.historical_event_quarantine: list[dict[str, Any]] = []
+
+
+    MAX_MISSING_RATE_LIMIT_HEADERS = 2
+
+    def _tolerate_missing_remaining_header(self) -> bool:
+        """A single response without the provider's remaining header no longer
+        aborts a whole collection (T24 4. 12.: stopped at 71/15 000).
+
+        Tolerated ONLY while the shared budget ledger reserves every request
+        (AGENTS.md: the runtime shared budget is the source of truth) and the
+        last known provider remaining count, if any, is above the reserve.
+        More than MAX_MISSING_RATE_LIMIT_HEADERS consecutive misses still stop.
+        """
+        # Only a real shared-ledger reservation counts; a local-only budget
+        # (e.g. LocalRequestBudget) does not prove global quota (review P1).
+        if getattr(self, "_shared_reservation", None) is None:
+            return False
+        reserve = safe_int(os.getenv("BLINQ_PROVIDER_REQUEST_RESERVE", "500")) or 500
+        last = getattr(self, "rate_limit_remaining", None)
+        if last is not None and last <= reserve:
+            return False
+        self.missing_rate_limit_headers = getattr(self, "missing_rate_limit_headers", 0) + 1
+        if self.missing_rate_limit_headers > self.MAX_MISSING_RATE_LIMIT_HEADERS:
+            return False
+        # Debit the tolerated request so the pre-request reserve guard keeps
+        # working from a conservative remaining count (review P2).
+        if last is not None:
+            self.rate_limit_remaining = last - 1
+        return True
 
     def close(self) -> None:
         self.client.close()
@@ -319,10 +349,11 @@ class RapidTennisClient:
                 result = "empty" if status in {200, 204} else "http"
                 remaining = response.headers.get("x-ratelimit-requests-remaining")
                 if remaining is not None:
+                    self.missing_rate_limit_headers = 0
                     self.rate_limit_remaining = safe_int(remaining)
                     if self.rate_limit_remaining is None and _require_provider_remaining_header():
                         raise RequestBudgetExceeded("Invalid provider remaining header")
-                elif _require_provider_remaining_header():
+                elif _require_provider_remaining_header() and not self._tolerate_missing_remaining_header():
                     raise RequestBudgetExceeded(
                         "Provider rate-limit remaining header missing"
                     )
@@ -442,10 +473,11 @@ class RapidTennisClient:
                 result = "empty" if status in {200, 204} else "http"
                 remaining = response.headers.get("x-ratelimit-requests-remaining")
                 if remaining is not None:
+                    self.missing_rate_limit_headers = 0
                     self.rate_limit_remaining = safe_int(remaining)
                     if self.rate_limit_remaining is None and _require_provider_remaining_header():
                         raise RequestBudgetExceeded("Invalid provider remaining header")
-                elif _require_provider_remaining_header():
+                elif _require_provider_remaining_header() and not self._tolerate_missing_remaining_header():
                     raise RequestBudgetExceeded(
                         "Provider rate-limit remaining header missing"
                     )

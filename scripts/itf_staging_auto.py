@@ -96,9 +96,14 @@ def read_asset(asset):
 
 
 def receipt_valid(pair, receipt):
+    unresolved = receipt.get('unresolved_rows') if isinstance(receipt, dict) else None
+    # VERIFIED: every row imported. VERIFIED_PARTIAL (#2065): every provable
+    # row imported; the rest stays unresolved, recorded and re-checkable via
+    # --all when the evidence crosswalk grows. Nothing is deleted.
     return (isinstance(receipt, dict) and receipt.get('schema') == 1
-            and receipt.get('key') == key(pair) and receipt.get('status') == 'VERIFIED'
-            and receipt.get('unresolved_rows') == 0
+            and receipt.get('key') == key(pair)
+            and type(unresolved) is int and unresolved >= 0
+            and receipt.get('status') == ('VERIFIED' if unresolved == 0 else 'VERIFIED_PARTIAL')
             and receipt.get('data_sha256') == digest(pair['data'])
             and receipt.get('report_sha256') == digest(pair['report'])
             and DIGEST.fullmatch(str(receipt.get('canonical_manifest_sha256', ''))) is not None
@@ -244,7 +249,7 @@ def canonical_identity(match):
             'tournament_level': str(match.tournament_level or '')}
 
 
-def verified_event(identity, raw):
+def verified_event(identity, raw, crosswalk=None):
     """Verify one provider event against one canonical ITF match.
 
     Always: unique numeric provider IDs, ITF level, finished with a winner,
@@ -267,8 +272,15 @@ def verified_event(identity, raw):
                 or raw['winnerCode'] not in (1, 2)):
             return None
         ids_exact = sorted(pid) == sorted(c_ids)
+        mapped = [str((crosswalk or {}).get(p, p)) for p in pid]
+        names_exact = (all(len(n.split()) >= 2 for n in names + c_names) and len(set(names)) == 2
+                       and sorted(names) == sorted(c_names))
         if ids_exact:
             home_p1 = pid[0] == c_ids[0]
+        elif crosswalk and names_exact and sorted(mapped) == sorted(c_ids) and len(set(mapped)) == 2:
+            # Verified crosswalk (>= 2 independent events, bijective) PLUS
+            # exact full names; tournament text may still differ.
+            home_p1 = mapped[0] == c_ids[0]
         else:
             if (any(len(n.split()) < 2 for n in names + c_names) or len(set(names)) != 2
                     or sorted(names) != sorted(c_names) or not norm(identity['tournament'])
@@ -289,7 +301,76 @@ def verified_event(identity, raw):
         return None
 
 
-def proof(match, row):
+def build_crosswalk(rows, *, matches=None, owners=None, min_events=2):
+    """Provider player ID -> canonical player ID, proven only by evidence.
+
+    Evidence = one staged row whose source event has exact full names of both
+    players, an ITF level, a finished result inside the canonical week and a
+    winner consistent with the name orientation. A pair is accepted only with
+    >= min_events distinct provider events, a single target in both
+    directions, and when the provider ID is never itself a canonical ID in the
+    evidence (no ambiguity with direct IDs). Ambiguous IDs stay unresolved.
+    """
+    evidence = defaultdict(lambda: defaultdict(set))
+    canonical_seen = set()
+    rows = list(rows)
+    event_mids = defaultdict(set)
+    for row in rows:
+        event_mids[str(row.get('provider_event_id') or '')].add(str(row.get('match_id') or ''))
+    for row in rows:
+        identity, raw = row.get('canonical_identity') or {}, row.get('source_event') or {}
+        mid, eid = str(row.get('match_id') or ''), str(row.get('provider_event_id') or '')
+        # Evidence must agree with the authoritative canonical snapshot and
+        # own its provider event uniquely (Codex review #2078 P1).
+        if matches is not None:
+            match = matches.get(mid)
+            if match is None or identity != canonical_identity(match):
+                continue
+            if set((owners or {}).get(eid, ())) - {mid} or len(event_mids[eid]) != 1:
+                continue
+            if str(raw.get('id')) != eid:
+                continue
+        try:
+            pid = [str(raw['homeTeam']['id']), str(raw['awayTeam']['id'])]
+            c_ids = [str(identity['player1_id']), str(identity['player2_id'])]
+            canonical_seen.update(c_ids)
+            names = [norm(raw['homeTeam']['name']), norm(raw['awayTeam']['name'])]
+            c_names = [norm(identity['player1_name']), norm(identity['player2_name'])]
+            if (not str(raw['id']).isdigit() or any(not p.isdigit() for p in pid) or len(set(pid)) != 2
+                    or len(set(c_ids)) != 2 or any(not c or c == 'None' for c in c_ids)
+                    or any(len(n.split()) < 2 for n in names + c_names) or len(set(names)) != 2
+                    or sorted(names) != sorted(c_names)
+                    or 'itf' not in str(identity.get('tournament_level', '')).lower()
+                    or raw['status']['type'] != 'finished' or raw.get('winnerCode') not in (1, 2)):
+                continue
+            week = date.fromisoformat(identity['week'])
+            day = datetime.fromtimestamp(int(raw['startTimestamp']), timezone.utc).date()
+            if not week <= day < week + timedelta(days=7):
+                continue
+            home_p1 = names[0] == c_names[0]
+            ordered = c_ids if home_p1 else c_ids[::-1]
+            if ordered[raw['winnerCode'] - 1] != str(identity['winner_id']):
+                continue
+            for provider_id, canonical_id in zip(pid, ordered):
+                if provider_id != canonical_id:
+                    evidence[provider_id][canonical_id].add(str(raw['id']))
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            continue
+    reverse = defaultdict(set)
+    for provider_id, targets in evidence.items():
+        for canonical_id in targets:
+            reverse[canonical_id].add(provider_id)
+    crosswalk = {}
+    for provider_id, targets in evidence.items():
+        if len(targets) != 1 or provider_id in canonical_seen:
+            continue
+        canonical_id, events = next(iter(targets.items()))
+        if len(events) >= min_events and len(reverse[canonical_id]) == 1:
+            crosswalk[provider_id] = canonical_id
+    return crosswalk
+
+
+def proof(match, row, crosswalk=None):
     identity = canonical_identity(match)
     eid = str(row.get('provider_event_id') or '')
     if not eid.isdigit() or not getattr(match, 'is_completed', False):
@@ -319,10 +400,11 @@ def proof(match, row):
     if row.get('canonical_identity') != identity:
         return None
     event = row.get('source_event') or {}
-    orientation = verified_event(identity, event)
+    orientation = verified_event(identity, event, crosswalk)
     if orientation is None or str(event.get('id')) != eid or row.get('home_is_player1') is not orientation:
         return None
-    source_ids = [str(event['homeTeam']['id']), str(event['awayTeam']['id'])]
+    source_ids = [str((crosswalk or {}).get(str(event[side]['id']), event[side]['id']))
+                  for side in ('homeTeam', 'awayTeam')]
     expected = [identity['player1_id'], identity['player2_id']]
     # For hist-js aliases with different ID namespaces, a prior verified
     # canonical identity/crosswalk is required, not a name-derived guess.
@@ -353,7 +435,7 @@ def select_fields(old, raw, allowed, rates, family):
     return {k: v for k, v in values.items() if k not in excluded and old.get(k) is None}, conflicts, rejected
 
 
-def prepare_rows(rows, matches, allowed, rates, family, parse, owners=None):
+def prepare_rows(rows, matches, allowed, rates, family, parse, owners=None, crosswalk=None):
     """All rows are private. Only aggregate evidence and five opaque samples leave the helper."""
     per = defaultdict(Counter)
     owners = owners or {}
@@ -393,7 +475,7 @@ def prepare_rows(rows, matches, allowed, rates, family, parse, owners=None):
             c['nothing_new'] += 1
             continue
         c['candidate_values_before_identity'] += len(adds)
-        direction = proof(match, row)
+        direction = proof(match, row, crosswalk)
         if (direction is None or len(event_mids[eid]) != 1 or len(mid_events[mid]) != 1
                 or set(owners.get(eid, ())) - {mid}):
             c['identity_review'] += 1; c['unresolved_rows'] += 1; continue
@@ -454,6 +536,7 @@ def public_preflight(result):
         'production_mutated': False,
         'batch_count': len(by_asset),
         'legacy_unprovable_assets': result.get('legacy_unprovable_assets', 0),
+        'crosswalk_pairs': result.get('crosswalk_pairs', 0),
         'batches_ready': sum(1 for b in by_asset if b.get('unresolved_rows') == 0),
         'totals': {k: sum(b.get(k, 0) for b in by_asset) for k in counters},
         'guarded_stage': {k: stage.get(k, 0) for k in (
@@ -472,10 +555,24 @@ def prepare(root, history, *, include_all=False):
     pages = release_assets()
     candidates = inventory(pages)[0] if include_all else unreceipted(pages)
     pairs, legacy, rows = import_batches(candidates)
-    wanted = {str(r.get('match_id') or '') for _, r in rows}
+    # Receipted current-format batches stay read-only crosswalk evidence so a
+    # mapping never disappears after its batch is receipted (review #2078 P2).
+    candidate_keys = {key(p) for p in pairs}
+    evidence_rows = [r for _, r in rows]
+    for pair in inventory(pages)[0]:
+        if key(pair) in candidate_keys:
+            continue
+        try:
+            report, batch = read_batch(pair)
+        except Exception:
+            continue
+        if batch_kind(report, batch) == 'current':
+            evidence_rows.extend(batch)
+    wanted = {str(r.get('match_id') or '') for _, r in rows} | {
+        str(r.get('match_id') or '') for r in evidence_rows}
     matches = {}
     owners = defaultdict(set)
-    wanted_events = {str(r.get('provider_event_id') or '') for _, r in rows}
+    wanted_events = {str(r.get('provider_event_id') or '') for r in evidence_rows}
     for year in importer._years(history):
         for m in importer._year(history, year):
             raw = m.provider_payload or {}
@@ -493,7 +590,8 @@ def prepare(root, history, *, include_all=False):
             return _parse_verified_statistics(raw, orientation)
         except ProviderError as exc:
             raise ValueError('Provider statistics invalid') from exc
-    filtered, counts = prepare_rows(rows, matches, ALLOWED, rates, conflict_family, parse, owners)
+    crosswalk = build_crosswalk(evidence_rows, matches=matches, owners=owners)
+    filtered, counts = prepare_rows(rows, matches, ALLOWED, rates, conflict_family, parse, owners, crosswalk)
     for pair in pairs:
         counters = counts.setdefault(key(pair), {})
         counters.setdefault('input', 0)
@@ -507,7 +605,7 @@ def prepare(root, history, *, include_all=False):
         raise ValueError('Guarded importer disagrees with ITF preflight')
     result = {'schema': 1, 'provider_requests': 0, 'production_mutated': False,
               'pairs': pairs, 'counts_by_asset': counts, 'guarded_stage': exact,
-              'legacy_unprovable_assets': len(legacy)}
+              'legacy_unprovable_assets': len(legacy), 'crosswalk_pairs': len(crosswalk)}
     dump(root / 'itf-preflight.json', result)
     public = public_preflight(result)
     dump(root / 'itf-preflight-summary.json', public)
@@ -546,15 +644,16 @@ def receipts(root):
     for pair in prep['pairs']:
         k = key(pair)
         counts = prep['counts_by_asset'].get(k)
-        if not isinstance(counts, dict) or counts.get('unresolved_rows') != 0 or k not in current:
+        unresolved = counts.get('unresolved_rows') if isinstance(counts, dict) else None
+        if type(unresolved) is not int or unresolved < 0 or k not in current:
             continue
         # Revalidate exact input asset digests/IDs immediately before receipt.
         if any(current[k][part]['id'] != pair[part]['id'] for part in ('data', 'report')):
             raise ValueError('Staging generation changed')
-        receipt = {'schema': 1, 'status': 'VERIFIED', 'key': k,
+        receipt = {'schema': 1, 'status': 'VERIFIED' if unresolved == 0 else 'VERIFIED_PARTIAL', 'key': k,
                    'data_sha256': digest(pair['data']), 'report_sha256': digest(pair['report']),
                    'canonical_manifest_sha256': snap['manifest_sha256'],
-                   'run_id': os.environ['GITHUB_RUN_ID'], 'unresolved_rows': 0,
+                   'run_id': os.environ['GITHUB_RUN_ID'], 'unresolved_rows': unresolved,
                    'second_run_new_values': 0, 'existing_values_overwritten': 0}
         path = root / ('itf-import-receipt-' + k + '.json')
         dump(path, receipt)

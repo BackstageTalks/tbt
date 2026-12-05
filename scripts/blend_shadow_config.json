@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "version": "blinq-logit-blend-2026-12-04-v1",
+  "coefficients": {
+    "model": 0.26,
+    "market": 1.01,
+    "intercept": -0.09
+  },
+  "logit_epsilon": 0.000001,
+  "provenance": {
+    "date": "2026-12-04",
+    "issue_comment": "https://github.com/BackstageTalks/tbt/issues/2024#issuecomment-7411558909",
+    "dataset": {
+      "ledger_asset_id": 830594818,
+      "ledger_sha256": "e485279821e7af9f689b2a0bdb3e95f8e553d709874d1d62f708f934c581242b",
+      "first_day": "2026-09-07",
+      "last_day": "2026-11-22",
+      "reported_n": 2212,
+      "reported_holdout_n": 1106
+    },
+    "method": "Reported chronological logistic blend fit on older half through 2026-10-15; coefficients rounded as reported; no fitting in this script",
+    "train_through": "2026-10-15",
+    "reported_holdout": {
+      "champion_brier": 0.1492,
+      "market_brier": 0.1357,
+      "blend_brier": 0.1345,
+      "champion_log_loss": 0.466,
+      "market_log_loss": 0.431,
+      "blend_log_loss": 0.424
+    },
+    "verification": "Prior Claude analysis; not independently reproduced by this implementation"
+  }
+}

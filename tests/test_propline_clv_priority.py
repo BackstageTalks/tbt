@@ -58,8 +58,8 @@ def test_clv_routing_uses_hourly_propline_and_hourly_bounded_the_odds_consensus(
     assert 'CLV_PROVIDER_RESERVE: "100"' in odds
     assert "  schedule:" not in odds
     assert "GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}" in propline
-    assert "  push:" in propline
-    assert '"scripts/propline_clv_collect.py"' in propline
+    assert "  push:" not in propline
+    assert "workflow_dispatch:" in propline
     assert "if: needs.collect.result == 'success'" in propline
 
 
@@ -84,6 +84,7 @@ def test_propline_picker_orders_top_then_value_then_other_blinq_offer():
 
 def test_clv_snapshot_preserves_local_gzip_and_verifies_ambiguous_put(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(collector, "require_private_archive", lambda: None)
     monkeypatch.setattr(collector, "api_calls", 7)
     monkeypatch.setenv("GITHUB_RUN_ID", "12345")
     captured = {}
@@ -97,7 +98,7 @@ def test_clv_snapshot_preserves_local_gzip_and_verifies_ambiguous_put(monkeypatc
         assert path == captured["path"]
         payload = captured["payload"]
         return {
-            "sha": collector._git_blob_sha(payload),
+            "sha": __import__("hashlib").sha1(f"blob {len(payload)}".encode() + bytes([0]) + payload).hexdigest(),
             "size": len(payload),
         }
 
@@ -115,6 +116,7 @@ def test_clv_snapshot_preserves_local_gzip_and_verifies_ambiguous_put(monkeypatc
 
 def test_clv_snapshot_keeps_artifact_when_permanent_write_stays_down(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(collector, "require_private_archive", lambda: None)
     monkeypatch.setattr(collector, "api_calls", 5)
     monkeypatch.setattr(collector.time, "sleep", lambda *_: None)
 
@@ -124,7 +126,7 @@ def test_clv_snapshot_keeps_artifact_when_permanent_write_stays_down(monkeypatch
         return None
 
     monkeypatch.setattr(collector, "github", failed_github)
-    with pytest.raises(RuntimeError, match="local artifact preserved"):
+    with pytest.raises(RuntimeError, match="local runner copy was not published"):
         collector.save_snapshot(
             "research/propline_clv/2026-10-07",
             {"schema": 1, "events": []},
@@ -132,11 +134,13 @@ def test_clv_snapshot_keeps_artifact_when_permanent_write_stays_down(monkeypatch
     assert (tmp_path / "reports/propline_clv_snapshot.json.gz").is_file()
 
 
-def test_clv_workflow_uploads_raw_snapshot_fallback():
+def test_clv_workflow_never_uploads_individual_quotes():
     workflow = (ROOT / ".github/workflows/propline-clv-pilot.yml").read_text(
         encoding="utf-8"
     )
-    assert "reports/propline_clv_snapshot.json.gz" in workflow
+    assert "upload-artifact" not in workflow
+    assert "reports/propline_clv_snapshot" not in workflow
+    assert "reports/propline_clv_report.json" not in workflow
 
 
 def test_clv_research_pacing_keeps_late_day_capacity_without_expanding_quota():
@@ -159,3 +163,15 @@ def test_targeted_propline_markets_include_break_points_without_extra_endpoint()
     assert "player_double_faults" in collector.MARKETS
     assert "player_break_points_won" in collector.MARKETS
     assert "total_tiebreaks" in collector.MARKETS
+
+
+def test_private_archive_gate_rejects_public_repo_before_remote_write(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(collector, "DATA_REPO", "BackstageTalks/tbt-data")
+    monkeypatch.setattr(collector, "request_json", lambda *_: {
+        "full_name": "BackstageTalks/tbt-data", "private": False, "visibility": "public",
+    })
+    monkeypatch.setattr(collector, "github", lambda *_a, **_kw: pytest.fail("unexpected archive call"))
+    monkeypatch.setattr(collector, "prop", lambda *_a, **_kw: pytest.fail("unexpected provider call"))
+    with pytest.raises(RuntimeError, match="not verified private"):
+        collector.main()

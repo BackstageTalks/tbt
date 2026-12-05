@@ -70,7 +70,13 @@ def winner_markets(payload, *, reasons: set[WinnerRejectReason] | None = None):
             _note(reasons, WinnerRejectReason.SIDE_MISMATCH)
             continue
         normalized = [dict(c, choiceName=str(c['name']).strip()) for c in choices]
-        result.append({'marketName':'Match Winner','choices':normalized})
+        entry = {'marketName':'Match Winner','choices':normalized}
+        # Keep the market container's provenance: each choice's own sourceId
+        # is a selection id and differs per side (one book, one pair).
+        for key in ('sourceId', 'fid'):
+            if market.get(key) not in (None, ''):
+                entry[key] = market[key]
+        result.append(entry)
     if not seen_winner_market:
         _note(reasons, WinnerRejectReason.NO_WINNER_MARKET)
     return result

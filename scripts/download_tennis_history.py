@@ -31,6 +31,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 
 from release_store import ReleaseStore
 from date_window import history_window
+from hourly_extras_queue import HourlyExtrasQueue
 from audit_statistics_inventory import _quality_ready, statistics_value_change
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
 from statistics_availability_circuit import StatisticsAvailabilityCircuit
@@ -909,7 +910,8 @@ def main():
             report["extras_first_100_by_year"] = dict(Counter(
                 str(m.scheduled_at.year) for m in pending[:100]
             ))
-            for index, match in enumerate(pending, 1):
+            recovery = HourlyExtrasQueue(pending, TARGETS["extras"]) if hourly_phase == "fallback" else None
+            for index, match in enumerate(recovery if recovery is not None else pending, 1):
                 before = dict(match.provider_payload or {})
                 before_calls = provider.request_count
                 endpoint_before = {key: endpoint_calls(key) for key in (MARKETS, PBP)}
@@ -951,9 +953,12 @@ def main():
                                 if marker.get("status") == "available" and endpoint_calls(endpoint) > endpoint_before[endpoint]:
                                     endpoint_gains.setdefault(endpoint, Counter())["extras"] += 1
                     report["extras_requests"] += provider.request_count - before_calls
-                if hourly_phase == "fallback" and report["extras_requests"] >= 100:
+                if recovery is not None:
                     positive = sum(values.get("extras", 0) for values in endpoint_gains.values())
-                    if positive < TARGETS["extras"] * report["extras_requests"]:
+                    recovery.observe(report["extras_requests"], positive)
+                    if recovery.blocked:
+                        report["extras_low_yield_cohorts_skipped"] = len(recovery.blocked)
+                    if recovery.stopped:
                         report["extras_low_yield_stop"] = 1
                         break
                 if index % 40 == 0:

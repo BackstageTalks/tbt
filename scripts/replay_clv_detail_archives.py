@@ -37,13 +37,41 @@ def _github(path):
         raise RuntimeError("CLV archive read HTTP " + str(exc.code)) from None
 
 
+STATE_FIELDS = ("live", "in_play", "is_live", "isLive", "suspended", "active", "suspended_at")
+
+
+def _stamp(value):
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return dt.astimezone(timezone.utc) if dt.tzinfo is not None else None
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _state(node):
+    # Preserve even unrecognized values so the receiver can reject them.
+    return {key: node[key] for key in STATE_FIELDS if key in node}
+
+
+def _format(*nodes):
+    for node in nodes:
+        if "odds_format" in node:
+            return {"odds_format": node["odds_format"]}
+    return {}
+
+
 def h2h_events(snapshot):
-    """Return only research-observed, priced h2h for strict server-side linking."""
-    if not isinstance(snapshot, dict) or snapshot.get("schema") != 1:
+    """Keep actual pre-start observations; never upgrade old request clocks."""
+    if not isinstance(snapshot, dict) or type(snapshot.get("schema")) is not int or snapshot["schema"] != 1:
         return []
     result = []
     for event in snapshot.get("events") or []:
         if not isinstance(event, dict):
+            continue
+        observed = _stamp(event.get("observed_at"))
+        requested = _stamp(event.get("request_started_at", event.get("captured_at")))
+        kickoff = _stamp(event.get("commence_time"))
+        if not requested or not observed or not kickoff or not requested <= observed < kickoff:
             continue
         books = []
         for book in event.get("bookmakers") or []:
@@ -58,6 +86,9 @@ def h2h_events(snapshot):
                     "key": book.get("key"),
                     "title": book.get("title"),
                     "markets": markets,
+                    **_state(book),
+                    **_format(book),
+                    **({"last_update": book["last_update"]} if "last_update" in book else {}),
                 })
         if books:
             result.append({
@@ -65,8 +96,12 @@ def h2h_events(snapshot):
                 "home_team": event.get("home_team"),
                 "away_team": event.get("away_team"),
                 "commence_time": event.get("commence_time"),
-                "captured_at": event.get("captured_at"),
+                "request_started_at": requested.isoformat(),
+                "observed_at": observed.isoformat(),
+                "captured_at": observed.isoformat(),
                 "bookmakers": books,
+                **_state(event),
+                **_format(event, snapshot),
             })
     return result
 
