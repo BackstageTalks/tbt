@@ -136,7 +136,7 @@ def test_priority_before_cap_requires_unique_verified_catalogue_not_slug_guess()
     f.update(candidate_urls=2, coverage_truncated=True)
     daily = bundle(f)
     daily["sources"]["fortuna_sk"]["detail_scan"] = {
-        "urls": [other, URL], "bindings": [{**b, "source_url": other}],
+        "urls": [other, URL], "catalog_bindings": [{**b, "source_url": other}],
         "limit": 1, "scanned_urls": [URL],
     }
     stats = audit_day(daily)
@@ -168,4 +168,41 @@ def test_premorning_real_clock_and_opened_inventory_does_not_invent_missing_iden
     }
     out = audit_day(b)
     assert out["scan_truncated"] is None and not out["scan_truncated_exact"]
+    assert out["fortuna_priority_replay"] is None
     assert out["qualified"] == 0 and not out["qualification_complete"]
+
+
+def test_fortuna_detail_cap_and_mid_scan_timeout_are_not_conflated():
+    f = report()
+    original_urls = [URL, URL.replace("zverev-shelton", "synthetic-other"),
+                     URL.replace("zverev-shelton", "synthetic-third")]
+    daily = bundle(f)
+    scan = dict(urls=original_urls, scanned_urls=[URL], limit=1)
+    daily["sources"]["fortuna_sk"]["detail_scan"] = scan
+    f.update(candidate_urls=3, coverage_truncated=True, detail_requests=1, errors=[])
+    observed = audit_day(daily)["fortuna_detail_budget"]
+    assert observed["not_opened"] == observed["excluded_by_detail_cap"] == 2
+    assert observed["not_opened_inside_cap"] == 0
+    assert observed["detail_deadline_observed"] is False
+    scan["limit"] = 2
+    f["errors"] = [{"url": original_urls[1], "reason": "capture_time_budget_exceeded"}]
+    observed = audit_day(daily)["fortuna_detail_budget"]
+    assert observed["not_opened"] == 2
+    assert observed["excluded_by_detail_cap"] is None
+    assert observed["not_opened_inside_cap"] == 1
+    assert observed["detail_deadline_observed"] is True
+
+
+def test_fortuna_budget_with_unverified_order_or_mismatched_metadata():
+    f = report()
+    other = URL.replace("zverev-shelton", "synthetic-other")
+    daily = bundle(f)
+    f.update(candidate_urls=2, detail_requests=1, coverage_truncated=True)
+    daily["sources"]["fortuna_sk"]["detail_scan"] = {
+        "urls": [other, URL], "scanned_urls": [URL], "limit": 1,
+    }
+    observed = audit_day(daily)["fortuna_detail_budget"]
+    assert not observed["historical_order_verified"]
+    assert observed["excluded_by_detail_cap"] is None
+    f["detail_requests"] = 2
+    assert audit_day(daily)["fortuna_detail_budget"] is None

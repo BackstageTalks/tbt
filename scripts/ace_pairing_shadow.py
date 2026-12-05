@@ -226,6 +226,43 @@ def _report_gate(provider, report, *, day, as_of):
         return set()
 
 
+def _fortuna_scan_inventory(scan, report, *, day):
+    """Prove detail-budget omission separately from missing identity evidence."""
+    if not isinstance(scan, dict) or scan.get("day", day) != day:
+        return None
+    if scan.get("completed_at") and report.get("completed_at") != scan["completed_at"]:
+        return None
+    urls, opened, limit = scan.get("urls"), scan.get("scanned_urls"), scan.get("limit")
+    if (type(limit) is not int or not 1 <= limit <= fc.MAX_EVENTS
+            or not isinstance(urls, list) or not isinstance(opened, list)
+            or not all(fc.is_detail_url(url) for url in urls + opened)
+            or len(urls) != len(set(urls)) or len(opened) != len(set(opened))
+            or not set(opened) <= set(urls) or len(opened) > limit
+            or type(report.get("detail_requests")) is not int
+            or type(report.get("candidate_urls")) is not int
+            or len(opened) != report.get("detail_requests")
+            or len(urls) != report.get("candidate_urls")):
+        return None
+    default_order = fc.select_diverse_urls(urls, limit)
+    proven = opened == default_order[:len(opened)]
+    # An unvisited URL is attributed to the cap only once every historically
+    # scheduled detail slot is filled. A short run retains explicit unknowns.
+    outside_cap = len(urls) - len(default_order) if proven and len(opened) == len(default_order) else None
+    inside_not_opened = len(default_order) - len(opened) if proven else None
+    errors = report.get("errors") or []
+    within = set(default_order) - set(opened)
+    logged_deadline = any(isinstance(err, dict) and isinstance(err.get("url"), str) and err["url"] in within
+                          and err.get("reason") == "capture_time_budget_exceeded"
+                          for err in errors)
+    return urls, set(opened), {
+        "discovered_urls": len(urls), "opened_details": len(opened),
+        "not_opened": len(urls) - len(opened), "detail_limit": limit,
+        "historical_order_verified": proven, "excluded_by_detail_cap": outside_cap,
+        "not_opened_inside_cap": inside_not_opened,
+        "detail_deadline_observed": bool(proven and logged_deadline),
+    }
+
+
 def audit_day(bundle):
     """Exact daily shadow result; input archive receipt is independently verified upstream."""
     day = date.fromisoformat(bundle["day"]).isoformat()
@@ -269,6 +306,7 @@ def audit_day(bundle):
     incomplete = set()
     exact_scan = False
     priority_replay = None
+    scan_budget = None
     for provider in ("propline", "fortuna_sk"):
         record = bundle.get("sources", {}).get(provider)
         if not isinstance(record, dict):
@@ -313,29 +351,29 @@ def audit_day(bundle):
                     incomplete.add(provider)
         if provider == "fortuna_sk" and "detail_scan" in record:
             scan = record["detail_scan"]
-            scanned = set(u for u in scan.get("scanned_urls", []) if fc.is_detail_url(u))
-            urls, matches = _catalog_matches(scan["urls"], scan["bindings"], planned)
-            # Counts are only over uniquely mapped planned matches, not all
-            # skipped URLs. The counterfactual ordering never rewrites history.
-            if (scanned <= set(urls) and len(scanned) == report.get("detail_requests")
-                    and len(urls) == report.get("candidate_urls")):
-                if report.get("coverage_truncated") is not True:
-                    exact_scan = True
-                else:
-                    # Even a complete opened-URL inventory cannot identify
-                    # unscanned matches unless the catalogue bound every URL.
-                    exact_scan = set(urls) - scanned <= matches.keys()
-                prioritized, _ = plan_fortuna_details(
-                    urls, scan["bindings"], planned, limit=scan["limit"])
-                priority_replay = {
-                    "planned_matches_with_unique_catalog_binding": len(set(matches.values())),
-                    "planned_matches_scanned_original": len(scanned & matches.keys()),
-                    "planned_matches_at_same_limit_with_priority": len(set(prioritized) & matches.keys()),
-                }
-                if report.get("coverage_truncated") is True:
-                    counts["scan_truncated"].update(
-                        match for url, match in matches.items()
-                        if url not in scanned and match in contracts)
+            inventory = _fortuna_scan_inventory(scan, report, day=day)
+            if inventory is not None:
+                urls, scanned, scan_budget = inventory
+                # A legacy archive's `bindings` are parsed from opened
+                # DETAILS, so feeding them into catalogue prioritization
+                # would use hindsight. Only a separate, archived pre-detail
+                # `catalog_bindings` input can support the counterfactual.
+                catalog = scan.get("catalog_bindings")
+                exact_scan = (scanned == set(urls) and report.get("coverage_truncated") is not True)
+                if isinstance(catalog, list) and catalog:
+                    _, matches = _catalog_matches(urls, catalog, planned)
+                    if report.get("coverage_truncated") is True and set(urls) - scanned <= matches.keys():
+                        exact_scan = True
+                    prioritized, _ = plan_fortuna_details(urls, catalog, planned, limit=scan["limit"])
+                    priority_replay = {
+                        "planned_matches_with_unique_catalog_binding": len(set(matches.values())),
+                        "planned_matches_scanned_original": len(scanned & matches.keys()),
+                        "planned_matches_at_same_limit_with_priority": len(set(prioritized) & matches.keys()),
+                    }
+                    if report.get("coverage_truncated") is True:
+                        counts["scan_truncated"].update(
+                            match for url, match in matches.items()
+                            if url not in scanned and match in contracts)
     # Caller supplies a read-back verified immutable daily ledger extract,
     # already restricted to ESÁ. This code never synthesizes issued from picks.
     issued = bundle.get("issued", {})
@@ -349,7 +387,8 @@ def audit_day(bundle):
     result["issued"] = result["issued"] if issued_known else None
     result.update(day=day, qualification_complete=not incomplete,
                   incomplete_sources=sorted(incomplete), incremental_provider_requests=0,
-                  scan_truncated_exact=exact_scan, fortuna_priority_replay=priority_replay)
+                  scan_truncated_exact=exact_scan, fortuna_priority_replay=priority_replay,
+                  fortuna_detail_budget=scan_budget)
     if not result["scan_truncated_exact"]:
         result["scan_truncated"] = None
     return result
