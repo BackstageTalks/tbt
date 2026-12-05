@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/cdb-bulk-odds-import.yml'
       - 'scripts/import_cdb_bulk_odds.py'
+      - 'scripts/download_c041_bulk_odds.py'
+      - 'scripts/archive_c041_bulk_odds.py'
+      - 'tests/test_download_c041_bulk_odds.py'
       - '.github/cdb-bulk-odds-request.json'
   push:
     branches: [main]
@@ -13,7 +16,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   # Run-unique waiting slot: the private global Git tag serializes writes.
@@ -62,7 +64,7 @@ jobs:
           test -n "$GH_TOKEN"
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = PRIVATE
           python -m pip install -r api/requirements-train.txt pytest
-          python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py
+          python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py tests/test_download_c041_bulk_odds.py
           python -m compileall -q scripts/import_cdb_bulk_odds.py scripts/download_stable_cdb.py
 
       - name: Acquire global canonical writer lock
@@ -74,13 +76,11 @@ jobs:
 
 
 
-      - name: Download already-paid bulk odds artifact (no API calls)
-        uses: actions/download-artifact@v4
-        with:
-          name: bulk-odds-2024-02-27-2026-11-22
-          run-id: 45135311353
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: .cache/bulk-odds-src
+      - name: Download checksum-pinned private bulk odds release
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/download_c041_bulk_odds.py --out .cache/bulk-odds-src
 
       - name: Download one coherent checksum-verified canonical snapshot
         shell: bash
@@ -117,6 +117,10 @@ jobs:
             assert report["changed_years"]==request.get("expected_changed_years"), "Year scope drift"
             assert counts.get("staged_matches",0)>0, "No positive count delta"
           assert counts.get("invalid",0)==0, "Invalid staged values"
+          if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+            assert counts.get("staged_matches") == 0, "Private source replay is not a no-op"
+            assert counts.get("new_stat_values") == 0, "Private source replay added statistics"
+            assert report["changed_years"] == [], "Private source replay changed years"
           # A no-op re-stage (everything already imported) writes nothing, so
           # its winner conflicts cannot reach the CDB; the ratio applies only
           # when something is staged.
