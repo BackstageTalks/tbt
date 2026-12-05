@@ -38,6 +38,10 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-24.04
+    env:
+      # Browser contracts without an explicit locale assert the Slovak-first
+      # UI; since #2145 the app follows the device language, so pin Chromium.
+      LANGUAGE: sk
     outputs:
       pending_match_status_deploy: ${{ steps.match_status_deploy_request.outputs.pending }}
     steps:
