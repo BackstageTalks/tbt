@@ -21,6 +21,7 @@ from tbt.data.history_snapshot import (
 )
 from tbt.data.history_safety import sanitize_history_identities, quarantine_budget, merge_trusted_history_batch
 from tbt.providers.budget import RequestBudgetExceeded
+from tbt.providers.quota_clock import daytime_history_cutoff, history_window as provider_history_phase
 from tbt.providers.rapidapi import RapidTennisClient
 from tbt.tour_scope import match_is_250_plus_or_native_itf, match_is_itf_like
 from tbt.services.statistics_enrichment import StatisticsEnricher
@@ -38,7 +39,7 @@ from hourly_extras_queue import HourlyExtrasQueue
 from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
 from audit_statistics_inventory import _quality_ready, statistics_value_change
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
-from statistics_availability_circuit import StatisticsAvailabilityCircuit
+from statistics_availability_circuit import DaytimeItfEmptyProbe, StatisticsAvailabilityCircuit
 from adaptive_verified_prior import read_prior
 from recover_native_event_id import candidate_days, recover_day, identity_gap_inventory
 
@@ -996,6 +997,14 @@ def main():
                 target_tour=args.target_tour, break_points_focus=args.break_points_focus,
                 verified_prior=prior if high_yield_setting == "true" else None)
             normal_statistics, itf_statistics = split_enrichment_priority(statistics_candidates)
+            clock = datetime.now(timezone.utc)
+            daytime_itf_probe = (
+                DaytimeItfEmptyProbe(id(match) for match in itf_statistics)
+                if (hourly_phase == "primary" and args.publish and args.targeted_statistics
+                    and high_yield_setting == "true" and provider_history_phase(clock) == "day"
+                    and os.getenv("BLINQ_API_AUTOFILL_STOP_AT_UTC") == daytime_history_cutoff(clock).isoformat())
+                else None
+            )
             write_json(directory / "statistics_gap_plan.json", statistics_plan)
             report["statistics_candidate_rows"] = int(statistics_plan["candidate_rows"])
             report["statistics_already_quality_ready"] = int(statistics_plan["already_quality_ready"])
@@ -1026,6 +1035,12 @@ def main():
             paid_statistics = (statistics_adaptive_queue if statistics_adaptive_queue is not None
                                else statistics_candidates)
             for match in paid_statistics:
+                if daytime_itf_probe is not None and daytime_itf_probe.defer(match):
+                    # No attempt, no write, no new cooldown marker: this row
+                    # remains eligible on the next natural run.
+                    statistics_adaptive_queue.record(match, 0, {})
+                    report["daytime_itf_empty_deferred"] += 1
+                    continue
                 processed += 1
                 stats_before = dict(match.stats or {})
                 per_set_before = (match.provider_payload or {}).get("_tbt_statistics_by_set")
@@ -1058,6 +1073,11 @@ def main():
                 if args.targeted_statistics and per_set_after and per_set_before != per_set_after:
                     expected_per_set[str(match.match_id)] = per_set_after
                 value_change = statistics_value_change(stats_before, match.stats)
+                if daytime_itf_probe is not None:
+                    daytime_itf_probe.observe(
+                        match, status, endpoint_calls(STATS) - prior_stats_calls,
+                        value_change["new_statistic_values"],
+                    )
                 if args.targeted_statistics and value_change["new_statistic_values"]:
                     expected_statistics[str(match.match_id)] = {
                         key: value for key, value in match.stats.items()
