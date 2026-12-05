@@ -71,10 +71,9 @@ def match_is_250_plus(match) -> bool:
     return is_250_plus(match.tour, category_id=source_id, labels=labels)
 
 
-# Match Winner discovery is deliberately broader than the paid historical
-# statistics/ACES scope above. Do not reuse this predicate in CDB gapfills,
-# doubles, ESÁ or Viac Es. All newly included fixtures still need valid
-# individual identities, pre-start winner odds and standard quality gates.
+# Keep the original 250+ predicate for doubles and existing cohort policies.
+# Explicit ITF singles intake is separate from those policies and from staged
+# crosswalk/import. Native category IDs alone do not prove player identity.
 _UNSAFE_WINNER_LEVEL = re.compile(
     r"\b(?:itf|futures?|utr|juniors?|wheelchair|exhibitions?|next[\s_-]*gen)\b", re.I
 )
@@ -92,7 +91,7 @@ def team_cup_tour(*labels) -> str | None:
 
 
 def is_match_winner_offer_scope(tour: str, *, category_id=None, labels=()) -> bool:
-    """Allow ATP/WTA 250+, ATP Challenger 50+, WTA 125 and team-cup singles.
+    """Allow ATP/WTA 250+, ATP Challenger 50+, WTA 125, native ITF and team-cup singles.
 
     Unknown grades do not bypass native category/tour identity. Davis Cup and
     Billie Jean King Cup are accepted by explicit names, not generic teams.
@@ -107,6 +106,8 @@ def is_match_winner_offer_scope(tour: str, *, category_id=None, labels=()) -> bo
     except (TypeError, ValueError):
         category = None
     label = " ".join(str(item or "") for item in labels).casefold()
+    if category in {785, 213}:
+        return is_native_itf_singles_scope(tour, category_id=category, labels=labels)
     if _UNSAFE_WINNER_LEVEL.search(label):
         return False
     if tour == "atp" and category in (None, 3, 72) and _CHALLENGER_LABEL.search(label):
@@ -116,3 +117,131 @@ def is_match_winner_offer_scope(tour: str, *, category_id=None, labels=()) -> bo
     if category in {72, 871, 213, 785}:
         return False
     return team_cup_tour(label) == tour
+
+
+_ITF_CATEGORY = {"atp": 785, "wta": 213}
+_ITF_UNSAFE = re.compile(
+    r"\b(?:utr|juniors?|wheelchair|exhibitions?|doubles?|mixed|next[\s_-]*gen|"
+    r"challengers?|davis cup|billie jean king cup|fed cup|teams?)\b|"
+    r"\b(?:atp|wta)[\s_-]*(?:125|250|500|1000|finals)\b|"
+    r"\b(?:u|under)[\s_-]*(?:12|14|16|18)\b",
+    re.I,
+)
+_ITF_LABEL = re.compile(r"\b(?:itf|futures?)\b|\b[mw][\s_-]?(?:15|25|35|50|60|75|80|100)\b", re.I)
+
+
+def is_native_itf_singles_scope(tour, *, category_id=None, labels=()):
+    """Only native 785/213 adult singles; contradictory explicit labels veto."""
+    tour = str(tour or "").strip().casefold()
+    if type(category_id) not in (str, int):
+        return False
+    if str(category_id).strip() != str(_ITF_CATEGORY.get(tour, -1)) or tour not in _ITF_CATEGORY:
+        return False
+    text = " ".join(str(x or "") for x in labels).casefold()
+    if _ITF_UNSAFE.search(text):
+        return False
+    wrong = (r"\b(?:women|woman|female|wta|w[\s_-]?(?:15|25|35|50|60|75|80|100))\b"
+             if tour == "atp" else
+             r"\b(?:men|man|male|atp|m[\s_-]?(?:15|25|35|50|60|75|80|100))\b")
+    return not re.search(wrong, text)
+
+
+def _mapping(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _native_id(value):
+    text = str(value).strip() if type(value) in (str, int) else ""
+    return text if re.fullmatch(r"[1-9][0-9]*", text) else ""
+
+
+def _full_name(value):
+    name = " ".join(str(value or "").casefold().split())
+    return name if len(name.split()) >= 2 and "/" not in name else ""
+
+
+def native_itf_event_identity(raw, tour, category_id, *, labels=()):
+    """Exact native event plus two named, distinct individual IDs.
+
+    Prefer native home/away records; never derive a provider ID from a canonical
+    hist-js ID or infer a crosswalk. Conflicting aliases fail closed.
+    """
+    raw = _mapping(raw)
+    tournament = _mapping(raw.get("tournament"))
+    nested = _mapping(tournament.get("category"))
+    nested_id = nested.get("id")
+    if nested_id not in (None, "") and str(nested_id) != str(category_id):
+        return None
+    if not is_native_itf_singles_scope(tour, category_id=category_id,
+            labels=(*labels, raw.get("gender"), tournament.get("name"),
+                    nested.get("name"), nested.get("slug"))):
+        return None
+    if str(raw.get("matchType") or raw.get("eventType") or "").casefold() in {
+            "team", "tie", "doubles", "double", "mixed doubles"}:
+        return None
+    event_ids = [_native_id(raw[k]) for k in ("id", "eventId", "event_id", "_tbt_provider_event_id", "provider_event_id")
+                 if raw.get(k) not in (None, "")]
+    if not event_ids or not event_ids[0] or len(set(event_ids)) != 1:
+        return None
+    players = []
+    for side, n in (("homeTeam", 1), ("awayTeam", 2)):
+        native = _mapping(raw.get(side))
+        player = _native_id(native.get("id"))
+        name = _full_name(native.get("name"))
+        if (not player or not name or native.get("national") is True
+                or str(native.get("type") or "").casefold() in {"team", "country", "national", "2"}
+                or any(isinstance(native.get(k), list) and len(native[k]) > 1
+                       for k in ("players", "members", "subTeams"))):
+            return None
+        for key in (f"player{n}", f"participant{n}", f"player_{n}"):
+            alias = _mapping(raw.get(key))
+            if alias and (_native_id(alias.get("id")) != player or _full_name(alias.get("name")) != name):
+                return None
+        for key in (f"player{n}Id", f"player{n}_id", f"participant{n}Id",
+                    f"{side}Id", "home_team_id" if n == 1 else "away_team_id"):
+            if raw.get(key) not in (None, "") and _native_id(raw[key]) != player:
+                return None
+        for key in (f"player{n}Name", f"player{n}_name", f"participant{n}Name",
+                    f"{side}Name", "home_team_name" if n == 1 else "away_team_name"):
+            if raw.get(key) not in (None, "") and _full_name(raw[key]) != name:
+                return None
+        players.append((player, name))
+    if players[0][0] == players[1][0] or players[0][1] == players[1][1]:
+        return None
+    return event_ids[0], tuple(players)
+
+
+def match_is_itf_like(match):
+    raw = _mapping(getattr(match, "provider_payload", None))
+    nested = _mapping(_mapping(raw.get("tournament")).get("category"))
+    labels = " ".join(str(x or "") for x in (
+        getattr(match, "tournament", None), getattr(match, "tournament_level", None),
+        raw.get("_tbt_source_category_name"), nested.get("name"), nested.get("slug")))
+    return (str(raw.get("_tbt_source_category_id")) in {"785", "213"}
+            or str(nested.get("id")) in {"785", "213"} or bool(_ITF_LABEL.search(labels)))
+
+
+def match_is_native_itf_singles(match):
+    """Paid history/enrichment only when canonical identities match native proof."""
+    raw = _mapping(getattr(match, "provider_payload", None))
+    proof = native_itf_event_identity(raw, match.tour, raw.get("_tbt_source_category_id"),
+             labels=(match.tournament, match.tournament_level, raw.get("_tbt_source_category_name")))
+    if proof is None:
+        return False
+    event, players = proof
+    canonical = tuple((_native_id(getattr(match, f"player{n}_id", None)),
+                       _full_name(getattr(match, f"player{n}_name", None))) for n in (1, 2))
+    if set(canonical) != set(players):
+        return False
+    marker = _mapping(raw.get("_tbt_event_identity"))
+    if marker and (str(marker.get("event_id")) != event
+                   or {str(marker.get("home")), str(marker.get("away"))} != {p[0] for p in players}):
+        return False
+    return True
+
+
+def match_is_250_plus_or_native_itf(match):
+    # Do not let a contradictory main-tour label bypass ITF provenance.
+    if match_is_itf_like(match):
+        return match_is_native_itf_singles(match)
+    return match_is_250_plus(match)

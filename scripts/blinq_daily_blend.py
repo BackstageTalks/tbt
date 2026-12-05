@@ -120,6 +120,69 @@ def odds_band_calibration(rows):
             "basis": "fair_market_odds_of_issued_selection", "bands": bands}
 
 
+# Original (with margin) odds bands of the MARKET FAVOURITE of a canonical match.
+FAVORITE_BANDS = ((1.0, 1.2), (1.2, 1.3), (1.3, 1.4), (1.4, 1.5), (1.5, 1.6),
+                  (1.6, 1.7), (1.7, 1.8), (1.8, 1.9), (1.9, 2.0), (2.0, None))
+
+
+def favorite_matches(rows):
+    """One decided canonical match per row: original favourite odds and whether
+    the market favourite won. Equal prices and contradicting issued
+    selections of the same match are excluded and counted."""
+    by_match, counts = defaultdict(list), defaultdict(int)
+    for r in rows:
+        pair, idx = r.get("original_pair"), r.get("selected_index")
+        cluster = shadow.ident(r.get("match_cluster"))
+        if r.get("y") is None or not cluster or not pair or idx not in (0, 1):
+            counts["excluded_unverified"] += 1
+            continue
+        if pair[0] == pair[1]:
+            counts["excluded_equal_prices"] += 1
+            continue
+        fav = 0 if pair[0] < pair[1] else 1
+        won = r["y"] if idx == fav else 1 - r["y"]
+        by_match[cluster].append((tuple(pair), won, r["day"]))
+    matches = []
+    for items in by_match.values():
+        if len({(p, w) for p, w, _ in items}) != 1:
+            counts["excluded_conflict"] += 1
+            continue
+        pair, won, d = items[0]
+        matches.append({"odds": min(pair), "won": won, "day": min(i[2] for i in items)})
+        counts["matches"] += 1
+    return matches, dict(sorted(counts.items()))
+
+
+def favorite_bands(matches):
+    bands = []
+    for lo, hi in FAVORITE_BANDS:
+        sel = [m for m in matches if lo <= m["odds"] and (hi is None or m["odds"] < hi)]
+        n, wins = len(sel), sum(m["won"] for m in sel)
+        bands.append({
+            "original_odds_from": lo, "original_odds_to": hi, "n": n, "wins": wins,
+            "hit_rate": wins / n if n else None,
+            "wilson95": list(scorecard.wilson(wins, n)) if n else None,
+            "status": "NOT_MEASURED" if not n else
+                      "INSUFFICIENT_SAMPLE" if n < shadow.MIN_GROUP else "MEASURED",
+        })
+    return bands
+
+
+def market_favorite_calibration(rows, new_since):
+    """Separate from the issued-selection table: one decided canonical match,
+    original two-way price with margin, outcome of the market favourite.
+    ``new_since`` splits matches first issued after the fixed-config adoption
+    day (not overlapping the original research sample)."""
+    matches, counts = favorite_matches(rows)
+    return {"scope": "canonical_issued_matches_one_row_per_match",
+            "basis": "original_two_way_price_with_margin_market_favorite",
+            "counts": counts,
+            "rolling_window": favorite_bands(matches),
+            "new_matches_after_adoption": {
+                "after_day": new_since,
+                "bands": favorite_bands([m for m in matches if m["day"] > new_since])}}
+
+
 def build_monitor(ledger, config, as_of, status_snapshot=None, *, replicates=BOOTSTRAP_REPLICATES):
     shadow.validate_config(config)
     if as_of.tzinfo is None:
@@ -139,6 +202,8 @@ def build_monitor(ledger, config, as_of, status_snapshot=None, *, replicates=BOO
         **result,
         "odds_band_calibration": odds_band_calibration(
             [r for r in rows if shadow.ident(r.get("match_cluster"))]),
+        "market_favorite_calibration": market_favorite_calibration(
+            rows, config["provenance"]["date"]),
         "timing_basis": {k: sum(r["timing_basis"] == k for r in rows)
                          for k in ("actual_start_verified", "frozen_scheduled_start_only")},
         "admission_counts_all_available_issued_history": counts,

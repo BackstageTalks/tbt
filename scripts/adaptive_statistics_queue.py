@@ -32,15 +32,22 @@ class AdaptiveStatisticsQueue:
     LOW_YIELD_MIN_MATCHES = 20
     LOW_YIELD_SAMPLE_EVERY = 12
 
-    def __init__(self, candidates, bucket_coverage=None, *, verified_prior=None, priority_ids=()):
+    def __init__(self, candidates, bucket_coverage=None, *, verified_prior=None,
+                 priority_ids=(), tail_ids=()):
         self._order = {}
         self._pending = defaultdict(deque)
         self._populated = set()
+        self._tail = set(tail_ids)
         priority = set(priority_ids)
+        # Within each cohort, no tail row may hide an ordinary row behind it.
+        # Explicit priorities apply only before the additive tail.
+        priority -= self._tail
         self.priority_remaining = len(priority)
         self._priority = priority
-        if priority:
-            candidates = sorted(candidates, key=lambda match: id(match) not in priority)
+        if priority or self._tail:
+            candidates = sorted(candidates, key=lambda match: (
+                id(match) in self._tail, id(match) not in priority,
+            ))
         for position, match in enumerate(candidates):
             identity = id(match)
             if identity in self._populated:
@@ -131,7 +138,7 @@ class AdaptiveStatisticsQueue:
             and 4 * self._recent_values[group] <= requests
         )
 
-    def _baseline_pick(self):
+    def _baseline_pick(self, groups):
         # Adaptive choices remove rows from per-cohort FIFOs. Finding the
         # next baseline choice by scanning the original global deque would
         # repeatedly walk stale adaptive selections and could accidentally
@@ -139,7 +146,7 @@ class AdaptiveStatisticsQueue:
         # lowest original-rank *current cohort head* instead (O(cohorts)).
         heads = sorted(
             (self._order[id(rows[0])], group, rows[0])
-            for group, rows in self._pending.items() if rows
+            for group, rows in self._pending.items() if rows and group in groups
         )
         if not heads:
             raise RuntimeError("Adaptive queue exhausted before its declared count")
@@ -161,8 +168,8 @@ class AdaptiveStatisticsQueue:
         self._baseline_choices[group] += 1
         return group, match
 
-    def _eligible(self):
-        return [group for group in sorted(self._pending)
+    def _eligible(self, groups):
+        return [group for group in sorted(groups)
                 if self._pending[group] and
                 self._paid[group] + self._prior_paid[group] >= self.MIN_COHORT_REQUESTS]
 
@@ -185,7 +192,10 @@ class AdaptiveStatisticsQueue:
         # A previous independently verified, parser-compatible cohort sample
         # may unlock early exploitation, but exploration remains >=25%.
         prior_total = sum(self._prior_paid.values())
-        eligible = self._eligible() if (
+        all_groups = {group for group, rows in self._pending.items() if rows}
+        ordinary_groups = {group for group in all_groups if id(self._pending[group][0]) not in self._tail}
+        groups = ordinary_groups or all_groups
+        eligible = self._eligible(groups) if (
             self._total_paid >= self.MIN_TOTAL_REQUESTS
             or prior_total >= self.MIN_TOTAL_REQUESTS) else []
         adaptive = (self._served % self.EXPLORE_EVERY != 0 and len(eligible) >= 2)
@@ -205,7 +215,7 @@ class AdaptiveStatisticsQueue:
                 adaptive = False
         if self.priority_remaining:
             group, match = min(
-                ((g, q[0]) for g, q in self._pending.items() if q and id(q[0]) in self._priority),
+                ((g, self._pending[g][0]) for g in groups if id(self._pending[g][0]) in self._priority),
                 key=lambda item: self._order[id(item[1])])
             self.priority_remaining -= 1
             self._baseline_choices[group] += 1
@@ -215,7 +225,7 @@ class AdaptiveStatisticsQueue:
             match = self._pending[group][0]
             self._adaptive_choices[group] += 1
         else:
-            group, match = self._baseline_pick()
+            group, match = self._baseline_pick(groups)
         popped = self._pending[group].popleft()
         if popped is not match or id(match) in self._selected:
             raise RuntimeError("Adaptive statistics selected a row twice")

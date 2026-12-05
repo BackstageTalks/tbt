@@ -420,7 +420,11 @@ def select_sg_picks(
     inferred_upcoming_best_of = 0
     upcoming_inference_sources: dict[str, int] = defaultdict(int)
     missing_baseline = 0
+    from .top_policy import competition_group
     for row in predictions:
+        # Historical SG enrichment is allowed; new ITF SG cards are not.
+        if competition_group(row) == "ITF":
+            continue
         p1_obj = row.get("player1") if isinstance(row.get("player1"), dict) else {}
         p2_obj = row.get("player2") if isinstance(row.get("player2"), dict) else {}
         p1_id, p2_id = str(p1_obj.get("id") or ""), str(p2_obj.get("id") or "")

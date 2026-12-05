@@ -400,7 +400,7 @@ def test_daily_extras_prefers_2026_before_older_verified_years(match_factory):
     assert [m.scheduled_at.year for m in rows[:2]] == [2026, 2026]
 
 
-def test_daily_extras_slots_keep_2026_first_and_share_provider_budget():
+def test_daily_extras_slots_keep_250_plus_first_and_share_provider_budget():
     """Keep extras and history on the shared provider reserve and writer."""
     root = Path(__file__).resolve().parents[1]
     dispatch = (root / ".github/workflows/data-hourly-quota-gapfill.yml").read_text()
@@ -415,7 +415,7 @@ def test_daily_extras_slots_keep_2026_first_and_share_provider_budget():
     assert 'payload["inputs"]["mode"] = "extras"' in dispatch
     assert '"start": "2016-01-01"' in dispatch
     assert "14500" in dispatch and "reserved_provider_headroom" in dispatch
-    assert "newest_season_first_then_verified_identity" in source
+    assert 'report["extras_priority_policy"] = "non_itf_first_then_newest_season_and_verified_identity"' in source
     assert 'report["extras_candidate_rows_by_year"]' in source
     assert 'output_report["extras_processed_by_year"]' in source
     assert 'report["extras_first_100_by_year"]' in source

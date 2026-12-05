@@ -276,6 +276,7 @@ def attach_prices(ace_picks, report, *, now, betting_day):
     events = validated_events(report, betting_day=betting_day, now=now)
     rows = list(ace_picks)
     stats = {"source": "fortuna_aces_archive", "eligible_events": len(events),
+             "eligible_exact_pairs": _pair_count(events),
              "matched_aces": 0, "ambiguous_fixtures": 0, "ambiguous_market": 0,
              "unmatched_aces": 0, "unverified_most_aces_attached": 0}
     if not _clock(now):

@@ -157,3 +157,33 @@ def test_monitor_report_includes_band_table_without_identifiers():
     cal = report["odds_band_calibration"]
     assert sum(b["n"] for b in cal["bands"]) == report["n"]
     assert "synthetic-publication" not in json.dumps(cal)
+
+
+def fav_row(cluster, pair, idx, y, day="2026-12-01"):
+    return {"match_cluster": cluster, "original_pair": pair, "selected_index": idx,
+            "y": y, "day": day}
+
+
+def test_market_favorite_uses_original_price_and_one_row_per_match():
+    # 1.75 / 2.10: fair favourite odds 1.8333, original 1.75 → band [1.7, 1.8).
+    rows = [fav_row("a", (1.75, 2.10), 0, 1), fav_row("a", (1.75, 2.10), 1, 0),
+            fav_row("b", (2.0, 2.0), 0, 1),                      # equal prices
+            fav_row("c", (1.5, 2.6), 0, 1), fav_row("c", (1.5, 2.6), 1, 1),  # conflict
+            fav_row("e", (1.6, 2.3), 1, 1, day="2026-12-31")]    # underdog won
+    out = d.market_favorite_calibration(rows, "2026-12-15")
+    assert out["counts"] == {"excluded_conflict": 1, "excluded_equal_prices": 1, "matches": 2}
+    by = {b["original_odds_from"]: b for b in out["rolling_window"]}
+    assert by[1.7]["n"] == 1 and by[1.7]["wins"] == 1 and by[1.8]["n"] == 0
+    assert by[1.6]["n"] == 1 and by[1.6]["wins"] == 0
+    assert by[1.7]["status"] == "INSUFFICIENT_SAMPLE"
+    new = {b["original_odds_from"]: b["n"] for b in out["new_matches_after_adoption"]["bands"]}
+    assert new[1.6] == 1 and new[1.7] == 0
+
+
+def test_monitor_report_has_separate_favorite_table_without_identifiers():
+    report = d.build_monitor([example()], config(), NOW, replicates=50)
+    fav = report["market_favorite_calibration"]
+    assert fav["counts"]["matches"] == 1
+    assert {b["original_odds_from"]: b["n"] for b in fav["rolling_window"]}[1.6] == 1
+    assert "m123" not in json.dumps(fav) and "synthetic-publication" not in json.dumps(fav)
+    assert "odds_band_calibration" in report
