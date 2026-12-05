@@ -10,3 +10,8 @@
 - C-042 hosted CI on code head `b2e226c456d8ad5792d73ccbf9c14fd42c8e1447`: [run 47515188109](https://github.com/BackstageTalks/tbt/actions/runs/47515188109) passed the full backend pytest and real-browser checks. This entry is documentation-only; exact-head checks remain required after the note update.
 
 - C-044 review: checkout action pinned to v4.2.2 commit and event SHA for every job in this workflow; no persisted credentials, with `contents: read` for the workflow and write job. On success, the job summary states only verified counts, backup/manifest/readback proof flags and the observed zero second-stage deltas. 144 focused offline tests now pass, including disabled/denied policy, mutable/missing release immutability, mismatched asset IDs before/after byte readback and content corruption; no hosted production access or write.
+
+- Reporting: the successful job summary includes only counters and the SHA-256
+  of the independently verified manifest captured under the writer lock, never
+  the manifest contents. Fixed failure phases distinguish a prewrite block
+  from an attempted publication or failed postwrite readback.

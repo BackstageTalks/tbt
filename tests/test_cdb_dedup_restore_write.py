@@ -224,9 +224,14 @@ def test_actual_local_importer_and_guarded_writer_order(monkeypatch, tmp_path, f
         return result
 
     monkeypatch.setattr(dry, "prepare_rehearsal", prepare_rehearsal)
+    progress = {}
     if fault:
         with pytest.raises(dry.RehearsalError):
-            write.run_approved_write(state_root, request())
+            write.run_approved_write(state_root, request(), progress=progress)
+        if fault == "persisted":
+            assert progress == {"phase": "postwrite_readback"}
+        elif "cas" not in calls:
+            assert progress == {"phase": "prewrite"}
         if fault in {"repo-disabled", "repo-policy-denied"}:
             assert calls == ["policy"]
             assert dry._sha(canonical / dry.BUNDLE) == original_digest
@@ -244,13 +249,15 @@ def test_actual_local_importer_and_guarded_writer_order(monkeypatch, tmp_path, f
                 assert "backup" not in calls
         return
 
-    report = write.run_approved_write(state_root, request())
+    report = write.run_approved_write(state_root, request(), progress=progress)
+    assert progress == {"phase": "verified"}
     assert calls == [
         "policy", "acquire", "baseline", "verify", "policy", "backup", "backup-by-tag", "backup-by-id",
         *(["backup-asset-by-id"] * 4), "backup-by-id",
         "verify", "cas", "verify", "cas", "publish", "persisted", "release",
     ]
-    assert report == {"verified_matches": 1, "new_stat_values": 1, "changed_year_count": 1,
+    assert report == {"persisted_manifest_sha256": dry._sha(canonical / dry.BUNDLE),
+                      "verified_matches": 1, "new_stat_values": 1, "changed_year_count": 1,
                       "existing_values_overwritten": 0, "provider_requests": 0, "production_writes": 1,
                       "private_prewrite_backup_immutable": 1, "persisted_manifest_verified": 1,
                       "persisted_readback_verified": 1, "second_stage_matches": 0,

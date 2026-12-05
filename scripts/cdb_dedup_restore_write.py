@@ -225,7 +225,10 @@ def publish_canonical(root, current, years, expected_base):
     return dry._sha(current / dry.BUNDLE)
 
 
-def run_approved_write(root, request):
+def run_approved_write(root, request, *, progress=None):
+    if progress is None:
+        progress = {}
+    progress["phase"] = "prewrite"
     expected = approved_counts(request)
     # Fail before touching even the writer lock if the runner has no proof
     # that the repository supports new immutable backup releases.
@@ -245,7 +248,11 @@ def run_approved_write(root, request):
         matches, values, years = expected
         backed_up = backup_and_verify(root, frozen, years)
         dry._check(backed_up == original, "Prewrite backup does not match canonical baseline")
+        # A failed publication call may already have mutated the remote.
+        # Classify it conservatively even if it failed before completing CAS.
+        progress["phase"] = "publication_attempt"
         committed = publish_canonical(root, current, years, backed_up)
+        progress["phase"] = "postwrite_readback"
         read = download_snapshot(root, "persisted", "persisted-download.json")
         persisted = root / "persisted"
         dry._check(read["status"] == "verified" and read["provider_api_requests"] == 0
@@ -263,7 +270,9 @@ def run_approved_write(root, request):
         dry._check(zero["counts"]["staged_matches"] == zero["counts"]["new_stat_values"] == 0
                    and zero["production_mutated"] is False and zero["provider_requests"] == 0,
                    "Persisted CDB does not produce a zero-delta second stage")
+        progress["phase"] = "verified"
         return {
+            "persisted_manifest_sha256": committed,
             "verified_matches": matches, "new_stat_values": values, "changed_year_count": len(years),
             "existing_values_overwritten": 0, "provider_requests": 0, "production_writes": 1,
             "private_prewrite_backup_immutable": 1, "persisted_manifest_verified": 1,
@@ -277,6 +286,7 @@ def run_approved_write(root, request):
 
 
 def main():
+    progress = {"phase": "prewrite"}
     try:
         dry._check(os.environ.get("GITHUB_ACTIONS") == "true"
                    and os.environ.get("GITHUB_REPOSITORY") == "BackstageTalks/tbt"
@@ -288,14 +298,14 @@ def main():
         request = dry._json(Path(".github/cdb-staged-stats-request.json"))
         approved_counts(request)
         with tempfile.TemporaryDirectory(prefix="blinq-c040-write-", dir=os.environ["RUNNER_TEMP"]) as folder:
-            result = run_approved_write(Path(folder) / "restore", request)
+            result = run_approved_write(Path(folder) / "restore", request, progress=progress)
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
             for label, count in result.items():
                 summary.write(f"- {label}: {count}\n")
     except dry.RehearsalError as exc:
-        raise SystemExit(f"C-040 write blocked or unverified: {exc}") from None
+        raise SystemExit(f"C-040 write blocked or unverified: phase={progress['phase']}: {exc}") from None
     except Exception:
-        raise SystemExit("C-040 write blocked or unverified: inspect protected runner state") from None
+        raise SystemExit(f"C-040 write blocked or unverified: phase={progress['phase']}: inspect protected runner state") from None
 
 
 if __name__ == "__main__":
