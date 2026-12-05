@@ -156,8 +156,10 @@ class GitHub:
             content_type="application/json" if data is not None else None,
         ))
 
-    def download(self, path, size):
-        return self.request(API, path, accept=BINARY_ACCEPT, limit=size, download=True)
+    def download(self, path, size, *, accept=BINARY_ACCEPT):
+        # Actions artifact /zip answers 415 to application/octet-stream and
+        # 302 to the JSON media type; release assets need octet-stream.
+        return self.request(API, path, accept=accept, limit=size, download=True)
 
     def upload(self, release_id, name, data):
         require(type(release_id) is int and release_id > 0, "Invalid destination release ID.")
@@ -273,7 +275,7 @@ def source_zip(source):
             "Source artifact identity, size or digest failed verification.",
         )
     with archive_phase("source_download"):
-        zipped = source.download(SOURCE_PREFIX + "/zip", ZIP_SIZE)
+        zipped = source.download(SOURCE_PREFIX + "/zip", ZIP_SIZE, accept=JSON_ACCEPT)
         require(
             len(zipped) == ZIP_SIZE and sha256(zipped) == ZIP_SHA256,
             "Source ZIP bytes did not match the pinned digest.",
