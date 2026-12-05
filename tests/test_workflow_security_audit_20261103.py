@@ -127,6 +127,24 @@ def test_release_critical_data_cdb_model_actions_pinned():
                                         "actions/setup-python": 1,
                                         "actions/upload-artifact": 1},
     }
+    # Each independently mergeable monitor contributes exactly one audited
+    # artifact action when its implementation file is present. The original
+    # 18 actions still have the same strict count and SHA checks.
+    data = (WF / "data.yml").read_text(encoding="utf-8")
+    for implementation, step_id in (
+        ("blinq_daily_scorecard.py", "daily_scorecard_upload"),
+        ("blinq_daily_blend.py", "daily_blend_monitor_upload"),
+        ("api_usage_report.py", "api_usage_report_upload"),
+    ):
+        present = (ROOT / "scripts" / implementation).is_file()
+        blocks = [b for b in data.split("\n      - name: ")
+                  if f"\n        id: {step_id}\n" in b]
+        assert len(blocks) == int(present), (implementation, step_id)
+        if present:
+            expected["data.yml"]["actions/upload-artifact"] += 1
+            assert blocks[0].count(
+                "uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
+            ) == 1, step_id
     shas = {
         "actions/checkout": "11bd71901bbe5b1630ceea73d27597364c9af683",
         "actions/setup-python": "a26af69be951a213d495a4c3e4e4022e16d87065",
