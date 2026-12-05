@@ -8,3 +8,5 @@
 - C-045: [CI run 47503642568](https://github.com/BackstageTalks/tbt/actions/runs/47503642568/job/145622982245) reproduced a verified PropLine total being hidden for a flat selection. Restore the verified UI price for this established input; retain stricter exact player identity for the Fortuna mark, pre-match/issued cutoffs, and the original Most Aces display-only local fallback. No change to source rows, publication or Results.
 
 - Local C-045 validation: 44 targeted pytest tests, 88 subtests, Node projection and Results equivalence checks passed.
+
+- Exact C-045 code head `2a6239a81723cf30f04d6596fdda042c205f1dc2`: [CI run 47524678944](https://github.com/BackstageTalks/tbt/actions/runs/47524678944/job/145688403019) was observed running before this note update. This notes-only commit is a separate revision and must pass its own required checks. The local frontend JavaScript CI command group also passed.
