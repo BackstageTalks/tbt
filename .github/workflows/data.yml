@@ -702,7 +702,7 @@ jobs:
         # #1974: the main pipeline already uploaded a comparator built from the
         # same history/champion. Reuse it only after an independent persisted
         # read-back (checksum, schema, champion, today's UTC cutoff, index).
-        # Rebuild is a fallback; a failed fallback degrades the comparator
+        # A missing cache degrades the comparator
         # with an explicit note and never blocks the offer.
         if: ${{ success() && (env.MODE == 'refresh' || env.MODE == 'current-refresh') }}
         continue-on-error: true
@@ -714,10 +714,8 @@ jobs:
           verify() { python scripts/verify_comparator_artifact.py --data-repository "$TBT_DATA_REPOSITORY" --emit-env "$GITHUB_ENV" "$@"; }
           if verify; then
             echo "::notice::Comparator from main pipeline step reused; read-back verified for this UTC day."
-          elif python scripts/build_comparator_artifact.py --data-repository "$TBT_DATA_REPOSITORY" && verify; then
-            echo "::warning::Comparator read-back failed; fallback rebuild verified (persisted read-back incl. index) for this UTC day."
           elif verify --allow-stale-cutoff; then
-            echo "::warning::COMPARATOR_DEGRADED: read-back and rebuild failed; keeping last verified compatible comparator (same champion, cutoff <= 7 days old)."
+            echo "::warning::COMPARATOR_DEGRADED: current-day cache unavailable; keeping last verified compatible comparator (same champion, cutoff <= 7 days old)."
           else
             echo "::warning::COMPARATOR_DEGRADED: no verified compatible comparator; prepare_feed publishes the offer without it (COMPARATOR_VERIFIED_SHA256=none)."
           fi
@@ -726,6 +724,33 @@ jobs:
         id: comparator_result
         if: env.MODE == 'refresh' || env.MODE == 'current-refresh'
         run: echo "digest=${COMPARATOR_VERIFIED_SHA256:-none}" >> "$GITHUB_OUTPUT"
+
+      - name: Daily 30-day blend shadow monitor
+        id: daily_blend_monitor
+        if: ${{ success() && env.MORNING_REFRESH == 'true' && (env.MODE == 'refresh' || env.MODE == 'current-refresh') }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.blinq_daily_blend \
+            --ledger .cache/tbt/predictions/ledger.json \
+            --manifest .cache/tbt/predictions/_tbt_bundle_manifest.json \
+            --out-dir "$RUNNER_TEMP/blinq-blend-monitor"
+
+      - name: Upload aggregate blend shadow monitor
+        id: daily_blend_monitor_upload
+        if: ${{ steps.daily_blend_monitor.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blinq-daily-blend-monitor-${{ github.run_id }}
+          path: ${{ runner.temp }}/blinq-blend-monitor/blend-monitor-*.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Warn if daily blend monitor unavailable
+        if: ${{ always() && (steps.daily_blend_monitor.outcome == 'failure' || steps.daily_blend_monitor_upload.outcome == 'failure') }}
+        run: echo "::warning::Daily blend monitor unavailable; no production selection change."
 
       - name: Independently verify every targeted CDB statistics publication
         # Push-triggered operator batches and hourly runs both publish canonical
@@ -975,20 +1000,11 @@ jobs:
           path: .cache/tbt/history-repair-all/history_repair_report.json
           if-no-files-found: ignore
 
-      - name: Preserve paid-provider history on failed checkpoint
-        if: ${{ failure() && (env.MODE == 'history' || env.MODE == 'statistics' || env.MODE == 'extras' || env.MODE == 'identity') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: blinq-uncommitted-private-history-${{ github.run_id }}
-          path: |
-            .cache/tbt/history/history-*.parquet
-            .cache/tbt/history/history_manifest.json
-            .cache/tbt/history/download_progress.json
-            .cache/tbt/history/download_report.json
-            .cache/tbt/history/history_provider_quarantine.json
-            .cache/tbt/history/statistics_expected.json
-          retention-days: 7
-          if-no-files-found: warn
+      - name: Preserve paid-provider history in private recovery storage
+        if: ${{ failure() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && (env.MODE == 'history' || env.MODE == 'statistics' || env.MODE == 'extras' || env.MODE == 'identity') }}
+        env:
+          TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: bash scripts/preserve_failed_history_private.sh
 
       - name: Finalize hourly collection quality
         if: ${{ always() && inputs.hourly_autofill == true }}

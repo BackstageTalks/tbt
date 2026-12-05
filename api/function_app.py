@@ -820,7 +820,7 @@ def comparator_compare(req):
         fixture_id = ""
 
     def public_result(result, cache):
-        from tbt.services.comparator_card import match_card_context
+        from tbt.services.comparator_card import apply_issued_probabilities, match_card_context
 
         out = {key: value for key, value in result.items() if key != "_court_speed_display"}
         if out.get("markets"):
@@ -849,6 +849,7 @@ def comparator_compare(req):
                 out["match_context"] = match_card_context(
                     result, feed=authorized, event_id=fixture_id, now=datetime.now(timezone.utc), **opts,
                 )
+                out = apply_issued_probabilities(out, out["match_context"])
             except Exception:
                 logging.exception("Comparator fixture context unavailable")
         return response({**out, "cache": cache})
@@ -2188,12 +2189,13 @@ def internal_clv_snapshot(req):
         # lost before the pick's display day. Public entitlement/day filtering
         # still applies ONLY at v1/feed, after quote history is persisted.
         issued_feed = read_feed(FEED)
-        quotes, rejected = extract_verified_quotes(payload, issued_feed)
+        diagnostics = {}
+        quotes, rejected = extract_verified_quotes(payload, issued_feed, diagnostics=diagnostics)
         saved = persist_quotes(quotes) if quotes else {
             "written": 0, "already_present": 0, "verified": 0,
         }
         return response({
-            "ok": True, "accepted": len(quotes), "rejected_events": rejected,
+            "ok": True, "rejected_events": rejected, **diagnostics,
             **saved,
         })
     except (ValueError, TypeError) as exc:

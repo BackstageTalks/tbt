@@ -69,7 +69,7 @@ jobs:
           c=r["counts"]
           assert r["production_mutated"] is False and r["provider_requests"] == 0
           assert c.get("excluded_ambiguous_provider_rows", 0) == 0, "Unexpected provider-ID quarantine"
-          assert c["examined"] >= 993759, "Canonical regression"
+          __import__("cdb_row_floor").check(c["examined"], "Canonical regression")
           assert c.get("staged_matches", 0) < c["examined"]
           assert c.get("new_stat_values", 0) >= c.get("staged_matches", 0)
           assert r["changed_years"] == sorted(r["changed_years"])
@@ -99,7 +99,7 @@ jobs:
             assert result["counts"].get("excluded_ambiguous_provider_rows", 0) == 0, "Unexpected provider-ID quarantine"
             assert result["provider_requests"]==0
             counts=result["counts"]
-            assert counts["examined"]>=993759
+            __import__("cdb_row_floor").check(counts["examined"])
             assert 0<=counts.get("staged_matches",0)<counts["examined"]
             assert counts.get("new_stat_values",0)>=counts.get("staged_matches",0)
             assert result["changed_years"]==sorted(set(result["changed_years"]))

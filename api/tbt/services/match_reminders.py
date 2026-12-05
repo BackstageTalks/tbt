@@ -31,7 +31,7 @@ MAX_SEND_WORKERS = 8
 MAX_WORK_SECONDS = 25
 MAX_MATCH_STATUS_AGE = timedelta(minutes=45)
 SECTIONS = {"top_daily_picks": "TOP", "value_picks": "VALUE",
-            "ace_picks": "ACES", "prime_picks": "ACCA"}
+            "ace_picks": "ACES", "prime_picks": "LOCKS"}
 COPY = {
     "sk": ("Blíži sa plánovaný štart zápasu.", "Esá", "Test upozornenia BlinQ"),
     "cz": ("Blíží se plánovaný začátek zápasu.", "Esa", "Test upozornění BlinQ"),

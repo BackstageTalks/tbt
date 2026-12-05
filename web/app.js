@@ -349,25 +349,25 @@
       'Network request failed.':'Pripojenie sa nepodarilo. Skontroluj internet a skús to znova.',
       'Skip to content':'Preskočiť na obsah','Close navigation':'Zavrieť navigáciu','Open navigation':'Otvoriť navigáciu',
       'Main navigation':'Hlavná navigácia','Quick navigation':'Rýchla navigácia','Language versions':'Jazykové verzie',
-      'Dashboard':'Prehľad','Prime Predictions':'ACCA','Comebacks':'ACCA','ACCA':'ACCA','TOP Predictions':'TOP','Value Predictions':'Value','Doubles':'Štvorhra','Ace Predictions':'Esá','S/G Predictions':'Sety / hry','Results':'Výsledky',
+      'Dashboard':'Prehľad','Prime Predictions':'LOCKS','Comebacks':'LOCKS','LOCKS':'LOCKS','TOP Predictions':'TOP','Value Predictions':'Value','Doubles':'Štvorhra','Ace Predictions':'Esá','S/G Predictions':'Sety / hry','Results':'Výsledky',
       'Plans':'Plány','Upgrade':'Upgrade','Level':'Úroveň','Remaining':'Zostáva','Account':'Účet','Account & membership':'Účet a členstvo','Profile, access and plans':'Profil, prístup a plány','Sign out':'Odhlásiť sa','End this session':'Ukončiť túto reláciu',
       'Sign in to your analytics workspace':'Prihlás sa do svojho analytického priestoru','Get access':'Získaj prístup','Restore your access':'Obnov svoj prístup','Set a new password':'Nastav nové heslo',
       'Welcome back.':'Vitaj späť.','Sign in to your tennis intelligence workspace.':'Prihlás sa do svojho tenisového analytického priestoru.','Create your BlinQ account.':'Vytvor si účet BlinQ.','Create an account to access your BlinQ workspace.':'Vytvor si účet a získaj prístup do BlinQ.','Restore access.':'Obnov prístup.','We will send a password recovery link to your email.':'Na e-mail ti pošleme odkaz na obnovenie hesla.','Set a new password.':'Nastav nové heslo.','Choose a password with at least eight characters.':'Zvoľ heslo s minimálne ôsmimi znakmi.',
       'Display name':'Zobrazované meno','Email':'E-mail','Password':'Heslo','Enter your email':'Zadaj svoj e-mail','Enter your password':'Zadaj svoje heslo','Show':'Zobraziť','Hide':'Skryť','Show password':'Zobraziť heslo','Hide password':'Skryť heslo','Sign in':'Prihlásiť sa','Create account':'Vytvoriť účet','Back to sign in':'Späť na prihlásenie','Forgot password':'Zabudnuté heslo','Resend verification email':'Poslať overovací e-mail znova','Send recovery link':'Poslať odkaz na obnovu','Save password':'Uložiť heslo','Working…':'Pracujem…','Authentication is temporarily unavailable.':'Prihlasovanie je dočasne nedostupné.',
       'Verification email sent. Open the link in your inbox, then sign in.':'Overovací e-mail bol odoslaný. Otvor odkaz v správe a potom sa prihlás.','Your email is not verified yet. Open the verification link or resend the email.':'Tvoj e-mail ešte nie je overený. Otvor overovací odkaz alebo si pošli e-mail znova.','Verify your email before opening BlinQ. You can resend the verification email below.':'Pred otvorením BlinQ over svoj e-mail. Overovací e-mail si môžeš poslať znova nižšie.','Sending verification email…':'Odosielam overovací e-mail…','Verification email sent again. Check your inbox and spam folder.':'Overovací e-mail bol odoslaný znova. Skontroluj doručenú poštu aj spam.','If the account exists, check your email for the recovery link.':'Ak účet existuje, skontroluj e-mail s odkazom na obnovu.',
       'Your account':'Tvoj účet','YOUR ACCOUNT':'TVOJ ÚČET','CURRENT ACCESS':'AKTUÁLNY PRÍSTUP','Email verified':'E-mail overený','Email not verified':'E-mail nie je overený','Legacy admin · verify email':'Legacy admin · over e-mail','Telegram nick':'Telegram prezývka','Avatar style':'Typ avatara','Default':'Predvolený','Male':'Muž','Female':'Žena','Save profile':'Uložiť profil','Reset password':'Obnoviť heslo','Saving…':'Ukladám…','Profile updated.':'Profil bol uložený.','Sending recovery email…':'Odosielam e-mail na obnovu…','Password reset email sent.':'E-mail na obnovu hesla bol odoslaný.','BLINQ MEMBERSHIP':'BLINQ ČLENSTVO','Available plans':'Dostupné plány','Choose the access level that fits your workflow. Plans without an active checkout stay visible but cannot be purchased online yet.':'Vyber si úroveň prístupu. Plány bez aktívnej platby zostávajú viditeľné, ale zatiaľ ich nemožno kúpiť online.','Current plan':'Aktuálny plán','CURRENT PLAN':'AKTUÁLNY PLÁN','INVITE ONLY':'LEN NA POZVÁNKU','Invite only':'Len na pozvánku','Request invite':'Požiadať o pozvánku','Open plan':'Otvoriť plán','Lifetime access':'Doživotný prístup','Active':'Aktívne','No active access':'Bez aktívneho prístupu','Rookie Trial':'Rookie','Lifetime':'Doživotne','Active membership':'Aktívne členstvo','Expired':'Platnosť skončila','Access':'Prístup','Validity':'Platnosť','Member since':'Člen od','Security':'Zabezpečenie','Verified email':'Overený e-mail','Legacy admin access':'Legacy admin prístup','Verification required':'Vyžaduje sa overenie',
-      'LIVE · Connecting…':'LIVE · Pripájam…','Auto-refresh on':'Automatické obnovenie zapnuté','Refresh':'Obnoviť','Live · updated':'Live · aktualizované','picks':'predikcií','published':'publikovaných','settled':'vyhodnotených','See more':'Zobraziť viac','See more →':'Zobraziť viac →','Loading ACCA…':'Načítavam ACCA…','All Tours':'Všetky okruhy','All Tournaments':'Všetky turnaje','All Surfaces':'Všetky povrchy','All Confidence':'Všetky úrovne istoty',
+      'LIVE · Connecting…':'LIVE · Pripájam…','Auto-refresh on':'Automatické obnovenie zapnuté','Refresh':'Obnoviť','Live · updated':'Live · aktualizované','picks':'predikcií','published':'publikovaných','settled':'vyhodnotených','See more':'Zobraziť viac','See more →':'Zobraziť viac →','Loading LOCKS…':'Načítavam LOCKS…','All Tours':'Všetky okruhy','All Tournaments':'Všetky turnaje','All Surfaces':'Všetky povrchy','All Confidence':'Všetky úrovne istoty',
       'Unlock this pick':'Odomkni túto predikciu','Upgrade to unlock →':'Upgrade pre odomknutie →','Model signal':'Signál modelu','Overall performance':'Celková výkonnosť','Surface strength':'Sila na povrchu','Recent form':'Aktuálna forma','Head to head':'Vzájomné zápasy','Current market snapshot':'Aktuálny stav trhu','Odds':'Kurz','Model edge':'Výhoda modelu','Model signals':'Signály modelu','supports pick':'podporuje predikciu','counter-signal':'protisignál','No secondary signals are available.':'Nie sú dostupné žiadne sekundárne signály.','History':'História','Surface':'Povrch','Data depth':'Hĺbka dát',
       'Category':'Kategória','All published':'Všetky publikované','Tour':'Okruh','Period':'Obdobie','All time':'Celé obdobie','24 hours':'24 hodín','7 days':'7 dní','30 days':'30 dní','90 days':'90 dní','Date':'Dátum','Match':'Zápas','Pick':'Predikcia','Probability':'Pravdepodobnosť','Result':'Výsledok','Units':'Jednotky','WON':'VÝHRA','LOST':'PREHRA','VOID':'VOID','Record':'Bilancia','Hit rate':'Úspešnosť','ROI':'ROI','Vyhodnotené predikcie':'Vyhodnotené predikcie','Observed results':'Pozorované výsledky','Lower is better':'Nižšie je lepšie','Probability quality':'Kvalita pravdepodobnosti',
       'TENNIS INTELLIGENCE':'TENISOVÁ ANALYTIKA','MATCH WINNER':'VÍŤAZ ZÁPASU','CONFIDENCE FIRST':'ISTOTA NA PRVOM MIESTE','VALUE EDGE':'VALUE VÝHODA','SETTLED PREDICTIONS':'VYHODNOTENÉ PREDIKCIE','BLINQ MEMBERS':'BLINQ ČLENSTVO','LEARN':'INFO','How BlinQ Works':'Ako funguje BlinQ','Methodology':'Metodika','Model & Data':'Model a dáta','Responsible Use':'Zodpovedné používanie',
-      'ACCA rule':'Pravidlo ACCA','TOP Predictions rule':'Pravidlo TOP predikcií','Value rule':'Pravidlo Value','Doubles model':'Model štvorhry','Aces / Double Faults':'Esá / dvojchyby','Sets / Games':'Sety / hry','Prediction without odds.':'Predikcia bez kurzu.','No published data are available for this section yet.':'Pre túto sekciu zatiaľ nie sú dostupné publikované dáta.','No ACCA predictions available yet. This board updates automatically when new predictions qualify.':'Tipy ACCA zatiaľ nie sú dostupné. Prehľad sa automaticky aktualizuje, keď sa kvalifikujú nové predikcie.','No TOP predictions available yet. New qualifying predictions appear automatically.':'TOP predikcie zatiaľ nie sú dostupné. Nové kvalifikované predikcie sa zobrazia automaticky.','No Value predictions available yet. We are waiting for qualifying opportunities.':'Value predikcie zatiaľ nie sú dostupné. Čakáme na kvalifikované príležitosti.','No Doubles predictions have been published yet.':'Predikcie pre štvorhru zatiaľ neboli publikované.','No Ace predictions available yet. New predictions appear automatically.':'Predikcie pre esá zatiaľ nie sú dostupné. Nové predikcie sa zobrazia automaticky.','No Sets / Games predictions available yet. New predictions appear automatically.':'Predikcie pre sety / hry zatiaľ nie sú dostupné. Nové predikcie sa zobrazia automaticky.','No settled published predictions match these filters yet.':'Týmto filtrom zatiaľ nezodpovedajú žiadne vyhodnotené publikované predikcie.','No upcoming tournament coverage is currently published.':'Momentálne nie je publikované pokrytie nadchádzajúcich turnajov.','No upcoming players are currently published.':'Momentálne nie sú publikovaní žiadni nadchádzajúci hráči.',
-      'BlinQ Prediction':'BlinQ predikcia','Prime predictions':'ACCA','ACCA predictions':'ACCA','TOP predictions':'TOP','Value predictions':'Value','Štvorhra':'Štvorhra','Esá':'Esá','Sety / hry':'Sety / hry','Výsledky':'Výsledky',
+      'LOCKS rule':'Pravidlo LOCKS','TOP Predictions rule':'Pravidlo TOP predikcií','Value rule':'Pravidlo Value','Doubles model':'Model štvorhry','Aces / Double Faults':'Esá / dvojchyby','Sets / Games':'Sety / hry','Prediction without odds.':'Predikcia bez kurzu.','No published data are available for this section yet.':'Pre túto sekciu zatiaľ nie sú dostupné publikované dáta.','No LOCKS predictions available yet. This board updates automatically when new predictions qualify.':'Tipy LOCKS zatiaľ nie sú dostupné. Prehľad sa automaticky aktualizuje, keď sa kvalifikujú nové predikcie.','No TOP predictions available yet. New qualifying predictions appear automatically.':'TOP predikcie zatiaľ nie sú dostupné. Nové kvalifikované predikcie sa zobrazia automaticky.','No Value predictions available yet. We are waiting for qualifying opportunities.':'Value predikcie zatiaľ nie sú dostupné. Čakáme na kvalifikované príležitosti.','No Doubles predictions have been published yet.':'Predikcie pre štvorhru zatiaľ neboli publikované.','No Ace predictions available yet. New predictions appear automatically.':'Predikcie pre esá zatiaľ nie sú dostupné. Nové predikcie sa zobrazia automaticky.','No Sets / Games predictions available yet. New predictions appear automatically.':'Predikcie pre sety / hry zatiaľ nie sú dostupné. Nové predikcie sa zobrazia automaticky.','No settled published predictions match these filters yet.':'Týmto filtrom zatiaľ nezodpovedajú žiadne vyhodnotené publikované predikcie.','No upcoming tournament coverage is currently published.':'Momentálne nie je publikované pokrytie nadchádzajúcich turnajov.','No upcoming players are currently published.':'Momentálne nie sú publikovaní žiadni nadchádzajúci hráči.',
+      'BlinQ Prediction':'BlinQ predikcia','Prime predictions':'LOCKS','LOCKS predictions':'LOCKS','TOP predictions':'TOP','Value predictions':'Value','Štvorhra':'Štvorhra','Esá':'Esá','Sety / hry':'Sety / hry','Výsledky':'Výsledky',
       'LANGUAGE':'JAZYK','Live model':'Live model','Production feed':'Produkčný feed','This data is provided for informational and analytical purposes only. Powered by BackstageTalks Statistical Engine.':'Tieto dáta slúžia iba na informačné a analytické účely. Powered by BackstageTalks Statistical Engine.',
       'More published predictions':'Viac publikovaných predikcií','Full card details':'Kompletné detaily karty','See all access':'Prístup ku všetkým predikciám','View membership options →':'Zobraziť možnosti členstva →','UNLOCK MORE WITH BLINQ':'ODOMKNI VIAC S BLINQ',
       'Tennis insights for a smarter tomorrow.':'Tenisové dáta pre lepšie rozhodnutia.','COMMUNITY':'KOMUNITA','Join our Telegram Community':'Pridaj sa do Telegram komunity','News · Predictions · Discussions':'Novinky · Predikcie · Diskusie','JOIN':'PRIDAŤ SA','Premium Predictions':'Prémiové predikcie','Higher value. Better decisions.':'Vyššia hodnota. Lepšie rozhodnutia.','OPEN':'OTVORIŤ','RESULTS & STATS':'VÝSLEDKY A ŠTATISTIKY','Track performance':'Sleduj výkonnosť','Transparent. Verified.':'Transparentné. Overené.','VIEW':'ZOBRAZIŤ','Data. Analysis.':'Dáta. Analýza.','Better Decisions.':'Lepšie rozhodnutia.','Advanced tennis intelligence for informed players.':'Pokročilá tenisová analytika pre informované rozhodnutia.','Join the BlinQ':'Pridaj sa do BlinQ','Telegram Community':'Telegram komunity','Track performance.':'Sleduj výkonnosť.','Stay informed.':'Maj prehľad.','Transparent model results and published statistics.':'Transparentné výsledky modelu a publikované štatistiky.','SEE RESULTS':'VÝSLEDKY','BLINQ NEWS':'BLINQ NOVINKY','Updates & releases':'Novinky a aktualizácie','Product news and new features.':'Novinky produktu a nové funkcie.','BLINQ PARTNER':'BLINQ PARTNER','Your campaign.':'Tvoja kampaň.','Your message.':'Tvoja správa.','Assign a campaign, image, link and schedule in Admin.':'V Adminovi nastav kampaň, obrázok, odkaz a časovanie.',
       'Incorrect email or password.':'Nesprávny e-mail alebo heslo.','An account with this email already exists.':'Účet s týmto e-mailom už existuje.','Choose a stronger password with at least eight characters.':'Zvoľ silnejšie heslo s minimálne ôsmimi znakmi.','Enter a valid email address.':'Zadaj platnú e-mailovú adresu.','Too many attempts. Try again later.':'Príliš veľa pokusov. Skús to neskôr.','This account has been disabled.':'Tento účet bol deaktivovaný.','Verify your email before opening the BlinQ workspace.':'Pred otvorením BlinQ over svoj e-mail.','Your session expired. Sign in again.':'Tvoja relácia vypršala. Prihlás sa znova.','Your session is no longer valid. Sign in again.':'Tvoja relácia už nie je platná. Prihlás sa znova.',
       '✓ Email verified':'✓ E-mail overený','! Email not verified':'! E-mail nie je overený','! Legacy admin · verify email':'! Legacy admin · over e-mail','← Dashboard':'← Prehľad','Loading current model predictions…':'Načítavam aktuálne predikcie modelu…','Data could not be refreshed. Please try again.':'Dáta sa nepodarilo obnoviť. Skús to znova.','Published data is older than 12 hours. Check prediction creation times before evaluating them.':'Publikované dáta sú staršie ako 12 hodín. Pred vyhodnotením skontroluj čas vytvorenia predikcií.','Managed manually':'Spravované manuálne','Production feed':'Produkčný feed','Production':'Produkcia','Member':'Člen','BlinQ User':'Používateľ BlinQ',
-      'ACCA Prediction':'ACCA','Value Prediction':'Value predikcia','Ace / DF Prediction':'Predikcia es / dvojchýb','Set / Game Prediction':'Predikcia setu / hry','TOP Prediction':'TOP predikcia','Sets Prediction':'Predikcia setov','Games Prediction':'Predikcia hier','Ace / DF Prediction detail':'Predikcia es / dvojchýb','Prediction':'Predikcia','Prediction only · no odds':'Predikcia bez kurzu','Baseline':'Základ','Gap':'Rozdiel','Score':'Skóre','Opponent prediction':'Predikcia súpera','Data':'Dáta','games':'hier','proj.':'proj.','MODEL':'MODEL','VERY HIGH':'VEĽMI VYSOKÁ','HIGH':'VYSOKÁ','MEDIUM':'STREDNÁ','LOW':'NÍZKA','PREDICTION':'PREDIKCIA',
+      'LOCKS Prediction':'LOCKS','Value Prediction':'Value predikcia','Ace / DF Prediction':'Predikcia es / dvojchýb','Set / Game Prediction':'Predikcia setu / hry','TOP Prediction':'TOP predikcia','Sets Prediction':'Predikcia setov','Games Prediction':'Predikcia hier','Ace / DF Prediction detail':'Predikcia es / dvojchýb','Prediction':'Predikcia','Prediction only · no odds':'Predikcia bez kurzu','Baseline':'Základ','Gap':'Rozdiel','Score':'Skóre','Opponent prediction':'Predikcia súpera','Data':'Dáta','games':'hier','proj.':'proj.','MODEL':'MODEL','VERY HIGH':'VEĽMI VYSOKÁ','HIGH':'VYSOKÁ','MEDIUM':'STREDNÁ','LOW':'NÍZKA','PREDICTION':'PREDIKCIA',
       'No published predictions are available in this section yet.':'V tejto sekcii zatiaľ nie sú dostupné publikované predikcie.','Data not connected':'Dáta nie sú pripojené','No demo or fabricated predictions are shown.':'Nezobrazujú sa žiadne demo ani vymyslené predikcie.',
       'Entry access to the BlinQ workspace.':'Základný prístup do BlinQ.','Start with BlinQ':'Začni s BlinQ','Core predictions':'Hlavné predikcie','Core predictions + expanded daily board.':'Hlavné predikcie a rozšírený denný prehľad.','Advanced analytics':'Pokročilá analytika','Expanded analytical access for users who follow more matches and context.':'Rozšírený analytický prístup pre používateľov, ktorí sledujú viac zápasov a kontextu.','Maximum public access':'Najvyšší verejný prístup','The highest publicly available BlinQ tier.':'Najvyššia verejne dostupná úroveň BlinQ.','Private all-access':'Súkromný plný prístup','Lifetime access · All BlinQ features. Private top-tier access for selected members.':'Doživotný prístup · Všetky funkcie BlinQ. Súkromná najvyššia úroveň pre vybraných členov.','Choose Rookie':'Vybrať Rookie','Upgrade to PRO':'Prejsť na PRO','Choose Elite':'Vybrať Elite','Choose Legend':'Vybrať Legend',
       'Tournament':'Turnaj','Market':'Trh','Prediction pick':'Predikcia','Pred.':'Pred.','Opponent prediction':'Predikcia súpera','Overall sample':'Celková vzorka','Surface sample':'Vzorka na povrchu','Avg Odds':'Priem. kurz','Sample':'Vzorka','Accuracy':'Presnosť','Log loss':'Log loss','Brier score':'Brier skóre','Published and scored':'Publikované a vyhodnotené','filtered settled sample':'filtrovaná vyhodnotená vzorka','no issued odds':'bez publikovaných kurzov','flat 1u on issued odds':'výpočet pri 1u na publikovaných kurzoch','profit · flat 1u stake':'zisk · výpočet pri 1u','settled published rows':'vyhodnotené publikované záznamy','Production artifact':'Produkčný artefakt','Chronological holdout':'Chronologický holdout','Evaluation report':'Vyhodnocovací report','Negative is better':'Záporné je lepšie','Data window':'Dátové obdobie','Model':'Model',
@@ -389,12 +389,12 @@
       'Prihlás sa do svojho analytického priestoru':'Přihlas se do svého analytického prostoru','Súhlasím s':'Souhlasím s','a beriem na vedomie':'a beru na vědomí','Telegram prezývka':'Telegram přezdívka','Zadaj svoj e-mail':'Zadej svůj e-mail','Heslo':'Heslo','Zadaj svoje heslo':'Zadej své heslo','Zobraziť':'Zobrazit','Podmienkami používania':'Podmínkami používání','Ochranu súkromia':'Ochranu soukromí',
       'Prihlásiť sa':'Přihlásit se','Vytvoriť účet':'Vytvořit účet','Zabudnuté heslo':'Zapomenuté heslo','Poslať overovací e-mail znova':'Poslat ověřovací e-mail znovu','Súkromie a cookies':'Soukromí a cookies','Viac o cookies':'Více o cookies','Iba nevyhnutné':'Pouze nezbytné','Povoliť analytiku':'Povolit analytiku',
       'Zavrieť účet':'Zavřít účet','Analýza zápasu':'Analýza zápasu','Zavrieť detail':'Zavřít detail','Naša predikcia':'Naše predikce','Detail →':'Detail →','TOP a VALUE predikcie v jednom rýchlom dátovom boarde.':'TOP a VALUE predikce v jednom rychlém datovém přehledu.',
-      'Skip to content':'Přeskočit na obsah','Dashboard':'Přehled','Prime Predictions':'ACCA','Comebacks':'ACCA','ACCA':'ACCA','TOP Predictions':'TOP','Value Predictions':'Value','Doubles':'Čtyřhra','Ace Predictions':'Esa','S/G Predictions':'Sety / hry','Results':'Výsledky','Plans':'Plány','Level':'Úroveň','Remaining':'Zbývá','Account':'Účet','Account & membership':'Účet a členství','Profile, access and plans':'Profil, přístup a plány','Sign out':'Odhlásit se','End this session':'Ukončit tuto relaci',
+      'Skip to content':'Přeskočit na obsah','Dashboard':'Přehled','Prime Predictions':'LOCKS','Comebacks':'LOCKS','LOCKS':'LOCKS','TOP Predictions':'TOP','Value Predictions':'Value','Doubles':'Čtyřhra','Ace Predictions':'Esa','S/G Predictions':'Sety / hry','Results':'Výsledky','Plans':'Plány','Level':'Úroveň','Remaining':'Zbývá','Account':'Účet','Account & membership':'Účet a členství','Profile, access and plans':'Profil, přístup a plány','Sign out':'Odhlásit se','End this session':'Ukončit tuto relaci',
       'Sign in to your analytics workspace':'Přihlas se do svého analytického prostoru','Get access':'Získej přístup','Restore your access':'Obnov svůj přístup','Set a new password':'Nastav nové heslo',
       'Welcome back.':'Vítej zpět.','Sign in to your tennis intelligence workspace.':'Přihlas se do svého tenisového analytického prostoru.','Create your BlinQ account.':'Vytvoř si účet BlinQ.','Create an account to access your BlinQ workspace.':'Vytvoř si účet a získej přístup do BlinQ.','Restore access.':'Obnov přístup.','We will send a password recovery link to your email.':'Na e-mail ti pošleme odkaz pro obnovu hesla.','Set a new password.':'Nastav nové heslo.','Choose a password with at least eight characters.':'Zvol heslo s minimálně osmi znaky.','Email':'E-mail','Password':'Heslo','Enter your email':'Zadej svůj e-mail','Enter your password':'Zadej své heslo','Show':'Zobrazit','Hide':'Skrýt','Show password':'Zobrazit heslo','Hide password':'Skrýt heslo','Sign in':'Přihlásit se','Create account':'Vytvořit účet','Back to sign in':'Zpět na přihlášení','Forgot password':'Zapomenuté heslo','Resend verification email':'Poslat ověřovací e-mail znovu','Send recovery link':'Poslat odkaz pro obnovu','Save password':'Uložit heslo',
       'Your account':'Tvůj účet','YOUR ACCOUNT':'TVŮJ ÚČET','CURRENT ACCESS':'AKTUÁLNÍ PŘÍSTUP','Email verified':'E-mail ověřen','Email not verified':'E-mail není ověřen','Telegram nick':'Telegram přezdívka','Avatar style':'Typ avatara','Default':'Výchozí','Male':'Muž','Female':'Žena','Save profile':'Uložit profil','Reset password':'Obnovit heslo','BLINQ MEMBERSHIP':'BLINQ ČLENSTVÍ','Available plans':'Dostupné plány','Current plan':'Aktuální plán','CURRENT PLAN':'AKTUÁLNÍ PLÁN','INVITE ONLY':'JEN NA POZVÁNKU','Invite only':'Jen na pozvánku','Request invite':'Požádat o pozvánku','Lifetime access':'Doživotní přístup','Active':'Aktivní','No active access':'Bez aktivního přístupu','Rookie Trial':'Rookie','Lifetime':'Doživotně','Active membership':'Aktivní členství','Expired':'Platnost skončila','Access':'Přístup','Validity':'Platnost','Member since':'Člen od','Security':'Zabezpečení','Verified email':'Ověřený e-mail','Verification required':'Vyžaduje se ověření',
       'Refresh':'Obnovit','Auto-refresh on':'Automatické obnovení zapnuto','picks':'predikcí','published':'publikovaných','settled':'vyhodnocených','See more':'Zobrazit více','See more →':'Zobrazit více →','All Tours':'Všechny okruhy','All Tournaments':'Všechny turnaje','All Surfaces':'Všechny povrchy','All Confidence':'Všechny úrovně jistoty','Unlock this pick':'Odemkni tuto predikci','Upgrade to unlock →':'Upgrade pro odemknutí →','Odds':'Kurz','Model edge':'Výhoda modelu','Category':'Kategorie','All published':'Všechny publikované','Tour':'Okruh','Surface':'Povrch','Period':'Období','All time':'Celé období','24 hours':'24 hodin','7 days':'7 dní','30 days':'30 dní','90 days':'90 dní','Date':'Datum','Match':'Zápas','Pick':'Predikce','Probability':'Pravděpodobnost','Result':'Výsledek','Units':'Jednotky','WON':'VÝHRA','LOST':'PROHRA','VOID':'VOID','Record':'Bilance','Hit rate':'Úspěšnost','Vyhodnotené predikcie':'Vyhodnocené predikce','TENNIS INTELLIGENCE':'TENISOVÁ ANALYTIKA','MATCH WINNER':'VÍTĚZ ZÁPASU','CONFIDENCE FIRST':'JISTOTA NA PRVNÍM MÍSTĚ','VALUE EDGE':'VALUE VÝHODA','SETTLED PICKS':'VYHODNOCENÉ PREDIKCE','BLINQ MEMBERS':'BLINQ ČLENSTVÍ','LEARN':'INFO','How BlinQ Works':'Jak funguje BlinQ','Methodology':'Metodika','Model & Data':'Model a data','Responsible Use':'Zodpovědné používání','BlinQ Prediction':'BlinQ predikce','LANGUAGE':'JAZYK',
-      'Tennis insights for a smarter tomorrow.':'Tenisová data pro lepší rozhodování.','COMMUNITY':'KOMUNITA','Join our Telegram Community':'Přidej se do Telegram komunity','News · Predictions · Discussions':'Novinky · Predikce · Diskuse','JOIN':'PŘIDAT SE','Premium Predictions':'Prémiové predikce','Higher value. Better decisions.':'Vyšší hodnota. Lepší rozhodnutí.','OPEN':'OTEVŘÍT','RESULTS & STATS':'VÝSLEDKY A STATISTIKY','Track performance':'Sleduj výkonnost','Transparent. Verified.':'Transparentní. Ověřené.','VIEW':'ZOBRAZIT','Data. Analysis.':'Data. Analýza.','Better Decisions.':'Lepší rozhodnutí.','Advanced tennis intelligence for informed players.':'Pokročilá tenisová analytika pro informovaná rozhodnutí.','Join the BlinQ':'Přidej se do BlinQ','Telegram Community':'Telegram komunity','Track performance.':'Sleduj výkonnost.','Stay informed.':'Měj přehled.','Transparent model results and published statistics.':'Transparentní výsledky modelu a publikované statistiky.','SEE RESULTS':'VÝSLEDKY','✓ Email verified':'✓ E-mail ověřen','! Email not verified':'! E-mail není ověřen','← Dashboard':'← Přehled','Loading current model predictions…':'Načítám aktuální predikce modelu…','Data could not be refreshed. Please try again.':'Data se nepodařilo obnovit. Zkus to znovu.','Published data is older than 12 hours. Check prediction creation times before evaluating them.':'Publikovaná data jsou starší než 12 hodin. Před vyhodnocením zkontroluj čas vytvoření predikcí.','ACCA Prediction':'ACCA','Value Prediction':'Value predikce','Ace / DF Prediction':'Esa / dvojchyby','Set / Game Prediction':'Predikce setu / hry','TOP Prediction':'TOP predikce','Prediction only · no odds':'Predikce bez kurzu','VERY HIGH':'VELMI VYSOKÁ','HIGH':'VYSOKÁ','MEDIUM':'STŘEDNÍ','LOW':'NÍZKÁ','PROJECTION':'PREDIKCE','No published predictions are available in this section yet.':'V této sekci zatím nejsou dostupné publikované predikce.','Data not connected':'Data nejsou připojena','No demo or fabricated predictions are shown.':'Nezobrazují se žádné demo ani vymyšlené predikce.',
+      'Tennis insights for a smarter tomorrow.':'Tenisová data pro lepší rozhodování.','COMMUNITY':'KOMUNITA','Join our Telegram Community':'Přidej se do Telegram komunity','News · Predictions · Discussions':'Novinky · Predikce · Diskuse','JOIN':'PŘIDAT SE','Premium Predictions':'Prémiové predikce','Higher value. Better decisions.':'Vyšší hodnota. Lepší rozhodnutí.','OPEN':'OTEVŘÍT','RESULTS & STATS':'VÝSLEDKY A STATISTIKY','Track performance':'Sleduj výkonnost','Transparent. Verified.':'Transparentní. Ověřené.','VIEW':'ZOBRAZIT','Data. Analysis.':'Data. Analýza.','Better Decisions.':'Lepší rozhodnutí.','Advanced tennis intelligence for informed players.':'Pokročilá tenisová analytika pro informovaná rozhodnutí.','Join the BlinQ':'Přidej se do BlinQ','Telegram Community':'Telegram komunity','Track performance.':'Sleduj výkonnost.','Stay informed.':'Měj přehled.','Transparent model results and published statistics.':'Transparentní výsledky modelu a publikované statistiky.','SEE RESULTS':'VÝSLEDKY','✓ Email verified':'✓ E-mail ověřen','! Email not verified':'! E-mail není ověřen','← Dashboard':'← Přehled','Loading current model predictions…':'Načítám aktuální predikce modelu…','Data could not be refreshed. Please try again.':'Data se nepodařilo obnovit. Zkus to znovu.','Published data is older than 12 hours. Check prediction creation times before evaluating them.':'Publikovaná data jsou starší než 12 hodin. Před vyhodnocením zkontroluj čas vytvoření predikcí.','LOCKS Prediction':'LOCKS','Value Prediction':'Value predikce','Ace / DF Prediction':'Esa / dvojchyby','Set / Game Prediction':'Predikce setu / hry','TOP Prediction':'TOP predikce','Prediction only · no odds':'Predikce bez kurzu','VERY HIGH':'VELMI VYSOKÁ','HIGH':'VYSOKÁ','MEDIUM':'STŘEDNÍ','LOW':'NÍZKÁ','PROJECTION':'PREDIKCE','No published predictions are available in this section yet.':'V této sekci zatím nejsou dostupné publikované predikce.','Data not connected':'Data nejsou připojena','No demo or fabricated predictions are shown.':'Nezobrazují se žádné demo ani vymyšlené predikce.',
       'Entry access to the BlinQ workspace.':'Základní přístup do BlinQ.','Start with BlinQ':'Začni s BlinQ','Core predictions':'Hlavní predikce','Core predictions + expanded daily board.':'Hlavní predikce a rozšířený denní přehled.','Advanced analytics':'Pokročilá analytika','Maximum public access':'Nejvyšší veřejný přístup','The highest publicly available BlinQ tier.':'Nejvyšší veřejně dostupná úroveň BlinQ.','Private all-access':'Soukromý plný přístup','Lifetime access · All BlinQ features. Private top-tier access for selected members.':'Doživotní přístup · Všechny funkce BlinQ. Soukromá nejvyšší úroveň pro vybrané členy.','Tournament':'Turnaj','Market':'Trh','Projection pick':'Predikce','Opponent prediction':'Predikce soupeře','Overall sample':'Celkový vzorek','Surface sample':'Vzorek na povrchu','Avg Odds':'Prům. kurz','Sample':'Vzorek','Accuracy':'Přesnost','Brier score':'Brier skóre','Published and scored':'Publikované a vyhodnocené','Data window':'Datové období',
       'TBA':'Bude určeno','ending':'končí'
     }
@@ -448,7 +448,7 @@
   const dashboardPickSectionKeys=['prime','top_daily','value','doubles','ace','sg'];
   const dashboardSectionKeys=[...dashboardPickSectionKeys,'results'];
   const dashboardSectionFallback={
-    prime:{label:'ACCA',panel_id:'predictionsPanel',sidebar_element:'SIDEBAR_PRIME',sidebar_enabled:true,dashboard_enabled:true,dashboard_order:2,preview_limit:5},
+    prime:{label:'LOCKS',panel_id:'predictionsPanel',sidebar_element:'SIDEBAR_PRIME',sidebar_enabled:true,dashboard_enabled:true,dashboard_order:2,preview_limit:5},
     top_daily:{label:'TOP Predictions',panel_id:'topDailyPanel',sidebar_element:'SIDEBAR_TOP_DAILY',sidebar_enabled:true,dashboard_enabled:true,dashboard_order:3,preview_limit:5},
     value:{label:'Value Predictions',panel_id:'valuePanel',sidebar_element:'SIDEBAR_VALUE',sidebar_enabled:true,dashboard_enabled:true,dashboard_order:4,preview_limit:5},
     doubles:{label:'Doubles',panel_id:'doublesPanel',sidebar_element:'SIDEBAR_DOUBLES',sidebar_enabled:true,dashboard_enabled:true,dashboard_order:5,preview_limit:5},
@@ -603,6 +603,8 @@
 
     const runtime=runtimeResult.status==='fulfilled'?runtimeResult.value:null;
     state.uiPublishedRevision=String(runtime?.config_revision||'');
+    state.telegramSendingPublished=verifiedTelegramSending(runtime);
+    state.telegramSendingRuntime=runtime?.runtime_configured===true;
     // "configured" also describes the server's release fallback. Only an
     // explicitly confirmed Azure row is a published admin configuration.
     const storageAvailable=runtime?.storage_available===true;
@@ -677,7 +679,7 @@
     const goatPlan=state.ui.plans.goat||{},goatDays=Number(goatPlan.duration_days);
     state.ui.plans.goat={...goatPlan,lifetime:false,unlimited:false,duration_days:Number.isFinite(goatDays)&&goatDays>0?Math.trunc(goatDays):Math.max(1,Number(state.uiSource?.plans?.goat?.duration_days)||365)};
     state.ui.account_inactivity=mergeConfig({enabled:true,inactive_days:30,warning_days:7,notify_admin:true,notify_user:true,auto_expire_rookie:true},state.ui.account_inactivity||{});
-    // r27: restore PRIME as the public ACCA category. Older published
+    // r27: restore PRIME as the public LOCKS category. Older published
     // runtime configs stored it as globally disabled; migrate that state once.
     const loadedPatch=String(state.ui?.ui_patch||'');
     const loadedPatchNumber=Number((loadedPatch.match(/r(\d+)$/)||[])[1]||0);
@@ -691,9 +693,11 @@
     // Keep internal prime keys and the separate Comeback LIVE Radar unchanged.
     const renameAccaLabel=obj=>{
       if(!obj||typeof obj!=='object')return;
-      if(typeof obj.label==='string')obj.label=obj.label.replace(/Comebacks|COMEBACKS/g,'ACCA');
-      if(obj.content&&typeof obj.content.label==='string')obj.content.label=obj.content.label.replace(/Comebacks|COMEBACKS/g,'ACCA');
+      if(typeof obj.label==='string')obj.label=obj.label.replace(/Comebacks|COMEBACKS|\bACCA\b/g,'LOCKS');
+      if(obj.content&&typeof obj.content.label==='string')obj.content.label=obj.content.label.replace(/Comebacks|COMEBACKS|\bACCA\b/g,'LOCKS');
     };
+    renameAccaLabel(state.ui?.market_rules?.prime);
+    renameAccaLabel(state.ui?.dashboard?.daily_hub?.tabs?.top);
     renameAccaLabel(state.ui?.dashboard?.sections?.prime);
     renameAccaLabel(state.ui?.dashboard?.daily_hub?.tabs?.prime);
     Object.values(state.ui?.elements||{}).forEach(renameAccaLabel);
@@ -1577,8 +1581,8 @@
     const known=signals.filter(item=>item.key!=='stakes').length;
     return {motivation,label:motivation>=3?lcopy('High','Vysoká','Vysoká'):motivation>=1?lcopy('Elevated','Zvýšená','Zvýšená'):lcopy('Neutral','Neutrálna','Neutrální'),signals,known};
   }
-  // Purely informational market trend: never changes BlinQ probability, pick or TOP order.
-  // Only verified, timestamped odds for the same bookmaker/event are plotted.
+  // Informational movement only. A series is one exact provider/book/event,
+  // not a cross-provider comparison or a claim about the issued price.
   function renderMatchMarketTrend(row){
     const label=(en,sk,cz)=>escapeHtml(lcopy(en,sk,cz));
     const noData=label('Verified odds history is not available for this match.','Overená história kurzov pre tento zápas nie je dostupná.','Ověřená historie kurzů pro tento zápas není dostupná.');
@@ -1586,74 +1590,130 @@
     const winnerMarket=row?.match_winner_market&&typeof row.match_winner_market==='object'?row.match_winner_market:{};
     const market=row?.market_movement||betting.market_movement||row?.marq||betting.marq||{};
     const src=market&&typeof market==='object'?market:{};
-    const raw=[src.history,src.points,src.odds_history,betting.odds_history,row?.odds_history,row?.market_odds_history].find(Array.isArray);
-    const preferredBook=String(src.bookmaker||winnerMarket.bookmaker||betting.odds_bookmaker||row?.odds_bookmaker||betting.bookmaker||'').trim();
-    const providerSource=String(src.provider||src.source||winnerMarket.source||betting.odds_source||row?.odds_source||'').trim();
-    const source=preferredBook||providerSource;
+    const embedded=[src.history,src.points,src.odds_history].find(Array.isArray);
+    const raw=embedded||[betting.odds_history,row?.odds_history,row?.market_odds_history].find(Array.isArray);
+    const text=value=>String(value??'').trim();
+    const key=value=>text(value).toLowerCase();
+    const providerKey=value=>{
+      const name=key(value);
+      return ['primary','rapidapi','tennisapi','tennisapi_provider_1'].includes(name)?'tennisapi_provider_1':name;
+    };
+    const uniqueKey=(normalise,...values)=>{
+      const keys=new Set(values.map(normalise).filter(Boolean));
+      return keys.size===1?[...keys][0]:'';
+    };
+    const providerLabel=value=>value==='propline'?'PropLine':value==='tennisapi_provider_1'?'TennisAPI':value;
+    const describeSource=point=>[providerLabel(point.provider),point.book]
+      .filter((value,i)=>value&&(i===0||providerKey(value)!==point.provider)).join(' · ');
+    const stamp=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)?Date.parse(value):NaN;
+    // A verified actual start, when carried by the row, can only tighten the
+    // scheduled cutoff; it cannot re-admit a quote rejected by the schedule.
+    const scheduled=stamp(row?.scheduled_at);
+    const actual=stamp(row?.runtime_actual_started_at??row?.actual_started_at??row?.actual_start_at);
+    const cutoff=Number.isFinite(scheduled)&&Number.isFinite(actual)?Math.min(scheduled,actual):scheduled;
+    const beforeCutoff=time=>Number.isFinite(time)&&Number.isFinite(cutoff)&&time<cutoff;
+    const available=node=>['live','in_play','is_live','isLive','suspended'].every(field=>!(field in node)||node[field]===false)&&(!('active' in node)||node.active===true);
+    const winnerMarketKey=value=>!value||['h2h','match_winner','match winner'].includes(key(value));
     const exact=src.exact_event_id_used===true||src.marq_exact_event_id_used===true||row?.marq_exact_event_id_used===true||src.verified===true||betting.odds_history_verified===true;
-    const selected=String(row?.winner_id||row?.pick_id||'');
-    const side=selected&&selected===String(row?.player1?.id)?1:selected&&selected===String(row?.player2?.id)?2:0;
-    const number=value=>{if(value==null||value==='')return null;const n=Number(value);return Number.isFinite(n)&&n>1&&n<1000?n:null;};
-    const eventId=String(row?.event_id||row?.id||'');
+    const declaredProvider=uniqueKey(providerKey,src.provider,src.source);
+    const conflictingProvider=Boolean(src.provider&&src.source&&!declaredProvider);
+    const declaredBook=text(src.bookmaker);
+    const declaredSourceEvent=text(src.source_event_id??src.provider_event_id);
+    const selected=text(row?.winner_id||row?.pick_id);
+    const side=selected&&selected===text(row?.player1?.id)?1:selected&&selected===text(row?.player2?.id)?2:0;
+    const number=value=>{if(value==null||value===''||typeof value==='boolean')return null;const n=Number(value);return Number.isFinite(n)&&n>1&&n<1000?n:null;};
+    const eventId=text(row?.event_id||row?.id);
+    const sourceEventOf=value=>text(value.source_event_id??value.provider_event_id??value.odds_provider_event_id);
     const points=[];
-    if(exact&&Array.isArray(raw)&&side){
+    if(exact&&Array.isArray(raw)&&eventId&&side&&available(src)&&winnerMarketKey(src.market??src.market_key)&&!conflictingProvider){
       for(const item of raw){
-        if(!item||typeof item!=='object')continue;
-        const rawEvent=item.event_id??item.eventId;
-        if(rawEvent!=null&&String(rawEvent)!==eventId)continue;
-        const book=String(item.bookmaker||item.provider||preferredBook||providerSource||'').trim();
-        if(preferredBook&&book&&preferredBook.toLowerCase()!==book.toLowerCase())continue;
-        const timestamp=Date.parse(item.captured_at||item.timestamp||item.sourceAddTime||item.time||'');
+        if(!item||typeof item!=='object'||!available(item)||!winnerMarketKey(item.market??item.market_key))continue;
+        const rawEvent=text(item.event_id??item.eventId);
+        if(rawEvent?rawEvent!==eventId:!embedded)continue;
+        const explicitProvider=uniqueKey(providerKey,item.provider,item.source,item.odds_source);
+        if((item.provider||item.source||item.odds_source)&&!explicitProvider)continue;
+        const provider=explicitProvider||(embedded?declaredProvider:'');
+        const book=text(item.bookmaker)||(embedded?declaredBook:'');
+        const sourceEvent=sourceEventOf(item)||(embedded?declaredSourceEvent:'');
+        if(!provider||!book||(declaredProvider&&provider!==declaredProvider)||
+           (declaredBook&&key(book)!==key(declaredBook))||
+           (declaredSourceEvent&&sourceEvent!==declaredSourceEvent))continue;
+        const captured=stamp(item.captured_at??item.timestamp??item.sourceAddTime??item.time);
+        const observed=stamp(item.observed_at);
+        const sourceUpdated=stamp(item.source_updated_at);
+        // Plot a proven PropLine source time, not the request or the receipt
+        // clock. The receipt must also predate both cutoffs.
+        const propLine=provider==='propline';
+        if(propLine&&(!beforeCutoff(observed)||!Number.isFinite(sourceUpdated)||
+           sourceUpdated!==captured||observed<sourceUpdated||observed-sourceUpdated>15*60*1000))continue;
+        const timestamp=propLine?sourceUpdated:item.observed_at==null?captured:observed;
+        if(!beforeCutoff(timestamp)||(!propLine&&Number.isFinite(captured)&&timestamp<captured))continue;
+        const storedCutoff=stamp(item.scheduled_cutoff_at);
+        if(propLine&&!Number.isFinite(storedCutoff))continue;
+        if(item.scheduled_cutoff_at!=null&&(!Number.isFinite(storedCutoff)||timestamp>=storedCutoff||
+           (Number.isFinite(observed)&&observed>=storedCutoff)))continue;
         const pick=number(item.pick_odds??item.selected_odds??(side===1?item.odds1??item.od1:item.odds2??item.od2));
         const opponent=number(item.opponent_odds??(side===1?item.odds2??item.od2:item.odds1??item.od1));
-        if(Number.isFinite(timestamp)&&pick!=null&&opponent!=null)points.push({timestamp,pick,opponent,book});
+        if(pick!=null&&opponent!=null)points.push({timestamp,pick,opponent,book,provider,sourceEvent});
       }
     }
 
-    // A freshly published fallback quote is useful immediately even before a
-    // second CLV observation exists. Keep it separate from history unless the
-    // bookmaker identity matches, so different books are never stitched into
-    // a synthetic movement series.
+    // Do not infer the current quote's provider or book from the history
+    // wrapper. A multi-book median is never a particular bookmaker.
     const providerId=Number(winnerMarket.provider_id??betting.provider_id??row?.provider_id);
-    const currentTimestamp=Date.parse(winnerMarket.captured_at||betting.captured_at||row?.captured_at||'');
-    const currentP1=number(winnerMarket.player1_odds);
-    const currentP2=number(winnerMarket.player2_odds);
-    const currentPick=side===1?currentP1:side===2?currentP2:null;
-    const currentOpponent=side===1?currentP2:side===2?currentP1:null;
-    const currentBook=String(winnerMarket.bookmaker||betting.odds_bookmaker||row?.odds_bookmaker||preferredBook||providerSource||'').trim();
-    const currentQuote=Number.isInteger(providerId)&&providerId>0&&Number.isFinite(currentTimestamp)&&currentPick!=null&&currentOpponent!=null
-      ?{timestamp:currentTimestamp,pick:currentPick,opponent:currentOpponent,book:currentBook}
+    const providerById=({1:'tennisapi_provider_1',2:'propline'})[providerId];
+    const currentProvider=uniqueKey(providerKey,providerById,winnerMarket.source,winnerMarket.odds_source,betting.odds_source,row?.odds_source);
+    const currentTime=stamp(winnerMarket.captured_at??betting.captured_at??row?.captured_at);
+    const currentP1=number(winnerMarket.player1_odds),currentP2=number(winnerMarket.player2_odds);
+    const currentPriceBasis=key(winnerMarket.odds_price_basis??betting.odds_price_basis);
+    const currentBook=text(winnerMarket.bookmaker||winnerMarket.odds_bookmaker||betting.odds_bookmaker||row?.odds_bookmaker);
+    const currentSingleBook=currentBook&&key(currentBook)!=='median'&&!currentPriceBasis.includes('median')&&
+      (winnerMarket.odds_bookmaker_count??betting.odds_bookmaker_count??1)===1;
+    let currentQuote=side&&eventId&&providerById&&currentProvider&&beforeCutoff(currentTime)&&currentP1!=null&&currentP2!=null&&
+      available(winnerMarket)&&winnerMarketKey(winnerMarket.market??betting.market)&&
+      (!winnerMarket.event_id||text(winnerMarket.event_id)===eventId)
+      ?{timestamp:currentTime,pick:side===1?currentP1:currentP2,opponent:side===1?currentP2:currentP1,
+        book:currentBook,provider:currentProvider,sourceEvent:sourceEventOf(winnerMarket)||sourceEventOf(betting)}
       :null;
-    if(currentQuote&&(!points.length||!currentBook||points.some(p=>!p.book||p.book.toLowerCase()===currentBook.toLowerCase()))){
-      if(!points.some(p=>p.timestamp===currentQuote.timestamp&&Math.abs(p.pick-currentQuote.pick)<.0001&&Math.abs(p.opponent-currentQuote.opponent)<.0001))points.push(currentQuote);
-    }
 
-    points.sort((a,b)=>a.timestamp-b.timestamp);
-    const book=preferredBook||points[0]?.book||currentBook||'';
-    const series=points.filter((p,i)=>{
-      if(book&&p.book&&p.book.toLowerCase()!==book.toLowerCase())return false;
-      const previous=i?points[i-1]:null;
-      return !previous||p.timestamp!==previous.timestamp||p.book!==previous.book;
-    });
+    const identity=point=>JSON.stringify([point.provider,key(point.book)]);
+    const identities=new Set(points.map(identity));
+    const sourceEvents=new Set(points.map(point=>point.sourceEvent).filter(Boolean));
+    const candidates=identities.size===1&&sourceEvents.size<=1?points:[];
+    const currentSourceTime=stamp(winnerMarket.odds_price_at??betting.odds_price_at);
+    const currentSeriesTime=currentProvider==='propline'?currentSourceTime:currentTime;
+    const comparableCurrent=Boolean(currentQuote&&currentSingleBook&&candidates.length&&
+      identity(currentQuote)===identity(candidates[0])&&beforeCutoff(currentSeriesTime)&&
+      (currentProvider!=='propline'||(currentSourceTime<=currentTime&&currentTime-currentSourceTime<=15*60*1000))&&
+      (sourceEvents.size===0?!currentQuote.sourceEvent:sourceEvents.has(currentQuote.sourceEvent)));
+    if(comparableCurrent)candidates.push({...currentQuote,timestamp:currentSeriesTime});
+
+    // Duplicates agree or the entire instant is unusable, independent of
+    // input order and regardless of whether a conflicting point was issued.
+    const byTime=new Map();
+    const conflicts=new Set();
+    for(const point of candidates){
+      const previous=byTime.get(point.timestamp);
+      if(previous&&(previous.pick!==point.pick||previous.opponent!==point.opponent))conflicts.add(point.timestamp);
+      else if(!previous)byTime.set(point.timestamp,point);
+    }
+    const series=[...byTime.values()].filter(point=>!conflicts.has(point.timestamp)).sort((a,b)=>a.timestamp-b.timestamp);
+    if(comparableCurrent&&conflicts.has(currentSeriesTime))currentQuote=null;
     const pickName=String(row?.winner_id)===String(row?.player1?.id)?row?.player1?.name:row?.player2?.name;
     const opponentName=String(row?.winner_id)===String(row?.player1?.id)?row?.player2?.name:row?.player1?.name;
     const heading='<div class="market-trend-heading"><div><small>MARKET INTELLIGENCE</small><h3>'+label('Market trend','Trend trhu','Trend trhu')+'</h3></div></div>';
-    const caveat='<p class="market-trend-note">'+label('Information only · market movement does not change the BlinQ prediction. CLV is final only after market close.','Iba informatívne · pohyb trhu nemení predikciu BlinQ. Finálne CLV poznáme až po uzavretí trhu.','Pouze informativně · pohyb trhu nemění predikci BlinQ. Finální CLV známe až po uzavření trhu.')+'</p>';
+    const caveat='<p class="market-trend-note">'+label('Information only · movement between observations, not the closing value of the issued prediction.','Iba informatívne · pohyb medzi meraniami, nie CLV vydanej predikcie.','Pouze informativně · pohyb mezi měřeními, nikoli CLV vydané predikce.')+'</p>';
     if(series.length<2){
-      // Prefer the verified current source while a distinct CLV source has
-      // fewer than two observations. Never relabel a PropLine price as API Pro.
+      // An independently verified quote may stand alone; never use its
+      // bookmaker or provider label for an unrelated history series.
       const quote=currentQuote||series[0];
       if(!quote)return '<section class="market-trend-panel">'+heading+'<div class="market-trend-empty">'+noData+'</div>'+caveat+'</section>';
       const when=new Date(quote.timestamp).toLocaleString(contentLocale()==='en'?'en-GB':contentLocale()==='cs'?'cs-CZ':'sk-SK',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-      const sourceText=escapeHtml(quote.book||source||label('verified source','overený zdroj','ověřený zdroj'));
-      return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status neutral">'+label('Verified current quote','Overený aktuálny kurz','Ověřený aktuální kurz')+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+quote.pick.toFixed(2)+'</strong></span><span>'+label('Opponent','Súper','Soupeř')+': <strong>'+quote.opponent.toFixed(2)+'</strong></span></div><div class="market-trend-source">'+sourceText+' · '+escapeHtml(when)+'</div><div class="market-trend-empty">'+label('A second verified snapshot is needed to draw the CLV trend.','Na vykreslenie CLV trendu potrebujeme druhý overený snapshot.','Pro vykreslení CLV trendu potřebujeme druhý ověřený snapshot.')+'</div>'+caveat+'</section>';
+      const sourceText=escapeHtml(describeSource(quote));
+      return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status neutral">'+label('Verified current quote','Overený aktuálny kurz','Ověřený aktuální kurz')+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+quote.pick.toFixed(2)+'</strong></span><span>'+label('Opponent','Súper','Soupeř')+': <strong>'+quote.opponent.toFixed(2)+'</strong></span></div><div class="market-trend-source">'+sourceText+' · '+escapeHtml(when)+'</div><div class="market-trend-empty">'+label('A second verified observation is needed to draw the market trend.','Na vykreslenie trendu potrebujeme druhý overený záznam.','Pro vykreslení trendu potřebujeme druhý ověřený záznam.')+'</div>'+caveat+'</section>';
     }
     const first=series[0],last=series[series.length-1];
     const pctMove=(last.pick/first.pick-1)*100;
-    const kickoff=Date.parse(row?.scheduled_at||'');
-    const nearClose=Number.isFinite(kickoff)&&last.timestamp<kickoff&&
-      kickoff-last.timestamp<=90*60*1000&&last.timestamp>first.timestamp;
-    const clvProxy=nearClose?(first.pick/last.pick-1)*100:null;
     const direction=pctMove>3?'against':pctMove< -3?'toward':'neutral';
     const status=direction==='against'?label('Market moving against pick','Trh ide proti picku','Trh jde proti tipu'):direction==='toward'?label('Market supporting pick','Trh podporuje pick','Trh podporuje tip'):label('No significant movement','Bez výrazného pohybu','Bez výrazného pohybu');
     const all=series.flatMap(p=>[p.pick,p.opponent]),min=Math.min(...all),max=Math.max(...all),pad=Math.max(.08,(max-min)*.16),lo=Math.max(1.01,min-pad),hi=max+pad;
@@ -1663,11 +1723,10 @@
     const date=ts=>new Date(ts).toLocaleString(contentLocale()==='en'?'en-GB':contentLocale()==='cs'?'cs-CZ':'sk-SK',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
     const chart='<svg class="market-trend-chart" role="img" aria-label="'+label('Verified bookmaker odds over time','Overený vývoj kurzov v čase','Ověřený vývoj kurzů v čase')+'" viewBox="0 0 730 194" preserveAspectRatio="xMidYMid meet"><path d="M32 18V160H698" fill="none" stroke="#416158" stroke-width="1"/><path d="'+path('pick')+'" fill="none" stroke="#7cf2bc" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="'+path('opponent')+'" fill="none" stroke="#f8b16f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="'+x(last).toFixed(1)+'" cy="'+y(last.pick).toFixed(1)+'" r="4" fill="#7cf2bc"/><circle cx="'+x(last).toFixed(1)+'" cy="'+y(last.opponent).toFixed(1)+'" r="4" fill="#f8b16f"/><text x="32" y="182" fill="#91aea4" font-size="12">'+escapeHtml(date(first.timestamp))+'</text><text x="698" y="182" text-anchor="end" fill="#91aea4" font-size="12">'+escapeHtml(date(last.timestamp))+'</text></svg>';
     const odds=v=>v.toFixed(2);
-    const clvHtml=clvProxy==null?'':'<div class="market-trend-source"><strong>'+label('Observed CLV proxy','Pozorované CLV (proxy)','Pozorované CLV (proxy)')+': '+(clvProxy>=0?'+':'')+clvProxy.toFixed(1)+'%</strong> · '+label('Last observed quote ≤90 min before start, not official close or placed-bet CLV.','Posledné meranie do 90 min pred štartom; nejde o oficiálny closing kurz ani CLV podanej stávky.','Poslední měření do 90 min před startem; nejde o oficiální closing kurz ani CLV podané sázky.')+'</div>';
-    const separateQuote=currentQuote&&currentBook&&book&&currentBook.toLowerCase()!==book.toLowerCase()
-      ?'<div class="market-trend-source">'+label('Other verified source (not mixed into CLV)','Iný overený zdroj (nezmiešaný do CLV)','Jiný ověřený zdroj (nezamíchaný do CLV)')+': '+escapeHtml(currentBook)+' · '+label('Pick odds','Kurz picku','Kurz tipu')+' '+odds(currentQuote.pick)+'</div>'
+    const separateQuote=currentQuote&&!comparableCurrent
+      ?'<div class="market-trend-source">'+label('Other verified source (not mixed into the trend)','Iný overený zdroj (nezmiešaný do trendu)','Jiný ověřený zdroj (nezamíchaný do trendu)')+': '+escapeHtml(describeSource(currentQuote))+' · '+label('Pick odds','Kurz picku','Kurz tipu')+' '+odds(currentQuote.pick)+'</div>'
       :'';
-    return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status '+direction+'">'+status+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+odds(first.pick)+' → '+odds(last.pick)+'</strong></span><span class="market-trend-change '+direction+'">'+(pctMove>0?'+':'')+pctMove.toFixed(1)+'%</span></div><div class="market-trend-legend"><span><i class="pick"></i>'+escapeHtml(pickName||'Pick')+'</span><span><i class="opponent"></i>'+escapeHtml(opponentName||'Opponent')+'</span></div>'+chart+'<div class="market-trend-source">'+escapeHtml(src.provider==='propline'?'PropLine · '+book:book||source||'')+' · '+series.length+' '+label('observations','meraní','měření')+'</div>'+clvHtml+separateQuote+caveat+'</section>';
+    return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status '+direction+'">'+status+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+odds(first.pick)+' → '+odds(last.pick)+'</strong></span><span class="market-trend-change '+direction+'">'+(pctMove>0?'+':'')+pctMove.toFixed(1)+'%</span></div><div class="market-trend-legend"><span><i class="pick"></i>'+escapeHtml(pickName||'Pick')+'</span><span><i class="opponent"></i>'+escapeHtml(opponentName||'Opponent')+'</span></div>'+chart+'<div class="market-trend-source">'+escapeHtml(describeSource(first))+' · '+series.length+' '+label('observations','meraní','měření')+'</div>'+separateQuote+caveat+'</section>';
   }
   function renderMotivationPanel(row){
     const match=normalize(row),m1=motivationContext(row,1),m2=motivationContext(row,2);
@@ -1733,7 +1792,7 @@
     host.dataset.kpiCount=String(visibleSettings.length);
     const captionSettings=dashboardKpiCaptionSettings();
     const rows=dashboardDailyRows();
-    // A published bet may occur in both TOP / ACCA and again in SEE ALL.
+    // A published bet may occur in both TOP / LOCKS and again in SEE ALL.
     // Read the server's unique total from all eight actual markets, never
     // count SEE ALL as a ninth category and never use only visible TOP rows.
     const personalTotal=state.feed?.entitlements?.member_daily_pick_count;
@@ -2163,7 +2222,7 @@
       else{list.innerHTML=`<div class="insight-feed-empty insight-feed-offline"><i>!</i><strong>${escapeHtml(uiCopy('private_feed.info_title_offline',lcopy('Premium Info temporarily unavailable','Premium Info je dočasne nedostupné','Premium Info je dočasně nedostupné')))}</strong><p>${escapeHtml(infoCopy)}</p></div>`;}
       return;
     }
-    if(!rows.length){const set2Empty=channel==='live'&&state.liveRadarTab==='set2';const msg=filter==='unread'?lcopy('You have read everything.','Všetko máš prečítané.','Všechno máš přečtené.'):filter==='pinned'?lcopy('No pinned messages yet.','Zatiaľ nemáš pripnuté správy.','Zatím nemáš připnuté zprávy.'):set2Empty?lcopy('No eligible set-2 candidate is active right now.','Momentálne nie je aktívny žiadny kvalifikovaný kandidát pre 2. set.','Momentálně není aktivní žádný kvalifikovaný kandidát pro 2. set.'):channel==='live'?lcopy('No LIVE signal is active right now.','Momentálne nie je aktívny žiadny LIVE signál.','Momentálně není aktivní žádný LIVE signál.'):channel==='project'?lcopy('No project messages yet.','V tejto projektovej skupine zatiaľ nie sú žiadne správy.','V této projektové skupině zatím nejsou žádné zprávy.'):lcopy('No messages for your membership yet.','Pre tvoju úroveň zatiaľ nie sú žiadne správy.','Pro tvoji úroveň zatím nejsou žádné zprávy.');const emptyDetail=set2Empty?lcopy('The set-2 radar waits for an eligible ACCA candidate after a lost first set; a real live set-2 price is shown when the provider offers it.','Radar 2. setu čaká na kvalifikovaného ACCA kandidáta po prehratom 1. sete; reálny LIVE kurz na 2. set zobrazí, keď ho provider ponúkne.','Radar 2. setu čeká na kvalifikovaného ACCA kandidáta po prohraném 1. setu; reálný LIVE kurz na 2. set zobrazí, když ho provider nabídne.'):channel==='live'?lcopy('WATCH candidates and confirmed comeback signals will appear here.','WATCH kandidáti a potvrdené comeback signály sa zobrazia tu.','WATCH kandidáti a potvrzené comeback signály se zobrazí zde.'):lcopy('Important BlinQ updates and private member notes will appear here.','Dôležité BlinQ informácie a súkromné správy pre členov sa zobrazia tu.','Důležité BlinQ informace a soukromé zprávy pro členy se zobrazí zde.');list.innerHTML=radarPanel+`<div class="insight-feed-empty"><i>✦</i><strong>${escapeHtml(msg)}</strong><p>${escapeHtml(emptyDetail)}</p></div>`;return;}
+    if(!rows.length){const set2Empty=channel==='live'&&state.liveRadarTab==='set2';const msg=filter==='unread'?lcopy('You have read everything.','Všetko máš prečítané.','Všechno máš přečtené.'):filter==='pinned'?lcopy('No pinned messages yet.','Zatiaľ nemáš pripnuté správy.','Zatím nemáš připnuté zprávy.'):set2Empty?lcopy('No eligible set-2 candidate is active right now.','Momentálne nie je aktívny žiadny kvalifikovaný kandidát pre 2. set.','Momentálně není aktivní žádný kvalifikovaný kandidát pro 2. set.'):channel==='live'?lcopy('No LIVE signal is active right now.','Momentálne nie je aktívny žiadny LIVE signál.','Momentálně není aktivní žádný LIVE signál.'):channel==='project'?lcopy('No project messages yet.','V tejto projektovej skupine zatiaľ nie sú žiadne správy.','V této projektové skupině zatím nejsou žádné zprávy.'):lcopy('No messages for your membership yet.','Pre tvoju úroveň zatiaľ nie sú žiadne správy.','Pro tvoji úroveň zatím nejsou žádné zprávy.');const emptyDetail=set2Empty?lcopy('The set-2 radar waits for an eligible LOCKS candidate after a lost first set; a real live set-2 price is shown when the provider offers it.','Radar 2. setu čaká na kvalifikovaného LOCKS kandidáta po prehratom 1. sete; reálny LIVE kurz na 2. set zobrazí, keď ho provider ponúkne.','Radar 2. setu čeká na kvalifikovaného LOCKS kandidáta po prohraném 1. setu; reálný LIVE kurz na 2. set zobrazí, když ho provider nabídne.'):channel==='live'?lcopy('WATCH candidates and confirmed comeback signals will appear here.','WATCH kandidáti a potvrdené comeback signály sa zobrazia tu.','WATCH kandidáti a potvrzené comeback signály se zobrazí zde.'):lcopy('Important BlinQ updates and private member notes will appear here.','Dôležité BlinQ informácie a súkromné správy pre členov sa zobrazia tu.','Důležité BlinQ informace a soukromé zprávy pro členy se zobrazí zde.');list.innerHTML=radarPanel+`<div class="insight-feed-empty"><i>✦</i><strong>${escapeHtml(msg)}</strong><p>${escapeHtml(emptyDetail)}</p></div>`;return;}
     list.innerHTML=radarPanel+rows.map(item=>{const link=safeLink(item.link,'');return `<article class="insight-feed-item ${item.read?'is-read':'is-unread'} priority-${escapeHtml(item.priority||'normal')}" data-insight-id="${escapeHtml(item.id)}"><div class="insight-feed-icon ${isLiveInsight(item)?'':'is-blinq-info'} type-${escapeHtml(item.type||'insight')}">${isLiveInsight(item)?escapeHtml(insightTypeIcon(item.type)):'<img class="insight-feed-brand" src="/assets/blinq_favi.png" alt="" loading="lazy" decoding="async">'}</div><div class="insight-feed-content"><header><div><span>${escapeHtml(insightTypeLabel(item.type))}</span>${item.pinned?'<b>PRIPNUTÉ</b>':''}${!item.read?'<em>NEW</em>':''}</div><time>${escapeHtml(item.created_at?fmtDate(item.created_at)+' · '+fmtTime(item.created_at):'')}</time></header>${item.title?`<h3>${escapeHtml(item.title)}</h3>`:''}${item.body?`<p>${escapeHtml(item.body)}</p>`:''}${window.BlinqInsightMedia.gallery(item.media_ids)}<footer><small>${escapeHtml(insightAudienceText(item.levels))}</small>${item.match_id?`<button type="button" data-insight-match="${escapeHtml(item.match_id)}">${escapeHtml(item.link_label||lcopy('Open match','Otvoriť zápas','Otevřít zápas'))}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5"></path></svg></button>`:link?`<a href="${escapeHtml(link)}" ${isExternalLink(link)?'target="_blank" rel="noopener"':''}>${escapeHtml(item.link_label||lcopy('Open','Otvoriť','Otevřít'))}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5"></path></svg></a>`:''}</footer></div></article>`;}).join('');
     window.BlinqInsightMedia.loadImages(list);
   }
@@ -2488,7 +2547,7 @@
     const source=(Array.isArray(rows)?rows:[]).filter(offerSurfaceEligible);
     const probability=row=>marketProbability(row)??-1;
     const odds=row=>{const value=Number(row?.odds??row?.betting?.odds);return Number.isFinite(value)?value:0;};
-    // ACCA has two jobs: surface attractive pre-match picks and keep the
+    // LOCKS has two jobs: surface attractive pre-match picks and keep the
     // full favourite pool available to Comeback Radar. Re-rank display only.
     // First five favour >=80% candidates with playable prices; the remaining
     // five (and everything below them) retain probability-first ordering.
@@ -2549,7 +2608,7 @@
     });
   }
   function dailyHubTabLabel(tab){
-    return {daily:'TOP',prime:'ACCA',value:'VALUE',ace:lcopy('ACES','ESÁ','ESA'),ace_winner:lcopy('MORE ACES','VIAC ES','VÍCE ES'),double_faults:lcopy('DOUBLE FAULTS','DVOJCHYBY','DVOJCHYBY'),doubles:lcopy('DOUBLES','ŠTVORHRA','ČTYŘHRA'),games:lcopy('GAMES','GAMY','GEMY'),sets:lcopy('SETS','SETY','SETY'),see_all:lcopy('SEE ALL','VŠETKY','VŠECHNY')}[tab]||String(tab||'').toUpperCase();
+    return {daily:'TOP',prime:'LOCKS',value:'VALUE',ace:lcopy('ACES','ESÁ','ESA'),ace_winner:lcopy('MORE ACES','VIAC ES','VÍCE ES'),double_faults:lcopy('DOUBLE FAULTS','DVOJCHYBY','DVOJCHYBY'),doubles:lcopy('DOUBLES','ŠTVORHRA','ČTYŘHRA'),games:lcopy('GAMES','GAMY','GEMY'),sets:lcopy('SETS','SETY','SETY'),see_all:lcopy('SEE ALL','VŠETKY','VŠECHNY')}[tab]||String(tab||'').toUpperCase();
   }
   function dailyHubIsComingSoon(tab){return false;}
   function dailyHubColumns(tab){
@@ -2574,7 +2633,7 @@
     return `<span class="hub-confidence"><strong>${escapeHtml(pct(n))}</strong><i aria-hidden="true"><b style="width:${p.toFixed(1)}%"></b></i></span>`;
   }
   function hubPredictionHtml(sourceTab,text,subLabel=''){
-    const label=subLabel||({daily:'TOP',prime:'ACCA',value:'VALUE',ace:'ACES',ace_winner:'VIAC ES',double_faults:'DVOJCHYBY',doubles:'DOUBLES',games:'GAMES',sets:'SETS'}[sourceTab]||String(sourceTab||'').toUpperCase());
+    const label=subLabel||({daily:'TOP',prime:'LOCKS',value:'VALUE',ace:'ACES',ace_winner:'VIAC ES',double_faults:'DVOJCHYBY',doubles:'DOUBLES',games:'GAMES',sets:'SETS'}[sourceTab]||String(sourceTab||'').toUpperCase());
     return `<span class="hub-pick-stack"><small>${escapeHtml(label)}</small><strong title="${escapeHtml(text)}">${escapeHtml(text)}</strong></span>`;
   }
   function aceLeaderHintHtml(row,player,name){
@@ -3571,7 +3630,7 @@
     if(locked)return lockedPickCard(key,index);
     const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const aceLocal=row?.ui_local_ace_ou_line!=null&&Number.isFinite(Number(row.ui_local_ace_ou_line))?Number(row?.statistical_ace_odds):NaN;const odds=key==='ace'&&row?.market==='aces'?(Number.isFinite(verifiedAceProviderOdds(row))&&row?.price_contract==='player_total_ou'?Number(row.odds):aceLocal):row?.market==='most_aces'?(Number.isFinite(verifiedMostAcesApiProOdds(row))?verifiedMostAcesApiProOdds(row):Number.isFinite(verifiedFrozenMostAcesLocalOdds(row))?verifiedFrozenMostAcesLocalOdds(row):localMostAcesDisplayOdds(row)):Number(row?.odds);
     const projection=Number(row?.projection),opponentProjection=Number(row?.opponent_projection),projectionGap=Number(row?.projection_gap),projectionConfidence=Number(row?.projection_confidence);const samples=row?.projection_samples||{};const projectionOnly=(row?.price_status==='projection_only'||(key==='ace'&&row?.market==='aces'&&row?.ui_local_ace_ou_line!=null))&&Number.isFinite(projection);
-    let badge='',mainValue='—',confidenceClass='low',pickLabel=publicText(key==='prime'?'ACCA Prediction':key==='value'?'Value Prediction':key==='ace'?'Ace / DF Prediction':key==='sg'?'Set / Game Prediction':'TOP Prediction'),note='',metrics=[];
+    let badge='',mainValue='—',confidenceClass='low',pickLabel=publicText(key==='prime'?'LOCKS Prediction':key==='value'?'Value Prediction':key==='ace'?'Ace / DF Prediction':key==='sg'?'Set / Game Prediction':'TOP Prediction'),note='',metrics=[];
     if(projectionOnly){
       const projectionMarket=String(row?.market||row?.projection_metric||'').toLowerCase();
       const projectionTab=projectionMarket==='aces'?'ace':projectionMarket==='most_aces'?'ace_winner':projectionMarket;
@@ -3655,13 +3714,13 @@
   }
 
 
-  function renderDots(pageCount){ const host=$('carouselDots'); if(!host)return; host.innerHTML=''; if(pageCount<=1)return; for(let i=0;i<pageCount;i++){const b=document.createElement('button');b.type='button';b.className=i===state.page?'active':'';b.setAttribute('aria-label',`Show ACCA page ${i+1}`);b.onclick=()=>{state.page=i;renderPredictions()};host.appendChild(b)} }
+  function renderDots(pageCount){ const host=$('carouselDots'); if(!host)return; host.innerHTML=''; if(pageCount<=1)return; for(let i=0;i<pageCount;i++){const b=document.createElement('button');b.type='button';b.className=i===state.page?'active':'';b.setAttribute('aria-label',`Show LOCKS page ${i+1}`);b.onclick=()=>{state.page=i;renderPredictions()};host.appendChild(b)} }
   function renderPredictions(){
     const allRows=rankedPredictions(),ent=dashboardPlanEntitlement('prime'),serverTotal=Number(ent?.total),total=accountPlan()==='elite'&&!state.previewPlan?allRows.length:Number.isFinite(serverTotal)?Math.max(allRows.length,serverTotal):allRows.length,limit=dashboardPreviewLimit('prime',total||1),previewCount=Math.min(total,limit),grid=$('predictionGrid'),size=dashboardCardsPerPanel();if(!grid)return;
     $('matchCount').textContent=total;const primeSeeCount=$('primeSeeAllCardCount');if(primeSeeCount)primeSeeCount.textContent=publicText(`${total} published`);
     const pageCount=Math.max(1,Math.ceil(previewCount/size));state.page=Math.min(state.page,pageCount-1);const start=state.page*size,end=Math.min(previewCount,start+size);
     grid.classList.remove('show-all');grid.innerHTML='';
-    if(!previewCount)grid.innerHTML='<div class="state-card">No ACCA predictions available yet. This board updates automatically when new predictions qualify.</div>';
+    if(!previewCount)grid.innerHTML='<div class="state-card">No LOCKS predictions available yet. This board updates automatically when new predictions qualify.</div>';
     else for(let absoluteIndex=start;absoluteIndex<end;absoluteIndex++){const m=allRows[absoluteIndex];if(m)grid.appendChild(renderCard(m,Number.isInteger(m.accessIndex)?m.accessIndex:absoluteIndex));else grid.insertAdjacentHTML('beforeend',lockedPickCard('prime',absoluteIndex));}
     grid.style.setProperty('--visible-cards',String(Math.max(1,end-start)));window.BlinqUI.pager(grid,state.page,pageCount);
     $('prevPick').hidden=pageCount<=1;$('nextPick').hidden=pageCount<=1;$('prevPick').disabled=state.page<=0;$('nextPick').disabled=state.page>=pageCount-1;renderDots(pageCount);renderDashboardComposition();applyAccessStates(grid);translatePublicDom(grid);
@@ -3810,13 +3869,13 @@
 
 
   const routeMetaEn={
-    predictions:['TENNIS INTELLIGENCE','Dashboard','Daily predictions, model signals and current BlinQ intelligence.'],prime:['ACCA','ACCA','Short-priced favourite selections with strong model probability and data quality.'],top_daily:['CONFIDENCE FIRST','TOP','Strongest daily predictions ranked by model probability and data quality.'],value:['VALUE','Value','Predictions selected for stronger model value with probability, price and data-quality context.'],doubles:['DOUBLES','Doubles','Separate doubles model and team-pair intelligence.'],ace:['ACES + DOUBLE FAULTS','Aces','Top Aces and Double Faults market selections.'],sg:['SETS + GAMES','Sets / Games','Top Sets and Games market selections.'],results:['SETTLED PREDICTIONS','Results','Settled predictions, hit rate, ROI, units and related performance statistics.'],compare:['MATCH COMPARATOR','Compare players','Choose two players, surface and maximum sets. BlinQ compares their current model profile.'],account:['BLINQ MEMBERS','Account','Profile, security, membership and access.'],admin:['BLINQ CONTROL','Admin centrum','Správa modelu, publikovania, prístupov, účtov a obsahu BlinQ.'],how_blinq_works:['LEARN','How BlinQ Works','How the BlinQ workflow turns point-in-time tennis data into probabilities.'],methodology:['LEARN','Methodology','The principles used to keep predictions point-in-time and auditable.'],model_data:['LEARN','Model & Data','What the published feed exposes about data and model state.'],faq:['LEARN','FAQ','Common questions about probabilities, results and model output.'],responsible_use:['LEARN','Responsible Use','Use probabilities as information, never as guarantees.'],terms:['LEGAL','Terms of Use','Rules for using the BlinQ service.'],privacy:['LEGAL','Privacy','How BlinQ works with account and service data.'],cookies:['LEGAL','Cookies','Browser storage, essential functionality and analytics preferences.']
+    predictions:['TENNIS INTELLIGENCE','Dashboard','Daily predictions, model signals and current BlinQ intelligence.'],prime:['LOCKS','LOCKS','Most reliable picks of the day'],top_daily:['CONFIDENCE FIRST','TOP','Strongest daily predictions ranked by model probability and data quality.'],value:['VALUE','Value','Predictions selected for stronger model value with probability, price and data-quality context.'],doubles:['DOUBLES','Doubles','Separate doubles model and team-pair intelligence.'],ace:['ACES + DOUBLE FAULTS','Aces','Top Aces and Double Faults market selections.'],sg:['SETS + GAMES','Sets / Games','Top Sets and Games market selections.'],results:['SETTLED PREDICTIONS','Results','Settled predictions, hit rate, ROI, units and related performance statistics.'],compare:['MATCH COMPARATOR','Compare players','Choose two players, surface and maximum sets. BlinQ compares their current model profile.'],account:['BLINQ MEMBERS','Account','Profile, security, membership and access.'],admin:['BLINQ CONTROL','Admin centrum','Správa modelu, publikovania, prístupov, účtov a obsahu BlinQ.'],how_blinq_works:['LEARN','How BlinQ Works','How the BlinQ workflow turns point-in-time tennis data into probabilities.'],methodology:['LEARN','Methodology','The principles used to keep predictions point-in-time and auditable.'],model_data:['LEARN','Model & Data','What the published feed exposes about data and model state.'],faq:['LEARN','FAQ','Common questions about probabilities, results and model output.'],responsible_use:['LEARN','Responsible Use','Use probabilities as information, never as guarantees.'],terms:['LEGAL','Terms of Use','Rules for using the BlinQ service.'],privacy:['LEGAL','Privacy','How BlinQ works with account and service data.'],cookies:['LEGAL','Cookies','Browser storage, essential functionality and analytics preferences.']
   };
   const routeMetaSk={
-    predictions:['TENISOVÁ ANALYTIKA','Prehľad','Denné predikcie, kľúčové modelové signály a aktuálna BlinQ analytika.'],prime:['ACCA','ACCA','Predikcie favoritov s nižším kurzom a silnou modelovou pravdepodobnosťou.'],top_daily:['NAJSILNEJŠIE SIGNÁLY','TOP','Najsilnejšie denné predikcie zoradené podľa pravdepodobnosti modelu a kvality dát.'],value:['MODEL VALUE','Value','Predikcie so zvýšenou modelovou hodnotou a priaznivým pomerom rizika a ceny.'],doubles:['ŠTVORHRA','Štvorhra','Samostatný model štvorhry a inteligencia dvojíc/tímov.'],ace:['ESÁ + DVOJCHYBY','Esá','Najlepšie predikcie pre esá a dvojchyby.'],sg:['SETY + HRY','Sety / hry','Najlepšie predikcie pre sety a počet hier.'],results:['VYHODNOTENÉ PREDIKCIE','Výsledky','Vyhodnotené predikcie, úspešnosť, ROI, jednotky a súvisiace štatistiky výkonu.'],compare:['POROVNÁVAČ','Porovnať hráčov','Vyber dvoch hráčov, povrch a maximálny počet setov. BlinQ porovná ich aktuálny modelový profil.'],account:['BLINQ ČLENSTVO','Účet','Profil, zabezpečenie, členstvo a prístup.'],how_blinq_works:['INFO','Ako funguje BlinQ','Ako BlinQ mení point-in-time tenisové dáta na pravdepodobnosti.'],methodology:['INFO','Metodika','Princípy, ktoré udržujú predikcie point-in-time a auditovateľné.'],model_data:['INFO','Model a dáta','Čo publikovaný feed ukazuje o dátach a stave modelu.'],faq:['INFO','FAQ','Najčastejšie otázky o pravdepodobnostiach, výsledkoch a výstupe modelu.'],responsible_use:['INFO','Zodpovedné používanie','Pravdepodobnosti používaj ako informáciu, nikdy nie ako záruku.'],terms:['LEGAL','Podmienky používania','Pravidlá používania služby BlinQ.'],privacy:['LEGAL','Ochrana súkromia','Ako BlinQ pracuje s údajmi používateľov.'],cookies:['LEGAL','Cookies','Nevyhnutné úložisko, preferencie a analytika.']
+    predictions:['TENISOVÁ ANALYTIKA','Prehľad','Denné predikcie, kľúčové modelové signály a aktuálna BlinQ analytika.'],prime:['LOCKS','LOCKS','Najistejšie tipy dňa'],top_daily:['NAJSILNEJŠIE SIGNÁLY','TOP','Najsilnejšie denné predikcie zoradené podľa pravdepodobnosti modelu a kvality dát.'],value:['MODEL VALUE','Value','Predikcie so zvýšenou modelovou hodnotou a priaznivým pomerom rizika a ceny.'],doubles:['ŠTVORHRA','Štvorhra','Samostatný model štvorhry a inteligencia dvojíc/tímov.'],ace:['ESÁ + DVOJCHYBY','Esá','Najlepšie predikcie pre esá a dvojchyby.'],sg:['SETY + HRY','Sety / hry','Najlepšie predikcie pre sety a počet hier.'],results:['VYHODNOTENÉ PREDIKCIE','Výsledky','Vyhodnotené predikcie, úspešnosť, ROI, jednotky a súvisiace štatistiky výkonu.'],compare:['POROVNÁVAČ','Porovnať hráčov','Vyber dvoch hráčov, povrch a maximálny počet setov. BlinQ porovná ich aktuálny modelový profil.'],account:['BLINQ ČLENSTVO','Účet','Profil, zabezpečenie, členstvo a prístup.'],how_blinq_works:['INFO','Ako funguje BlinQ','Ako BlinQ mení point-in-time tenisové dáta na pravdepodobnosti.'],methodology:['INFO','Metodika','Princípy, ktoré udržujú predikcie point-in-time a auditovateľné.'],model_data:['INFO','Model a dáta','Čo publikovaný feed ukazuje o dátach a stave modelu.'],faq:['INFO','FAQ','Najčastejšie otázky o pravdepodobnostiach, výsledkoch a výstupe modelu.'],responsible_use:['INFO','Zodpovedné používanie','Pravdepodobnosti používaj ako informáciu, nikdy nie ako záruku.'],terms:['LEGAL','Podmienky používania','Pravidlá používania služby BlinQ.'],privacy:['LEGAL','Ochrana súkromia','Ako BlinQ pracuje s údajmi používateľov.'],cookies:['LEGAL','Cookies','Nevyhnutné úložisko, preferencie a analytika.']
   };
   const routeMetaCz={
-    predictions:['TENISOVÁ ANALYTIKA','Přehled','Denní predikce, klíčové modelové signály a aktuální BlinQ analytika.'],prime:['ACCA','ACCA','Predikce favoritů s nižším kurzem a silnou modelovou pravděpodobností.'],top_daily:['NEJSILNĚJŠÍ SIGNÁLY','TOP','Nejsilnější denní predikce seřazené podle pravděpodobnosti modelu a kvality dat.'],value:['MODEL VALUE','Value','Predikce se zvýšenou modelovou hodnotou a příznivým poměrem rizika a ceny.'],doubles:['ČTYŘHRA','Čtyřhra','Samostatný model čtyřhry a inteligence dvojic/týmů.'],ace:['ESA + DVOJCHYBY','Esa','Nejlepší predikce pro esa a dvojchyby.'],sg:['SETY + HRY','Sety / hry','Nejlepší predikce pro sety a počet her.'],results:['VYHODNOCENÉ PREDIKCE','Výsledky','Vyhodnocené predikce, úspěšnost, ROI, jednotky a související statistiky výkonu.'],compare:['POROVNÁVAČ','Porovnat hráče','Vyber dva hráče, povrch a maximální počet setů. BlinQ porovná jejich aktuální modelový profil.'],account:['BLINQ ČLENSTVÍ','Účet','Profil, zabezpečení, členství a přístup.'],how_blinq_works:['INFO','Jak funguje BlinQ','Jak BlinQ mění point-in-time tenisová data na pravděpodobnosti.'],methodology:['INFO','Metodika','Principy, které udržují predikce point-in-time a auditovatelné.'],model_data:['INFO','Model a data','Co publikovaný feed ukazuje o datech a stavu modelu.'],faq:['INFO','FAQ','Nejčastější otázky o pravděpodobnostech, výsledcích a výstupu modelu.'],responsible_use:['INFO','Zodpovědné používání','Pravděpodobnosti používej jako informaci, nikdy ne jako záruku.'],terms:['LEGAL','Podmínky používání','Pravidla používání služby BlinQ.'],privacy:['LEGAL','Ochrana soukromí','Jak BlinQ pracuje s údaji uživatelů.'],cookies:['LEGAL','Cookies','Nezbytné úložiště, preference a analytika.']
+    predictions:['TENISOVÁ ANALYTIKA','Přehled','Denní predikce, klíčové modelové signály a aktuální BlinQ analytika.'],prime:['LOCKS','LOCKS','Nejjistější tipy dne'],top_daily:['NEJSILNĚJŠÍ SIGNÁLY','TOP','Nejsilnější denní predikce seřazené podle pravděpodobnosti modelu a kvality dat.'],value:['MODEL VALUE','Value','Predikce se zvýšenou modelovou hodnotou a příznivým poměrem rizika a ceny.'],doubles:['ČTYŘHRA','Čtyřhra','Samostatný model čtyřhry a inteligence dvojic/týmů.'],ace:['ESA + DVOJCHYBY','Esa','Nejlepší predikce pro esa a dvojchyby.'],sg:['SETY + HRY','Sety / hry','Nejlepší predikce pro sety a počet her.'],results:['VYHODNOCENÉ PREDIKCE','Výsledky','Vyhodnocené predikce, úspěšnost, ROI, jednotky a související statistiky výkonu.'],compare:['POROVNÁVAČ','Porovnat hráče','Vyber dva hráče, povrch a maximální počet setů. BlinQ porovná jejich aktuální modelový profil.'],account:['BLINQ ČLENSTVÍ','Účet','Profil, zabezpečení, členství a přístup.'],how_blinq_works:['INFO','Jak funguje BlinQ','Jak BlinQ mění point-in-time tenisová data na pravděpodobnosti.'],methodology:['INFO','Metodika','Principy, které udržují predikce point-in-time a auditovatelné.'],model_data:['INFO','Model a data','Co publikovaný feed ukazuje o datech a stavu modelu.'],faq:['INFO','FAQ','Nejčastější otázky o pravděpodobnostech, výsledcích a výstupu modelu.'],responsible_use:['INFO','Zodpovědné používání','Pravděpodobnosti používej jako informaci, nikdy ne jako záruku.'],terms:['LEGAL','Podmínky používání','Pravidla používání služby BlinQ.'],privacy:['LEGAL','Ochrana soukromí','Jak BlinQ pracuje s údaji uživatelů.'],cookies:['LEGAL','Cookies','Nezbytné úložiště, preference a analytika.']
   };
   const routeMeta=locale==='sk'?{...routeMetaEn,...routeMetaSk}:locale==='cz'?{...routeMetaEn,...routeMetaCz}:routeMetaEn;
   routeMeta.bracket=['',lcopy('Tournament draw','Pavúk turnaja','Pavouk turnaje'),''];
@@ -4026,7 +4085,7 @@
       return (aIndex<0?order.length:aIndex)-(bIndex<0?order.length:bIndex);
     }).map(resultCategoryLabel).join(', ');
   }
-  const en=({all:'All published',prime:'ACCA',top_daily:'TOP',value:'Value',doubles:'Doubles',ace:'Aces',aces:'Aces',ace_winner:'More Aces',double_faults:'Double Faults',sg:'Sets & Games',sets:'Sets',games:'Games',model:'Model'})[value]||String(value||'').replaceAll('_',' ');if(locale==='sk')return ({'All published':'Všetky publikované','TOP':'TOP','Doubles':'Štvorhra','Aces':'Esá','More Aces':'Viac es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;if(locale==='cz')return ({'All published':'Všechny publikované','TOP':'TOP','Doubles':'Čtyřhra','Aces':'Esa','More Aces':'Více es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;return en;}
+  const en=({all:'All published',prime:'LOCKS',top_daily:'TOP',value:'Value',doubles:'Doubles',ace:'Aces',aces:'Aces',ace_winner:'More Aces',double_faults:'Double Faults',sg:'Sets & Games',sets:'Sets',games:'Games',model:'Model'})[value]||String(value||'').replaceAll('_',' ');if(locale==='sk')return ({'All published':'Všetky publikované','TOP':'TOP','Doubles':'Štvorhra','Aces':'Esá','More Aces':'Viac es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;if(locale==='cz')return ({'All published':'Všechny publikované','TOP':'TOP','Doubles':'Čtyřhra','Aces':'Esa','More Aces':'Více es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;return en;}
   function publicationOutcome(publication){
     const result=publication?.result||{};
     const raw=String(result?.status||result?.outcome||result?.settlement||result?.result||'').trim().toLowerCase();
@@ -4369,7 +4428,7 @@
     (state.feed.results||[]).forEach(row=>publicResultPublications(row).forEach(p=>add(row,p)));
     // Keep the unique wager key for the sample denominator, but retain
     // the granting category. A TOP grant must never unlock an otherwise
-    // hidden ACCA publication sharing the same event/market/selection.
+    // hidden LOCKS publication sharing the same event/market/selection.
     const allowed=new Map();
     const hash=text=>{let h=2166136261;for(const ch of text){h^=ch.charCodeAt(0);h=Math.imul(h,16777619);}return h>>>0;};
     for(const pool of groups.values()){
@@ -4596,7 +4655,7 @@
   // Admin-only monthly report. Calculations are read-only and based on the
   // settled, authorized, deduplicated publication ledger (not display quotes).
   const MONTHLY_SECTIONS=[
-    ['top_daily','TOP'],['prime','ACCA'],['value','VALUE'],
+    ['top_daily','TOP'],['prime','LOCKS'],['value','VALUE'],
     ['doubles','Štvorhra'],['ace','Esá'],['ace_winner','Viac es'],['double_faults','Dvojchyby'],
     ['sets','Sety'],['games','Gamy']
   ];
@@ -5397,7 +5456,7 @@
       const rowOverrides=[1,2,3,4,5,6,7,8,9,10].map(position=>{const mode=String(overrides[position]||'active');return `<label><span>${position}</span><select data-admin-hub-row-state="${position}" data-admin-hub-tab="${tab}"><option value="active"${mode==='active'?' selected':''}>SHOW</option><option value="blurred"${mode==='blurred'?' selected':''}>BLUR</option><option value="hidden"${mode==='hidden'?' selected':''}>HIDE</option></select></label>`;}).join('');
       return `<div class="admin-daily-matrix-row${globalOn?'':' is-global-off'}${display==='hidden'?' is-level-off':''}" data-admin-hub-tab-card="${tab}">
         <div class="admin-daily-category"><strong>${escapeHtml(marketName)}</strong><small>${!statsSource?(globalOn?'Súhrnný pohľad · bez vlastného STATS zdroja':'Globálne vypnuté'):(globalOn?(tc.exclude_from_stats===true?'Web zapnutý · STATS vypnuté':'Web + STATS zapnuté'):'Web + STATS vypnuté')}</small>${showZeroRowsWarning?'<small class="admin-daily-zero-warning">0 efektívne odomknutých riadkov · skontroluj ručné pravidlá</small>':''}</div>
-        <label class="admin-switch-compact"><input type="checkbox" data-admin-hub-global-field="enabled" data-admin-hub-tab="${tab}" ${globalOn?'checked':''}><span>${tab==='prime'?'ACCA aktívna':'Na webe'}</span></label>
+        <label class="admin-switch-compact"><input type="checkbox" data-admin-hub-global-field="enabled" data-admin-hub-tab="${tab}" ${globalOn?'checked':''}><span>${tab==='prime'?'LOCKS aktívna':'Na webe'}</span></label>
         <label class="admin-daily-row-count"><span>Prístup pre ${escapeHtml(levelLabel)}</span><select data-admin-hub-field="display_state" data-admin-hub-tab="${tab}" ${!globalOn?'disabled':''}><option value="active"${display==='active'?' selected':''}>ZOBRAZIŤ</option><option value="blurred"${display==='blurred'?' selected':''}>ZAMKNÚŤ</option><option value="hidden"${display==='hidden'?' selected':''}>SKRYŤ</option></select></label>
         <label class="admin-daily-row-count"><span>Odomknuté riadky</span><select data-admin-hub-field="visible_rows" data-admin-hub-tab="${tab}" ${!globalOn||display!=='active'?'disabled':''}>${[0,1,2,3,4,5,6,7,8,9,10,'ALL'].map(v=>`<option value="${v}"${visible===String(v).toUpperCase()?' selected':''}>${String(v).toUpperCase()==='ALL'?'VŠETKY':v}</option>`).join('')}</select></label><label class="admin-daily-row-count"><span>Výber</span><select data-admin-hub-field="selection_mode" data-admin-hub-tab="${tab}" ${!globalOn||display!=='active'?'disabled':''}><option value="first"${selection==='first'?' selected':''}>PRVÉ</option><option value="stable_random"${selection==='stable_random'?' selected':''}>NÁHODNÉ / DEŇ</option></select></label><label class="admin-switch-compact"><input type="checkbox" data-admin-hub-field="blur_remaining" data-admin-hub-tab="${tab}" ${rule.blur_remaining!==false?'checked':''} ${!globalOn||display==='hidden'?'disabled':''}><span>Zamknúť zvyšok</span></label><label class="admin-switch-compact"><input type="checkbox" data-admin-hub-field="see_all" data-admin-hub-tab="${tab}" ${rule.see_all===true?'checked':''} ${!globalOn||display!=='active'?'disabled':''}><span>Celá ponuka</span></label><details class="admin-row-overrides admin-row-advanced"><summary><span>Pokročilé nastavenia</span><small>Ručné pravidlá pre jednotlivé pozície</small></summary><div class="admin-row-advanced-body"><strong>Riadky 1–10 · SHOW / BLUR / HIDE</strong><div>${rowOverrides}</div><small>BLUR a HIDE neposielajú citlivý obsah do prehliadača. Pri NÁHODNÉ / DEŇ zostáva výber stabilný celý deň pre konkrétny účet.</small>${statsToggle}</div></details>
       </div>`;
@@ -6371,7 +6430,7 @@ function adminActivityRows(){
       'INFO STORAGE':'INFO potrebuje funkčné trvalé úložisko. Skontroluj Admin Storage.',
       'PLAYER IMAGES':'Zobrazujú sa náhradné fotografie. Neovplyvňuje to výpočet tipov.',
       'TOURNAMENT LOGOS':'Chýbajúce logá majú náhradný obrázok; predikcie fungujú ďalej.',
-      'BETTING ODDS':'Niektorý publikovaný TOP / ACCA / Value / Doubles bet nemá reálny bookmaker kurz. Over posledný market refresh; diagnostika cenu nevymýšľa.',
+      'BETTING ODDS':'Niektorý publikovaný TOP / LOCKS / Value / Doubles bet nemá reálny bookmaker kurz. Over posledný market refresh; diagnostika cenu nevymýšľa.',
       'LIVE DATA':'Over dátový feed a posledný úspešný deploy. Obnovenie diagnostiky nič nespúšťa.',
       'LIVE WORKER':d.live_worker&&d.live_worker.configured
         ? 'Token v Azure je nastavený. Over externý cron, zhodný GitHub Secret a posledný beh LIVE Radar.'
@@ -6566,6 +6625,21 @@ function adminActivityRows(){
     return `<section class="admin-ux-section admin-membership-manager"><div class="admin-ux-heading"><div><h3 class="admin-topic-heading">Levely a upgrade karty</h3><p>Spravuj názvy, popisy, odkazy, dostupnosť a predvolenú platnosť bez ručnej úpravy JSON.</p></div></div><div class="admin-runtime-note"><strong>Zobrazenie na jednom mieste</strong><span>V tejto sekcii upravuješ iba ponuku členstiev, ceny, odkazy a platnosť. Všetky prístupy, panely a limity podľa levelu nastavíš v <b>Zobrazenie</b>. Publikum notifikácií zostáva v <b>Info & LIVE</b>.</span></div><div class="admin-membership-list">${plans}</div>${inactivityPanel}</section>`;
   }
 
+  const TELEGRAM_SENDING_FIELDS=['offer_sending_enabled','results_sending_enabled'];
+
+  function verifiedTelegramSending(status){
+    if(status?.storage_available!==true||typeof status.runtime_configured!=='boolean'
+       ||status.config?.schema!==2||!/^[a-f0-9]{64}$/.test(String(status.config_revision||'')))return null;
+    const bot=status.config.telegram_bot;
+    if(bot!==undefined&&(!bot||typeof bot!=='object'||Array.isArray(bot)))return null;
+    const flags={};
+    for(const key of TELEGRAM_SENDING_FIELDS){
+      if(bot&&Object.hasOwn(bot,key)&&typeof bot[key]!=='boolean')return null;
+      flags[key]=bot?.[key]!==false;
+    }
+    return flags;
+  }
+
   function tgBotConfig(){
     if(!state.ui.telegram_bot||typeof state.ui.telegram_bot!=='object')
       state.ui.telegram_bot={enabled:false,sections:{top:true,value:true,aces:true},
@@ -6581,13 +6655,23 @@ function adminActivityRows(){
   function renderAdminTelegramBot(){
     const c=tgBotConfig(),s=c.schedule;
     const check=(name,value,text)=>`<label class="tg-bot-toggle"><input type="checkbox" data-tg-bot-field="${name}" ${value?'checked':''}><span>${text}</span></label>`;
+    const published=state.telegramSendingPublished;
+    const draft=state.telegramSendingDraft||{};
+    const sendingDisabled=!published||state.telegramSendingSaving;
+    const sendingCheck=(key,label)=>`<label class="tg-bot-toggle"><input type="checkbox" data-tg-sending-field="${key}" ${(draft[key]??published?.[key])===true?'checked':''} ${sendingDisabled?'disabled':''}><span>${label}</span></label>`;
     const days=['Po','Ut','St','Št','Pi','So','Ne'].map((name,index)=>`<label class="tg-bot-weekday"><input type="checkbox" data-tg-bot-day="${index}" ${(s.weekdays||[]).includes(index)?'checked':''}>${name}</label>`).join('');
     return `<section class="admin-ux-section tg-bot-admin">
       <div class="admin-ux-heading"><div><small>AUTOMATIZÁCIA</small><h2>Telegram · Bot publisher</h2><p>Posielanie potvrdenej dennej ponuky TOP / Value / Aces cez GitHub Secrets TGB a TGCH.</p></div></div>
       <div class="admin-runtime-note"><strong>Stav</strong><span>Nastavenia uložíš tlačidlom Publikovať. GitHub používa existujúci externý hodinový tick. Presné minúty vyžadujú externý 10-minútový dispatch; bez neho môže byť správa oneskorená.</span></div>
+      <div class="tg-bot-card"><h3>Odosielanie</h3>
+        ${sendingCheck('offer_sending_enabled','Posielať ponuku')}
+        ${sendingCheck('results_sending_enabled','Posielať výsledky')}
+        <button class="btn btn-primary" type="button" data-admin-action="tg-sending-publish" ${sendingDisabled||!Object.keys(draft).length?'disabled':''}>Uložiť odosielanie</button>
+        <small>${published?(state.telegramSendingRuntime?'Uložené: ':'Predvolené, zatiaľ neuložené: ')+'ponuka '+(published.offer_sending_enabled?'zapnutá':'vypnutá')+', výsledky '+(published.results_sending_enabled?'zapnuté':'vypnuté')+'.':'Uložený stav odosielania sa nepodarilo overiť.'}</small>
+      </div>
       <div class="tg-bot-layout">
         <div class="tg-bot-card"><h3>Čo posielať</h3>
-          ${check('enabled',c.enabled===true,'Zapnúť Telegram publisher')}
+          ${check('enabled',c.enabled===true,'Povoliť vlastný rozvrh a jednorazovú ponuku')}
           ${check('sections.top',c.sections.top===true,'🏆 TOP')}
           ${check('sections.value',c.sections.value===true,'💎 Value')}
           ${check('sections.aces',c.sections.aces===true,'🎯 Aces')}
@@ -6606,7 +6690,7 @@ function adminActivityRows(){
           ${check('show_odds',c.show_odds!==false,'Zobraziť dostupné kurzy')}
           <div class="tg-bot-results-toggle">
             <h3>📊 Denné vyhodnotenie</h3>
-            ${check('results_enabled',c.results_enabled===true,'Posielať vyhodnotenie predchádzajúceho betting day')}
+            ${check('results_enabled',c.results_enabled===true,'Povoliť starší výsledkový režim')}
             <small>Jeden spoločný denný report za predchádzajúci betting day: WIN / LOSS / VOID / PENDING, úspešnosť %, zisk v units, ROI a rozpad TOP / Value / Aces. Free sa vyhodnotí samostatne. Externý cron okolo 07:00 Europe/Bratislava; neuzavreté zápasy zostanú Pending. ROI len z overených kurzových tipov.</small>
           </div>
           <label>Poznámka v pätičke <textarea rows="2" maxlength="200" data-tg-bot-field="footer">${escapeHtml(c.footer||'ℹ️ Analytical preview only')}</textarea><small>Odkaz „by BlinQ Stat Engine“ sa pridáva automaticky do každej správy.</small></label>
@@ -6906,7 +6990,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         </div>
         <div class="admin-dashboard-slot-list">${slots}</div>
         ${adminResultsRoiAudit()}
-        <small class="admin-detail-help">Štyri ukazovatele majú vždy oddelený výpočet pre víťazov dvojhry a všetky publikované Výsledky. Priemerný kurz víťazov zahŕňa skutočné kurzy vyhodnotených tipov na víťaza dvojhry. Automatické položky porovnajú obe tieto metódy v obdobiach 3, 7, 14, 30, 180 a 365 dní (pri Výsledkoch aj celé dostupné obdobie) a vyberú najvyššiu dostupnú hodnotu. V administrátorskom náhľade vidíš zdroj, obdobie a počet záznamov. Aj krátka vzorka môže mať najvyššiu hodnotu. ROI a Yield zahŕňajú iba reálne vyhodnotené vklady bez ACCA; vrátené SKREČ/VOID sú neutrálne. Pôvodné publikované nastavenia zostanú zachované, kým nezvolíš nové a neklikneš na Publikovať. </small>
+        <small class="admin-detail-help">Štyri ukazovatele majú vždy oddelený výpočet pre víťazov dvojhry a všetky publikované Výsledky. Priemerný kurz víťazov zahŕňa skutočné kurzy vyhodnotených tipov na víťaza dvojhry. Automatické položky porovnajú obe tieto metódy v obdobiach 3, 7, 14, 30, 180 a 365 dní (pri Výsledkoch aj celé dostupné obdobie) a vyberú najvyššiu dostupnú hodnotu. V administrátorskom náhľade vidíš zdroj, obdobie a počet záznamov. Aj krátka vzorka môže mať najvyššiu hodnotu. ROI a Yield zahŕňajú iba reálne vyhodnotené vklady bez LOCKS; vrátené SKREČ/VOID sú neutrálne. Pôvodné publikované nastavenia zostanú zachované, kým nezvolíš nové a neklikneš na Publikovať. </small>
       </div>
     </section>`;
   }
@@ -7537,7 +7621,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
  const controls='<div class="admin-test-filters">'+
    '<div class="admin-test-filter-main">'+
      '<label>Hľadať<input data-admin-test-filter="q" value="'+escapeHtml(f.q)+'" placeholder="Hráč, ID, tip…"></label>'+
-     '<label>Kategória<select data-admin-test-filter="category">'+opts([['all','Všetky'],['top_daily','TOP'],['prime','ACCA'],['value','Value'],['doubles','Štvorhra'],['aces','Esá'],['double_faults','Dvojchyby'],['sets','Sety'],['games','Gamy']],f.category)+'</select></label>'+
+     '<label>Kategória<select data-admin-test-filter="category">'+opts([['all','Všetky'],['top_daily','TOP'],['prime','LOCKS'],['value','Value'],['doubles','Štvorhra'],['aces','Esá'],['double_faults','Dvojchyby'],['sets','Sety'],['games','Gamy']],f.category)+'</select></label>'+
      '<label>Stav záznamu<select data-admin-test-filter="status">'+opts([['all','Všetky'],['active','Započítané'],['excluded','Vylúčené']],f.status)+'</select></label>'+
      '<label>Výsledok tipu<select data-admin-test-filter="outcome">'+opts([['all','Všetky'],['win','Výhra'],['loss','Prehra'],['void','Skreč / void'],['other','Ostatné / nevyhodnotené']],f.outcome||'all')+'</select></label>'+
    '</div><div class="admin-test-filter-extra">'+
@@ -7699,7 +7783,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       '<button type="button" class="btn btn-primary" data-admin-export-csv="results" '+(archiveReady&&resultsCount?'':'disabled')+'>↓ Export výsledkov CSV</button>'+
       (archiveReady?'':'<p role="alert">Archív alebo politika vylúčení nie sú dostupné; neúplný CSV sa neexportuje.</p>')+'</div>'+
       '<div class="admin-ux-section"><div class="admin-subsection-heading"><div><strong>Predikcie</strong><span>'+predictionCount+' publikovaných riadkov</span></div></div>'+
-      '<p>Celé dostupné obdobie publikovaných predikcií TOP, ACCA, Value, Esá, Viac es, Dvojchyby, Štvorhra, Sety a Gamy: historické vydané tipy z archívu výsledkov + aktuálna ponuka, bez filtrov dátumu a stránkovania. Nedochované publikácie sa nevymýšľajú.</p>'+
+      '<p>Celé dostupné obdobie publikovaných predikcií TOP, LOCKS, Value, Esá, Viac es, Dvojchyby, Štvorhra, Sety a Gamy: historické vydané tipy z archívu výsledkov + aktuálna ponuka, bez filtrov dátumu a stránkovania. Nedochované publikácie sa nevymýšľajú.</p>'+
       '<button type="button" class="btn btn-primary" data-admin-export-csv="predictions" '+(archiveReady&&predictionCount?'':'disabled')+'>↓ Export predikcií CSV</button>'+
       (archiveReady?'':'<p role="alert">História alebo politika vylúčení nie sú dostupné; neúplný CSV sa neexportuje.</p>')+'</div>'+
       '<p class="admin-detail-help">Dáta pochádzajú z publikovaného admin feedu a overeného archívu. Bez nových provider API požiadaviek, CDB zápisov alebo zmeny modelu.</p></section>';
@@ -7938,7 +8022,63 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       return false;
     }
   }
-  async function publishUiConfig(){
+  async function publishUiConfig(){return publishUiConfigCore();}
+
+  function copyTelegramSendingFlags(config,publishedConfig){
+    const stored=publishedConfig?.telegram_bot||{};
+    const bot=config.telegram_bot;
+    for(const key of TELEGRAM_SENDING_FIELDS){
+      if(Object.hasOwn(stored,key)){
+        (config.telegram_bot||={})[key]=stored[key];
+      }else if(bot){
+        delete bot[key];
+      }
+    }
+  }
+
+  async function publishTelegramSending(){
+    const draft={...state.telegramSendingDraft};
+    const changed=TELEGRAM_SENDING_FIELDS.filter(key=>typeof draft[key]==='boolean');
+    if(!state.telegramSendingPublished||state.telegramSendingSaving||!changed.length)return false;
+    state.telegramSendingSaving=true;
+    rerenderAdmin();
+    try{
+      const current=await getJSON('/api/v1/ui-config?telegram_sending_preflight='+Date.now(),{timeoutMs:5000});
+      const currentFlags=verifiedTelegramSending(current);
+      if(!currentFlags||current.config_revision!==state.uiPublishedRevision)
+        throw new Error('Zverejnené nastavenia sa nedajú overiť alebo sa zmenili. Obnov stránku.');
+      const payload=clone(current.config);
+      for(const key of changed)(payload.telegram_bot||={})[key]=draft[key];
+      const saved=await BlinqAuth.adminSaveUiConfig(payload,current.config_revision);
+      if(saved?.saved!==true)throw new Error('Úložisko nepotvrdilo uloženie odosielania.');
+      state.telegramSendingPublished=null;
+      const checked=await getJSON('/api/v1/ui-config?telegram_sending_readback='+Date.now(),{timeoutMs:5000});
+      const flags=verifiedTelegramSending(checked);
+      if(!flags||checked.runtime_configured!==true||checked.config_revision!==saved.config_revision
+         ||TELEGRAM_SENDING_FIELDS.some(key=>flags[key]!==
+           (changed.includes(key)?draft[key]:currentFlags[key]))
+         ||changed.some(key=>checked.config.telegram_bot?.[key]!==draft[key]))
+        throw new Error('Zápis bol prijatý, ale uložený stav sa nepotvrdil. Obnov stránku.');
+      state.telegramSendingPublished=flags;
+      state.telegramSendingRuntime=true;
+      state.telegramSendingDraft={};
+      state.uiPublishedRevision=String(checked.config_revision);
+      state.runtimeConfigLoaded=true;
+      copyTelegramSendingFlags(state.ui,checked.config);
+      if(state.uiSource)copyTelegramSendingFlags(state.uiSource,checked.config);
+      try{localStorage.setItem(VERIFIED_RUNTIME_UI_KEY,JSON.stringify(checked.config));}catch{}
+      showStatus('Odosielanie bolo uložené a overené.');
+      return true;
+    }catch(error){
+      showStatus(error?.message||'Odosielanie sa nepodarilo uložiť.');
+      return false;
+    }finally{
+      state.telegramSendingSaving=false;
+      rerenderAdmin();
+    }
+  }
+
+  async function publishUiConfigCore({requireTelegramOffer=false}={}){
     if(!state.ui)return false;
     if(state.uiStorageAvailable!==true){
       showStatus('Publikovanie zablokované: najprv obnov spojenie s Azure konfiguráciou.');
@@ -7954,6 +8094,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       }
       if(state.uiPublishedRevision&&state.uiPublishedRevision!==status.config_revision)
         throw new Error('Nastavenia sa medzičasom zmenili. Obnov stránku a zopakuj zmenu.');
+      const flags=verifiedTelegramSending(status);
+      if(requireTelegramOffer&&(status.runtime_configured!==true||flags?.offer_sending_enabled!==true))
+        throw new Error('Ponuka je vypnutá alebo jej uložený stav nemožno overiť.');
+      // Generic drafts and previews must not overwrite independently saved sends.
+      copyTelegramSendingFlags(state.ui,status.config);
       applyV6514AdminCleanup();
       const result=await BlinqAuth.adminSaveUiConfig(state.ui,status.config_revision);
       if(!result?.saved)throw new Error('Server nepotvrdil uloženie konfigurácie.');
@@ -7963,6 +8108,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         return false;
       }
       state.uiPublishedRevision=String(verified.config_revision);
+      state.telegramSendingPublished=verifiedTelegramSending(verified);
+      state.telegramSendingRuntime=verified.runtime_configured===true;
+      copyTelegramSendingFlags(state.ui,verified.config);
       state.membershipPublishedPlans=verified.config?.plans?clone(verified.config.plans):null;
       state.telegramPublishedOriginal=clone(verified.config?.telegram_groups||{});
       try{localStorage.removeItem(draftKey());}catch{}
@@ -8720,13 +8868,18 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       else if(action==='load-draft')restoreAdminDraft();
       else if(action==='publish-config')await publishUiConfig();
       else if(action==='tg-publish')await publishTelegramConfig();
+      else if(action==='tg-sending-publish')await publishTelegramSending();
       else if(action==='tg-bot-queue'){
         const cfg=tgBotConfig();
+        if(!state.telegramSendingRuntime||state.telegramSendingPublished?.offer_sending_enabled!==true
+           ||Object.hasOwn(state.telegramSendingDraft||{},'offer_sending_enabled')){
+          showStatus('Najprv over a ulož zapnuté posielanie ponuky.');return;
+        }
         if(cfg.enabled!==true||!['top','value','aces'].some(k=>cfg.sections[k]===true)){showStatus('Zapni publisher a vyber kategóriu.');return;}
         if(!window.confirm('Uložiť konfiguráciu a zaradiť jednorazové Telegram odoslanie?'))return;
         const before=cfg.manual_request;
         cfg.manual_request={id:(window.crypto?.randomUUID?.()||('request'+Date.now()+Math.random().toString(36).slice(2))).replace(/-/g,''),created_at:new Date().toISOString()};
-        const ok=await publishUiConfig();
+        const ok=await publishUiConfigCore({requireTelegramOffer:true});
         if(ok)showStatus('Požiadavka uložená; doručenie overíš v GitHub Actions.');
         else cfg.manual_request=before;
       }
@@ -8771,6 +8924,16 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         return;
       }
       const t=event.target;
+      if(TELEGRAM_SENDING_FIELDS.includes(t.dataset.tgSendingField)){
+        if(!state.telegramSendingPublished||state.telegramSendingSaving)return;
+        const draft=state.telegramSendingDraft||={};
+        const key=t.dataset.tgSendingField;
+        if(t.checked===state.telegramSendingPublished[key])delete draft[key];
+        else draft[key]=t.checked;
+        const saveButton=$('routePanel')?.querySelector('[data-admin-action="tg-sending-publish"]');
+        if(saveButton)saveButton.disabled=!Object.keys(draft).length;
+        showStatus('Zmena odosielania je v koncepte. Klikni Uložiť odosielanie.');return;
+      }
       if(t.dataset.tgBotDay!==undefined){
         const cfg=tgBotConfig(),days=new Set(cfg.schedule.weekdays||[]),n=Number(t.dataset.tgBotDay);
         if(t.checked)days.add(n);else days.delete(n);
@@ -8861,8 +9024,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         renderAllUiContent();rerenderAdmin();
         if(tab==='prime'){
           showStatus(tc.enabled===false
-            ?'ACCA vypnutá: záložka aj prísun ACCA zápasov do STATS sú vypnuté. Klikni Publikovať.'
-            :'ACCA zapnutá: STATS rešpektujú aj samostatný prepínač vylúčenia. Klikni Publikovať.');
+            ?'LOCKS vypnutá: záložka aj prísun LOCKS zápasov do STATS sú vypnuté. Klikni Publikovať.'
+            :'LOCKS zapnutá: STATS rešpektujú aj samostatný prepínač vylúčenia. Klikni Publikovať.');
         }else{
           showStatus(`${dailyHubTabLabel(tab)} · ${tc.enabled===false?'vypnuté':'zapnuté'} globálne.`);
         }
@@ -9160,12 +9323,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     }catch(error){if(node)node.textContent=error.message;return false;}
   }
   const reminderLocales={
-    sk:['Pripomienky zápasov','Vydané TOP, VALUE, Esá hráča a ACCA podľa členstva. Aj pri zatvorenej appke.','Upozorniť pred štartom','Pri plánovanom štarte','Otestovať upozornenie','Čaká na overený plánovač.','Na tomto zariadení nie je dostupný Web Push.','Skontroluj povolenie upozornení v zariadení.','Test bol odoslaný do služby push.','Zmenu sa nepodarilo uložiť.','Čas závisí od zmeny rozpisu a doručenia v zariadení.'],
-    cz:['Upozornění na zápasy','Vydané TOP, VALUE, Esa hráče a ACCA podle členství. I při zavřené aplikaci.','Upozornit před začátkem','Při plánovaném začátku','Otestovat upozornění','Čeká na ověřený plánovač.','Web Push není na tomto zařízení dostupný.','Zkontroluj oprávnění k oznámením v zařízení.','Test byl odeslán službě push.','Změnu se nepodařilo uložit.','Čas závisí na rozpisu a doručení v zařízení.'],
-    en:['Match reminders','For issued TOP, VALUE, player Aces and ACCA in your membership. Works with the app closed.','Remind me before start','At the scheduled start','Send a test notification','Waiting for the background scheduler.','Web Push is unavailable on this device.','Check notification permissions on your device.','Test sent to the push service.','The setting could not be saved.','Timing depends on schedule changes and device delivery.'],
-    de:['Spielerinnerungen','Für veröffentlichte TOP-, VALUE-, Spieler-Asse- und ACCA-Tipps gemäß Mitgliedschaft. Auch bei geschlossener App.','Vor Spielbeginn erinnern','Zum geplanten Spielbeginn','Testbenachrichtigung senden','Warten auf den bestätigten Zeitplaner.','Web Push ist auf diesem Gerät nicht verfügbar.','Prüfe die Benachrichtigungsberechtigungen auf deinem Gerät.','Der Test wurde an den Push-Dienst gesendet.','Die Einstellung wurde nicht gespeichert.','Der Zeitpunkt hängt vom Spielplan und der Zustellung ab.'],
-    pl:['Przypomnienia o meczach','Dla opublikowanych TOP, VALUE, asów gracza i ACCA z Twojego planu. Także przy zamkniętej aplikacji.','Przypomnij przed startem','W planowanym momencie rozpoczęcia','Wyślij powiadomienie testowe','Oczekiwanie na potwierdzony harmonogram.','Web Push jest niedostępny na tym urządzeniu.','Sprawdź uprawnienia do powiadomień na urządzeniu.','Test wysłano do usługi push.','Nie udało się zapisać ustawienia.','Czas zależy od zmian w terminarzu i dostarczenia.'],
-    hu:['Meccsemlékeztetők','A tagságodban elérhető közzétett TOP, VALUE, játékos-ász és ACCA tippekhez. Bezárt alkalmazásnál is.','Emlékeztető a kezdés előtt','A tervezett kezdéskor','Tesztértesítés küldése','Várakozás az ellenőrzött ütemezőre.','A Web Push nem érhető el ezen az eszközön.','Ellenőrizd az eszköz értesítési engedélyeit.','A tesztet elküldtük a push szolgáltatásnak.','A beállítást nem sikerült menteni.','Az időzítés a menetrendtől és a kézbesítéstől függ.'],
+    sk:['Pripomienky zápasov','Vydané TOP, VALUE, Esá hráča a LOCKS podľa členstva. Aj pri zatvorenej appke.','Upozorniť pred štartom','Pri plánovanom štarte','Otestovať upozornenie','Čaká na overený plánovač.','Na tomto zariadení nie je dostupný Web Push.','Skontroluj povolenie upozornení v zariadení.','Test bol odoslaný do služby push.','Zmenu sa nepodarilo uložiť.','Čas závisí od zmeny rozpisu a doručenia v zariadení.'],
+    cz:['Upozornění na zápasy','Vydané TOP, VALUE, Esa hráče a LOCKS podle členství. I při zavřené aplikaci.','Upozornit před začátkem','Při plánovaném začátku','Otestovat upozornění','Čeká na ověřený plánovač.','Web Push není na tomto zařízení dostupný.','Zkontroluj oprávnění k oznámením v zařízení.','Test byl odeslán službě push.','Změnu se nepodařilo uložit.','Čas závisí na rozpisu a doručení v zařízení.'],
+    en:['Match reminders','For issued TOP, VALUE, player Aces and LOCKS in your membership. Works with the app closed.','Remind me before start','At the scheduled start','Send a test notification','Waiting for the background scheduler.','Web Push is unavailable on this device.','Check notification permissions on your device.','Test sent to the push service.','The setting could not be saved.','Timing depends on schedule changes and device delivery.'],
+    de:['Spielerinnerungen','Für veröffentlichte TOP-, VALUE-, Spieler-Asse- und LOCKS-Tipps gemäß Mitgliedschaft. Auch bei geschlossener App.','Vor Spielbeginn erinnern','Zum geplanten Spielbeginn','Testbenachrichtigung senden','Warten auf den bestätigten Zeitplaner.','Web Push ist auf diesem Gerät nicht verfügbar.','Prüfe die Benachrichtigungsberechtigungen auf deinem Gerät.','Der Test wurde an den Push-Dienst gesendet.','Die Einstellung wurde nicht gespeichert.','Der Zeitpunkt hängt vom Spielplan und der Zustellung ab.'],
+    pl:['Przypomnienia o meczach','Dla opublikowanych TOP, VALUE, asów gracza i LOCKS z Twojego planu. Także przy zamkniętej aplikacji.','Przypomnij przed startem','W planowanym momencie rozpoczęcia','Wyślij powiadomienie testowe','Oczekiwanie na potwierdzony harmonogram.','Web Push jest niedostępny na tym urządzeniu.','Sprawdź uprawnienia do powiadomień na urządzeniu.','Test wysłano do usługi push.','Nie udało się zapisać ustawienia.','Czas zależy od zmian w terminarzu i dostarczenia.'],
+    hu:['Meccsemlékeztetők','A tagságodban elérhető közzétett TOP, VALUE, játékos-ász és LOCKS tippekhez. Bezárt alkalmazásnál is.','Emlékeztető a kezdés előtt','A tervezett kezdéskor','Tesztértesítés küldése','Várakozás az ellenőrzött ütemezőre.','A Web Push nem érhető el ezen az eszközön.','Ellenőrizd az eszköz értesítési engedélyeit.','A tesztet elküldtük a push szolgáltatásnak.','A beállítást nem sikerült menteni.','Az időzítés a menetrendtől és a kézbesítéstől függ.'],
   };
   const reminderIOS={
     sk:'Na iPhone/iPade s iOS 16.4+ pridaj BlinQ na plochu a otvor ho odtiaľ.',
@@ -10095,8 +10258,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(route==='top200'){setRoute('predictions');return;}
     if(route==='prime'){
       const r=state.ui?.market_rules?.prime||{};
-      const desc=lcopy(`Accuracy first · model ${Math.round(Number(r.min_win_probability||.85)*100)}%+ · depth ${Math.round(Number(r.min_data_depth||.80)*100)}%+ · surface ${Number(r.min_surface_matches||5)}+/player · preferred odds ${Number(r.preferred_min_odds||1.20).toFixed(2)}–${Number(r.preferred_max_odds||1.50).toFixed(2)}, with model and data-quality guardrails.`,`Presnosť na prvom mieste · model ${Math.round(Number(r.min_win_probability||.85)*100)}%+ · hĺbka dát ${Math.round(Number(r.min_data_depth||.80)*100)}%+ · povrch ${Number(r.min_surface_matches||5)}+ zápasov/hráč · preferovaný kurz ${Number(r.preferred_min_odds||1.20).toFixed(2)}–${Number(r.preferred_max_odds||1.50).toFixed(2)} · pravidlá modelu a kvality dát zostávajú aktívne.`,`Přesnost na prvním místě · model ${Math.round(Number(r.min_win_probability||.85)*100)}%+ · hloubka dat ${Math.round(Number(r.min_data_depth||.80)*100)}%+ · povrch ${Number(r.min_surface_matches||5)}+ zápasů/hráč · preferovaný kurz ${Number(r.preferred_min_odds||1.20).toFixed(2)}–${Number(r.preferred_max_odds||1.50).toFixed(2)} · pravidla modelu a kvality dat zůstávají aktivní.`);
-      body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('ACCA rule'))}</strong><span>${escapeHtml(desc)}</span></div>${detailCards(primeTableRows(),'prime')}`;
+      const desc=lcopy(`Most reliable picks of the day · model ${Math.round(Number(r.min_win_probability||.85)*100)}%+ · depth ${Math.round(Number(r.min_data_depth||.80)*100)}%+ · surface ${Number(r.min_surface_matches||5)}+/player · preferred odds ${Number(r.preferred_min_odds||1.20).toFixed(2)}–${Number(r.preferred_max_odds||1.50).toFixed(2)}, with model and data-quality guardrails.`,`Najistejšie tipy dňa · model ${Math.round(Number(r.min_win_probability||.85)*100)}%+ · hĺbka dát ${Math.round(Number(r.min_data_depth||.80)*100)}%+ · povrch ${Number(r.min_surface_matches||5)}+ zápasov/hráč · preferovaný kurz ${Number(r.preferred_min_odds||1.20).toFixed(2)}–${Number(r.preferred_max_odds||1.50).toFixed(2)} · pravidlá modelu a kvality dát zostávajú aktívne.`,`Nejjistější tipy dne · model ${Math.round(Number(r.min_win_probability||.85)*100)}%+ · hloubka dat ${Math.round(Number(r.min_data_depth||.80)*100)}%+ · povrch ${Number(r.min_surface_matches||5)}+ zápasů/hráč · preferovaný kurz ${Number(r.preferred_min_odds||1.20).toFixed(2)}–${Number(r.preferred_max_odds||1.50).toFixed(2)} · pravidla modelu a kvality dat zůstávají aktivní.`);
+      body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('LOCKS rule'))}</strong><span>${escapeHtml(desc)}</span></div>${detailCards(primeTableRows(),'prime')}`;
     }
     else if(route==='top_daily'){
       const r=state.ui?.market_rules?.top_daily||{},day=state.feed?.market_selection?.odds_report?.betting_day||'current';

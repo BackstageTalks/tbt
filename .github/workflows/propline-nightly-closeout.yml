@@ -46,13 +46,4 @@ jobs:
         run: python scripts/propline_nightly_closeout.py
       - name: Strict exact-link additive CDB import and persisted readback
         run: python scripts/propline_nightly_cdb.py publish
-      - name: Preserve local batches if archival fails
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: propline-nightly-closeout-${{ github.run_id }}
-          path: |
-            reports/*.json.gz
-            reports/propline_cdb_gapfill_report.json
-          if-no-files-found: ignore
-          retention-days: 14
+      # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).

@@ -24,4 +24,4 @@ def test_comparator_build_mode_is_provider_free_and_deployable():
     assert "tbt-model-production-v1" in script
     assert "tbt-data-v1" in script
     assert "tbt-predictions-v1" in script
-    assert "upload_bundle([out])" in script
+    assert "upload_bundle([out, index_path])" in script

@@ -83,7 +83,7 @@ def main():
             predictions_text = predictions_dl.path().read_bytes().decode("utf-8-sig")
             records = list(csv.DictReader(io.StringIO(predictions_text), delimiter=";"))
             assert len(records) == 244, len(records)  # 121 × (TOP + Value), plus 2 current picks
-            assert {row['Kategória'] for row in records} == {'TOP', 'Value', 'ACCA'}
+            assert {row['Kategória'] for row in records} == {'TOP', 'Value', 'LOCKS'}
             assert sum(row['Zdroj_záznamu'] == 'archív publikácií' for row in records) == 242
             assert sum(row['Zdroj_záznamu'] == 'aktuálna ponuka' for row in records) == 2
             assert any(row['Event_ID'] == 'evt-0' and row['Publikované'] == '2026-11-07T08:00:00Z' for row in records)

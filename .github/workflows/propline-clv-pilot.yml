@@ -1,11 +1,6 @@
 name: PropLine CLV research pilot
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/propline_clv_collect.py"
-      - "scripts/propline_clv_report.py"
   workflow_dispatch:
     inputs:
       events_per_run:
@@ -39,16 +34,8 @@ jobs:
           python-version: '3.12'
       - name: Collect pre-match CLV research snapshots
         run: python scripts/propline_clv_collect.py
-      - name: Upload snapshot report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: propline-clv-snapshot
-          path: |
-            reports/propline_clv_snapshot.json
-            reports/propline_clv_snapshot.json.gz
-          if-no-files-found: warn
-          retention-days: 14
+      # Raw snapshots are persisted only to the verified private data repository.
+      # Never upload the runner's raw JSON/gzip from this public workflow.
 
   report:
     if: needs.collect.result == 'success'
@@ -66,8 +53,5 @@ jobs:
           python-version: '3.12'
       - name: Generate line-movement research report
         run: python scripts/propline_clv_report.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: propline-clv-research-report
-          path: reports/propline_clv_report.json
-          retention-days: 14
+      # The local research report contains individual odds. Only the aggregate
+      # counts printed by the report are published; no artifact is uploaded.

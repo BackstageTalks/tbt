@@ -1,4 +1,6 @@
+import gzip
 import hashlib
+import io
 import json
 import sys
 from datetime import datetime, timedelta, timezone
@@ -92,7 +94,7 @@ def receipt(pair):
 
 def test_pending_until_verified_receipt():
     a,b=pairs(); pair={'data':a,'report':b}
-    assert itf.pending([[a,b]]) == [pair]
+    assert itf.pending([[a,b]], read=lambda _: b'unreadable') == [pair]
     body=json.dumps(receipt(pair)).encode()
     r=asset('itf-import-receipt-'+itf.key(pair)+'.json',body,3)
     assert itf.pending([[a],[b,r]],read=lambda _:body)==[]
@@ -102,7 +104,7 @@ def test_pending_until_verified_receipt():
         itf.pending([[a,b,r]],read=lambda _:json.dumps(bad).encode())
     # Changed input digest cannot inherit the old receipt.
     b2=asset(b['name'],b'changed',4)
-    assert len(itf.pending([[a,b2,r]]))==1
+    assert len(itf.pending([[a,b2,r]], read=lambda _: b'unreadable'))==1
 
 
 def test_missing_report_and_bad_digest_fail_closed():
@@ -269,3 +271,271 @@ def test_public_workflow_artifact_excludes_itf_private_preflight():
     assert '/itf-import-receipt-' not in artifact
     assert '/itf-preflight-summary.json' in artifact
     assert 'test "$BLINQ_ITF_AUTO_IMPORT" = true' in workflow
+
+
+def legacy_observation():
+    return row({ACE: 4}, week='2022-01-03', provider_context={
+        '_tbt_provider_event_id': '123',
+        '_tbt_statistics': {'schema': 3, 'event_id': '123', 'source': 'tennisapi1',
+                            'fetched_at': '2026-11-25T10:00:00Z', 'status': 'ok',
+                            'origin': 'itf_week_gapfill_stage'}})
+
+
+def current_observation():
+    m = match()
+    event = {'id': 123, 'homeTeam': {'id': 11, 'name': 'First Player'},
+             'awayTeam': {'id': 22, 'name': 'Second Player'},
+             'tournament': {'name': 'ITF M15 Test'}, 'status': {'type': 'finished'},
+             'winnerCode': 1, 'startTimestamp': int(m.scheduled_at.timestamp())}
+    return dict(legacy_observation(), canonical_identity=itf.canonical_identity(m), source_event=event)
+
+
+def staging_fixture(rows, *, report_changes=None, corrupt=None):
+    report = dict(schema=1, cdb_writes=0, stats_rows=sum(bool(r['stats']) for r in rows),
+                  linked=len(rows), stats_with_serve_return=sum(RATE in r['stats'] for r in rows),
+                  last_complete_week='2022-01-03')
+    report.update(report_changes or {})
+    body = gzip.compress(b''.join(json.dumps(r).encode() + b'\n' for r in rows))
+    if corrupt is not None:
+        body = corrupt
+    report_body = json.dumps(report).encode()
+    a = asset('itf-auto-2022-01-03-2022-01-03.jsonl.gz', body)
+    b = asset('itf-auto-2022-01-03-2022-01-03.report.json', report_body, 2)
+    return [[a, b]], {'data': a, 'report': b}, lambda item: {1: body, 2: report_body}[item['id']]
+
+
+def test_legacy_quarantine_clear_after_48h_and_excluded_from_all_import_batches():
+    pages, pair, read = staging_fixture([legacy_observation()])
+    todo, legacy = itf.classify_pending(pages, read=read)
+    assert todo == [] and legacy == [pair]
+    status = itf.state(todo, NOW, enabled=False, legacy=legacy)
+    assert status['status'] == 'clear' and status['pending_assets'] == 0
+    assert status['legacy_unprovable_assets'] == 1
+    assert status['oldest_legacy_unprovable_at'] == itf.stamp(pair['data']['updated_at']).isoformat()
+    assert itf.pending(pages, read=read) == []
+    # Both default and --all prepare paths use import_batches.
+    assert itf.import_batches(itf.inventory(pages)[0], read=read) == ([], [pair], [])
+    assert itf.import_batches(itf.unreceipted(pages, read=read), read=read) == ([], [pair], [])
+
+
+def test_current_format_48h_guard_and_import_candidates():
+    pages, pair, read = staging_fixture([current_observation()])
+    todo, legacy = itf.classify_pending(pages, read=read)
+    assert todo == [pair] and legacy == []
+    assert itf.state(todo, NOW, enabled=False, legacy=legacy)['status'] == 'blocked'
+    active, quarantined, rows = itf.import_batches(todo, read=read)
+    assert active == [pair] and quarantined == [] and len(rows) == 1
+
+
+@pytest.mark.parametrize('case', ['mixed', 'partial', 'bad-report', 'bad-gzip', 'empty', 'wrong-legacy-shape'])
+def test_uncertain_batches_stay_pending_and_cannot_import(case):
+    rows = [legacy_observation()]
+    changes, corrupt = {}, None
+    if case == 'mixed':
+        rows.append(current_observation())
+    elif case == 'partial':
+        rows[0]['source_event'] = {}
+    elif case == 'bad-report':
+        changes['stats_rows'] = 999
+    elif case == 'bad-gzip':
+        corrupt = b'not gzip'
+    elif case == 'empty':
+        rows = []
+    else:
+        rows[0]['provider_context'] = {}
+    pages, pair, read = staging_fixture(rows, report_changes=changes, corrupt=corrupt)
+    todo, legacy = itf.classify_pending(pages, read=read)
+    assert todo == [pair] and legacy == []
+    assert itf.state(todo, NOW, enabled=False, legacy=legacy)['status'] == 'blocked'
+    with pytest.raises((ValueError, OSError, EOFError)):
+        itf.import_batches(todo, read=read)
+
+
+def test_unreadable_report_and_digest_failure_stay_pending():
+    pages, pair, read = staging_fixture([legacy_observation()])
+    def bad_report(item):
+        return b'not json' if item == pair['report'] else read(item)
+    def failed_read(item):
+        raise ValueError('checksum mismatch')
+    for reader in (bad_report, failed_read):
+        assert itf.classify_pending(pages, read=reader) == ([pair], [])
+
+
+@pytest.mark.parametrize('marker_id,change,expected', [
+    ('hist-js:atp:event', None, True),
+    ('hist-js:atp:event', 'missing-event', None),
+    ('hist-js:atp:event', 'wrong-player', None),
+    ('hist-js:atp:event', 'wrong-winner', None),
+    ('hist-js:atp:event', 'mismatch-marker', None),
+    ('999', None, None),
+])
+def test_hist_js_marker_requires_full_event_proof_and_rejects_numeric_conflicts(marker_id, change, expected):
+    m = match(provider_payload={'_tbt_event_identity': {'event_id': marker_id, 'status': 'finished'}})
+    r = current_observation()
+    if change == 'missing-event':
+        del r['source_event']
+    elif change == 'wrong-player':
+        r['source_event']['homeTeam']['id'] = 999
+    elif change == 'wrong-winner':
+        r['source_event']['winnerCode'] = 2
+    elif change == 'mismatch-marker':
+        m.provider_payload['_tbt_event_identity']['status'] = 'mismatch'
+    assert itf.proof(m, r) is expected
+
+
+def test_quarantine_status_preserves_deployed_admin_wire_contract(monkeypatch):
+    pages, pair, read = staging_fixture([legacy_observation()])
+    todo, legacy = itf.classify_pending(pages, read=read)
+    result = itf.state(todo, NOW, enabled=False, legacy=legacy)
+    assert result['legacy_unprovable_assets'] == 1
+    assert result['oldest_legacy_unprovable_at'] is not None
+    monkeypatch.setenv('BLINQ_SHARED_API_BUDGET_URL', 'https://example.invalid/api/v1/internal/api-budget/reserve')
+    monkeypatch.setenv('BLINQ_SHARED_API_BUDGET_TOKEN', 'synthetic-only')
+    captured = []
+    def open_status(req, timeout):
+        captured.append(json.loads(req.data))
+        return io.BytesIO(json.dumps({'stored': True, 'observed_at': result['observed_at']}).encode())
+    monkeypatch.setattr(itf.urllib.request, 'build_opener', lambda *args: SimpleNamespace(open=open_status))
+    itf.publish_status(result)
+    assert captured == [{k: result[k] for k in ('schema', 'status', 'auto_enabled',
+                         'pending_assets', 'oldest_pending_at', 'observed_at')}]
+    assert captured[0]['status'] == 'clear'
+    assert result['legacy_unprovable_assets'] == 1
+
+
+@pytest.mark.parametrize('stopped,next_weeks,expected', [
+    ('budget', 7, 'legacy'),     # real shape: one partial week persisted after a budget stop
+    ('budget', 14, 'pending'),   # more than one extra week is not explained
+    (None, 7, 'pending'),        # without a budget stop, no extra week is allowed
+])
+def test_budget_stop_partial_week_is_quarantined_only_within_one_week(stopped, next_weeks, expected):
+    from datetime import date, timedelta
+    late = legacy_observation()
+    late['week'] = (date(2022, 1, 3) + timedelta(days=next_weeks)).isoformat()
+    changes = {'stopped': stopped} if stopped else {}
+    pages, pair, read = staging_fixture([legacy_observation(), late], report_changes=changes)
+    todo, legacy = itf.classify_pending(pages, read=read)
+    assert (legacy == [pair] and todo == []) if expected == 'legacy' else (todo == [pair] and legacy == [])
+
+
+def _identity_event(*, home=("11", "First Player"), away=("22", "Second Player"),
+                    tournament="Croatia F2, Singles", winner_code=1):
+    m = match()
+    identity = itf.canonical_identity(m)
+    identity.update(tournament="M25 Rovinj", tournament_level="itf futures")
+    event = {"id": 123, "homeTeam": {"id": int(home[0]), "name": home[1]},
+             "awayTeam": {"id": int(away[0]), "name": away[1]},
+             "tournament": {"name": tournament}, "status": {"type": "finished"},
+             "winnerCode": winner_code, "startTimestamp": int(m.scheduled_at.timestamp())}
+    return identity, event
+
+
+def test_exact_player_ids_tolerate_tournament_and_name_text():
+    identity, event = _identity_event()
+    identity["player1_id"], identity["player2_id"] = "11", "22"
+    identity["winner_id"] = "11"
+    assert itf.verified_event(identity, event) is True
+    # Same IDs, swapped sides: orientation comes from IDs, not names.
+    swapped = {**event, "homeTeam": event["awayTeam"], "awayTeam": event["homeTeam"], "winnerCode": 2}
+    assert itf.verified_event(identity, swapped) is False
+    # Different spelling of a name is tolerated only because both IDs match.
+    renamed = {**event, "homeTeam": {"id": 11, "name": "F. Player-Jr"}}
+    assert itf.verified_event(identity, renamed) is True
+
+
+def test_exact_ids_still_require_winner_week_level_and_finished():
+    identity, event = _identity_event()
+    identity["player1_id"], identity["player2_id"] = "11", "22"
+    identity["winner_id"] = "11"
+    assert itf.verified_event(identity, {**event, "winnerCode": 2}) is None
+    assert itf.verified_event(identity, {**event, "startTimestamp": event["startTimestamp"] + 8 * 86400}) is None
+    assert itf.verified_event({**identity, "tournament_level": "atp challenger"}, event) is None
+    assert itf.verified_event(identity, {**event, "status": {"type": "inprogress"}}) is None
+
+
+def test_without_exact_ids_text_must_match_exactly():
+    identity, event = _identity_event()
+    identity["player1_id"], identity["player2_id"] = "hist-a", "hist-b"
+    identity["winner_id"] = "hist-a"
+    identity["player1_name"], identity["player2_name"] = "First Player", "Second Player"
+    # Tournament text differs and IDs are from another namespace -> rejected.
+    assert itf.verified_event(identity, event) is None
+    # Only one ID matching is not "exact": still needs exact text.
+    identity2 = {**identity, "player1_id": "11", "winner_id": "11"}
+    assert itf.verified_event(identity2, event) is None
+
+
+def _xw_row(event_id, provider, canonical, names=("Alpha One", "Beta Two"), winner=0, level="itf futures"):
+    """provider/canonical: [home_id, away_id]; names in home/away order."""
+    m = match()
+    identity = itf.canonical_identity(m)
+    identity.update(player1_id=canonical[0], player2_id=canonical[1],
+                    player1_name=names[0], player2_name=names[1],
+                    winner_id=canonical[winner], tournament_level=level)
+    raw = {"id": event_id, "homeTeam": {"id": int(provider[0]), "name": names[0]},
+           "awayTeam": {"id": int(provider[1]), "name": names[1]},
+           "status": {"type": "finished"}, "winnerCode": winner + 1,
+           "startTimestamp": int(m.scheduled_at.timestamp()), "tournament": {"name": "Croatia F2"}}
+    return {"canonical_identity": identity, "source_event": raw}
+
+
+def test_crosswalk_requires_two_independent_events_and_bijection():
+    one = [_xw_row(1, ["11", "500"], ["11", "hist-a"])]
+    assert itf.build_crosswalk(one) == {}  # a single event is never enough
+    two = one + [_xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"))]
+    assert itf.build_crosswalk(two) == {"500": "hist-a"}
+    # Same provider ID pointing at two canonical IDs -> ambiguous, unresolved.
+    conflict = two + [_xw_row(3, ["13", "500"], ["13", "hist-b"], names=("Delta Four", "Beta Two"))]
+    assert "500" not in itf.build_crosswalk(conflict)
+    # Two provider IDs onto one canonical ID -> not bijective, unresolved.
+    split = two + [_xw_row(4, ["14", "501"], ["14", "hist-a"], names=("Eps Five", "Beta Two")),
+                   _xw_row(5, ["15", "501"], ["15", "hist-a"], names=("Zeta Six", "Beta Two"))]
+    assert itf.build_crosswalk(split) == {}
+
+
+def test_crosswalk_rejects_name_week_winner_or_level_mismatch():
+    base = [_xw_row(1, ["11", "500"], ["11", "hist-a"]),
+            _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"))]
+    bad_name = _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Twoo"))
+    bad_name["canonical_identity"]["player2_name"] = "Beta Two"
+    assert itf.build_crosswalk([base[0], bad_name]) == {}
+    wrong_winner = _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"))
+    wrong_winner["canonical_identity"]["winner_id"] = "hist-a"
+    assert itf.build_crosswalk([base[0], wrong_winner]) == {}
+    atp = _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"), level="atp challenger")
+    assert itf.build_crosswalk([base[0], atp]) == {}
+
+
+def test_verified_event_uses_crosswalk_only_with_exact_full_names():
+    row = _xw_row(9, ["11", "500"], ["11", "hist-a"])
+    xw = {"500": "hist-a"}
+    assert itf.verified_event(row["canonical_identity"], row["source_event"], xw) is True
+    assert itf.verified_event(row["canonical_identity"], row["source_event"]) is None
+    renamed = dict(row["source_event"], awayTeam={"id": 500, "name": "B. Two"})
+    assert itf.verified_event(row["canonical_identity"], renamed, xw) is None
+
+
+def test_partial_receipt_is_valid_only_with_matching_status():
+    a, b = pairs(); pair = {"data": a, "report": b}
+    partial = dict(receipt(pair), status="VERIFIED_PARTIAL", unresolved_rows=355)
+    assert itf.receipt_valid(pair, partial)
+    assert not itf.receipt_valid(pair, dict(partial, status="VERIFIED"))
+    assert not itf.receipt_valid(pair, dict(receipt(pair), status="VERIFIED_PARTIAL"))
+    assert not itf.receipt_valid(pair, dict(partial, unresolved_rows=-1))
+    body = json.dumps(partial).encode()
+    r = asset("itf-import-receipt-" + itf.key(pair) + ".json", body, 3)
+    assert itf.pending([[a], [b, r]], read=lambda _: body) == []
+
+
+def test_crosswalk_ignores_evidence_rejected_by_canonical_snapshot():
+    # Codex review #2078 P1: missing/stale canonical matches or contested
+    # events must not authorize a mapping.
+    rows = [_xw_row(1, ["11", "500"], ["11", "hist-a"]),
+            _xw_row(2, ["12", "500"], ["12", "hist-a"], names=("Gamma Three", "Beta Two"))]
+    for i, row in enumerate(rows):
+        row["match_id"] = f"m{i}"; row["provider_event_id"] = row["source_event"]["id"]
+    assert itf.build_crosswalk(rows) == {"500": "hist-a"}  # no snapshot given
+    assert itf.build_crosswalk(rows, matches={}, owners={}) == {}  # matches missing
+    real = match()
+    stale = {"m0": real, "m1": real}  # canonical identity differs from staged rows
+    assert itf.build_crosswalk(rows, matches=stale, owners={}) == {}

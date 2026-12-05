@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "note": "Approved canonical CDB row-count changes. The floor is the rows_after of the last entry. Add an entry only with run evidence; never lower the floor without it.",
+  "entries": [
+    {
+      "date": "2026-11-23",
+      "rows_after": 993759,
+      "reason": "legacy fixed floor used by service/US Open workflows before the 24. 11. dedup",
+      "evidence": "previous hardcoded workflow threshold"
+    },
+    {
+      "date": "2026-11-24",
+      "rows_before": 1010952,
+      "delta": -36775,
+      "rows_after": 974177,
+      "reason": "hist_js_exact_duplicate_removal_v1: planned exact duplicate removal, 7746 values moved",
+      "evidence": "run 45490719990 (job 138787994556); prewrite blinq-cdb-dedupe-prewrite-45490719990-1; identity reconciliation 0 unplanned losses, #2065 comment 7410238366"
+    }
+  ]
+}

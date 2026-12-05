@@ -144,6 +144,8 @@ def main() -> None:
     )
     out = prediction_dir / COMPARATOR_ASSET
     out.parent.mkdir(parents=True, exist_ok=True)
+    from tbt.services.comparator_index import cache_serving_index, verify_serving_index
+    index_path = cache_serving_index(artifact, prediction_dir)
     with gzip.open(out, "wt", encoding="utf-8", compresslevel=6) as handle:
         json.dump(
             artifact,
@@ -155,16 +157,17 @@ def main() -> None:
 
     # upload_bundle preserves the existing feed/ledger generation and commits
     # checksum coverage for the new comparator asset last.
-    prediction_store.upload_bundle([out])
+    prediction_store.upload_bundle([out, index_path])
 
     # Persisted read-back: download the committed release generation into a
     # fresh directory and verify the exact model/cutoff/player count.
     verify_dir = cache / "verify"
     verify_store = ReleaseStore(args.data_repository, "tbt-predictions-v1", verify_dir)
-    _download_required(verify_store, (COMPARATOR_ASSET,))
+    _download_required(verify_store, (COMPARATOR_ASSET, index_path.name))
     with gzip.open(verify_dir / COMPARATOR_ASSET, "rt", encoding="utf-8") as handle:
         persisted = json.load(handle)
 
+    verify_serving_index(persisted, verify_dir / index_path.name)
     persisted_source = persisted.get("source") or {}
     checks = {
         "schema": int(persisted.get("schema") or 0) == 1,

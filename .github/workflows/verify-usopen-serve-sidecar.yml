@@ -111,7 +111,7 @@ jobs:
           assert counts["source_rows"]==96, "Unexpected pinned source size"
           assert counts.get("identity_missing",0)==0, "Source canonical ID no longer exists"
           assert counts["source_rows"]==counts.get("staged",0)+counts.get("already_present",0)
-          assert report["canonical_rows"]>=993759, "Stale canonical release"
+          __import__("cdb_row_floor").check(report["canonical_rows"], "Stale canonical release")
           assert report["api_requests"]==0 and report["canonical_mutated"] is False
           staged=[json.loads(line) for line in (root/"stage/verified_stage.jsonl").read_text().splitlines() if line.strip()]
           assert len(staged)==counts.get("staged",0)

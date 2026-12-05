@@ -37,5 +37,5 @@ def test_comparator_builder_requires_certified_rank_sources_and_readback():
     assert 'rank_report.get("status") != "verified"' in source
     assert '"atp_rank_required_present"' in source
     assert '"wta_rank_required_present"' in source
-    assert "prediction_store.upload_bundle([out])" in source
+    assert "prediction_store.upload_bundle([out, index_path])" in source
     assert "verify_store = ReleaseStore(" in source

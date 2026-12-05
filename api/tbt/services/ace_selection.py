@@ -760,6 +760,7 @@ def select_ace_picks(
         "excluded_wta_below_250": 0,
         "unverified_wta_level": 0, "missing_player_rank": 0,
         "invalid_player_rank": 0, "outside_top1000": 0,
+        "excluded_juniors_or_exhibition": 0,
     }
     for row in predictions:
         p1 = row.get("player1") if isinstance(row.get("player1"), dict) else {}
@@ -769,7 +770,8 @@ def select_ace_picks(
             continue
         eligible_matches += 1
         ace_gate_reason = ace_eligibility_reason(row)
-        ace_gate_counts[ace_gate_reason] += 1
+        # A new exclusion reason must never abort the whole selection.
+        ace_gate_counts[ace_gate_reason] = ace_gate_counts.get(ace_gate_reason, 0) + 1
         surface = str(row.get("surface") or "unknown").lower()
         best_of = row.get("best_of")
         try:

@@ -71,37 +71,30 @@ def _wta_aces_level_reason(row):
 
 
 def ace_eligibility_reason(row):
-    """Explain the active singles ESÁ/Viac Es gate, without changing thresholds.
+    """Explain the active singles ESÁ/Viac Es gate.
 
-    ATP main-tour 250+ remains eligible with both players TOP-1000;
-    WTA requires positive evidence of WTA 250/500/1000, Finals or Grand Slam.
-    WTA 125, ITF/Futures and unknown WTA grades are excluded.
-    Existing historical issued Results are not regraded.
+    Owner decision 4. 12. 2026 (#2065): ATP/WTA main tour, Challenger,
+    WTA 125 and ITF are all eligible (historical hit rate O/U aces:
+    Challenger 85.4 %, ITF 88.2 %, ATP 83.1 %). Both players still need a
+    known TOP-1000 rank. Existing historical issued Results are not regraded.
     """
     if not isinstance(row, dict):
         return "unsupported_tour"
     tour = str(row.get("tour") or "").strip().casefold()
-    atp_tours = {"atp", "atp tour", "atp challenger"}
+    atp_tours = {"atp", "atp tour", "atp challenger", "challenger"}
     wta_tours = {"wta", "wta tour", "wta challenger", "wta 125", "wta125",
                  "wta-125", "wta 250", "wta250", "wta 500", "wta500",
                  "wta 1000", "wta1000", "wta finals"}
-    if tour not in atp_tours | wta_tours:
+    itf_tours = {"itf", "itf men", "itf women", "itf m", "itf w"}
+    if tour not in atp_tours | wta_tours | itf_tours:
         return "unsupported_tour"
+    # Juniors, exhibitions and team/mixed formats stay excluded at every level.
     for field in ("tournament", "tournament_name", "tournament_type",
                   "competition", "competition_type", "tour_level",
-                  "tournament_level", "category"):
+                  "tournament_level", "category", "round", "round_name"):
         label = str(row.get(field) or "").strip().casefold()
-        if any(tag in label for tag in ("itf", "futures")):
-            return "excluded_itf_futures"
-    if tour in atp_tours and not _legacy_atp_offer(row) and (tour == "atp challenger" or any(
-        "challenger" in str(row.get(field) or "").casefold()
-        for field in ("tournament", "tournament_name", "competition", "tournament_level", "category", "tour_level")
-    )):
-        return "excluded_atp_below_250"
-    if tour in wta_tours and not _legacy_wta_offer(row):
-        level_reason = _wta_aces_level_reason(row)
-        if level_reason != "eligible":
-            return level_reason
+        if any(tag in label for tag in ("junior", "exhibition", "mixed")):
+            return "excluded_juniors_or_exhibition"
     for side in ("player1", "player2"):
         player = row.get(side)
         if not isinstance(player, dict) or player.get("rank") in (None, ""):

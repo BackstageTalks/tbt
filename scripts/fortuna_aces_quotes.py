@@ -17,12 +17,12 @@ import re
 import subprocess
 
 from ace_working_odds import eligible_local_ace_projection, local_player_aces_ou
+from fortuna_aces_bounds import MAX_ARCHIVE_BYTES, valid_navigation_counts
 from fortuna_aces_capture import TZ, decode_source_html, is_detail_url, parse_detail
 from propline_evening_quotes import _event_identity, _same_person, _stamp, _tokens
 
 DATA_REPO = "BackstageTalks/tbt-data"
 ARCHIVE_PREFIX = "research/fortuna-aces"
-MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
 MAX_AGE = timedelta(hours=24)
 _ARCHIVE_NAME = re.compile(r"fortuna-([0-9]{20}Z)-([0-9]+)-([0-9]+)\.json")
 _ARCHIVE_CLOCK_FORMAT = "%Y%m%d%H%M%S%fZ"
@@ -32,10 +32,6 @@ _REPLAY_FIELDS = (
     "provider", "event_id", "players", "scheduled_at", "captured_at",
     "source_url", "source_sha256", "market_groups_seen", "aces_markets",
 )
-
-
-def _integer(value, minimum=0, maximum=99):
-    return type(value) is int and minimum <= value <= maximum
 
 
 def _day(value):
@@ -89,8 +85,7 @@ def _valid_report(report, *, betting_day, now):
         return False
     calls, catalogs, details = (report.get(key) for key in (
         "provider_requests", "catalog_requests", "detail_requests"))
-    if (not _integer(calls, 1) or not _integer(catalogs, 1)
-            or not _integer(details) or calls != catalogs + details
+    if (not valid_navigation_counts(calls, catalogs, details)
             or report.get("coverage_truncated") is not False
             or report.get("errors") != []):
         return False

@@ -93,11 +93,4 @@ jobs:
           assert data["status"] in {"audited", "no_future_ball_marked_fixtures"}
           print("Read-only integrity verified; no CDB/TG mutations.")
           PY
-      - name: Preserve evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: viac-es-odds-audit-2026-11-08-${{ github.run_id }}
-          path: .cache/tbt/viac-es-odds/*.json
-          if-no-files-found: warn
-          retention-days: 14
+      # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).

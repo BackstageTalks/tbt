@@ -301,13 +301,44 @@ def extract_match_winner_odds(
     return quote
 
 
+def _container_sources(value: Any, out: dict[int, str] | None = None) -> dict[int, str]:
+    """Map id(choice) -> provenance of the market container that holds it.
+
+    In the native shape the bookmaker/feed provenance lives on the MARKET
+    (``sourceId``/``fid``); each choice carries its own selection
+    ``sourceId``, which differs per side and is not a bookmaker identity.
+    """
+    out = {} if out is None else out
+    if isinstance(value, list):
+        for item in value:
+            _container_sources(item, out)
+    elif isinstance(value, dict):
+        market_source = value.get("sourceId", value.get("fid"))
+        for key in ("choices", "outcomes", "options", "selections"):
+            children = value.get(key)
+            if isinstance(children, list) and market_source not in (None, ""):
+                for child in children:
+                    if isinstance(child, dict):
+                        out[id(child)] = str(market_source)
+        for child in value.values():
+            if isinstance(child, (dict, list)):
+                _container_sources(child, out)
+    return out
+
+
 def _extract_legacy_winner(payload, player1_name, player2_name, reasons):
     if reasons is not None and payload is None:
         reasons.add(WinnerRejectReason.EMPTY_RESPONSE)
     if reasons is not None and isinstance(payload, dict) and odds_unavailable(payload):
         reasons.add(WinnerRejectReason.UNAVAILABLE)
-    prices: dict[int, dict[str, Any]] = {}
+    # Group by bookmaker source: a two-way book must come from ONE source.
+    # Keeping only the first row per side (old behaviour) paired side 1 of
+    # source A with side 2 of source B, rejected it as SOURCE_CONFLICT and
+    # threw away complete single-source pairs later in the same response.
+    by_source: dict[str, dict[int, dict[str, Any]]] = {}
+    source_order: list[str] = []
     saw_winner_row = False
+    containers = _container_sources(payload)
     for row, market_name in _walk_market_rows(payload, reasons=reasons):
         if not _is_match_winner_market(market_name):
             continue
@@ -325,36 +356,46 @@ def _extract_legacy_winner(payload, player1_name, player2_name, reasons):
         if side is None:
             _note_winner_reject(reasons, WinnerRejectReason.SIDE_MISMATCH)
             continue
-        # Prefer the first complete current price. Duplicate rows are not merged
-        # across providers because this enrichment intentionally uses provider 1.
-        prices.setdefault(
+        # Market-level provenance wins; a choice's own sourceId is only a
+        # selection id when the container carries one.
+        raw_source = containers.get(id(row)) or row.get("sourceId", row.get("source_id"))
+        source_key = "" if raw_source in (None, "") else str(raw_source)
+        if source_key not in by_source:
+            by_source[source_key] = {}
+            source_order.append(source_key)
+        # First current price per side WITHIN one source; never across sources.
+        by_source[source_key].setdefault(
             side,
             {
                 "odds": price,
                 "opening_odds": _opening_price(row),
                 "change": row.get("change"),
-                "source_id": row.get("sourceId", row.get("source_id")),
+                "source_id": raw_source,
                 "price_at": quote_time(row),
                 "bookmaker": row.get("bookmakerName") or row.get("bookmaker_name"),
             },
         )
 
-    if 1 not in prices or 2 not in prices:
+    sides_seen = {side for group in by_source.values() for side in group}
+    if 1 not in sides_seen or 2 not in sides_seen:
         if saw_winner_row or (reasons is not None and WinnerRejectReason.MISSING_PRICE in reasons):
             _note_winner_reject(reasons, WinnerRejectReason.INCOMPLETE_PAIR)
         elif not reasons:
             _note_winner_reject(reasons, WinnerRejectReason.NO_WINNER_MARKET)
         return None
-    source1, source2 = prices[1].get("source_id"), prices[2].get("source_id")
-    # Do not present two explicitly different sources as a single two-way book.
-    # One-sided provenance is also insufficient to attribute the pair.
-    known1, known2 = source1 not in (None, ""), source2 not in (None, "")
-    if known1 != known2:
-        _note_winner_reject(reasons, WinnerRejectReason.SOURCE_MISSING_ONE_SIDE)
+    # Use the first source (response order) that prices BOTH sides itself.
+    complete = [key for key in source_order if 1 in by_source[key] and 2 in by_source[key]]
+    if not complete:
+        # Both sides exist only across different sources: never mix them.
+        # One-sided provenance is also insufficient to attribute the pair.
+        known = {key != "" for key in source_order}
+        _note_winner_reject(reasons, WinnerRejectReason.SOURCE_MISSING_ONE_SIDE
+                            if known == {True, False} and len(source_order) == 2
+                            else WinnerRejectReason.SOURCE_CONFLICT)
         return None
-    if known1 and str(source1) != str(source2):
-        _note_winner_reject(reasons, WinnerRejectReason.SOURCE_CONFLICT)
-        return None
+    prices = by_source[complete[0]]
+    source1 = prices[1].get("source_id")
+    known1 = known2 = source1 not in (None, "")
     o1, o2 = prices[1]["odds"], prices[2]["odds"]
     raw1, raw2 = 1.0 / o1, 1.0 / o2
     total = raw1 + raw2
@@ -1443,11 +1484,12 @@ def select_market_sections(
         ):
             value_qualified.append(card)
 
-        # The scope expansion is TOP/VALUE-only; ACCA keeps the original
-        # ATP/WTA main-tour universe and unchanged short-price policy.
-        from .top_policy import competition_group
-        if (competition_group(card) in {"ATP", "WTA"}
-                and odds < PRIME_MAX_ODDS_EXCLUSIVE
+        # LOCKS/ACCA (legacy key: prime): restore the pre-#1753 universe.
+        # #1753 limited ACCA to ATP/WTA main tour by mistake (its comment
+        # claimed that was the original scope; the original had no competition
+        # filter). Off-season that emptied LOCKS from 22. 11. Ledger evidence:
+        # ITF 86.6 %, Challenger 83.1 %, WTA 125 86.8 % (Wilson lower >= 79 %).
+        if (odds < PRIME_MAX_ODDS_EXCLUSIVE
                 and _passes_candidate_gate(
             card, min_probability=fallback_floor,
             min_data_depth=prime_min_data_depth,

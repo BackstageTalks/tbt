@@ -174,7 +174,8 @@ def test_ace_projection_is_player_specific_and_missing_data_is_not_fabricated():
 def test_daily_queue_is_durable_idempotent_and_full_offer_override(tmp_path, monkeypatch):
     from types import SimpleNamespace
     state_path=tmp_path/"state.json"
-    args=SimpleNamespace(now=NOW.isoformat(),state=str(state_path))
+    args=SimpleNamespace(now=NOW.isoformat(),state=str(state_path),config_url="https://unit.invalid/api/v1/ui-config")
+    monkeypatch.setattr(tg,"config",lambda *_:settings())
     tg.queue_daily(args)
     queued=tg.load(state_path)
     ident=tg._daily_id(NOW)
@@ -204,7 +205,7 @@ def test_daily_queue_is_durable_idempotent_and_full_offer_override(tmp_path, mon
     assert [r["market"] for r in result["attempts"][ident]["rows"][-2:]]==["match_winner","aces"]
     assert result["attempts"][ident]["rows"][-1]["section"]=="ace"
     assert result["free_aces_picks"][tg.day(NOW)]==msgs[1]["free_aces_identity"]
-    tg.queue_daily(SimpleNamespace(now=NOW.isoformat(),state=str(out/"state.json")))
+    tg.queue_daily(SimpleNamespace(now=NOW.isoformat(),state=str(out/"state.json"),config_url=args.config_url))
     assert tg.load(out/"state.json")["attempts"][ident]["status"]=="reserved"
 
 
@@ -362,12 +363,12 @@ def test_classic_format_and_deterministic_free_pick():
 def test_free_aces_pinned_selection_and_atp_wta_quality_gate():
     snap=offer()
     candidate=priced_ou(row(101,"WTA Server","aces") | {"tour":"WTA","competition":"WTA 250"})
-    bad=priced_ou(row(102,"ITF Server","aces") | {"tour":"ITF"})
+    bad=priced_ou(row(102,"UTR Server","aces") | {"tour":"UTR"})
     snap["ace_picks"]=[bad,candidate]
     out=tg.messages(snap,settings(),NOW)
     free=out[1]
     assert free["free_aces_identity"]==tg._free_aces_identity(candidate)
-    assert "ITF Server" not in free["text"]
+    assert "UTR Server" not in free["text"]
     assert free["text"].count("🆓 | ")==2
     assert tg.messages(snap,settings(),NOW,free_event_id=free["free_event_id"],
                        free_aces_identity=free["free_aces_identity"])==out
@@ -381,7 +382,7 @@ def test_free_aces_pinned_selection_and_atp_wta_quality_gate():
 
 def test_no_valid_aces_never_fabricates_or_sends_partial_free_message():
     snap=offer()
-    snap["ace_picks"]=[priced_ou(row(300,"ITF","aces")|{"tour":"ITF"})]
+    snap["ace_picks"]=[priced_ou(row(300,"UTR","aces")|{"tour":"UTR"})]
     out=tg.messages(snap,settings(),NOW)
     assert len(out)==1 and out[0]["audience"]=="premium"
     assert "🆓" not in out[0]["text"]
@@ -690,7 +691,7 @@ def test_legacy_oct31_telegram_aces_preserves_ranked_challengers_and_wta125():
         priced_ou(row(206,"Unknown Player","aces")|{"tour":None}),
     ]
     chosen=tg.select_groups(snapshot,settings(),NOW)
-    assert [r["event_id"] for r in chosen["aces"]]==["201","202","204","205"]
+    assert [r["event_id"] for r in chosen["aces"]]==["201","202","203","204","205"]
     assert len(chosen["top"])==5 and len(chosen["value"])==1
 
 
@@ -719,9 +720,10 @@ def test_next_day_wta_aces_web_and_telegram_share_finalized_grade_filter():
         ("wta500", "WTA", "WTA 500", "WTA Main", True),
         ("wtafinals", "WTA", "WTA Finals", "Riyadh", True),
         ("grand", "WTA", "Grand Slam", "Wimbledon", True),
-        ("wta125", "WTA", "WTA 125", "WTA 125", False),
-        ("generic", "WTA", "WTA", "Unknown Women's", False),
-        ("itf", "ITF", "ITF Women", "ITF W100", False),
+        ("wta125", "WTA", "WTA 125", "WTA 125", True),
+        ("generic", "WTA", "WTA", "Unknown Women's", True),
+        ("itf", "ITF", "ITF Women", "ITF W100", True),
+        ("junior", "WTA", "WTA Junior", "Junior Open", False),
         ("atp_ch", "ATP", "ATP Challenger", "ATP Challenger", True),
         ("atp", "ATP", "ATP 250", "ATP Main", True),
     ]

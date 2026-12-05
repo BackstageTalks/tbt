@@ -96,9 +96,14 @@ def read_asset(asset):
 
 
 def receipt_valid(pair, receipt):
+    unresolved = receipt.get('unresolved_rows') if isinstance(receipt, dict) else None
+    # VERIFIED: every row imported. VERIFIED_PARTIAL (#2065): every provable
+    # row imported; the rest stays unresolved, recorded and re-checkable via
+    # --all when the evidence crosswalk grows. Nothing is deleted.
     return (isinstance(receipt, dict) and receipt.get('schema') == 1
-            and receipt.get('key') == key(pair) and receipt.get('status') == 'VERIFIED'
-            and receipt.get('unresolved_rows') == 0
+            and receipt.get('key') == key(pair)
+            and type(unresolved) is int and unresolved >= 0
+            and receipt.get('status') == ('VERIFIED' if unresolved == 0 else 'VERIFIED_PARTIAL')
             and receipt.get('data_sha256') == digest(pair['data'])
             and receipt.get('report_sha256') == digest(pair['report'])
             and DIGEST.fullmatch(str(receipt.get('canonical_manifest_sha256', ''))) is not None
@@ -107,7 +112,7 @@ def receipt_valid(pair, receipt):
             and receipt.get('existing_values_overwritten') == 0)
 
 
-def pending(pages, read=read_asset):
+def unreceipted(pages, read=read_asset):
     pairs, by_name = inventory(pages)
     todo = []
     for pair in pairs:
@@ -119,12 +124,116 @@ def pending(pages, read=read_asset):
     return todo
 
 
-def state(todo, now, *, enabled):
+LEGACY_FIELDS = {'match_id', 'provider_event_id', 'week', 'stats',
+                 'raw_statistics', 'home_is_player1', 'provider_context'}
+IDENTITY_FIELDS = {'canonical_identity', 'source_event'}
+
+
+def read_batch(pair, read=read_asset):
+    """Checksum-verified content and report; never infer a format from timestamps."""
+    report = json.loads(read(pair['report']))
+    if (not isinstance(report, dict) or type(report.get('schema')) is not int
+            or report['schema'] != 1 or type(report.get('cdb_writes')) is not int
+            or report['cdb_writes'] != 0):
+        raise ValueError('Not a staging-only report')
+    batch = [json.loads(line) for line in gzip.decompress(read(pair['data'])).splitlines() if line.strip()]
+    if any(not isinstance(row, dict) or not isinstance(row.get('stats'), dict) for row in batch):
+        raise ValueError('Invalid staging row')
+    if (type(report.get('stats_rows')) is not int
+            or sum(bool(row['stats']) for row in batch) != report['stats_rows']):
+        raise ValueError('Staging report row count mismatch')
+    return report, batch
+
+
+def legacy_row(row):
+    """Recognize the exact old producer envelope, not merely missing evidence."""
+    if set(row) != LEGACY_FIELDS or type(row['home_is_player1']) is not bool:
+        return False
+    eid = str(row['provider_event_id'])
+    if (not isinstance(row['match_id'], str) or not row['match_id']
+            or not eid.isascii() or not eid.isdigit() or int(eid) <= 0):
+        return False
+    try:
+        date.fromisoformat(row['week'])
+        context = row['provider_context']
+        stats = context['_tbt_statistics']
+        stamp(stats['fetched_at'])
+        return (str(context['_tbt_provider_event_id']) == eid
+                and str(stats['event_id']) == eid and stats['schema'] == 3
+                and stats['source'] == 'tennisapi1'
+                and stats['origin'] == 'itf_week_gapfill_stage'
+                and stats['status'] == ('ok' if row['stats'] else 'unavailable'))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+
+
+def batch_kind(report, batch):
+    if not batch:
+        return 'unknown'
+    if all(IDENTITY_FIELDS <= row.keys() for row in batch):
+        return 'current'
+    if not all(legacy_row(row) for row in batch):
+        return 'unknown'
+    # Linked may include an incomplete final week that was never persisted.
+    if (type(report.get('linked')) is not int or report['linked'] < len(batch)
+            or type(report.get('stats_with_serve_return')) is not int
+            or report['stats_with_serve_return'] != sum('p1_service_points_won' in row['stats'] for row in batch)):
+        return 'unknown'
+    try:
+        last = date.fromisoformat(report['last_complete_week'])
+        # A budget stop persisted the rows of one partially collected week
+        # after last_complete_week (seen in 4 of the 17 real batches). Allow
+        # exactly that week; anything later stays unknown. Quarantine never
+        # imports, so this cannot admit unproven data.
+        limit = last + timedelta(days=7) if report.get('stopped') == 'budget' else last
+        if any(date.fromisoformat(row['week']) > limit for row in batch):
+            return 'unknown'
+    except (KeyError, TypeError, ValueError):
+        return 'unknown'
+    return 'legacy_unprovable'
+
+
+def classify_pending(pages, read=read_asset):
+    todo, legacy = [], []
+    for pair in unreceipted(pages, read=read):
+        try:
+            kind = batch_kind(*read_batch(pair, read=read))
+        except Exception:
+            # Download, digest, gzip, JSON or report uncertainty never clears the gate.
+            kind = 'unknown'
+        (legacy if kind == 'legacy_unprovable' else todo).append(pair)
+    return todo, legacy
+
+
+def pending(pages, read=read_asset):
+    return classify_pending(pages, read=read)[0]
+
+
+def import_batches(pairs, read=read_asset):
+    """Exclude legacy even for --all; never partially import an uncertain batch."""
+    active, legacy, rows = [], [], []
+    for pair in pairs:
+        report, batch = read_batch(pair, read=read)
+        kind = batch_kind(report, batch)
+        if kind == 'legacy_unprovable':
+            legacy.append(pair)
+            continue
+        if kind != 'current':
+            raise ValueError('Uncertain ITF staging format; remains pending')
+        active.append(pair)
+        rows.extend((key(pair), row) for row in batch)
+    return active, legacy, rows
+
+
+def state(todo, now, *, enabled, legacy=()):
     oldest = min((stamp(p['data']['updated_at']) for p in todo), default=None)
+    oldest_legacy = min((stamp(p['data']['updated_at']) for p in legacy), default=None)
     blocked = oldest is not None and now - oldest >= timedelta(hours=48)
     return {'schema': 1, 'status': 'blocked' if blocked else 'pending' if todo else 'clear',
             'auto_enabled': enabled, 'pending_assets': len(todo),
             'oldest_pending_at': oldest.isoformat() if oldest else None,
+            'legacy_unprovable_assets': len(legacy),
+            'oldest_legacy_unprovable_at': oldest_legacy.isoformat() if oldest_legacy else None,
             'observed_at': now.isoformat()}
 
 
@@ -140,43 +249,128 @@ def canonical_identity(match):
             'tournament_level': str(match.tournament_level or '')}
 
 
-def verified_event(identity, raw):
-    """Require exact full names, same tournament and week, finished winner,
-    unique provider IDs, and explicit orientation; never accept surnames alone.
-    Source calendar week is a bounded date range, not a fabricated match date.
+def verified_event(identity, raw, crosswalk=None):
+    """Verify one provider event against one canonical ITF match.
+
+    Always: unique numeric provider IDs, ITF level, finished with a winner,
+    start within the canonical week, matching winner and explicit orientation.
+    Identity is then proven EITHER by exact full names and exact tournament
+    text, OR (#2065, 4. 12. 2026) by exact equality of BOTH player IDs, in
+    which case cosmetic name/tournament text differences ("M25 Rovinj" vs
+    "Croatia F2, Singles") are tolerated. Never accept surnames alone.
     """
     try:
         home, away = raw['homeTeam'], raw['awayTeam']
         pid = [str(home['id']), str(away['id'])]
         names = [norm(home['name']), norm(away['name'])]
         c_names = [norm(identity['player1_name']), norm(identity['player2_name'])]
-        c_ids = [identity['player1_id'], identity['player2_id']]
+        c_ids = [str(identity['player1_id']), str(identity['player2_id'])]
         if (not str(raw['id']).isdigit() or any(not p.isdigit() for p in pid) or len(set(pid)) != 2
                 or any(not p or p == 'None' for p in c_ids) or len(set(c_ids)) != 2
-                or any(len(n.split()) < 2 for n in names + c_names) or len(set(names)) != 2
-                or sorted(names) != sorted(c_names) or not norm(identity['tournament'])
-                or norm(raw['tournament']['name']) != norm(identity['tournament'])
                 or 'itf' not in identity['tournament_level'].lower()
                 or raw['status']['type'] != 'finished' or type(raw['winnerCode']) is not int
                 or raw['winnerCode'] not in (1, 2)):
             return None
+        ids_exact = sorted(pid) == sorted(c_ids)
+        mapped = [str((crosswalk or {}).get(p, p)) for p in pid]
+        names_exact = (all(len(n.split()) >= 2 for n in names + c_names) and len(set(names)) == 2
+                       and sorted(names) == sorted(c_names))
+        if ids_exact:
+            home_p1 = pid[0] == c_ids[0]
+        elif crosswalk and names_exact and sorted(mapped) == sorted(c_ids) and len(set(mapped)) == 2:
+            # Verified crosswalk (>= 2 independent events, bijective) PLUS
+            # exact full names; tournament text may still differ.
+            home_p1 = mapped[0] == c_ids[0]
+        else:
+            if (any(len(n.split()) < 2 for n in names + c_names) or len(set(names)) != 2
+                    or sorted(names) != sorted(c_names) or not norm(identity['tournament'])
+                    or norm(raw['tournament']['name']) != norm(identity['tournament'])):
+                return None
+            home_p1 = names[0] == c_names[0]
         week = date.fromisoformat(identity['week'])
         event_day = datetime.fromtimestamp(int(raw['startTimestamp']), timezone.utc).date()
         if not week <= event_day < week + timedelta(days=7):
             return None
-        home_p1 = names[0] == c_names[0]
         winner = c_ids[(raw['winnerCode'] - 1) if home_p1 else (2 - raw['winnerCode'])]
-        if winner != identity['winner_id']:
+        if winner != str(identity['winner_id']):
             return None
-        # Full names + tournament + week + winner are corroborating evidence.
-        # Require direct player ID equality, or a previously verified canonical
-        # event identity supplied separately by the importer. Never infer ID map.
+        # proof() still requires direct player ID equality with the canonical
+        # match; a different ID namespace needs a verified crosswalk.
         return home_p1
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return None
 
 
-def proof(match, row):
+def build_crosswalk(rows, *, matches=None, owners=None, min_events=2):
+    """Provider player ID -> canonical player ID, proven only by evidence.
+
+    Evidence = one staged row whose source event has exact full names of both
+    players, an ITF level, a finished result inside the canonical week and a
+    winner consistent with the name orientation. A pair is accepted only with
+    >= min_events distinct provider events, a single target in both
+    directions, and when the provider ID is never itself a canonical ID in the
+    evidence (no ambiguity with direct IDs). Ambiguous IDs stay unresolved.
+    """
+    evidence = defaultdict(lambda: defaultdict(set))
+    canonical_seen = set()
+    rows = list(rows)
+    event_mids = defaultdict(set)
+    for row in rows:
+        event_mids[str(row.get('provider_event_id') or '')].add(str(row.get('match_id') or ''))
+    for row in rows:
+        identity, raw = row.get('canonical_identity') or {}, row.get('source_event') or {}
+        mid, eid = str(row.get('match_id') or ''), str(row.get('provider_event_id') or '')
+        # Evidence must agree with the authoritative canonical snapshot and
+        # own its provider event uniquely (Codex review #2078 P1).
+        if matches is not None:
+            match = matches.get(mid)
+            if match is None or identity != canonical_identity(match):
+                continue
+            if set((owners or {}).get(eid, ())) - {mid} or len(event_mids[eid]) != 1:
+                continue
+            if str(raw.get('id')) != eid:
+                continue
+        try:
+            pid = [str(raw['homeTeam']['id']), str(raw['awayTeam']['id'])]
+            c_ids = [str(identity['player1_id']), str(identity['player2_id'])]
+            canonical_seen.update(c_ids)
+            names = [norm(raw['homeTeam']['name']), norm(raw['awayTeam']['name'])]
+            c_names = [norm(identity['player1_name']), norm(identity['player2_name'])]
+            if (not str(raw['id']).isdigit() or any(not p.isdigit() for p in pid) or len(set(pid)) != 2
+                    or len(set(c_ids)) != 2 or any(not c or c == 'None' for c in c_ids)
+                    or any(len(n.split()) < 2 for n in names + c_names) or len(set(names)) != 2
+                    or sorted(names) != sorted(c_names)
+                    or 'itf' not in str(identity.get('tournament_level', '')).lower()
+                    or raw['status']['type'] != 'finished' or raw.get('winnerCode') not in (1, 2)):
+                continue
+            week = date.fromisoformat(identity['week'])
+            day = datetime.fromtimestamp(int(raw['startTimestamp']), timezone.utc).date()
+            if not week <= day < week + timedelta(days=7):
+                continue
+            home_p1 = names[0] == c_names[0]
+            ordered = c_ids if home_p1 else c_ids[::-1]
+            if ordered[raw['winnerCode'] - 1] != str(identity['winner_id']):
+                continue
+            for provider_id, canonical_id in zip(pid, ordered):
+                if provider_id != canonical_id:
+                    evidence[provider_id][canonical_id].add(str(raw['id']))
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            continue
+    reverse = defaultdict(set)
+    for provider_id, targets in evidence.items():
+        for canonical_id in targets:
+            reverse[canonical_id].add(provider_id)
+    crosswalk = {}
+    for provider_id, targets in evidence.items():
+        if len(targets) != 1 or provider_id in canonical_seen:
+            continue
+        canonical_id, events = next(iter(targets.items()))
+        if len(events) >= min_events and len(reverse[canonical_id]) == 1:
+            crosswalk[provider_id] = canonical_id
+    return crosswalk
+
+
+def proof(match, row, crosswalk=None):
     identity = canonical_identity(match)
     eid = str(row.get('provider_event_id') or '')
     if not eid.isdigit() or not getattr(match, 'is_completed', False):
@@ -186,8 +380,11 @@ def proof(match, row):
     existing_ids = {str(v) for v in (context.get(k) for k in
                     ('_tbt_provider_event_id', 'provider_event_id', 'event_id', 'eventId', 'id'))
                     if v is not None and str(v).isascii() and str(v).isdigit() and int(str(v)) > 0}
-    if marker.get('event_id') is not None:
-        existing_ids.add(str(marker['event_id']))
+    marker_id = str(marker.get('event_id', ''))
+    # A nonnumeric canonical namespace is not a Tennis API event ID.
+    # It provides no provider proof: the full source-event gate still applies.
+    if marker_id.isascii() and marker_id.isdigit():
+        existing_ids.add(marker_id)
     if existing_ids - {eid} or marker.get('status') == 'mismatch':
         return None
     statistics = context.get('_tbt_statistics') or {}
@@ -203,10 +400,11 @@ def proof(match, row):
     if row.get('canonical_identity') != identity:
         return None
     event = row.get('source_event') or {}
-    orientation = verified_event(identity, event)
+    orientation = verified_event(identity, event, crosswalk)
     if orientation is None or str(event.get('id')) != eid or row.get('home_is_player1') is not orientation:
         return None
-    source_ids = [str(event['homeTeam']['id']), str(event['awayTeam']['id'])]
+    source_ids = [str((crosswalk or {}).get(str(event[side]['id']), event[side]['id']))
+                  for side in ('homeTeam', 'awayTeam')]
     expected = [identity['player1_id'], identity['player2_id']]
     # For hist-js aliases with different ID namespaces, a prior verified
     # canonical identity/crosswalk is required, not a name-derived guess.
@@ -237,7 +435,7 @@ def select_fields(old, raw, allowed, rates, family):
     return {k: v for k, v in values.items() if k not in excluded and old.get(k) is None}, conflicts, rejected
 
 
-def prepare_rows(rows, matches, allowed, rates, family, parse, owners=None):
+def prepare_rows(rows, matches, allowed, rates, family, parse, owners=None, crosswalk=None):
     """All rows are private. Only aggregate evidence and five opaque samples leave the helper."""
     per = defaultdict(Counter)
     owners = owners or {}
@@ -277,7 +475,7 @@ def prepare_rows(rows, matches, allowed, rates, family, parse, owners=None):
             c['nothing_new'] += 1
             continue
         c['candidate_values_before_identity'] += len(adds)
-        direction = proof(match, row)
+        direction = proof(match, row, crosswalk)
         if (direction is None or len(event_mids[eid]) != 1 or len(mid_events[mid]) != 1
                 or set(owners.get(eid, ())) - {mid}):
             c['identity_review'] += 1; c['unresolved_rows'] += 1; continue
@@ -337,6 +535,8 @@ def public_preflight(result):
         'provider_requests': 0,
         'production_mutated': False,
         'batch_count': len(by_asset),
+        'legacy_unprovable_assets': result.get('legacy_unprovable_assets', 0),
+        'crosswalk_pairs': result.get('crosswalk_pairs', 0),
         'batches_ready': sum(1 for b in by_asset if b.get('unresolved_rows') == 0),
         'totals': {k: sum(b.get(k, 0) for b in by_asset) for k in counters},
         'guarded_stage': {k: stage.get(k, 0) for k in (
@@ -352,21 +552,27 @@ def prepare(root, history, *, include_all=False):
     from tbt.services.statistics_enrichment import conflict_family, _parse_verified_statistics
     from tbt.errors import ProviderError
     rates = {f'{side}_{k}' for side in ('p1', 'p2') for k in RATE_FIELDS}
-    pairs = inventory(release_assets())[0] if include_all else pending(release_assets())
-    rows = []
-    for pair in pairs:
-        report = json.loads(read_asset(pair['report']))
-        if report.get('schema') != 1 or report.get('cdb_writes') != 0:
-            raise ValueError('Not a staging-only report')
-        raw = read_asset(pair['data'])
-        batch = [json.loads(line) for line in gzip.decompress(raw).splitlines() if line.strip()]
-        if sum(bool(r.get('stats')) for r in batch) != report.get('stats_rows'):
-            raise ValueError('Staging report row count mismatch')
-        rows.extend((key(pair), r) for r in batch)
-    wanted = {str(r.get('match_id') or '') for _, r in rows}
+    pages = release_assets()
+    candidates = inventory(pages)[0] if include_all else unreceipted(pages)
+    pairs, legacy, rows = import_batches(candidates)
+    # Receipted current-format batches stay read-only crosswalk evidence so a
+    # mapping never disappears after its batch is receipted (review #2078 P2).
+    candidate_keys = {key(p) for p in pairs}
+    evidence_rows = [r for _, r in rows]
+    for pair in inventory(pages)[0]:
+        if key(pair) in candidate_keys:
+            continue
+        try:
+            report, batch = read_batch(pair)
+        except Exception:
+            continue
+        if batch_kind(report, batch) == 'current':
+            evidence_rows.extend(batch)
+    wanted = {str(r.get('match_id') or '') for _, r in rows} | {
+        str(r.get('match_id') or '') for r in evidence_rows}
     matches = {}
     owners = defaultdict(set)
-    wanted_events = {str(r.get('provider_event_id') or '') for _, r in rows}
+    wanted_events = {str(r.get('provider_event_id') or '') for r in evidence_rows}
     for year in importer._years(history):
         for m in importer._year(history, year):
             raw = m.provider_payload or {}
@@ -384,7 +590,8 @@ def prepare(root, history, *, include_all=False):
             return _parse_verified_statistics(raw, orientation)
         except ProviderError as exc:
             raise ValueError('Provider statistics invalid') from exc
-    filtered, counts = prepare_rows(rows, matches, ALLOWED, rates, conflict_family, parse, owners)
+    crosswalk = build_crosswalk(evidence_rows, matches=matches, owners=owners)
+    filtered, counts = prepare_rows(rows, matches, ALLOWED, rates, conflict_family, parse, owners, crosswalk)
     for pair in pairs:
         counters = counts.setdefault(key(pair), {})
         counters.setdefault('input', 0)
@@ -397,7 +604,8 @@ def prepare(root, history, *, include_all=False):
     if exact['missing_match'] or exact['invalid'] or exact['duplicate_input']:
         raise ValueError('Guarded importer disagrees with ITF preflight')
     result = {'schema': 1, 'provider_requests': 0, 'production_mutated': False,
-              'pairs': pairs, 'counts_by_asset': counts, 'guarded_stage': exact}
+              'pairs': pairs, 'counts_by_asset': counts, 'guarded_stage': exact,
+              'legacy_unprovable_assets': len(legacy), 'crosswalk_pairs': len(crosswalk)}
     dump(root / 'itf-preflight.json', result)
     public = public_preflight(result)
     dump(root / 'itf-preflight-summary.json', public)
@@ -436,15 +644,16 @@ def receipts(root):
     for pair in prep['pairs']:
         k = key(pair)
         counts = prep['counts_by_asset'].get(k)
-        if not isinstance(counts, dict) or counts.get('unresolved_rows') != 0 or k not in current:
+        unresolved = counts.get('unresolved_rows') if isinstance(counts, dict) else None
+        if type(unresolved) is not int or unresolved < 0 or k not in current:
             continue
         # Revalidate exact input asset digests/IDs immediately before receipt.
         if any(current[k][part]['id'] != pair[part]['id'] for part in ('data', 'report')):
             raise ValueError('Staging generation changed')
-        receipt = {'schema': 1, 'status': 'VERIFIED', 'key': k,
+        receipt = {'schema': 1, 'status': 'VERIFIED' if unresolved == 0 else 'VERIFIED_PARTIAL', 'key': k,
                    'data_sha256': digest(pair['data']), 'report_sha256': digest(pair['report']),
                    'canonical_manifest_sha256': snap['manifest_sha256'],
-                   'run_id': os.environ['GITHUB_RUN_ID'], 'unresolved_rows': 0,
+                   'run_id': os.environ['GITHUB_RUN_ID'], 'unresolved_rows': unresolved,
                    'second_run_new_values': 0, 'existing_values_overwritten': 0}
         path = root / ('itf-import-receipt-' + k + '.json')
         dump(path, receipt)
@@ -468,7 +677,12 @@ def publish_status(result):
     token = os.environ['BLINQ_SHARED_API_BUDGET_TOKEN']
     if not token:
         raise ValueError('Worker credential missing')
-    req = urllib.request.Request(endpoint, method='POST', data=json.dumps(result).encode(),
+    # The deployed private Admin endpoint accepts exactly the v1 envelope.
+    # Preserve the full quarantine summary in CLI/status JSON, without breaking
+    # telemetry or silently changing the existing backend schema.
+    wire = {k: result[k] for k in ('schema', 'status', 'auto_enabled', 'pending_assets',
+                                   'oldest_pending_at', 'observed_at')}
+    req = urllib.request.Request(endpoint, method='POST', data=json.dumps(wire).encode(),
                                  headers={'X-Blinq-Worker-Token': token, 'Content-Type': 'application/json'})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=15) as response:
         saved = json.load(response)
@@ -494,13 +708,15 @@ def main():
         receipts(a.root); return
     enabled = os.getenv('BLINQ_ITF_AUTO_IMPORT') == 'true'
     try:
-        todo = pending(release_assets())
+        todo, legacy = classify_pending(release_assets())
     except Exception:
         if a.mode == 'status':
             publish_status({'schema': 1, 'status': 'unavailable', 'auto_enabled': enabled,
-                            'pending_assets': None, 'oldest_pending_at': None, 'observed_at': now.isoformat()})
+                            'pending_assets': None, 'oldest_pending_at': None,
+                            'legacy_unprovable_assets': None, 'oldest_legacy_unprovable_at': None,
+                            'observed_at': now.isoformat()})
         raise
-    result = state(todo, now, enabled=enabled)
+    result = state(todo, now, enabled=enabled, legacy=legacy)
     dump(a.root / 'itf-status.json', result)
     print(json.dumps(result, sort_keys=True))
     if a.mode == 'status':
