@@ -1333,6 +1333,10 @@ def reconcile_ledger(ledger, predictions, history, now=None):
                 ):
                     corrected_result["corrected_at"] = now.isoformat()
 
+        if corrected_result is not None and existing_result.get("reason") == "void_unresolved":
+            corrected_result.pop("unresolved_reason", None)
+            corrected_result["settled_at"] = now.isoformat()
+
         if datetime.fromisoformat(issued_at) >= match.scheduled_at:
             row["excluded_reason"] = "issued_after_actual_start"
             if corrected_result is not None:

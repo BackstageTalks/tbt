@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 
-@pytest.mark.parametrize("failure", ["normal", "peak_rss", "shadow_oom", "primary_budget", "primary_error", "market_outlier", "late_start"])
+@pytest.mark.parametrize("failure", ["normal", "peak_rss", "shadow_oom", "primary_budget", "primary_error", "market_outlier", "late_start", "settlement_budget", "settlement_error"])
 def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
     import pipeline
     from scripts import cdb_global_writer_lock as lock
@@ -120,7 +120,35 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
     monkeypatch.setattr(package, "_attach_player_assets", lambda feed, repo: feed)
     path = tmp_path / "api/data/feed.json"
     store = LocalRelease("local", "fixture", tmp_path / "morning")
-    _publish_predictions(store, [void], predictions, [], model, {}, [fixture], morning_refresh=True)
+    ledger = [void]
+    settlement_attempts = None
+    if failure.startswith("settlement_"):
+        from test_settlement_safeguard import Provider, row
+        from tbt.errors import ProviderError
+        from tbt.services import settlement_safeguard
+
+        class Detail(Provider):
+            def _get(self, path, *, enrichment):
+                if failure == "settlement_error":
+                    self.request_count += 1
+                    raise ProviderError("synthetic endpoint failure")
+                return super()._get(path, enrichment=enrichment)
+
+        stale = row(age=80)
+        ledger.append(stale)
+        _, settlement_attempts, diag = settlement_safeguard.collect(
+            Detail(exhausted=True), [stale], [], datetime(2026, 12, 4, 12, tzinfo=timezone.utc)
+        )
+        assert diag["requests_used"] == int(failure == "settlement_error")
+    _publish_predictions(store, ledger, predictions, [], model, {}, [fixture],
+                         morning_refresh=True, settlement_backfill_attempts=settlement_attempts)
+    if settlement_attempts is not None:
+        stored_stale = next(r for r in json.loads(assets["ledger.json"]) if r["event_id"] == "123")
+        result = stored_stale["result"]
+        if failure == "settlement_budget":
+            assert result is None
+        else:
+            assert result["reason"] == "void_unresolved"
     feed = json.loads(assets["feed.json"])
     assert feed["results"] == [] and len(feed["upcoming"]) == 1
     feed["results"].extend([void, {"event_id": "broken", "result": {}}])

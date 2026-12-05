@@ -41,6 +41,7 @@ from tbt.providers.rapidapi import RapidTennisClient
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.providers.statistics import NoSupportedStatisticsError, parse_statistics
 from tbt.services.engine import event_id as ledger_event_id, predict, reconcile_ledger, serving_feed
+from tbt.services import settlement_safeguard
 from tbt.services.comparator import build_serving_artifact
 from tbt.services.publication import (
     validate_market_publication_candidate,
@@ -932,6 +933,7 @@ def _publish_predictions(
     betting_day_start_hour=6, morning_refresh=False,
     champion_sha256=None, ace_shadow_rows=None, line_first_shadow_rows=None,
     paired_candidate_predictions=(), paired_candidate_path=None, paired_status_out=None,
+    settlement_backfill_attempts=None,
 ):
     # This stage publishes a pending deployment candidate. `issued_at` stays
     # empty until the workflow confirms a successful public Azure deployment.
@@ -973,6 +975,11 @@ def _publish_predictions(
     settlement_source = matches if settlement_matches is None else settlement_matches
     settlement_rows = list(settlement_source) + list(doubles_matches or [])
     records = reconcile_ledger(ledger, ledger_predictions, settlement_rows, now)
+    if morning_refresh and settlement_backfill_attempts is not None:
+        count = settlement_safeguard.void_unresolved(
+            records, now, settlement_backfill_attempts, morning_refresh=morning_refresh
+        )
+        print(json.dumps({"settlement_safeguard": {"void_unresolved": count}}), flush=True)
     feed_upcoming = list(upcoming) + list(doubles_upcoming or [])
     feed = serving_feed(records, model, matches, report, feed_upcoming, now)
     # Market presentation fields are derived from current odds-backed predictions
@@ -2026,6 +2033,7 @@ def main():
     doubles_report = None
     doubles_completed = []
     ace_df_settlement_stats_report = {}
+    settlement_backfill_evidence, settlement_backfill_attempts = {}, None
     doubles_upcoming = []
     try:
         if current_only:
@@ -2090,17 +2098,31 @@ def main():
         # in-memory only, canonical history stays read-only).
         # This is a local cap for optional collection. The shared budget is charged per request.
         provider.request_limit = max(provider.request_count, allowance - odds_reserve)
+        if args.morning_refresh:
+            # Even a deferred/failed provider pass has an explicit reason;
+            # ordinary reconciliation still gets priority before 72h VOID.
+            settlement_backfill_attempts = settlement_safeguard.deferred_attempts(prediction_ledger, now)
         try:
             if not _optional_allowed("settlement_statistics"):
                 raise MemoryError("morning memory budget")
-            matches, ace_backfill_report = _backfill_pending_ace_df_days(
-                provider, prediction_ledger, matches, now
-            )
-            print(json.dumps({"ace_df_settlement_backfill": ace_backfill_report}), flush=True)
-            # Settlement has priority over fresh market discovery: fetch whole-match
-            # Aces/DF counts only for already-issued, still-pending ACES/DF bets.
+            if args.morning_refresh:
+                settlement_backfill_evidence, settlement_backfill_attempts, targeted_report = (
+                    settlement_safeguard.collect(provider, prediction_ledger, matches, now)
+                )
+                print(json.dumps({"settlement_targeted_backfill": targeted_report}), flush=True)
+                # Stale events have a single bounded targeted path. The old
+                # day/tour sweep is retained only for non-morning refreshes.
+                recent_ledger = [row for row in prediction_ledger
+                                 if str(row.get("event_id") or "") not in settlement_backfill_attempts.reasons]
+            else:
+                matches, ace_backfill_report = _backfill_pending_ace_df_days(
+                    provider, prediction_ledger, matches, now
+                )
+                print(json.dumps({"ace_df_settlement_backfill": ace_backfill_report}), flush=True)
+                recent_ledger = prediction_ledger
+            # Existing recent ACES/DF enrichment remains intact.
             ace_df_settlement_stats_report = _enrich_pending_ace_df_settlement_stats(
-                provider, prediction_ledger, matches, now=now
+                provider, recent_ledger, matches, now=now
             )
             print(json.dumps({
                 "ace_df_settlement_statistics": ace_df_settlement_stats_report
@@ -2960,6 +2982,9 @@ def main():
             }
         }), flush=True)
 
+    if args.morning_refresh:
+        settlement_history = settlement_safeguard.settlement_history(
+            settlement_history, settlement_backfill_evidence)
     paired_market_shadow_status = {}
     feed = _publish_predictions(
         prediction_store, prediction_ledger,
@@ -2971,6 +2996,7 @@ def main():
         doubles_matches=doubles_completed, doubles_upcoming=doubles_upcoming,
         prior_feed=prior_feed, prior_snapshot=prior_snapshot,
         settlement_matches=settlement_history,
+        settlement_backfill_attempts=settlement_backfill_attempts,
         comparator_artifact=comparator_artifact,
         ace_shadow_rows=ace_shadow_rows,
         line_first_shadow_rows=line_first_shadow_rows,
