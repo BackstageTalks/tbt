@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import argparse
-from base64 import b64encode
+from base64 import b64decode, b64encode
+from binascii import Error as Base64Error
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 import gzip
+import hashlib
 from io import BytesIO
 import json
 import os
@@ -34,6 +36,18 @@ def archive_name(day, run_id, attempt, job):
             or not SHARD.fullmatch(f"{run_id}-{attempt}-{job}.json.gz")):
         raise Unavailable("invalid_shard_identity")
     return f"{PREFIX}/{day}/{run_id}-{attempt}-{job}.json.gz"
+
+
+def _valid_shard_path(path):
+    if not isinstance(path, str) or not path.startswith(PREFIX + "/"):
+        return False
+    parts = path[len(PREFIX) + 1:].split("/")
+    if len(parts) != 2 or not SHARD.fullmatch(parts[1]):
+        return False
+    try:
+        return date.fromisoformat(parts[0]).isoformat() == parts[0]
+    except ValueError:
+        return False
 
 
 def aggregate(rows, day):
@@ -105,10 +119,8 @@ class PrivateArchive:
         self.runner = runner
         self.verified_private = False
 
-    def request(self, suffix="", *, missing=False, raw=False, body=None):
+    def request(self, suffix="", *, missing=False, body=None):
         args = ["gh", "api", f"repos/{REPO}{suffix}"]
-        if raw:
-            args += ["-H", "Accept: application/vnd.github.raw+json"]
         if body:
             args += ["--method", "PUT", "--input", str(body)]
         try:
@@ -123,8 +135,6 @@ class PrivateArchive:
             raise Unavailable("private_archive_unavailable")
         if len(proc.stdout) > LIMIT:
             raise Unavailable("private_archive_response_too_large")
-        if raw:
-            return proc.stdout
         try:
             return json.loads(proc.stdout)
         except (ValueError, UnicodeError):
@@ -139,13 +149,39 @@ class PrivateArchive:
             raise Unavailable("archive_repository_not_verified_private")
         self.verified_private = True
 
+    def _read_shard(self, path, ref, *, missing=False):
+        if not self.verified_private:
+            raise Unavailable("archive_repository_not_verified_private")
+        if not _valid_shard_path(path):
+            raise Unavailable("invalid_shard_identity")
+        entry = self.request(f"/contents/{path}?ref={ref}", missing=missing)
+        if entry is None and missing:
+            return None
+        if (not isinstance(entry, dict) or entry.get("type") != "file"
+                or entry.get("path") != path or entry.get("encoding") != "base64"
+                or type(entry.get("size")) is not int or not 0 < entry["size"] <= ZIP_LIMIT
+                or not isinstance(entry.get("content"), str)):
+            raise Unavailable("invalid_shard_contents")
+        try:
+            # GitHub's JSON envelope may wrap base64 lines, not the decoded gzip bytes.
+            encoded = entry["content"].replace("\n", "").replace("\r", "")
+            if len(encoded) != 4 * ((entry["size"] + 2) // 3):
+                raise ValueError
+            raw = b64decode(encoded, validate=True)
+        except (ValueError, Base64Error):
+            raise Unavailable("invalid_shard_contents") from None
+        blob = hashlib.sha1(f"blob {len(raw)}\0".encode("ascii") + raw).hexdigest()
+        if len(raw) != entry["size"] or blob != entry.get("sha"):
+            raise Unavailable("invalid_shard_contents")
+        return raw
+
     def create(self, path, raw):
         if not self.verified_private:
             raise Unavailable("archive_repository_not_verified_private")
         if not raw or len(raw) > ZIP_LIMIT:
             raise Unavailable("oversize_shard")
         endpoint = f"/contents/{path}"
-        current = self.request(endpoint+"?ref=main", raw=True, missing=True)
+        current = self._read_shard(path, "main", missing=True)
         if current is None:
             with TemporaryDirectory(prefix="blinq-api-archive-") as dirname:
                 body = Path(dirname) / "request.json"
@@ -156,14 +192,14 @@ class PrivateArchive:
                     try:
                         self.request(endpoint, body=body)
                     except Unavailable as exc:
-                        current = self.request(endpoint+"?ref=main", raw=True, missing=True)
+                        current = self._read_shard(path, "main", missing=True)
                         # Retry only an explicit branch conflict and only if a
                         # read confirms no target exists. Ambiguous writes never retry.
                         if (current is None and str(exc) == "archive_concurrent_update"
                                 and retry < 2):
                             continue
                         break
-                    current = self.request(endpoint+"?ref=main", raw=True)
+                    current = self._read_shard(path, "main")
                     break
         if current != raw:
             raise Unavailable("immutable_shard_readback_mismatch")
@@ -188,9 +224,7 @@ class PrivateArchive:
             name = item.get("name", "")
             if not isinstance(name, str) or not SHARD.fullmatch(name) or item.get("type") != "file":
                 raise Unavailable("invalid_shard_listing")
-            raw = self.request(f"/contents/{directory}/{name}?ref={sha}", raw=True)
-            if not 0 < len(raw) <= ZIP_LIMIT:
-                raise Unavailable("invalid_shard_size")
+            raw = self._read_shard(f"{directory}/{name}", sha)
             with gzip.GzipFile(fileobj=BytesIO(raw)) as stream:
                 doc = stream.read(LIMIT+1)
             if len(doc) > LIMIT:
@@ -245,9 +279,15 @@ def main():
             rows, shards = archive.load_day(day)
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
                 summary.write(public_summary(aggregate(rows, day), day, shards))
-    except Exception:
+    except Exception as exc:
         # Never echo third-party responses, file paths, request IDs, or data.
-        raise SystemExit("API usage telemetry unavailable; no usage figures inferred") from None
+        safe_codes = {
+            "invalid_shard_contents", "immutable_shard_readback_mismatch",
+            "archive_repository_not_verified_private", "invalid_archive_revision",
+            "private_archive_unavailable", "archive_list_incomplete",
+        }
+        code = str(exc) if isinstance(exc, Unavailable) and str(exc) in safe_codes else "other"
+        raise SystemExit(f"API usage telemetry unavailable ({code}); no usage figures inferred") from None
 
 
 if __name__ == "__main__":
