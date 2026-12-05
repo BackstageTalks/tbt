@@ -317,6 +317,23 @@ def _validate_legend_term_on_grant(claims: dict, changes: dict, *, now=None) -> 
         raise ValueError("New LEGEND grants require at least 180 days of validity")
 
 
+def _membership_activity_actions(*, self_service, before, after):
+    """Keep paid-to-free cleanup while distinguishing self-service reactivation."""
+    old = str(before.get("plan") or "").lower()
+    new = str(after.get("plan") or "").lower()
+    paid_to_rookie = old in {"pro", "elite", "legend", "goat"} and new == "rookie"
+    reactivated = (
+        self_service and before.get("status") == "expired"
+        and after.get("status") == "active" and new == "rookie"
+        and not before.get("is_admin") and not after.get("is_admin")
+    )
+    if reactivated:
+        return (("paid_membership_downgraded",) if paid_to_rookie else ()) + (
+            "free_membership_reactivated",
+        )
+    return ("paid_membership_downgraded" if paid_to_rookie else "account_access_changed",)
+
+
 def _update_firebase_user_access(cfg, user_id, changes, *, actor_id="", expected_claims=None):
     _, firebase_auth, _ = _firebase_modules()
     app = firebase_app(cfg)
@@ -391,19 +408,22 @@ def _update_firebase_user_access(cfg, user_id, changes, *, actor_id="", expected
                 from .account_storage import record_account_event
                 old = str(before_access.get("plan") or "").lower()
                 new = str(after_access.get("plan") or "").lower()
-                action = ("paid_membership_downgraded"
-                          if old in {"pro", "elite", "legend", "goat"} and new == "rookie"
-                          else "account_access_changed")
-                record_account_event(
-                    actor_id=actor_id or "account-admin", target_id=uid,
-                    action=action, outcome="success",
-                    before={"from_plan": old},
-                    after={
-                        "from_plan": old, "to_plan": new,
-                        "email": str(updated_user.get("email") or ""),
-                        "expired_at": str(before_access.get("expires_at") or ""),
-                    },
+                actions = _membership_activity_actions(
+                    self_service=str(actor_id or "") == uid,
+                    before=before_access, after=after_access,
                 )
+                for action in actions:
+                    details = {"from_plan": old, "to_plan": new}
+                    if action != "free_membership_reactivated":
+                        details.update(
+                            email=str(updated_user.get("email") or ""),
+                            expired_at=str(before_access.get("expires_at") or ""),
+                        )
+                    record_account_event(
+                        actor_id=actor_id or "account-admin", target_id=uid,
+                        action=action, outcome="success", before={"from_plan": old},
+                        after=details,
+                    )
             except AdminStorageUnavailable:
                 storage_warning = "activity_not_persisted"
         if storage_warning:

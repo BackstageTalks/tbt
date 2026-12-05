@@ -195,3 +195,34 @@ def test_admin_ui_distinguishes_scheduled_sent_and_failed():
     assert "row.outcome==='sent'?'SMTP prijaté'" in app
     assert "row.outcome==='failed'?'Chyba'" in app
     assert "E-maily · naplánované" in app
+
+
+def test_free_reactivation_is_only_for_a_successful_self_service_transition():
+    from tbt.services.admin_accounts import _membership_activity_actions
+
+    expired = {"plan": "rookie", "status": "expired"}
+    active = {"plan": "rookie", "status": "active"}
+    assert _membership_activity_actions(self_service=True, before=expired, after=active) == (
+        "free_membership_reactivated",
+    )
+    assert _membership_activity_actions(self_service=False, before=expired, after=active) == (
+        "account_access_changed",
+    )
+    assert _membership_activity_actions(self_service=True, before=expired, after=expired) == (
+        "account_access_changed",
+    )
+    assert _membership_activity_actions(
+        self_service=True, before={**expired, "plan": "pro"}, after=active,
+    ) == ("paid_membership_downgraded", "free_membership_reactivated")
+
+
+def test_free_reactivation_is_stored_in_activity_not_telegram(monkeypatch):
+    tables = {}
+    monkeypatch.setattr(accounts, "_table", lambda name: tables.setdefault(name, MemoryTable()))
+    args = dict(actor_id="synthetic", target_id="synthetic", action="free_membership_reactivated")
+    accounts.record_account_event(**args, outcome="success", after={"to_plan": "rookie"})
+    with pytest.raises(ValueError):
+        accounts.record_account_event(**args, outcome="failed")
+    assert accounts.TG_CLEANUP_TABLE not in tables
+    rows = list(tables[accounts.ACTIVITY_TABLE].rows.values())
+    assert len(rows) == 1 and rows[0]["action"] == "free_membership_reactivated"
