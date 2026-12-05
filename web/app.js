@@ -10309,18 +10309,22 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(route==='doubles') body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('Doubles model'))}</strong><span>${escapeHtml(lcopy('Separate pair/team model only. Pair identity, pair history, individual strength, surface form and pair chemistry stay isolated from singles probabilities.','Iba samostatný model dvojíc/tímov. Identita dvojice, spoločná história, individuálna sila, forma na povrchu a súhra zostávajú oddelené od pravdepodobností dvojhry.','Pouze samostatný model dvojic/týmů. Identita dvojice, společná historie, individuální síla, forma na povrchu a souhra zůstávají oddělené od pravděpodobností dvouhry.'))}</span></div>${detailCards(marketRows('doubles'),'doubles')}`;
     else if(route==='results'){
       const needsFull=resultsWindowNeedsFullHistory(),needsToday=resultsWindowNeedsTodayOnly();
+      const error=needsFull?fullResultsError:(needsToday?todayResultsError:recentResultsError);
+      const loadRequestedResults=needsFull?loadCompleteResults:needsToday?loadTodayResults:loadRecentResults;
       if(state.feed?.results_boot_partial
          &&((needsFull&&!state.feed?.results_stale_full_ready)
            ||(needsToday?!state.feed?.results_today_ready:!state.feed?.results_recent_ready))){
-        const error=needsFull?fullResultsError:(needsToday?todayResultsError:recentResultsError);
         const loading=needsFull?'Načítavam úplnú históriu Results…':
           (needsToday?'Načítavam dnešné výsledky…':'Načítavam výsledky za posledných 30 dní…');
         body='<div class="state-card">'+escapeHtml(error||loading)+'</div>';
-        if(!error)(needsFull?loadCompleteResults():needsToday?loadTodayResults():loadRecentResults());
+        if(!error)loadRequestedResults();
       }else{
       // An empty Today result is a valid outcome of the selected filters.
       // Never silently switch to All time and show results from other days.
       body=resultsAccessAllowed()?(renderResultsFilters()+renderResultsRouteContent()):resultsLockedCard();
+      // Keep the last authorized table visible until the requested scope
+      // finishes. A changed ledger does not require the entire archive.
+      if(state.feed?.results_stale_ready&&!error)loadRequestedResults();
       }
     }
     else if(route==='tournaments'){const names=[...new Set((feed.upcoming||[]).map(x=>x.tournament).filter(Boolean))].sort();body=`<div class="static-copy">${names.length?names.map(x=>`<span class="data-pill">${escapeHtml(x)}</span>`).join(''):escapeHtml(publicText('No upcoming tournament coverage is currently published.'))}</div>`;}
@@ -10619,39 +10623,24 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return f.window==='custom'&&f.dateFrom===day
       &&(f.dateTo||f.dateFrom)===day;
   }
-  async function preloadResultsStages(generation,epoch){
-    const active=()=>epoch===resultsPreloadEpoch&&generation===feedGeneration&&!$('appShell')?.hidden
-      &&resultsAccessAllowed()&&state.feed?.results_boot_partial;
-    if(!active())return;
-    // Predictions and dashboard are already visible before this runs.
-    await loadTodayResults();
-    if(!active())return;
-    await new Promise(resolve=>setTimeout(resolve,1500));
-    if(!active())return;
-    // Widen coverage in the background; never claim that today's rows
-    // represent 30 days or all-time history.
-    await loadRecentResults();
-    if(!active())return;
-    await new Promise(resolve=>setTimeout(resolve,2500));
-    if(!active())return;
-    await loadCompleteResults(true);
-  }
   function scheduleResultsPreload(generation){
     cancelResultsPreload();
     const epoch=resultsPreloadEpoch;
     // Preserve fast authenticated dashboard: start only after page load,
     // with five seconds of breathing room for its first useful paint.
-    if(generation!==feedGeneration||!state.feed?.results_boot_partial
-       ||!resultsAccessAllowed()||['results','stats','admin'].includes(state.route))return;
+    const active=()=>epoch===resultsPreloadEpoch&&generation===feedGeneration
+      &&state.route==='predictions'&&!$('appShell')?.hidden
+      &&state.feed?.results_boot_partial&&resultsAccessAllowed();
+    if(!active())return;
     const afterPageLoad=()=>{
       resultsPreloadAfterLoad=null;
-      if(generation!==feedGeneration||$('appShell')?.hidden
-         ||!state.feed?.results_boot_partial||!resultsAccessAllowed())return;
+      if(!active())return;
       resultsPreloadTimer=setTimeout(()=>{
         resultsPreloadTimer=null;
-        if(generation!==feedGeneration||$('appShell')?.hidden
-           ||!state.feed?.results_boot_partial||!resultsAccessAllowed())return;
-        const operation=preloadResultsStages(generation,epoch).catch(error=>{
+        if(!active())return;
+        // The dashboard preview only displays today's results. Older periods
+        // are requested by the Results, Stats or Admin view that needs them.
+        const operation=loadTodayResults().catch(error=>{
           console.warn('[BlinQ Results] background hydration failed.',error);
         }).finally(()=>{if(resultsPreloadFlight===operation)resultsPreloadFlight=null;});
         resultsPreloadFlight=operation;
@@ -10664,7 +10653,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     }
   }
   async function loadTodayResults(){
-    if(!state.feed?.results_boot_partial||state.feed?.results_today_ready
+    if(!state.feed?.results_boot_partial||(state.feed?.results_today_ready&&!state.feed?.results_stale_ready)
        ||!resultsAccessAllowed())return;
     if(fullResultsFlight)return fullResultsFlight;
     if(recentResultsFlight)return recentResultsFlight;
@@ -10690,6 +10679,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
               state.feed.results=complete;
               normalizeFeedAceOdds(state.feed);
               state.feed.results_today_ready=true;
+              state.feed.results_recent_ready=false;
+              state.feed.results_stale_ready=false;
+              state.feed.results_stale_full_ready=false;
+              completeResultsSnapshot=recentResultsSnapshot=recentResultsDay='';
               todayResultsSnapshot=snapshot;
               todayResultsDay=scopeDay||bratislavaBettingDayKey(Date.now(),6);
               todayResultsError='';
@@ -10718,7 +10711,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return operation;
   }
   async function loadRecentResults(){
-    if(!state.feed?.results_boot_partial||state.feed?.results_recent_ready
+    if(!state.feed?.results_boot_partial||(state.feed?.results_recent_ready&&!state.feed?.results_stale_ready)
        ||!resultsAccessAllowed()||fullResultsFlight)return;
     if(recentResultsFlight)return recentResultsFlight;
     todayResultsNonce++;todayResultsFlight=null; // Wider scope supersedes today's in-flight view.
@@ -10744,6 +10737,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
               normalizeFeedAceOdds(state.feed);
               state.feed.results_recent_ready=true;
               state.feed.results_today_ready=true;
+              state.feed.results_stale_ready=false;
+              state.feed.results_stale_full_ready=false;
+              completeResultsSnapshot='';
               todayResultsSnapshot=snapshot;
               recentResultsSnapshot=snapshot;
               todayResultsDay=recentResultsDay=scopeDay||bratislavaBettingDayKey(Date.now(),6);
@@ -10773,7 +10769,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     recentResultsFlight=operation;
     return operation;
   }
-  async function loadCompleteResults(background=false) {
+  async function loadCompleteResults() {
     if (!state.feed?.results_boot_partial || !resultsAccessAllowed()) return;
     if (fullResultsFlight) return fullResultsFlight;
     todayResultsNonce++;todayResultsFlight=null;
@@ -10785,10 +10781,6 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         let snapshot='', expectedTotal=null;
         try {
           for(let page=0;page<10000;page++){
-            if(version!==resultsLoadVersion||generation!==feedGeneration)return;
-            // Yield between background pages so the visible dashboard stays responsive.
-            if(background&&page>0&&state.route==='predictions')
-              await new Promise(resolve=>setTimeout(resolve,180));
             if(version!==resultsLoadVersion||generation!==feedGeneration)return;
             const batch=await BlinqAuth.resultsPage(page,500,snapshot);
             if(version!==resultsLoadVersion||generation!==feedGeneration)return;
@@ -10922,18 +10914,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const fullModelVersion=String(feed?.model?.version||'').trim(),compactModelVersion=shortModelVersion(fullModelVersion);
       const staleNotice=$('staleNotice'); if(staleNotice){staleNotice.hidden=true;staleNotice.textContent='';} $('appShell').hidden=false; markBootTiming('Dashboard odkrytý'); if($('authDialog').open)$('authDialog').close();
       if(state.route==='admin'&&!isAdminAccount())state.route='predictions'; state._feedShellJustRendered=true;setRoute(state.route,false); applyAccessStates();renderDashboardKpis();loadInsights(true);window.BlinqUI.sync(feed.stale?'stale':'ready',feed.generated_at);openReminderDeepLink();
-      if(!keepResultsWork&&state.feed?.results_stale_ready){
-        // Do not blank an already opened Results view for a changed ledger.
-        // Refresh the complete version asynchronously and swap only after the
-        // server-authorized pages pass their snapshot/pagination checks.
-        const revision=state.feed.results_snapshot;
-        queueMicrotask(()=>{
-          if(generation===feedGeneration&&state.feed?.results_snapshot===revision
-             &&state.feed?.results_boot_partial&&resultsAccessAllowed()){
-            loadCompleteResults(true).catch(()=>{});
-          }
-        });
-      }else if(!keepResultsWork)scheduleResultsPreload(generation);
+      if(!keepResultsWork)scheduleResultsPreload(generation);
     }catch(error){if(generation!==feedGeneration)return;clearMorningOfferStatus();if(error.status===401){BlinqAuth.clear();clearPrivateWorkspaceState();auth('login');$('authMessage').textContent=publicText('Your session could not be authorized. Sign in again.');return;}if(error.status===403&&String(error.code||'').toLowerCase()==='email_not_verified'){clearPrivateWorkspaceState();auth('login');$('authMessage').textContent=publicText('Verify your email before opening BlinQ. You can resend the verification email below.');$('resendVerification').hidden=false;return;}if(error.status===403&&String(error.code||'').toLowerCase()==='account_suspended'){clearPrivateWorkspaceState();auth('login');$('authMessage').textContent=publicText('This BlinQ account is suspended. Contact us via the official BlinQ Telegram channel if you believe this is a mistake.');return;}window.BlinqUI.sync(navigator.onLine?'error':'offline');if(showLoading)showStatus(publicText('Data could not be refreshed. Please try again.'));if($('appShell').hidden){clearPrivateWorkspaceState();auth('login');$('authMessage').textContent=publicText(error.message||'The BlinQ workspace could not be opened. Please try again.');return;}if(showLoading&&state.route==='predictions')renderPredictions();throw error;}finally{if(generation===feedGeneration){feedLoading=false;window.BlinqUI.refreshFinished();}}
   }
   function uiVisualSignature(){
