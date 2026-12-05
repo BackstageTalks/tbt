@@ -18,7 +18,8 @@ from ..errors import ConfigurationError, ProviderError
 from .budget import RequestBudgetExceeded
 from .score import parse_event_score
 from ..schemas import MatchRecord
-from ..tour_scope import is_250_plus, is_match_winner_offer_scope, team_cup_tour
+from ..tour_scope import (is_250_plus, is_match_winner_offer_scope, team_cup_tour,
+                          native_itf_event_identity, match_is_native_itf_singles)
 from ..match_format import exact_best_of_from_score_stats, explicit_best_of_from_event, infer_best_of
 from ..utils import (
     deterministic_id,
@@ -1477,6 +1478,10 @@ class RapidTennisClient:
                         and self._cup_singles_players(raw) is None):
                     continue
 
+                if category_id in {785, 213} and native_itf_event_identity(
+                        raw, tour, category_id, labels=(category_name, self._event_text(raw))) is None:
+                    # No partial IDs, mismatched aliases, or guessed crosswalk.
+                    continue
                 event = self._annotate_event(
                     raw,
                     category_id,
@@ -1522,6 +1527,8 @@ class RapidTennisClient:
                     )
                     continue
 
+                if category_id in {785, 213} and not match_is_native_itf_singles(match):
+                    continue
                 matches.append(match)
 
         return _merge_matches(matches)
@@ -2632,6 +2639,12 @@ class RapidTennisClient:
                 round_token,
             ]
         )
+
+        if raw.get("_tbt_source_category_id") in {785, 213}:
+            # Explicit native ITF grade must reach downstream selectors; a
+            # generic ATP/WTA gender tag is not the competition.
+            level_value = ("ITF Men" if tour == "atp" else "ITF Women") + (
+                " " + str(level_value) if level_value and "itf" not in str(level_value).casefold() else "")
 
         provider_best_of = explicit_best_of_from_event(raw)
         best_of, best_of_source = infer_best_of(

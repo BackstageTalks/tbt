@@ -48,7 +48,7 @@ def test_match_scope_uses_cdb_native_source_without_mutation():
     assert row.provider_payload == original
 
 
-def test_daily_provider_opens_offer_tiers_but_not_itf():
+def test_daily_provider_opens_offer_tiers_and_itf_singles():
     client = object.__new__(RapidTennisClient)
     called = []
     categories = [
@@ -66,8 +66,8 @@ def test_daily_provider_opens_offer_tiers_but_not_itf():
     client.matches_for_day("atp", day, historical=True)
     client.matches_for_day("wta", day, historical=True)
     # Historical ingest follows the offer scope (#2071): Challenger and
-    # WTA 125 are opened; ITF stays closed until a separate ITF policy.
-    assert called == [72, 3, -100, 871, 6, -100]
+    # WTA 125 and the explicitly authorized native ITF categories are opened.
+    assert called == [72, 785, 3, -100, 213, 871, 6, -100]
     called.clear()
     client.doubles_for_day(day, historical=True)
     assert called == [3, 6, -100]
@@ -94,8 +94,8 @@ def test_native_main_category_event_below_tier_is_blocked_even_if_id_is_valid():
     ("atp", None, "Billie Jean King Cup", False),
     ("wta", None, "Davis Cup", False),
     ("atp", 72, "ITF Challenger 100", False),
-    ("atp", 785, "ITF Men", False),
-    ("wta", 213, "ITF Women", False),
+    ("atp", 785, "ITF Men", True),
+    ("wta", 213, "ITF Women", True),
     ("atp", 72, "Challenger Juniors", False),
     ("atp", None, "UTR", False),
     ("atp", None, "Unknown tournament", False),
@@ -121,7 +121,7 @@ def test_extended_discovery_visits_approved_categories_without_lower_doubles():
     day = date(2026, 11, 22)
     client.matches_for_day("atp", day, historical=False)
     client.matches_for_day("wta", day, historical=False)
-    assert called == [72, 82001, 871, 82002]
+    assert called == [72, 82001, 785, 871, 82002, 213]
     called.clear()
     client.doubles_for_day(day, historical=False)
     assert called == []
