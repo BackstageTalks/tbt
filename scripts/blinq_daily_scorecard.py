@@ -165,13 +165,55 @@ def markdown(report):
     return "\n".join(lines)
 
 
+def public_markdown(report):
+    """Render only the C-043 public aggregate allowlist with fixed labels."""
+    def percent(value, *, bounded=False):
+        if value is None:
+            return "—"
+        if (not s.number(value) or bounded and not 0 <= value <= 1
+                or not s.number(100 * value)):
+            raise ValueError("Invalid public scorecard metric")
+        return f"{100 * value:.2f}%"
+
+    lines = [
+        "### BlinQ scorecard",
+        "",
+        "| Category | Window | n | Hit rate | Wilson 95% CI | ROI |",
+        "|---|---|---:|---:|---:|---:|",
+    ]
+    for label in SECTIONS.values():
+        for window in WINDOWS:
+            metric = report["performance"][label][window]
+            n = metric["n"]
+            if not s.nat(n):
+                raise ValueError("Invalid public scorecard sample size")
+            if n < 5:
+                # Small cohorts stay in the private report only. Do not expose
+                # their exact count or any statistics in the public CI summary.
+                lines.append(f"| {label} | {window} | — | — | — | — |")
+                continue
+            interval = metric["wilson95"]
+            if interval is None:
+                ci = "—"
+            else:
+                if not isinstance(interval, list) or len(interval) != 2 or None in interval:
+                    raise ValueError("Invalid public scorecard interval")
+                ci = " – ".join(percent(bound, bounded=True) for bound in interval)
+            lines.append(
+                f"| {label} | {window} | {n} | {percent(metric['hit_rate'], bounded=True)} | "
+                f"{ci} | {percent(metric['roi'])} |"
+            )
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--as-of")
     parser.add_argument("--out-dir", type=Path, required=True)
-    parser.add_argument("--summary", type=Path, required=True)
+    parser.add_argument("--summary", type=Path, required=True, help="Detailed local Markdown report")
+    parser.add_argument("--public-summary", type=Path, help="Separate allowlisted aggregate Markdown report")
     args = parser.parse_args(argv)
     try:
         now = s.clock(args.as_of) if args.as_of else datetime.now(s.UTC)
@@ -184,6 +226,8 @@ def main(argv=None):
                         json.dumps(report, indent=2, allow_nan=False) + "\n")
         with args.summary.open("a", encoding="utf-8") as handle:
             handle.write(markdown(report))
+        if args.public_summary is not None:
+            s.private_write(args.public_summary, public_markdown(report))
         return 0
     except (OSError, ValueError, TypeError, OverflowError, KeyError):
         parser.exit(2, "Daily scorecard unavailable: invalid or incomplete local input/output\n")

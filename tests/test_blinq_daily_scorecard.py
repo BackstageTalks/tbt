@@ -114,7 +114,10 @@ def test_workflow_scorecard_after_settlement_pipeline():
     assert "daily_scorecard_upload" not in workflow and "blinq-daily-scorecard" not in workflow
     assert 'mktemp -d "$RUNNER_TEMP/blinq-scorecard.XXXXXX"' in group
     assert 'trap \'rm -rf -- "$scorecard_dir"\' EXIT' in group
-    assert '--summary "$scorecard_dir/scorecard.md" >/dev/null 2>&1' in group
+    assert '--summary "$scorecard_dir/scorecard.md"' in group
+    assert '--public-summary "$scorecard_dir/public-summary.md" >/dev/null 2>&1' in group
+    assert 'cat -- "$scorecard_dir/public-summary.md" >> "$GITHUB_STEP_SUMMARY"' in group
+    assert 'cat -- "$scorecard_dir/scorecard.md"' not in group
     assert '--summary "$GITHUB_STEP_SUMMARY"' not in group
     assert group.count('>> "$GITHUB_STEP_SUMMARY"') == 2
     assert "optional_blend_monitor" not in workflow
@@ -183,7 +186,7 @@ def test_unrecognized_category_in_diagnostics_never_exports_raw_label():
 
 
 @pytest.mark.parametrize("valid_manifest", [True, False])
-def test_actual_workflow_step_emits_generic_summary_and_removes_private_files(tmp_path, valid_manifest):
+def test_actual_workflow_step_emits_allowlisted_summary_and_removes_private_files(tmp_path, valid_manifest):
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.safe_load((root / ".github/workflows/data.yml").read_text())
     steps = workflow["jobs"]["pipeline"]["steps"]
@@ -207,7 +210,15 @@ def test_actual_workflow_step_emits_generic_summary_and_removes_private_files(tm
     combined = completed.stdout + completed.stderr
     if valid_manifest:
         assert completed.returncode == 0
-        assert summary.read_text() == "Daily scorecard computed; no data exported.\n"
+        public_lines = summary.read_text().splitlines()
+        assert public_lines[2] == "| Category | Window | n | Hit rate | Wilson 95% CI | ROI |"
+        rows = public_lines[4:]
+        assert len(rows) == 9
+        assert all(len(line.split("|")) == 8 for line in rows)
+        assert "| TOP | all | — | — | — | — |" in rows
+        assert "data_quality" not in summary.read_text()
+        assert "C-031" not in summary.read_text()
+        assert combined == ""
     else:
         assert completed.returncode != 0
         warning_run = subprocess.run(["bash", "-c", warning["run"]], cwd=tmp_path, env=env,
@@ -216,3 +227,57 @@ def test_actual_workflow_step_emits_generic_summary_and_removes_private_files(tm
         assert summary.read_text() == "Daily scorecard unavailable.\n"
     assert "synthetic-" not in combined + summary.read_text()
     assert "hit_rate" not in combined + summary.read_text()
+
+
+
+def test_public_summary_uses_exact_metric_and_label_allowlists():
+    report = build([row(1, 0, True), row(2, 0, False),
+                    row(3, 0, True, 1.8, section="value"),
+                    row(4, 0, True, 1.5, section="prime"),
+                    row(5, 0, True), row(6, 0, True), row(7, 0, False)])
+    top = report["performance"]["TOP"]["7d"]
+    top.update({
+        "synthetic-private-damage": "raw-odds-or-id", "wins": 123456,
+        "pending_or_ungraded": 123456, "invalid": 123456, "void": 123456,
+        "status": "sensitive-private-status", "roi_priced_n": 123456,
+    })
+    report["performance"]["TOP"]["unknown-private-window"] = top
+    report["performance"]["private-group"] = report["performance"]["TOP"]
+    report["data_quality"]["unscoped_invalid"] = 123456
+    report["criteria"][0]["status"] = "sensitive-private-status"
+    text = d.public_markdown(report)
+    assert "| TOP | 7d | 5 | 60.00% | 23.07% – 88.24% | 20.00% |" in text
+    assert "| VALUE | 30d | — | — | — | — |" in text
+    assert "| LOCKS | all | — | — | — | — |" in text
+    assert all(value not in text for value in ("synthetic-", "sensitive-", "private-",
+                                                "raw-odds", "123456", "2026-12-04",
+                                                "criteria", "data_quality", "Status"))
+    assert [line.split("|")[1:3] for line in text.splitlines()[4:]] == [
+        [f" {label} ", f" {window} "]
+        for label in ("TOP", "VALUE", "LOCKS") for window in ("7d", "30d", "all")
+    ]
+
+
+@pytest.mark.parametrize("foreign_metric", [
+    {"n": "leak-this-id"}, {"roi": "leak-this-price"}, {"hit_rate": True},
+    {"wilson95": [0.1, "leak-this-name"]},
+])
+def test_public_summary_rejects_non_numeric_values_in_allowed_slots(foreign_metric):
+    report = build([row(i, 0, i < 3) for i in range(5)])
+    report["performance"]["TOP"]["7d"].update(foreign_metric)
+    with pytest.raises(ValueError, match="Invalid public scorecard") as exc:
+        d.public_markdown(report)
+    assert "leak-this" not in str(exc.value)
+
+
+@pytest.mark.parametrize("n", range(6))
+def test_public_summary_masks_every_small_cohort_cell_without_changing_private_report(n):
+    report = build([row(i, 0, True) for i in range(n)])
+    private_before = d.markdown(report)
+    public = d.public_markdown(report)
+    assert d.markdown(report) == private_before
+    assert f"| TOP | 7d | {n} |" in private_before
+    if n < 5:
+        assert "| TOP | 7d | — | — | — | — |" in public
+    else:
+        assert "| TOP | 7d | 5 | 100.00% |" in public

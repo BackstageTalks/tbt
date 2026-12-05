@@ -703,7 +703,7 @@ jobs:
           fi
 
       # The selected operation has already reconciled results and written the
-      # manifest-bound private prediction ledger. Do not export metrics.
+      # manifest-bound private prediction ledger. Export only the C-043 summary allowlist.
       - name: Daily scorecard after settlement
         id: daily_scorecard
         if: ${{ success() && env.MORNING_REFRESH == 'true' && (env.MODE == 'refresh' || env.MODE == 'current-refresh') }}
@@ -717,8 +717,9 @@ jobs:
             --ledger .cache/tbt/predictions/ledger.json \
             --manifest .cache/tbt/predictions/_tbt_bundle_manifest.json \
             --out-dir "$scorecard_dir" \
-            --summary "$scorecard_dir/scorecard.md" >/dev/null 2>&1
-          echo "Daily scorecard computed; no data exported." >> "$GITHUB_STEP_SUMMARY"
+            --summary "$scorecard_dir/scorecard.md" \
+            --public-summary "$scorecard_dir/public-summary.md" >/dev/null 2>&1
+          cat -- "$scorecard_dir/public-summary.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Warn if daily scorecard unavailable
         if: ${{ always() && steps.daily_scorecard.outcome == 'failure' }}
