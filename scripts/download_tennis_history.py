@@ -25,7 +25,10 @@ from tbt.providers.rapidapi import RapidTennisClient
 from tbt.tour_scope import match_is_250_plus_or_native_itf, match_is_itf_like
 from tbt.services.statistics_enrichment import StatisticsEnricher
 from tbt.services.statistics_enrichment import STATISTICS_SCHEMA_VERSION
-from tbt.services.statistics_gapfill import identity_quarantined, event_id, missing_fields, retry_due, recent_score_identity_conflict
+from tbt.services.statistics_gapfill import (
+    canonical_statistics_complete, event_id, identity_quarantined, missing_fields,
+    recent_score_identity_conflict, retry_due,
+)
 from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_extras
 
 
@@ -446,11 +449,11 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
         p1_ready = _quality_ready(stats, "p1")
         p2_ready = _quality_ready(stats, "p2")
         cohort = f"{str(match.tour or 'unknown').lower()}:{match.scheduled_at.year}"
+        if canonical_statistics_complete(match, break_points_focus=break_points_focus):
+            skipped["target_fields_present"] += 1
+            eligibility_by_cohort[cohort]["target_fields_present"] += 1
+            continue
         if targeted:
-            if not missing_fields(match, break_points_focus=break_points_focus):
-                skipped["target_fields_present"] += 1
-                eligibility_by_cohort[cohort]["target_fields_present"] += 1
-                continue
             if event_id(match) is None:
                 skipped["missing_or_conflicting_event_id"] += 1
                 eligibility_by_cohort[cohort]["missing_or_conflicting_event_id"] += 1

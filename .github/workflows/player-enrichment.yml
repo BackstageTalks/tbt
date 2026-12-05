@@ -66,6 +66,10 @@ jobs:
       BLINQ_PROVIDER_REQUEST_RESERVE: '500'  # Same protected headroom as the shared 14,500/15,000 contract
 
     steps:
+      - name: Configure private TennisAPI usage spool
+        if: ${{ github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -166,6 +170,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Archive private TennisAPI usage
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py
 
   deploy:
     name: Deploy enriched player cards

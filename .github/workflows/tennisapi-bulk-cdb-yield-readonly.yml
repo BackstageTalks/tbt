@@ -30,6 +30,10 @@ jobs:
       PYTHONPATH: api:scripts
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
+      - name: Configure private TennisAPI usage spool
+        if: ${{ github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -138,3 +142,12 @@ jobs:
       - name: Delete local private CDB and any provider source samples
         if: always()
         run: rm -rf .cache/qa-yield
+
+      - name: Archive private TennisAPI usage
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py

@@ -34,6 +34,10 @@ jobs:
       BLINQ_PRODUCTION_URL: ${{ vars.TBT_PRODUCTION_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
       PYTHONPATH: api:scripts
     steps:
+      - name: Configure private TennisAPI usage spool
+        if: ${{ github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           ref: main
@@ -94,3 +98,12 @@ jobs:
           print("Read-only integrity verified; no CDB/TG mutations.")
           PY
       # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
+
+      - name: Archive private TennisAPI usage
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py
