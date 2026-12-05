@@ -1,0 +1,6 @@
+# Show only verified bookmaker prices for Most Aces offer rows
+
+- On the web offer table, its mobile/card views and the match detail, only an exact verified full-match Most Aces quote is displayed as a price. The bookmaker label is shown when source is Fortuna SK. Rows without a verified quote remain visible as predictions and show an explicit no-verified-price label instead of the model's internal number.
+- No changes to selection, historical results, KPI/ROI, Telegram, saved prices, existing authorization, or Aces Over/Under. No new collection, provider calls or private data. The Fortuna collector's Most Aces admission is deliberately unchanged: the current private archive contract is player-total Over/Under, and no verified pre-match Most Aces fixture with matching tie settlement was available for activation.
+- Offline: 88 targeted pytest tests, including 78 subtests, and the three projection/display regression scripts passed, including a synthetic valid Fortuna quote, internal estimate, wrong market and late capture. The synthetic example is not evidence that Fortuna has this market today. Hosted CI and real browser/offer readback required before rollout.
+- Rollback: revert this web-only change; do not modify any published or settled record. Risk: a genuine provider price without provable timing/player identity will be hidden, intentionally.
