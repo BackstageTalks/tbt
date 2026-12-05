@@ -190,7 +190,8 @@ def evidence(rec, pub, status_snapshot, as_of):
     if not version or (ident(rec.get("model_version")) and ident(rec.get("model_version")) != version):
         return None, "model_version_mismatch"
     return {"pm": pm, "market": market, "issued": issued,
-            "scheduled": scheduled, "actual": actual, "model_version": version}, None
+            "scheduled": scheduled, "actual": actual, "model_version": version,
+            "pair": (left, right), "selected_index": ids.index(selection)}, None
 
 
 def tour(rec):
@@ -306,6 +307,10 @@ def collect(ledger, config, since, until, as_of, status_snapshot=None, *, settle
             # Internal only: cluster two selections of the same match together
             # during the paired bootstrap. Never exported by the daily report.
             records[-1]["match_cluster"] = ident(rec.get("match_id"))
+            # Internal only: verified original two-way pair (with margin) for
+            # the market-favourite table. Never exported individually.
+            records[-1]["original_pair"] = proof["pair"]
+            records[-1]["selected_index"] = proof["selected_index"]
     return sorted(records, key=lambda x: (x["day"], x["key"])), dict(sorted(counts.items()))
 
 
