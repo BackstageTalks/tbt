@@ -150,6 +150,8 @@ def test_only_successful_checkpoint_clears_pending_batch():
     assert "python scripts/cdb_inbox_pending_batch.py persist" in workflow
     assert "python scripts/cdb_inbox_pending_batch.py clear" in workflow
     assert workflow.index("CDB_INBOX_PROGRESS_PRIVATE_READBACK_VERIFIED") < workflow.index("Clear PRIVATE prepared batch")
-    assert "--wait-seconds 0" in workflow
+    assert "wait(600, 30)" in workflow
+    assert "except WriterWaitExpired:" in workflow
+    assert "--wait-seconds 600" in workflow
     assert "store.upload_bundle(" in workflow
     assert "CDB_PRODUCTION_READBACK_VERIFIED" in workflow
