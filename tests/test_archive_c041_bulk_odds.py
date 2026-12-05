@@ -203,8 +203,9 @@ class FakeOpener:
         return result
 
 
-def test_binary_redirect_never_forwards_authentication():
-    opener = FakeOpener("https://release-assets.githubusercontent.com/object?sig=fake")
+@pytest.mark.parametrize("host", ["release-assets.githubusercontent.com", "actionsfixture.blob.core.windows.net"])
+def test_binary_redirect_never_forwards_authentication(host):
+    opener = FakeOpener(f"https://{host}/object?sig=fake")
     client = runner.GitHub("fake-token-value", opener=opener)
 
     assert client.download("/asset", 7) == b"payload"
@@ -244,3 +245,88 @@ def test_workflow_does_not_expose_a_public_upload_or_auto_trigger():
     assert "github.repository == 'BackstageTalks/tbt'" in job["if"]
     assert all("upload-artifact" not in step.get("uses", "") for step in job["steps"])
     assert job["steps"][0]["with"]["persist-credentials"] == "false"
+
+
+@pytest.mark.parametrize("phase,status", [
+    ("source_meta", 404), ("source_download", 403), ("target_check", 401),
+    ("release_create", 422), ("asset_upload", 502), ("readback", 429),
+])
+def test_github_failure_from_any_phase_prints_only_fixed_fields(synthetic, monkeypatch, capsys, phase, status):
+    poison = "DO_NOT_LOG_BODY https://signed.example/s?token=DO_NOT_LOG_TOKEN"
+    source, target = Source(synthetic), Target()
+
+    class ErrorOpener:
+        def open(self, request, timeout):
+            raise urllib.error.HTTPError(request.full_url, status, poison, {}, BytesIO(poison.encode()))
+
+    failure = runner.GitHub("DO_NOT_LOG_TOKEN", opener=ErrorOpener())
+    target_json = target.json
+    cases = {
+        "source_meta": lambda: setattr(source, "json", failure.json),
+        "source_download": lambda: setattr(source, "download", failure.download),
+        "target_check": lambda: setattr(target, "json", lambda path, payload=None:
+            failure.json(path) if path == runner.TARGET_PREFIX else target_json(path, payload)),
+        "release_create": lambda: setattr(target, "json", lambda path, payload=None:
+            failure.json(path, payload) if payload is not None else target_json(path)),
+        "asset_upload": lambda: setattr(target, "upload", failure.upload),
+        "readback": lambda: setattr(target, "download", failure.download),
+    }
+    cases[phase]()
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_REPOSITORY", runner.SOURCE_REPO)
+    monkeypatch.setenv("C041_SOURCE_ACTIONS_TOKEN", "fake-source")
+    monkeypatch.setenv("C041_PRIVATE_RELEASE_TOKEN", "fake-target")
+    monkeypatch.setattr(runner, "GitHub", {"fake-source": source, "fake-target": target}.__getitem__)
+
+    with pytest.raises(SystemExit) as result:
+        runner.main()
+
+    assert str(result.value) == f"C-041 blocked: phase={phase} http_status={status}"
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("phase,status", [
+    ("source_meta\nDO_NOT_LOG", "403"), (["source_meta"], True),
+    ("source_meta\x1b[31m", -1), ("unknown", 600), (object(), 403.0),
+])
+def test_rejects_spoofed_phase_and_non_http_integer(phase, status):
+    err = runner.ArchiveError("DO_NOT_LOG", phase=phase, http_status=status)
+    # Revalidate at rendering even if attributes are modified after creation.
+    err.phase, err.http_status = phase, status
+    assert err.public_diagnostic() == "phase=none http_status=none"
+
+
+def test_transport_error_text_is_not_in_public_diagnostic():
+    with pytest.raises(runner.ArchiveError) as result:
+        with runner.archive_phase("source_download"):
+            raise urllib.error.URLError("https://signed.example/?sig=DO_NOT_LOG")
+    assert result.value.public_diagnostic() == "phase=source_download http_status=none"
+
+
+def test_malformed_redirect_keeps_safe_status_without_url():
+    opener = FakeOpener("https://release-assets.githubusercontent.com:DO_NOT_LOG/?sig=DO_NOT_LOG")
+    with pytest.raises(runner.ArchiveError) as result:
+        with runner.archive_phase("source_download"):
+            runner.GitHub("fake-token-value", opener=opener).download("/asset", 7)
+    assert result.value.public_diagnostic() == "phase=source_download http_status=302"
+    assert len(opener.calls) == 1
+
+
+def test_private_asset_upload_is_pinned_to_exact_github_upload_host_and_repository():
+    class CaptureUpload:
+        def open(self, request, timeout):
+            assert request.full_url == (
+                "https://uploads.github.com/repos/BackstageTalks/tbt-data/releases/789/assets"
+                "?name=bulk-odds-2024-02-27-2026-11-22.zip"
+            )
+            assert request.get_method() == "POST"
+            assert request.get_header("Authorization") == "Bearer fake-destination-only"
+            assert request.get_header("Content-type") == "application/zip"
+            assert request.data == b"synthetic"
+            result = BytesIO(b'{"id": 323}')
+            result.status = 201
+            return result
+    assert runner.GitHub("fake-destination-only", opener=CaptureUpload()).upload(
+        789, runner.ARCHIVE_NAME, b"synthetic"
+    ) == {"id": 323}
