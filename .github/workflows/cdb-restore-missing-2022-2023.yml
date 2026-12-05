@@ -64,7 +64,7 @@ jobs:
       - name: Acquire existing global CDB single-writer lock
         run: |
           set -euo pipefail
-          python scripts/cdb_global_writer_lock.py acquire --wait-seconds 0
+          python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200
       - name: Reconcile only absent historical assets and independently read back all years
         run: |
           set -euo pipefail
