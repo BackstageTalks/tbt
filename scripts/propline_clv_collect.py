@@ -21,6 +21,11 @@ from pathlib import Path
 from release_store import ReleaseStore
 
 API = "https://api.prop-line.com/v1"
+QUOTE_STATE = ("live", "in_play", "is_live", "isLive", "suspended", "active", "suspended_at")
+# PropLine /odds documents American `price`; explicit metadata may identify
+# another representation. Do not guess from the size of an unlabelled price.
+# https://prop-line.com/docs#event-odds
+DEFAULT_ODDS_FORMAT = "american"
 GH_API = "https://api.github.com"
 DATA_REPO = os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data")
 ROOT = "research/propline_clv"
@@ -90,6 +95,19 @@ def github(path, method="GET", data=None, missing_ok=False):
                               "X-GitHub-Api-Version": "2022-11-28"},
                         method, json.dumps(data).encode() if data is not None else None,
                         missing_ok)
+
+def require_private_archive():
+    if DATA_REPO.casefold() != "backstagetalks/tbt-data":
+        raise RuntimeError("CLV archive must use the authorized private repository")
+    info = request_json(GH_API + "/repos/" + DATA_REPO, {
+        "Authorization": "Bearer " + GH_TOKEN,
+        "Accept": "application/vnd.github+json",
+    })
+    if (not isinstance(info, dict)
+            or str(info.get("full_name") or "").casefold() != DATA_REPO.casefold()
+            or info.get("private") is not True or info.get("visibility") != "private"):
+        raise RuntimeError("CLV archive was not verified private")
+
 
 def unpack(data, keys):
     if isinstance(data, list):
@@ -240,12 +258,12 @@ def today_usage(folder):
     return total
 
 def _git_blob_sha(payload):
-    header = f"blob {len(payload)}\\0".encode("ascii")
+    header = f"blob {len(payload)}\0".encode("ascii")
     return hashlib.sha1(header + payload).hexdigest()
 
 
 def save_snapshot(folder, record):
-    """Persist once to the private research tree, with an artifact-safe fallback.
+    """Persist once to the private research tree, verified by blob digest.
 
     The local gzip is created before the first GitHub mutation. A transient or
     ambiguous 5xx therefore cannot destroy the paid snapshot. After a failed
@@ -265,38 +283,24 @@ def save_snapshot(folder, record):
     path = folder + "/" + name
     expected_sha = _git_blob_sha(payload)
     encoded = base64.b64encode(payload).decode("ascii")
-    last_error = None
     for attempt in range(1, 6):
         try:
-            github(
-                path,
-                method="PUT",
-                data={
-                    "message": "research: isolated PropLine CLV snapshots",
-                    "content": encoded,
-                },
-            )
+            github(path, method="PUT", data={
+                "message": "research: isolated PropLine CLV snapshots", "content": encoded,
+            })
+        except RuntimeError:
+            # PUT may have succeeded before an ambiguous gateway failure.
+            pass
+        try:
+            existing = github(path, missing_ok=True)
+        except RuntimeError:
+            existing = None
+        if isinstance(existing, dict) and existing.get("sha") == expected_sha and existing.get("size") == len(payload):
             return path, str(local), attempt
-        except RuntimeError as exc:
-            last_error = exc
-            # A gateway may return 5xx after GitHub committed the blob. Verify
-            # exact content before retrying rather than creating uncertainty.
-            try:
-                existing = github(path, missing_ok=True)
-            except RuntimeError:
-                existing = None
-            if (
-                isinstance(existing, dict)
-                and str(existing.get("sha") or "") == expected_sha
-                and int(existing.get("size") or -1) == len(payload)
-            ):
-                return path, str(local), attempt
-            if attempt < 5:
-                time.sleep(2 ** attempt)
-    raise RuntimeError(
-        "GitHub CLV persistence failed after 5 verified attempts; "
-        f"local artifact preserved at {local}: {last_error}"
-    )
+        if attempt < 5:
+            time.sleep(2 ** attempt)
+    raise RuntimeError("Private CLV persistence unverified; local runner copy was not published")
+
 
 def publish_detail_clv(report):
     """Forward already-paid TOP/VALUE h2h observations to the live Detail store.
@@ -312,12 +316,19 @@ def publish_detail_clv(report):
     for event in report.get("events", []):
         if event.get("blinq_section") not in {"top", "value"}:
             continue
+        requested = parse_time(event.get("captured_at"))
+        observed = parse_time(event.get("observed_at"))
+        kickoff = parse_time(event.get("commence_time"))
+        if not (requested and observed and kickoff and requested <= observed < kickoff):
+            continue
         books = []
         for book in event.get("bookmakers", []):
             h2h = [m for m in book.get("markets", []) if m.get("key") == "h2h"]
             if h2h:
                 books.append({
                     "key": book.get("key"), "title": book.get("title"),
+                    **{k: book[k] for k in (*QUOTE_STATE, "odds_format", "last_update")
+                       if k in book},
                     "markets": h2h,
                 })
         if books:
@@ -326,11 +337,19 @@ def publish_detail_clv(report):
                 "home_team": event.get("home_team"),
                 "away_team": event.get("away_team"),
                 "commence_time": event.get("commence_time"),
-                "captured_at": event.get("captured_at"),
+                # Old receivers read captured_at; sending the later clock is
+                # safe even if collector and receiver roll out separately.
+                "captured_at": observed.isoformat(),
+                "request_started_at": requested.isoformat(),
+                "observed_at": observed.isoformat(),
+                "odds_format": event.get("odds_format", report.get("odds_format", DEFAULT_ODDS_FORMAT)),
+                **{k: event[k] for k in QUOTE_STATE if k in event},
                 "bookmakers": books,
             })
     if not events:
-        return {"status": "no_eligible_h2h", "accepted": 0, "verified": 0}
+        return {"status": "no_eligible_h2h", "accepted": 0, "verified": 0,
+                "h2h_total": 0, "rejected_by_reason": dict.fromkeys(
+                    ("missing", "invalid", "future", "stale"), 0)}
     url = base + "/api/v1/internal/clv-snapshot"
     data = json.dumps({"schema": 1, "events": events}).encode("utf-8")
     result = request_json(url, {
@@ -342,9 +361,20 @@ def publish_detail_clv(report):
         raise RuntimeError("CLV Detail endpoint did not confirm write")
     if int(result.get("verified") or 0) != int(result.get("accepted") or 0):
         raise RuntimeError("CLV Detail read-back was incomplete")
+    def count(value):
+        return value if type(value) is int and value >= 0 else None
+
+    accepted = int(result.get("accepted") or 0)
+    raw_reasons = result.get("rejected_by_reason")
+    reasons = {k: count(raw_reasons.get(k)) for k in ("missing", "invalid", "future", "stale")
+               } if isinstance(raw_reasons, dict) else None
+    h2h_total = count(result.get("h2h_total"))
     return {
-        "status": "verified", "submitted_events": len(events),
-        "accepted": int(result.get("accepted") or 0),
+        "status": "verified" if accepted else "no_verified_quotes",
+        "submitted_events": len(events),
+        "h2h_total": h2h_total,
+        "rejected_by_reason": reasons,
+        "accepted": accepted,
         "written": int(result.get("written") or 0),
         "already_present": int(result.get("already_present") or 0),
         "verified": int(result.get("verified") or 0),
@@ -353,12 +383,15 @@ def publish_detail_clv(report):
 
 
 def main():
+    # Fail before provider usage if a private destination is not observable.
+    require_private_archive()
     now = datetime.now(timezone.utc)
     folder = ROOT + "/" + now.strftime("%Y-%m-%d")
     already = today_usage(folder)
     pacing_cap = paced_daily_limit(now)
     remaining = max(0, min(DAILY_LIMIT, pacing_cap) - already)
     report = {"schema": 1, "captured_at": now.isoformat(), "api_calls": 0,
+              "odds_format": DEFAULT_ODDS_FORMAT,
               "previous_calls_today": already, "quota": {}, "events": [],
               "window_hours": 48, "research_only": True,
               "research_daily_cap": DAILY_LIMIT,
@@ -389,6 +422,8 @@ def main():
                        "home_team": event.get("home_team"), "away_team": event.get("away_team"),
                        "tournament": event.get("tournament_name") or event.get("tournament"),
                        "captured_at": datetime.now(timezone.utc).isoformat(),
+                       **{k: event[k] for k in (*QUOTE_STATE, "odds_format")
+                          if k in event},
                        "available_markets": [], "bookmakers": []}
                 try:
                     discovery = unpack(prop(f"/sports/tennis/events/{event_id}/markets"),
@@ -399,9 +434,19 @@ def main():
                     if wanted:
                         odds = prop(f"/sports/tennis/events/{event_id}/odds",
                                     {"markets": ",".join(wanted)})
+                        row["observed_at"] = datetime.now(timezone.utc).isoformat()
+                        if isinstance(odds, dict):
+                            for key in QUOTE_STATE:
+                                safe = True if key == "active" else None if key == "suspended_at" else False
+                                if key in odds and (key not in row or row[key] is safe):
+                                    row[key] = odds[key]
+                            if "odds_format" in odds:
+                                row["odds_format"] = (odds["odds_format"] if
+                                    row.get("odds_format", odds["odds_format"]) == odds["odds_format"] else "conflict")
                         row["bookmakers"] = odds.get("bookmakers", []) if isinstance(odds, dict) else []
                 except (RuntimeError, ValueError) as exc:
                     row["error"] = str(exc)
+                row.setdefault("odds_format", DEFAULT_ODDS_FORMAT)
                 report["events"].append(row)
                 time.sleep(0.15)
         except (RuntimeError, ValueError) as exc:
@@ -411,8 +456,8 @@ def main():
     Path("reports").mkdir(exist_ok=True)
     Path("reports/propline_clv_snapshot.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    # Always create a local gzip before attempting the private permanent write.
-    # Actions uploads it even if GitHub Contents is temporarily unavailable.
+    # The local gzip is used for retries only. It must not be uploaded by this
+    # public workflow even if private persistence is unavailable.
     try:
         path, local_path, attempts = save_snapshot(folder, report)
         report["persistence"] = {
@@ -423,7 +468,7 @@ def main():
         }
     except RuntimeError as exc:
         report["persistence"] = {
-            "status": "artifact_only",
+            "status": "private_persistence_unverified",
             "local_artifact": "reports/propline_clv_snapshot.json.gz",
             "error": str(exc),
         }
@@ -441,12 +486,12 @@ def main():
         json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     if overlay_error:
-        raise RuntimeError("Archived research, but CLV Detail overlay failed: " + overlay_error)
+        raise RuntimeError("Archived research, but CLV Detail overlay was not verified")
     print(f"CLV snapshot: {len(report['events'])} events, {api_calls} calls, "
           f"daily local calls={already+api_calls}/{DAILY_LIMIT}; "
-          f"status={report.get('status') or 'ok'}, archived {path}")
+          "private archive verified")
     if "error" in report:
-        raise RuntimeError(report["error"])
+        raise RuntimeError("Private CLV collection was incomplete; see authorized research archive")
 
 if __name__ == "__main__":
     main()

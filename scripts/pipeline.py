@@ -933,7 +933,7 @@ def _publish_predictions(
     betting_day_start_hour=6, morning_refresh=False,
     champion_sha256=None, ace_shadow_rows=None, line_first_shadow_rows=None,
     paired_candidate_predictions=(), paired_candidate_path=None, paired_status_out=None,
-    settlement_backfill_reasons=None,
+    settlement_backfill_attempts=None,
 ):
     # This stage publishes a pending deployment candidate. `issued_at` stays
     # empty until the workflow confirms a successful public Azure deployment.
@@ -975,9 +975,9 @@ def _publish_predictions(
     settlement_source = matches if settlement_matches is None else settlement_matches
     settlement_rows = list(settlement_source) + list(doubles_matches or [])
     records = reconcile_ledger(ledger, ledger_predictions, settlement_rows, now)
-    if morning_refresh and settlement_backfill_reasons is not None:
+    if morning_refresh and settlement_backfill_attempts is not None:
         count = settlement_safeguard.void_unresolved(
-            records, now, settlement_backfill_reasons, morning_refresh=morning_refresh
+            records, now, settlement_backfill_attempts, morning_refresh=morning_refresh
         )
         print(json.dumps({"settlement_safeguard": {"void_unresolved": count}}), flush=True)
     feed_upcoming = list(upcoming) + list(doubles_upcoming or [])
@@ -2032,7 +2032,7 @@ def main():
     doubles_report = None
     doubles_completed = []
     ace_df_settlement_stats_report = {}
-    settlement_backfill_evidence, settlement_backfill_reasons = {}, {}
+    settlement_backfill_evidence, settlement_backfill_attempts = {}, None
     doubles_upcoming = []
     try:
         if current_only:
@@ -2100,22 +2100,19 @@ def main():
         if args.morning_refresh:
             # Even a deferred/failed provider pass has an explicit reason;
             # ordinary reconciliation still gets priority before 72h VOID.
-            settlement_backfill_reasons = {
-                key: "settlement_backfill_deferred"
-                for key in settlement_safeguard.pending_events(prediction_ledger, now)
-            }
+            settlement_backfill_attempts = settlement_safeguard.deferred_attempts(prediction_ledger, now)
         try:
             if not _optional_allowed("settlement_statistics"):
                 raise MemoryError("morning memory budget")
             if args.morning_refresh:
-                settlement_backfill_evidence, settlement_backfill_reasons, targeted_report = (
+                settlement_backfill_evidence, settlement_backfill_attempts, targeted_report = (
                     settlement_safeguard.collect(provider, prediction_ledger, matches, now)
                 )
                 print(json.dumps({"settlement_targeted_backfill": targeted_report}), flush=True)
                 # Stale events have a single bounded targeted path. The old
                 # day/tour sweep is retained only for non-morning refreshes.
                 recent_ledger = [row for row in prediction_ledger
-                                 if str(row.get("event_id") or "") not in settlement_backfill_reasons]
+                                 if str(row.get("event_id") or "") not in settlement_backfill_attempts.reasons]
             else:
                 matches, ace_backfill_report = _backfill_pending_ace_df_days(
                     provider, prediction_ledger, matches, now
@@ -2991,7 +2988,7 @@ def main():
         doubles_matches=doubles_completed, doubles_upcoming=doubles_upcoming,
         prior_feed=prior_feed, prior_snapshot=prior_snapshot,
         settlement_matches=settlement_history,
-        settlement_backfill_reasons=settlement_backfill_reasons,
+        settlement_backfill_attempts=settlement_backfill_attempts,
         comparator_artifact=comparator_artifact,
         ace_shadow_rows=ace_shadow_rows,
         line_first_shadow_rows=line_first_shadow_rows,

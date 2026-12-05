@@ -230,3 +230,46 @@ def test_earlier_verified_schedule_is_a_tighter_proxy_not_proven_actual():
     assert book_proxy["verified_actual_start_n"] == 0
     unsafe = archive([row], START - timedelta(minutes=23))
     assert summary([row], [unsafe])["close_n"] == 0
+
+
+@pytest.mark.parametrize("node", ["event", "book", "market", "outcome"])
+@pytest.mark.parametrize("flags", [{"isLive": True}, {"live": "true"}, {"active": False}, {"suspended": True}])
+def test_replay_rejects_explicit_unavailable_state_at_every_level(node, flags):
+    row = issued(1)
+    source, raw = archive([row], START - timedelta(minutes=25))
+    event = raw["events"][0]
+    book = event["bookmakers"][0]
+    market = book["markets"][0]
+    {"event": event, "book": book, "market": market, "outcome": market["outcomes"][0]}[node].update(flags)
+    assert summary([row], [(source, raw)])["close_n"] == 0
+
+
+def test_replay_explicit_american_format_is_normalized_and_legacy_ambiguity_fails_closed():
+    rows = [issued(i) for i in range(30)]
+    t = START - timedelta(minutes=25)
+    source, raw = archive(rows, t, odds=150, other=-222)
+    assert summary(rows, [(source, raw)])["close_n"] == 0
+    raw["odds_format"] = "american"
+    result = summary(rows, [(source, raw)])
+    assert result["close_n"] == len(rows)
+    assert result["metrics"]["clv_pct"]["mean"] == -20.0
+
+    # A numerical +100 is possible in American odds and could otherwise look
+    # like 100.0 decimal. Require an explicit quote format for this edge.
+    legacy = archive(rows, t, odds=100, other=100)
+    assert summary(rows, [legacy])["close_n"] == 0
+    legacy[1]["odds_format"] = "american"
+    assert summary(rows, [legacy])["metrics"]["clv_pct"]["mean"] == 0.0
+
+    raw["events"][0]["bookmakers"][0]["markets"][0]["odds_format"] = "decimal"
+    assert summary(rows, [(source, raw)])["close_n"] == 29
+
+
+def test_invalid_explicit_observation_does_not_fall_back_to_archive_interval():
+    row = issued(1)
+    source, raw = archive([row], START - timedelta(minutes=25), exact=False,
+                          upper=START - timedelta(minutes=20))
+    assert summary([row], [(source, raw)])["close_n"] == 1
+    raw["events"][0]["observed_at"] = "unparseable"
+    assert summary([row], [(source, raw)])["close_n"] == 0
+    assert summarize_clv([row], [(source, raw)])["archive_inventory"]["propline_event_capture_missing"] == 1

@@ -1,12 +1,6 @@
 name: The Odds API tennis CLV collector
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/the-odds-clv.yml"
-      - "scripts/the_odds_clv_collect.py"
-      - "scripts/the_odds_clv_report.py"
   workflow_dispatch:
     inputs:
       reason:
@@ -35,7 +29,7 @@ jobs:
       CLV_MAX_SPORTS_PER_RUN: "8"
       CLV_PROVIDER_RESERVE: "100"
       CLV_LOOKBACK_DAYS: "7"
-      CLV_CAPTURE_REASON: ${{ github.event_name == 'push' && 'bootstrap' || inputs.reason || 'manual' }}
+      CLV_CAPTURE_REASON: ${{ inputs.reason || 'manual' }}
       PYTHONPATH: api:scripts
     steps:
       - uses: actions/checkout@v4
@@ -51,13 +45,5 @@ jobs:
         timeout-minutes: 12
         run: python scripts/the_odds_clv_report.py
 
-      - name: Save reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: the-odds-clv-${{ github.run_id }}
-          path: |
-            reports/the_odds_clv_snapshot.json
-            reports/the_odds_clv_report.json
-          if-no-files-found: warn
-          retention-days: 14
+      # The private archive is canonical. Runner reports contain individual
+      # prices and must not be uploaded from this public workflow.

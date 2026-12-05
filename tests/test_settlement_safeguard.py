@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tbt.errors import ProviderError
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.services import settlement_safeguard as s
 
@@ -71,12 +72,12 @@ def test_cap_and_budget_fail_closed():
     rows = [row(str(i + 1000), 80) for i in range(205)]
     e, reasons, report = s.collect(p, rows, [], NOW)
     assert len(p.calls) == 200 and report["attempted_events"] == 200
-    assert len(e) == 200 and list(reasons.values()).count("event_cap_reached") == 5
+    assert len(e) == 200 and list(reasons.reasons.values()).count("event_cap_reached") == 5
     p = Provider(exhausted=True)
     e, reasons, report = s.collect(p, rows, [], NOW)
     assert report["attempted_events"] == 0 and report["budget_stopped"]
     assert report["budget_refused"] == 1 and report["requests_used"] == 0
-    assert not p.calls and not e and set(reasons.values()) == {"shared_budget_exhausted"}
+    assert not p.calls and not e and set(reasons.reasons.values()) == {"shared_budget_exhausted"}
     print("synthetic: cap=200/205, budget_exhausted=fail_closed")
 
 
@@ -112,7 +113,7 @@ def test_publications_and_conflict():
     bad["player2"] = {"id": "30"}
     p = Provider()
     e, reasons, report = s.collect(p, [row(), bad], [], NOW)
-    assert not e and not p.calls and reasons["123"] == "conflicting_identity_or_final_results"
+    assert not e and not p.calls and reasons.reasons["123"] == "conflicting_identity_or_final_results"
 
 def test_actual_engine_reconciliation_and_late_verified_result():
     from tbt.services.engine import reconcile_ledger
@@ -129,7 +130,8 @@ def test_actual_engine_reconciliation_and_late_verified_result():
     assert s.void_unresolved(resolved, NOW, reasons, morning_refresh=True) == 0
     assert not p.calls
     missing = deepcopy(r)
-    assert s.void_unresolved([missing], NOW, {"123": "provider_result_or_statistics_unavailable"}, morning_refresh=True) == 1
+    _, failed, _ = s.collect(Provider(final=False), [missing], [], NOW)
+    assert s.void_unresolved([missing], NOW, failed, morning_refresh=True) == 1
     later = NOW + timedelta(hours=2)
     corrected = reconcile_ledger([missing], [], [final], later)[0]["result"]
     assert corrected["correct"] is True
@@ -180,7 +182,7 @@ def test_refusal_after_detail_counts_real_event_but_does_not_void():
 
 def test_void_only_in_morning_and_target_window_starts_after_36h():
     r = row(age=80)
-    reason = {"123": "provider_result_or_statistics_unavailable"}
+    _, reason, _ = s.collect(Provider(final=False), [r], [], NOW)
     assert s.void_unresolved([r], NOW, reason) == 0
     assert s.void_unresolved([r], NOW, reason, morning_refresh=False) == 0
     assert s.void_unresolved([r], NOW, reason, morning_refresh=True) == 1
@@ -189,6 +191,106 @@ def test_void_only_in_morning_and_target_window_starts_after_36h():
     _, _, report = s.collect(p, rows, [], NOW)
     assert p.calls == ["37"] and report["eligible_events"] == 1
     pipeline = (Path(__file__).resolve().parents[1] / "scripts/pipeline.py").read_text()
-    assert "if morning_refresh and settlement_backfill_reasons is not None:" in pipeline
-    assert "if args.morning_refresh:\n                settlement_backfill_evidence, settlement_backfill_reasons, targeted_report" in pipeline
+    assert "if morning_refresh and settlement_backfill_attempts is not None:" in pipeline
+    assert "if args.morning_refresh:\n                settlement_backfill_evidence, settlement_backfill_attempts, targeted_report" in pipeline
     assert "_enrich_pending_ace_df_settlement_stats(\n                provider, recent_ledger, matches, now=now" in pipeline
+
+@pytest.mark.parametrize("reason", [s.UNAVAILABLE, "conflicting_provider_final_result",
+                                     "unverified_provider_event_id"])
+def test_reason_alone_never_creates_failed_evidence(reason):
+    r = row(age=80)
+    assert s.void_unresolved([r], NOW, s.SettlementAttempts({"123": reason}),
+                             morning_refresh=True) == 0
+    assert r["result"] is None
+
+
+@pytest.mark.parametrize("invalid", ["invalid_id", "conflict", "deferred"])
+def test_preflight_leaves_72h_publications_pending(invalid):
+    r = row("bad-id" if invalid == "invalid_id" else "123", age=80)
+    rows = [r]
+    if invalid == "conflict":
+        other = deepcopy(r)
+        other["player2"]["id"] = "33"
+        rows += [other]
+
+    class NoSend(Provider):
+        def _get(self, path, *, enrichment):
+            if invalid == "deferred":
+                raise ProviderError("failed before an HTTP request")
+            pytest.fail("unverified identity should not reach the provider")
+
+    e, diag, report = s.collect(NoSend(), rows, [], NOW)
+    assert not e and not diag.failures and report["requests_used"] == 0
+    assert s.void_unresolved(rows, NOW, diag, morning_refresh=True) == 0
+    assert all(r["result"] is None for r in rows)
+
+
+def test_failed_transport_counts_against_cap_but_not_returned_events():
+    class Transport(Provider):
+        def _get(self, path, *, enrichment):
+            self.request_count += 1
+            self.calls.append(path)
+            raise ProviderError("synthetic transport failure")
+
+    rows = [row("123", 80), row("456", 80)]
+    _, diag, report = s.collect(Transport(), rows, [], NOW, limit=1)
+    assert report["attempted_events"] == 0 and report["contacted_events"] == 1
+    assert diag.reasons["456"] == "event_cap_reached"
+    assert s.void_unresolved(rows, NOW, diag, morning_refresh=True) == 1
+    assert rows[1]["result"] is None
+
+
+def _market(r, market, key):
+    return {"market": market, "publication_key": key, "issued_at": r["issued_at"],
+            "selection_id": "10", "publication_status": "published", "result": None}
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_exact_statistics_lookup_after_actual_reconciliation(refused):
+    from tbt.services.engine import reconcile_ledger
+    from tbt.schemas import MatchRecord
+
+    r = row(age=80)
+    r["market_publications"] = [_market(r, "aces", "exact-aces")]
+    final = MatchRecord("synthetic", "atp", NOW - timedelta(hours=80),
+                        "10", "Synthetic A", "20", "Synthetic B",
+                        winner_id="10", status="finished", provider_payload={"id": "123"})
+
+    class Fixture(Provider):
+        def normalize_match(self, raw, *, tour, historical):
+            return deepcopy(final)
+
+        def event_statistics(self, key):
+            if refused:
+                raise RequestBudgetExceeded("synthetic refusal")
+            self.request_count += 1
+            raise ProviderError("synthetic provider failure")
+
+    evidence, diag, report = s.collect(Fixture(), [r], [], NOW)
+    assert report["attempted_events"] == 1
+    assert report["budget_refused"] == int(refused)
+    future_publication = _market(r, "aces", "not-part-of-lookup")
+    r["market_publications"].append(future_publication)
+    result = reconcile_ledger([r], [], s.settlement_history([], evidence), NOW)
+    assert result[0]["result"]["correct"] is True
+    assert s.void_unresolved(result, NOW, diag, morning_refresh=True) == (0 if refused else 1)
+    first, other = result[0]["market_publications"]
+    assert other["result"] is None
+    if refused:
+        assert first["result"] is None
+    else:
+        assert first["result"]["reason"] == "void_unresolved"
+
+
+def test_failed_detail_does_not_void_a_skipped_stats_lookup_with_local_final():
+    class Fixture(Provider):
+        def _get(self, path, *, enrichment):
+            self.request_count += 1
+            raise ProviderError("synthetic provider failure")
+
+    r = row(age=80)
+    r["market_publications"] = [_market(r, "aces", "exact-aces"), _market(r, "games", "exact-games")]
+    _, diag, _ = s.collect(Fixture(), [r], [completed(age=80)], NOW)
+    assert s.void_unresolved([r], NOW, diag, morning_refresh=True) == 1
+    assert r["result"] is None and r["market_publications"][0]["result"] is None
+    assert r["market_publications"][1]["result"]["status"] == "void"

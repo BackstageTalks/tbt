@@ -432,21 +432,7 @@ jobs:
             gh api --method PUT "repos/$TBT_DATA_REPOSITORY/contents/$path"               -f message="Audit offline historical odds run $RUN_ID"               -f content="$encoded" >/dev/null
           fi
 
-      - name: Upload historical odds evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: blinq-offline-historical-odds-${{ github.run_id }}
-          path: |
-            .cache/tbt/offline-odds/link/report.json
-            .cache/tbt/offline-odds/link/review.jsonl
-            .cache/tbt/offline-odds/link/quarantine.jsonl
-            .cache/tbt/offline-odds/dry-run/report.json
-            .cache/tbt/offline-odds/dry-run/review.jsonl
-            .cache/tbt/offline-odds/write/report.json
-            .cache/tbt/offline-odds/write/review.jsonl
-          if-no-files-found: warn
-          retention-days: 14
+      # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
       
       - name: Release cross-repository canonical writer lock
         if: always()
