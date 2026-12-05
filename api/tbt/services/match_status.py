@@ -1595,14 +1595,24 @@ def start_observation_coverage(
     observations: dict[str, dict[str, str]],
     terminal_ids: set[str],
     now: datetime,
+    *,
+    schedule_updates: dict[str, dict[str, str]] | None = None,
 ) -> dict[str, int]:
     """Aggregate counts only; no event IDs. Measures whether a pre-send veto
-    would have fresh evidence for every issued card that has not started."""
+    would have fresh evidence for every issued card that appears not started.
+
+    Use the same verified schedule freshness policy as the display, but keep
+    the explicit provider start observation independent of the display state.
+    """
+    schedule_updates = schedule_updates or {}
     open_rows = observed = live_future = notstarted = unknown = 0
     for eid, row in rows.items():
         if eid in terminal_ids:
             continue
-        scheduled = _parse_time(row.get("scheduled_at") or row.get("date"))
+        corrected = _fresh_verified_schedule(schedule_updates.get(eid), now=now)
+        scheduled = _parse_time(
+            (corrected or {}).get("scheduled_at") or row.get("scheduled_at") or row.get("date")
+        )
         if scheduled is None or scheduled <= now:
             continue
         open_rows += 1
@@ -2377,5 +2387,6 @@ def scan_match_statuses(
         "start_observations": start_observations,
         "start_observation_coverage": start_observation_coverage(
             rows, start_observations, set(statuses), now,
+            schedule_updates=schedule_updates,
         ),
     }

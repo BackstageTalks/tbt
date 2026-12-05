@@ -7,9 +7,13 @@ display overlay nor settlement.
 """
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from tbt.services import admin_storage
 from tbt.services.match_status import (
+    apply_verified_schedule_overlay,
     scan_match_statuses, start_observation, start_observation_coverage,
+    verified_schedule_observation,
 )
 
 NOW = datetime(2026, 12, 4, 5, 20, tzinfo=timezone.utc)  # 06:20 SEČ
@@ -135,6 +139,96 @@ def test_prior_observations_carry_only_for_tracked_and_recent_events():
     snapshot = scan_match_statuses({"upcoming": [_row("7", future_start)]}, _Provider([]), prior, now=NOW)
     assert set(snapshot["start_observations"]) == {"7"}
     assert snapshot["start_observation_coverage"]["explicit_notstarted"] == 1
+
+
+def test_scan_counts_live_match_whose_verified_display_time_moved_into_future():
+    original = NOW - timedelta(minutes=20)
+    effective = NOW + timedelta(minutes=15)
+    row = _row("7", original)
+    feed = {"top_daily_picks": [row]}
+    provider = _Provider([_event("7", "inprogress", start=effective)])
+
+    snapshot = scan_match_statuses(feed, provider, now=NOW)
+    rendered = apply_verified_schedule_overlay(
+        dict(feed), snapshot["schedule_updates"], now=NOW,
+    )["top_daily_picks"][0]
+
+    assert provider.live_calls == provider.request_count == snapshot["provider_requests"] == 1
+    assert row["scheduled_at"] == original.isoformat()
+    assert rendered["scheduled_at"] == effective.isoformat()
+    assert rendered["runtime_match_started"] is False
+    assert snapshot["start_observations"]["7"]["state"] == "live"
+    assert snapshot["statuses"] == {}
+    assert snapshot["start_observation_coverage"] == {
+        "open_future": 1, "fresh_observed": 1, "fresh_missing": 0,
+        "started_while_scheduled_future": 1, "explicit_notstarted": 0, "unknown_state": 0,
+    }
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+def test_scan_keeps_verified_moves_out_of_future_and_terminal_rows_out_of_coverage(terminal):
+    original = NOW + timedelta(minutes=15)
+    effective = NOW + timedelta(minutes=30) if terminal else NOW - timedelta(minutes=20)
+    row = _row("7", original)
+    feed = {"top_daily_picks": [row]}
+    event = _event("7", "inprogress", start=effective)
+    prior = {
+        "schedule_updates": {"7": verified_schedule_observation(row, event, NOW)},
+        "start_observations": {"7": start_observation(row, event, NOW)},
+        "statuses": {"7": {"status": "win"}} if terminal else {},
+    }
+
+    snapshot = scan_match_statuses(feed, _Provider([]), prior, now=NOW)
+
+    rendered = apply_verified_schedule_overlay(
+        dict(feed), snapshot["schedule_updates"], now=NOW,
+    )["top_daily_picks"][0]
+    assert rendered["scheduled_at"] == effective.isoformat()
+    assert snapshot["start_observation_coverage"] == dict.fromkeys(
+        ("open_future", "fresh_observed", "fresh_missing", "started_while_scheduled_future",
+         "explicit_notstarted", "unknown_state"), 0,
+    )
+
+
+@pytest.mark.parametrize("invalid", [
+    {"checked_at": (NOW - timedelta(hours=25)).isoformat()},
+    {"checked_at": (NOW + timedelta(minutes=3)).isoformat()},
+    {"source": "not-verified"},
+    {"scheduled_at": "malformed"},
+])
+def test_scan_and_display_ignore_stale_or_invalid_prior_schedule_updates(invalid):
+    original = NOW - timedelta(minutes=20)
+    effective = NOW + timedelta(minutes=15)
+    row = _row("7", original)
+    feed = {"top_daily_picks": [row]}
+    event = _event("7", "inprogress", start=effective)
+    verified = verified_schedule_observation(row, event, NOW)
+    prior = {
+        "schedule_updates": {"7": {**verified, **invalid}},
+        "start_observations": {"7": start_observation(row, event, NOW)},
+    }
+
+    snapshot = scan_match_statuses(feed, _Provider([]), prior, now=NOW)
+    rendered = apply_verified_schedule_overlay(
+        dict(feed), prior["schedule_updates"], now=NOW,
+    )["top_daily_picks"][0]
+
+    assert rendered["scheduled_at"] == original.isoformat()
+    assert "7" not in snapshot["schedule_updates"]
+    assert snapshot["start_observation_coverage"]["open_future"] == 0
+    assert snapshot["start_observation_coverage"]["started_while_scheduled_future"] == 0
+
+
+def test_scan_does_not_count_a_future_move_from_mismatched_player():
+    original = NOW - timedelta(minutes=20)
+    row = _row("7", original)
+    provider = _Provider([_event("7", "inprogress", p2="99", start=NOW + timedelta(minutes=15))])
+
+    snapshot = scan_match_statuses({"top_daily_picks": [row]}, provider, now=NOW)
+
+    assert "7" not in snapshot["schedule_updates"]
+    assert "7" not in snapshot["start_observations"]
+    assert snapshot["start_observation_coverage"]["open_future"] == 0
 
 
 class _Table:

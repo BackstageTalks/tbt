@@ -1,0 +1,6 @@
+# C-050: account for verified reschedules in start-observation coverage
+
+- Follow-up to #2060 / #2058. The aggregate shadow counters now use the same verified schedule freshness policy as the display. They fall back to the immutable feed time when the overlay is missing or invalid; explicit provider start state remains independent of the display overlay.
+- Offline regression on base `2307621`: a verified reschedule from 20 minutes in the past to 15 minutes in the future displayed the fixture as not started despite a fresh explicit live observation; all three relevant counters were 0. The expected `open_future`, `fresh_observed`, and `started_while_scheduled_future` are each 1, with exactly one mocked provider request. The reverse reschedule is excluded, as are terminal rows; stale, malformed, and unverified schedule evidence does not override the feed time.
+- Verification: the two directional regressions reproduced on the base, then 94 focused tests passed with the correction. No paid calls, guard changes, publication changes, schema changes, production writes, or deployment.
+- Risk and rollback: only the shadow denominators change; compare coverage from the corrected version forward and do not infer rollout readiness from the old counters. Revert this patch to restore the previous shadow accounting without affecting display or settlement.
