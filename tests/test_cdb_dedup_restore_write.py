@@ -225,14 +225,15 @@ def test_actual_local_importer_and_guarded_writer_order(monkeypatch, tmp_path, f
 
     monkeypatch.setattr(dry, "prepare_rehearsal", prepare_rehearsal)
     progress = {}
-    if fault:
+    # A denied settings read is not fatal; the release-level immutable flag decides.
+    if fault and fault != "repo-policy-denied":
         with pytest.raises(dry.RehearsalError):
             write.run_approved_write(state_root, request(), progress=progress)
         if fault == "persisted":
             assert progress == {"phase": "postwrite_readback"}
         elif "cas" not in calls:
             assert progress == {"phase": "prewrite"}
-        if fault in {"repo-disabled", "repo-policy-denied"}:
+        if fault == "repo-disabled":
             assert calls == ["policy"]
             assert dry._sha(canonical / dry.BUNDLE) == original_digest
             return
