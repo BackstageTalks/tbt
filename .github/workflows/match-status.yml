@@ -11,12 +11,11 @@ permissions:
   actions: write
   contents: read
 
-concurrency:
-  group: blinq-hourly-match-status
-  cancel-in-progress: true
-
 jobs:
   match-status:
+    concurrency:
+      group: blinq-hourly-match-status
+      cancel-in-progress: true
     # Recurring 30-minute cadence is owned by the external scheduler. A tagged
     # main push provides a safe one-shot catch-up without bypassing budget guards.
     if: >-
@@ -54,37 +53,6 @@ jobs:
           set -euo pipefail
           gh workflow run telegram-results.yml --repo "$GITHUB_REPOSITORY" --ref main
           echo 'ELITE_RESULTS_CHECK_QUEUED; publication only when ALL issued picks settle'
-
-      - name: Dispatch hourly selected-match CLV snapshot
-        if: always()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          # Match status runs every 30 minutes; CLV remains hourly.
-          if [[ "$(date -u +%M)" != "00" ]]; then
-            echo "Skipping CLV on the half-hour match-status pass."
-            exit 0
-          fi
-          gh workflow run propline-clv-pilot.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f events_per_run=12
-
-      - name: Dispatch hourly consensus Match Winner CLV snapshot
-        if: always()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          # Match status runs every 30 minutes; CLV remains hourly.
-          if [[ "$(date -u +%M)" != "00" ]]; then
-            echo "Skipping CLV on the half-hour match-status pass."
-            exit 0
-          fi
-          gh workflow run the-odds-clv.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f reason=hourly
-
 
       - name: Dispatch morning offer alarm at 06:30 Bratislava
         # Native cron is disabled; reuse the external 10/15-minute clock (deduped per day).
@@ -296,8 +264,58 @@ jobs:
             "${BLINQ_BASE_URL%/}/api/v1/internal/offer-push-worker"
 
 
+  dispatch-hourly-clv:
+    needs: match-status
+    # Keep a failed settlement from suppressing independent CLV; do not
+    # schedule from a skipped branch or superseded Match Status pass.
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      (needs.match-status.result == 'success' || needs.match-status.result == 'failure')
+    concurrency:
+      group: blinq-hourly-clv-dispatch
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Dispatch hourly selected-match CLV snapshot
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/clv_hourly_dispatch.sh
+          workflow=propline-clv-pilot.yml
+          slot="$(clv_unused_hourly_slot "$workflow")"
+          [[ -n "$slot" ]] || exit 0
+          gh workflow run propline-clv-pilot.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f events_per_run=12
+          clv_check_slot_submission "$workflow" "$slot"
+
+      - name: Dispatch hourly consensus Match Winner CLV snapshot
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/clv_hourly_dispatch.sh
+          workflow=the-odds-clv.yml
+          slot="$(clv_unused_hourly_slot "$workflow")"
+          [[ -n "$slot" ]] || exit 0
+          gh workflow run the-odds-clv.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f reason=hourly
+          clv_check_slot_submission "$workflow" "$slot"
+
   retry-bracket-prices:
     needs: match-status
+    concurrency:
+      group: blinq-match-status-bracket-retry
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
