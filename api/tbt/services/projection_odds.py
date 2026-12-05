@@ -100,6 +100,7 @@ _TOTAL_SCOPE = (
     ("observed_at", "observedAt"),
     ("snapshot_id", "snapshotId", "observation_id", "observationId"),
 )
+_TOTAL_SOURCE_ID = ("sourceId", "source_id")
 _FULL_MATCH_PERIODS = {"match", "full match", "full time", "full game", "fulltime", "ft"}
 
 
@@ -137,7 +138,7 @@ def _scope_value(value):
 
 
 def _total_scope(nodes, *, legacy_choice_source):
-    families = _TOTAL_SCOPE + ((("sourceId", "source_id"),) if legacy_choice_source else ())
+    families = _TOTAL_SCOPE + ((_TOTAL_SOURCE_ID,) if legacy_choice_source else ())
     out = []
     for keys in families:
         values = {_scope_value(node[k]) for node in nodes for k in keys if k in node}
@@ -155,15 +156,15 @@ def _strict_total_line(parent, choice, outcome):
             if key not in node or node[key] in (None, ""):
                 continue
             raw = node[key]
-            if type(raw) is bool:
-                return None
             if isinstance(raw, str):
                 match = re.fullmatch(r"\s*([-+]?\d+(?:[.,]\d+)?)\s*", raw)
-                if not match:
-                    return None
-                raw = match[1].replace(",", ".")
-            parsed = _number(raw)
+                raw = match[1].replace(",", ".") if match else None
+            parsed = None if type(raw) is bool else _number(raw)
             if parsed is None:
+                # A provider specifier may carry text instead of a line.
+                # It is not evidence; valid numeric lines must still agree.
+                if key == "specifier":
+                    continue
                 return None
             values.append(parsed)
     label = re.search(r"\b(?:over|under)\b[^0-9+-]*([-+]?\d+(?:[.,]\d+)?)", outcome, re.I)
@@ -209,7 +210,13 @@ def extract_match_total_odds(payload: Any, metric: str) -> list[dict[str, Any]]:
             continue
         if not _full_match_period((*ancestors, parent), market_name):
             continue
-        native = not legacy and "marketId" in parent and "fid" in parent
+        # Only flat choices use sourceId as a provenance key. A nested
+        # choice's sourceId can be a selection ID even without marketId/fid.
+        if not legacy:
+            parent_sources = {_scope_value(node[key]) for node in (*ancestors, parent)
+                              for key in _TOTAL_SOURCE_ID if key in node}
+            if len(parent_sources - {""}) > 1:
+                continue
         buckets = {}
         for choice in choices:
             if not isinstance(choice, dict) or not _total_available(choice):
@@ -219,15 +226,7 @@ def extract_match_total_odds(payload: Any, metric: str) -> list[dict[str, Any]]:
             child_name = _total_name(choice, container=False)
             if child_name and _normal(child_name) != _normal(market_name):
                 continue
-            # The native choice sourceId identifies the selection, not the
-            # enclosing market. Check market origin, never equate the two IDs.
-            if native:
-                source_scope = _total_scope((*ancestors, parent, choice), legacy_choice_source=False)
-                identity_scope = _total_scope((*ancestors, parent), legacy_choice_source=True)
-                if identity_scope is None:
-                    continue
-            else:
-                source_scope = _total_scope((*ancestors, parent, choice), legacy_choice_source=True)
+            source_scope = _total_scope((*ancestors, parent, choice), legacy_choice_source=legacy)
             if source_scope is None:
                 continue
             if legacy:

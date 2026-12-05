@@ -71,3 +71,35 @@ def test_no_price_from_a_named_set_or_conflicting_complete_pair():
     payload = native()
     payload["markets"][0]["marketName"] = "Total sets in first set"
     assert extract_match_total_odds(payload, "sets") == []
+
+
+def test_nested_named_market_without_native_ids_treats_choice_source_ids_as_selection_ids():
+    payload = native()
+    parent = payload["markets"][0]
+    del parent["marketId"], parent["fid"]
+    assert len(extract_match_total_odds(payload, "games")) == 1
+    # Ancestor vs parent source conflicts still invalidate nested markets.
+    payload["sourceId"] = 20
+    assert extract_match_total_odds(payload, "games") == []
+
+
+@pytest.mark.parametrize("where", ["parent", "choice"])
+def test_nonnumeric_specifier_is_ignored_when_numeric_line_is_independent(where):
+    payload = native()
+    parent = payload["markets"][0]
+    target = parent if where == "parent" else parent["choices"][1]
+    target["specifier"] = "total-set-count=all"
+    assert len(extract_match_total_odds(payload, "games")) == 1
+    del parent["choiceGroup"]
+    assert extract_match_total_odds(payload, "games") == []
+
+
+def test_numeric_specifier_must_still_agree_and_invalid_line_is_not_ignored():
+    payload = native()
+    first = payload["markets"][0]["choices"][0]
+    first["specifier"] = "22.5"
+    assert extract_match_total_odds(payload, "games") == []
+    first["specifier"] = "23,5"
+    assert len(extract_match_total_odds(payload, "games")) == 1
+    first["line"] = "bad"
+    assert extract_match_total_odds(payload, "games") == []
