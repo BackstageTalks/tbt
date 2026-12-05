@@ -234,3 +234,7 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 - 13:37 UTC: rýchle zlúčenia za sebou zrušili beh CI na `main` (`cancel-in-progress: true`) počas swapu `tbt-predictions-v1`. Release ostal bez `_tbt_bundle_manifest.json` (txn `7c3fcab3…`) a ďalšie CI/deploy padajú.
 - Oprava: na `main` sa beh neruší, PR vetvy áno. Obnovu releasu robí existujúci workflow `prediction-release-recovery.yml` alebo ranný refresh (`ensure_prediction_release.py`).
 - Stav: PREPARED.
+
+## 2026-12-05 · CDB hourly ITF statistics deferral
+- A fully accounted daytime ITF empty-probe run can continue to provider-native extras under the same writer and unused allowance, only after independent same-run CDB readback.
+- Offline replay and focused tests passed; the change is not deployed. Caps, cutoff, shared budget and external cron are unchanged.

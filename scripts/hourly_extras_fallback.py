@@ -96,13 +96,26 @@ def plan(download, readback, evidence, *, original_limit: int, run_id: str,
         all_unavailable = (queue_size >= 1 and paid >= queue_size
                            and type(empty_count) is int
                            and empty_count == queue_size)
-        if no_candidates or all_unavailable:
+        deferred = download.get("daytime_itf_empty_deferred")
+        itf_paid = download.get("itf_enrichment_paid_requests")
+        # A daytime probe can deliberately leave ITF rows unattempted. They
+        # count as served by the adaptive queue, not as paid empty responses.
+        # Only allow this path when every row and paid call reconciles.
+        verified_itf_defer = (
+            type(deferred) is int and deferred > 0
+            and type(empty_count) is int and empty_count >= 24
+            and type(itf_paid) is int and itf_paid == paid == empty_count
+            and queue_size == empty_count + deferred
+        )
+        if no_candidates or all_unavailable or verified_itf_defer:
             remaining = original_limit - paid
             if remaining < 1:
                 return skip("original_run_allowance_exhausted")
             return {
                 **result, "status": "ELIGIBLE",
                 "reason": ("verified_statistics_queue_empty" if no_candidates
+                           else "verified_statistics_queue_exhausted_itf_deferred"
+                           if verified_itf_defer
                            else "verified_statistics_queue_exhausted_unavailable"),
                 "allowed": True, "max_requests": remaining,
                 "statistics_paid_requests": paid,

@@ -294,3 +294,33 @@ def test_fully_exhausted_small_queue_counts_verified_retry_attempts(paid):
     assert result["allowed"] is True
     assert result["statistics_paid_requests"] == paid
     assert result["max_requests"] == 5000 - paid
+
+
+def itf_deferred_stats():
+    data = exhausted_stats(candidates=2230, paid=48)
+    data[0].update(daytime_itf_empty_deferred=2182, itf_enrichment_paid_requests=48)
+    data[0]["statistics_unavailable_reasons"]["empty_whole_match_statistics"] = 48
+    return data
+
+
+def test_itf_defer_replay_uses_only_remaining_same_run_allowance():
+    result = select(itf_deferred_stats(), max_calls=5000)
+    assert result["allowed"]
+    assert result["reason"] == "verified_statistics_queue_exhausted_itf_deferred"
+    assert result["max_requests"] == 4952
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d[0].update(daytime_itf_empty_deferred=2181),
+    lambda d: d[0].update(itf_enrichment_paid_requests=47),
+    lambda d: d[0]["statistics_adaptive_priority"].update(remaining_rows=1),
+    lambda d: d[0]["statistics_unavailable_reasons"].update(empty_whole_match_statistics=47),
+    lambda d: d[1].update(status="UNVERIFIED"),
+    lambda d: d[2].update(requests_including_retries=49),
+])
+def test_itf_defer_requires_verified_complete_accounting(change):
+    data = itf_deferred_stats()
+    change(data)
+    outcome = select(data, max_calls=5000)
+    assert not outcome["allowed"]
+    assert outcome["max_requests"] == 0
