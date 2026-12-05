@@ -63,13 +63,13 @@ assert.equal(daily.includes('aria-hidden="true">→</span>'),false);
 assert.match(css,/hub-action-cell \.hub-detail/);
 
 // Match detail Market Intelligence must understand secondary-provider fallback
-// provenance and show a verified current quote before a market trend is possible.
+// provenance and show a timestamped verified quote without claiming it is current.
 const marketTrend = app.split('function renderMatchMarketTrend')[1].split('function renderMotivationPanel')[0];
 for (const token of [
   'match_winner_market',
   'odds_bookmaker',
   'odds_source',
-  'Verified current quote',
+  'Verified quote',
   'A second verified observation is needed to draw the market trend.'
 ]) assert.ok(marketTrend.includes(token), token);
 assert.match(marketTrend,/provider_id/);
@@ -83,7 +83,8 @@ const singleVerified=renderTrend({
   betting:{odds_source:'propline',odds_bookmaker:'Example Book'},
   match_winner_market:{provider_id:2,captured_at:'2026-12-05T14:45:00Z',player1_odds:2.1,player2_odds:1.75},
 });
-assert.match(singleVerified,/Verified current quote/);
+assert.ok(singleVerified.includes('<span>Verified quote</span> · <time datetime="2026-12-05T14:45:00.000Z">'));
+assert.doesNotMatch(singleVerified,/Verified current quote/);
 assert.match(singleVerified,/Pick odds: <strong>2\.10<\/strong>/);
 assert.match(singleVerified,/PropLine · Example Book/);
 assert.match(singleVerified,/A second verified observation is needed to draw the market trend/);
