@@ -146,7 +146,8 @@ def test_actual_engine_reconciliation_and_late_verified_result():
 ])
 def test_unattempted_or_successful_event_stays_pending_after_72h(reason):
     r = row(age=80)
-    assert s.void_unresolved([r], NOW, {"123": reason}, morning_refresh=True) == 0
+    attempts = s.SettlementAttempts({"123": reason})
+    assert s.void_unresolved([r], NOW, attempts, morning_refresh=True) == 0
     assert r["result"] is None
 
 
