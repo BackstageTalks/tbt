@@ -301,6 +301,31 @@ def extract_match_winner_odds(
     return quote
 
 
+def _container_sources(value: Any, out: dict[int, str] | None = None) -> dict[int, str]:
+    """Map id(choice) -> provenance of the market container that holds it.
+
+    In the native shape the bookmaker/feed provenance lives on the MARKET
+    (``sourceId``/``fid``); each choice carries its own selection
+    ``sourceId``, which differs per side and is not a bookmaker identity.
+    """
+    out = {} if out is None else out
+    if isinstance(value, list):
+        for item in value:
+            _container_sources(item, out)
+    elif isinstance(value, dict):
+        market_source = value.get("sourceId", value.get("fid"))
+        for key in ("choices", "outcomes", "options", "selections"):
+            children = value.get(key)
+            if isinstance(children, list) and market_source not in (None, ""):
+                for child in children:
+                    if isinstance(child, dict):
+                        out[id(child)] = str(market_source)
+        for child in value.values():
+            if isinstance(child, (dict, list)):
+                _container_sources(child, out)
+    return out
+
+
 def _extract_legacy_winner(payload, player1_name, player2_name, reasons):
     if reasons is not None and payload is None:
         reasons.add(WinnerRejectReason.EMPTY_RESPONSE)
@@ -313,6 +338,7 @@ def _extract_legacy_winner(payload, player1_name, player2_name, reasons):
     by_source: dict[str, dict[int, dict[str, Any]]] = {}
     source_order: list[str] = []
     saw_winner_row = False
+    containers = _container_sources(payload)
     for row, market_name in _walk_market_rows(payload, reasons=reasons):
         if not _is_match_winner_market(market_name):
             continue
@@ -330,7 +356,9 @@ def _extract_legacy_winner(payload, player1_name, player2_name, reasons):
         if side is None:
             _note_winner_reject(reasons, WinnerRejectReason.SIDE_MISMATCH)
             continue
-        raw_source = row.get("sourceId", row.get("source_id"))
+        # Market-level provenance wins; a choice's own sourceId is only a
+        # selection id when the container carries one.
+        raw_source = containers.get(id(row)) or row.get("sourceId", row.get("source_id"))
         source_key = "" if raw_source in (None, "") else str(raw_source)
         if source_key not in by_source:
             by_source[source_key] = {}
@@ -342,7 +370,7 @@ def _extract_legacy_winner(payload, player1_name, player2_name, reasons):
                 "odds": price,
                 "opening_odds": _opening_price(row),
                 "change": row.get("change"),
-                "source_id": row.get("sourceId", row.get("source_id")),
+                "source_id": raw_source,
                 "price_at": quote_time(row),
                 "bookmaker": row.get("bookmakerName") or row.get("bookmaker_name"),
             },
@@ -1246,12 +1274,16 @@ def value_level_ok(card: dict[str, Any]) -> bool:
     """Admin 'Ponuka': Value only in listed competitions (empty = all).
     ITF is split by tour: ITF-M (ATP tour) / ITF-W (WTA tour)."""
     raw = str(os.environ.get("TBT_VALUE_LEVELS", "")).strip()
-    if not raw:
-        return True
     from .top_policy import competition_group
     group = competition_group(card)
     if group == "ITF":
-        group = "ITF-M" if str(card.get("tour") or "").upper() == "ATP" else "ITF-W"
+        # Owner 4 Dec: only ITF-M may be eligible for new VALUE, subject to
+        # the configured list. Do not modify the admin settings themselves.
+        if str(card.get("tour") or "").upper() != "ATP":
+            return False
+        group = "ITF-M"
+    if not raw:
+        return True
     return group in {x.strip() for x in raw.split(",") if x.strip()}
 
 

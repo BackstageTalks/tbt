@@ -102,7 +102,7 @@ def read_json(path):
     return value, sha256(raw).hexdigest(), len(raw)
 
 
-def load_artifacts(paths):
+def load_artifacts(paths, *, allow_malformed_ledger_rows=False):
     result = {}
     for key, producer in PRODUCERS.items():
         path = paths.get(key)
@@ -121,7 +121,9 @@ def load_artifacts(paths):
                 entry = obj(obj(obj(manifest).get("files")).get("ledger.json"))
                 if entry.get("sha256") != digest or entry.get("bytes") != size:
                     raise ValueError("ledger manifest mismatch")
-                if not isinstance(value, list) or any(not isinstance(r, dict) for r in value):
+                if not isinstance(value, list) or (
+                    not allow_malformed_ledger_rows and any(not isinstance(r, dict) for r in value)
+                ):
                     raise ValueError("invalid ledger shape")
                 source["manifest_sha256"] = manifest_hash
             elif not isinstance(value, dict):
@@ -171,26 +173,37 @@ def unavailable(key, a, keys, *missing, value=None):
                      list(dict.fromkeys(reasons + list(missing))))
 
 
-def issued_rows(ledger, end, as_of):
+def issued_rows(ledger, end, as_of, *, window_days=ROLLING_DAYS, unscoped=None, scoped=None):
     """Deduplicate identical published contracts; flag conflicting duplicates.
 
     Bet day is the explicitly frozen day (including approved early publication),
     never inferred from a 06:00 subtraction. Results are not taken from a
     match-level or mutable prepared record.
     """
-    start = end - timedelta(days=ROLLING_DAYS - 1)
+    start = date.min if window_days is None else end - timedelta(days=window_days - 1)
     rows, conflicts = {}, set()
     invalid = Counter()
+    # Daily projection reports malformed evidence separately. Defaults
+    # preserve the approved C-031 criterion semantics.
+    def reject_unscoped(kind, section=None):
+        if unscoped is None:
+            invalid[section or "ledger"] += 1
+        else:
+            unscoped[kind] += 1
+
     for rec in ledger:
+        if not isinstance(rec, dict):
+            reject_unscoped("malformed_ledger_row")
+            continue
         pubs = rec.get("market_publications", [])
         if pubs is None:
             pubs = []
         if not isinstance(pubs, list):
-            invalid["ledger"] += 1
+            reject_unscoped("malformed_publications_list")
             continue
         for pub in pubs:
             if not isinstance(pub, dict):
-                invalid["ledger"] += 1
+                reject_unscoped("malformed_publication")
                 continue
             if pub.get("publication_status") != "published":
                 continue
@@ -205,7 +218,10 @@ def issued_rows(ledger, end, as_of):
             canonical = identity(rec.get("match_id")) or event
             market, selection = identity(pub.get("market")), identity(pub.get("selection_id"))
             if not all((section, d, issued, event, canonical, market, selection)):
-                invalid[section or "ledger"] += 1
+                if not section or d is None:
+                    reject_unscoped("missing_category_or_betting_day", section)
+                else:
+                    (invalid if scoped is None else scoped)[section] += 1
                 continue
             key = (canonical, market, section, selection, d)
             # Ignore exact duplicates but never silently choose conflicting evidence.

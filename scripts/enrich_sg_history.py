@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 
 from _bootstrap import ROOT
+from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
 from release_store import ReleaseStore
 from tbt.data.history_snapshot import load_partitions, sync_year_partition
 from tbt.data.history_safety import sanitize_history_identities
@@ -29,7 +30,7 @@ from tbt.errors import ProviderError
 from tbt.match_format import exact_best_of_from_score_stats, provider_best_of_from_context
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.providers.rapidapi import RapidTennisClient
-from tbt.tour_scope import match_is_250_plus
+from tbt.tour_scope import match_is_250_plus_or_native_itf
 from tbt.services.score_enrichment import SCORE_SCHEMA_VERSION, ScoreEnricher
 from tbt.services.sg_selection import select_sg_picks
 
@@ -224,6 +225,37 @@ def _write_dry_run(cache: Path, matches, feed: dict, now: datetime) -> dict[str,
     return payload
 
 
+def _sg_candidates(matches, player_ids, oldest, cutoff, current, target_samples, *, rebuild_existing=False):
+    candidate_rows: list[tuple[int, float, object]] = []
+    for match in matches:
+        if not oldest <= match.scheduled_at < cutoff:
+            continue
+        if not match_is_250_plus_or_native_itf(match):
+            continue
+        if str(match.status or "").lower() in EXCLUDED:
+            continue
+        participants = {str(match.player1_id), str(match.player2_id)} & player_ids
+        if not participants:
+            continue
+
+        ready = _training_ready(match)
+        if not rebuild_existing:
+            if ready:
+                continue
+            if not _has_unmet_sg_target(participants, current, target_samples):
+                continue
+
+        raw = match.provider_payload if isinstance(match.provider_payload, dict) else {}
+        provider_fact = provider_best_of_from_context(raw) in {3, 5}
+        # First repair missing/ambiguous score rows, then verify score-derived
+        # format rows, then optionally refresh already provider-verified rows.
+        priority = 0 if not ready else (1 if not provider_fact else 2)
+        candidate_rows.append((priority, -match.scheduled_at.timestamp(), match))
+
+    candidate_rows.sort(key=lambda item: (item[0], item[1], str(item[2].match_id)))
+    regular, itf = split_enrichment_priority(item[2] for item in candidate_rows)
+    return regular + itf
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-repository", default=os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data"))
@@ -245,6 +277,10 @@ def main() -> None:
         parser.error("target-samples must be 6..80")
     if not 1 <= args.max_requests <= 12000:
         parser.error("max-requests must be 1..12000")
+    try:
+        itf_budget = ItfEnrichmentBudget(itf_enrichment_max())
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.force_provider_refresh and not args.rebuild_existing:
         parser.error("--force-provider-refresh requires --rebuild-existing")
 
@@ -289,34 +325,8 @@ def main() -> None:
     before = _coverage(matches, player_ids, cutoff)
     current = dict(before)
 
-    candidate_rows: list[tuple[int, float, object]] = []
-    for match in matches:
-        if not oldest <= match.scheduled_at < cutoff:
-            continue
-        if not match_is_250_plus(match):
-            continue
-        if str(match.status or "").lower() in EXCLUDED:
-            continue
-        participants = {str(match.player1_id), str(match.player2_id)} & player_ids
-        if not participants:
-            continue
-
-        ready = _training_ready(match)
-        if not args.rebuild_existing:
-            if ready:
-                continue
-            if not _has_unmet_sg_target(participants, current, args.target_samples):
-                continue
-
-        raw = match.provider_payload if isinstance(match.provider_payload, dict) else {}
-        provider_fact = provider_best_of_from_context(raw) in {3, 5}
-        # First repair missing/ambiguous score rows, then verify score-derived
-        # format rows, then optionally refresh already provider-verified rows.
-        priority = 0 if not ready else (1 if not provider_fact else 2)
-        candidate_rows.append((priority, -match.scheduled_at.timestamp(), match))
-
-    candidate_rows.sort(key=lambda item: (item[0], item[1], str(item[2].match_id)))
-    candidates = [item[2] for item in candidate_rows]
+    candidates = _sg_candidates(matches, player_ids, oldest, cutoff, current,
+                                args.target_samples, rebuild_existing=args.rebuild_existing)
 
     provider = RapidTennisClient(request_budget=None)
     provider.request_limit = args.max_requests
@@ -360,6 +370,8 @@ def main() -> None:
                     "target_samples": args.target_samples,
                     "lookback_days": args.lookback_days,
                     "requests": provider.request_count,
+                    "itf_enrichment_max": itf_budget.maximum,
+                    "itf_enrichment_paid_requests": itf_budget.requests,
                     "status": dict(report),
                     "coverage": current,
                     "rejected": rejected[-200:],
@@ -390,7 +402,13 @@ def main() -> None:
                 continue
             before_ready = _training_ready(match)
             try:
-                status = enricher.enrich(match)
+                with itf_budget.for_candidate(provider, match):
+                    status = enricher.enrich(match)
+            except ItfEnrichmentCapReached:
+                report["itf_enrichment_cap_reached"] = 1
+                break
+            except RequestBudgetExceeded:
+                raise
             except ProviderError as exc:
                 # Only genuine provider/transport failures reach this branch.
                 # Identity mismatches are persisted by ScoreEnricher as their own
@@ -444,6 +462,8 @@ def main() -> None:
         "target_players": len(player_ids),
         "candidates": len(candidates),
         "requests": provider.request_count,
+        "itf_enrichment_max": itf_budget.maximum,
+        "itf_enrichment_paid_requests": itf_budget.requests,
         "status": dict(report),
         "before_min_samples": min(before.values(), default=0),
         "after_min_samples": min(after.values(), default=0),

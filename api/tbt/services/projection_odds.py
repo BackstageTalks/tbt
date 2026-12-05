@@ -16,6 +16,7 @@ from typing import Any
 
 from tbt.services.market_selection import _walk_market_rows, _outcome_text, _price, _match_side
 from tbt.providers.budget import RequestBudgetExceeded
+from tbt.providers.odds_quality import odds_unavailable
 from tbt.services.ace_under_buffer import ace_under_eligible, ace_under_preferred
 
 
@@ -85,27 +86,172 @@ def _is_match_total_market(name: str, metric: str) -> bool:
     return False
 
 
+_TOTAL_CHOICES = ("choices", "outcomes", "options", "selections", "items", "rows")
+_TOTAL_PRICES = ("fractionalValue", "currentFractionalValue", "odds", "price",
+                 "decimalOdds", "decimal_odds", "decimalValue", "value")
+_TOTAL_LINES = ("line", "handicap", "total", "points", "point", "threshold",
+                "specifier", "choiceGroup", "choice_group")
+_TOTAL_SCOPE = (
+    ("provider_id", "providerId"),
+    ("bookmaker", "bookmaker_key", "bookmakerKey"),
+    ("bookmakerId", "bookmaker_id", "bookId"),
+    ("odds_source", "source", "provider"),
+    ("captured_at", "capturedAt"),
+    ("observed_at", "observedAt"),
+    ("snapshot_id", "snapshotId", "observation_id", "observationId"),
+)
+_TOTAL_SOURCE_ID = ("sourceId", "source_id")
+_FULL_MATCH_PERIODS = {"match", "full match", "full time", "full game", "fulltime", "ft"}
+
+
+def _total_name(row, *, container):
+    name = row.get("marketName") or row.get("market_name") or row.get("market")
+    if isinstance(name, dict):
+        name = name.get("name") or name.get("label")
+    if not name and container:
+        name = row.get("name") or row.get("label")
+    return str(name or "").strip()
+
+
+def _total_available(node):
+    return (not odds_unavailable(node)
+            and all(node.get(k, False) is False for k in ("isLive", "is_live", "live", "in_play"))
+            and node.get("winning") is not True)
+
+
+def _full_match_period(nodes, market_name):
+    label = _normal(market_name)
+    if re.search(r"\b(?:first|second|third|fourth|fifth|[1-5](?:st|nd|rd|th)?)\s+set\b"
+                 r"|\bset\s*[1-5]\b|\btie[- ]?break\b", label):
+        return False
+    for node in nodes:
+        for key in ("marketPeriod", "market_period", "period", "periodName", "period_name"):
+            if node.get(key) not in (None, "") and _normal(node[key]) not in _FULL_MATCH_PERIODS:
+                return False
+    return True
+
+
+def _scope_value(value):
+    if isinstance(value, dict):
+        value = value.get("key") or value.get("id") or value.get("name")
+    return str(value).strip().casefold() if value is not None else ""
+
+
+def _total_scope(nodes, *, legacy_choice_source):
+    families = _TOTAL_SCOPE + ((_TOTAL_SOURCE_ID,) if legacy_choice_source else ())
+    out = []
+    for keys in families:
+        values = {_scope_value(node[k]) for node in nodes for k in keys if k in node}
+        values.discard("")
+        if len(values) > 1:
+            return None
+        out.append(next(iter(values), ""))
+    return tuple(out)
+
+
+def _strict_total_line(parent, choice, outcome):
+    values = []
+    for node in (parent, choice):
+        for key in _TOTAL_LINES:
+            if key not in node or node[key] in (None, ""):
+                continue
+            raw = node[key]
+            if isinstance(raw, str):
+                match = re.fullmatch(r"\s*([-+]?\d+(?:[.,]\d+)?)\s*", raw)
+                raw = match[1].replace(",", ".") if match else None
+            parsed = None if type(raw) is bool else _number(raw)
+            if parsed is None:
+                # A provider specifier may carry text instead of a line.
+                # It is not evidence; valid numeric lines must still agree.
+                if key == "specifier":
+                    continue
+                return None
+            values.append(parsed)
+    label = re.search(r"\b(?:over|under)\b[^0-9+-]*([-+]?\d+(?:[.,]\d+)?)", outcome, re.I)
+    if label:
+        values.append(float(label[1].replace(",", ".")))
+    return values[0] if values and len(set(values)) == 1 else None
+
+
+def _total_containers(node, scope=()):
+    """Yield explicit nested markets or legacy flat rows within one sibling list."""
+    if isinstance(node, list):
+        flat = {}
+        for child in node:
+            if isinstance(child, dict) and any(k in child for k in _TOTAL_PRICES):
+                name = _total_name(child, container=False)
+                if name and not any(isinstance(child.get(k), (dict, list)) for k in _TOTAL_CHOICES):
+                    flat.setdefault(_normal(name), (name, []))[1].append(child)
+                    continue
+            yield from _total_containers(child, scope)
+        for name, choices in flat.values():
+            yield {}, name, choices, scope, True
+    elif isinstance(node, dict) and _total_available(node):
+        priced_lists = [(key, node[key]) for key in _TOTAL_CHOICES
+                        if isinstance(node.get(key), list)
+                        and any(isinstance(c, dict) and any(k in c for k in _TOTAL_PRICES) for c in node[key])]
+        name = _total_name(node, container=bool(priced_lists))
+        if name and priced_lists:
+            for _key, items in priced_lists:
+                # Different lists are separate structural observations.
+                yield node, name, items, scope, False
+            return
+        for child in node.values():
+            if isinstance(child, (dict, list)):
+                yield from _total_containers(child, (*scope, node))
+
+
 def extract_match_total_odds(payload: Any, metric: str) -> list[dict[str, Any]]:
-    """Return complete two-sided O/U match-total markets, one row per line."""
+    """Return exact pairs without cross-market/period/source/observation joins."""
     metric = str(metric or "").strip().lower()
-    markets: dict[float, dict[str, Any]] = {}
-    for row, market_name in _walk_market_rows(payload):
+    markets: dict[float, list[dict[str, Any]]] = {}
+    for parent, market_name, choices, ancestors, legacy in _total_containers(payload):
         if not _is_match_total_market(market_name, metric):
             continue
-        outcome = _outcome_text(row)
-        side = _over_under(outcome, row)
-        price = _price(row)
-        line = _explicit_line(row, outcome)
-        if not side or price is None or line is None:
+        if not _full_match_period((*ancestors, parent), market_name):
             continue
-        # Physically plausible lines prevent accidental parsing of source IDs.
-        if metric == "sets" and not (1.5 <= line <= 5.5):
-            continue
-        if metric == "games" and not (8.0 <= line <= 80.0):
-            continue
-        bucket = markets.setdefault(float(line), {"line": float(line), "market_name": market_name})
-        bucket.setdefault(side, float(price))
-    return [row for _, row in sorted(markets.items()) if row.get("over") and row.get("under")]
+        # Only flat choices use sourceId as a provenance key. A nested
+        # choice's sourceId can be a selection ID even without marketId/fid.
+        if not legacy:
+            parent_sources = {_scope_value(node[key]) for node in (*ancestors, parent)
+                              for key in _TOTAL_SOURCE_ID if key in node}
+            if len(parent_sources - {""}) > 1:
+                continue
+        buckets = {}
+        for choice in choices:
+            if not isinstance(choice, dict) or not _total_available(choice):
+                continue
+            if not _full_match_period((choice,), market_name):
+                continue
+            child_name = _total_name(choice, container=False)
+            if child_name and _normal(child_name) != _normal(market_name):
+                continue
+            source_scope = _total_scope((*ancestors, parent, choice), legacy_choice_source=legacy)
+            if source_scope is None:
+                continue
+            if legacy:
+                # A flat native market type alone is not a physical market.
+                # Legacy rows with separate market IDs/books stay separate.
+                parts = tuple(_scope_value(choice.get(key)) for key in ("marketId", "market_id", "fid"))
+                source_scope += parts
+            outcome = _outcome_text(choice)
+            side, price, line = _over_under(outcome, choice), _price(choice), _strict_total_line(parent, choice, outcome)
+            if not side or price is None or line is None:
+                continue
+            if metric == "sets" and not (1.5 <= line <= 5.5):
+                continue
+            if metric == "games" and not (8.0 <= line <= 80.0):
+                continue
+            bucket = buckets.setdefault((line, source_scope), {})
+            bucket.setdefault(side, set()).add(float(price))
+        for (line, _scope), sides in buckets.items():
+            if set(sides) == {"over", "under"} and all(len(prices) == 1 for prices in sides.values()):
+                markets.setdefault(line, []).append({
+                    "line": line, "market_name": market_name,
+                    "over": next(iter(sides["over"])), "under": next(iter(sides["under"])),
+                })
+    return [rows[0] for _line, rows in sorted(markets.items())
+            if len({(row["over"], row["under"]) for row in rows}) == 1]
 
 
 def extract_player_superiority_odds(payload: Any, metric: str, player1: str, player2: str) -> dict[str, Any] | None:

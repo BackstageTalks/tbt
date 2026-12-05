@@ -1581,8 +1581,8 @@
     const known=signals.filter(item=>item.key!=='stakes').length;
     return {motivation,label:motivation>=3?lcopy('High','Vysoká','Vysoká'):motivation>=1?lcopy('Elevated','Zvýšená','Zvýšená'):lcopy('Neutral','Neutrálna','Neutrální'),signals,known};
   }
-  // Purely informational market trend: never changes BlinQ probability, pick or TOP order.
-  // Only verified, timestamped odds for the same bookmaker/event are plotted.
+  // Informational movement only. A series is one exact provider/book/event,
+  // not a cross-provider comparison or a claim about the issued price.
   function renderMatchMarketTrend(row){
     const label=(en,sk,cz)=>escapeHtml(lcopy(en,sk,cz));
     const noData=label('Verified odds history is not available for this match.','Overená história kurzov pre tento zápas nie je dostupná.','Ověřená historie kurzů pro tento zápas není dostupná.');
@@ -1590,74 +1590,130 @@
     const winnerMarket=row?.match_winner_market&&typeof row.match_winner_market==='object'?row.match_winner_market:{};
     const market=row?.market_movement||betting.market_movement||row?.marq||betting.marq||{};
     const src=market&&typeof market==='object'?market:{};
-    const raw=[src.history,src.points,src.odds_history,betting.odds_history,row?.odds_history,row?.market_odds_history].find(Array.isArray);
-    const preferredBook=String(src.bookmaker||winnerMarket.bookmaker||betting.odds_bookmaker||row?.odds_bookmaker||betting.bookmaker||'').trim();
-    const providerSource=String(src.provider||src.source||winnerMarket.source||betting.odds_source||row?.odds_source||'').trim();
-    const source=preferredBook||providerSource;
+    const embedded=[src.history,src.points,src.odds_history].find(Array.isArray);
+    const raw=embedded||[betting.odds_history,row?.odds_history,row?.market_odds_history].find(Array.isArray);
+    const text=value=>String(value??'').trim();
+    const key=value=>text(value).toLowerCase();
+    const providerKey=value=>{
+      const name=key(value);
+      return ['primary','rapidapi','tennisapi','tennisapi_provider_1'].includes(name)?'tennisapi_provider_1':name;
+    };
+    const uniqueKey=(normalise,...values)=>{
+      const keys=new Set(values.map(normalise).filter(Boolean));
+      return keys.size===1?[...keys][0]:'';
+    };
+    const providerLabel=value=>value==='propline'?'PropLine':value==='tennisapi_provider_1'?'TennisAPI':value;
+    const describeSource=point=>[providerLabel(point.provider),point.book]
+      .filter((value,i)=>value&&(i===0||providerKey(value)!==point.provider)).join(' · ');
+    const stamp=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)?Date.parse(value):NaN;
+    // A verified actual start, when carried by the row, can only tighten the
+    // scheduled cutoff; it cannot re-admit a quote rejected by the schedule.
+    const scheduled=stamp(row?.scheduled_at);
+    const actual=stamp(row?.runtime_actual_started_at??row?.actual_started_at??row?.actual_start_at);
+    const cutoff=Number.isFinite(scheduled)&&Number.isFinite(actual)?Math.min(scheduled,actual):scheduled;
+    const beforeCutoff=time=>Number.isFinite(time)&&Number.isFinite(cutoff)&&time<cutoff;
+    const available=node=>['live','in_play','is_live','isLive','suspended'].every(field=>!(field in node)||node[field]===false)&&(!('active' in node)||node.active===true);
+    const winnerMarketKey=value=>!value||['h2h','match_winner','match winner'].includes(key(value));
     const exact=src.exact_event_id_used===true||src.marq_exact_event_id_used===true||row?.marq_exact_event_id_used===true||src.verified===true||betting.odds_history_verified===true;
-    const selected=String(row?.winner_id||row?.pick_id||'');
-    const side=selected&&selected===String(row?.player1?.id)?1:selected&&selected===String(row?.player2?.id)?2:0;
-    const number=value=>{if(value==null||value==='')return null;const n=Number(value);return Number.isFinite(n)&&n>1&&n<1000?n:null;};
-    const eventId=String(row?.event_id||row?.id||'');
+    const declaredProvider=uniqueKey(providerKey,src.provider,src.source);
+    const conflictingProvider=Boolean(src.provider&&src.source&&!declaredProvider);
+    const declaredBook=text(src.bookmaker);
+    const declaredSourceEvent=text(src.source_event_id??src.provider_event_id);
+    const selected=text(row?.winner_id||row?.pick_id);
+    const side=selected&&selected===text(row?.player1?.id)?1:selected&&selected===text(row?.player2?.id)?2:0;
+    const number=value=>{if(value==null||value===''||typeof value==='boolean')return null;const n=Number(value);return Number.isFinite(n)&&n>1&&n<1000?n:null;};
+    const eventId=text(row?.event_id||row?.id);
+    const sourceEventOf=value=>text(value.source_event_id??value.provider_event_id??value.odds_provider_event_id);
     const points=[];
-    if(exact&&Array.isArray(raw)&&side){
+    if(exact&&Array.isArray(raw)&&eventId&&side&&available(src)&&winnerMarketKey(src.market??src.market_key)&&!conflictingProvider){
       for(const item of raw){
-        if(!item||typeof item!=='object')continue;
-        const rawEvent=item.event_id??item.eventId;
-        if(rawEvent!=null&&String(rawEvent)!==eventId)continue;
-        const book=String(item.bookmaker||item.provider||preferredBook||providerSource||'').trim();
-        if(preferredBook&&book&&preferredBook.toLowerCase()!==book.toLowerCase())continue;
-        const timestamp=Date.parse(item.captured_at||item.timestamp||item.sourceAddTime||item.time||'');
+        if(!item||typeof item!=='object'||!available(item)||!winnerMarketKey(item.market??item.market_key))continue;
+        const rawEvent=text(item.event_id??item.eventId);
+        if(rawEvent?rawEvent!==eventId:!embedded)continue;
+        const explicitProvider=uniqueKey(providerKey,item.provider,item.source,item.odds_source);
+        if((item.provider||item.source||item.odds_source)&&!explicitProvider)continue;
+        const provider=explicitProvider||(embedded?declaredProvider:'');
+        const book=text(item.bookmaker)||(embedded?declaredBook:'');
+        const sourceEvent=sourceEventOf(item)||(embedded?declaredSourceEvent:'');
+        if(!provider||!book||(declaredProvider&&provider!==declaredProvider)||
+           (declaredBook&&key(book)!==key(declaredBook))||
+           (declaredSourceEvent&&sourceEvent!==declaredSourceEvent))continue;
+        const captured=stamp(item.captured_at??item.timestamp??item.sourceAddTime??item.time);
+        const observed=stamp(item.observed_at);
+        const sourceUpdated=stamp(item.source_updated_at);
+        // Plot a proven PropLine source time, not the request or the receipt
+        // clock. The receipt must also predate both cutoffs.
+        const propLine=provider==='propline';
+        if(propLine&&(!beforeCutoff(observed)||!Number.isFinite(sourceUpdated)||
+           sourceUpdated!==captured||observed<sourceUpdated||observed-sourceUpdated>15*60*1000))continue;
+        const timestamp=propLine?sourceUpdated:item.observed_at==null?captured:observed;
+        if(!beforeCutoff(timestamp)||(!propLine&&Number.isFinite(captured)&&timestamp<captured))continue;
+        const storedCutoff=stamp(item.scheduled_cutoff_at);
+        if(propLine&&!Number.isFinite(storedCutoff))continue;
+        if(item.scheduled_cutoff_at!=null&&(!Number.isFinite(storedCutoff)||timestamp>=storedCutoff||
+           (Number.isFinite(observed)&&observed>=storedCutoff)))continue;
         const pick=number(item.pick_odds??item.selected_odds??(side===1?item.odds1??item.od1:item.odds2??item.od2));
         const opponent=number(item.opponent_odds??(side===1?item.odds2??item.od2:item.odds1??item.od1));
-        if(Number.isFinite(timestamp)&&pick!=null&&opponent!=null)points.push({timestamp,pick,opponent,book});
+        if(pick!=null&&opponent!=null)points.push({timestamp,pick,opponent,book,provider,sourceEvent});
       }
     }
 
-    // A freshly published fallback quote is useful immediately even before a
-    // second CLV observation exists. Keep it separate from history unless the
-    // bookmaker identity matches, so different books are never stitched into
-    // a synthetic movement series.
+    // Do not infer the current quote's provider or book from the history
+    // wrapper. A multi-book median is never a particular bookmaker.
     const providerId=Number(winnerMarket.provider_id??betting.provider_id??row?.provider_id);
-    const currentTimestamp=Date.parse(winnerMarket.captured_at||betting.captured_at||row?.captured_at||'');
-    const currentP1=number(winnerMarket.player1_odds);
-    const currentP2=number(winnerMarket.player2_odds);
-    const currentPick=side===1?currentP1:side===2?currentP2:null;
-    const currentOpponent=side===1?currentP2:side===2?currentP1:null;
-    const currentBook=String(winnerMarket.bookmaker||betting.odds_bookmaker||row?.odds_bookmaker||preferredBook||providerSource||'').trim();
-    const currentQuote=Number.isInteger(providerId)&&providerId>0&&Number.isFinite(currentTimestamp)&&currentPick!=null&&currentOpponent!=null
-      ?{timestamp:currentTimestamp,pick:currentPick,opponent:currentOpponent,book:currentBook}
+    const providerById=({1:'tennisapi_provider_1',2:'propline'})[providerId];
+    const currentProvider=uniqueKey(providerKey,providerById,winnerMarket.source,winnerMarket.odds_source,betting.odds_source,row?.odds_source);
+    const currentTime=stamp(winnerMarket.captured_at??betting.captured_at??row?.captured_at);
+    const currentP1=number(winnerMarket.player1_odds),currentP2=number(winnerMarket.player2_odds);
+    const currentPriceBasis=key(winnerMarket.odds_price_basis??betting.odds_price_basis);
+    const currentBook=text(winnerMarket.bookmaker||winnerMarket.odds_bookmaker||betting.odds_bookmaker||row?.odds_bookmaker);
+    const currentSingleBook=currentBook&&key(currentBook)!=='median'&&!currentPriceBasis.includes('median')&&
+      (winnerMarket.odds_bookmaker_count??betting.odds_bookmaker_count??1)===1;
+    let currentQuote=side&&eventId&&providerById&&currentProvider&&beforeCutoff(currentTime)&&currentP1!=null&&currentP2!=null&&
+      available(winnerMarket)&&winnerMarketKey(winnerMarket.market??betting.market)&&
+      (!winnerMarket.event_id||text(winnerMarket.event_id)===eventId)
+      ?{timestamp:currentTime,pick:side===1?currentP1:currentP2,opponent:side===1?currentP2:currentP1,
+        book:currentBook,provider:currentProvider,sourceEvent:sourceEventOf(winnerMarket)||sourceEventOf(betting)}
       :null;
-    if(currentQuote&&(!points.length||!currentBook||points.some(p=>!p.book||p.book.toLowerCase()===currentBook.toLowerCase()))){
-      if(!points.some(p=>p.timestamp===currentQuote.timestamp&&Math.abs(p.pick-currentQuote.pick)<.0001&&Math.abs(p.opponent-currentQuote.opponent)<.0001))points.push(currentQuote);
-    }
 
-    points.sort((a,b)=>a.timestamp-b.timestamp);
-    const book=preferredBook||points[0]?.book||currentBook||'';
-    const series=points.filter((p,i)=>{
-      if(book&&p.book&&p.book.toLowerCase()!==book.toLowerCase())return false;
-      const previous=i?points[i-1]:null;
-      return !previous||p.timestamp!==previous.timestamp||p.book!==previous.book;
-    });
+    const identity=point=>JSON.stringify([point.provider,key(point.book)]);
+    const identities=new Set(points.map(identity));
+    const sourceEvents=new Set(points.map(point=>point.sourceEvent).filter(Boolean));
+    const candidates=identities.size===1&&sourceEvents.size<=1?points:[];
+    const currentSourceTime=stamp(winnerMarket.odds_price_at??betting.odds_price_at);
+    const currentSeriesTime=currentProvider==='propline'?currentSourceTime:currentTime;
+    const comparableCurrent=Boolean(currentQuote&&currentSingleBook&&candidates.length&&
+      identity(currentQuote)===identity(candidates[0])&&beforeCutoff(currentSeriesTime)&&
+      (currentProvider!=='propline'||(currentSourceTime<=currentTime&&currentTime-currentSourceTime<=15*60*1000))&&
+      (sourceEvents.size===0?!currentQuote.sourceEvent:sourceEvents.has(currentQuote.sourceEvent)));
+    if(comparableCurrent)candidates.push({...currentQuote,timestamp:currentSeriesTime});
+
+    // Duplicates agree or the entire instant is unusable, independent of
+    // input order and regardless of whether a conflicting point was issued.
+    const byTime=new Map();
+    const conflicts=new Set();
+    for(const point of candidates){
+      const previous=byTime.get(point.timestamp);
+      if(previous&&(previous.pick!==point.pick||previous.opponent!==point.opponent))conflicts.add(point.timestamp);
+      else if(!previous)byTime.set(point.timestamp,point);
+    }
+    const series=[...byTime.values()].filter(point=>!conflicts.has(point.timestamp)).sort((a,b)=>a.timestamp-b.timestamp);
+    if(comparableCurrent&&conflicts.has(currentSeriesTime))currentQuote=null;
     const pickName=String(row?.winner_id)===String(row?.player1?.id)?row?.player1?.name:row?.player2?.name;
     const opponentName=String(row?.winner_id)===String(row?.player1?.id)?row?.player2?.name:row?.player1?.name;
     const heading='<div class="market-trend-heading"><div><small>MARKET INTELLIGENCE</small><h3>'+label('Market trend','Trend trhu','Trend trhu')+'</h3></div></div>';
-    const caveat='<p class="market-trend-note">'+label('Information only · market movement does not change the BlinQ prediction. CLV is final only after market close.','Iba informatívne · pohyb trhu nemení predikciu BlinQ. Finálne CLV poznáme až po uzavretí trhu.','Pouze informativně · pohyb trhu nemění predikci BlinQ. Finální CLV známe až po uzavření trhu.')+'</p>';
+    const caveat='<p class="market-trend-note">'+label('Information only · movement between observations, not the closing value of the issued prediction.','Iba informatívne · pohyb medzi meraniami, nie CLV vydanej predikcie.','Pouze informativně · pohyb mezi měřeními, nikoli CLV vydané predikce.')+'</p>';
     if(series.length<2){
-      // Prefer the verified current source while a distinct CLV source has
-      // fewer than two observations. Never relabel a PropLine price as API Pro.
+      // An independently verified quote may stand alone; never use its
+      // bookmaker or provider label for an unrelated history series.
       const quote=currentQuote||series[0];
       if(!quote)return '<section class="market-trend-panel">'+heading+'<div class="market-trend-empty">'+noData+'</div>'+caveat+'</section>';
       const when=new Date(quote.timestamp).toLocaleString(contentLocale()==='en'?'en-GB':contentLocale()==='cs'?'cs-CZ':'sk-SK',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-      const sourceText=escapeHtml(quote.book||source||label('verified source','overený zdroj','ověřený zdroj'));
-      return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status neutral">'+label('Verified current quote','Overený aktuálny kurz','Ověřený aktuální kurz')+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+quote.pick.toFixed(2)+'</strong></span><span>'+label('Opponent','Súper','Soupeř')+': <strong>'+quote.opponent.toFixed(2)+'</strong></span></div><div class="market-trend-source">'+sourceText+' · '+escapeHtml(when)+'</div><div class="market-trend-empty">'+label('A second verified snapshot is needed to draw the CLV trend.','Na vykreslenie CLV trendu potrebujeme druhý overený snapshot.','Pro vykreslení CLV trendu potřebujeme druhý ověřený snapshot.')+'</div>'+caveat+'</section>';
+      const sourceText=escapeHtml(describeSource(quote));
+      return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status neutral">'+label('Verified current quote','Overený aktuálny kurz','Ověřený aktuální kurz')+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+quote.pick.toFixed(2)+'</strong></span><span>'+label('Opponent','Súper','Soupeř')+': <strong>'+quote.opponent.toFixed(2)+'</strong></span></div><div class="market-trend-source">'+sourceText+' · '+escapeHtml(when)+'</div><div class="market-trend-empty">'+label('A second verified observation is needed to draw the market trend.','Na vykreslenie trendu potrebujeme druhý overený záznam.','Pro vykreslení trendu potřebujeme druhý ověřený záznam.')+'</div>'+caveat+'</section>';
     }
     const first=series[0],last=series[series.length-1];
     const pctMove=(last.pick/first.pick-1)*100;
-    const kickoff=Date.parse(row?.scheduled_at||'');
-    const nearClose=Number.isFinite(kickoff)&&last.timestamp<kickoff&&
-      kickoff-last.timestamp<=90*60*1000&&last.timestamp>first.timestamp;
-    const clvProxy=nearClose?(first.pick/last.pick-1)*100:null;
     const direction=pctMove>3?'against':pctMove< -3?'toward':'neutral';
     const status=direction==='against'?label('Market moving against pick','Trh ide proti picku','Trh jde proti tipu'):direction==='toward'?label('Market supporting pick','Trh podporuje pick','Trh podporuje tip'):label('No significant movement','Bez výrazného pohybu','Bez výrazného pohybu');
     const all=series.flatMap(p=>[p.pick,p.opponent]),min=Math.min(...all),max=Math.max(...all),pad=Math.max(.08,(max-min)*.16),lo=Math.max(1.01,min-pad),hi=max+pad;
@@ -1667,11 +1723,10 @@
     const date=ts=>new Date(ts).toLocaleString(contentLocale()==='en'?'en-GB':contentLocale()==='cs'?'cs-CZ':'sk-SK',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
     const chart='<svg class="market-trend-chart" role="img" aria-label="'+label('Verified bookmaker odds over time','Overený vývoj kurzov v čase','Ověřený vývoj kurzů v čase')+'" viewBox="0 0 730 194" preserveAspectRatio="xMidYMid meet"><path d="M32 18V160H698" fill="none" stroke="#416158" stroke-width="1"/><path d="'+path('pick')+'" fill="none" stroke="#7cf2bc" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="'+path('opponent')+'" fill="none" stroke="#f8b16f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="'+x(last).toFixed(1)+'" cy="'+y(last.pick).toFixed(1)+'" r="4" fill="#7cf2bc"/><circle cx="'+x(last).toFixed(1)+'" cy="'+y(last.opponent).toFixed(1)+'" r="4" fill="#f8b16f"/><text x="32" y="182" fill="#91aea4" font-size="12">'+escapeHtml(date(first.timestamp))+'</text><text x="698" y="182" text-anchor="end" fill="#91aea4" font-size="12">'+escapeHtml(date(last.timestamp))+'</text></svg>';
     const odds=v=>v.toFixed(2);
-    const clvHtml=clvProxy==null?'':'<div class="market-trend-source"><strong>'+label('Observed CLV proxy','Pozorované CLV (proxy)','Pozorované CLV (proxy)')+': '+(clvProxy>=0?'+':'')+clvProxy.toFixed(1)+'%</strong> · '+label('Last observed quote ≤90 min before start, not official close or placed-bet CLV.','Posledné meranie do 90 min pred štartom; nejde o oficiálny closing kurz ani CLV podanej stávky.','Poslední měření do 90 min před startem; nejde o oficiální closing kurz ani CLV podané sázky.')+'</div>';
-    const separateQuote=currentQuote&&currentBook&&book&&currentBook.toLowerCase()!==book.toLowerCase()
-      ?'<div class="market-trend-source">'+label('Other verified source (not mixed into CLV)','Iný overený zdroj (nezmiešaný do CLV)','Jiný ověřený zdroj (nezamíchaný do CLV)')+': '+escapeHtml(currentBook)+' · '+label('Pick odds','Kurz picku','Kurz tipu')+' '+odds(currentQuote.pick)+'</div>'
+    const separateQuote=currentQuote&&!comparableCurrent
+      ?'<div class="market-trend-source">'+label('Other verified source (not mixed into the trend)','Iný overený zdroj (nezmiešaný do trendu)','Jiný ověřený zdroj (nezamíchaný do trendu)')+': '+escapeHtml(describeSource(currentQuote))+' · '+label('Pick odds','Kurz picku','Kurz tipu')+' '+odds(currentQuote.pick)+'</div>'
       :'';
-    return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status '+direction+'">'+status+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+odds(first.pick)+' → '+odds(last.pick)+'</strong></span><span class="market-trend-change '+direction+'">'+(pctMove>0?'+':'')+pctMove.toFixed(1)+'%</span></div><div class="market-trend-legend"><span><i class="pick"></i>'+escapeHtml(pickName||'Pick')+'</span><span><i class="opponent"></i>'+escapeHtml(opponentName||'Opponent')+'</span></div>'+chart+'<div class="market-trend-source">'+escapeHtml(src.provider==='propline'?'PropLine · '+book:book||source||'')+' · '+series.length+' '+label('observations','meraní','měření')+'</div>'+clvHtml+separateQuote+caveat+'</section>';
+    return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status '+direction+'">'+status+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+odds(first.pick)+' → '+odds(last.pick)+'</strong></span><span class="market-trend-change '+direction+'">'+(pctMove>0?'+':'')+pctMove.toFixed(1)+'%</span></div><div class="market-trend-legend"><span><i class="pick"></i>'+escapeHtml(pickName||'Pick')+'</span><span><i class="opponent"></i>'+escapeHtml(opponentName||'Opponent')+'</span></div>'+chart+'<div class="market-trend-source">'+escapeHtml(describeSource(first))+' · '+series.length+' '+label('observations','meraní','měření')+'</div>'+separateQuote+caveat+'</section>';
   }
   function renderMotivationPanel(row){
     const match=normalize(row),m1=motivationContext(row,1),m2=motivationContext(row,2);

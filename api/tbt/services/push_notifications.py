@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from .admin_storage import AdminStorageUnavailable, _table
 
 PUSH_TABLE = "BlinQPushSubscriptions"
-PUSH_CHANNELS = {"insights": "push", "match_reminders": "reminder"}
+PUSH_CHANNELS = {"insights": "push", "match_reminders": "reminder", "offers": "offer"}
 REMINDER_LEADS = (0, 15, 30, 60)
 REMINDER_DEFAULT = 15
 
@@ -160,6 +160,9 @@ def subscription_preferences(*, user_id: str, endpoint: str) -> dict:
         if key:
             insight = _get_subscription_row(client, "push", key)
             default["insights"] = bool(insight and insight.get("user_id") == user_id)
+            offers = _get_subscription_row(client, "offer", key)
+            if offers and offers.get("user_id") == user_id:
+                default["offers"] = True
         row = _get_subscription_row(client, "reminder", reminder_account_key(user_id))
         lead = row.get("lead_minutes") if row else None
         if row and row.get("user_id") == user_id and type(lead) is int and lead in REMINDER_LEADS:

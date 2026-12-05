@@ -182,4 +182,15 @@ def public_refresh_report(report):
     counts["ace_winner"] = public_counts(report.get("ace_winner"), (
         "selected", "presented", "fresh_published", "ledger_quarantined"))
     counts["row_quarantine"] = public_counts(report.get("row_quarantine"), ("count",))
+    fortuna = report.get("fortuna_aces_attachment")
+    if isinstance(fortuna, dict):
+        status = fortuna.get("source_status")
+        summary = {"source_status": status if isinstance(status, str) and status in (
+            "loaded", "not_checked_no_candidates", "no_evening_snapshot",
+            "invalid_source", "invalid_directory", "invalid_latest_snapshot",
+        ) else "unavailable"}
+        if summary["source_status"] == "loaded":
+            summary.update(public_counts(fortuna, ("eligible_events", "eligible_exact_pairs",
+                                                    "matched_aces")))
+        counts["fortuna_aces_attachment"] = summary
     return counts

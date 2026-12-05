@@ -54,16 +54,14 @@ jobs:
           [[ "$START" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ && "$END" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ ]]
           [[ "$MAX" =~ ^[0-9]+$ ]] && (( 10#$MAX >= 1 && 10#$MAX <= 1200 ))
           test -n "$RAPIDAPI_KEY" && test -n "$BLINQ_SHARED_API_BUDGET_TOKEN"
+      - name: Refuse paid run without private persistence
+        run: |
+          echo "::error::Disabled: results were only kept as a PUBLIC artifact. Re-enable after output goes to private tbt-data."
+          exit 1
       - name: Backfill (read-only, no CDB writes)
         env:
           MAX: ${{ inputs.max_requests }}
           START: ${{ inputs.start }}
           END: ${{ inputs.end }}
         run: python scripts/backfill_daily_bulk_odds.py --start "$START" --end "$END" --max-requests "$MAX" --out .cache/bulk-odds
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: bulk-odds-${{ inputs.start }}-${{ inputs.end }}
-          path: .cache/bulk-odds
-          retention-days: 90
-          if-no-files-found: warn
+      # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).

@@ -1,11 +1,11 @@
 {
   "workflow": "cdb-staged-stats-import.yml",
+  "source": "dedup-restore",
   "mode": "write",
   "approved_by_operator": true,
-  "input": "data/staging/itf_gapfill_2016_2023.jsonl.gz",
-  "source_attribution": "RapidAPI tennisapi1 ITF event statistics collected by itf-gapfill-stage (paid quota, 2016-2018 + 2023-03); oriented via home_is_player1; 95.0 % winner-has-more-points consistency",
-  "approved_in_chat": "2026-11-24 21:04 owner: 4 a 7 podme hned (ITF staging do CDB)",
-  "expected_staged_matches": 15643,
-  "expected_new_stat_values": 246474,
-  "expected_changed_years": [2016, 2017, 2018, 2023]
+  "reviewed_dry_run_id": 47512392806,
+  "approved_in_chat": "2026-12-05 owner: schválený ostrý zápis C-040 po dry-rune 47512392806 (674/7894, 0 drift, 0 overwritten)",
+  "expected_staged_matches": 674,
+  "expected_new_stat_values": 7894,
+  "expected_changed_years": [2022, 2023, 2024, 2025, 2026]
 }
