@@ -295,3 +295,80 @@ def test_failed_detail_does_not_void_a_skipped_stats_lookup_with_local_final():
     assert s.void_unresolved([r], NOW, diag, morning_refresh=True) == 1
     assert r["result"] is None and r["market_publications"][0]["result"] is None
     assert r["market_publications"][1]["result"]["status"] == "void"
+
+
+def _winner_publication(r, section, *, frozen=True):
+    pub = {"market": "match_winner", "section": section,
+           "publication_status": "published", "issued_at": r["issued_at"],
+           "publication_key": f"{section}:{r['event_id']}",
+           "selection_id": "10", "result": None}
+    if frozen:
+        pub["issued_snapshot"] = {"schema": 1}
+    r.setdefault("market_publications", []).append(pub)
+    return r
+
+
+def test_frozen_top_value_settlement_precedes_old_background_under_same_cap():
+    stale = row("111", age=500)
+    legacy = _winner_publication(row("112", age=490), "top_daily", frozen=False)
+    value = _winner_publication(row("222", age=120), "value")
+    top = _winner_publication(row("333", age=100), "top_daily")
+    provider = Provider()
+    evidence, diag, report = s.collect(provider, [stale, legacy, top, value], [], NOW, limit=2)
+    assert provider.calls == ["222", "333"]
+    assert report["requests_used"] == 2
+    assert set(evidence) == {"222", "333"}
+    assert diag.reasons["111"] == "event_cap_reached"
+    assert diag.reasons["112"] == "event_cap_reached"
+    assert s.void_unresolved([stale, legacy], NOW, diag, morning_refresh=True) == 0
+
+
+def test_priority_survives_duplicate_row_without_bypassing_identity_guard():
+    stale = row("111", age=500)
+    issued = _winner_publication(row("222", age=120), "top_daily")
+    provider = Provider()
+    s.collect(provider, [stale, row("222", 120), issued], [], NOW, limit=1)
+    assert provider.calls == ["222"]
+    conflicting = row("222", 120)
+    conflicting["player2"] = {"id": "30"}
+    provider = Provider()
+    _, diag, _ = s.collect(provider, [stale, conflicting, issued], [], NOW, limit=1)
+    assert provider.calls == ["111"]
+    assert diag.reasons["222"] == "conflicting_identity_or_final_results"
+
+
+def test_other_frozen_offer_is_ahead_of_legacy_and_budget_skip_stays_pending():
+    legacy = row("111", age=500)
+    locks = _winner_publication(row("222", age=110), "prime")
+    top = _winner_publication(row("333", age=100), "top_daily")
+    provider = Provider()
+    evidence, diag, _ = s.collect(provider, [legacy, locks, top], [], NOW, limit=1)
+    assert provider.calls == ["333"]
+    assert diag.reasons["222"] == "event_cap_reached"
+    assert s.void_unresolved([legacy, locks], NOW, diag, morning_refresh=True) == 0
+    assert locks["market_publications"][0]["result"] is None
+    provider = Provider()
+    evidence, _, _ = s.collect(provider, [legacy, locks], [], NOW, limit=1)
+    assert provider.calls == ["222"]
+    assert set(evidence) == {"222"}
+
+
+def test_statistical_offer_passes_older_background_without_relaxing_evidence():
+    legacy = row("111", age=500)
+    r = row("222", age=110)
+    pub = _market(r, "aces", "aces:222")
+    pub.update(section="ace", issued_snapshot={"schema": 1})
+    r["market_publications"] = [pub]
+    provider = Provider(exhausted=True)
+    evidence, diag, report = s.collect(provider, [legacy, r], [], NOW, limit=1)
+    assert not evidence and not provider.calls and report["budget_refused"] == 1
+    assert s.void_unresolved([legacy, r], NOW, diag, morning_refresh=True) == 0
+    assert pub["result"] is None
+
+    class WithStats(Provider):
+        def event_statistics(self, key):
+            self.request_count += 1
+            return {}
+    provider = WithStats()
+    s.collect(provider, [legacy, r], [], NOW, limit=1)
+    assert provider.calls == ["222"]

@@ -89,8 +89,16 @@ def pending_events(ledger, now):
         if not scheduled or not key or now - scheduled <= BACKFILL_AFTER:
             continue
         pubs = defaultdict(set)
+        offer_priority = 2
         for pub, market in _pending_publications(row, scheduled):
             pubs[market].add(_publication_identity(row, pub, market, scheduled))
+            if (pub is not row and pub.get("publication_status") == "published"
+                    and isinstance(pub.get("issued_snapshot"), dict)
+                    and pub["issued_snapshot"]):
+                top_value_winner = market == "match_winner" and pub.get("section") in {
+                    "top_daily", "value",
+                }
+                offer_priority = min(offer_priority, 0 if top_value_winner else 1)
         markets = set(pubs)
         if not markets:
             continue
@@ -100,11 +108,13 @@ def pending_events(ledger, now):
             if entry["players"] != expected or entry["scheduled"] != scheduled:
                 conflicted.add(key)
             entry["markets"].update(markets)
+            entry["offer_priority"] = min(entry["offer_priority"], offer_priority)
             for market, identities in pubs.items():
                 entry["publications"][market].update(identities)
         else:
             candidates[key] = {"row": row, "scheduled": scheduled, "players": expected,
-                               "markets": markets, "publications": pubs}
+                               "markets": markets, "publications": pubs,
+                               "offer_priority": offer_priority}
     for key in conflicted:
         candidates[key]["conflicting"] = True
     return dict(sorted(candidates.items(), key=lambda item: (item[1]["scheduled"], item[0])))
@@ -196,7 +206,10 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS):
             for publication in entry["publications"][market]:
                 diag.failures[publication] = reason
 
-    for key, entry in pending.items():
+    # Use the same allowance: confirmed TOP/VALUE winners, other frozen
+    # publications, then the background queue. Keep oldest-first in each group.
+    ordered = sorted(pending.items(), key=lambda item: item[1]["offer_priority"])
+    for key, entry in ordered:
         local = by_key.get(key, [])
         if entry.get("conflicting") or (local and (
             not all(_identity(m, key, entry["players"], now) for m in local)
