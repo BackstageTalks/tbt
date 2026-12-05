@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/cdb-staged-stats-import.yml'
       - 'scripts/import_cdb_staged_stats.py'
+      - 'scripts/gen_dedup_restore_input.py'
+      - 'scripts/cdb_dedup_restore_dry_run.py'
+      - 'tests/test_cdb_dedup_restore.py'
       - 'scripts/itf_staging_auto.py'
       - 'tests/test_itf_staging_auto.py'
       - 'data/staging/**'
@@ -31,8 +34,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      source: ${{ steps.request.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: request
+        shell: bash
+        env:
+          ITF_MODE: ${{ inputs.itf_mode || 'legacy' }}
+        run: |
+          set -euo pipefail
+          source=legacy
+          if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == pull_request ||
+                ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ITF_MODE" == legacy ) ]]; then
+            source="$(jq -er '.source // "legacy"' .github/cdb-staged-stats-request.json)"
+          fi
+          [[ "$source" == legacy || "$source" == dedup-restore ]]
+          printf 'source=%s\n' "$source" >> "$GITHUB_OUTPUT"
+
+  dedup-restore:
+    needs: route
+    if: needs.route.outputs.source == 'dedup-restore' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r api/requirements-train.txt
+      - name: Rehearse restore using only private source assets and local writes
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+        run: python scripts/cdb_dedup_restore_dry_run.py
+
   enrich:
-    if: github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true'
+    needs: route
+    if: needs.route.outputs.source == 'legacy' && (github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
