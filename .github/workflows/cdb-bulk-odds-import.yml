@@ -117,7 +117,11 @@ jobs:
             assert report["changed_years"]==request.get("expected_changed_years"), "Year scope drift"
             assert counts.get("staged_matches",0)>0, "No positive count delta"
           assert counts.get("invalid",0)==0, "Invalid staged values"
-          assert counts.get("new_stat_values",0)==0 and counts.get("winner_conflict",0) <= 0.02*max(1,counts.get("staged_matches",0)), "Too many winner conflicts"
+          # A no-op re-stage (everything already imported) writes nothing, so
+          # its winner conflicts cannot reach the CDB; the ratio applies only
+          # when something is staged.
+          staged=counts.get("staged_matches",0)
+          assert counts.get("new_stat_values",0)==0 and (staged==0 or counts.get("winner_conflict",0) <= 0.02*staged), "Too many winner conflicts"
           valid_years=set(map(int,json.loads((root/"history/history_manifest.json").read_text())["years"]))
           assert report["changed_years"]==sorted(set(report["changed_years"]))
           assert all(int(y) in valid_years for y in report["changed_years"]), "Staged year absent from canonical snapshot"
