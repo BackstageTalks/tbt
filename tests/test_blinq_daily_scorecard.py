@@ -3,9 +3,13 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
+import yaml
 
 from scripts import blinq_daily_scorecard as d
 from scripts import blinq_scorecard as s
@@ -97,15 +101,25 @@ def test_manifest_bound_cli_and_summary(tmp_path):
 def test_workflow_scorecard_after_settlement_pipeline():
     workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/data.yml").read_text()
     assert workflow.index("id: execute_operation") < workflow.index("id: daily_scorecard")
-    assert workflow.index("id: daily_scorecard") < workflow.index("id: daily_scorecard_upload")
+    assert workflow.index("id: daily_scorecard") < workflow.index("- name: Warn if daily scorecard unavailable")
     assert "steps.daily_scorecard.outcome == 'failure'" in workflow
     assert "scripts.blinq_daily_scorecard" in workflow
     start = workflow.index("id: daily_scorecard")
-    upload = workflow.index("id: daily_scorecard_upload")
     end = workflow.index("- name: Warn if daily scorecard unavailable")
-    assert "continue-on-error: true" in workflow[start:upload]
-    assert "continue-on-error" not in workflow[upload:end]
-
+    warning_end = workflow.index("\n      - name: ", end + 1)
+    group = workflow[start:warning_end]
+    assert group.count("continue-on-error: true") == 1
+    assert "continue-on-error: true" in workflow[start:end]
+    assert "continue-on-error" not in workflow[end:warning_end]
+    assert "daily_scorecard_upload" not in workflow and "blinq-daily-scorecard" not in workflow
+    assert 'mktemp -d "$RUNNER_TEMP/blinq-scorecard.XXXXXX"' in group
+    assert 'trap \'rm -rf -- "$scorecard_dir"\' EXIT' in group
+    assert '--summary "$scorecard_dir/scorecard.md" >/dev/null 2>&1' in group
+    assert '--summary "$GITHUB_STEP_SUMMARY"' not in group
+    assert group.count('>> "$GITHUB_STEP_SUMMARY"') == 2
+    assert "optional_blend_monitor" not in workflow
+    assert workflow.count("id: daily_blend_monitor\n") == 1
+    assert workflow.count("id: daily_blend_monitor_upload\n") == 1
 
 
 def test_unscoped_invalid_entries_reported_once_and_scoped_invalid_only_in_window():
@@ -120,7 +134,8 @@ def test_unscoped_invalid_entries_reported_once_and_scoped_invalid_only_in_windo
     top = result["performance"]["TOP"]
     assert top["7d"]["status"] == "MEASURED" and top["7d"]["n"] == 1
     assert top["7d"]["invalid"] == 0
-    assert top["30d"]["invalid"] == 1 and top["all"]["invalid"] == 1
+    assert top["30d"]["invalid"] == 0 and top["all"]["invalid"] == 0
+    assert top["30d"]["status"] == "NOT_MEASURED" and top["all"]["status"] == "NOT_MEASURED"
     assert result["performance"]["VALUE"]["all"]["invalid"] == 0
     assert result["data_quality"] == {
         "unscoped_invalid": 4,
@@ -128,6 +143,76 @@ def test_unscoped_invalid_entries_reported_once_and_scoped_invalid_only_in_windo
             "malformed_publication": 1, "malformed_publications_list": 1,
             "missing_category_or_betting_day": 2,
         },
+        "scoped_invalid": 1,
+        "scoped_invalid_by_category": {"TOP": 1},
     }
     assert "Unscoped invalid ledger entries (reported once): 4" in d.markdown(result)
     assert "blend_monitor" not in result
+
+
+
+def test_manifest_bound_cli_reports_invalid_ledger_record_once(tmp_path):
+    ledger = tmp_path / "ledger.json"
+    manifest = tmp_path / "_tbt_bundle_manifest.json"
+    out = tmp_path / "out"
+    summary = tmp_path / "summary.md"
+    raw = json.dumps([row(1, 0, True), "synthetic-private-damage", None]).encode()
+    ledger.write_bytes(raw)
+    manifest.write_text(json.dumps({"files": {"ledger.json": {
+        "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}}}))
+    assert s.load_artifacts({"ledger": ledger, "manifest": manifest})["ledger"][0] is None
+    assert d.main(["--ledger", str(ledger), "--manifest", str(manifest),
+                   "--as-of", NOW.isoformat(), "--out-dir", str(out), "--summary", str(summary)]) == 0
+    report_text = (out / f"scorecard-{DAY.isoformat()}.json").read_text()
+    report = json.loads(report_text)
+    assert report["data_quality"]["unscoped_invalid"] == 2
+    assert report["data_quality"]["unscoped_invalid_by_reason"] == {"malformed_ledger_row": 2}
+    assert [report["performance"]["TOP"][w]["n"] for w in d.WINDOWS] == [1, 1, 1]
+    assert [report["performance"]["TOP"][w]["invalid"] for w in d.WINDOWS] == [0, 0, 0]
+    assert report["criteria"][5] == {"id": 6, "status": "NOT_MEASURED"}
+    assert "synthetic-" not in summary.read_text() + report_text
+
+
+def test_unrecognized_category_in_diagnostics_never_exports_raw_label():
+    malformed = row(1, 0, True, section="synthetic-private-damage")
+    del malformed["market_publications"][0]["selection_id"]
+    result = build([malformed])
+    assert result["data_quality"]["scoped_invalid_by_category"] == {"OTHER": 1}
+    assert "synthetic-private-damage" not in json.dumps(result) + d.markdown(result)
+
+
+
+@pytest.mark.parametrize("valid_manifest", [True, False])
+def test_actual_workflow_step_emits_generic_summary_and_removes_private_files(tmp_path, valid_manifest):
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/data.yml").read_text())
+    steps = workflow["jobs"]["pipeline"]["steps"]
+    step = next(s for s in steps if s.get("id") == "daily_scorecard")
+    warning = next(s for s in steps if s.get("name") == "Warn if daily scorecard unavailable")
+    local = tmp_path / ".cache/tbt/predictions"
+    local.mkdir(parents=True)
+    raw = json.dumps([row(1, 0, True), "synthetic-private-damage"]).encode()
+    (local / "ledger.json").write_bytes(raw)
+    (local / "_tbt_bundle_manifest.json").write_text(json.dumps({"files": {"ledger.json": {
+        "sha256": hashlib.sha256(raw if valid_manifest else b"other").hexdigest(), "bytes": len(raw)}}}))
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    summary = tmp_path / "summary.md"
+    summary.touch()
+    env = {**os.environ, "RUNNER_TEMP": str(runner_temp), "GITHUB_STEP_SUMMARY": str(summary),
+           "PYTHONPATH": str(root), "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"]}
+    completed = subprocess.run(["bash", "-c", step["run"]], cwd=tmp_path, env=env,
+                               capture_output=True, text=True, check=False)
+    assert list(runner_temp.iterdir()) == []
+    combined = completed.stdout + completed.stderr
+    if valid_manifest:
+        assert completed.returncode == 0
+        assert summary.read_text() == "Daily scorecard computed; no data exported.\n"
+    else:
+        assert completed.returncode != 0
+        warning_run = subprocess.run(["bash", "-c", warning["run"]], cwd=tmp_path, env=env,
+                                     capture_output=True, text=True, check=True)
+        combined += warning_run.stdout + warning_run.stderr
+        assert summary.read_text() == "Daily scorecard unavailable.\n"
+    assert "synthetic-" not in combined + summary.read_text()
+    assert "hit_rate" not in combined + summary.read_text()

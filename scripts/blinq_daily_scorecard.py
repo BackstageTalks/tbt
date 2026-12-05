@@ -3,7 +3,7 @@
 
 No provider calls, release writes, serving imports or KPI changes. The
 full C-031 report stays in memory; only criterion statuses and explicitly
-approved aggregate performance are exported to public workflow artifacts.
+approved aggregate performance are written to local report files.
 """
 import argparse
 from collections import Counter
@@ -18,7 +18,7 @@ SECTIONS = {"top_daily": "TOP", "value": "VALUE", "prime": "LOCKS"}
 WINDOWS = {"7d": 7, "30d": 30, "all": None}
 
 
-def category(rows, invalid, section, as_of):
+def category(rows, invalid, section, as_of, *, incomplete=False):
     counts, matches, conflicting = Counter(), {}, set()
     for row in rows:
         if row["section"] != section or row["market"] != "match_winner":
@@ -64,7 +64,7 @@ def category(rows, invalid, section, as_of):
     n = len(decided)
     wins = sum(r[2] for r in decided)
     priced = [r for r in decided if r[3] is not None]
-    status = "NOT_MEASURED" if invalid_n else "MEASURED" if n else "INSUFFICIENT_SAMPLE"
+    status = "NOT_MEASURED" if invalid_n or incomplete else "MEASURED" if n else "INSUFFICIENT_SAMPLE"
     # Flat one-unit stake per decided singles contract. Void bets are
     # excluded from both numerator and denominator. No imputed prices.
     roi = (
@@ -88,16 +88,31 @@ def build_daily(artifacts, as_of, end):
         raise ValueError("Verified ledger and manifest required")
     if as_of.tzinfo is None or end > as_of.astimezone(s.ZONE).date():
         raise ValueError("Invalid daily report cutoff")
-    original = s.build(artifacts, as_of, end)
+    # The daily report can count a malformed row in a verified JSON list
+    # without weakening the strict C-031 decision gate.
+    criterion_artifacts = artifacts
+    if any(not isinstance(row, dict) for row in ledger):
+        criterion_artifacts = {
+            **artifacts, "ledger": (None, artifacts["ledger"][1], "invalid ledger shape"),
+        }
+    original = s.build(criterion_artifacts, as_of, end)
     performance = {label: {} for label in SECTIONS.values()}
-    unscoped_invalid = Counter()
+    unscoped_invalid, scoped_invalid = Counter(), Counter()
     for window, days in WINDOWS.items():
-        # Count unassignable records once (all-time), never against unrelated
-        # dates or categories. Date/category-attributable defects stay scoped.
+        # Collect publication diagnostics once. Keep windows with a category-
+        # and date-attributable defect incomplete without repeating its count.
         quality = unscoped_invalid if days is None else Counter()
-        rows, invalid = s.issued_rows(ledger, end, as_of, window_days=days, unscoped=quality)
+        defects = scoped_invalid if days is None else Counter()
+        rows, invalid = s.issued_rows(
+            ledger, end, as_of, window_days=days, unscoped=quality, scoped=defects,
+        )
         for section, label in SECTIONS.items():
-            performance[label][window] = category(rows, invalid, section, as_of)
+            performance[label][window] = category(
+                rows, invalid, section, as_of, incomplete=bool(defects[section]),
+            )
+    scoped_labels = Counter()
+    for section, count in scoped_invalid.items():
+        scoped_labels[SECTIONS.get(section, "OTHER")] += count
     # Strict projection: no underlying publication identities, probabilities,
     # price rows, sources, hashes, or private criterion detail in this artifact.
     report = {
@@ -111,6 +126,8 @@ def build_daily(artifacts, as_of, end):
         "data_quality": {
             "unscoped_invalid": sum(unscoped_invalid.values()),
             "unscoped_invalid_by_reason": dict(sorted(unscoped_invalid.items())),
+            "scoped_invalid": sum(scoped_invalid.values()),
+            "scoped_invalid_by_category": dict(sorted(scoped_labels.items())),
         },
     }
     return report
@@ -134,7 +151,11 @@ def markdown(report):
                 f"{ci} | {percent(v['roi'])} | {v['status']} |"
             )
     quality = report["data_quality"]
-    lines += ["", f"Unscoped invalid ledger entries (reported once): {quality['unscoped_invalid']}."]
+    lines += [
+        "",
+        f"Unscoped invalid ledger entries (reported once): {quality['unscoped_invalid']}.",
+        f"Category-attributable invalid ledger entries (reported once): {quality['scoped_invalid']}.",
+    ]
     counts = Counter(item["status"] for item in report["criteria"])
     lines += ["", "C-031 criteria: " + " / ".join(
         f"{k}={counts[k]}" for k in ("PASS", "FAIL", "INSUFFICIENT_SAMPLE", "NOT_MEASURED")
@@ -157,7 +178,7 @@ def main(argv=None):
         if now is None:
             raise ValueError("Timezone-aware cutoff required")
         day = now.astimezone(s.ZONE).date()
-        report = build_daily(s.load_artifacts(vars(args)), now, day)
+        report = build_daily(s.load_artifacts(vars(args), allow_malformed_ledger_rows=True), now, day)
         args.out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         s.private_write(args.out_dir / f"scorecard-{day.isoformat()}.json",
                         json.dumps(report, indent=2, allow_nan=False) + "\n")

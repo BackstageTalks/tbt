@@ -220,7 +220,7 @@ def outcome(pub, proof, as_of):
     return int(correct), "decided"
 
 
-def collect(ledger, config, since, until, as_of, status_snapshot=None):
+def collect(ledger, config, since, until, as_of, status_snapshot=None, *, settlement_since=None):
     counts, records, seen, key_owners = Counter(), [], {}, defaultdict(set)
     for rec in ledger:
         pubs = rec.get("market_publications") or []
@@ -241,6 +241,14 @@ def collect(ledger, config, since, until, as_of, status_snapshot=None):
             if since <= d <= until:
                 counts["considered"] += 1
             event, selection, key = ident(rec.get("event_id")), ident(pub.get("selection_id")), pub.get("publication_key")
+            match = ident(rec.get("match_id"))
+            # Daily cluster bootstrap requires both real match and event identity.
+            # Never substitute a missing match ID with the event ID, or group
+            # unidentified matches into a fabricated common cluster.
+            if settlement_since is not None and (not match or not event):
+                if since <= d <= until:
+                    counts["missing_match_or_event_id"] += 1
+                continue
             if not event or not selection or not isinstance(key, str) or not key.strip():
                 if since <= d <= until:
                     counts["missing_identity"] += 1
@@ -283,12 +291,21 @@ def collect(ledger, config, since, until, as_of, status_snapshot=None):
         y, status = outcome(pub, proof, as_of)
         counts["admitted"] += 1
         counts["outcome_" + status] += 1
+        if settlement_since is not None:
+            settled = stamp(obj(pub.get("result")).get("settled_at"))
+            if y is None or settled is None or not settlement_since <= settled <= as_of:
+                counts["outside_decided_settlement_window"] += 1
+                continue
         records.append({"day": d.isoformat(), "tour": tour(rec),
                         "model_version": proof["model_version"],
                         "timing_basis": "actual_start_verified" if proof["actual"] else "frozen_scheduled_start_only",
                         "champion": proof["pm"], "market": proof["market"],
                         "blend": blend(proof["pm"], proof["market"], config), "y": y,
                         "key": hashlib.sha256(pub["publication_key"].encode()).hexdigest()})
+        if settlement_since is not None:
+            # Internal only: cluster two selections of the same match together
+            # during the paired bootstrap. Never exported by the daily report.
+            records[-1]["match_cluster"] = ident(rec.get("match_id"))
     return sorted(records, key=lambda x: (x["day"], x["key"])), dict(sorted(counts.items()))
 
 
