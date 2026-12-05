@@ -7,3 +7,5 @@
 - Risks: missing coverage or stale status reduces cache hits, not validation gates. Roll back by disabling the v2 probe or reverting the patch, keeping private storage and all original response observations unchanged. No migration, real provider calls, quota reset, deployment, or CDB mutation during verification.
 
 - C-045: at <6 h or without a valid end clock, ALL-statistics use a separate 600-second read window and key. Server and client validate the original receipt before permanent eligibility, including at the boundary. Legacy longer reads cannot include a receipt older than the six-hour cutoff. No provider calls; 60 tests covering boundary, warm/cold separation and existing statistics acceptance passed offline. The prior draft's baseline CI run was [47457600806](https://github.com/BackstageTalks/tbt/actions/runs/47457600806).
+
+- C-045 tested code `22228f71c208ccdeef704e13c858ef37cb6a4895`: 138 broader offline regressions passed. Hosted code-revision [CI run 47524710555](https://github.com/BackstageTalks/tbt/actions/runs/47524710555) was in progress when recorded; verify the current PR head independently before release.
