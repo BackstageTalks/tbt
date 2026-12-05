@@ -18,16 +18,21 @@ def request():
         "mode": "write",
         "approved_by_operator": True,
         "reviewed_dry_run_id": write.DRY_RUN_ID,
-        "expected_staged_matches": 1,
-        "expected_new_stat_values": 1,
-        "expected_changed_years": [YEAR],
+        "approved_in_chat": write.APPROVED_IN_CHAT,
+        "expected_staged_matches": dry.EXPECTED[0],
+        "expected_new_stat_values": dry.EXPECTED[1],
+        "expected_changed_years": dry.EXPECTED[2],
     }
 
 
 @pytest.mark.parametrize("override", [
     {"approved_by_operator": 1}, {"approved_by_operator": False}, {"mode": "dry-run"},
-    {"reviewed_dry_run_id": 1}, {"input": "test.json"}, {"expected_staged_matches": True},
-    {"expected_new_stat_values": 0}, {"expected_changed_years": [YEAR, YEAR]},
+    {"reviewed_dry_run_id": 1}, {"approved_in_chat": "not the scoped approval"},
+    {"input": "test.json"}, {"expected_staged_matches": True},
+    {"expected_staged_matches": 673}, {"expected_staged_matches": 675},
+    {"expected_new_stat_values": 0}, {"expected_new_stat_values": 7893},
+    {"expected_new_stat_values": 7895},
+    {"expected_changed_years": [YEAR, YEAR]}, {"expected_changed_years": list(reversed(dry.EXPECTED[2]))},
     {"expected_changed_years": []}, {"expected_changed_years": [2099]},
 ])
 def test_unapproved_or_malformed_write_request_fails_closed(override):
@@ -57,6 +62,12 @@ def test_write_job_exclusive_owner_merge_route_no_public_artifacts():
     assert "source == 'legacy'" in jobs["enrich"]["if"]
     assert "actions/upload-artifact" not in repr(write_job)
     assert "secrets." not in repr(jobs["route"])
+    assert workflow["permissions"] == write_job["permissions"] == {"contents": "read"}
+    for job in jobs.values():
+        checkout = [item for item in job["steps"] if item.get("uses", "").startswith("actions/checkout@")]
+        assert len(checkout) == 1
+        assert checkout[0]["uses"] == "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
+        assert checkout[0]["with"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
     assert "env" not in write_job["steps"][2]  # No credentials on dependency install.
     assert "release --if-held" in repr(write_job["steps"][-1])
 
@@ -80,11 +91,15 @@ def _manifest(directory):
     return dry._sha(directory / dry.BUNDLE)
 
 
-@pytest.mark.parametrize("fault", [None, "drift", "score", "baseline-corrupt", "backup", "cas", "persisted"])
+@pytest.mark.parametrize("fault", [
+    None, "repo-disabled", "repo-policy-denied", "drift", "score", "baseline-corrupt",
+    "mutable", "immutable-missing", "asset-alias", "asset-alias-after-bytes", "backup", "cas", "persisted",
+])
 def test_actual_local_importer_and_guarded_writer_order(monkeypatch, tmp_path, fault):
     """Use actual stage/write/readback with a fake private release server."""
     monkeypatch.chdir(Path(__file__).resolve().parents[1])
     monkeypatch.setattr(dry, "EXPECTED_MAPPING", 1)
+    monkeypatch.setattr(dry, "EXPECTED", (1, 1, [YEAR]))
     monkeypatch.setenv("GITHUB_RUN_ID", "1")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     archived, evidence, _ = _archives(tmp_path, monkeypatch)
@@ -122,7 +137,8 @@ def test_actual_local_importer_and_guarded_writer_order(monkeypatch, tmp_path, f
             assert cmd[3] == "blinq-cdb-dedup-restore-prewrite-1-1"
             assert cmd[cmd.index("--repo") + 1] == dry.REPO
             assert "--clobber" not in cmd
-            assert calls[:2] == ["acquire", "baseline"]
+            assert "--latest=false" in cmd
+            assert calls[:3] == ["policy", "acquire", "baseline"]
             calls.append("backup")
             shutil.copytree(state_root / "write-backup", fake_private_backup)
         elif cmd[1].endswith("download_stable_cdb.py"):
@@ -140,17 +156,60 @@ def test_actual_local_importer_and_guarded_writer_order(monkeypatch, tmp_path, f
             real_run(*cmd, **kwargs)
 
     def simulate_release(tag, out):
-        directory = {dry.PREWRITE: archived, dry.EVIDENCE: evidence}.get(tag, fake_private_backup)
-        shutil.copytree(directory, out)
-        if directory == fake_private_backup:
-            calls.append("backup-readback")
-            if fault == "backup":
-                (out / dry.BUNDLE).write_text("{}")
+        # Original private source inputs keep using the dry-run downloader.
+        # The NEW prewrite backup must never be fetched by a tag alone.
+        shutil.copytree({dry.PREWRITE: archived, dry.EVIDENCE: evidence}[tag], out)
+
+    by_id_reads = 0
+
+    def asset_paths():
+        return dict(enumerate(sorted(fake_private_backup.iterdir()), start=30))
+
+    def simulate_github_json(endpoint, *, reason):
+        nonlocal by_id_reads
+        prefix = f"repos/{dry.REPO}/"
+        assert endpoint.startswith(prefix)
+        if endpoint == prefix + "immutable-releases":
+            calls.append("policy")
+            if fault == "repo-policy-denied":
+                raise dry.RehearsalError(reason)
+            return {"enabled": fault != "repo-disabled"}
+        release_id = 20
+        tag = "blinq-cdb-dedup-restore-prewrite-1-1"
+        if endpoint == prefix + f"releases/tags/{tag}":
+            calls.append("backup-by-tag")
+        else:
+            assert endpoint == prefix + f"releases/{release_id}"
+            by_id_reads += 1
+            calls.append("backup-by-id")
+        assets = [
+            {"id": asset_id, "name": path.name, "size": path.stat().st_size,
+             "state": "uploaded", "digest": "sha256:" + dry._sha(path)}
+            for asset_id, path in asset_paths().items()
+        ]
+        if (fault == "asset-alias" and by_id_reads >= 1
+                or fault == "asset-alias-after-bytes" and by_id_reads >= 2):
+            assets[0]["id"] = 9999
+        result = {"id": release_id, "tag_name": tag, "draft": False,
+                  "immutable": fault != "mutable", "assets": assets}
+        if fault == "immutable-missing":
+            result.pop("immutable")
+        return result
+
+    def simulate_pinned_asset(asset_id, path):
+        calls.append("backup-asset-by-id")
+        source = asset_paths()[asset_id]
+        assert source.name == path.name
+        shutil.copyfile(source, path)
+        if fault == "backup":
+            path.write_bytes(b"synthetic readback corruption")
 
     monkeypatch.setattr(dry, "_check_repo", lambda: None)
     monkeypatch.setattr(dry, "_run", simulate_commands)
     monkeypatch.setattr(dry, "_download", simulate_release)
     monkeypatch.setattr(write, "writer_lock", calls.append)
+    monkeypatch.setattr(write, "github_json", simulate_github_json)
+    monkeypatch.setattr(write, "download_pinned_asset", simulate_pinned_asset)
     monkeypatch.setattr(write, "ReleaseStore", FakeStore)
     real_prepare = dry.prepare_rehearsal
 
@@ -168,6 +227,10 @@ def test_actual_local_importer_and_guarded_writer_order(monkeypatch, tmp_path, f
     if fault:
         with pytest.raises(dry.RehearsalError):
             write.run_approved_write(state_root, request())
+        if fault in {"repo-disabled", "repo-policy-denied"}:
+            assert calls == ["policy"]
+            assert dry._sha(canonical / dry.BUNDLE) == original_digest
+            return
         assert calls[-1] == "release"
         if fault == "persisted":
             # Never claim success after a completed upload with an unverified readback.
@@ -176,16 +239,22 @@ def test_actual_local_importer_and_guarded_writer_order(monkeypatch, tmp_path, f
             assert "publish" not in calls
             assert dry._sha(canonical / dry.BUNDLE) == original_digest
             if fault in {"drift", "score"}:
-                assert calls == ["acquire", "baseline", "release"]
+                assert calls == ["policy", "acquire", "baseline", "release"]
             if fault == "baseline-corrupt":
                 assert "backup" not in calls
         return
 
     report = write.run_approved_write(state_root, request())
-    assert calls == ["acquire", "baseline", "verify", "backup", "backup-readback",
-                     "verify", "cas", "verify", "cas", "publish", "persisted", "release"]
+    assert calls == [
+        "policy", "acquire", "baseline", "verify", "policy", "backup", "backup-by-tag", "backup-by-id",
+        *(["backup-asset-by-id"] * 4), "backup-by-id",
+        "verify", "cas", "verify", "cas", "publish", "persisted", "release",
+    ]
     assert report == {"verified_matches": 1, "new_stat_values": 1, "changed_year_count": 1,
                       "existing_values_overwritten": 0, "provider_requests": 0, "production_writes": 1,
+                      "private_prewrite_backup_immutable": 1, "persisted_manifest_verified": 1,
+                      "persisted_readback_verified": 1, "second_stage_matches": 0,
+                      "second_stage_new_stat_values": 0,
                       "score_total_violations": 0, "score_winner_violations": 0}
     assert dry.load_snapshot(canonical / f"history-{YEAR}.parquet")[0].stats == {GAME: 6, OTHER: 3}
     assert dry._sha(canonical / dry.BUNDLE) != original_digest
