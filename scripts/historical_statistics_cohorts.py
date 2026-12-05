@@ -1,18 +1,17 @@
 """Historical statistics cohorts entered only after verified primary collection."""
 from collections import Counter
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-from zoneinfo import ZoneInfo
 
 from _bootstrap import ROOT
+from tbt.providers.quota_clock import daytime_history_cutoff, history_window, nightly_history_window
 from tbt.services.statistics_gapfill import event_id, missing_fields, retry_due, identity_quarantined
 from tbt.tour_scope import match_is_250_plus
 
-ZONE = ZoneInfo("Europe/Bratislava")
 SERVE = ("p1_service_points_won", "p2_service_points_won", "p1_return_points_won", "p2_return_points_won")
 STATE_BLOB = "admin/hourly-state/statistics-cohorts-v1.json"
 
@@ -20,19 +19,16 @@ STATE_BLOB = "admin/hourly-state/statistics-cohorts-v1.json"
 def deadline(now, cutoff):
     if now.tzinfo is None or cutoff.tzinfo is None:
         raise ValueError("Timezone-aware clocks required")
-    utc = now.astimezone(timezone.utc)
-    reset = utc.replace(hour=17, minute=9, second=0, microsecond=0)
-    if utc >= reset:
-        reset += timedelta(days=1)
-    if cutoff != reset - timedelta(minutes=2) or now >= cutoff or time(17,7) <= utc.time() < time(17,10):
+    phase = history_window(now)
+    if phase == "night":
+        expected_stop = nightly_history_window(now)[1]
+    elif phase == "day":
+        expected_stop = daytime_history_cutoff(now)
+    else:
         return None
-    local = now.astimezone(ZONE)
-    if time(4) <= local.time() < time(7,30):
-        return None
-    morning = datetime.combine(local.date(), time(4), ZONE)
-    if morning <= local:
-        morning += timedelta(days=1)
-    return min(cutoff, morning.astimezone(timezone.utc))
+    # The dispatcher supplies only the already verified phase's deadline;
+    # neither a stale earlier phase nor a worker-supplied extension is valid.
+    return expected_stop if cutoff == expected_stop and now < expected_stop else None
 
 
 def family(match):

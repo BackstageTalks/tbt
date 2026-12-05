@@ -79,44 +79,42 @@ def test_hourly_workflow_rechecks_budget_and_keeps_quota_and_writer_guards():
     importer = WORKFLOW.index("from scripts.api_writer_wait import wait_for_writer")
     assert checkout < importer
     assert "timeout-minutes: 350" in WORKFLOW
-    assert "wait_for_writer(check_writers, retry_deadline," in WORKFLOW
-    assert "ready=hourly_wait_window_open" in WORKFLOW
-    assert "now + timedelta(hours=5, minutes=40)" in WORKFLOW
+    assert "wait_for_writer(check_writers, retry_deadline, ready=same_launch_window)" in WORKFLOW
     assert "retry_deadline = min(now + timedelta(hours=5, minutes=40), launch_deadline)" in WORKFLOW
-    assert "if waited:" in WORKFLOW
-    assert "if not hourly_wait_window_open(now):" in WORKFLOW
-    delayed = WORKFLOW.split("          if waited:", 1)[1]
-    assert "budget_response = get_json(BUDGET_URL, WORKER, worker=True)" in delayed
-    assert 'budget.get("provider_plan_limit") != 15000' in delayed
-    assert 'budget.get("global_limit") != 14500' in delayed
-    assert 'budget.get("reserved_provider_headroom") != 500' in delayed
-    assert "remaining != max(0, 14500-spent)" in delayed
-    assert "reset.astimezone(timezone.utc) != expected_reset" in delayed
-    assert "limit = 3000 if new_day_start else (14500 if final_topup else caps[stage_hour])" in delayed
-    assert "min(5000, limit-spent, oneoff_global_limit-spent, remaining, history_remaining)" in delayed
-    assert "if proposed < 1:" in delayed
-    assert '"hourly_autofill": "true"' in delayed
+    assert "collection_window(instant) == window and instant < launch_deadline" in WORKFLOW
+    assert WORKFLOW.count("proposed, extras_slot = plan_dispatch(now)") == 2
+    assert "no daytime history dispatch" in WORKFLOW
+    assert "budget_response = get_json(BUDGET_URL, WORKER, worker=True)" in WORKFLOW
+    assert 'budget.get("provider_plan_limit") != PROVIDER_PLAN_LIMIT' in WORKFLOW
+    assert 'budget.get("global_limit") != GLOBAL_CEILING' in WORKFLOW
+    assert 'budget.get("reserved_provider_headroom") != PROVIDER_RESERVE' in WORKFLOW
+    assert "remaining != max(0, GLOBAL_CEILING - spent)" in WORKFLOW
+    assert "reset.astimezone(timezone.utc) != next_provider_reset(now)" in WORKFLOW
+    assert "min(5000, remaining, history_remaining)" in WORKFLOW
+    assert "max(0, NIGHT_HISTORY_CAP - history_spent)" in WORKFLOW
+    assert "if proposed < 1:" in WORKFLOW
+    assert '"hourly_autofill": "true"' in WORKFLOW
     # Lock acquisition remains with the existing governed data.yml pipeline.
-    assert "git/refs" not in delayed
-    assert "git/tags" not in delayed
+    assert "git/refs" not in WORKFLOW
+    assert "git/tags" not in WORKFLOW
 
 
 def test_busy_writer_closeout_expires_before_reset_instead_of_spending_new_day():
     from scripts.api_hourly_evening import provider_launch_deadline
 
-    now = [datetime(2026, 11, 30, 16, 51, 45, tzinfo=timezone.utc)]
-    created = datetime(2026, 11, 30, 16, 35, tzinfo=timezone.utc)
+    now = [datetime(2026, 11, 30, 21, 14, 45, tzinfo=timezone.utc)]
+    created = datetime(2026, 11, 30, 20, 35, tzinfo=timezone.utc)
     with pytest.raises(TimeoutError, match="retry window expired"):
         wait_for_writer(
             lambda: ["data.yml run=1 status=in_progress"], provider_launch_deadline(created),
             clock=lambda: now[0], pause=lambda s: now.__setitem__(0, now[0] + timedelta(seconds=s)),
             ready=hourly_wait_window_open,
         )
-    assert now[0] == datetime(2026, 11, 30, 16, 52, tzinfo=timezone.utc)
+    assert now[0] == datetime(2026, 11, 30, 21, 15, tzinfo=timezone.utc)
 
 
 def test_unlocked_writer_cannot_dispatch_outside_allowed_provider_window():
-    now = [datetime(2026, 11, 13, 16, 53, tzinfo=timezone.utc)]
+    now = [datetime(2026, 11, 13, 21, 16, tzinfo=timezone.utc)]
     with pytest.raises(TimeoutError, match="retry window expired"):
         wait_for_writer(
             lambda: [], now[0] + timedelta(minutes=2),
@@ -124,7 +122,7 @@ def test_unlocked_writer_cannot_dispatch_outside_allowed_provider_window():
             pause=lambda seconds: now.__setitem__(0, now[0] + timedelta(seconds=seconds)),
             poll_seconds=30, ready=hourly_wait_window_open,
         )
-    assert now[0] == datetime(2026, 11, 13, 16, 55, tzinfo=timezone.utc)
+    assert now[0] == datetime(2026, 11, 13, 21, 18, tzinfo=timezone.utc)
 
 
 def _private_cdb_responses(*, locked=False, bad_tag=False):
@@ -219,5 +217,4 @@ def test_hourly_workflow_consults_private_global_lock_before_dispatch():
     assert WORKFLOW.index("active = read_cdb_writer_lock(") < WORKFLOW.index(
         'for status in ("queued", "pending", "in_progress", "waiting", "requested")'
     )
-    assert "wait_for_writer(check_writers, retry_deadline," in WORKFLOW
-    assert "ready=hourly_wait_window_open" in WORKFLOW
+    assert "wait_for_writer(check_writers, retry_deadline, ready=same_launch_window)" in WORKFLOW

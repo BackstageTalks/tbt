@@ -142,6 +142,7 @@ from tbt.services.result_exclusions import (
     apply_result_exclusions,
 )
 from tbt.providers.rapidapi import RapidTennisClient
+from tbt.providers.quota_clock import PROVIDER_BUDGET_WINDOW
 from tbt.providers.shared_budget import (
     reserve as reserve_shared_api_budget,
     status as shared_api_budget_status,
@@ -2856,7 +2857,7 @@ def internal_live_radar_status(req):
         valid_budget = (
             isinstance(budget, dict)
             and budget.get("schema") == 2
-            and budget.get("window") == "provider_day_17_09_utc"
+            and budget.get("window") == PROVIDER_BUDGET_WINDOW
             and budget.get("provider_plan_limit") == PROVIDER_PLAN_LIMIT
             and budget.get("reserved_provider_headroom") == PROVIDER_RESERVE
             and budget.get("global_limit") == GLOBAL_CEILING

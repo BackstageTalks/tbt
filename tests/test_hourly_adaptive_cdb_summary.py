@@ -170,13 +170,12 @@ def test_missing_counters_cannot_hide_independently_persisted_gain():
 def test_hourly_closeout_starts_early_and_keeps_authoritative_limits():
     workflow = (Path(__file__).resolve().parents[1]
                 / ".github/workflows/data-hourly-quota-gapfill.yml").read_text()
-    assert "16: 13500, 17: 14500, 18: 14500" in workflow
-    assert "if datetime.now(timezone.utc) >= min(launch_deadline, cutoff - timedelta(minutes=15)):" in workflow
-    assert "min(5000, limit-spent" in workflow
-    assert 'budget.get("global_limit") != 14500' in workflow
-    assert 'budget.get("reserved_provider_headroom") != 500' in workflow
-    assert "wait_for_writer(check_writers, retry_deadline," in workflow
-    assert "ready=hourly_wait_window_open" in workflow
+    assert "collection_window(" in workflow
+    assert "if not same_launch_window(datetime.now(timezone.utc))" in workflow
+    assert "min(5000, remaining, history_remaining)" in workflow
+    assert 'budget.get("global_limit") != GLOBAL_CEILING' in workflow
+    assert 'budget.get("reserved_provider_headroom") != PROVIDER_RESERVE' in workflow
+    assert "wait_for_writer(check_writers, retry_deadline, ready=same_launch_window)" in workflow
     assert '"mode": "statistics"' in workflow
 
 

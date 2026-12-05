@@ -98,10 +98,10 @@ def test_itf_pending_age_recomputed_and_quarantine_separate():
 
 
 def test_budget_separates_reservation_from_daily_gain():
-    reset = datetime(2026, 12, 4, 17, 9, tzinfo=timezone.utc)
+    reset = datetime(2026, 12, 4, 22, 9, tzinfo=timezone.utc)
     slot = int(NOW.timestamp() - 240) // 300
     start = int((reset - timedelta(days=1)).timestamp() - 240) // 300
-    budget = {"schema": 2, "window": "provider_day_17_09_utc",
+    budget = {"schema": 2, "window": "provider_day_22_09_utc",
               "updated_slot": slot, "provider_day_start_slot": start,
               "next_reset_utc": reset.isoformat(), "global_spent": 14400,
               "provider_plan_limit": 15000, "global_limit": 14500, "global_remaining": 100}
@@ -109,6 +109,10 @@ def test_budget_separates_reservation_from_daily_gain():
     assert result["status"] == "NOT_MEASURED"
     assert result["value"]["utilization"]["reserved_over_provider_limit"] == .96
     assert result["value"]["efficiency"]["status"] == "NOT_MEASURED"
+    old = {**budget, "window": "provider_day_17_09_utc"}
+    assert metric(s.build(artifacts(budget=old), NOW, DAY), 3)["value"]["utilization"] == {
+        "status": "NOT_MEASURED"
+    }
     budget["global_spent"] = 14501
     assert metric(s.build(artifacts(budget=budget), NOW, DAY), 3)["status"] == "FAIL"
 

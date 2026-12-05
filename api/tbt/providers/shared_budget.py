@@ -1,6 +1,6 @@
 """Shared Tennis RapidAPI budget aligned to the provider subscription day.
 
-The provider allowance resets at 17:09 UTC (19:09 summer / 18:09 winter Bratislava).
+The provider allowance follows the fixed UTC clock in quota_clock.
 One ETag-protected
 Azure Table row coordinates every BlinQ TennisAPI caller. Reserve BEFORE every
 billable attempt, including retries; never refund an ambiguous network failure.
@@ -14,27 +14,31 @@ import json
 import os
 import time
 from typing import Any
-from zoneinfo import ZoneInfo
-
 from .budget import RequestBudgetExceeded
+from .quota_clock import (
+    BRATISLAVA, NIGHT_HISTORY_CAP, PROVIDER_BUDGET_WINDOW, PROVIDER_RESET_UTC,
+    ROLLOVER_STOP_BEFORE, history_window, next_provider_reset, provider_day_start,
+    rollover_pause, rollover_pause_message,
+)
 
 SLOT_SECONDS = 300
 # Reset-aligned bucket slots; schema-1 entries migrate without quota undercount.
-SLOT_OFFSET_SECONDS = 240
+SLOT_OFFSET_SECONDS = (PROVIDER_RESET_UTC.minute * 60) % SLOT_SECONDS
 PROVIDER_PLAN_LIMIT = 15000
 PROVIDER_RESERVE = 500
 GLOBAL_CEILING = PROVIDER_PLAN_LIMIT - PROVIDER_RESERVE
 # The provider clock is UTC; Bratislava is a presentation timezone only.
 # ZoneInfo applies CET/CEST DST transitions from the timezone database.
 PROVIDER_RESET_TIMEZONE = timezone.utc
-DISPLAY_TIMEZONE = ZoneInfo("Europe/Bratislava")
+DISPLAY_TIMEZONE = BRATISLAVA
 RESET_TIMEZONE = PROVIDER_RESET_TIMEZONE
-RESET_HOUR = 17
-RESET_MINUTE = 9
-DAILY_STOP_MINUTE = 7  # 17:07–17:10 UTC: guard reset and one-minute rollover
+# Derived compatibility names for callers migrating to the shared clock.
+RESET_HOUR = PROVIDER_RESET_UTC.hour
+RESET_MINUTE = PROVIDER_RESET_UTC.minute
+DAILY_STOP_MINUTE = (RESET_MINUTE - int(ROLLOVER_STOP_BEFORE.total_seconds()) // 60) % 60
 # Runtime classes retain bounded allocations. History/backfill may opportunistically
 # use any provider-day capacity that is still available, but GLOBAL_CEILING remains
-# authoritative and always preserves the 300-request provider reserve.
+# authoritative and always preserves the 500-request provider reserve.
 PURPOSE_CAPS = {
     "live": 3000,
     "match": 2500,
@@ -63,26 +67,16 @@ def _now_slot(now: datetime | None = None) -> int:
     return int(now.timestamp() - SLOT_OFFSET_SECONDS) // SLOT_SECONDS
 
 
+def _slot_utc(slot: int) -> datetime:
+    return datetime.fromtimestamp(slot * SLOT_SECONDS + SLOT_OFFSET_SECONDS, tz=timezone.utc)
+
+
 def _provider_day_start_slot(slot: int) -> int:
-    now_utc = datetime.fromtimestamp(slot * SLOT_SECONDS + SLOT_OFFSET_SECONDS, tz=timezone.utc)
-    local = now_utc.astimezone(RESET_TIMEZONE)
-    start_local = local.replace(
-        hour=RESET_HOUR, minute=RESET_MINUTE, second=0, microsecond=0
-    )
-    if local < start_local:
-        start_local -= timedelta(days=1)
-    return _now_slot(start_local.astimezone(timezone.utc))
+    return _now_slot(provider_day_start(_slot_utc(slot)))
 
 
 def _provider_day_next_reset(slot: int) -> datetime:
-    start_utc = datetime.fromtimestamp(
-        _provider_day_start_slot(slot) * SLOT_SECONDS + SLOT_OFFSET_SECONDS, tz=timezone.utc
-    )
-    start_local = start_utc.astimezone(RESET_TIMEZONE)
-    next_local = (start_local + timedelta(days=1)).replace(
-        hour=RESET_HOUR, minute=RESET_MINUTE, second=0, microsecond=0
-    )
-    return next_local.astimezone(timezone.utc)
+    return next_provider_reset(_slot_utc(slot))
 
 
 def _normalized(raw: object, slot: int) -> list[list[int]]:
@@ -101,12 +95,12 @@ def _normalized(raw: object, slot: int) -> list[list[int]]:
         numbers = [int(v) for v in entry]
         minute_slot = numbers[0]
         if raw["schema"] == 1:
-            # Count an old bucket through its end to conservatively preserve
-            # spend if the 17:05–17:10 bucket straddles the 17:09 UTC reset.
+            # Count a legacy bucket through its end to preserve spend when
+            # the unaligned bucket straddles the current provider reset.
             legacy_start = minute_slot * SLOT_SECONDS
             current_start = slot * SLOT_SECONDS + SLOT_OFFSET_SECONDS
-            # During a rolling deploy, an old writer can legitimately place
-            # its 17:10 bucket inside the new 17:09–17:14 slot.
+            # The legacy clock can legitimately start a bucket inside the
+            # current reset-aligned five-minute slot.
             if legacy_start >= current_start + SLOT_SECONDS:
                 raise SharedBudgetUnavailable("Future-dated legacy budget bucket")
             legacy_end = datetime.fromtimestamp(
@@ -134,7 +128,7 @@ def _summary(buckets: list[list[int]], slot: int) -> dict[str, Any]:
     next_reset_bratislava = next_reset_utc.astimezone(DISPLAY_TIMEZONE)
     return {
         "schema": 2,
-        "window": "provider_day_17_09_utc",
+        "window": PROVIDER_BUDGET_WINDOW,
         "updated_slot": slot,
         "provider_day_start_slot": _provider_day_start_slot(slot),
         "next_reset_utc": next_reset_utc.isoformat(),
@@ -160,16 +154,23 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
     instant = now or datetime.now(timezone.utc)
     if instant.tzinfo is None:
         raise ValueError("Budget times must be timezone-aware")
-    local = instant.astimezone(RESET_TIMEZONE)
-    if local.hour == RESET_HOUR and DAILY_STOP_MINUTE <= local.minute <= RESET_MINUTE:
-        raise SharedBudgetExhausted("Provider rollover safety stop: 17:07–17:10 UTC")
+    if rollover_pause(instant):
+        raise SharedBudgetExhausted(rollover_pause_message())
     if purpose not in PURPOSE_CAPS:
         raise ValueError("Unknown budget purpose")
     if isinstance(requested, bool) or not isinstance(requested, int) or not 1 <= requested <= 3000:
         raise ValueError("Requests must be an integer from 1 to 3000")
-    slot = _now_slot(now)
+    slot = _now_slot(instant)
     buckets = _normalized(ledger, slot)
     before = _summary(buckets, slot)
+    if purpose == "history":
+        phase = history_window(instant)
+        if phase == "protected":
+            raise SharedBudgetExhausted("Historical collection is outside its permitted window")
+        if phase == "night" and before["spent"]["history"] + requested > NIGHT_HISTORY_CAP:
+            # The same ETag transaction guards every history caller, including
+            # ITF, retries and separate workflow invocations in this provider day.
+            raise SharedBudgetExhausted("Night history allocation exhausted")
     if (before["global_remaining"] < requested
             or before["remaining"][purpose] < requested):
         raise SharedBudgetExhausted("Shared Tennis API budget exhausted")
@@ -358,7 +359,7 @@ class HttpReservation:
             payload = response.json()
             budget = payload.get("budget") if isinstance(payload, dict) else None
             if (payload.get("ok") is not True or not isinstance(budget, dict)
-                    or budget.get("window") != "provider_day_17_09_utc"
+                    or budget.get("window") != PROVIDER_BUDGET_WINDOW
                     or type(budget.get("provider_plan_limit")) is not int
                     or budget["provider_plan_limit"] != PROVIDER_PLAN_LIMIT
                     or type(budget.get("global_limit")) is not int

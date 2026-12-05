@@ -1,9 +1,10 @@
 """UTC-anchored shared TennisAPI quota and staged hourly closeout contracts."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.api_hourly_evening import next_provider_reset, provider_new_day_start
+from scripts.api_hourly_evening import provider_launch_deadline, collection_window
 from tbt.providers import shared_budget
+from tbt.providers.quota_clock import PROVIDER_RESET_UTC
 from tbt.providers.rapidapi import DEFAULT_PROVIDER_REQUEST_RESERVE
 
 
@@ -26,20 +27,19 @@ def test_14500_shared_budget_and_guarded_provider_headroom():
     assert shared_budget.GLOBAL_CEILING == 14500
     assert shared_budget.PURPOSE_CAPS["history"] == 14500
     assert DEFAULT_PROVIDER_REQUEST_RESERVE == 500
-    assert 'budget.get("global_limit") != 14500' in HOURLY
-    assert 'budget.get("reserved_provider_headroom") != 500' in HOURLY
-    assert 'remaining != max(0, 14500-spent)' in HOURLY
+    assert 'budget.get("global_limit") != GLOBAL_CEILING' in HOURLY
+    assert 'budget.get("reserved_provider_headroom") != PROVIDER_RESERVE' in HOURLY
+    assert 'remaining != max(0, GLOBAL_CEILING - spent)' in HOURLY
     assert 'budget.get("schema") != 2' in HOURLY
-    assert '"provider_day_17_09_utc"' in HOURLY
-    assert 'limit = 3000 if new_day_start else (14500 if final_topup else caps[stage_hour])' in HOURLY
+    assert 'budget.get("window") != PROVIDER_BUDGET_WINDOW' in HOURLY
+    assert 'max(0, NIGHT_HISTORY_CAP - history_spent)' in HOURLY
 
 
 def test_hourly_writer_and_dual_quota_guards():
     assert 'group: tbt-hourly-api-gapfill-orchestrator' in HOURLY
     assert 'if active:' in HOURLY
     assert 'check_writers()' in HOURLY
-    assert 'min(5000, limit-spent, oneoff_global_limit-spent, remaining, history_remaining)' in HOURLY
-    assert 'min(5000, limit-spent, oneoff_global_limit-spent, remaining, history_remaining)' in HOURLY
+    assert 'min(5000, remaining, history_remaining)' in HOURLY
     assert '(( 10#$MAX_REQUESTS <= 5000 ))' in DATA
     assert 'Hourly autofill cap is 5000' in DATA
     assert 'group: tbt-crossrepo-writer-${{ github.run_id }}' in DATA
@@ -49,33 +49,18 @@ def test_hourly_writer_and_dual_quota_guards():
     assert 'BLINQ_REQUIRE_PROVIDER_RATE_LIMIT_HEADER' in DATA
     assert 'inputs.mode == \'refresh\'' in DATA
     assert '"autofill_stop_at_utc": cutoff.isoformat()' in HOURLY
-    assert 'cutoff = expected_reset - timedelta(minutes=2)' in HOURLY
+    assert 'cutoff = window.cutoff' in HOURLY
+    assert "if: ${{ github.event_name != 'schedule' }}" in HOURLY
+    assert "tbt.providers.quota_clock.PROVIDER_RESET_UTC" in HOURLY
 
 
-def test_utc_closeout_window_and_restart_season_independent():
-    # Exercise the pure workflow time-policy itself, not a duplicate algorithm.
-    lines = HOURLY.splitlines()
-    closeout_line = next(x.strip() for x in lines if x.strip().startswith("final_topup = "))
-    fresh_line = next(x.strip() for x in lines if x.strip().startswith("new_day_start = "))
-    assert "expected_reset = next_provider_reset(now)" in HOURLY
-    namespace = {"provider_new_day_start": provider_new_day_start}
-    for day in ((2026, 9, 27), (2026, 10, 25)):
-        day_start = datetime(*day, 17, 9, tzinfo=timezone.utc)
-        # Pre-closeout now begins 55 min before reset; original 35-min final slot remains.
-        for mins_before, expected in ((56, False), (55, True), (36, True),
-                                      (35, True), (7, True), (6, False)):
-            now = day_start - timedelta(minutes=mins_before)
-            until_reset = (next_provider_reset(now) - now).total_seconds()
-            scope = {"until_reset": until_reset, "now": now}
-            exec(closeout_line + "\n" + fresh_line, namespace, scope)
-            assert scope["final_topup"] is expected
-            assert not scope["new_day_start"]
-        for mins_after in (0, 1, 2, 4, 5, 11, 20, 21, 25):
-            now = day_start + timedelta(minutes=mins_after)
-            scope = {"until_reset": (next_provider_reset(now) - now).total_seconds(), "now": now}
-            exec(closeout_line + "\n" + fresh_line, namespace, scope)
-            assert not scope["final_topup"]
-            assert scope["new_day_start"] is (1 <= mins_after <= 20)
+def test_utc_closeout_launch_deadline_is_independent_of_bratislava_dst():
+    # The existing 21:30 SK top-up is still early enough in both seasons.
+    for day, utc_local_topup in (("2026-01-12", 20), ("2026-07-12", 19)):
+        start = datetime.fromisoformat(f"{day}T{utc_local_topup}:30:00+00:00")
+        assert collection_window(start).cutoff == start.replace(hour=21)
+        assert provider_launch_deadline(start) == start.replace(hour=21, minute=15)
+
 
 def test_refresh_pipeline_and_standing_contract_use_shared_14500_ceiling():
     # Prevent the workflow accepting 14,500 while the inner parser rejects it.
@@ -87,6 +72,6 @@ def test_refresh_pipeline_and_standing_contract_use_shared_14500_ceiling():
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "**14,500 global BlinQ ceiling**" in agents
     assert "**500 reserved**" in agents
-    assert "**17:09 UTC**" in agents
+    assert f"**{PROVIDER_RESET_UTC:%H:%M} UTC**" in agents
     assert "**14,550 global BlinQ ceiling**" not in agents
 

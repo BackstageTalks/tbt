@@ -658,12 +658,12 @@ jobs:
               python - <<'PYBUDGET'
           import json
           from datetime import datetime, timezone
-          from zoneinfo import ZoneInfo
+          from api.tbt.providers.quota_clock import BRATISLAVA, PROVIDER_BUDGET_WINDOW, next_provider_reset
           response = json.load(open("/tmp/blinq-budget-readback.json", encoding="utf-8"))
           budget = response.get("budget") if isinstance(response, dict) else None
           assert response.get("ok") is True and isinstance(budget, dict)
           assert budget.get("schema") == 2
-          assert budget.get("window") == "provider_day_17_09_utc"
+          assert budget.get("window") == PROVIDER_BUDGET_WINDOW
           assert budget.get("provider_plan_limit") == 15000
           assert budget.get("global_limit") == 14500
           assert budget.get("reserved_provider_headroom") == 500
@@ -673,14 +673,13 @@ jobs:
           assert type(remaining) is int and remaining == 14500 - spent
           reset = datetime.fromisoformat(budget["next_reset_utc"].replace("Z", "+00:00"))
           reset = reset.astimezone(timezone.utc)
-          assert (reset.hour, reset.minute, reset.second) == (17, 9, 0)
-          assert reset > datetime.now(timezone.utc)
-          bratislava = ZoneInfo("Europe/Bratislava")
+          assert reset == next_provider_reset(datetime.now(timezone.utc))
+          bratislava = BRATISLAVA
           local_reset = datetime.fromisoformat(budget["next_reset_bratislava"])
           assert local_reset.astimezone(timezone.utc) == reset
           assert local_reset.isoformat() == reset.astimezone(bratislava).isoformat()
           assert budget.get("display_timezone") == "Europe/Bratislava"
-          expected_clock = "19:09" if reset.astimezone(bratislava).dst().total_seconds() else "18:09"
+          expected_clock = reset.astimezone(bratislava).strftime("%H:%M")
           assert budget.get("next_reset_bratislava_time") == expected_clock
           assert budget.get("next_reset_bratislava_zone") == reset.astimezone(bratislava).tzname()
           print(f"Deployed TennisAPI readback PASS: spent={spent}, remaining={remaining}, "

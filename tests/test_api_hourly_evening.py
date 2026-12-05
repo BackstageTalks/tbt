@@ -4,78 +4,54 @@ from pathlib import Path
 
 import pytest
 
-from scripts.api_hourly_evening import evening_cap, hourly_wait_window_open, completed_history_end
+from scripts.api_hourly_evening import (
+    collection_window, hourly_wait_window_open, completed_history_end,
+    next_provider_reset, external_clock_gapfill_decision,
+)
 
 
-def reset_window(day):
-    reset = datetime.fromisoformat(day + "T17:09:00+00:00")
-    return reset, reset + timedelta(days=1)
+def at(iso):
+    return datetime.fromisoformat(iso + "+00:00")
 
 
-@pytest.mark.parametrize("day", ["2026-01-12", "2026-07-12"])
-def test_provider_reset_utc_independent_of_bratislava_dst(day):
-    previous, upcoming = reset_window(day)
-    assert evening_cap(previous + timedelta(minutes=44), upcoming) is None
-    assert evening_cap(previous + timedelta(minutes=45), upcoming) == 3000
-    assert evening_cap(previous + timedelta(hours=1, minutes=54), upcoming) == 4200
-    assert evening_cap(previous + timedelta(hours=3, minutes=54), upcoming) == 6600
-    assert evening_cap(previous + timedelta(hours=5, minutes=54), upcoming) == 8500
-    assert evening_cap(previous + timedelta(hours=6), upcoming) is None
+@pytest.mark.parametrize("night,close,morning", [
+    ("2026-01-12T22:30:00", "2026-01-13T03:00:00", "2026-01-13T04:15:00"),
+    ("2026-07-12T22:30:00", "2026-07-13T02:00:00", "2026-07-13T03:15:00"),
+])
+def test_night_is_fixed_utc_at_start_and_keeps_morning_protection_in_both_seasons(night, close, morning):
+    launch, stop, morning = map(at, (night, close, morning))
+    assert collection_window(launch-timedelta(seconds=1)) is None
+    window = collection_window(launch)
+    assert window.phase == "night" and window.cutoff == stop
+    assert next_provider_reset(launch) == window.provider_start + timedelta(days=1)
+    assert collection_window(stop-timedelta(seconds=1)) == window
+    assert collection_window(stop) is None
+    assert collection_window(morning-timedelta(seconds=1)) is None
+    assert collection_window(morning).phase == "day"
+    assert collection_window(morning).cutoff == morning.replace(hour=21, minute=30)
+    assert hourly_wait_window_open(stop-timedelta(minutes=16))
+    assert not hourly_wait_window_open(stop-timedelta(minutes=15))
 
 
-def test_evening_policy_cannot_exhaust_shared_quota_before_morning():
-    _, upcoming = reset_window("2026-11-03")
-    from_reset = upcoming - timedelta(days=1)
-    for minutes in range(45, 360):
-        cap = evening_cap(from_reset + timedelta(minutes=minutes), upcoming)
-        assert 3000 <= cap <= 8500
-        assert 14500 - cap >= 6000
-
-
-def test_fail_closed_on_naive_timestamps():
-    before, after = reset_window("2026-11-03")
-    with pytest.raises(ValueError, match="timezone-aware"):
-        evening_cap(before.replace(tzinfo=None), after)
-    with pytest.raises(ValueError, match="timezone-aware"):
-        evening_cap(before, after.replace(tzinfo=None))
-
-
-@pytest.mark.parametrize("date", ["2026-01-13", "2026-07-13"])
-def test_queued_gapfill_waits_for_safe_dispatch_slot_across_utc_reset(date):
-    def at(hhmm):
-        return datetime.fromisoformat(date + "T" + hhmm + ":00+00:00")
-
-    assert hourly_wait_window_open(at("16:51")) is True
-    assert hourly_wait_window_open(at("16:52")) is False
-    assert hourly_wait_window_open(at("17:08")) is False
-    assert hourly_wait_window_open(at("17:10")) is True
-    assert hourly_wait_window_open(at("17:13")) is True
-    assert hourly_wait_window_open(at("17:14")) is True
-    assert hourly_wait_window_open(at("17:29")) is True
-    assert hourly_wait_window_open(at("17:30")) is False
-    assert hourly_wait_window_open(at("17:54")) is True
-    assert hourly_wait_window_open(at("23:09")) is False
+def test_external_clock_always_rejects_protected_or_imminent_cutoff():
+    assert not external_clock_gapfill_decision(at("2026-11-11T03:30:00"), [])[0]
+    assert not external_clock_gapfill_decision(at("2026-11-11T22:09:00"), [])[0]
+    assert not external_clock_gapfill_decision(at("2026-11-11T22:29:00"), [])[0]
+    assert external_clock_gapfill_decision(at("2026-11-11T22:30:00"), [])[0]
+    for day, closeout in (("2026-11-11", "20:30:00"), ("2026-07-11", "19:30:00")):
+        direct = at(f"{day}T{closeout}")
+        assert external_clock_gapfill_decision(direct - timedelta(seconds=1), [])[0]
+        assert external_clock_gapfill_decision(direct, []) == (
+            False, "existing_closeout_owns_last_day_slot", ""
+        )
+        assert hourly_wait_window_open(direct)  # Existing direct Auto API job not blocked.
+    assert not external_clock_gapfill_decision(at("2026-11-11T21:15:00"), [])[0]
+    assert not external_clock_gapfill_decision(at("2026-11-11T21:30:00"), [])[0]
 
 
 def test_wait_window_rejects_unknown_timezone():
     with pytest.raises(ValueError, match="timezone-aware"):
         hourly_wait_window_open(datetime(2026, 11, 13, 16, 51))
-
-
-def test_workflow_preserves_existing_guards_and_uses_evening_in_both_paths():
-    workflow = (Path(__file__).resolve().parents[1] /
-                ".github/workflows/data-hourly-quota-gapfill.yml").read_text()
-    assert workflow.count("evening_limit = evening_cap(now, expected_reset)") == 2
-    assert workflow.count("if evening_limit is not None:") == 2
-    assert workflow.count("limit = evening_limit") == 2
-    assert workflow.count("limit = 3000 if new_day_start else (14500 if final_topup else caps[stage_hour])") == 2
-    assert workflow.count("final_topup = 7 * 60 <= until_reset <= 55 * 60 + 59") == 2
-    assert "from scripts.api_writer_wait import read_cdb_writer_lock" in workflow
-    assert "from scripts.api_writer_wait import wait_for_writer" in workflow
-    assert "or budget.get(\"global_limit\") != 14500" in workflow
-    assert "or budget.get(\"reserved_provider_headroom\") != 500" in workflow
-    assert workflow.count("proposed = min(5000,") == 2
-    assert "Less than 15 minutes until provider cutoff" in workflow
 
 
 def test_operator_one_off_500_smoke_is_fresh_and_only_restrictive(tmp_path):
@@ -115,40 +91,13 @@ def test_operator_one_off_500_smoke_is_fresh_and_only_restrictive(tmp_path):
 def test_workflow_operator_smoke_cap_never_increases_proposed_allowance():
     workflow = (Path(__file__).resolve().parents[1] /
                 ".github/workflows/data-hourly-quota-gapfill.yml").read_text()
-    assert workflow.count("tick_cap = operator_smoke_request_cap(") == 2
-    assert workflow.count("proposed = min(proposed, tick_cap)") == 2
+    assert workflow.count("tick_cap = operator_smoke_request_cap(") == 1
+    assert workflow.count("proposed = min(proposed, tick_cap)") == 1
     assert "TICK_500_SMOKE:" in workflow
-    assert workflow.count("0 <= since_reset < 45 * 60") == 2
-    assert workflow.count("evening_limit = 3000") == 2
-
-def test_external_clock_reuses_only_guarded_capacity_windows():
-    from scripts.api_hourly_evening import external_clock_gapfill_decision
-
-    def check(iso, wanted, reason=None):
-        now = datetime.fromisoformat(iso)
-        allowed, why, _ = external_clock_gapfill_decision(now, [])
-        assert allowed is wanted, (iso, why)
-        if reason is not None:
-            assert why == reason
-
-    check("2026-11-11T08:49:00+00:00", False, "outside_existing_guarded_slots")
-    check("2026-11-11T10:00:00+00:00", True)  # winter 11:00 CET
-    check("2026-07-11T10:00:00+00:00", True)  # summer 12:00 CEST
-    check("2026-07-11T09:00:00+00:00", False)
-    check("2026-11-11T16:36:00+00:00", True)  # final closeout
-    # At 16:15 UTC the closeout gets a separate slot from 16:00 hourly.
-    assert external_clock_gapfill_decision(datetime.fromisoformat("2026-11-11T16:13:00+00:00"), [])[2].endswith(":hourly")
-    assert external_clock_gapfill_decision(datetime.fromisoformat("2026-11-11T16:15:00+00:00"), [])[2].endswith(":precloseout")
-    assert external_clock_gapfill_decision(datetime.fromisoformat("2026-07-11T16:15:00+00:00"), [])[2].endswith(":precloseout")
-    assert external_clock_gapfill_decision(datetime.fromisoformat("2026-11-11T16:36:00+00:00"), [])[2].endswith(":closeout")
-    check("2026-11-11T16:50:00+00:00", False, "provider_cutoff_preflight")
-    check("2026-11-11T18:00:00+00:00", True)  # after reset, evening cap
-    check("2026-11-11T04:00:00+00:00", False)
+    assert "[api-autofill-full-20261122]" not in workflow
 
 
 def test_external_clock_prevents_duplicate_and_active_writer_orchestrator():
-    from scripts.api_hourly_evening import external_clock_gapfill_decision
-
     now = datetime(2026, 11, 11, 10, 30, tzinfo=timezone.utc)
 
     def run(at, status, conclusion=None, event="workflow_dispatch"):
@@ -175,22 +124,14 @@ def test_external_clock_prevents_duplicate_and_active_writer_orchestrator():
     assert external_clock_gapfill_decision(
         now, [run(now - timedelta(hours=7), "in_progress")])[0] is True
 
-    # Closeout is a separate allowance even after a successful 16:00 UTC
-    # staged run; it must still stop with >=500 provider headroom.
-    closeout = datetime(2026, 11, 11, 16, 36, tzinfo=timezone.utc)
+    night = at("2026-11-11T22:30:00")
+    after_midnight = at("2026-11-12T02:00:00")
     assert external_clock_gapfill_decision(
-        closeout, [run(closeout.replace(minute=10), "completed", "success")])[0] is True
+        night, [run(now, "completed", "success")]) == (True, "eligible_external_clock_tick", "2026-11-11:night")
     assert external_clock_gapfill_decision(
-        closeout, [run(closeout.replace(minute=34), "completed", "success")])[1] == "already_dispatched_this_slot"
-    # A successful 16:15 pre-closeout suppresses duplicates in its own
-    # window, but MUST NOT suppress the original 16:36 final closeout.
-    early = closeout.replace(minute=15)
-    assert external_clock_gapfill_decision(
-        early, [run(early.replace(minute=0), "completed", "success")])[0] is True
-    assert external_clock_gapfill_decision(
-        closeout.replace(minute=30), [run(early, "completed", "success")])[1] == "already_dispatched_this_slot"
-    assert external_clock_gapfill_decision(
-        closeout, [run(early, "completed", "success")])[0] is True
+        after_midnight, [run(night, "completed", "success")]) == (
+            False, "already_dispatched_this_slot", "2026-11-11:night"
+        )
 
 
 def test_external_clock_invalid_metadata_fails_closed():
@@ -249,7 +190,6 @@ def test_history_end_fails_closed_for_naive_clock_and_workflow_uses_helper():
                 ".github/workflows/data-hourly-quota-gapfill.yml").read_text()
     assert "last_complete = completed_history_end(now)" in workflow
     assert "last_complete = local.date() - timedelta(days=1)" not in workflow
-    assert "from scripts.api_hourly_evening import (evening_cap" in workflow
-    assert "hourly_wait_window_open, completed_history_end)" in workflow
+    assert "collection_window, completed_history_end" in workflow
     assert '\"end\": last_complete.isoformat()' in workflow
 

@@ -11,16 +11,16 @@ from scripts.history_download_budget import (
 from tbt.providers.budget import RequestBudgetExceeded
 
 
-@pytest.mark.parametrize("day,clock", [((2026, 10, 25), 18), ((2027, 7, 1), 19)])
-def test_local_reservations_reset_at_1709_utc_across_dst(day, clock):
-    old = datetime(*day, 17, 6, tzinfo=timezone.utc)
-    new = datetime(*day, 17, 10, tzinfo=timezone.utc)
+@pytest.mark.parametrize("day,clock", [((2026, 10, 25), 23), ((2027, 7, 1), 0)])
+def test_local_reservations_reset_at_2209_utc_across_dst(day, clock):
+    old = datetime(*day, 22, 6, tzinfo=timezone.utc)
+    new = datetime(*day, 22, 10, tzinfo=timezone.utc)
     assert next_provider_reset(old).astimezone(ZoneInfo("Europe/Bratislava")).hour == clock
     ledger, count = reserve_allocation(None, 14500, now=old)
     assert count == 14500
     _, count = reserve_allocation(ledger, 1, now=old)
     assert count == 0
-    with pytest.raises(RequestBudgetExceeded, match="17:07"):
+    with pytest.raises(RequestBudgetExceeded, match="22:07"):
         reserve_allocation(ledger, 1, now=old + timedelta(minutes=2))
     refreshed, count = reserve_allocation(ledger, 14500, now=new)
     assert count == 14500
@@ -29,7 +29,7 @@ def test_local_reservations_reset_at_1709_utc_across_dst(day, clock):
 
 
 def test_local_ledgers_fail_closed_for_oversized_limits_and_bad_entries(tmp_path):
-    fixed = datetime(2026, 12, 1, 17, 6, tzinfo=timezone.utc)
+    fixed = datetime(2026, 12, 1, 22, 6, tzinfo=timezone.utc)
     with pytest.raises(ValueError, match="14500"):
         reserve_allocation(None, 15000, now=fixed)
     with pytest.raises(ValueError, match="14500"):
@@ -42,8 +42,8 @@ def test_sqlite_counter_new_day_and_rollover_guard(monkeypatch, tmp_path):
     import scripts.history_download_budget as local
 
     guard = LocalRequestBudget(tmp_path / "local_quota.db", limit=1)
-    old = datetime(2026, 10, 25, 17, 6, tzinfo=timezone.utc)
-    new = datetime(2026, 10, 25, 17, 10, tzinfo=timezone.utc)
+    old = datetime(2026, 10, 25, 22, 6, tzinfo=timezone.utc)
+    new = datetime(2026, 10, 25, 22, 10, tzinfo=timezone.utc)
     observed = old
     monkeypatch.setattr(local, "time", SimpleNamespace(
         time=lambda: observed.timestamp(), monotonic=local.time.monotonic,

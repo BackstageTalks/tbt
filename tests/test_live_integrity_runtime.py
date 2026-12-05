@@ -168,8 +168,8 @@ def test_live_radar_status_uses_current_quota_guard_and_local_dst_reset(monkeypa
     assert data["ok"] is True
     assert data["budget"]["global_limit"] == 14500
     assert data["budget"]["reserved_provider_headroom"] == 500
-    assert data["budget"]["next_reset_utc"] == "2026-10-25T17:09:00+00:00"
-    assert data["budget"]["next_reset_bratislava_time"] == "18:09"
+    assert data["budget"]["next_reset_utc"] == "2026-10-25T22:09:00+00:00"
+    assert data["budget"]["next_reset_bratislava_time"] == "23:09"
     assert data["budget"]["next_reset_bratislava_zone"] == "CET"
 
 

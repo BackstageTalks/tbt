@@ -1,4 +1,4 @@
-"""Read-only 16:50 Bratislava check of unused shared TennisAPI budget.
+"""Read-only pre-closeout check of unused shared TennisAPI budget.
 
 Triggered by the existing externally scheduled match-status workflow. The API
 does not reserve provider quota, call RapidAPI, change CDB or use native cron.
@@ -6,44 +6,50 @@ A durable create-only daily claim prevents duplicate or uncertain SMTP retries.
 """
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from azure.data.tables import UpdateMode
 
-from ..providers.shared_budget import status as shared_budget_status
+from ..providers.quota_clock import PROVIDER_BUDGET_WINDOW, budget_notice_window, next_provider_reset
+from ..providers.shared_budget import (
+    GLOBAL_CEILING as SHARED_LIMIT, PROVIDER_PLAN_LIMIT, PROVIDER_RESERVE,
+    status as shared_budget_status,
+)
 from .account_inactivity import admin_recipients
 from .admin_storage import _table
 from .auth_email import send_blinq_transactional_email, _smtp_ready
 
 ZONE = ZoneInfo("Europe/Bratislava")
-PROVIDER_PLAN_LIMIT = 15_000
-SHARED_LIMIT = 14_500
 THRESHOLD_PERCENT = 75
 ALERT_BELOW = PROVIDER_PLAN_LIMIT * THRESHOLD_PERCENT // 100  # 11,250; strictly below
 ALERT_TABLE = "BlinQApiUnderuseAlerts"
 ALERT_PARTITION = "api-budget-underuse-v1"
-START = time(16, 50)
-END_EXCLUSIVE = time(17, 6)
 
 
 class BudgetAlertUnavailable(RuntimeError):
     pass
 
 
-def check_due(now: datetime, budget: dict | None) -> dict:
-    """Pure, fail-closed eligibility. 16:50 target, grace until 17:05 local."""
-    if not isinstance(now, datetime) or now.tzinfo is None:
+def budget_underuse_due(now: datetime) -> bool:
+    """Check inside the reset-relative window, regardless of Bratislava DST."""
+    if not isinstance(now, datetime) or now.utcoffset() is None:
         raise ValueError("Alert time must be timezone-aware")
+    _, start, end = budget_notice_window(now)
+    return start <= now < end
+
+
+def check_due(now: datetime, budget: dict | None) -> dict:
+    """Pure, fail-closed eligibility on the shared UTC provider-day clock."""
+    if not budget_underuse_due(now):
+        return {"status": "not_due", "betting_date": now.astimezone(ZONE).date().isoformat()}
     local = now.astimezone(ZONE)
-    if not START <= local.time().replace(tzinfo=None) < END_EXCLUSIVE:
-        return {"status": "not_due", "betting_date": local.date().isoformat()}
     if not isinstance(budget, dict):
         raise BudgetAlertUnavailable("Shared API budget could not be verified")
     required = {
         "schema": 2, "provider_plan_limit": PROVIDER_PLAN_LIMIT,
-        "global_limit": SHARED_LIMIT, "reserved_provider_headroom": 500,
-        "window": "provider_day_17_09_utc",
+        "global_limit": SHARED_LIMIT, "reserved_provider_headroom": PROVIDER_RESERVE,
+        "window": PROVIDER_BUDGET_WINDOW,
     }
     if any(budget.get(k) != v for k, v in required.items()):
         raise BudgetAlertUnavailable("Unrecognized provider-day budget contract")
@@ -55,9 +61,7 @@ def check_due(now: datetime, budget: dict | None) -> dict:
         reset = datetime.fromisoformat(str(budget["next_reset_utc"]).replace("Z", "+00:00"))
     except (KeyError, TypeError, ValueError) as exc:
         raise BudgetAlertUnavailable("Provider reset not verified") from exc
-    if (reset.tzinfo is None or not now < reset <= now + timedelta(hours=4) or
-            reset.astimezone(timezone.utc).time() != time(17, 9) or
-            reset.astimezone(ZONE).date() != local.date()):
+    if reset.utcoffset() is None or reset != next_provider_reset(now):
         raise BudgetAlertUnavailable("Provider-day reset mismatch")
     info = {
         "betting_date": local.date().isoformat(),
@@ -67,6 +71,7 @@ def check_due(now: datetime, budget: dict | None) -> dict:
         "threshold_requests": ALERT_BELOW,
         "percent": round(100 * spent / PROVIDER_PLAN_LIMIT, 2),
         "reset_local": reset.astimezone(ZONE).isoformat(),
+        "target_local": budget_notice_window(now)[1].astimezone(ZONE).strftime("%H:%M"),
     }
     return {"status": "notify" if spent < ALERT_BELOW else "threshold_met", **info}
 
@@ -83,9 +88,8 @@ def send_underuse_alert(cfg, *, now: datetime | None = None,
     not retried automatically; an operator can inspect the durable claim.
     """
     now = now or datetime.now(timezone.utc)
-    local = now.astimezone(ZONE)
-    if not START <= local.time().replace(tzinfo=None) < END_EXCLUSIVE:
-        return {"status": "not_due", "betting_date": local.date().isoformat()}
+    if not budget_underuse_due(now):
+        return {"status": "not_due", "betting_date": now.astimezone(ZONE).date().isoformat()}
     reader = budget_reader or shared_budget_status
     try:
         decision = check_due(now, reader())
@@ -120,11 +124,11 @@ def send_underuse_alert(cfg, *, now: datetime | None = None,
         try:
             ok = send(
                 cfg, recipient,
-                subject="BlinQ · RapidAPI pod 75 % o 16:50",
+                subject=f"BlinQ · RapidAPI pod 75 % o {decision['target_local']}",
                 eyebrow="BLINQ ADMIN · API",
                 title_sk="Nevyužitý denný API rozpočet",
                 body_sk=(
-                    f"O 16:50 bolo v spoločnom BlinQ počítadle použitých "
+                    f"O {decision['target_local']} bolo v spoločnom BlinQ počítadle použitých "
                     f"{decision['global_spent']:,} z {PROVIDER_PLAN_LIMIT:,} požiadaviek "
                     f"({decision['percent']:.2f} %). To je menej než 75 % "
                     f"(11 250 požiadaviek). Do bezpečného stropu {SHARED_LIMIT:,} "
@@ -136,7 +140,7 @@ def send_underuse_alert(cfg, *, now: datetime | None = None,
                 title_en="Shared API budget under 75%",
                 body_en=(
                     f"BlinQ tracked {decision['global_spent']} of 15000 calls "
-                    f"({decision['percent']:.2f}%) at 16:50 Bratislava. "
+                    f"({decision['percent']:.2f}%) at {decision['target_local']} Bratislava. "
                     f"{decision['global_remaining']} calls remain to the 14500 "
                     "shared safety ceiling. No provider requests were used by this check."
                 ),

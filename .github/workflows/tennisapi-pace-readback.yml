@@ -22,6 +22,9 @@ jobs:
       BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
       WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Verify exact protected Azure pacing proof and budget readback
         shell: bash
         run: |
@@ -31,6 +34,7 @@ jobs:
           from urllib.parse import urlsplit
           from urllib.request import Request, build_opener, HTTPRedirectHandler
           from urllib.error import HTTPError
+          from api.tbt.providers.quota_clock import PROVIDER_BUDGET_WINDOW
 
           url = os.environ["BUDGET_URL"].strip()
           token = os.environ["WORKER_TOKEN"].strip()
@@ -65,7 +69,7 @@ jobs:
               raise SystemExit("Protected read-only budget preflight failed")
           a = before.get("budget") or {}
           if (a.get("schema") != 2
-                  or a.get("window") != "provider_day_17_09_utc"
+                  or a.get("window") != PROVIDER_BUDGET_WINDOW
                   or a.get("provider_plan_limit") != 15000
                   or a.get("global_limit") != 14500
                   or a.get("reserved_provider_headroom") != 500
