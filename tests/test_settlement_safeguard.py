@@ -335,3 +335,40 @@ def test_priority_survives_duplicate_row_without_bypassing_identity_guard():
     _, diag, _ = s.collect(provider, [stale, conflicting, issued], [], NOW, limit=1)
     assert provider.calls == ["111"]
     assert diag.reasons["222"] == "conflicting_identity_or_final_results"
+
+
+def test_other_frozen_offer_is_ahead_of_legacy_and_budget_skip_stays_pending():
+    legacy = row("111", age=500)
+    locks = _winner_publication(row("222", age=110), "prime")
+    top = _winner_publication(row("333", age=100), "top_daily")
+    provider = Provider()
+    evidence, diag, _ = s.collect(provider, [legacy, locks, top], [], NOW, limit=1)
+    assert provider.calls == ["333"]
+    assert diag.reasons["222"] == "event_cap_reached"
+    assert s.void_unresolved([legacy, locks], NOW, diag, morning_refresh=True) == 0
+    assert locks["market_publications"][0]["result"] is None
+    provider = Provider()
+    evidence, _, _ = s.collect(provider, [legacy, locks], [], NOW, limit=1)
+    assert provider.calls == ["222"]
+    assert set(evidence) == {"222"}
+
+
+def test_statistical_offer_passes_older_background_without_relaxing_evidence():
+    legacy = row("111", age=500)
+    r = row("222", age=110)
+    pub = _market(r, "aces", "aces:222")
+    pub.update(section="ace", issued_snapshot={"schema": 1})
+    r["market_publications"] = [pub]
+    provider = Provider(exhausted=True)
+    evidence, diag, report = s.collect(provider, [legacy, r], [], NOW, limit=1)
+    assert not evidence and not provider.calls and report["budget_refused"] == 1
+    assert s.void_unresolved([legacy, r], NOW, diag, morning_refresh=True) == 0
+    assert pub["result"] is None
+
+    class WithStats(Provider):
+        def event_statistics(self, key):
+            self.request_count += 1
+            return {}
+    provider = WithStats()
+    s.collect(provider, [legacy, r], [], NOW, limit=1)
+    assert provider.calls == ["222"]
