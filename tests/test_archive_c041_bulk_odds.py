@@ -34,9 +34,11 @@ class Source:
         assert path == runner.SOURCE_PREFIX
         return deepcopy(self.meta)
 
-    def download(self, path, size):
+    def download(self, path, size, *, accept=runner.BINARY_ACCEPT):
         self.calls.append(("download", path))
         assert path == runner.SOURCE_PREFIX + "/zip"
+        # Run 47523031068: the artifact /zip endpoint returns 415 for octet-stream.
+        assert accept == runner.JSON_ACCEPT
         assert size == runner.ZIP_SIZE
         return self.data
 
