@@ -1,4 +1,5 @@
-from base64 import b64decode
+from base64 import b64decode, b64encode
+import hashlib
 from pathlib import Path
 from subprocess import CompletedProcess
 import gzip
@@ -67,9 +68,14 @@ class API:
             self.puts += 1
             return CompletedProcess(argv, 1, b"", b"transport disconnect")
         elif path.split("?")[0] in self.items:
-            if "?ref=" + SHA in path:
-                assert "Accept: application/vnd.github.raw+json" in argv
-            return CompletedProcess(argv, 0, self.items[path.split("?")[0]], b"")
+            raw = self.items[path.split("?")[0]]
+            if "Accept: application/vnd.github.raw+json" in argv:
+                # Model a raw-media client that does not return the exact bytes.
+                return CompletedProcess(argv, 0, raw + b"\n", b"")
+            data = dict(type="file", path=path.split("?")[0].removeprefix("/contents/"),
+                        size=len(raw), sha=hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest(),
+                        encoding="base64", content=b64encode(raw).decode("ascii"))
+            data.update(getattr(self, "file_override", {}))
         elif path.endswith(f"/{DAY}?ref={SHA}") and self.items:
             data = [{"name": p.split("/")[-1], "type":"file"} for p in self.items]
         else:
@@ -128,3 +134,18 @@ def test_all_rapidapi_secret_jobs_have_trusted_private_archive():
                     artifact = step["with"].get("path", "")
                     assert "RUNNER_TEMP" not in artifact and "api-usage.sqlite" not in artifact
     assert scoped >= 11
+
+@pytest.mark.parametrize("override", [
+    {"sha": "0" * 40}, {"size": 1}, {"path": "different.json.gz"},
+    {"type": "symlink"}, {"encoding": "none"}, {"content": "not-base64!"},
+])
+def test_bad_contents_envelope_cannot_be_used(override):
+    backend = API()
+    archive = PrivateArchive(backend)
+    archive.initialize()
+    path = archive_name(DAY, 91, 1, "pipeline")
+    backend.items["/contents/" + path] = gzip.compress(json.dumps([row()]).encode())
+    backend.file_override = override
+    with pytest.raises(Unavailable, match="invalid_shard_contents"):
+        archive.load_day(DAY)
+    assert backend.puts == 0
