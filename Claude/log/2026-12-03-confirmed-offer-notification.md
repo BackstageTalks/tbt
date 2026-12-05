@@ -13,3 +13,5 @@ Merged current main `642c34cf8e1705dda07c0b61512ffbe7f9df9cb8` into the draft br
 On the integrated tree, 46 offline Python tests passed (offer outbox, reminders, media push and workflow security). The offer-control, match-reminder service worker, static cache/push navigation and repository contract checks passed locally. No remote configuration or data was changed and no notification was sent.
 
 The first full local run found a real branch regression (1 failing, 7,093 passing): the new offer-controls script used a standalone cache revision. The HTML reference now joins the shared `v=7360&p=61` release revision, fixing the release/cache contract without enabling notifications.
+
+- C-042 hosted CI on code head `a209c33d96d4dfdaeb433418f077bd33343e27bc`: [run 47512755578](https://github.com/BackstageTalks/tbt/actions/runs/47512755578) passed the full backend pytest step. The browser check and overall CI must be verified on the final exact revision after this documentation-only update.
