@@ -10,3 +10,5 @@
 - C-045: the stack base is unchanged here; the separate retarget to main is not in this commit. Suppress every numeric cell, including the sample size, below five observations in the public job summary. Private/detailed scorecard and all existing decision rules remain unchanged. Offline tests cover n=0–5, invalid public metrics, the executed workflow step and cleanup.
 
 - Local C-045 validation: 27 focused pytest tests passed, including the workflow security audit and scorecard regressions.
+
+- Exact C-045 code head `44e30cb0464aa205b2419ed6ab26394a87bd1a82`: [CI run 47524705781](https://github.com/BackstageTalks/tbt/actions/runs/47524705781/job/145688501068) was observed running before this note update. This notes-only commit is a separate revision and must pass its own required checks. Exact code-head [lock-contract check 47524705765](https://github.com/BackstageTalks/tbt/actions/runs/47524705765) passed.
