@@ -8,3 +8,5 @@
 CI 47385394435/job 145224451561 on prior HEAD c9a7fa8e: 6982 passed, 1 failed, 3 skipped, 1 warning. Sole failure test_offer_flags.py::test_value_level_filter expected legacy empty-list behavior to allow ITF-W. Updated expectation only for explicit owner ITF-W hold; ATP/ITF-M empty-list behavior tested as unchanged. GitHub Actions run 47386210392 passed on previous head 5042a348; that run does not cover the C-042 change.
 
 C-042: local synthetic intake, Ace/DF eligibility, publication policy and ITF staging regressions: 152 passed. No provider calls, writes or workflow dispatches.
+
+- C-042 hosted CI on code head `dfd679cc72ea50973c0bf94b054fb04ad413d581`: [run 47512794491](https://github.com/BackstageTalks/tbt/actions/runs/47512794491) passed the full backend pytest step. The browser check and overall CI must be verified on the final exact revision after this documentation-only update.
