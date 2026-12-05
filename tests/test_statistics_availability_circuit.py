@@ -319,3 +319,58 @@ def test_one_new_field_delays_zero_yield_plateau_until_new_240_match_window():
                         {"new_statistic_values": 0})
     assert gate.summary()["trigger"]["reason"] == (
         "cross_tour_paid_zero_cdb_yield_plateau")
+
+
+def test_daytime_itf_tail_defers_only_exhausted_cohorts_for_this_run():
+    from statistics_availability_circuit import DaytimeItfEmptyProbe
+
+    rows = [row(tour, 2026) for _ in range(50) for tour in ("atp", "wta")]
+    other = row("atp", 2024)
+    matching_main_tour = row("atp", 2026)
+    for index, match in enumerate([*rows, other, matching_main_tour], 1):
+        match.provider_payload["id"] = index
+    probe = DaytimeItfEmptyProbe({id(m) for m in [*rows, other]})
+    sent = []
+    for match in [*rows, other, matching_main_tour]:
+        if probe.defer(match):
+            continue
+        sent.append(match)
+        probe.observe(match, "unavailable", 1, 0)
+    assert len(sent) == 50  # 24 + 24 probes and the two independent candidates
+    assert sent[-2:] == [other, matching_main_tour]
+    assert not DaytimeItfEmptyProbe({id(rows[0])}).defer(rows[0])
+
+
+def test_itf_prior_probe_ignores_cache_and_restarts_at_nonempty_paid_response():
+    from statistics_availability_circuit import DaytimeItfEmptyProbe
+
+    matches = [row("wta", 2026) for _ in range(55)]
+    for index, match in enumerate(matches, 1):
+        match.provider_payload["id"] = index
+    probe = DaytimeItfEmptyProbe({id(m) for m in matches})
+    for match in matches[:23]:
+        probe.observe(match, "unavailable", 1, 0)
+    probe.observe(matches[23], "unavailable", 0, 0)
+    assert not probe.defer(matches[-1])
+    probe.observe(matches[24], "enriched", 1, 5)
+    for match in matches[25:48]:
+        probe.observe(match, "unavailable", 1, 0)
+    assert not probe.defer(matches[-1])
+    probe.observe(matches[48], "unavailable", 1, 0)
+    assert probe.defer(matches[-1])
+
+
+def test_itf_probe_requires_distinct_native_events_and_exact_empty_reason():
+    from statistics_availability_circuit import DaytimeItfEmptyProbe
+
+    repeated = row("atp", 2026)
+    repeated.provider_payload["id"] = 101
+    incomplete = row("atp", 2026, "missing_unambiguous_all_period")
+    incomplete.provider_payload["id"] = 102
+    target = row("atp", 2026)
+    target.provider_payload["id"] = 103
+    probe = DaytimeItfEmptyProbe({id(repeated), id(incomplete), id(target)})
+    for _ in range(50):
+        probe.observe(repeated, "unavailable", 3, 0)
+        probe.observe(incomplete, "unavailable", 1, 0)
+        assert not probe.defer(target)
