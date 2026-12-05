@@ -347,7 +347,9 @@ def publish_detail_clv(report):
                 "bookmakers": books,
             })
     if not events:
-        return {"status": "no_eligible_h2h", "accepted": 0, "verified": 0}
+        return {"status": "no_eligible_h2h", "accepted": 0, "verified": 0,
+                "h2h_total": 0, "rejected_by_reason": dict.fromkeys(
+                    ("missing", "invalid", "future", "stale"), 0)}
     url = base + "/api/v1/internal/clv-snapshot"
     data = json.dumps({"schema": 1, "events": events}).encode("utf-8")
     result = request_json(url, {
@@ -359,9 +361,20 @@ def publish_detail_clv(report):
         raise RuntimeError("CLV Detail endpoint did not confirm write")
     if int(result.get("verified") or 0) != int(result.get("accepted") or 0):
         raise RuntimeError("CLV Detail read-back was incomplete")
+    def count(value):
+        return value if type(value) is int and value >= 0 else None
+
+    accepted = int(result.get("accepted") or 0)
+    raw_reasons = result.get("rejected_by_reason")
+    reasons = {k: count(raw_reasons.get(k)) for k in ("missing", "invalid", "future", "stale")
+               } if isinstance(raw_reasons, dict) else None
+    h2h_total = count(result.get("h2h_total"))
     return {
-        "status": "verified", "submitted_events": len(events),
-        "accepted": int(result.get("accepted") or 0),
+        "status": "verified" if accepted else "no_verified_quotes",
+        "submitted_events": len(events),
+        "h2h_total": h2h_total,
+        "rejected_by_reason": reasons,
+        "accepted": accepted,
         "written": int(result.get("written") or 0),
         "already_present": int(result.get("already_present") or 0),
         "verified": int(result.get("verified") or 0),

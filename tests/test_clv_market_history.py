@@ -327,3 +327,34 @@ def test_source_clock_fallback_boundary_and_future(market_time, book_time, accep
     if accepted:
         assert quotes[0]["captured_at"] == "2026-11-02T14:44:00+00:00"
         assert quotes[0]["observed_at"] == "2026-11-02T14:59:00+00:00"
+
+
+@pytest.mark.parametrize("clock,reason", [
+    (None, "missing"),
+    ("bad", "invalid"),
+    ("2026-11-02T14:59:01Z", "future"),
+    ("2026-11-02T09:59:00Z", "stale"),
+    ("2026-11-02T14:56:00Z", None),
+])
+def test_diagnostics_distinguish_zero_due_to_clock_from_a_fresh_market(clock, reason):
+    body = sample(captured="2026-11-02T14:58:58Z")
+    event = body["events"][0]
+    event["observed_at"] = "2026-11-02T14:59:00Z"
+    event["bookmakers"][0]["markets"][0]["last_update"] = clock
+    counts = {}
+    quotes, rejected_events = clv.extract_verified_quotes(
+        body, offer(), now=datetime(2026, 11, 2, 15, 5, tzinfo=timezone.utc),
+        diagnostics=counts,
+    )
+    assert rejected_events == 0
+    assert counts == {
+        "h2h_total": 1,
+        "accepted": 0 if reason else 1,
+        "rejected_by_reason": {key: int(key == reason)
+                               for key in ("missing", "invalid", "future", "stale")},
+    }
+    if reason:
+        assert quotes == []
+    else:
+        assert quotes[0]["captured_at"] == "2026-11-02T14:56:00+00:00"
+        assert quotes[0]["observed_at"] == "2026-11-02T14:59:00+00:00"

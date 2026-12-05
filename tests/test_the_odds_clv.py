@@ -213,7 +213,7 @@ def test_report_rejects_late_live_and_request_only_quotes():
 def test_report_requires_fresh_source_clock_against_receipt_and_does_not_guess():
     from the_odds_clv_report import _book_observations
 
-    observed = datetime(2026, 9, 30, 13, 30, tzinfo=timezone.utc)
+    observed = datetime(2026, 9, 30, 13, 59, tzinfo=timezone.utc)
 
     def form(update):
         snapshot = _snapshot(observed, 2.0, 1.8)
@@ -232,6 +232,11 @@ def test_report_requires_fresh_source_clock_against_receipt_and_does_not_guess()
         assert _book_observations([form(malformed)]) == []
     [row] = _book_observations([form(boundary.isoformat())])
     assert (row["source_updated_at"], row["observed_at"]) == (boundary, observed)
+
+    fresh = observed - timedelta(minutes=3)
+    [row] = _book_observations([form(fresh.isoformat())])
+    assert row["source_updated_at"] == fresh
+    assert row["observed_at"] == observed
 
     fallback = form(None)
     book = fallback["events"][0]["bookmakers"][0]

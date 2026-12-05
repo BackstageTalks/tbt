@@ -107,7 +107,7 @@ def _available(node):
     )
 
 
-def extract_verified_quotes(payload, feed, *, now=None):
+def extract_verified_quotes(payload, feed, *, now=None, diagnostics=None):
     """Map raw research observations to uniquely matched issued matches."""
     now = now or datetime.now(timezone.utc)
     if not isinstance(payload, dict) or payload.get("schema") != 1:
@@ -118,6 +118,8 @@ def extract_verified_quotes(payload, feed, *, now=None):
     offer = _offer_rows(feed)
     output = {}
     rejected = 0
+    clocks = dict.fromkeys(("missing", "invalid", "future", "stale"), 0)
+    h2h_total = 0
     for event in events:
         if not isinstance(event, dict) or not _available(event):
             rejected += 1
@@ -169,8 +171,18 @@ def extract_verified_quotes(payload, feed, *, now=None):
                 # The provider clock is distinct from our transport receipt.
                 # A present but malformed market value cannot fall back to a
                 # fresher bookmaker clock and mask a bad source timestamp.
-                source_clock = _time(market.get("last_update", book.get("last_update")))
-                if source_clock is None or not timedelta(0) <= observed - source_clock <= MAX_QUOTE_AGE:
+                h2h_total += 1
+                raw_clock = market.get("last_update", book.get("last_update"))
+                source_clock = _time(raw_clock)
+                if source_clock is None:
+                    clocks["missing" if raw_clock is None or raw_clock == "" else "invalid"] += 1
+                    continue
+                age = observed - source_clock
+                if age < timedelta(0):
+                    clocks["future"] += 1
+                    continue
+                if age > MAX_QUOTE_AGE:
+                    clocks["stale"] += 1
                     continue
                 odds_format = _quote_format(event, book, market, *outcomes)
                 if odds_format == "":
@@ -197,6 +209,8 @@ def extract_verified_quotes(payload, feed, *, now=None):
                 }
                 digest = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
                 output[digest] = record
+    if diagnostics is not None:
+        diagnostics.update(h2h_total=h2h_total, rejected_by_reason=clocks, accepted=len(output))
     return list(output.values()), rejected
 
 

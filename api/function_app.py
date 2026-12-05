@@ -2170,12 +2170,13 @@ def internal_clv_snapshot(req):
         # lost before the pick's display day. Public entitlement/day filtering
         # still applies ONLY at v1/feed, after quote history is persisted.
         issued_feed = read_feed(FEED)
-        quotes, rejected = extract_verified_quotes(payload, issued_feed)
+        diagnostics = {}
+        quotes, rejected = extract_verified_quotes(payload, issued_feed, diagnostics=diagnostics)
         saved = persist_quotes(quotes) if quotes else {
             "written": 0, "already_present": 0, "verified": 0,
         }
         return response({
-            "ok": True, "accepted": len(quotes), "rejected_events": rejected,
+            "ok": True, "rejected_events": rejected, **diagnostics,
             **saved,
         })
     except (ValueError, TypeError) as exc:

@@ -104,3 +104,36 @@ def test_bridge_preserves_book_source_clock_and_explicit_decimal_format(monkeypa
     del row["odds_format"]
     collector.publish_detail_clv({"events": [row]})
     assert posted[1]["odds_format"] == "american"
+
+
+def test_forwarded_stale_only_market_reports_zero_and_safe_aggregate(monkeypatch):
+    from datetime import datetime, timezone
+    import json
+    from tbt.services.clv_market_history import extract_verified_quotes
+
+    monkeypatch.setenv("BLINQ_LIVE_WORKER_TOKEN", "offline-token")
+    monkeypatch.setenv("BLINQ_PUBLIC_BASE_URL", "https://blinq.example")
+    row = event("top")
+    row["bookmakers"][0]["markets"][0]["last_update"] = "2026-11-02T07:00:07Z"
+    issued = {"top_daily_picks": [{
+        "event_id": "issued-1", "scheduled_at": row["commence_time"],
+        "player1": {"name": "A"}, "player2": {"name": "B"},
+    }]}
+    def receive(*_a, **kwargs):
+        diagnostic = {}
+        quotes, rejected = extract_verified_quotes(
+            json.loads(kwargs["payload"]), issued,
+            now=datetime(2026, 11, 2, 12, 1, tzinfo=timezone.utc),
+            diagnostics=diagnostic,
+        )
+        return {"ok": True, **diagnostic, "verified": len(quotes),
+                "rejected_events": rejected}
+
+    monkeypatch.setattr(collector, "request_json", receive)
+    result = collector.publish_detail_clv({"events": [row]})
+    assert result["status"] == "no_verified_quotes"
+    assert result["accepted"] == result["verified"] == result["rejected_events"] == 0
+    assert result["h2h_total"] == 1
+    assert result["rejected_by_reason"] == {
+        "missing": 0, "invalid": 0, "future": 0, "stale": 1,
+    }
