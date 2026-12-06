@@ -49,9 +49,10 @@ def _run_gh(args, *, max_attempts=3):
                                     timeout=_GH_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
             result = subprocess.CompletedProcess(command, 124, "", "gh operation timed out")
-        status, headers, body = _split_http_response(result.stdout or "") if include else (None, {}, result.stdout)
+        stdout = getattr(result, "stdout", "") or ""
+        status, headers, body = _split_http_response(stdout) if include else (None, {}, stdout)
         if include:
-            result = subprocess.CompletedProcess(result.args, result.returncode, body, result.stderr)
+            result = subprocess.CompletedProcess(getattr(result, "args", command), result.returncode, body, result.stderr)
         if result.returncode == 0:
             return result
         stderr = result.stderr.strip()
