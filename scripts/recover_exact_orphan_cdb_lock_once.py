@@ -11,9 +11,9 @@ import subprocess
 
 DATA_REPO = "BackstageTalks/tbt-data"
 OWNER_REPO = "BackstageTalks/tbt"
-FAILED_RUN = 39115897871
+FAILED_RUN = 47691501983
 FAILED_ATTEMPT = 1
-ABANDONED_SHA = "723b20fc33916708bf8a79303caa08953ddb9dc0"
+ABANDONED_SHA = "ba882fc525e4672514713b5abdd0b4437b44b29f"
 OWNER = f"{OWNER_REPO}/actions/runs/{FAILED_RUN}/attempts/{FAILED_ATTEMPT}"
 REF = "git/ref/tags/blinq-cdb-global-writer"
 DELETE_REF = "git/refs/tags/blinq-cdb-global-writer"
