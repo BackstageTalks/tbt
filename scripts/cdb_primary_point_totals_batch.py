@@ -1,12 +1,12 @@
 """Validate a digest-pinned, private TennisAPI point-totals batch."""
 from __future__ import annotations
 
+import argparse
 from collections import Counter
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 import re
-import sys
 
 from _bootstrap import ROOT  # noqa: F401
 from cdb_matchstat_batch import digest, unique_object
@@ -16,11 +16,13 @@ from tbt.services.statistics_gapfill import event_id
 
 SOURCE = "tennisapi1_verified_point_totals_v1"
 MAX_BYTES = 64 * 1024
+MAX_ROWS = 96
+SHA = re.compile(r"[a-f0-9]{64}")
 PAIRS = (("p1_service_points_total", "p2_return_points_total"),
          ("p2_service_points_total", "p1_return_points_total"))
 
 
-def read_batch(source, expected_digest, history):
+def read_batch(source, expected_digest, history, *, baseline=None, target_sha=None):
     if (re.fullmatch(r"[a-f0-9]{64}", expected_digest) is None
             or source.stat().st_size > MAX_BYTES or digest(source) != expected_digest):
         raise ValueError("Primary batch digest or size mismatch")
@@ -37,10 +39,48 @@ def read_batch(source, expected_digest, history):
         raise ValueError("Primary batch must pin one year")
     year, sha = next(iter(years.items()))
     if (re.fullmatch(r"20[0-9]{2}", year) is None or not isinstance(sha, str)
-            or re.fullmatch(r"[a-f0-9]{64}", sha) is None
-            or digest(history / f"history-{year}.parquet") != sha):
-        raise ValueError("Primary source year changed")
+            or SHA.fullmatch(sha) is None):
+        raise ValueError("Invalid primary source year pin")
+    canonical = history / f"history-{year}.parquet"
+    current_sha = digest(canonical)
+    if baseline is None and target_sha is None:
+        if current_sha != sha:
+            raise ValueError("Primary source year changed")
+    else:
+        if (baseline is None or not isinstance(target_sha, str)
+                or SHA.fullmatch(target_sha) is None or current_sha != target_sha
+                or digest(baseline) != sha):
+            raise ValueError("Primary revalidation pin mismatch")
+        compare_pinned_rows(baseline, canonical, batch["rows"])
     return int(year), batch["rows"]
+
+
+def compare_pinned_rows(baseline, canonical, rows):
+    """Compare exact stored target rows; unrelated rows may have changed."""
+    import pyarrow.parquet as pq
+
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
+        raise ValueError("Invalid revalidation scope")
+    ids = {row["match_id"] for row in rows}
+    if len(ids) != len(rows) or any(not isinstance(mid, str) or not mid for mid in ids):
+        raise ValueError("Invalid revalidation identities")
+
+    def read_rows(path):
+        result = {}
+        part = pq.ParquetFile(path)
+        for batch in part.iter_batches():
+            for record in batch.to_pylist():
+                key = record["match_id"]
+                if key in ids:
+                    if key in result:
+                        raise ValueError("Duplicate revalidation identity")
+                    result[key] = record
+        if result.keys() != ids:
+            raise ValueError("Missing revalidation identity")
+        return part.schema_arrow.remove_metadata(), result
+
+    if read_rows(baseline) != read_rows(canonical):
+        raise ValueError("Primary revalidation target rows changed")
 
 
 def _positive_count(value):
@@ -48,7 +88,7 @@ def _positive_count(value):
 
 
 def validate_rows(year, rows, matches, now):
-    if not isinstance(rows, list) or not 1 <= len(rows) <= 24:
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
         raise ValueError("Unexpected primary batch size")
     requested = set()
     for row in rows:
@@ -93,14 +133,23 @@ def validate_rows(year, rows, matches, now):
 
 
 def main():
-    source, sha, history, out, expected = map(str, sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("sha")
+    parser.add_argument("history", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("expected", type=Path)
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--target-sha")
+    args = parser.parse_args()
     try:
-        year, rows = read_batch(Path(source), sha, Path(history))
+        year, rows = read_batch(args.source, args.sha, args.history,
+                                baseline=args.baseline, target_sha=args.target_sha)
         rows, result = validate_rows(
-            year, rows, load_partitions(Path(history)), datetime.now(timezone.utc),
+            year, rows, load_partitions(args.history), datetime.now(timezone.utc),
         )
-        Path(out).write_text("".join(json.dumps(row, sort_keys=True) + chr(10) for row in rows), encoding="utf-8")
-        Path(expected).write_text(json.dumps(result, sort_keys=True) + chr(10), encoding="utf-8")
+        args.out.write_text("".join(json.dumps(row, sort_keys=True) + chr(10) for row in rows), encoding="utf-8")
+        args.expected.write_text(json.dumps(result, sort_keys=True) + chr(10), encoding="utf-8")
     except (OSError, ValueError, TypeError, KeyError, OverflowError):
         raise SystemExit("Private TennisAPI batch validation failed") from None
 
