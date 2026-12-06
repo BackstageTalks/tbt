@@ -222,6 +222,8 @@ def main():
     remaining = allowance(download,read(root,"statistics_readback.json"),read(root,"adaptive_cdb_evidence.json"),
                           int(os.environ["MAX_REQUESTS"]),os.environ["GITHUB_RUN_ID"])
     if not remaining or not deadline(now(),cutoff):
+        reason = "no_verified_allowance" if not remaining else "outside_history_window"
+        print(json.dumps({"historical_statistics_exit": reason, "attempts": 0}), flush=True)
         return
     oldest = (now().date()-timedelta(days=int(os.environ.get("LOOKBACK_DAYS") or 1095))).year
     verify(os.environ["TBT_DATA_REPOSITORY"], ROOT/".cdb-global-writer-lock.json")
@@ -265,6 +267,9 @@ def main():
             while remaining and (stop := deadline(now(),cutoff)):
                 key = choose(counts,state,visited,now())
                 if key is None:
+                    log["exit_reason"] = "no_ready_historical_cohort"
+                    log["remaining"] = remaining
+                    path.write_text(json.dumps(log), encoding="utf-8")
                     break
                 cap = batch_limit(key,state[key],remaining)
                 if key.startswith("bp:"):
@@ -299,6 +304,8 @@ def main():
                     path.write_text(json.dumps(log),encoding="utf-8")
                     break
         finally:
+            print(json.dumps({"historical_statistics_exit": log.get("exit_reason", "limit_deadline_or_error"),
+                              "attempts": log["attempts"]}), flush=True)
             for name, body in primary.items():
                 (root/name).write_bytes(body)
 

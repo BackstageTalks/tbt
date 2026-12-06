@@ -13,7 +13,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from tbt.providers.quota_clock import daytime_history_cutoff, history_window
+from tbt.providers.quota_clock import BRATISLAVA, daytime_history_cutoff, history_window
 
 
 REASONS = frozenset({
@@ -23,8 +23,23 @@ REASONS = frozenset({
 })
 
 
+EARLY_EMPTY_QUEUE_MAX_REQUESTS = 50
+EARLY_EMPTY_QUEUE_REASON = "verified_empty_statistics_and_no_ready_historical_cohort"
+
+
+def verified_empty_history(receipt, run_id):
+    return (
+        isinstance(receipt, dict)
+        and receipt.get("run_id") == str(run_id)
+        and receipt.get("exit_reason") == "no_ready_historical_cohort"
+        and type(receipt.get("attempts")) is int and receipt["attempts"] == 0
+        and receipt.get("phases") == {}
+        and type(receipt.get("remaining")) is int and receipt["remaining"] > 0
+    )
+
+
 def plan(download, readback, evidence, *, original_limit: int, run_id: str,
-         cutoff: datetime, now: datetime) -> dict:
+         cutoff: datetime, now: datetime, historical_receipt=None) -> dict:
     """Return an auditable plan, never an unaccounted new quota allowance."""
     result = {
         "schema": 1, "status": "SKIPPED", "reason": "not_eligible",
@@ -49,7 +64,11 @@ def plan(download, readback, evidence, *, original_limit: int, run_id: str,
         return skip("cutoff_not_current_provider_day")
     # The second native importer bootstraps local history from private CDB.
     # Refuse starts too near rollover, never borrow the next provider day.
-    if history_window(now) != "day" or cutoff - now > timedelta(hours=4):
+    if history_window(now) != "day":
+        return skip("reserve_early_provider_day_for_primary_statistics")
+    early_day = cutoff - now > timedelta(hours=4)
+    if early_day and (now.astimezone(BRATISLAVA).hour < 11
+                      or not verified_empty_history(historical_receipt, run_id)):
         return skip("reserve_early_provider_day_for_primary_statistics")
     if cutoff - now <= timedelta(minutes=12):
         return skip("insufficient_time_before_utc_cutoff")
@@ -107,7 +126,15 @@ def plan(download, readback, evidence, *, original_limit: int, run_id: str,
             and type(itf_paid) is int and itf_paid == paid == empty_count
             and queue_size == empty_count + deferred
         )
-        if no_candidates or all_unavailable or verified_itf_defer:
+        if early_day and no_candidates:
+            return {
+                **result, "status": "ELIGIBLE", "reason": EARLY_EMPTY_QUEUE_REASON,
+                "allowed": True, "max_requests": min(
+                    original_limit, historical_receipt["remaining"], EARLY_EMPTY_QUEUE_MAX_REQUESTS),
+                "statistics_paid_requests": 0, "cutoff_utc": cutoff.isoformat(),
+                "evidence": "same_run_cdb_readback_and_historical_queue_receipt",
+            }
+        if not early_day and (no_candidates or all_unavailable or verified_itf_defer):
             remaining = original_limit - paid
             if remaining < 1:
                 return skip("original_run_allowance_exhausted")
@@ -123,6 +150,8 @@ def plan(download, readback, evidence, *, original_limit: int, run_id: str,
                 "evidence": "same_run_remote_CDB_readback_and_exhausted_statistics_queue",
             }
 
+    if early_day:
+        return skip("reserve_early_provider_day_for_primary_statistics")
     circuit = download.get("statistics_availability_circuit")
     if not isinstance(circuit, dict) or circuit.get("tripped") is not True:
         return skip("statistics_route_not_stopped_by_availability_circuit")
@@ -181,10 +210,13 @@ def main() -> None:
 
     try:
         cutoff = datetime.fromisoformat(args.stop_at.replace("Z", "+00:00"))
+        historical = root / "historical_collection.json"
+        receipt = read(historical.name) if historical.is_file() else None
         result = plan(
             read("download_report.json"), read("statistics_readback.json"),
             read("adaptive_cdb_evidence.json"), original_limit=args.max_requests,
             run_id=args.run_id, cutoff=cutoff, now=datetime.now(timezone.utc),
+            historical_receipt=receipt,
         )
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
         # A corrupt/missing optional fallback plan must never spend API calls
@@ -195,9 +227,7 @@ def main() -> None:
             "error_type": type(exc).__name__,
         }
     # Both continuations spend the same original allowance. No double allocation.
-    historical = root / "historical_collection.json"
-    if historical.is_file() and result["allowed"]:
-        receipt = read(historical.name)
+    if result["allowed"] and receipt is not None:
         if receipt["run_id"] != args.run_id or any(not p["verified"] for p in receipt["phases"].values()):
             raise ValueError("Unverified historical continuation")
         spent = sum(p["attempts"] for p in receipt["phases"].values())

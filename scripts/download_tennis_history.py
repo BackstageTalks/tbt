@@ -603,6 +603,17 @@ def paid_statistics_scope(hourly_phase, include_itf="false", *, mode="statistics
         return match_is_250_plus
     return match_is_250_plus_or_native_itf
 
+def fallback_extras_scope(plan, run_id, max_requests):
+    from hourly_extras_fallback import EARLY_EMPTY_QUEUE_MAX_REQUESTS, EARLY_EMPTY_QUEUE_REASON
+    if plan.get("reason") != EARLY_EMPTY_QUEUE_REASON:
+        return match_is_250_plus_or_native_itf
+    if (not run_id or plan.get("run_id") != run_id or plan.get("allowed") is not True
+            or type(plan.get("max_requests")) is not int
+            or not 1 <= max_requests == plan["max_requests"] <= EARLY_EMPTY_QUEUE_MAX_REQUESTS):
+        raise ValueError("Invalid same-run early extras plan")
+    return match_is_250_plus
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", default=None, help="Optional oldest date; overrides lookback")
@@ -729,6 +740,9 @@ def main():
     # BLINQ_PAID_STATS_INCLUDE_ITF=true restores the previous scope.
     paid_scope = paid_statistics_scope(hourly_phase, os.getenv("BLINQ_PAID_STATS_INCLUDE_ITF", "false"),
                                        mode=args.mode)
+    if args.mode == "extras" and hourly_phase == "fallback":
+        extras_plan = read_json(directory / "hourly_extras_fallback_plan.json", {})
+        paid_scope = fallback_extras_scope(extras_plan, os.environ.get("GITHUB_RUN_ID"), args.max_requests)
 
     def eligible_rows_for_enrichment():
         return [
