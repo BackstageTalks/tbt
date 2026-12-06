@@ -23,7 +23,8 @@ FIELDS = frozenset(f"p{side}_{metric}" for side in (1, 2)
                    for metric in ("service_points_total", "return_points_total"))
 CONTROLS = frozenset(f"p{side}_{metric}" for side in (1, 2)
                      for metric in ("aces", "double_faults", "first_serve_win",
-                                    "second_serve_win", "service_points_won", "return_points_won"))
+                                    "second_serve_win", "first_return_win", "second_return_win",
+                                    "service_points_won", "return_points_won"))
 
 
 def exact_identity(match, now):
@@ -93,13 +94,45 @@ def stage_one(match, snapshot_identity, payload):
     return {k:int(stats[k]) for k in sorted(FIELDS) if old.get(k) is None}
 
 
-def collect(candidates, client, limit, now, deadline):
+def recent_pilot_ids(archive, now, workflow):
+    """Reuse verified private usage as a 24h cooldown, not as CDB evidence."""
+    from tbt.providers.quota_clock import provider_day_start
+
+    earliest = now - timedelta(hours=24)
+    archive.initialize()
+    days = {provider_day_start(stamp).date().isoformat() for stamp in (earliest, now)}
+    result = set()
+    for day in sorted(days):
+        rows, _ = archive.load_day(day)
+        for row in rows:
+            if (row["workflow"] != workflow or row["job"] != "verify-and-stage"
+                    or row["provider"] != "tennisapi1"
+                    or row["endpoint"] != "/api/tennis/event/{event}/statistics"
+                    or not row["event_id"] or row["cache_hit"]):
+                continue
+            status, outcome = row["status"], row["outcome"]
+            # Transport, quota rejection, malformed JSON and other HTTP
+            # errors are not evidence of a source miss.
+            known = ((status == 200 and outcome in {"data", "empty", "unchanged"})
+                     or (status == 204 and outcome == "empty")
+                     or (status == 404 and outcome == "http"))
+            if known and earliest <= datetime.fromisoformat(row["attempted_at"]) <= now:
+                result.add(str(row["event_id"]))
+    return result
+
+
+def collect(candidates, client, limit, now, deadline, *, recently_attempted=frozenset()):
     if not 1 <= limit <= 24:
         raise ValueError("Primary pilot limit must be 1..24")
     report = Counter()
     staged = []
     misses = 0
-    for match, identity, _ in candidates[:limit]:
+    for match, identity, _ in candidates:
+        if client.attempts >= limit:
+            break
+        if identity[0] in recently_attempted:
+            report["recent_verified_response_skipped"] += 1
+            continue
         if now() >= deadline:
             report["deadline"] += 1
             break
@@ -176,11 +209,25 @@ def main():
         if not 1 <= parsed.collect <= 24 or parsed.private_stage is None:
             parser.error("A paid pilot requires a private stage path and 1..24 calls")
         from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp
+        from api_usage_report import PrivateArchive
+
+        workflow = os.getenv("GITHUB_WORKFLOW")
+        if not workflow or not os.getenv("BLINQ_API_USAGE_SPOOL"):
+            raise SystemExit("Private usage ledger unavailable; no API call")
+        try:
+            recently_attempted = recent_pilot_ids(PrivateArchive(), datetime.now(timezone.utc), workflow)
+        except Exception:
+            raise SystemExit("Private usage history unavailable; no API call") from None
         deadline = paid_window(datetime.now(timezone.utc))
         # Bind the pilot to one season and prioritize fully verified identities.
         choices = [c for c in eligible if c[0].scheduled_at.year == now.year]
         with GuardedRapidApiHttp(os.environ["RAPIDAPI_KEY"], "tennisapi1.p.rapidapi.com") as client:
-            rows, sampled = collect(choices, client, parsed.collect, lambda: datetime.now(timezone.utc), deadline)
+            if client._usage_spool is None:
+                raise SystemExit("Private usage spool not initialized; no API call")
+            rows, sampled = collect(
+                choices, client, parsed.collect, lambda: datetime.now(timezone.utc), deadline,
+                recently_attempted=recently_attempted,
+            )
         report.update(sampled)
         if rows:
             part = parsed.history_dir / f"history-{now.year}.parquet"
