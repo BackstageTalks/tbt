@@ -19,6 +19,15 @@ from tbt.services.statistics_enrichment import _same_canonical_stat
 from tbt.services.statistics_gapfill import event_id, identity_quarantined, recent_score_identity_conflict
 from tbt.tour_scope import match_is_250_plus
 
+PILOT_LIMIT = 24
+SCALE_LIMIT = 96
+CAMPAIGN_LIMIT = 1_000
+CAMPAIGN_START = datetime(2026, 12, 6, 14, 0, 27, tzinfo=timezone.utc)
+CAMPAIGN_END = CAMPAIGN_START + timedelta(days=14)
+STATISTICS_ENDPOINT = "/api/tennis/event/{event}/statistics"
+PILOT_WORKFLOW_PATH = "tennisapi-point-totals-pilot.yml"
+TOURS = frozenset({"atp", "wta"})
+
 FIELDS = frozenset(f"p{side}_{metric}" for side in (1, 2)
                    for metric in ("service_points_total", "return_points_total"))
 CONTROLS = frozenset(f"p{side}_{metric}" for side in (1, 2)
@@ -129,50 +138,132 @@ def stage_one(match, snapshot_identity, payload, rejection_counts=None):
     return values or reject("no_null_fields")
 
 
-def recent_pilot_ids(archive, now, workflow):
-    """Reuse verified private usage as a 24h cooldown, not as CDB evidence."""
+def _statistics_attempt(row):
+    return (row["provider"] == "tennisapi1" and row["endpoint"] == STATISTICS_ENDPOINT
+            and not row["cache_hit"])
+
+
+def _provider_days(first, now):
     from tbt.providers.quota_clock import provider_day_start
 
-    earliest = now - timedelta(hours=24)
+    day = provider_day_start(first).date()
+    last = provider_day_start(now).date()
+    while day <= last:
+        yield day.isoformat()
+        day += timedelta(days=1)
+
+
+def _usage_rows(archive, first, now):
     archive.initialize()
-    days = {provider_day_start(stamp).date().isoformat() for stamp in (earliest, now)}
-    result = set()
-    for day in sorted(days):
+    for day in _provider_days(first, now):
         rows, _ = archive.load_day(day)
-        for row in rows:
-            if (row["workflow"] != workflow or row["job"] != "verify-and-stage"
-                    or row["provider"] != "tennisapi1"
-                    or row["endpoint"] != "/api/tennis/event/{event}/statistics"
-                    or not row["event_id"] or row["cache_hit"]):
-                continue
-            status, outcome = row["status"], row["outcome"]
-            # Transport, quota rejection, malformed JSON and other HTTP
-            # errors are not evidence of a source miss.
-            known = ((status == 200 and outcome in {"data", "empty", "unchanged"})
-                     or (status == 204 and outcome == "empty")
-                     or (status == 404 and outcome == "http"))
-            if known and earliest <= datetime.fromisoformat(row["attempted_at"]) <= now:
-                result.add(str(row["event_id"]))
+        yield from rows
+
+
+def _recent_statistics_ids(rows, now, *, campaign_workflow=None):
+    earliest = now - timedelta(hours=24)
+    result = set()
+    for row in rows:
+        if not _statistics_attempt(row) or not row["event_id"]:
+            continue
+        status, outcome = row["status"], row["outcome"]
+        # Transport, quota rejection, malformed JSON and other HTTP
+        # errors are not evidence of a source miss.
+        known = ((status == 200 and outcome in {"data", "empty", "unchanged"})
+                 or (status == 204 and outcome == "empty")
+                 or (status == 404 and outcome == "http"))
+        stamp = datetime.fromisoformat(row["attempted_at"])
+        own_campaign = (campaign_workflow is not None
+                        and row["workflow"] == campaign_workflow
+                        and row["job"] == "verify-and-stage"
+                        and stamp >= CAMPAIGN_START)
+        if known and stamp <= now and (stamp >= earliest or own_campaign):
+            result.add(str(row["event_id"]))
     return result
 
 
+def recent_pilot_ids(archive, now):
+    """Reuse recent private statistics responses across all workflows."""
+    return _recent_statistics_ids(_usage_rows(archive, now - timedelta(hours=24), now), now)
+
+
+def campaign_remaining(rows, run_listing, now, current_run, workflow):
+    """Budget conservatively across this workflow's serialized manual runs."""
+    if (type(run_listing.get("total_count")) is not int
+            or not isinstance(run_listing.get("workflow_runs"), list)
+            or run_listing["total_count"] != len(run_listing["workflow_runs"])
+            or run_listing["total_count"] >= 100):
+        raise ValueError("Incomplete campaign run inventory")
+    listed = run_listing["workflow_runs"]
+    current = [run for run in listed if int(run["id"]) == current_run]
+    if len(current) != 1 or int(current[0]["run_attempt"]) != 1:
+        raise ValueError("Current fresh run missing from campaign inventory")
+    current_created = datetime.fromisoformat(current[0]["created_at"].replace("Z", "+00:00"))
+    if not CAMPAIGN_START <= current_created <= now:
+        raise ValueError("Current run outside campaign inventory")
+    counts = Counter()
+    for row in rows:
+        if (row["workflow"] == workflow and row["job"] == "verify-and-stage"
+                and _statistics_attempt(row)
+                and CAMPAIGN_START <= datetime.fromisoformat(row["attempted_at"]) <= now):
+            counts[(int(row["run_id"]), int(row["run_attempt"]))] += 1
+    runs = set()
+    used = 0
+    for run in listed:
+        run_id = int(run["id"])
+        created = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+        if (created, run_id) >= (current_created, current_run) or created < CAMPAIGN_START:
+            continue
+        if run_id in runs or run["status"] != "completed" or created > now:
+            raise ValueError("Unsettled or ambiguous earlier campaign run")
+        runs.add(run_id)
+        attempts = int(run["run_attempt"])
+        if not 1 <= attempts <= 25:
+            raise ValueError("Invalid campaign execution count")
+        for attempt in range(1, attempts + 1):
+            archived = counts.pop((run_id, attempt), 0)
+            if archived > SCALE_LIMIT:
+                raise ValueError("Invalid campaign usage shard")
+            # A canceled/failing run can have an incomplete spool. A run with
+            # no proven receipt could also have spent quota: reserve its full
+            # bound rather than silently granting the allowance again.
+            verified = archived and attempt == attempts and run["conclusion"] == "success"
+            used += archived if verified else SCALE_LIMIT
+    if counts:
+        # Count even reruns of jobs created before the campaign. The current
+        # collector never accepts paid reruns, and an unexplained receipt fails
+        # closed instead of being omitted from the cap.
+        raise ValueError("Campaign usage outside verified run inventory")
+    return max(0, CAMPAIGN_LIMIT - used)
+
+
 def collect(candidates, client, limit, now, deadline, *, recently_attempted=frozenset()):
-    if not 1 <= limit <= 24:
-        raise ValueError("Primary pilot limit must be 1..24")
+    if not 1 <= limit <= SCALE_LIMIT:
+        raise ValueError("Primary statistics limit must be 1..96")
     report = Counter()
     staged = []
     rejections = Counter()
     by_tour = Counter()
-    misses = 0
+    misses = Counter()
+    paused_tours = set()
+    scale = limit > PILOT_LIMIT
+    seen = set()
     for match, identity, _ in candidates:
         if client.attempts >= limit:
             break
+        tour = str(match.tour)
+        if scale and (tour not in TOURS or tour in paused_tours):
+            continue
         if identity[0] in recently_attempted:
             report["recent_verified_response_skipped"] += 1
+            continue
+        if identity[0] in seen:
+            report["duplicate_candidate_skipped"] += 1
             continue
         if now() >= deadline:
             report["deadline"] += 1
             break
+        seen.add(identity[0])
         try:
             response = client.get("https://tennisapi1.p.rapidapi.com/api/tennis/event/" + identity[0] + "/statistics")
         except RequestBudgetExceeded:
@@ -184,8 +275,8 @@ def collect(candidates, client, limit, now, deadline, *, recently_attempted=froz
         if response.status_code not in (200, 204, 404):
             report["unexpected_http_stop"] += 1
             break
-        tour = str(match.tour)
-        if tour in {"atp", "wta"}:
+        miss_key = tour if scale else "all"
+        if tour in TOURS:
             by_tour[f"{tour}_responses"] += 1
         updates = {}
         if response.status_code == 200:
@@ -198,13 +289,18 @@ def collect(candidates, client, limit, now, deadline, *, recently_attempted=froz
         if updates:
             staged.append({"match_id": str(match.match_id), "stats": updates})
             report["new_values"] += len(updates)
-            if tour in {"atp", "wta"}:
+            if tour in TOURS:
                 by_tour[f"{tour}_new_values"] += len(updates)
-            misses = 0
+            misses[miss_key] = 0
         else:
             report["no_accepted_values"] += 1
-            misses += 1
-            if misses >= 6:
+            misses[miss_key] += 1
+            if misses[miss_key] >= 6:
+                if scale:
+                    paused_tours.add(tour)
+                    by_tour[f"{tour}_no_gain_pause"] += 1
+                    if paused_tours != TOURS:
+                        continue
                 report["no_gain_stop"] += 1
                 break
     report["provider_calls"] = client.attempts
@@ -215,8 +311,6 @@ def collect(candidates, client, limit, now, deadline, *, recently_attempted=froz
 def paid_window(now):
     from api_hourly_evening import collection_window
     from c046_morning_evidence import read_morning_publication
-    from urllib.request import Request, urlopen
-
     repo = os.environ.get("GITHUB_REPOSITORY")
     token = os.environ.get("GITHUB_ACTIONS_READ_TOKEN")
     window = collection_window(now)
@@ -226,16 +320,37 @@ def paid_window(now):
             or now >= window.launch_deadline):
         raise SystemExit("Outside protected manual provider window; no API call")
 
-    def get_json(url):
-        request = Request(url, headers={"Authorization": "Bearer " + token,
-                                       "Accept": "application/vnd.github+json"})
-        with urlopen(request, timeout=15) as result:
-            return json.load(result)
-
-    if not read_morning_publication(now, repo, get_json):
+    if not read_morning_publication(now, repo, _github_json):
         raise SystemExit("No confirmed morning offer; no API call")
     return min(window.launch_deadline, now + timedelta(minutes=5))
 
+
+def _github_json(url):
+    from urllib.request import Request, urlopen
+
+    token = os.environ["GITHUB_ACTIONS_READ_TOKEN"]
+    request = Request(url, headers={"Authorization": "Bearer " + token,
+                                   "Accept": "application/vnd.github+json"})
+    with urlopen(request, timeout=15) as result:
+        return json.load(result)
+
+
+def authorized_usage(archive, now, workflow):
+    """Return recent IDs and remaining campaign attempts, without paid reads."""
+    from urllib.parse import urlencode
+
+    active = CAMPAIGN_START <= now < CAMPAIGN_END
+    if not active:
+        return recent_pilot_ids(archive, now), None
+    opts = urlencode({
+        "event": "workflow_dispatch", "created": ">=" + CAMPAIGN_START.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "per_page": 100,
+    })
+    url = ("https://api.github.com/repos/BackstageTalks/tbt/actions/workflows/"
+           f"{PILOT_WORKFLOW_PATH}/runs?{opts}")
+    rows = list(_usage_rows(archive, min(now - timedelta(hours=24), CAMPAIGN_START), now))
+    return _recent_statistics_ids(rows, now, campaign_workflow=workflow), campaign_remaining(
+        rows, _github_json(url), now, int(os.environ["GITHUB_RUN_ID"]), workflow)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -251,18 +366,28 @@ def main():
     report = {"eligible": len(eligible), "missing_values": sum(len(x[2]) for x in eligible),
               "by_tour": by_tour, "provider_calls": 0, "production_mutated": False}
     if parsed.collect is not None:
-        if not 1 <= parsed.collect <= 24 or parsed.private_stage is None:
-            parser.error("A paid pilot requires a private stage path and 1..24 calls")
+        maximum = SCALE_LIMIT if parsed.cohort == "2023" else PILOT_LIMIT
+        if not 1 <= parsed.collect <= maximum or parsed.private_stage is None:
+            parser.error(f"This cohort needs a private stage path and 1..{maximum} calls")
         from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp
         from api_usage_report import PrivateArchive
 
         workflow = os.getenv("GITHUB_WORKFLOW")
         if not workflow or not os.getenv("BLINQ_API_USAGE_SPOOL"):
             raise SystemExit("Private usage ledger unavailable; no API call")
+        if os.getenv("GITHUB_RUN_ATTEMPT") != "1":
+            raise SystemExit("Paid collection requires a fresh manual run")
+        paid_window(datetime.now(timezone.utc))
         try:
-            recently_attempted = recent_pilot_ids(PrivateArchive(), datetime.now(timezone.utc), workflow)
+            recently_attempted, remaining = authorized_usage(PrivateArchive(), datetime.now(timezone.utc), workflow)
         except Exception:
-            raise SystemExit("Private usage history unavailable; no API call") from None
+            raise SystemExit("Private usage or campaign inventory unavailable; no API call") from None
+        if parsed.collect > PILOT_LIMIT and remaining is None:
+            raise SystemExit("Outside the authorized scale-up campaign; no API call")
+        if remaining is not None:
+            report["campaign_remaining_before"] = remaining
+            if parsed.collect > remaining:
+                raise SystemExit("Request exceeds verified campaign allowance; no API call")
         deadline = paid_window(datetime.now(timezone.utc))
         year = now.year if parsed.cohort == "current" else int(parsed.cohort)
         choices = list(select_cohort(eligible, year))

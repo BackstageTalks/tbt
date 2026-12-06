@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 from pathlib import Path
 
+import pytest
+
 from scripts import plan_primary_point_totals as p
 
 
@@ -103,10 +105,13 @@ def test_second_run_skips_six_known_misses_without_paying_for_them_again(monkeyp
         {**archived[0], "event_id": "107", "status": None, "outcome": "transport"},
         {**archived[0], "event_id": "108", "status": 200, "outcome": "invalid_json"},
         {**archived[0], "event_id": "109", "attempted_at": (now - timedelta(hours=25)).isoformat()},
+        {**archived[0], "event_id": "110", "workflow": "Tennis data and predictions", "job": "pipeline"},
+        {**archived[0], "event_id": "111", "cache_hit": True},
+        {**archived[0], "event_id": "112", "endpoint": "/api/tennis/event/{event}/odds"},
     ])
     archive = Archive()
-    attempted = p.recent_pilot_ids(archive, now + timedelta(minutes=1), "pilot")
-    assert attempted == {str(i) for i in range(100, 106)}
+    attempted = p.recent_pilot_ids(archive, now + timedelta(minutes=1))
+    assert attempted == {str(i) for i in range(100, 106)} | {"110"}
     assert archive.days == ["2026-12-04", "2026-12-05"]
     staged, counts = p.collect(candidates, Client(), 1, lambda: now, now + timedelta(minutes=5),
                                recently_attempted=attempted)
@@ -170,3 +175,84 @@ def test_http_no_statistics_is_not_a_canonical_rejection():
     assert not staged and report["provider_calls"] == 2
     assert report["sample_by_tour"] == {"atp_responses": 2}
     assert report["rejections"] == {"http_no_statistics": 1, "empty_json": 1}
+
+
+def test_scale_keeps_productive_tour_after_six_misses_in_other_tour(monkeypatch):
+    now = datetime(2026, 12, 6, 15, 30, tzinfo=timezone.utc)
+    rows = []
+    for i in range(130):
+        m = match(str(1000 + i))
+        m.tour = "atp" if i % 2 == 0 else "wta"
+        rows.append((m, (str(1000 + i), True), p.FIELDS))
+
+    class Client:
+        attempts = 0
+
+        def get(self, url):
+            self.attempts += 1
+            if int(url.split("/")[-2]) % 2 == 0:
+                return SimpleNamespace(status_code=204)
+            return SimpleNamespace(status_code=200, json=lambda: {})
+
+    monkeypatch.setattr(p, "stage_one", lambda *a: {"p1_return_points_total": 55})
+    staged, report = p.collect(rows, Client(), 96, lambda: now, now + timedelta(minutes=3))
+    assert report["provider_calls"] == 71
+    assert report["sample_by_tour"] == {
+        "atp_responses": 6, "atp_no_gain_pause": 1, "wta_responses": 65, "wta_new_values": 65,
+    }
+    assert len(staged) == 65
+
+
+def test_scale_cap_and_in_run_dedupe(monkeypatch):
+    now = datetime(2026, 12, 6, 15, 30, tzinfo=timezone.utc)
+    matches = [match(str(1000+i)) for i in range(104)]
+    rows = p.plan(matches, now)
+    rows = [rows[0], *rows]
+
+    class Client:
+        attempts = 0
+
+        def get(self, _url):
+            self.attempts += 1
+            return SimpleNamespace(status_code=200, json=lambda: {})
+
+    monkeypatch.setattr(p, "stage_one", lambda *a: {"p1_return_points_total": 55})
+    staged, report = p.collect(rows, Client(), p.SCALE_LIMIT, lambda: now, now + timedelta(minutes=3))
+    assert len(staged) == report["provider_calls"] == p.SCALE_LIMIT
+    assert report["duplicate_candidate_skipped"] == 1
+    with pytest.raises(ValueError, match="1..96"):
+        p.collect(rows, Client(), p.SCALE_LIMIT + 1, lambda: now, now + timedelta(minutes=3))
+
+
+def test_campaign_accounts_all_attempt_outcomes_and_reserves_unverified_run():
+    now = datetime(2026, 12, 6, 15, 30, tzinfo=timezone.utc)
+    workflow = "Primary TennisAPI"
+    prior = dict(id=30, created_at="2026-12-06T15:05:00Z", run_attempt=1,
+                 status="completed", conclusion="success")
+    unknown = {**prior, "id": 31, "conclusion": "cancelled"}
+    active = {**prior, "id": 32, "created_at": "2026-12-06T15:15:00Z",
+              "status": "in_progress", "conclusion": None}
+    listing = {"total_count": 3, "workflow_runs": [active, unknown, prior]}
+    base = dict(workflow=workflow, job="verify-and-stage", provider="tennisapi1",
+                endpoint=p.STATISTICS_ENDPOINT, cache_hit=False, run_id="30", run_attempt="1",
+                attempted_at="2026-12-06T15:06:00+00:00")
+    archive = [{**base, "outcome": "http"}, {**base, "outcome": "transport"},
+               {**base, "outcome": "data", "cache_hit": True}]
+    assert p.campaign_remaining(archive, listing, now, 32, workflow) == 902
+    with pytest.raises(ValueError, match="Incomplete"):
+        p.campaign_remaining(archive, {**listing, "total_count": 4}, now, 32, workflow)
+    with pytest.raises(ValueError, match="outside verified"):
+        p.campaign_remaining([*archive, {**base, "run_id": "11"}], listing, now, 32, workflow)
+    with pytest.raises(ValueError, match="fresh run"):
+        p.campaign_remaining(archive, listing, now, 33, workflow)
+
+
+def test_campaign_deduplicates_its_own_known_responses_after_24_hours():
+    now = datetime(2026, 12, 8, 15, 30, tzinfo=timezone.utc)
+    own = dict(workflow="pilot", job="verify-and-stage", provider="tennisapi1",
+               endpoint=p.STATISTICS_ENDPOINT, event_id="12", cache_hit=False, status=200,
+               outcome="data", attempted_at="2026-12-06T15:15:00+00:00")
+    archive = [own, {**own, "event_id": "13", "workflow": "Tennis data and predictions"},
+               {**own, "event_id": "14", "outcome": "invalid_json"},
+               {**own, "event_id": "15", "attempted_at": "2026-12-06T13:58:00+00:00"}]
+    assert p._recent_statistics_ids(archive, now, campaign_workflow="pilot") == {"12"}
