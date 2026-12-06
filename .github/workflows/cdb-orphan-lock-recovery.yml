@@ -1,0 +1,28 @@
+name: BlinQ one-shot exact orphan CDB lock recovery
+
+# Manual only. Deletes the global writer lock ONLY when it is the exact
+# pinned abandoned tag owned by the pinned terminal failed run/attempt
+# (scripts/recover_exact_orphan_cdb_lock_once.py). Any mismatch fails closed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tbt-cdb-orphan-lock-recovery
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Recover exact pinned abandoned lock
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: python scripts/recover_exact_orphan_cdb_lock_once.py
