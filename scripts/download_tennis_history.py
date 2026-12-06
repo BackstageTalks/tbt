@@ -837,7 +837,7 @@ def main():
         provider.http_metrics = HourlyHttpMetrics()
     provider.request_limit = allocation
     report = Counter()
-    from tbt.services.collection_yield import STATS, MARKETS, PBP, TARGETS, paid_units
+    from tbt.services.collection_yield import STATS, MARKETS, PBP, TARGETS, PRIVATE_EXTRAS_EXPECTED, paid_units
     endpoint_gains = {}
     def endpoint_calls(endpoint):
         metrics = getattr(provider, "http_metrics", None)
@@ -982,7 +982,7 @@ def main():
                     raise
                 except ProviderError as exc:
                     report["extras_rejected"] += 1
-                    print(json.dumps({"extras_rejected_match_id": str(match.match_id),
+                    print(json.dumps({"extras_rejected_count": report["extras_rejected"],
                                       "reason_type": type(exc).__name__}), flush=True)
                     if report["extras_rejected"] >= 25:
                         raise RuntimeError("Too many rejected extras events; fail closed") from exc
@@ -1283,7 +1283,7 @@ def main():
                     "per_set_markers": expected_per_set,
                 })
             if args.mode == "extras":
-                write_json(directory / "extras_expected.json", {
+                write_json(directory / PRIVATE_EXTRAS_EXPECTED, {
                     "years": sorted(extras_changed_years), "markers": extras_expected,
                 })
             print(json.dumps(output_report, indent=2), flush=True)

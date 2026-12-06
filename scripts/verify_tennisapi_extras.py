@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -37,12 +38,13 @@ def verify_markers(rows, expected):
 def main():
     from _bootstrap import ROOT  # noqa: F401
     from tbt.data.history_snapshot import load_snapshot
+    from tbt.services.collection_yield import PRIVATE_EXTRAS_EXPECTED
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-repository", required=True)
     ap.add_argument("--history-dir", default=".cache/tbt/history")
     args = ap.parse_args()
     root = Path(args.history_dir)
-    evidence = json.loads((root / "extras_expected.json").read_text())
+    evidence = json.loads((root / PRIVATE_EXTRAS_EXPECTED).read_text())
     expected = dict(evidence["markers"])
     names = [f"history-{int(y):04d}.parquet" for y in evidence["years"]]
     proof = {}
@@ -73,9 +75,18 @@ def main():
     expected_count = sum(len(markers) for markers in expected.values())
     if total != expected_count:
         raise ValueError("Persisted marker count differs from collector")
+    availability = {"markets": Counter(), "point_by_point": Counter()}
+    for markers in expected.values():
+        for name, marker in markers.items():
+            endpoint = {"_tbt_tennisapi_markets": "markets",
+                        "_tbt_tennisapi_pbp": "point_by_point"}.get(name)
+            if endpoint:
+                status = marker.get("status")
+                availability[endpoint][status if status in ("available", "unavailable") else "other"] += 1
     report = {
         "status": "VERIFIED" if total else "VERIFIED_NO_NEW_MARKERS",
         "persisted_new_marker_count": total, "persisted_matches": len(expected),
+        "persisted_by_endpoint_and_status": availability,
         "partition_sha256": proof, "policy": "Post-match only, no as-of/point-model proof",
     }
     (root / "extras_readback.json").write_text(json.dumps(report, indent=2))

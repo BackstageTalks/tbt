@@ -2,6 +2,9 @@
 from collections import Counter
 import hashlib
 
+# Runner-local, per-match input. Do not list it in Actions artifacts.
+PRIVATE_EXTRAS_EXPECTED = "_private_extras_readback_input.json"
+
 # New observations per attempted call, shared by reports and historical pilots.
 TARGETS = {"serve": 2, "bp": 1, "ace_df": 3, "extras": 0.5}
 IMPORTANCE = {"serve": "kritická", "bp": "kritická", "ace_df": "vysoká", "extras": "nízka"}
