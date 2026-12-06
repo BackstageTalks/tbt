@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DATA_REPO: BackstageTalks/tbt-data
       CDB_REPO: BackstageTalks/tbt-data
       CDB_TAG: tbt-data-v1
@@ -54,6 +54,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "${GH_TOKEN}" || { echo "PRIVATE_TOKEN_MISSING"; exit 1; }
           test "$(gh repo view "$DATA_REPO" --json visibility -q .visibility)" = PRIVATE
           mkdir -p work/cdb

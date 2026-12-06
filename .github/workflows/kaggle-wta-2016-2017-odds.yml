@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 180
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       SOURCE_LABEL: operator_kaggle_wta_2016_2017
       KAGGLE_DATASET: serangu/woman-tennis-2016-2017-years
@@ -85,7 +85,8 @@ jobs:
       - name: Verify private destination
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN" || { echo "Missing TBT_DATA_GH_TOKEN"; exit 1; }
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
+          test -n "$GH_TOKEN" || { echo "Missing TBT_RESEARCH_GH_TOKEN"; exit 1; }
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = "PRIVATE"
 
       - name: Download exact public Kaggle source

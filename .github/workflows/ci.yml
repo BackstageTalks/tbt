@@ -191,10 +191,11 @@ jobs:
       - name: Reproduce comparator with canonical release (PR only)
         if: ${{ github.event_name == 'pull_request' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$GH_TOKEN" || { echo "No read-only data-repo token available"; exit 1; }
           timeout 100s python scripts/diagnose_comparator_snapshot.py
           timeout 100s python scripts/audit_bracket_prediction_context.py
@@ -208,23 +209,25 @@ jobs:
       - name: Replay current publication guards (scoped read-only PR)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/web-quality-audit-20261129' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api:scripts
         shell: bash
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'Missing private release read token'; exit 1; }
           timeout 300s python scripts/audit_current_publication_readonly.py
 
       - name: Prove pinned issued-offer correction without writes (scoped PR)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/web-quality-audit-20261129' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api:scripts
           TBT_GH_TIMEOUT_SECONDS: '30'
         shell: bash
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           timeout 300s python - <<'PYRECONCILE'
           import json
           from pathlib import Path
@@ -242,10 +245,11 @@ jobs:
       - name: Audit 10 October Results categories (target PR only)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/results-audit-white-navigation-20261010' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'Missing read-only release token'; exit 1; }
           python scripts/audit_results_filter_20261010.py --self-test
           mkdir -p .cache/results-category-audit
@@ -255,10 +259,11 @@ jobs:
       - name: Audit canonical CDB identity overlaps (target PR only)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/canonical-identity-reconciliation-audit-20261009' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'Missing verified canonical release read token'; exit 1; }
           timeout 480s python scripts/audit_cdb_identity_reconciliation.py
           timeout 150s python scripts/audit_cdb_external_registry.py
@@ -268,10 +273,11 @@ jobs:
       - name: Audit historical Aces UNDER filter (PR only)
         if: ${{ github.event_name == 'pull_request' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'No release read token'; exit 1; }
           mkdir -p "$RUNNER_TEMP/ace-under-audit"
           gh release download tbt-predictions-v1 --repo BackstageTalks/tbt-data --pattern ledger.json --dir "$RUNNER_TEMP/ace-under-audit" --clobber
@@ -283,11 +289,12 @@ jobs:
       - name: Verify actual Farjat Aces receipt linkage (scoped PR)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/farjat-confirmed-aces-reissue-results-20261102' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api:scripts
         shell: bash
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$GH_TOKEN" || { echo "Missing release read token"; exit 1; }
           mkdir -p "$RUNNER_TEMP/farjat-ace-audit"
           gh release download tbt-predictions-v1 --repo BackstageTalks/tbt-data --pattern feed.json --dir "$RUNNER_TEMP/farjat-ace-audit" --clobber
@@ -363,11 +370,12 @@ jobs:
       - name: Audit Nov 1+ approved local Aces in private Results release (scoped PR)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/local-aces-full-roi-historical-20261105' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api
         shell: bash
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'No private release read token'; exit 1; }
           mkdir -p "$RUNNER_TEMP/local-aces-roi"
           gh release download tbt-predictions-v1 --repo BackstageTalks/tbt-data --pattern feed.json --dir "$RUNNER_TEMP/local-aces-roi" --clobber

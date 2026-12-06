@@ -44,7 +44,7 @@ jobs:
         year: [2021, 2022]
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DATA_REPO: BackstageTalks/tbt-data
       ROOT: .cache/tbt/wta${{ matrix.year }}-rank-gaps
       SOURCE_YEAR: ${{ matrix.year }}
@@ -58,7 +58,7 @@ jobs:
       - name: Confirm private source and install pinned research reader
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api "repos/$DATA_REPO" --jq .private)" = true
           python -m pip install --quiet --retries 6 -r api/requirements-train.txt
       - name: Verify CDB and source hashes and measure current exact null field delta

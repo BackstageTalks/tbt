@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 110
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PYTHONPATH: .:api:scripts
       CDB_REPO: BackstageTalks/tbt-data
       ATP_SHA: a92c6192c5e775df9d6be81d3ef978052b012cd9
@@ -50,7 +50,7 @@ jobs:
       - name: Install read-only CDB dependencies
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api "repos/$CDB_REPO" --jq .private)" = true
           python -m pip install --disable-pip-version-check pandas pyarrow pydantic numpy
           mkdir -p work/source/csv/1_tournaments work/source/csv/2_match_scores work/source/csv/3_match_stats work/audit

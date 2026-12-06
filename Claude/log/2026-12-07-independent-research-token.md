@@ -1,0 +1,7 @@
+# Independent research credentials (#2169)
+
+- Migrate 68 standalone research/offline/audit and lock-validation workflows, and eight read-only steps in the main CI checks job, to `TBT_RESEARCH_GH_TOKEN`. Preserve the deployment job, schedules, writer locks, existing source pins, and provider budgets. No fallback to the production PAT.
+- Missing research credentials fail closed with `chýba TBT_RESEARCH_GH_TOKEN`. Required setup: a credential from a distinct GitHub principal with the necessary least-privilege private repo access (read for audit, contents write for existing guarded import paths). Do not use another PAT from the production user. App credentials must be minted/renewed appropriately, not a long-lived copy of an expiring installation token.
+- Update the two existing offline token-scope assertions and add offline contract tests for all migrated workflows and CI parity. GitHub CI and Claude review are required; local execution not available in this connector. Secret existence/identity cannot be checked by the connector. Do not merge before the owner confirms provisioning and required CI is green.
+- Scope excludes active production workflows and mixed scheduled staged-stats import, paid provider probes, training/deployment and operational recovery workflows. The unmerged Sackmann #2173 workflow must use the same research credential before activation.
+- No CDB write or paid request. Rollback: revert this PR only after owner review; avoid restoring shared production credentials to research jobs.

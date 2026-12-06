@@ -69,7 +69,7 @@ jobs:
     timeout-minutes: 35
     env:
       PRIVATE_REPO: BackstageTalks/tbt-data
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       BLINQ_DRIVE_SORT_CREDENTIALS: ${{ secrets.BLINQ_DRIVE_READER_JSON }}
       HASH_LIMIT_MB: ${{ inputs.download_mb || '512' }}
     steps:
@@ -84,7 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = BackstageTalks/tbt
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$BLINQ_DRIVE_SORT_CREDENTIALS"
           test "$(gh api repos/$PRIVATE_REPO --jq .private)" = true
           python -m pip install --disable-pip-version-check -q google-auth requests

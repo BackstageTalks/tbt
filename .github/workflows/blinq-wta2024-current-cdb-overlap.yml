@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
       SOURCE_TAG: blinq-tennisexplorer-cloud-20261009
       SOURCE_ASSET: txe-wta-single-2024.tar.gz
@@ -58,7 +58,7 @@ jobs:
       - name: Read immutable private source and checksum-verifiable canonical partition
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api "repos/$PRIVATE_REPO" --jq .private)" = true
           mkdir -p .cache/qa-source .cache/qa-cdb .cache/qa-reports
           gh release download "$SOURCE_TAG" -R "$PRIVATE_REPO" -p "$SOURCE_ASSET" -D .cache/qa-source

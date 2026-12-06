@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 30
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,7 +34,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api repos/BackstageTalks/tbt-data --jq .private)" = true
           python scripts/audit_atp_futures_source_sha.py --out .cache/tbt/atp-futures-source-audit.json
           jq -e '.status=="VERIFIED_PRIVATE_SOURCE_ONLY" and .source_rows==130689 and .approved_missing_cdb_cells==0 and .canonical_mutated==false' .cache/tbt/atp-futures-source-audit.json

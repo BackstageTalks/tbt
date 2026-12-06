@@ -11,14 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - name: Fetch only private issued feed and archived CLV snapshot
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           mkdir -p /tmp/clv-linkage-audit
           gh release download tbt-predictions-v1 --repo BackstageTalks/tbt-data \
             --pattern feed.json --pattern daily_offer_snapshot.json \

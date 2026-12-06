@@ -32,8 +32,8 @@ class ReadOnlySecondaryIDContract(unittest.TestCase):
         t = self.text
         self.assertIn("permissions:\n  contents: read", t)
         self.assertIn("persist-credentials: false", t)
-        self.assertIn("          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}", t)
-        self.assertNotIn("\n      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}", t)
+        self.assertIn("          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}", t)
+        self.assertNotIn("\n      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}", t)
         self.assertIn("          GH_TOKEN: ''", t)
         self.assertIn("          GITHUB_TOKEN: ''", t)
         self.assertNotIn("upload-artifact@", t)

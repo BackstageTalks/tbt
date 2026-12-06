@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DATA_REPO: BackstageTalks/tbt-data
       PYTHONPATH: api:scripts
       SOURCE_PIN: c5537eed87d8a76f3adb598cdf506d885872923b
@@ -67,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh repo view "$DATA_REPO" --json visibility -q .visibility)" = PRIVATE
           test "$(git -C tml-source rev-parse HEAD)" = "$SOURCE_PIN"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then

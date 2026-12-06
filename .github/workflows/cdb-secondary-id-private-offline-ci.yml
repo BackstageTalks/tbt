@@ -32,9 +32,10 @@ jobs:
       - name: Fetch precisely five SHA-pinned private Python modules
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         run: |
           set -euo pipefail
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'BLOCKED_MISSING_PRIVATE_READ_TOKEN'; exit 1; }
           mkdir -p private/scripts private/tests
           gh api "repos/$PRIVATE_REPO/contents/scripts/reconcile_l2_cdb_identity.py?ref=$SOURCE_COMMIT" --jq .content | base64 --decode >private/scripts/reconcile_l2_cdb_identity.py

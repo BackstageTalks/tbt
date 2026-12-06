@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PYTHONPATH: scripts
     steps:
       - name: Checkout exact source
@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           python scripts/audit_top_721_funnel.py --day 2026-11-16 --out .cache/tbt/top-721-funnel-report-2026-11-16.json
           python scripts/audit_top_721_funnel.py --day 2026-11-17 --out .cache/tbt/top-721-funnel-report-2026-11-17.json
       - name: Upload aggregate-only audit

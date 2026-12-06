@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PYTHONPATH: api:scripts
       BLINQ_RAPIDAPI_MAX_RPS: '0'
       TBT_DATA_REPOSITORY: BackstageTalks/tbt-data
@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$TBT_DATA_REPOSITORY" = BackstageTalks/tbt-data
           test -z "${RAPIDAPI_KEY:-}"
           test -z "${PROPLINE_API_KEY:-}"

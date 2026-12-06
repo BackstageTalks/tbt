@@ -40,7 +40,7 @@ jobs:
       matrix:
         year: ${{ fromJSON(inputs.year_matrix) }}
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PYTHONPATH: api:scripts
       DATA_REPO: BackstageTalks/tbt-data
       SOURCE_YEAR: ${{ matrix.year }}
@@ -61,7 +61,7 @@ jobs:
         id: gate
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api "repos/$DATA_REPO" --jq .private)" = true
           r=".github/wta${SOURCE_YEAR}-rank-publish-request.json"
           test -s "$r"

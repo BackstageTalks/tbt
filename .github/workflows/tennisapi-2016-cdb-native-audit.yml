@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PYTHONPATH: api:scripts
       CDB_REPO: BackstageTalks/tbt-data
       CDB_TAG: tbt-data-v1
@@ -27,7 +27,7 @@ jobs:
       - name: Install existing read-only verification runtime
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           python -m pip install --disable-pip-version-check pandas pyarrow
           python -m py_compile scripts/cdb_global_writer_lock.py scripts/cdb_wta_verified_window.py
       - name: Freeze and SHA-verify current 2016 canonical partition

@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PYTHONPATH: api:scripts:.
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh repo view BackstageTalks/tbt-data --json visibility -q .visibility)" = PRIVATE
           python -m unittest discover -s tests -p 'test_audit_cdb_serve_return_coverage.py' -v
       - name: Install Parquet reader

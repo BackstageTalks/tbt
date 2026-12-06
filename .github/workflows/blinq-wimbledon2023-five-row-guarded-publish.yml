@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PYTHONPATH: api:scripts
       DATA_REPO: BackstageTalks/tbt-data
       ROOT: .cache/tbt/wimbledon2023-exact-five-restoration
@@ -59,7 +59,7 @@ jobs:
       - name: Require private release and immutable pinned one-time request
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api "repos/$DATA_REPO" --jq .private)" = true
           test -s .github/wimbledon2023-five-restore-request.json
           python -m pip install -q -r api/requirements-train.txt

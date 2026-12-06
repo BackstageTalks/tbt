@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 85
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DRIVE_READER_JSON: ${{ secrets.BLINQ_DRIVE_READER_JSON }}
       PYTHONPATH: api:scripts:work/source
       CDB_REPO: BackstageTalks/tbt-data
@@ -59,7 +59,7 @@ jobs:
       - name: Require private canonical destination, Drive reader and pinned source
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$DRIVE_READER_JSON"
           test "$(gh repo view "$CDB_REPO" --json visibility -q .visibility)" = PRIVATE
           test "$SOURCE_DRIVE_ID" = 1MQJhldmHcVgiDXyK234oqagnXGjdO9ah

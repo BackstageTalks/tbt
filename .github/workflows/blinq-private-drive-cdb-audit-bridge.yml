@@ -62,11 +62,16 @@ jobs:
         id: check
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           FORCE_SCAN: ${{ inputs.force_scan }}
           PRIVATE_CACHE_RELEASE: blinq-drive-cdb-audit-cache-archive-20261016-v1
         run: |
           set -euo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo 'proceed=false' >> "$GITHUB_OUTPUT"
+            echo 'chýba TBT_RESEARCH_GH_TOKEN'
+            exit 1
+          fi
           if [[ "$FORCE_SCAN" == "true" ]]; then
             echo 'proceed=true' >> "$GITHUB_OUTPUT"
             echo 'DRIVE_AUDIT_EXPLICIT_OVERRIDE'
@@ -130,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
       DRIVE_ROOT: 1jzdzztz8cXquO8VDswqE19PHupQau-xM
       PRIVATE_CACHE_RELEASE: blinq-drive-cdb-audit-cache-archive-20261016-v1
@@ -155,6 +160,7 @@ jobs:
           test "$GITHUB_REPOSITORY" = BackstageTalks/tbt
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF" = refs/heads/main
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'BLOCKED: missing private GitHub token'; exit 1; }
           test -n "$DRIVE_CREDENTIALS" || { echo 'BLOCKED: add BLINQ_DRIVE_READER_JSON secret to tbt'; exit 1; }
           test "$(gh api repos/$PRIVATE_REPO --jq .private)" = true
@@ -169,7 +175,7 @@ jobs:
         id: source_repo
         with:
           repository: BackstageTalks/tbt-data
-          token: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          token: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           # Pin the exact audited private commit, not an arbitrary depth-64
           # window of a fast-moving main branch. An old pin may leave that
           # window within hours and falsely block every authorized audit.
@@ -539,7 +545,7 @@ jobs:
     permissions:
       contents: read
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
     steps:
       - uses: actions/checkout@v4
@@ -587,7 +593,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api repos/$PRIVATE_REPO --jq .private)" = true
           tag="blinq-drive-cdb-audit-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           gh release view "$tag" -R "$PRIVATE_REPO" >/dev/null

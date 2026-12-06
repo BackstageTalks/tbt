@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DATA_REPO: BackstageTalks/tbt-data
       SOURCE_GIT_BLOB: aa88294e7d7edcc980302c07a1e9394e6efa5ea9
       SOURCE_SHA256: 9bb1d5b2ecc57fc1c0866e50f722b2a4ebc7616090e8848b41b08f438ce7c753
@@ -45,7 +45,7 @@ jobs:
       - name: Require private token and verified private source identity
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api "repos/$DATA_REPO" --jq .private)" = true
       - name: Download SHA-verified original from private Git object, never log source rows
         run: |

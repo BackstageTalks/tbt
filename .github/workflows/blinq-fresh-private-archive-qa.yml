@@ -76,7 +76,7 @@ jobs:
             asset: blinq-atp-archive-2012-37988671325-1.tar.gz
             sha256: c237b1899cecf731937a94adddf4512b45113c75bdb563b93a57677ab39a232e
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DATA_REPO: BackstageTalks/tbt-data
       FAMILY: ${{ matrix.family }}
       CATEGORY: ${{ matrix.category }}
@@ -93,7 +93,7 @@ jobs:
       - name: Obtain original private archive without provider requests
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api "repos/$DATA_REPO" --jq .private)" = true
           mkdir -p .cache/private-qa
           gh release download "$RELEASE" --repo "$DATA_REPO" --pattern "$ASSET" --dir .cache/private-qa

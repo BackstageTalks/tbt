@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PYTHONPATH: api:scripts
       ROOT: .cache/tbt/atp-2021-2023-rank-publish
       PRIVATE_REPO: BackstageTalks/tbt-data
@@ -40,7 +40,7 @@ jobs:
         id: gate
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh repo view "$PRIVATE_REPO" --json visibility -q .visibility)" = PRIVATE
           r=.github/atp-2021-2023-rank-publish-request.json
           test "$(jq -r .schema "$r")" = 1

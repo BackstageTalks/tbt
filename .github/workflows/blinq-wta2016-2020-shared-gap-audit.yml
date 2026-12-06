@@ -39,7 +39,7 @@ jobs:
     timeout-minutes: 120
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DATA_REPO: BackstageTalks/tbt-data
       ROOT: .cache/tbt/wta2016-2020-shared-rank-gap
     steps:
@@ -52,7 +52,7 @@ jobs:
       - name: Validate private source and install pinned reader
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh api "repos/$DATA_REPO" --jq .private)" = true
           python -m pip install --quiet --retries 6 -r api/requirements-train.txt
       - name: One CDB download and independently SHA-checked 2016-2020 gaps

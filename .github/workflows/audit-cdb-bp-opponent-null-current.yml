@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PYTHONPATH: api:scripts:.
       CDB_REPO: BackstageTalks/tbt-data
     steps:
@@ -37,7 +37,7 @@ jobs:
       - name: Verify private source and download stable full CDB snapshot
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh repo view "$CDB_REPO" --json visibility -q .visibility)" = PRIVATE
           python -m pip install --disable-pip-version-check pyarrow pandas pydantic numpy
           mkdir -p work/audit

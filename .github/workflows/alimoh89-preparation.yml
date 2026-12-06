@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 240
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       REQUEST_FILE: .github/alimoh89-preparation-request.json
       SOURCE_LABEL: kaggle_alimoh89_tennis_results_odds_2014_2025
@@ -92,7 +92,7 @@ jobs:
       - name: Verify private data destination
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = "PRIVATE"
 
       - name: Download and verify exact Kaggle source

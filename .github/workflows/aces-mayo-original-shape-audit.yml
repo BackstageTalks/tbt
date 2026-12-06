@@ -14,11 +14,11 @@ jobs:
     steps:
       - name: Inspect exact Mayo record in private release without writes
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "${GH_TOKEN:-}"
+          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
           mkdir -p "$RUNNER_TEMP/mayo-source"
           gh release download tbt-predictions-v1 --repo BackstageTalks/tbt-data --pattern feed.json --dir "$RUNNER_TEMP/mayo-source" --clobber
           DATA="$RUNNER_TEMP/mayo-source/feed.json" python - <<'PY'
