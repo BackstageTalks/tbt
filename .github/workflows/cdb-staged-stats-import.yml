@@ -336,8 +336,12 @@ jobs:
           fi
           check_args=()
           if [[ -n "${PRIMARY_REVALIDATION_SHA:-}" ]]; then
-            baseline_tag="blinq-primary-totals-baseline-${MATCHSTAT_TAG#blinq-primary-totals-pilot-}"
             asset="$(jq -er '.year_digests | keys | if length == 1 and (.[0] | test("^20[0-9]{2}$")) then "history-" + .[0] + ".parquet" else error("invalid year") end' "$root/primary/tennisapi-point-totals.json")"
+            baseline_tag="$MATCHSTAT_TAG"
+            original_metadata="$(gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$MATCHSTAT_TAG")"
+            if [[ "$(jq -er --arg asset "$asset" '[.assets[] | select(.name == $asset)] | length' <<< "$original_metadata")" == 0 ]]; then
+              baseline_tag="blinq-primary-totals-baseline-${MATCHSTAT_TAG#blinq-primary-totals-pilot-}"
+            fi
             gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$baseline_tag" |
               jq -e --arg tag "$baseline_tag" --arg asset "$asset" '
                 .tag_name == $tag and .draft == false and .immutable == true and
@@ -347,6 +351,7 @@ jobs:
             gh release download "$baseline_tag" -R "$TBT_DATA_REPOSITORY" \
               -p "$asset" -D "$root/primary/baseline" >/dev/null 2>&1
             check_args=(--baseline "$root/primary/baseline/$asset" --target-sha "$PRIMARY_REVALIDATION_SHA")
+            printf '%s\n' "$baseline_tag" > "$root/primary/baseline-tag.txt"
             echo "Validating exact original target rows against the newly pinned partition."
           fi
           python scripts/cdb_primary_point_totals_batch.py "$root/primary/tennisapi-point-totals.json" \
@@ -496,11 +501,16 @@ jobs:
           PY
           if [[ "$MATCHSTAT_SOURCE" == tennisapi_point_totals ]]; then
             cp "$root/matchstat-expected.json" "$root/evidence/source-summary.json"
+            baseline_evidence=""
+            if [[ -n "${PRIMARY_REVALIDATION_SHA:-}" ]]; then
+              baseline_evidence="$(cat "$root/primary/baseline-tag.txt")"
+            fi
             jq -n --arg batch "$MATCHSTAT_TAG" --arg sha "$MATCHSTAT_SHA" \
               --arg target "$PRIMARY_REVALIDATION_SHA" --arg dry_run "$MATCHSTAT_DRY_RUN" \
+              --arg baseline "$baseline_evidence" \
               '{source:"tennisapi1_verified_point_totals_v1", batch_tag:$batch, batch_sha256:$sha,
                 dry_run_id:$dry_run} + (if $target == "" then {} else {
-                baseline_tag:($batch | sub("^blinq-primary-totals-pilot-";"blinq-primary-totals-baseline-")),
+                baseline_tag:$baseline,
                 target_partition_sha256:$target} end)' \
               > "$root/evidence/source-provenance.json"
           fi
