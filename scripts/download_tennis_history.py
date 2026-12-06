@@ -594,9 +594,12 @@ def _extras_candidates(matches, start, end):
 
 
 
-def paid_statistics_scope(hourly_phase, include_itf="false"):
-    """Scheduled primary-phase paid statistics: 250+ only unless ITF is opted in."""
-    if hourly_phase == "primary" and str(include_itf).lower() != "true":
+def paid_statistics_scope(hourly_phase, include_itf="false", *, mode="statistics"):
+    """Scheduled primary-phase paid statistics: 250+ only unless ITF is opted in.
+
+    Only statistics mode is narrowed; extras keeps its own ITF ordering/cap.
+    """
+    if mode == "statistics" and hourly_phase == "primary" and str(include_itf).lower() != "true":
         return match_is_250_plus
     return match_is_250_plus_or_native_itf
 
@@ -724,7 +727,8 @@ def main():
     # the 2026-12-05/06 night probe returned 100/100 empty ITF responses. ITF
     # fixtures, results and the separate ITF staging path are unchanged.
     # BLINQ_PAID_STATS_INCLUDE_ITF=true restores the previous scope.
-    paid_scope = paid_statistics_scope(hourly_phase, os.getenv("BLINQ_PAID_STATS_INCLUDE_ITF", "false"))
+    paid_scope = paid_statistics_scope(hourly_phase, os.getenv("BLINQ_PAID_STATS_INCLUDE_ITF", "false"),
+                                       mode=args.mode)
 
     def eligible_rows_for_enrichment():
         return [
