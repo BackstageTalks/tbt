@@ -1,0 +1,7 @@
+# Matchstat: guarded private CDB input (#2160)
+
+- Main-only manual phase: download a named JSON asset from an immutable, verified private release; pin its SHA-256 and exact canonical year partition SHA-256. The private reviewed input contains canonical IDs only after external source pairing and validation. No API calls, raw public artifacts, scheduling, KPI or model changes.
+- A write requires a successful prior Matchstat dry run on the same workflow revision and the same input digest. Exact expected matches, values and years are inferred from the reviewed private payload and must agree with stage; unexpected rows, duplicates, existing values, or fields stop before publishing.
+- Reuses the existing global writer lock, independent checksummed immutable backup, canonical manifest compare-and-swap, persisted full read-back, and zero-addition second stage. The four totals are opt-in, integral and limited to this vetted input; ordinary legacy/ITF/C-040 routes are unchanged.
+- Local proof: seven synthetic preflight/routing tests, Python compile and YAML parse passed. This does not claim hosted CI or production write. The isolated data rehearsal and mismatch quarantine are reported as aggregates in #2160.
+- Rollback: disable use of the manual Matchstat input. If persisted read-back fails, stop other writers and restore only the changed partitions and manifests from the independently verified immutable private prewrite release through the existing guarded restore process. Never upload data to a public repository or artifacts.
