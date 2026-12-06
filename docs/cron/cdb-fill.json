@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "title": "BlinQ CDB fill (activation pending)",
+  "enabled_in_external_scheduler": false,
+  "schedule": {
+    "cron": "5 11-20 * * *",
+    "timezone": "Europe/Bratislava",
+    "dst_aware": true
+  },
+  "request": {
+    "method": "POST",
+    "url": "https://api.github.com/repos/BackstageTalks/tbt/dispatches",
+    "headers": {
+      "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "Content-Type": "application/json",
+      "Authorization": "Bearer <EXTERNAL_CRON_GITHUB_TOKEN>"
+    },
+    "json_body": {
+      "event_type": "blinq-cdb-fill-tick",
+      "client_payload": {
+        "lane": "atp_wta",
+        "max_requests": 1000,
+        "dry_run": true
+      }
+    },
+    "success_http_status": 204,
+    "timeout_seconds": 30
+  },
+  "workflow": ".github/workflows/cdb-fill.yml",
+  "additional_templates": [
+    {
+      "schedule": {
+        "cron": "30 23,1 * * *",
+        "timezone": "Europe/Bratislava",
+        "dst_aware": true
+      },
+      "client_payload": {
+        "lane": "atp_wta",
+        "max_requests": 1000,
+        "dry_run": true
+      }
+    },
+    {
+      "schedule": {
+        "cron": "35 15 * * *",
+        "timezone": "Europe/Bratislava",
+        "dst_aware": true
+      },
+      "client_payload": {
+        "lane": "itf",
+        "max_requests": 500,
+        "dry_run": true
+      }
+    }
+  ],
+  "notes": [
+    "Template only. Do not configure or enable a remote cron before acceptance, independent review and production activation.",
+    "Dry run reads private cache and CDB; it makes no provider calls and does not publish canonical data.",
+    "The existing hourly and morning workflows remain unchanged.",
+    "The final paid runner must reuse the shared quota clock, morning receipt, global writer lock and readback gates."
+  ]
+}
