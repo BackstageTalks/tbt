@@ -1,5 +1,5 @@
 name: BlinQ guarded staged stats import (NULL-only)
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.matchstat_batch_sha != '' && format('{0} {1} {2}', startsWith(inputs.matchstat_batch_tag, 'blinq-primary-totals-pilot-') && 'TennisAPI' || 'Matchstat', inputs.matchstat_mode, inputs.matchstat_batch_sha) || 'BlinQ guarded staged stats import' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.matchstat_batch_sha != '' && format('{0} {1} {2}{3}', startsWith(inputs.matchstat_batch_tag, 'blinq-primary-totals-pilot-') && 'TennisAPI' || 'Matchstat', inputs.matchstat_mode, inputs.matchstat_batch_sha, inputs.primary_revalidation_sha != '' && format(' against {0}', inputs.primary_revalidation_sha) || '') || 'BlinQ guarded staged stats import' }}
 
 on:
   pull_request:
@@ -44,6 +44,9 @@ on:
       matchstat_dry_run:
         description: Successful same-revision dry-run ID for this private batch write
         type: string
+      primary_revalidation_sha:
+        description: Optional target 2023+ year-partition SHA for exact original-row revalidation
+        type: string
   schedule:
     - cron: '0 8 * * *'
 
@@ -74,9 +77,10 @@ jobs:
           MATCHSTAT_SHA: ${{ inputs.matchstat_batch_sha }}
           MATCHSTAT_MODE: ${{ inputs.matchstat_mode }}
           MATCHSTAT_DRY_RUN: ${{ inputs.matchstat_dry_run }}
+          PRIMARY_REVALIDATION_SHA: ${{ inputs.primary_revalidation_sha }}
         run: |
           set -euo pipefail
-          if [[ -n "$MATCHSTAT_TAG$MATCHSTAT_SHA$MATCHSTAT_DRY_RUN" || "$MATCHSTAT_MODE" == write ]]; then
+          if [[ -n "$MATCHSTAT_TAG$MATCHSTAT_SHA$MATCHSTAT_DRY_RUN${PRIMARY_REVALIDATION_SHA:-}" || "$MATCHSTAT_MODE" == write ]]; then
             [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$ITF_MODE" == legacy ]]
             if [[ "$MATCHSTAT_TAG" =~ ^blinq-primary-totals-pilot-[1-9][0-9]{0,20}-[1-9][0-9]{0,9}$ ]]; then
               source=tennisapi_point_totals
@@ -85,6 +89,9 @@ jobs:
               source=matchstat
             fi
             [[ "$MATCHSTAT_SHA" =~ ^[0-9a-f]{64}$ ]]
+            if [[ -n "${PRIMARY_REVALIDATION_SHA:-}" ]]; then
+              [[ "$source" == tennisapi_point_totals && "$PRIMARY_REVALIDATION_SHA" =~ ^[0-9a-f]{64}$ ]]
+            fi
             if [[ "$MATCHSTAT_MODE" == write ]]; then
               [[ "$MATCHSTAT_DRY_RUN" =~ ^[1-9][0-9]{0,18}$ ]]
             else
@@ -177,6 +184,7 @@ jobs:
       MATCHSTAT_MODE: ${{ needs.route.outputs.mode }}
       MATCHSTAT_TAG: ${{ inputs.matchstat_batch_tag }}
       MATCHSTAT_SHA: ${{ inputs.matchstat_batch_sha }}
+      PRIMARY_REVALIDATION_SHA: ${{ inputs.primary_revalidation_sha }}
       PYTHONPATH: api:scripts
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
@@ -259,8 +267,10 @@ jobs:
           set -euo pipefail
           label=Matchstat
           if [[ "$MATCHSTAT_SOURCE" == tennisapi_point_totals ]]; then label=TennisAPI; fi
+          title="$label dry-run $MATCHSTAT_SHA"
+          if [[ -n "${PRIMARY_REVALIDATION_SHA:-}" ]]; then title+=" against $PRIMARY_REVALIDATION_SHA"; fi
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MATCHSTAT_DRY_RUN" |
-            jq -e --arg sha "$GITHUB_SHA" --arg title "$label dry-run $MATCHSTAT_SHA" '
+            jq -e --arg sha "$GITHUB_SHA" --arg title "$title" '
               .event == "workflow_dispatch" and .head_branch == "main" and
               .head_sha == $sha and .conclusion == "success" and
               .path == ".github/workflows/cdb-staged-stats-import.yml" and .display_title == $title
@@ -320,8 +330,23 @@ jobs:
             echo "Private TennisAPI batch download failed" >&2
             exit 1
           fi
+          check_args=()
+          if [[ -n "${PRIMARY_REVALIDATION_SHA:-}" ]]; then
+            baseline_tag="blinq-primary-totals-baseline-${MATCHSTAT_TAG#blinq-primary-totals-pilot-}"
+            asset="$(jq -er '.year_digests | keys | if length == 1 and (.[0] | test("^20[0-9]{2}$")) then "history-" + .[0] + ".parquet" else error("invalid year") end' "$root/primary/tennisapi-point-totals.json")"
+            gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$baseline_tag" |
+              jq -e --arg tag "$baseline_tag" --arg asset "$asset" '
+                .tag_name == $tag and .draft == false and .immutable == true and
+                ([.assets[] | select(.name == $asset and .size > 0 and .size <= 268435456)] | length == 1)
+              ' >/dev/null
+            mkdir -p "$root/primary/baseline"
+            gh release download "$baseline_tag" -R "$TBT_DATA_REPOSITORY" \
+              -p "$asset" -D "$root/primary/baseline" >/dev/null 2>&1
+            check_args=(--baseline "$root/primary/baseline/$asset" --target-sha "$PRIMARY_REVALIDATION_SHA")
+            echo "Validating exact original target rows against the newly pinned partition."
+          fi
           python scripts/cdb_primary_point_totals_batch.py "$root/primary/tennisapi-point-totals.json" \
-            "$MATCHSTAT_SHA" "$root/history" "$STAGED_INPUT" "$root/matchstat-expected.json"
+            "$MATCHSTAT_SHA" "$root/history" "$STAGED_INPUT" "$root/matchstat-expected.json" "${check_args[@]}"
 
       - name: Verify ITF source digests, identity and NULL-only preflight
         if: steps.request.outputs.itf == 'true'

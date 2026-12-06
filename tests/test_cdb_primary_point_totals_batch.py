@@ -83,3 +83,48 @@ def test_tennisapi_workflow_keeps_exact_routes_separate_from_public_artifacts():
     assert "verify_primary_pilot_archive.py --release" in workflow
     assert "env.MATCHSTAT_SOURCE != 'tennisapi_point_totals'" in workflow
     assert "source-provenance.json" in workflow
+
+
+def test_revalidation_accepts_only_unchanged_target_rows(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    old, new = tmp_path / "old.parquet", tmp_path / "new.parquet"
+    rows = [{"match_id": "target", "stats": TOTALS}]
+    write = lambda path, records: pq.write_table(pa.Table.from_pylist(records), path)
+    target = {"match_id": "target", "stats_json": "{}"}
+    write(old, [target, {"match_id": "other", "stats_json": "{}"}])
+    write(new, [target, {"match_id": "other", "stats_json": '{"a":1}'}])
+    batch.compare_pinned_rows(old, new, rows)
+    write(new, [{"match_id": "target", "stats_json": '{"a":1}'}])
+    with pytest.raises(ValueError, match="target rows changed"):
+        batch.compare_pinned_rows(old, new, rows)
+    write(new, [target, target])
+    with pytest.raises(ValueError, match="Duplicate"):
+        batch.compare_pinned_rows(old, new, rows)
+    write(new, [{"match_id": "other", "stats_json": "{}"}])
+    with pytest.raises(ValueError, match="Missing"):
+        batch.compare_pinned_rows(old, new, rows)
+
+
+def test_revalidation_requires_both_exact_partition_hashes(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    old = tmp_path / "baseline.parquet"
+    new = tmp_path / "history-2023.parquet"
+    rows = [{"match_id": "target", "stats": TOTALS}]
+    target = {"match_id": "target", "stats_json": "{}"}
+    pq.write_table(pa.Table.from_pylist([target]), old)
+    pq.write_table(pa.Table.from_pylist([target, {"match_id": "other", "stats_json": "{}"}]), new)
+    source = tmp_path / "tennisapi-point-totals.json"
+    source.write_text(json.dumps({"source": batch.SOURCE, "year_digests": {"2023": digest(old)}, "rows": rows}))
+    sha = digest(source)
+    (tmp_path / "SHA256SUMS").write_text(f"{sha}  tennisapi-point-totals.json\n")
+    with pytest.raises(ValueError, match="year changed"):
+        batch.read_batch(source, sha, tmp_path)
+    assert batch.read_batch(source, sha, tmp_path, baseline=old, target_sha=digest(new)) == (2023, rows)
+    with pytest.raises(ValueError, match="pin mismatch"):
+        batch.read_batch(source, sha, tmp_path, baseline=old, target_sha=digest(old))
+    with pytest.raises(ValueError, match="pin mismatch"):
+        batch.read_batch(source, sha, tmp_path, baseline=new, target_sha=digest(new))
