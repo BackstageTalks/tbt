@@ -15,21 +15,62 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       CDB_REPO: BackstageTalks/tbt-data
       PYTHONPATH: .:api:scripts
       REQUEST: .github/cdb-bp-opponent-2023-24-request.json
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Mint scoped research App token
+        id: research_refresh_1
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_1.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Require one-shot exact operator approved current-CDB request
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test "$(gh repo view "$CDB_REPO" --json visibility -q .visibility)" = PRIVATE
           python - <<'PY'
           import json,os,re
@@ -46,6 +87,22 @@ jobs:
           PY
           python -m pip install --disable-pip-version-check pandas pyarrow pydantic numpy pytest
           python -m pytest -q tests/test_audit_cdb_bp_opponent_nulls.py tests/test_offline_linked_serve_return_importer.py tests/test_offline_exact_cdb_write.py tests/test_cdb_global_writer_lock.py
+      - name: Mint scoped research App token
+        id: research_refresh_2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_2.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: SHA-stable all-78 partition CDB snapshot and reproducible exact native dry-run
         run: |
           set -euo pipefail
@@ -77,11 +134,43 @@ jobs:
               raise SystemExit("PINNED_CDB_NATIVE_NULL_DELTA_DRIFT__NO_WRITE")
           print("BP_NATIVE_EXACT_DRYRUN_CONFIRMED",r["matches"],r["cells"])
           PY
+      - name: Mint scoped research App token
+        id: research_refresh_3
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_3.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Acquire cross-repository global CDB writer lock
         run: |
           set -euo pipefail
           python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200
           python scripts/cdb_global_writer_lock.py verify
+      - name: Mint scoped research App token
+        id: research_refresh_4
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_4.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Verify remote CAS and preserve private original backup plus source stage
         run: |
           set -euo pipefail
@@ -119,6 +208,22 @@ jobs:
           gh release download "$tag" -R "$CDB_REPO" -D work/backup-readback
           (cd work/backup-readback && sha256sum --check SHA256SUMS)
           echo BP_PRIVATE_PREWRITE_BACKUP_SHA_READBACK_VERIFIED
+      - name: Mint scoped research App token
+        id: research_refresh_5
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_5.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Original native NULL-only exact-stats importer and exhaustive local readback
         run: |
           set -euo pipefail
@@ -143,6 +248,22 @@ jobs:
               raise SystemExit("BP_NATIVE_LOCAL_FULL_YEAR_READBACK_FAILED")
           print("BP_NATIVE_LOCAL_READBACK_PASS",r["matches"],r["cells"])
           PY
+      - name: Mint scoped research App token
+        id: research_refresh_6
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_6.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Existing release-store manifest-CAS protected publication
         run: |
           set -euo pipefail
@@ -164,6 +285,22 @@ jobs:
                                after/"history_manifest.json"],before_upload=cas)
           print("BP_CDB_PRODUCTION_PUBLISHED_UNDER_GLOBAL_CAS")
           PY
+      - name: Mint scoped research App token
+        id: research_refresh_7
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_7.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Independent production CDB readback all rows and same-stage idempotence
         run: |
           set -euo pipefail
@@ -202,6 +339,24 @@ jobs:
           PY
           tag="blinq-bp-cdb-prewrite-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           gh release upload "$tag" work/qa/production-verified.json -R "$CDB_REPO"
+      - name: Mint scoped research App token
+        id: research_refresh_8
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_8.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Release lock only if owned by this run
         if: always()
         run: python scripts/cdb_global_writer_lock.py release --if-held

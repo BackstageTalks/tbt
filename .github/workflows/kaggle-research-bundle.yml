@@ -56,11 +56,36 @@ jobs:
     timeout-minutes: 240
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       REQUEST_FILE: .github/kaggle-research-bundle-request.json
 
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
 
       - name: Resolve controlled mode
@@ -90,6 +115,22 @@ jobs:
           cache: pip
           cache-dependency-path: api/requirements-train.txt
 
+      - name: Mint scoped research App token
+        id: research_refresh_1
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_1.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Install and test
         run: |
           set -euo pipefail
@@ -97,7 +138,7 @@ jobs:
           python -m pip install --retries 8 --timeout 60 -r api/requirements-train.txt pytest
           python -m compileall -q scripts/integrate_kaggle_research_bundle.py
           python -m pytest tests/test_kaggle_research_bundle.py -q
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = "PRIVATE"
 
       - name: Download and verify four exact Kaggle archives
@@ -136,6 +177,22 @@ jobs:
           test "$(python -c 'import csv; print(sum(1 for _ in csv.DictReader(open(".cache/tbt/kaggle-research/wimbledon_2024/source/wimbledon_2024_match_level.csv",encoding="utf-8-sig"))))')" = "252"
           echo "LIVE_POINTS=$live_points" >> "$GITHUB_ENV"
 
+      - name: Mint scoped research App token
+        id: research_refresh_2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_2.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Download checksum-verified canonical history
         run: |
           set -euo pipefail
@@ -159,6 +216,22 @@ jobs:
             --wimbledon-matches .cache/tbt/kaggle-research/wimbledon_2024/source/wimbledon_2024_match_level.csv \
             --out-dir .cache/tbt/kaggle-research/out
 
+      - name: Mint scoped research App token
+        id: research_refresh_3
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_3.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Validate bundle report
         run: |
           set -euo pipefail
@@ -186,6 +259,24 @@ jobs:
           test "$(jq -r '.wimbledon_2024.counts.match_sidecar_rows // 0' "$r")" -gt 0
           test "$(jq -r '.wimbledon_2024.counts.point_sidecar_rows // 0' "$r")" -gt 0
 
+      - name: Mint scoped research App token
+        id: research_refresh_4
+        if: ${{ steps.mode.outputs.mode == 'write' }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ steps.mode.outputs.mode == 'write' }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_4.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Publish private sidecar release
         if: ${{ steps.mode.outputs.mode == 'write' }}
         run: |
@@ -203,6 +294,24 @@ jobs:
           cp .cache/tbt/kaggle-research/out/report.json /tmp/kaggle-research-report.json
           gh release upload "$tag" /tmp/kaggle-research-report.json -R "$TBT_DATA_REPOSITORY" --clobber
 
+      - name: Mint scoped research App token
+        id: research_refresh_5
+        if: ${{ steps.mode.outputs.mode == 'write' }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ steps.mode.outputs.mode == 'write' }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_5.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Read back release and verify checksums
         if: ${{ steps.mode.outputs.mode == 'write' }}
         run: |
@@ -213,6 +322,24 @@ jobs:
           gh release download "$tag" -R "$TBT_DATA_REPOSITORY" -D .cache/tbt/kaggle-research/readback
           python -c 'import json,hashlib; from pathlib import Path; r=json.loads(Path(".cache/tbt/kaggle-research/out/report.json").read_text()); root=Path(".cache/tbt/kaggle-research/readback"); bad=[]; [(bad.append(f["name"]) if (not (root/f["name"]).is_file() or hashlib.sha256((root/f["name"]).read_bytes()).hexdigest()!=f["sha256"]) else None) for f in r["files"]]; assert not bad, f"sidecar checksum mismatch: {bad}"; print(json.dumps({"verified_files":len(r["files"])},indent=2))'
 
+      - name: Mint scoped research App token
+        id: research_refresh_6
+        if: ${{ steps.mode.outputs.mode == 'write' }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ steps.mode.outputs.mode == 'write' }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_6.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Persist integration audit and update four backup manifests
         if: ${{ steps.mode.outputs.mode == 'write' }}
         run: |
@@ -263,6 +390,24 @@ jobs:
           update_manifest "backup/kaggle/2026-10-07/oliviersportsdata_tennis-grand-slam-pinnacle-pure/manifest.json" "pinnacle_sample"
           update_manifest "backup/kaggle/2026-10-07/rewantbhriguvanshi_wimbledon-2024-point-and-match-level-statistics/manifest.json" "wimbledon_2024"
 
+      - name: Mint scoped research App token
+        id: research_refresh_7
+        if: ${{ steps.mode.outputs.mode == 'write' }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ steps.mode.outputs.mode == 'write' }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_7.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Verify persisted manifest readback
         if: ${{ steps.mode.outputs.mode == 'write' }}
         run: |
