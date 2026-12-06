@@ -16,6 +16,13 @@ on:
         default: '12'
         required: true
         type: string
+      cohort:
+        description: Compare only one independently chosen season
+        default: current
+        type: choice
+        options:
+          - current
+          - '2023'
       preflight_only:
         description: Read-only test of private GitHub access; no provider calls
         default: false
@@ -65,6 +72,7 @@ jobs:
           BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
           BLINQ_SHARED_API_BUDGET_PURPOSE: history
           BLINQ_PROVIDER_REQUEST_RESERVE: '500'
+          SAMPLE_COHORT: ${{ inputs.cohort }}
           MAX_REQUESTS: ${{ inputs.max_requests }}
         run: |
           set -euo pipefail
@@ -72,7 +80,7 @@ jobs:
           repo=BackstageTalks/tbt-data
           root="$(mktemp -d "$RUNNER_TEMP/primary-points.XXXXXX")"
           python scripts/download_stable_cdb.py --repository "$repo" --out "$root/history" --report "$root/snapshot.json"
-          python scripts/plan_primary_point_totals.py --history-dir "$root/history" --collect "$MAX_REQUESTS" --private-stage "$root/tennisapi-point-totals.json"
+          python scripts/plan_primary_point_totals.py --history-dir "$root/history" --collect "$MAX_REQUESTS" --cohort "$SAMPLE_COHORT" --private-stage "$root/tennisapi-point-totals.json"
           if [[ -s "$root/tennisapi-point-totals.json" ]]; then
             # This is isolated source evidence, never the canonical CDB release.
             tag="blinq-primary-totals-pilot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"

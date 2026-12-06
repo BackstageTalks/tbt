@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -14,7 +14,7 @@ from _bootstrap import ROOT  # noqa: F401
 from tbt.data.history_snapshot import load_partitions
 from tbt.errors import ProviderError
 from tbt.providers.budget import RequestBudgetExceeded
-from tbt.providers.statistics import parse_statistics
+from tbt.providers.statistics import ConflictingStatisticsError, NoSupportedStatisticsError, parse_statistics
 from tbt.services.statistics_enrichment import _same_canonical_stat
 from tbt.services.statistics_gapfill import event_id, identity_quarantined, recent_score_identity_conflict
 from tbt.tour_scope import match_is_250_plus
@@ -67,31 +67,66 @@ def plan(matches, now):
                                            -x[0].scheduled_at.timestamp(), str(x[0].match_id)))
 
 
-def stage_one(match, snapshot_identity, payload):
+def select_cohort(candidates, year):
+    """Alternate tours and favor distinct tournaments before a repeat."""
+    groups = defaultdict(dict)
+    for candidate in candidates:
+        match = candidate[0]
+        if match.scheduled_at.year == year:
+            tour = str(match.tour)
+            tournament = str(match.tournament or "").strip().casefold()
+            groups[tour].setdefault(tournament, deque()).append(candidate)
+    tours = {tour: deque(tournaments.values()) for tour, tournaments in sorted(groups.items())}
+    while tours:
+        for tour in list(tours):
+            tournaments = tours[tour]
+            matches = tournaments.popleft()
+            yield matches.popleft()
+            if matches:
+                tournaments.append(matches)
+            if not tournaments:
+                del tours[tour]
+
+
+def stage_one(match, snapshot_identity, payload, rejection_counts=None):
     """Return only exact cross-checked NULL cells; never mutate the match."""
-    if not isinstance(payload, dict):
+    def reject(reason):
+        if rejection_counts is not None:
+            rejection_counts[reason] += 1
         return {}
+
+    if not isinstance(payload, dict):
+        return reject("invalid_envelope")
+    if not payload:
+        return reject("empty_json")
     claimed = payload.get("eventId", payload.get("event_id"))
     if claimed is not None and str(claimed) != snapshot_identity[0]:
-        return {}
+        return reject("event_identity_mismatch")
     try:
         stats = parse_statistics(payload, home_is_player1=snapshot_identity[1])
+    except NoSupportedStatisticsError:
+        return reject("unsupported_statistics")
+    except ConflictingStatisticsError:
+        return reject("provider_stat_conflict")
     except ProviderError:
-        return {}
+        return reject("unusable_statistics")
     if not FIELDS <= stats.keys():
-        return {}
+        return reject("missing_point_totals")
     old = match.stats or {}
     controls = {k for k in CONTROLS if old.get(k) is not None and stats.get(k) is not None}
-    if len(controls) < 4 or any(not _same_canonical_stat(k, old[k], stats[k]) for k in controls):
-        return {}
+    if len(controls) < 4:
+        return reject("insufficient_overlap")
+    if any(not _same_canonical_stat(k, old[k], stats[k]) for k in controls):
+        return reject("canonical_control_conflict")
     if any(old.get(k) is not None and old[k] != stats[k] for k in FIELDS):
-        return {}
+        return reject("canonical_total_conflict")
     for a,b in (("p1_service_points_total","p2_return_points_total"),
                 ("p2_service_points_total","p1_return_points_total")):
         x = stats[a]
         if not (type(x) in (float,int) and x > 0 and x == int(x) and x == stats[b]):
-            return {}
-    return {k:int(stats[k]) for k in sorted(FIELDS) if old.get(k) is None}
+            return reject("nonconserved_totals")
+    values = {k:int(stats[k]) for k in sorted(FIELDS) if old.get(k) is None}
+    return values or reject("no_null_fields")
 
 
 def recent_pilot_ids(archive, now, workflow):
@@ -126,6 +161,8 @@ def collect(candidates, client, limit, now, deadline, *, recently_attempted=froz
         raise ValueError("Primary pilot limit must be 1..24")
     report = Counter()
     staged = []
+    rejections = Counter()
+    by_tour = Counter()
     misses = 0
     for match, identity, _ in candidates:
         if client.attempts >= limit:
@@ -147,15 +184,22 @@ def collect(candidates, client, limit, now, deadline, *, recently_attempted=froz
         if response.status_code not in (200, 204, 404):
             report["unexpected_http_stop"] += 1
             break
+        tour = str(match.tour)
+        if tour in {"atp", "wta"}:
+            by_tour[f"{tour}_responses"] += 1
         updates = {}
         if response.status_code == 200:
             try:
-                updates = stage_one(match, identity, response.json())
+                updates = stage_one(match, identity, response.json(), rejections)
             except ValueError:
-                report["invalid_json"] += 1
+                rejections["invalid_json"] += 1
+        else:
+            rejections["http_no_statistics"] += 1
         if updates:
             staged.append({"match_id": str(match.match_id), "stats": updates})
             report["new_values"] += len(updates)
+            if tour in {"atp", "wta"}:
+                by_tour[f"{tour}_new_values"] += len(updates)
             misses = 0
         else:
             report["no_accepted_values"] += 1
@@ -165,7 +209,7 @@ def collect(candidates, client, limit, now, deadline, *, recently_attempted=froz
                 break
     report["provider_calls"] = client.attempts
     report["accepted_matches"] = len(staged)
-    return staged, dict(report)
+    return staged, {**report, "sample_by_tour": dict(by_tour), "rejections": dict(rejections)}
 
 
 def paid_window(now):
@@ -197,6 +241,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--history-dir", type=Path, required=True)
     parser.add_argument("--collect", type=int)
+    parser.add_argument("--cohort", choices=("current", "2023"), default="current")
     parser.add_argument("--private-stage", type=Path)
     parsed = parser.parse_args()
     matches = load_partitions(parsed.history_dir)
@@ -219,8 +264,9 @@ def main():
         except Exception:
             raise SystemExit("Private usage history unavailable; no API call") from None
         deadline = paid_window(datetime.now(timezone.utc))
-        # Bind the pilot to one season and prioritize fully verified identities.
-        choices = [c for c in eligible if c[0].scheduled_at.year == now.year]
+        year = now.year if parsed.cohort == "current" else int(parsed.cohort)
+        choices = list(select_cohort(eligible, year))
+        report.update(sample_year=year, sample_candidate_pool=len(choices))
         with GuardedRapidApiHttp(os.environ["RAPIDAPI_KEY"], "tennisapi1.p.rapidapi.com") as client:
             if client._usage_spool is None:
                 raise SystemExit("Private usage spool not initialized; no API call")
@@ -230,12 +276,12 @@ def main():
             )
         report.update(sampled)
         if rows:
-            part = parsed.history_dir / f"history-{now.year}.parquet"
+            part = parsed.history_dir / f"history-{year}.parquet"
             with part.open("rb") as stream:
                 fingerprint = hashlib.file_digest(stream, "sha256").hexdigest()
             with parsed.private_stage.open("x", encoding="utf-8") as handle:
                 json.dump({"source": "tennisapi1_verified_point_totals_v1",
-                           "year_digests": {str(now.year): fingerprint}, "rows": rows}, handle,
+                           "year_digests": {str(year): fingerprint}, "rows": rows}, handle,
                           sort_keys=True, allow_nan=False)
     print(json.dumps(report, sort_keys=True))
 
