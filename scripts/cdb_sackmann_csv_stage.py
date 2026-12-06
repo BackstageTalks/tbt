@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Sackmann 2016–26 singles: private deterministic NULL-only staging and local rehearsal.
 
-No remote publication, model updates, provider calls or new canonical identities.
-The persistent external_ids sidecar is proposed privately; promotion requires the
-existing reviewed canonical writer. Public output is aggregate counts only.
+Private staging and rehearsal use existing canonical IDs. Publication delegates to
+the existing guarded release writer and verifies an independent live readback.
 """
 from __future__ import annotations
 
@@ -30,10 +29,11 @@ from tbt.services.statistics_gapfill import event_id, identity_quarantined
 
 SOURCE_COMMIT = "83733587353df8a41f2fd4f516147d5aa83f5a8d"
 SOURCE_REPOSITORY = "Aneeshers/tennis-sackmann-archive"
-PILOT_SHA = {
-    "wta/wta_matches_qual_itf_2025.csv": "af1b439684a55ae0f7cb42ed5da2b11985f08dac50ac68c06da4faa3ffe19da7",
-    "wta/wta_matches_qual_itf_2026.csv": "62465a7d07e35d79ef34000e40c6e73237f4d0d55483aa2ef1cb77c49adabac1",
-}
+PILOT_PATHS = (
+    "wta/wta_matches_qual_itf_2025.csv",
+    "wta/wta_matches_qual_itf_2026.csv",
+)
+SOURCE_PINS = Path(__file__).with_name("sackmann_source_sha256.json")
 FAMILIES = {"atp": ("", "qual_chall_", "futures_"), "wta": ("", "qual_itf_")}
 POLICY = "sackmann_verified_csv_null_only_v1"
 
@@ -55,8 +55,8 @@ def source_manifest(root):
     paths = source_files(root) + [root / tour / f"{tour}_players.csv" for tour in FAMILIES]
     paths += [root / "LICENSE", root / "README.md"] + [root / t / "UPSTREAM_README.md" for t in FAMILIES]
     hashes = {p.relative_to(root).as_posix(): digest(p) for p in paths}
-    if any(hashes.get(k) != v for k, v in PILOT_SHA.items()):
-        raise ValueError("owner_pilot_sha_mismatch")
+    if hashes != json.loads(SOURCE_PINS.read_text(encoding="utf-8")):
+        raise ValueError("source_asset_sha_mismatch")
     # SHA pins every source asset, including the two player tables.
     return {"repository": SOURCE_REPOSITORY, "commit": SOURCE_COMMIT,
             "upstream": ["https://github.com/JeffSackmann/tennis_atp", "https://github.com/JeffSackmann/tennis_wta"],
@@ -108,13 +108,14 @@ def read_sources(root, paths, manifest):
                 signature = (row, tuple(extras or []), invalid)
                 if key not in grouped:
                     grouped[key] = {"row": row, "tour": tour, "key": key, "origins": [origin],
-                                    "signature": signature, "conflict": False, "invalid": invalid}
+                                    "signatures": [signature], "conflict": False, "invalid": invalid}
                 else:
                     first = grouped[key]
                     first["origins"].append(origin)
-                    if first["signature"] == signature:
+                    if signature in first["signatures"]:
                         counts["identical_duplicate_rows"] += 1
                     else:
+                        first["signatures"].append(signature)
                         first["conflict"] = True
     counts["unique_source_matches"] = len(grouped) + len(rejects)
     clean = []
@@ -123,7 +124,7 @@ def read_sources(root, paths, manifest):
             rejects.append({"reason": "conflicting_duplicate" if value["conflict"] else "malformed_csv_row",
                             "source_key": value["key"], "origins": value["origins"]})
         else:
-            value.pop("signature")
+            value.pop("signatures")
             clean.append(value)
     return clean, rejects, counts
 
@@ -418,6 +419,11 @@ def plan(root, history, profiles_path, paths, manifest, existing):
     from tbt.data.history_snapshot import load_partitions
     from recover_cdb_opponent_service_rates import _sha, _storage
     clean, rejects, counts = read_sources(root, paths, manifest)
+    counts["source_matches_with_statistics"] = sum(
+        any(item["row"].get(f"{side}_{field}") for side in ("w", "l")
+            for field in ("ace", "df", "svpt", "1stIn", "1stWon", "2ndWon", "SvGms", "bpSaved", "bpFaced"))
+        for item in clean
+    )
     players = read_players(root, manifest)
     required = {(item["tour"], str(item["row"].get(k) or "").strip())
                 for item in clean for k in ("winner_id", "loser_id") if item["row"].get(k)}
@@ -455,6 +461,7 @@ def plan(root, history, profiles_path, paths, manifest, existing):
         else:
             matched[str(m.match_id)].append((m,item))
     stage, fields, groups, conflicts = [], Counter(), Counter(), Counter()
+    season_totals = defaultdict(Counter)
     for mid, entries in sorted(matched.items()):
         if len(entries) != 1:
             for m,item in entries:
@@ -463,6 +470,8 @@ def plan(root, history, profiles_path, paths, manifest, existing):
         m,item = entries[0]
         counts["matched"] += 1
         row = item["row"]
+        season = Path(item["origins"][0]["file"]).stem[-4:]
+        season_totals[season]["matched"] += 1
         try:
             incoming = source_statistics(row,winner_is_p1=mapped[(item["tour"],str(row["winner_id"]).strip())] == str(m.player1_id))
             adds, bad = additions(m.stats or {},incoming)
@@ -477,6 +486,7 @@ def plan(root, history, profiles_path, paths, manifest, existing):
         if not adds:
             counts["matched_no_new_fields"] += 1
             continue
+        season_totals[season]["new_stat_values"] += len(adds)
         fields.update(adds.keys())
         groups.update(REGISTRY[k].report for k in adds)
         stage.append({"schema":1,"policy":POLICY,"match_id":mid,"utc_year":m.scheduled_at.astimezone(timezone.utc).year,
@@ -487,12 +497,18 @@ def plan(root, history, profiles_path, paths, manifest, existing):
     counts["new_stat_values"] = sum(fields.values())
     counts["canonical_rows_checked"] = len(ids)
     reasons = Counter(r["reason"] for r in rejects)
+    counts["quarantined_matches"] = len(rejects)
+    for rejected in rejects:
+        season = Path(rejected["origins"][0]["file"]).stem[-4:]
+        season_totals[season]["quarantine"] += 1
     report = {"schema":1,"state":"READ_ONLY_NOT_WRITE_AUTHORIZED","counts":dict(counts),
               "matched_ratio": n/total if total else 0,
               "conflict_match_ratio": c/n if n else 0,
               "quality_gate": bool(total and n/total >= .8 and n and c/n < .01),
               "quarantine_reasons":dict(reasons),"player_quarantine_reasons":dict(Counter(map_reasons.values())),
               "new_fields":dict(fields),"new_groups":dict(groups),"conflict_fields":dict(conflicts),
+              "by_season":{season:dict(season_totals[season])
+                           for season in sorted({path.stem[-4:] for path in paths})},
               "provider_requests":0,"production_mutated":False,"write_authorized":False}
     return stage,table,rejects,report
 
@@ -551,7 +567,7 @@ def main():
         raise SystemExit("player_profile_sha_mismatch")
     a.out.mkdir(parents=True,exist_ok=False)
     manifest = source_manifest(a.source)
-    paths = [a.source/k for k in PILOT_SHA] if a.scope == "pilot" else [p for p in source_files(a.source) if p.stem.endswith(a.scope)]
+    paths = [a.source/k for k in PILOT_PATHS] if a.scope == "pilot" else [p for p in source_files(a.source) if p.stem.endswith(a.scope)]
     external = read_rows(a.external_ids)
     stage,table,rejects,report = plan(a.source,a.history,a.profiles,paths,manifest,external)
     report.update(rehearse(a.history,a.out/"rehearsal",stage))

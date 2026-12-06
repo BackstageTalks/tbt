@@ -6,7 +6,7 @@ import hashlib
 import pytest
 
 from cdb_sackmann_csv_stage import (
-    read_sources, resolve_players, match_source, canonical_score, SOURCE_COMMIT,
+    read_sources, resolve_players, match_source, canonical_score, source_manifest,
 )
 from tbt.data.sackmann_stats import source_statistics, source_score, additions
 
@@ -100,3 +100,84 @@ def test_score_window_orientation_and_missing(tmp_path):
     assert source_score(dict(r,score="6-2 4-1 RET")) is None
     assert source_score(dict(r,score="6-2 4-1")) is None
     assert source_score(dict(r,score="6-2 6-1 6-0")) is None
+
+
+def test_source_commit_does_not_authorize_modified_bytes(tmp_path, monkeypatch):
+    import cdb_sackmann_csv_stage as stage
+
+    pins = {}
+    files = stage.source_files(tmp_path) + [
+        tmp_path / tour / name for tour in stage.FAMILIES
+        for name in (f"{tour}_players.csv", "UPSTREAM_README.md")
+    ] + [tmp_path / "LICENSE", tmp_path / "README.md"]
+    for path in files:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("pinned", encoding="utf-8")
+        pins[path.relative_to(tmp_path).as_posix()] = stage.digest(path)
+    pin_file = tmp_path / "pins.json"
+    stage.dump_json(pin_file, pins)
+    monkeypatch.setattr(stage, "SOURCE_PINS", pin_file)
+    monkeypatch.setattr(stage.subprocess, "check_output", lambda *a, **k: stage.SOURCE_COMMIT)
+    assert source_manifest(tmp_path)["sha256"] == pins
+    files[0].write_text("modified", encoding="utf-8")
+    with pytest.raises(ValueError, match="source_asset_sha_mismatch"):
+        source_manifest(tmp_path)
+
+
+def test_failed_pilot_cannot_reach_publisher(tmp_path, monkeypatch):
+    import cdb_sackmann_publish as publication
+    from cdb_sackmann_csv_stage import dump_json, digest
+
+    history = tmp_path / "history"
+    history.mkdir()
+    bundle = history / publication.BUNDLE
+    dump_json(bundle, {"files": {}})
+    staged = tmp_path / "stage"
+    staged.mkdir()
+    dump_json(staged / "report.json", {
+        "canonical_manifest_sha256": digest(bundle), "scope": "pilot", "quality_gate": False,
+    })
+    monkeypatch.setattr(publication, "verify", lambda *args: None)
+    with pytest.raises(RuntimeError, match="Pilot thresholds"):
+        publication.publish(history, staged, tmp_path / "persisted")
+
+
+def test_publication_compares_manifest_before_commit(tmp_path, monkeypatch):
+    import cdb_sackmann_publish as publication
+    from cdb_sackmann_csv_stage import dump_json, dump_rows, digest
+
+    history = tmp_path / "history"
+    history.mkdir()
+    manifest = history / publication.BUNDLE
+    dump_json(manifest, {"files": {}})
+    dump_json(history / "history_manifest.json", {"years": {}})
+    staged = tmp_path / "stage"
+    staged.mkdir()
+    (staged / "rehearsal").mkdir()
+    dump_rows(staged / "external_ids.jsonl", [{"source": "sackmann:wta"}])
+    dump_rows(staged / "stage.jsonl", [])
+    dump_json(staged / "report.json", {
+        "canonical_manifest_sha256": digest(manifest), "scope": "pilot", "quality_gate": True,
+        "local_rehearsal_new_values": 0, "local_second_run_new_values": 0,
+    })
+    events = []
+
+    class Store:
+        def __init__(self, repository, tag, directory, *, require_existing):
+            self.directory = directory
+
+        def _download_asset(self, name):
+            dump_json(self.directory / name, {"files": {"concurrent": {}}})
+
+        def upload_bundle(self, paths, *, before_upload):
+            before_upload()
+            events.append("committed")
+
+    monkeypatch.setattr(publication, "ReleaseStore", Store)
+    monkeypatch.setattr(publication, "verify", lambda *args: None)
+    monkeypatch.setattr(publication, "backup", lambda *args: events.append("verified backup"))
+    monkeypatch.setenv("GITHUB_RUN_ID", "123")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    with pytest.raises(RuntimeError, match="changed before publication"):
+        publication.publish(history, staged, tmp_path / "persisted")
+    assert events == ["verified backup"]
