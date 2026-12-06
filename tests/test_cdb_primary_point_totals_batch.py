@@ -1,0 +1,85 @@
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+
+import pytest
+
+from scripts import cdb_primary_point_totals_batch as batch
+from scripts.cdb_matchstat_batch import digest
+from tests.test_plan_primary_point_totals import match
+
+
+NOW = datetime(2026, 12, 6, tzinfo=timezone.utc)
+TOTALS = {"p1_service_points_total": 78, "p2_return_points_total": 78,
+          "p2_service_points_total": 53, "p1_return_points_total": 53}
+
+
+def fixture_match(i="42"):
+    m = match(i)
+    m.scheduled_at = m.scheduled_at.replace(year=2023)
+    return m
+
+
+def test_private_batch_readback_enforces_source_asset_checksum_and_year(tmp_path):
+    part = tmp_path / "history-2023.parquet"
+    part.write_bytes(b"synthetic pinned partition")
+    source = tmp_path / "tennisapi-point-totals.json"
+    manifest = tmp_path / "SHA256SUMS"
+    doc = {"source": batch.SOURCE, "year_digests": {"2023": digest(part)},
+           "rows": [{"match_id": "42", "stats": TOTALS}]}
+
+    def write():
+        source.write_text(json.dumps(doc), encoding="utf-8")
+        sha = digest(source)
+        manifest.write_text(f"{sha}  tennisapi-point-totals.json" + chr(10), encoding="ascii")
+        return sha
+
+    sha = write()
+    assert batch.read_batch(source, sha, tmp_path) == (2023, doc["rows"])
+    manifest.write_text("invalid", encoding="ascii")
+    with pytest.raises(ValueError, match="checksum manifest"):
+        batch.read_batch(source, sha, tmp_path)
+    doc["source"] = "matchstat_draws_v1"
+    with pytest.raises(ValueError, match="source schema"):
+        batch.read_batch(source, write(), tmp_path)
+    doc["source"] = batch.SOURCE
+    sha = write()
+    part.write_bytes(b"drift")
+    with pytest.raises(ValueError, match="source year changed"):
+        batch.read_batch(source, sha, tmp_path)
+
+
+def test_primary_point_batch_revalidates_exact_identity_and_no_overwrite():
+    m = fixture_match()
+    rows = [{"match_id": "42", "stats": TOTALS.copy()}]
+    kept, proof = batch.validate_rows(2023, rows, [m], NOW)
+    assert kept == rows and proof == {"staged_matches": 1, "new_stat_values": 4,
+              "changed_years": [2023], "source": batch.SOURCE}
+    assert not (set(m.stats) & TOTALS.keys())
+    m.stats["p1_return_points_total"] = 53
+    with pytest.raises(ValueError, match="overwrite"):
+        batch.validate_rows(2023, rows, [m], NOW)
+    del m.stats["p1_return_points_total"]
+    rows[0]["stats"]["p2_return_points_total"] = 77
+    with pytest.raises(ValueError, match="do not reconcile"):
+        batch.validate_rows(2023, rows, [m], NOW)
+    rows[0]["stats"]["p2_return_points_total"] = 78
+    with pytest.raises(ValueError, match="Ambiguous"):
+        batch.validate_rows(2023, rows, [m, fixture_match()], NOW)
+    other = fixture_match("43")
+    other.provider_payload = m.provider_payload
+    with pytest.raises(ValueError, match="identity no longer exact"):
+        batch.validate_rows(2023, rows, [m, other], NOW)
+    with pytest.raises(ValueError, match="identity no longer exact"):
+        batch.validate_rows(2024, rows, [m], NOW)
+
+
+def test_tennisapi_workflow_keeps_exact_routes_separate_from_public_artifacts():
+    workflow = (Path(__file__).resolve().parents[1]
+                / ".github/workflows/cdb-staged-stats-import.yml").read_text(encoding="utf-8")
+    assert "source=tennisapi_point_totals" in workflow
+    assert "label=TennisAPI" in workflow
+    assert "cdb_primary_point_totals_batch.py" in workflow
+    assert "verify_primary_pilot_archive.py --release" in workflow
+    assert "env.MATCHSTAT_SOURCE != 'tennisapi_point_totals'" in workflow
+    assert "source-provenance.json" in workflow
