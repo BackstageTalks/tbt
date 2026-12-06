@@ -4,7 +4,9 @@ on:
     paths:
       - '.github/workflows/tennisapi-point-totals-pilot.yml'
       - 'scripts/plan_primary_point_totals.py'
+      - 'scripts/verify_primary_pilot_archive.py'
       - 'tests/test_plan_primary_point_totals.py'
+      - 'tests/test_verify_primary_pilot_archive.py'
       - 'tests/test_api_usage_ledger.py'
       - 'api/tbt/providers/api_usage_ledger.py'
   workflow_dispatch:
@@ -14,6 +16,10 @@ on:
         default: '12'
         required: true
         type: string
+      preflight_only:
+        description: Read-only test of private GitHub access; no provider calls
+        default: false
+        type: boolean
 permissions:
   contents: read
   actions: read
@@ -43,9 +49,14 @@ jobs:
           python -c 'from tbt.providers.api_usage_ledger import UsageSpool; assert UsageSpool.from_environment() is not None'
           printf "BLINQ_API_USAGE_SPOOL=%s\n" "$spool" >> "$GITHUB_ENV"
       - run: |
-          python -m pytest -q tests/test_plan_primary_point_totals.py tests/test_tennisapi_whole_point_counts.py tests/test_api_usage_ledger.py
-      - name: Pin private snapshot and stage only verified NULL values
+          python -m pytest -q tests/test_plan_primary_point_totals.py tests/test_tennisapi_whole_point_counts.py tests/test_api_usage_ledger.py tests/test_verify_primary_pilot_archive.py
+      - name: Verify the private GitHub destination without provider credentials
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: python scripts/verify_primary_pilot_archive.py
+      - name: Pin private snapshot and stage only verified NULL values
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.preflight_only == false
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
@@ -59,8 +70,6 @@ jobs:
           set -euo pipefail
           [[ "$MAX_REQUESTS" =~ ^([1-9]|1[0-9]|2[0-4])$ ]]
           repo=BackstageTalks/tbt-data
-          test "$(gh api "repos/$repo" --jq .private)" = true
-          test "$(gh api "repos/$repo/immutable-releases" --jq .enabled)" = true
           root="$(mktemp -d "$RUNNER_TEMP/primary-points.XXXXXX")"
           python scripts/download_stable_cdb.py --repository "$repo" --out "$root/history" --report "$root/snapshot.json"
           python scripts/plan_primary_point_totals.py --history-dir "$root/history" --collect "$MAX_REQUESTS" --private-stage "$root/tennisapi-point-totals.json"
@@ -68,17 +77,19 @@ jobs:
             # This is isolated source evidence, never the canonical CDB release.
             tag="blinq-primary-totals-pilot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             (cd "$root"; sha256sum tennisapi-point-totals.json > SHA256SUMS)
-            test "$(gh api "repos/$repo" --jq .private)" = true
+            python scripts/verify_primary_pilot_archive.py
+            echo 'PRIVATE_POINT_TOTALS_RELEASE_PUBLISH'
             gh release create "$tag" "$root/tennisapi-point-totals.json" "$root/SHA256SUMS" -R "$repo" --prerelease --target main --title "Primary TennisAPI private staged pilot" --notes "NULL-only isolated staging. No CDB write." >/dev/null
-            gh api "repos/$repo/releases/tags/$tag" --jq '.immutable and (.draft|not)' | grep -Fx true >/dev/null
+            python scripts/verify_primary_pilot_archive.py --release "$tag"
             gh release download "$tag" -R "$repo" -D "$root/readback" >/dev/null
             (cd "$root/readback"; sha256sum -c SHA256SUMS >/dev/null)
+            cmp "$root/SHA256SUMS" "$root/readback/SHA256SUMS"
             cmp "$root/tennisapi-point-totals.json" "$root/readback/tennisapi-point-totals.json"
             echo 'PRIVATE_POINT_TOTALS_STAGE_READBACK_VERIFIED'
           fi
 
       - name: Archive and independently verify private TennisAPI usage
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && env.BLINQ_API_USAGE_SPOOL != '' }}
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && inputs.preflight_only == false && env.BLINQ_API_USAGE_SPOOL != '' }}
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
