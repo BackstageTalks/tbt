@@ -1277,7 +1277,10 @@ def reconcile_ledger(ledger, predictions, history, now=None):
                 ],
             }
             row["settlement_quarantine"] = conflict
-            print(json.dumps({"warning": "settlement_identity_quarantined", **conflict}), flush=True)
+            # Public Actions log: category and count only. IDs, players,
+            # winners and times stay in the private ledger row (#2154).
+            print(json.dumps({"warning": "settlement_identity_quarantined", "reason": reason,
+                              "candidate_count": len(candidates)}), flush=True)
             # Preserve commitments and prior results for audit. Neither these
             # results nor this fixture may enter the public feed while ambiguous.
             continue

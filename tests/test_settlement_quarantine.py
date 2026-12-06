@@ -36,7 +36,12 @@ def test_conflict_is_quarantined_while_other_match_settles(match_factory, capsys
     assert records[0]["result"] is None
     assert records[0]["settlement_quarantine"]["reason"] == "player_identity_mismatch"
     assert records[1]["result"]["correct"] is True
-    assert '"event_id": "123"' in capsys.readouterr().out
+    out = capsys.readouterr().out
+    # Public log: category + count only; IDs stay in the private ledger (#2154).
+    assert '"settlement_identity_quarantined"' in out and '"candidate_count": 1' in out
+    for leaked in ('"event_id"', '"123"', "history-123", '"winner_id"', "player_ids", "scheduled_at"):
+        assert leaked not in out
+    assert records[0]["settlement_quarantine"]["event_id"] == "123"
 
 
 @pytest.mark.parametrize("reverse", [False, True])
