@@ -47,6 +47,9 @@ SCORE_FIELDS = frozenset((
 ))
 
 
+from cdb_matchstat_batch import COUNT_FIELDS as MATCHSTAT_COUNT_FIELDS
+
+
 def _additions(original, changed, *, approved_count_fields=frozenset(), approved_score_fields=frozenset()):
     if not _same_except_stats(original, changed):
         raise ValueError("Staged write attempted canonical identity or context change")
@@ -60,7 +63,7 @@ def _additions(original, changed, *, approved_count_fields=frozenset(), approved
     # Opt-in typed count cells; existing allowed rates retain exact old contract.
     approved=frozenset(approved_count_fields)
     if approved - {"p1_return_break_points_converted_count",
-                   "p2_return_break_points_converted_count"}:
+                   "p2_return_break_points_converted_count"} - MATCHSTAT_COUNT_FIELDS:
         raise ValueError("Unapproved CDB count-valued field")
     if any(not isinstance(v,(int,float)) or isinstance(v,bool)
            or not math.isfinite(v) or v < 0 or int(v) != v for k,v in added.items() if k in approved):
