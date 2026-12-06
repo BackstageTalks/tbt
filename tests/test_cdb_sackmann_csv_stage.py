@@ -205,3 +205,81 @@ def test_rehearsal_preserves_full_manifest_with_only_changed_partitions_copied(t
     assert not (work / "history-2024.parquet").exists()
     assert load_manifest(work)["years"]["2024"] == load_manifest(history)["years"]["2024"]
     assert load_partitions(history, years=[2025])[0].stats == {"p1_aces": 0.0}
+
+
+@pytest.mark.parametrize("old,new,field,expected", [
+    (3, 5, "aces", set()), (3, 6, "aces", {"p1"}),
+    (5, 3, "double_faults", set()), (5, 2, "double_faults", {"p1"}),
+    (100, 105, "service_points_total", set()), (100, 106, "service_points_total", {"p1"}),
+    (100, 95, "service_points_total_n", set()), (100, 94, "service_points_total_n", {"p1"}),
+    (80, 84, "service_points_won_n", set()), (80, 85, "service_points_won_n", {"p1"}),
+    (.60, .65, "service_points_won", set()), (.60, .66, "service_points_won", {"p1"}),
+])
+def test_major_conflict_strict_thresholds(old, new, field, expected):
+    from cdb_sackmann_waves import large_conflict_sides
+    key = "p1_" + field
+    assert large_conflict_sides({key: old}, {key: new}, {key}) == expected
+
+
+def test_wave_major_threshold_is_prequarantine_and_not_a_staged_row_ratio():
+    from cdb_sackmann_waves import wave_quality_gate
+    assert wave_quality_gate(101, 1)
+    assert not wave_quality_gate(100, 1)
+    assert not wave_quality_gate(99, 1)
+    assert wave_quality_gate(100, 0)
+    assert not wave_quality_gate(0, 0)
+    with pytest.raises(ValueError):
+        wave_quality_gate(10, 11)
+
+
+def test_pilot_quarantines_whole_match_and_all_matches_of_major_conflict_player(monkeypatch, tmp_path):
+    import cdb_sackmann_csv_stage as stage
+    import cdb_sackmann_waves as waves
+    import tbt.data.history_snapshot as history
+    import recover_cdb_opponent_service_rates as recovery
+
+    base = datetime(2025, 1, 15, tzinfo=timezone.utc)
+    items, records, mappings = [], [], {}
+    def add(mid, e1, e2, aces):
+        r = row()
+        r.update(winner_id=e1, loser_id=e2, winner_name="Player " + e1,
+                 loser_name="Player " + e2, match_num=str(mid))
+        items.append({"row": r, "origins": [{"file": "wta/wta_matches_qual_itf_2025.csv"}]})
+        records.append(SimpleNamespace(match_id=str(mid), tour="wta", player1_id="c"+e1,
+                       player2_id="c"+e2, winner_id="c"+e1, player1_name=r["winner_name"],
+                       player2_name=r["loser_name"], scheduled_at=base, round_name="F",
+                       best_of=3, stats={} if aces is None else {"p1_aces": aces}))
+        for eid in (e1,e2):
+            mappings[eid] = {"source":"sackmann:wta", "external_player_id":eid,
+                "cdb_player_id":"c"+eid, "status":"confirmed",
+                "evidence":{"method":"exact_normalized_name_and_dob"}}
+    # Major conflict: player 11. Minor conflict: player 44.
+    add(1, "11", "22", 4)
+    add(2, "11", "33", None)
+    add(3, "44", "55", 2)
+    add(4, "44", "66", None)
+    add(5, "77", "88", None)
+    monkeypatch.setattr(stage, "read_sources", lambda *a: (items, [], __import__("collections").Counter()))
+    monkeypatch.setattr(stage, "read_players", lambda *a: {})
+    monkeypatch.setattr(stage, "relevant_years", lambda *a: [2025])
+    monkeypatch.setattr(history, "load_partitions", lambda *a, **k: records)
+    monkeypatch.setattr(stage, "canonical_score", lambda m: ((6, 2), (6, 1)))
+    monkeypatch.setattr(waves, "compare_evidence", lambda r, m: ("A", "exact_set_games"))
+    monkeypatch.setattr(waves, "identity_quarantined", lambda m: False)
+    monkeypatch.setattr(recovery, "_storage", lambda m: {"id": m.match_id})
+    selected, table, rejects, report = waves.pilot_plan(
+        tmp_path, tmp_path, [], {}, list(mappings.values()), "pilot-original")
+    assert {r["match_id"] for r in selected} == {"4", "5"}
+    assert report["counts"]["conflict_matches"] == 2
+    assert report["counts"]["large_conflict_matches"] == 1
+    assert report["counts"]["matched"] == 5
+    assert report["counts"]["quarantined_matches"] == 3
+    assert report["large_conflict_match_ratio"] == .2
+    assert not report["quality_gate"]
+    assert {r["external_player_id"] for r in table if r["status"] == "quarantine"} == {"11"}
+    assert {r["reason"] for r in rejects} == {"conflict(field)", "large_conflict_player"}
+    # A persisted quarantine must survive subsequent waves and repeat staging.
+    selected2, table2, _, report2 = waves.pilot_plan(
+        tmp_path, tmp_path, [], {}, table, "pilot-original")
+    assert {r["match_id"] for r in selected2} == {"4", "5"}
+    assert {r["external_player_id"] for r in table2 if r["status"] == "quarantine"} == {"11"}

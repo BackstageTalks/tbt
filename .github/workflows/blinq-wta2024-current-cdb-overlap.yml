@@ -41,7 +41,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
       SOURCE_TAG: blinq-tennisexplorer-cloud-20261009
       SOURCE_ASSET: txe-wta-single-2024.tar.gz
@@ -49,6 +48,32 @@ jobs:
       CDB_TAG: tbt-data-v1
       CDB_SHA256: 7b649f60ab3b5d7d6b2687d3fd8296d62d849af9cdf63b7f5b05f17f7fa68a74
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -58,7 +83,7 @@ jobs:
       - name: Read immutable private source and checksum-verifiable canonical partition
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test "$(gh api "repos/$PRIVATE_REPO" --jq .private)" = true
           mkdir -p .cache/qa-source .cache/qa-cdb .cache/qa-reports
           gh release download "$SOURCE_TAG" -R "$PRIVATE_REPO" -p "$SOURCE_ASSET" -D .cache/qa-source

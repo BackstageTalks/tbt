@@ -42,9 +42,34 @@ jobs:
     timeout-minutes: 120
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
 
       - name: Resolve controlled request
@@ -114,11 +139,28 @@ jobs:
           python -m pip install -r api/requirements-train.txt
           python -m unittest discover -s tests -p 'test_offline_match_winner_odds.py'
 
+      - name: Mint scoped research App token
+        id: research_refresh_1
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_1.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Reassemble, convert and verify uploaded source
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN" || { echo "Missing TBT_DATA_GH_TOKEN"; exit 1; }
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
+          test -n "$GH_TOKEN" || { echo "Research installation token unavailable"; exit 1; }
           source_dir=".cache/tbt/offline-odds/source"
           mkdir -p "$source_dir"
           raw_file="$source_dir/raw.csv"
@@ -189,6 +231,24 @@ jobs:
           print(f"Converted safe two-way market rows: {written}")
           PY
 
+      - name: Mint scoped research App token
+        id: research_refresh_2
+        if: ${{ env.ODDS_MODE == 'write' }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ env.ODDS_MODE == 'write' }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_2.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Acquire cross-repository canonical writer lock
         if: ${{ env.ODDS_MODE == 'write' }}
         shell: bash
@@ -196,6 +256,22 @@ jobs:
           set -euo pipefail
           python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200
 
+      - name: Mint scoped research App token
+        id: research_refresh_3
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_3.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Download checksum-verified private history
         run: |
           set -euo pipefail
@@ -307,6 +383,24 @@ jobs:
             cp .cache/tbt/offline-odds/dry-run/report.json .cache/tbt/offline-odds/write/report.json
           fi
 
+      - name: Mint scoped research App token
+        id: research_refresh_4
+        if: env.ODDS_MODE == 'write'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: env.ODDS_MODE == 'write'
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_4.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Validate and publish changed private history bundle
         if: env.ODDS_MODE == 'write'
         run: |
@@ -352,6 +446,24 @@ jobs:
           print(f"Published historical odds for years={years}; market_rows={market_rows}")
           PY
 
+      - name: Mint scoped research App token
+        id: research_refresh_5
+        if: env.ODDS_MODE == 'write'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: env.ODDS_MODE == 'write'
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_5.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Verify committed private release
         if: env.ODDS_MODE == 'write'
         run: |
@@ -379,6 +491,24 @@ jobs:
           print(f"Committed private history verified: rows={len(matches)} historical_odds_rows={market_rows}")
           PY
 
+      - name: Mint scoped research App token
+        id: research_refresh_6
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_6.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Persist latest historical odds audit
         if: always()
         continue-on-error: true
@@ -434,6 +564,24 @@ jobs:
 
       # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
       
+      - name: Mint scoped research App token
+        id: research_refresh_7
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_7.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Release cross-repository canonical writer lock
         if: always()
         shell: bash

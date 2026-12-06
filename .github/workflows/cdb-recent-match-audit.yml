@@ -53,20 +53,62 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       BLINQ_DRIVE_READER_JSON: ${{ secrets.BLINQ_DRIVE_READER_JSON }}
       CDB_REPO: BackstageTalks/tbt-data
       CDB_TAG: tbt-data-v1
       PYTHONPATH: .:api:scripts
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install existing private importer runtime
         run: python -m pip install --disable-pip-version-check google-auth requests pandas pyarrow pydantic openpyxl numpy
+      - name: Mint scoped research App token
+        id: research_refresh_1
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_1.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Fail closed if private source access not authorized
         run: |
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$GH_TOKEN" || { echo PRIVATE_CDB_TOKEN_MISSING; exit 1; }
           test -n "$BLINQ_DRIVE_READER_JSON" || { echo DRIVE_READER_MISSING; exit 1; }
       - name: Download and SHA-pin six original match-level CSVs
@@ -93,6 +135,22 @@ jobs:
               raise SystemExit("Unexpected recent source tour")
           print("PINNED_RECENT_MATCH_ROWS",source["counts"].get("normalized_rows",0))
           PY
+      - name: Mint scoped research App token
+        id: research_refresh_2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_2.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Download private canonical 2023-2026 CDB and SHA-verify
         run: |
           mkdir -p work/release
@@ -171,6 +229,24 @@ jobs:
           Path("recent-cdb-readonly.json").write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
           print(json.dumps(report,sort_keys=True))
           PY
+      - name: Mint scoped research App token
+        id: research_refresh_3
+        if: github.event_name != 'pull_request'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_3.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Private ONLY provider-native identity review queue (zero API calls)
         if: github.event_name != 'pull_request'
         shell: bash

@@ -58,15 +58,39 @@ jobs:
     outputs:
       proceed: ${{ steps.check.outputs.proceed }}
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token_1
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
       - name: Bound expensive Drive audit executions
         id: check
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ steps.research_token_1.outputs.token }}
           FORCE_SCAN: ${{ inputs.force_scan }}
           PRIVATE_CACHE_RELEASE: blinq-drive-cdb-audit-cache-archive-20261016-v1
         run: |
           set -euo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo 'proceed=false' >> "$GITHUB_OUTPUT"
+            echo 'Research installation token unavailable'
+            exit 1
+          fi
           if [[ "$FORCE_SCAN" == "true" ]]; then
             echo 'proceed=true' >> "$GITHUB_OUTPUT"
             echo 'DRIVE_AUDIT_EXPLICIT_OVERRIDE'
@@ -130,7 +154,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
       DRIVE_ROOT: 1jzdzztz8cXquO8VDswqE19PHupQau-xM
       PRIVATE_CACHE_RELEASE: blinq-drive-cdb-audit-cache-archive-20261016-v1
@@ -145,6 +168,32 @@ jobs:
       NULL_GATE_BLOB: f85f56d365c40f219ae56f87345faab60b33654a
       PYTHONPATH: api:scripts:private/scripts
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Preflight trust and private-only credentials
         id: preflight
         env:
@@ -155,6 +204,7 @@ jobs:
           test "$GITHUB_REPOSITORY" = BackstageTalks/tbt
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF" = refs/heads/main
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'BLOCKED: missing private GitHub token'; exit 1; }
           test -n "$DRIVE_CREDENTIALS" || { echo 'BLOCKED: add BLINQ_DRIVE_READER_JSON secret to tbt'; exit 1; }
           test "$(gh api repos/$PRIVATE_REPO --jq .private)" = true
@@ -165,11 +215,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Mint scoped research App token
+        id: research_refresh_1
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
       - uses: actions/checkout@v4
         id: source_repo
         with:
           repository: BackstageTalks/tbt-data
-          token: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          token: ${{ steps.research_refresh_1.outputs.token }}
           # Pin the exact audited private commit, not an arbitrary depth-64
           # window of a fast-moving main branch. An old pin may leave that
           # window within hours and falsely block every authorized audit.
@@ -246,6 +305,22 @@ jobs:
           print('DRIVE_ARCHIVE_ROOT_AUTHENTICATED_NONEMPTY')
           PY
 
+      - name: Mint scoped research App token
+        id: research_refresh_2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_2.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Restore verified private checkpoint with historical-reader migration
         shell: bash
         run: |
@@ -287,6 +362,22 @@ jobs:
             echo NO_PREVIOUS_PRIVATE_CHECKPOINT
           fi
 
+      - name: Mint scoped research App token
+        id: research_refresh_3
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_3.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Download and checksum-verify canonical CDB privately
         shell: bash
         run: |
@@ -321,6 +412,24 @@ jobs:
           python scripts/drive_cdb_private_bridge.py validate --report-dir work/report --folder-id "$DRIVE_ROOT"
           echo READ_ONLY_AUDIT_VALIDATED_NO_CANONICAL_WRITES
 
+      - name: Mint scoped research App token
+        id: research_refresh_4
+        if: steps.audit.outcome == 'success'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: steps.audit.outcome == 'success'
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_4.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Restore verified previous source inventory
         if: steps.audit.outcome == 'success'
         shell: bash
@@ -357,6 +466,24 @@ jobs:
           (cd work/source-sheet && sha256sum --status -c source-baseline.sha256)
           echo PRIVATE_SOURCE_SHEETS_READ_ONLY_VALIDATED
 
+      - name: Mint scoped research App token
+        id: research_refresh_5
+        if: steps.audit.outcome == 'success'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: steps.audit.outcome == 'success'
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_5.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Verify independently pinned read-only NULL reviewer
         if: steps.audit.outcome == 'success'
         shell: bash
@@ -424,6 +551,24 @@ jobs:
             exit 1
           fi
 
+      - name: Mint scoped research App token
+        id: research_refresh_6
+        if: ${{ (always() && steps.source_repo.outcome == 'success') && (steps.research_token.outcome == 'success') }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ (always() && steps.source_repo.outcome == 'success') && (steps.research_token.outcome == 'success') }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_6.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Publish private report and logs ONLY into private Release with readback
         id: private_report
         if: always() && steps.source_repo.outcome == 'success'
@@ -464,6 +609,24 @@ jobs:
           (cd work/report-readback/contents; sha256sum -c SHA256SUMS >/dev/null)
           echo PRIVATE_AUDIT_REPORT_INDEPENDENT_SHA256_READBACK_PASS
 
+      - name: Mint scoped research App token
+        id: research_refresh_7
+        if: steps.audit.outcome == 'success' && steps.source_sheet.outcome == 'success' && steps.private_report.outcome == 'success'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: steps.audit.outcome == 'success' && steps.source_sheet.outcome == 'success' && steps.private_report.outcome == 'success'
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_7.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Store private source inventory baseline with SHA256 readback
         if: steps.audit.outcome == 'success' && steps.source_sheet.outcome == 'success' && steps.private_report.outcome == 'success'
         shell: bash
@@ -481,6 +644,24 @@ jobs:
           (cd work/source-baseline-readback && sha256sum --status -c source-baseline.sha256)
           echo PRIVATE_SOURCE_BASELINE_SHA256_READBACK_PASS
 
+      - name: Mint scoped research App token
+        id: research_refresh_8
+        if: ${{ (always() && steps.audit.outcome == 'success' && steps.private_report.outcome == 'success') && (steps.research_token.outcome == 'success') }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ (always() && steps.audit.outcome == 'success' && steps.private_report.outcome == 'success') && (steps.research_token.outcome == 'success') }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_8.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Store verified private checkpoint only after success
         if: always() && steps.audit.outcome == 'success' && steps.private_report.outcome == 'success'
         shell: bash
@@ -515,6 +696,24 @@ jobs:
           python scripts/drive_cdb_private_bridge.py restore-checkpoint --folder-id "$DRIVE_ROOT" --code-file private/scripts/drive_cdb_audit.py --source work/cache-verify --dest work/cache/verified-persisted.sqlite
           echo PRIVATE_CHECKPOINT_INDEPENDENT_SHA256_READBACK_PASS
 
+      - name: Mint scoped research App token
+        id: research_refresh_9
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_9.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Record execution status without exposing private source data
         if: always()
         env:
@@ -539,9 +738,34 @@ jobs:
     permissions:
       contents: read
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -587,7 +811,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test "$(gh api repos/$PRIVATE_REPO --jq .private)" = true
           tag="blinq-drive-cdb-audit-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           gh release view "$tag" -R "$PRIVATE_REPO" >/dev/null

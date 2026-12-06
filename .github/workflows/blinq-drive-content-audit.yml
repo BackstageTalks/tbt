@@ -69,10 +69,35 @@ jobs:
     timeout-minutes: 35
     env:
       PRIVATE_REPO: BackstageTalks/tbt-data
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       BLINQ_DRIVE_SORT_CREDENTIALS: ${{ secrets.BLINQ_DRIVE_READER_JSON }}
       HASH_LIMIT_MB: ${{ inputs.download_mb || '512' }}
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -84,7 +109,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = BackstageTalks/tbt
-          test -n "$GH_TOKEN"
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$BLINQ_DRIVE_SORT_CREDENTIALS"
           test "$(gh api repos/$PRIVATE_REPO --jq .private)" = true
           python -m pip install --disable-pip-version-check -q google-auth requests

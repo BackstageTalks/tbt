@@ -64,3 +64,10 @@ identity evidence and guarded-writer behavior. Production requires exact
 reviewed revision, the conflict gate, lock, backup, CAS and live readback.
 Rollback before activation is reverting the PR. After a publication use
 the verified private prewrite backup and protected CAS recovery.
+
+## Follow-up #2169 — major-conflict gate, App authentication and two-wave import
+
+- Whole-match quarantine on any field conflict. The implicated canonical player and source mapping are blocked throughout each wave for >2 aces/double faults or >5% service-count difference (five percentage points for ratios). The 1% threshold uses major-conflict matches / identity- and score-verified matches **before** removing quarantined rows; no tautological post-filter ratio. Minor discrepancies remain quarantined but do not count toward the threshold. Prior major-conflict mappings remain quarantined.
+- Tests added for strict thresholds, wave denominator, and player-wide/whole-match exclusion. Connector-only candidate: no local execution claim; require exact revision CI and independent review.
+- Merge current main into this branch; preserve the App migration on the Kaggle workflow and verify 2022 bytes against the current coherent manifest. No static stale checksum or bypass.
+- Run one approved wave per dispatch. Fresh scoped App tokens for private network phases; no production PAT. Use explicit original/expanded scope, reviewed main SHA and verified original-wave receipt before expanded write. The existing immutable backup, CAS, lock, NULL-only write and independent readback/repeat-zero remain mandatory. No production dispatch/write, paid API, schedule/model/KPI/budget change during preparation.

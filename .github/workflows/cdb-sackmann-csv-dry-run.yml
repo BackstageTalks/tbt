@@ -16,10 +16,10 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Pilot WTA 2025+2026 first; full runs newest seasons in sequence
+        description: Original A first, then remaining A/B/C
         type: choice
-        options: [waves, pilot, full]
-        default: waves
+        options: [pilot-original, pilot-expanded]
+        default: pilot-original
       mode:
         description: Rehearse privately or publish after a qualifying pilot
         type: choice
@@ -27,6 +27,12 @@ on:
         default: dry-run
       reviewed_sha:
         description: Reviewed main SHA, required for write
+        type: string
+      dry_run_receipt:
+        description: Immutable private dry-run release tag for this wave (required for write)
+        type: string
+      prior_a_proof:
+        description: Verified original-wave readback release tag (required for expanded write)
         type: string
 
 permissions:
@@ -63,10 +69,12 @@ jobs:
       issues: write
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
       MODE: ${{ inputs.mode }}
+      SCOPE: ${{ inputs.scope }}
       REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+      DRY_RUN_RECEIPT: ${{ inputs.dry_run_receipt }}
+      PRIOR_A_PROOF: ${{ inputs.prior_a_proof }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -80,22 +88,77 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.11'
-      - name: Verify source and checksum-pin private player profiles
+      - name: Require independent research App credentials and reviewed wave
         shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+          case "$SCOPE" in pilot-original|pilot-expanded) ;; *) exit 1 ;; esac
+          case "$MODE" in
+            dry-run) ;;
+            write)
+              test "$REVIEWED_SHA" = "$GITHUB_SHA"
+              [[ "$DRY_RUN_RECEIPT" =~ ^blinq-sackmann-dryrun-[0-9]+-[0-9]+-$SCOPE$ ]]
+              if [[ "$SCOPE" == pilot-expanded ]]; then
+                [[ "$PRIOR_A_PROOF" =~ ^blinq-sackmann-readback-[0-9]+-[0-9]+-pilot-original$ ]]
+              fi ;;
+            *) exit 1 ;;
+          esac
+      - name: Install dependencies and verify fixed source
+        run: |
+          set -euo pipefail
+          test "$(git -C source rev-parse HEAD)" = 83733587353df8a41f2fd4f516147d5aa83f5a8d
+          python -m pip install -r api/requirements-train.txt
+      - name: Mint scoped research App token (research_preflight)
+        id: research_preflight
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Verify private access, preceding receipts and checksum-pin player profiles
+        timeout-minutes: 45
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.research_preflight.outputs.token }}
         run: |
           set -euo pipefail
           umask 077
           test -n "$GH_TOKEN"
-          case "$MODE" in
-            dry-run) ;;
-            write) test "$REVIEWED_SHA" = "$GITHUB_SHA" ;;
-            *) exit 1 ;;
-          esac
           test "$(gh repo view "$PRIVATE_REPO" --json visibility -q .visibility)" = PRIVATE
-          test "$(git -C source rev-parse HEAD)" = 83733587353df8a41f2fd4f516147d5aa83f5a8d
-          python -m pip install -r api/requirements-train.txt
           root="$RUNNER_TEMP/sackmann"
           mkdir -p "$root"
+          if [[ "$MODE" == write ]]; then
+            gh api "repos/$PRIVATE_REPO/releases/tags/$DRY_RUN_RECEIPT" |
+              jq -e --arg tag "$DRY_RUN_RECEIPT" '.tag_name==$tag and .draft==false and .immutable==true' >/dev/null
+            mkdir "$root/prior-dry-run"
+            gh release download "$DRY_RUN_RECEIPT" -R "$PRIVATE_REPO" -D "$root/prior-dry-run" >/dev/null 2>&1
+            (cd "$root/prior-dry-run"; sha256sum -c SHA256SUMS >/dev/null)
+            jq -e --arg scope "$SCOPE" --arg revision "$GITHUB_SHA" \
+              '.scope==$scope and .workflow_sha==$revision and .mode=="dry-run" and .quality_gate==true and
+               .local_second_run_new_values==0 and .existing_values_overwritten==0 and .provider_requests==0' \
+              "$root/prior-dry-run/report.json" >/dev/null || { echo PRIOR_DRY_RUN_NOT_QUALIFIED; exit 1; }
+            if [[ "$SCOPE" == pilot-expanded ]]; then
+              gh api "repos/$PRIVATE_REPO/releases/tags/$PRIOR_A_PROOF" |
+                jq -e --arg tag "$PRIOR_A_PROOF" '.tag_name==$tag and .draft==false and .immutable==true' >/dev/null
+              mkdir "$root/prior-a"
+              gh release download "$PRIOR_A_PROOF" -R "$PRIVATE_REPO" -D "$root/prior-a" >/dev/null 2>&1
+              (cd "$root/prior-a"; sha256sum -c READBACK-SHA256SUMS >/dev/null)
+              jq -e --arg revision "$GITHUB_SHA" \
+                '.scope=="pilot-original" and .workflow_sha==$revision and .repeat_new_values==0' \
+                "$root/prior-a/publication.json" >/dev/null
+              jq -e '.scope=="pilot-original" and .counts.new_stat_values==0' \
+                "$root/prior-a/second-run-report.json" >/dev/null
+            fi
+          fi
           asset_digest() {
             gh api "repos/$PRIVATE_REPO/releases/tags/tbt-player-assets-v1" --jq '.assets[] | select(.name == "player_profiles.json") | .digest'
           }
@@ -105,110 +168,209 @@ jobs:
           test "$pin" = "sha256:$(sha256sum "$root/player_profiles.json" | cut -d' ' -f1)"
           test "$pin" = "$(asset_digest)"
           printf '%s\n' "${pin#sha256:}" > "$root/profiles-sha"
-      - name: Exact private stage, local rehearsal and immutable evidence per season
-        shell: bash
+      - name: Mint scoped research App token (research_acquire)
+        id: research_acquire
+        if: inputs.mode == 'write'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Acquire global canonical writer lock
+        id: acquire
+        if: inputs.mode == 'write'
+        timeout-minutes: 45
         env:
-          SCOPE: ${{ inputs.scope }}
+          GH_TOKEN: ${{ steps.research_acquire.outputs.token }}
+        run: |
+          set -euo pipefail
+          python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200 > "$RUNNER_TEMP/sackmann/lock.log" 2>&1 || { echo CDB_LOCK_UNAVAILABLE; exit 1; }
+      - name: Mint scoped research App token (research_snapshot)
+        id: research_snapshot
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Download coherent canonical snapshot
+        timeout-minutes: 50
+        env:
+          GH_TOKEN: ${{ steps.research_snapshot.outputs.token }}
         run: |
           set -euo pipefail
           umask 077
           root="$RUNNER_TEMP/sackmann"
-          profiles_sha="$(cat "$root/profiles-sha")"
-          scopes=(pilot)
-          if [[ "$SCOPE" == waves ]]; then scopes=(pilot-original pilot-expanded); fi
-          if [[ "$SCOPE" == full ]]; then scopes+=(2026 2025 2024 2023 2022 2021 2020 2019 2018 2017 2016); fi
-          printf '| Season | Matched | New CDB values | Quarantine |\n| --- | ---: | ---: | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
-          for scope in "${scopes[@]}"; do
-            if [[ "$MODE" == write ]]; then
-              python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200 > "$root/lock.log" 2>&1 || { echo CDB_LOCK_UNAVAILABLE; exit 1; }
-            fi
-            python scripts/download_stable_cdb.py --repository "$PRIVATE_REPO" --optional-asset external_ids.jsonl \
-              --out "$root/history" --report "$root/snapshot.json" > "$root/snapshot.log" 2>&1 || { echo CDB_SNAPSHOT_FAILED; exit 1; }
-            external="$root/history/external_ids.jsonl"
-            out="$root/$scope"
-            python scripts/cdb_sackmann_csv_stage.py --source source --history "$root/history" \
-              --profiles "$root/player_profiles.json" --profiles-sha "$profiles_sha" \
-              --external-ids "$external" --out "$out" --scope "$scope" \
-              > "$root/$scope.log" 2>&1 || { echo "PRIVATE_STAGE_FAILED scope=$scope"; exit 1; }
-            cp "$root/snapshot.json" "$out/snapshot.json"
-            (cd "$out"; sha256sum source-manifest.json report.json stage.jsonl external_ids.jsonl quarantine.jsonl snapshot.json > SHA256SUMS)
-            tag="blinq-sackmann-dryrun-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$scope"
-            gh release create "$tag" "$out/source-manifest.json" "$out/report.json" "$out/stage.jsonl" "$out/external_ids.jsonl" \
-              "$out/quarantine.jsonl" "$out/snapshot.json" "$out/SHA256SUMS" -R "$PRIVATE_REPO" \
-              --target main --prerelease --title "Sackmann private dry-run" \
-              --notes "Research-only stage; Jeff Sackmann / Tennis Abstract CC BY-NC-SA 4.0; no canonical write." >/dev/null 2>&1
-            gh api "repos/$PRIVATE_REPO/releases/tags/$tag" |
-              jq -e --arg tag "$tag" '.tag_name==$tag and .draft==false and .immutable==true' >/dev/null
-            mkdir "$out/readback"
-            gh release download "$tag" -R "$PRIVATE_REPO" -D "$out/readback" >/dev/null 2>&1
-            (cd "$out/readback"; sha256sum -c SHA256SUMS >/dev/null)
-            cmp "$out/SHA256SUMS" "$out/readback/SHA256SUMS"
-            jq -c '{scope,counts,matched_ratio,conflict_match_ratio,quality_gate,quarantine_reasons,player_quarantine_reasons,new_groups,conflict_fields,local_rehearsal_new_values,local_second_run_new_values,existing_values_overwritten,provider_requests,production_mutated,write_authorized}' "$out/summary.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            if [[ "$scope" == pilot* ]] && [[ "$SCOPE" == full || "$MODE" == write ]]; then
-              jq -e '.quality_gate==true' "$out/summary.json" >/dev/null || { echo PILOT_QUALITY_GATE_FAILED; exit 1; }
-            fi
-            if [[ "$MODE" == write ]]; then
-              python scripts/cdb_sackmann_publish.py --history "$root/history" --stage "$out" --persisted "$out/persisted" \
-                > "$out/publication.json" 2> "$out/publication.log" || { echo "CDB_PUBLICATION_OR_READBACK_FAILED scope=$scope"; exit 1; }
-              python scripts/cdb_sackmann_csv_stage.py --source source --history "$out/persisted" \
-                --profiles "$root/player_profiles.json" --profiles-sha "$profiles_sha" \
-                --external-ids "$out/persisted/external_ids.jsonl" --out "$out/second" --scope "$scope" \
-                > "$out/second.log" 2>&1 || { echo "CDB_SECOND_RUN_FAILED scope=$scope"; exit 1; }
-              jq -e '.counts.new_stat_values==0' "$out/second/summary.json" >/dev/null || { echo CDB_SECOND_RUN_NONZERO; exit 1; }
-              proof="blinq-sackmann-readback-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$scope"
-              cp "$out/second/report.json" "$out/second-run-report.json"
-              (cd "$out"; sha256sum publication.json second-run-report.json > READBACK-SHA256SUMS)
-              gh release create "$proof" "$out/publication.json" "$out/second-run-report.json" "$out/READBACK-SHA256SUMS" -R "$PRIVATE_REPO" \
-                --target main --prerelease --title "Sackmann verified live readback" >/dev/null 2>&1
-              gh api "repos/$PRIVATE_REPO/releases/tags/$proof" | jq -e '.draft==false and .immutable==true' >/dev/null
-              mkdir "$out/proof-readback"
-              gh release download "$proof" -R "$PRIVATE_REPO" -D "$out/proof-readback" >/dev/null 2>&1
-              cmp "$out/READBACK-SHA256SUMS" "$out/proof-readback/READBACK-SHA256SUMS"
-              (cd "$out/proof-readback"; sha256sum -c READBACK-SHA256SUMS >/dev/null)
-              mkdir -p "$root/verified"
-              cp "$out/proof-readback/publication.json" "$root/verified/$scope.json"
-              jq -r '[.scope,.matched,.new_stat_values,.quarantine] | "| " + (map(tostring) | join(" | ")) + " |"' "$out/publication.json" | tee -a "$GITHUB_STEP_SUMMARY"
-              python scripts/cdb_global_writer_lock.py release --if-held > "$root/lock.log" 2>&1 || { echo CDB_LOCK_RELEASE_FAILED; exit 1; }
-              rm -rf "$out/persisted" "$out/second" "$out/backup"
-            fi
-            rm -rf "$out/rehearsal"
-          done
-      - name: Release any lock retained after interruption
-        if: always()
-        run: python scripts/cdb_global_writer_lock.py release --if-held > /dev/null 2>&1
-      - name: Post verified season aggregates to issue 2169
+          python scripts/download_stable_cdb.py --repository "$PRIVATE_REPO" --optional-asset external_ids.jsonl \
+            --out "$root/history" --report "$root/snapshot.json" > "$root/snapshot.log" 2>&1 || { echo CDB_SNAPSHOT_FAILED; exit 1; }
+      - name: Exact private stage and local NULL-only rehearsal (no network)
+        timeout-minutes: 100
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/sackmann"
+          out="$root/$SCOPE"
+          python scripts/cdb_sackmann_csv_stage.py --source source --history "$root/history" \
+            --profiles "$root/player_profiles.json" --profiles-sha "$(cat "$root/profiles-sha")" \
+            --external-ids "$root/history/external_ids.jsonl" --out "$out" --scope "$SCOPE" \
+            > "$root/stage.log" 2>&1 || { echo PRIVATE_STAGE_FAILED; exit 1; }
+          cp "$root/snapshot.json" "$out/snapshot.json"
+          jq --arg rev "$GITHUB_SHA" --arg mode "$MODE" '. + {workflow_sha:$rev,mode:$mode}' "$out/report.json" > "$out/report.tmp"
+          mv "$out/report.tmp" "$out/report.json"
+          (cd "$out"; sha256sum source-manifest.json report.json stage.jsonl external_ids.jsonl quarantine.jsonl snapshot.json > SHA256SUMS)
+          jq -c '{scope,counts,large_conflict_match_ratio,quality_gate,quarantine_reasons,local_rehearsal_new_values,local_second_run_new_values,existing_values_overwritten,provider_requests}' "$out/summary.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Mint scoped research App token (research_stage_evidence)
+        id: research_stage_evidence
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Preserve immutable dry-run evidence and verify readback
+        timeout-minutes: 50
+        env:
+          GH_TOKEN: ${{ steps.research_stage_evidence.outputs.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/sackmann/$SCOPE"
+          tag="blinq-sackmann-dryrun-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SCOPE"
+          gh release create "$tag" "$out/source-manifest.json" "$out/report.json" "$out/stage.jsonl" "$out/external_ids.jsonl" \
+            "$out/quarantine.jsonl" "$out/snapshot.json" "$out/SHA256SUMS" -R "$PRIVATE_REPO" \
+            --target main --prerelease --title "Sackmann private dry-run" \
+            --notes "Research-only stage; Jeff Sackmann / Tennis Abstract CC BY-NC-SA 4.0; no canonical write." >/dev/null 2>&1
+          gh api "repos/$PRIVATE_REPO/releases/tags/$tag" |
+            jq -e --arg tag "$tag" '.tag_name==$tag and .draft==false and .immutable==true' >/dev/null
+          mkdir "$out/readback"
+          gh release download "$tag" -R "$PRIVATE_REPO" -D "$out/readback" >/dev/null 2>&1
+          (cd "$out/readback"; sha256sum -c SHA256SUMS >/dev/null)
+          cmp "$out/SHA256SUMS" "$out/readback/SHA256SUMS"
+          jq -e '.quality_gate==true' "$out/summary.json" >/dev/null || { echo PILOT_MAJOR_CONFLICT_GATE_FAILED; exit 1; }
+      - name: Mint scoped research App token (research_publish)
+        id: research_publish
+        if: inputs.mode == 'write'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Publish reviewed NULL-only wave and independently read back live CDB
+        id: publish
+        if: inputs.mode == 'write'
+        timeout-minutes: 50
+        env:
+          GH_TOKEN: ${{ steps.research_publish.outputs.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/sackmann"
+          out="$root/$SCOPE"
+          python scripts/cdb_sackmann_publish.py --history "$root/history" --stage "$out" --persisted "$out/persisted" \
+            > "$out/publication.json" 2> "$out/publication.log" || { echo CDB_PUBLICATION_OR_READBACK_FAILED; exit 1; }
+      - name: Repeat staging on independently persisted canonical bytes
+        if: inputs.mode == 'write'
+        timeout-minutes: 100
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/sackmann"
+          out="$root/$SCOPE"
+          python scripts/cdb_sackmann_csv_stage.py --source source --history "$out/persisted" \
+            --profiles "$root/player_profiles.json" --profiles-sha "$(cat "$root/profiles-sha")" \
+            --external-ids "$out/persisted/external_ids.jsonl" --out "$out/second" --scope "$SCOPE" \
+            > "$out/second.log" 2>&1 || { echo CDB_SECOND_RUN_FAILED; exit 1; }
+          jq -e '.counts.new_stat_values==0' "$out/second/summary.json" >/dev/null || { echo CDB_SECOND_RUN_NONZERO; exit 1; }
+          jq --arg rev "$GITHUB_SHA" '. + {workflow_sha:$rev,repeat_new_values:0}' "$out/publication.json" > "$out/publication.tmp"
+          mv "$out/publication.tmp" "$out/publication.json"
+          cp "$out/second/report.json" "$out/second-run-report.json"
+          (cd "$out"; sha256sum publication.json second-run-report.json > READBACK-SHA256SUMS)
+      - name: Mint scoped research App token (research_readback_evidence)
+        id: research_readback_evidence
+        if: inputs.mode == 'write'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Retain immutable live readback and repeat-zero evidence
+        if: inputs.mode == 'write'
+        timeout-minutes: 50
+        env:
+          GH_TOKEN: ${{ steps.research_readback_evidence.outputs.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/sackmann"
+          out="$root/$SCOPE"
+          proof="blinq-sackmann-readback-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SCOPE"
+          gh release create "$proof" "$out/publication.json" "$out/second-run-report.json" "$out/READBACK-SHA256SUMS" -R "$PRIVATE_REPO" \
+            --target main --prerelease --title "Sackmann verified live readback" >/dev/null 2>&1
+          gh api "repos/$PRIVATE_REPO/releases/tags/$proof" | jq -e '.draft==false and .immutable==true' >/dev/null
+          mkdir "$out/proof-readback"
+          gh release download "$proof" -R "$PRIVATE_REPO" -D "$out/proof-readback" >/dev/null 2>&1
+          cmp "$out/READBACK-SHA256SUMS" "$out/proof-readback/READBACK-SHA256SUMS"
+          (cd "$out/proof-readback"; sha256sum -c READBACK-SHA256SUMS >/dev/null)
+          mkdir -p "$root/verified"
+          cp "$out/proof-readback/publication.json" "$root/verified/$SCOPE.json"
+          printf '| Vlna | Zápasy | Nové hodnoty v živej CDB | Karanténa |\n| --- | ---: | ---: | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
+          jq -r '[.scope,.matched,.new_stat_values,.quarantine] | "| " + (map(tostring) | join(" | ")) + " |"' "$out/publication.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Determine whether an owned lock needs cleanup
+        id: cleanup
+        if: always() && inputs.mode == 'write'
+        run: |
+          if [[ -f .cdb-global-writer-lock.json ]]; then
+            echo "held=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Mint scoped research App token (research_cleanup)
+        id: research_cleanup
+        if: always() && steps.cleanup.outputs.held == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Release owned lock with a fresh token; fail closed on inconsistent publication
+        if: always() && steps.cleanup.outputs.held == 'true'
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ steps.research_cleanup.outputs.token }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          # A failed or interrupted publish may have left an inconsistent bundle.
+          # Never unlock a partial canonical publication.
+          if [[ "$PUBLISH_OUTCOME" == failure || "$PUBLISH_OUTCOME" == cancelled ]]; then
+            python - <<'PY'
+          from cdb_orphan_lock_release import _bundle_consistent
+          from cdb_global_writer_lock import DEFAULT_REPOSITORY
+          ok, detail = _bundle_consistent(DEFAULT_REPOSITORY)
+          if not ok:
+              raise SystemExit("CDB_LOCK_RETAINED_INCONSISTENT_BUNDLE")
+          PY
+          fi
+          python scripts/cdb_global_writer_lock.py release --if-held
+      - name: Post verified wave aggregate to issue 2169
         if: always() && inputs.mode == 'write'
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
         run: |
           set -euo pipefail
-          root="$RUNNER_TEMP/sackmann/verified"
-          [[ -d "$root" ]] || exit 0
-          python - "$root" > "$RUNNER_TEMP/sackmann-issue.md" <<'PY'
-          import json, sys
-          from pathlib import Path
-          root = Path(sys.argv[1])
-          waves = [root / f"pilot-{name}.json" for name in ("original","expanded")]
-          if any(p.exists() for p in waves):
-              print("| Wave | Matched | New live cells | Conflicting matches | Quarantine reasons |")
-              print("| --- | ---: | ---: | ---: | --- |")
-              for p in waves:
-                  if p.exists():
-                      r=json.loads(p.read_bytes())
-                      reasons=", ".join(f"{k}={v}" for k,v in sorted(r["quarantine_reasons"].items()))
-                      print(f"| {r['scope']} | {r['matched']} | {r['new_stat_values']} | {r['conflicts']} | {reasons} |")
-              raise SystemExit(0)
-          data = {}
-          for file in sorted(root.glob("*.json"), key=lambda path: path.stem != "pilot"):
-              for year, row in json.loads(file.read_text())["by_season"].items():
-                  total = data.get(year, {}).get("new_stat_values", 0) + row.get("new_stat_values", 0)
-                  data[year] = {**row, "new_stat_values": total}
-          print("Sackmann — výsledky overené nezávislým readbackom zo živej CDB.")
-          print()
-          print("| Sezóna | Spárované zápasy | Nové hodnoty v CDB | Karanténa |")
-          print("| --- | ---: | ---: | ---: |")
-          for year, row in sorted(data.items(), reverse=True):
-              print(f"| {year} | {row.get('matched', 0)} | {row['new_stat_values']} | {row.get('quarantine', 0)} |")
-          PY
+          path="$RUNNER_TEMP/sackmann/verified/$SCOPE.json"
+          [[ -f "$path" ]] || exit 0
+          {
+            printf '| Vlna | Zápasy | Nové hodnoty v živej CDB | Karanténa |\n| --- | ---: | ---: | ---: |\n'
+            jq -r '[.scope,.matched,.new_stat_values,.quarantine] | "| " + (map(tostring) | join(" | ")) + " |"' "$path"
+          } > "$RUNNER_TEMP/sackmann-issue.md"
           gh issue comment 2169 --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/sackmann-issue.md" >/dev/null

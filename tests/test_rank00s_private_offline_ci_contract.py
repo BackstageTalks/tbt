@@ -37,8 +37,8 @@ class ReadOnlyBridgeContract(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", self.text)
         self.assertNotIn("github.event.pull_request", self.text)
         self.assertNotIn("  pull_request:", self.text)
-        self.assertIn("          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}", self.text)
-        self.assertNotIn("\n      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}", self.text)
+        self.assertIn("          GH_TOKEN: ${{ steps.research_token_1.outputs.token }}", self.text)
+        self.assertNotIn("\n      GH_TOKEN: ${{ steps.research_token_1.outputs.token }}", self.text)
 
     def test_no_private_output_artifact_or_test_dump(self):
         text = self.text

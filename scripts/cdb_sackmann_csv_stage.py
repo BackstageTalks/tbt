@@ -217,6 +217,9 @@ def resolve_players(required, source_players, known, profiles, existing):
             for name in profile["names"]:
                 index[(tour, name, profile["dob"])].add(pid)
     target_sources = defaultdict(set)
+    held_targets = {(key[0], str(item.get("cdb_player_id") or ""))
+                    for key, item in table.items()
+                    if item["status"] == "quarantine" and item.get("evidence", {}).get("large_conflict_matches")}
     for key, item in table.items():
         if item["status"] == "confirmed":
             target_sources[(key[0], str(item.get("cdb_player_id") or ""))].add(key[1])
@@ -225,12 +228,15 @@ def resolve_players(required, source_players, known, profiles, existing):
         key = (namespace, eid)
         previous = table.get(key)
         if previous and previous["status"]=="quarantine" and previous.get("evidence",{}).get("large_conflict_matches"):
+            reasons[(tour, eid)] = "large_conflict_player"
             continue
         player = source_players.get((tour, eid))
         reason, pid, evidence = "", "", {}
         if previous and previous["status"] == "confirmed":
             pid = str(previous.get("cdb_player_id") or "")
-            if (tour, pid) not in known or not isinstance(previous.get("evidence"), dict) or not previous["evidence"]:
+            if (namespace, pid) in held_targets:
+                reason = "large_conflict_player"
+            elif (tour, pid) not in known or not isinstance(previous.get("evidence"), dict) or not previous["evidence"]:
                 reason = "existing_mapping_unverified"
             elif not player or not player["name"] or player["name"] not in (known[(tour, pid)] | profiles.get((tour, pid), {}).get("names", set())):
                 reason = "existing_mapping_name_conflict"
@@ -253,7 +259,9 @@ def resolve_players(required, source_players, known, profiles, existing):
                 evidence = {"method": "exact_normalized_name_and_dob", "name": player["name"],
                             "dob": player["dob"], "source_country": player["country"],
                             "cdb_country": profile["country"], "source_hand": player["hand"], "cdb_hand": profile["hand"]}
-                if player["hand"] and profile["hand"] and player["hand"] != profile["hand"]:
+                if (namespace, pid) in held_targets:
+                    reason = "large_conflict_player"
+                elif player["hand"] and profile["hand"] and player["hand"] != profile["hand"]:
                     reason = "hand_conflict"
                 elif target_sources[(namespace, pid)] - {eid}:
                     reason = "external_target_collision"
@@ -466,8 +474,17 @@ def plan(root, history, profiles_path, paths, manifest, existing):
             rejects.append({"reason":reason,"source_key":item["key"],"origins":item["origins"]})
         else:
             matched[str(m.match_id)].append((m,item))
+    from cdb_sackmann_waves import large_conflict_sides, wave_quality_gate
     stage, fields, groups, conflicts = [], Counter(), Counter(), Counter()
     season_totals = defaultdict(Counter)
+    table_by_key = {(e["source"], str(e["external_player_id"])): e for e in table}
+    held = {
+        (e["source"], str(e["cdb_player_id"]))
+        for e in table
+        if e["status"] == "quarantine" and e.get("evidence", {}).get("large_conflict_matches")
+    }
+    blocked = defaultdict(set)
+    candidates = []
     for mid, entries in sorted(matched.items()):
         if len(entries) != 1:
             for m,item in entries:
@@ -489,6 +506,26 @@ def plan(root, history, profiles_path, paths, manifest, existing):
             counts["conflict_matches"] += 1
             conflicts.update(bad)
             rejects.append({"reason":"conflict(field)","fields":sorted(bad),"source_key":item["key"],"origins":item["origins"]})
+            large = large_conflict_sides(m.stats or {}, incoming, bad)
+            if large:
+                counts["large_conflict_matches"] += 1
+            for external in (row["winner_id"], row["loser_id"]):
+                eid = str(external).strip()
+                cid = mapped[(item["tour"], eid)]
+                side = "p1" if cid == str(m.player1_id) else "p2"
+                if side in large:
+                    blocked[("sackmann:" + item["tour"], eid)].add(mid)
+            continue
+        candidates.append((mid, m, item, season, adds))
+    for key, match_ids in blocked.items():
+        mapping = table_by_key[key]
+        table_by_key[key] = {**mapping, "status": "quarantine", "evidence": {
+            **mapping["evidence"], "large_conflict_matches": sorted(match_ids)}}
+        held.add((key[0], str(mapping["cdb_player_id"])))
+    for mid, m, item, season, adds in candidates:
+        namespace = "sackmann:" + item["tour"]
+        if any((namespace, str(cid)) in held for cid in (m.player1_id, m.player2_id)):
+            rejects.append({"reason":"large_conflict_player","source_key":item["key"],"origins":item["origins"]})
             continue
         if not adds:
             counts["matched_no_new_fields"] += 1
@@ -502,6 +539,7 @@ def plan(root, history, profiles_path, paths, manifest, existing):
     total, n, c = counts["unique_source_matches"], counts["matched"], counts["conflict_matches"]
     counts["matched"] = n
     counts["conflict_matches"] = c
+    counts.setdefault("large_conflict_matches", 0)
     counts["canonical_profiles_with_dob"] = sum(bool(profile["dob"]) for profile in profiles.values())
     counts["staged_matches"] = len(stage)
     counts["new_stat_values"] = sum(fields.values())
@@ -514,13 +552,14 @@ def plan(root, history, profiles_path, paths, manifest, existing):
     report = {"schema":1,"state":"READ_ONLY_NOT_WRITE_AUTHORIZED","counts":dict(counts),
               "matched_ratio": n/total if total else 0,
               "conflict_match_ratio": c/n if n else None,
-              "quality_gate": bool(total and n/total >= .8 and n and c/n < .01),
+              "large_conflict_match_ratio": counts["large_conflict_matches"] / n if n else None,
+              "quality_gate": wave_quality_gate(n, counts["large_conflict_matches"]),
               "quarantine_reasons":dict(reasons),"player_quarantine_reasons":dict(Counter(map_reasons.values())),
               "new_fields":dict(fields),"new_groups":dict(groups),"conflict_fields":dict(conflicts),
               "by_season":{season:dict(season_totals[season])
                            for season in sorted({path.stem[-4:] for path in paths})},
               "provider_requests":0,"production_mutated":False,"write_authorized":False}
-    return stage,table,rejects,report
+    return stage,[table_by_key[k] for k in sorted(table_by_key)],rejects,report
 
 
 def rehearse(history, work, stage):

@@ -30,7 +30,7 @@ def large_conflict_sides(existing, incoming, conflicts):
             sides.add(side)
             continue
         old, new = (Decimal(str(stats[key])) for stats in (existing, incoming))
-        if not old.is_finite():
+        if not old.is_finite() or not new.is_finite():
             sides.add(side)
             continue
         if field in {"aces", "double_faults"}:
@@ -42,6 +42,13 @@ def large_conflict_sides(existing, incoming, conflicts):
         if abs(old - new) > limit:
             sides.add(side)
     return sides
+
+
+def wave_quality_gate(matched, large_conflicts):
+    """Measure major conflicts before excluding them; minor conflicts do not count."""
+    if not 0 <= large_conflicts <= matched:
+        raise ValueError("invalid_wave_conflict_counts")
+    return matched > 0 and 100 * large_conflicts < matched
 
 
 def pilot_plan(root,history,paths,manifest,existing,wave):
@@ -189,7 +196,7 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
             try:
                 incoming=source_statistics(r,winner_is_p1=str(m.winner_id)==str(m.player1_id))
                 new,bad=additions(m.stats or {},incoming)
-            except ValueError:
+            except (ValueError, TypeError, OverflowError):
                 rejects.append({"reason":"invalid_source_statistics","origins":item["origins"]})
                 continue
             if bad:
@@ -211,9 +218,12 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
         mapping=table[("sackmann:wta",eid)]
         table[("sackmann:wta",eid)]={**mapping,"status":"quarantine","evidence":{
             **mapping["evidence"],"large_conflict_matches":sorted(matches)}}
+    blocked_canonical = {
+        str(table[("sackmann:wta", eid)]["cdb_player_id"]) for eid in blocked
+    } | held_canonical
     for item,m,ids,season,rule,new in candidates:
             mid=str(m.match_id)
-            if any(eid in blocked for eid,cid in ids):
+            if any(eid in blocked or cid in blocked_canonical for eid,cid in ids):
                 rejects.append({"reason":"large_conflict_player","origins":item["origins"]})
                 continue
             if new:
@@ -228,12 +238,17 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
     counts.update({"matched":sum(rules.values()),"new_stat_values":sum(fields.values()),
                    "staged_matches":len(selected),"quarantined_matches":len(rejects)})
     counts.setdefault("conflict_matches",0)
-    large_ids=set().union(*blocked.values())
-    eligible_ids={row["match_id"] for row in selected}
-    remaining_large=len(eligible_ids & large_ids)
-    counts["remaining_large_conflicts"]=remaining_large
+    large_ids = set().union(*blocked.values())
+    eligible_ids = {row["match_id"] for row in selected}
+    if eligible_ids & large_ids:
+        raise ValueError("large_conflict_match_escaped_quarantine")
+    counts["remaining_large_conflicts"] = 0
+    counts["large_conflict_matches"] = len(large_ids)
+    matched_count = counts["matched"]
+    large_count = counts["large_conflict_matches"]
     report={"scope":wave,"counts":dict(counts),"cohort":dict(old_pool),"rules":dict(rules),
-            "quality_gate":bool(eligible_ids and 100*remaining_large<len(eligible_ids)),
+            "large_conflict_match_ratio": large_count / matched_count if matched_count else None,
+            "quality_gate":wave_quality_gate(matched_count, large_count),
             "blocked_players":len(blocked),"by_season":dict(by_season),"new_fields":dict(fields),
             "new_groups":dict(groups),"conflict_fields":dict(conflicts),
             "quarantine_reasons":dict(Counter(e["reason"] for e in rejects)),
