@@ -56,9 +56,11 @@ def keys(match, oldest_primary_year):
     missing_serve = any((match.stats or {}).get(k) is None for k in SERVE)
     if level in ("atp", "wta", "challenger", "wta125") and missing_serve:
         yield f"serve:{level}:{year}"
-    if level in ("atp", "wta"):
+    if level in ("atp", "wta", "challenger", "wta125"):
         # Primary statistics do not target BP. Its lookback must not exclude
-        # newer BP gaps (or allow pre-2016 BP spending).
+        # newer BP gaps (or allow pre-2016 BP spending). Challenger/WTA 125
+        # hold the largest verified BP gap (2026 audit: 74 %/85 % missing);
+        # they enter as ordinary pilots and cool down on low yield.
         if missing_fields(match, break_points_focus=True):
             yield f"bp:{level}:{year}"
 
@@ -162,7 +164,7 @@ def inventory(root, now, oldest):
             continue
         for level in ("atp", "wta", "challenger", "wta125"):
             counts[f"serve:{level}:{year}"] = 0
-        for level in ("atp", "wta"):
+        for level in ("atp", "wta", "challenger", "wta125"):
             counts[f"bp:{level}:{year}"] = 0
         for match in load_snapshot(path):
             if not match.is_completed or match.scheduled_at.date() >= now.date() or not event_id(match):

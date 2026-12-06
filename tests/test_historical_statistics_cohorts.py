@@ -76,7 +76,8 @@ def match(year=2021,tour="atp",level="ATP 250",cid=3):
 def test_cohort_scope_and_permanent_quarantine():
     m=match()
     assert set(keys(m,2023))=={"serve:atp:2021","bp:atp:2021"}
-    assert list(keys(match(2025,"wta","WTA 125",871),2023))==["serve:wta125:2025"]
+    assert set(keys(match(2025,"wta","WTA 125",871),2023))=={"serve:wta125:2025","bp:wta125:2025"}
+    assert set(keys(match(2024,"atp","Challenger",72),2023))=={"serve:challenger:2024","bp:challenger:2024"}
     assert set(keys(match(2026),2016)) == {"serve:atp:2026", "bp:atp:2026"}
     assert list(keys(match(2027),2023)) == []
     assert list(keys(match(2027,"wta","WTA 125",871),2023)) == []
