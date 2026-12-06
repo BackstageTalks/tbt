@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Barrier
 
 import httpx
 import pytest
@@ -55,11 +56,16 @@ def test_private_spool_identifies_provider_day_at_exact_reset(tmp_path):
     assert {row["rate_limit_remaining"] for row in rows} == {14000}
 
 
-def test_parallel_writers_and_interrupted_request_do_not_disappear(tmp_path):
+@pytest.mark.parametrize("preinitialized", [False, True])
+def test_parallel_writers_and_interrupted_request_do_not_disappear(tmp_path, preinitialized):
     path = tmp_path / "usage.sqlite"
-    spool_at(path)
+    if preinitialized:
+        spool_at(path)
+    first_wave = Barrier(6, timeout=5)
 
     def send(i):
+        if i < 6:
+            first_wave.wait()
         spool = usage.UsageSpool(path, workflow="ITF collection", run_id=770002, run_attempt=1, job="worker")
         key = spool.begin(f"/api/tennis/event/{1000 + i}/statistics", HOST)
         if i != 0:
@@ -203,3 +209,18 @@ def test_shape_classification_is_conservative_and_paths_allowlisted():
     assert usage.endpoint_identity("/token/abc-unsafe?secret=xyz") == ("unclassified", None)
     assert usage.endpoint_identity("/api/tennis/event/private-h2h-token/h2h") == (
         "/api/tennis/event/{token}/h2h", None)
+
+def test_initialization_locks_before_schema_statements(tmp_path, monkeypatch):
+    # Trace the real SQLite statements, not only the eventual successful writes.
+    statements = []
+    connect = usage.sqlite3.connect
+
+    def traced(*args, **kwargs):
+        con = connect(*args, **kwargs)
+        con.set_trace_callback(lambda statement: statements.append(statement.strip()))
+        return con
+
+    monkeypatch.setattr(usage.sqlite3, "connect", traced)
+    spool_at(tmp_path / "usage.sqlite")
+    assert statements[0] == "BEGIN IMMEDIATE;"
+    assert [statement.split()[0] for statement in statements[1:]] == ["CREATE", "CREATE", "COMMIT"]

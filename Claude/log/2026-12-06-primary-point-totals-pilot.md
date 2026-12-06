@@ -14,3 +14,7 @@ No cron, predictions, model or KPI changes.
 Tests: point-totals planner, synthetic stage guards, provider parser suite.
 Rollback: do not dispatch the optional workflow, or revert this PR.
 Never make private input data public. No canonical rollback is needed.
+The PR and manual entrypoints exercise the same runner-temp SQLite path.
+Schema setup acquires the SQLite writer slot before its first DDL statement,
+with cold and preinitialized parallel tests. This touches the private
+telemetry spool only, not the shared quota or CDB writer.

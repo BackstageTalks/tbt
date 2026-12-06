@@ -201,7 +201,10 @@ class UsageSpool:
         os.close(fd)
         _safe_file(path)
         with self._connect() as con:
-            con.executescript(_SCHEMA)
+            # executescript does not wrap its statements in a transaction.
+            # Acquire the writer slot before reading/updating the schema, so
+            # concurrent openers cannot race on a deferred lock upgrade.
+            con.executescript("BEGIN IMMEDIATE;\n" + _SCHEMA)
 
     @contextmanager
     def _connect(self):
