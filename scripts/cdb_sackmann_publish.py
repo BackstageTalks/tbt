@@ -51,7 +51,7 @@ def publish(history, staged, persisted):
     before_sha = digest(history / BUNDLE)
     if report["canonical_manifest_sha256"] != before_sha:
         raise RuntimeError("Rehearsal baseline changed")
-    if report["scope"] == "pilot" and report["quality_gate"] is not True:
+    if report["scope"].startswith("pilot") and report["quality_gate"] is not True:
         raise RuntimeError("Pilot thresholds not satisfied")
     rows = read_rows(staged / "stage.jsonl")
     years = sorted({row["utc_year"] for row in rows})
@@ -122,7 +122,8 @@ def publish(history, staged, persisted):
     return {"scope": report["scope"], "matched": report["counts"]["matched"],
             "quarantine": report["counts"]["quarantined_matches"],
             "new_stat_values": expected, "external_ids_changed": changed_map,
-            "by_season": report["by_season"]}
+            "conflicts": report["counts"]["conflict_matches"],
+            "quarantine_reasons": report["quarantine_reasons"], "by_season": report["by_season"]}
 
 
 def main():

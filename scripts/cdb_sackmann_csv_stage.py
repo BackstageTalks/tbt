@@ -565,15 +565,19 @@ def main():
     p.add_argument("--profiles-sha",required=True)
     p.add_argument("--external-ids",type=Path)
     p.add_argument("--out",type=Path,required=True)
-    p.add_argument("--scope",choices=["pilot"]+[str(y) for y in range(2016,2027)],required=True)
+    p.add_argument("--scope",choices=["pilot","pilot-original","pilot-expanded"]+[str(y) for y in range(2016,2027)],required=True)
     a = p.parse_args()
     if digest(a.profiles) != a.profiles_sha:
         raise SystemExit("player_profile_sha_mismatch")
     a.out.mkdir(parents=True,exist_ok=False)
     manifest = source_manifest(a.source)
-    paths = [a.source/k for k in PILOT_PATHS] if a.scope == "pilot" else [p for p in source_files(a.source) if p.stem.endswith(a.scope)]
+    paths = [a.source/k for k in PILOT_PATHS] if a.scope.startswith("pilot") else [p for p in source_files(a.source) if p.stem.endswith(a.scope)]
     external = read_rows(a.external_ids)
-    stage,table,rejects,report = plan(a.source,a.history,a.profiles,paths,manifest,external)
+    if a.scope in ("pilot-original","pilot-expanded"):
+        from cdb_sackmann_waves import pilot_plan
+        stage,table,rejects,report = pilot_plan(a.source,a.history,paths,manifest,external,a.scope)
+    else:
+        stage,table,rejects,report = plan(a.source,a.history,a.profiles,paths,manifest,external)
     report.update(rehearse(a.history,a.out/"rehearsal",stage))
     report["source_commit"] = SOURCE_COMMIT
     report["scope"] = a.scope
@@ -585,7 +589,7 @@ def main():
     dump_rows(a.out/"external_ids.jsonl",table)
     dump_rows(a.out/"quarantine.jsonl",rejects)
     # Never print IDs, rows, names, private digests or exception details.
-    public = {k:v for k,v in report.items() if k not in {"source_commit","canonical_manifest_sha256","profiles_sha256"}}
+    public = {k:v for k,v in report.items() if k not in {"source_commit","canonical_manifest_sha256","profiles_sha256","score_diagnostics","notation_diagnostics"}}
     dump_json(a.out/"summary.json",public)
     print(json.dumps(public,sort_keys=True))
 

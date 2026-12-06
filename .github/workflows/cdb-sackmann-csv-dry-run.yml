@@ -4,6 +4,9 @@ on:
     paths:
       - scripts/cdb_sackmann_csv_stage.py
       - scripts/cdb_sackmann_publish.py
+      - scripts/cdb_sackmann_waves.py
+      - api/tbt/data/tennis_score.py
+      - tests/test_tennis_score.py
       - scripts/sackmann_source_sha256.json
       - scripts/download_stable_cdb.py
       - api/tbt/data/sackmann_stats.py
@@ -15,8 +18,8 @@ on:
       scope:
         description: Pilot WTA 2025+2026 first; full runs newest seasons in sequence
         type: choice
-        options: [pilot, full]
-        default: pilot
+        options: [waves, pilot, full]
+        default: waves
       mode:
         description: Rehearse privately or publish after a qualifying pilot
         type: choice
@@ -47,7 +50,7 @@ jobs:
           python-version: '3.11'
       - run: |
           python -m pip install -r api/requirements-train.txt pytest
-          python -m pytest -q tests/test_cdb_sackmann_csv_stage.py tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py
+          python -m pytest -q tests/test_tennis_score.py tests/test_cdb_sackmann_csv_stage.py tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py
           python -m compileall -q scripts/cdb_sackmann_csv_stage.py scripts/cdb_sackmann_publish.py api/tbt/data/sackmann_stats.py
 
   private-import:
@@ -112,6 +115,7 @@ jobs:
           root="$RUNNER_TEMP/sackmann"
           profiles_sha="$(cat "$root/profiles-sha")"
           scopes=(pilot)
+          if [[ "$SCOPE" == waves ]]; then scopes=(pilot-original pilot-expanded); fi
           if [[ "$SCOPE" == full ]]; then scopes+=(2026 2025 2024 2023 2022 2021 2020 2019 2018 2017 2016); fi
           printf '| Season | Matched | New CDB values | Quarantine |\n| --- | ---: | ---: | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
           for scope in "${scopes[@]}"; do
@@ -140,7 +144,7 @@ jobs:
             (cd "$out/readback"; sha256sum -c SHA256SUMS >/dev/null)
             cmp "$out/SHA256SUMS" "$out/readback/SHA256SUMS"
             jq -c '{scope,counts,matched_ratio,conflict_match_ratio,quality_gate,quarantine_reasons,player_quarantine_reasons,new_groups,conflict_fields,local_rehearsal_new_values,local_second_run_new_values,existing_values_overwritten,provider_requests,production_mutated,write_authorized}' "$out/summary.json" | tee -a "$GITHUB_STEP_SUMMARY"
-            if [[ "$scope" == pilot ]] && [[ "$SCOPE" == full || "$MODE" == write ]]; then
+            if [[ "$scope" == pilot* ]] && [[ "$SCOPE" == full || "$MODE" == write ]]; then
               jq -e '.quality_gate==true' "$out/summary.json" >/dev/null || { echo PILOT_QUALITY_GATE_FAILED; exit 1; }
             fi
             if [[ "$MODE" == write ]]; then
@@ -185,6 +189,16 @@ jobs:
           import json, sys
           from pathlib import Path
           root = Path(sys.argv[1])
+          waves = [root / f"pilot-{name}.json" for name in ("original","expanded")]
+          if any(p.exists() for p in waves):
+              print("| Wave | Matched | New live cells | Conflicting matches | Quarantine reasons |")
+              print("| --- | ---: | ---: | ---: | --- |")
+              for p in waves:
+                  if p.exists():
+                      r=json.loads(p.read_bytes())
+                      reasons=", ".join(f"{k}={v}" for k,v in sorted(r["quarantine_reasons"].items()))
+                      print(f"| {r['scope']} | {r['matched']} | {r['new_stat_values']} | {r['conflicts']} | {reasons} |")
+              raise SystemExit(0)
           data = {}
           for file in sorted(root.glob("*.json"), key=lambda path: path.stem != "pilot"):
               for year, row in json.loads(file.read_text())["by_season"].items():

@@ -39,3 +39,28 @@ are required before activation. The
 existing guarded release publication rolls back interrupted swaps. Retain the
 immutable prewrite backup and manifests if independent readback fails. Any
 restore must use the existing protected recovery path and a fresh CAS.
+
+
+## WTA pilot waves after Claude decision 7464167767
+
+Default manual scope evaluates the original exact-score cohort and then
+the remaining WTA qual/ITF matches. Player history requires two different
+tournaments and two different opponents, bidirectional uniqueness and
+leave-target-out verification. Source CSV bytes remain pinned. Originals
+are identified by the historical parser to preserve the measured baseline.
+
+The shared winner-oriented normalizer accepts compact, colon and dash
+set scores, optional tiebreak loser points, explicit deciding match tiebreaks,
+and documented retirement markers. Aggregate matching requires every known
+set to agree, canonical set/game counts and matching source service games.
+One missing set can be solved from independently stored canonical side totals
+and all other sets. Both sources must attest a retirement for rule C.
+Private evidence contains examples. Public logs and issue reports use counts.
+
+The offline diagnostic reproduced the original 24,584 unique oriented
+candidates, including 5,801 prior exact-score rows. Local tests cover the
+score formats, orientation, marker disagreements, totals, independent
+identity evidence and guarded-writer behavior. Production requires exact
+reviewed revision, the conflict gate, lock, backup, CAS and live readback.
+Rollback before activation is reverting the PR. After a publication use
+the verified private prewrite backup and protected CAS recovery.
