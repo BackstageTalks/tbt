@@ -194,3 +194,69 @@ def test_missing_state_storage_preserves_incomplete_receipt_without_paid_calls(t
     assert receipt["attempts"] == 0
     assert receipt["phases"]["historical_state"]["verified"] is False
     assert runner.read(root, "download_report.json") == download
+
+
+def test_historical_main_produces_verified_empty_queue_receipt(tmp_path, monkeypatch, capsys):
+    import json
+    from historical_statistics_cohorts import main
+    import historical_statistics_cohorts as h
+    import cdb_global_writer_lock
+    from tbt.services import media_storage
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz)
+
+    monkeypatch.setattr(h, "datetime", Frozen)
+    monkeypatch.setattr(h, "ROOT", tmp_path)
+    root = tmp_path / ".cache/tbt/history"
+    root.mkdir(parents=True)
+    download, proof, summary = evidence(0, 0, 0)
+    proof["status"] = "VERIFIED_NO_NEW_FIELDS"
+    for filename, value in {
+        "download_report.json": download, "statistics_readback.json": proof,
+        "adaptive_cdb_evidence.json": summary, "statistics_expected.json": {},
+        "statistics_gap_plan.json": {},
+    }.items():
+        (root / filename).write_text(json.dumps(value))
+    for key, value in {
+        "MAX_REQUESTS": "5000", "GITHUB_RUN_ID": "9", "LOOKBACK_DAYS": "1095",
+        "TBT_DATA_REPOSITORY": "example/private", "BLINQ_API_AUTOFILL_STOP_AT_UTC": STOP.isoformat(),
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    class FakeStorage:
+        body = "{}"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def get_blob_client(self, *_):
+            return self
+
+        def upload_blob(self, body, *, overwrite):
+            assert overwrite is True
+            self.body = body
+
+        def download_blob(self):
+            return self
+
+        def readall(self):
+            return self.body
+
+    monkeypatch.setattr(media_storage, "_blob_service", FakeStorage)
+    monkeypatch.setattr(media_storage, "_container_name", lambda: "test")
+    monkeypatch.setattr(cdb_global_writer_lock, "verify", lambda *_: None)
+    monkeypatch.setattr(h, "inventory", lambda *_: {})
+    monkeypatch.setattr(h, "collect", lambda *_: pytest.fail("unexpected paid collection"))
+    main()
+    receipt = json.loads((root / "historical_collection.json").read_text())
+    assert receipt["run_id"] == "9"
+    assert receipt["exit_reason"] == "no_ready_historical_cohort"
+    assert receipt["attempts"] == 0 and receipt["phases"] == {}
+    assert receipt["remaining"] == 5000
+    assert "no_ready_historical_cohort" in capsys.readouterr().out

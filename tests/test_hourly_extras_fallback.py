@@ -324,3 +324,73 @@ def test_itf_defer_requires_verified_complete_accounting(change):
     outcome = select(data, max_calls=5000)
     assert not outcome["allowed"]
     assert outcome["max_requests"] == 0
+
+
+def early_plan(data, receipt, *, when=(10, 0), limit=5000):
+    return plan(*data, original_limit=limit, run_id=RUN_ID, cutoff=CUTOFF,
+                now=NOW.replace(hour=when[0], minute=when[1]), historical_receipt=receipt)
+
+
+def empty_primary():
+    d, r, e = verified(paid=0, gained=0)
+    d.update(statistics_candidate_rows=0,
+             statistics_adaptive_priority={"candidate_rows": 0, "selected_rows": 0, "remaining_rows": 0},
+             statistics_unavailable_reasons={})
+    return d, r, e
+
+
+def zero_history(**overrides):
+    return {"run_id": RUN_ID, "attempts": 0, "phases": {}, "remaining": 5000,
+            "exit_reason": "no_ready_historical_cohort", **overrides}
+
+
+def test_empty_daytime_statistics_allows_only_a_small_shared_allowance():
+    data = empty_primary()
+    assert early_plan(data, zero_history(), when=(9, 59))["allowed"] is False
+    result = early_plan(data, zero_history(), when=(10, 0))
+    assert result["reason"] == "verified_empty_statistics_and_no_ready_historical_cohort"
+    assert result["max_requests"] == 50
+    assert early_plan(data, zero_history(remaining=17))["max_requests"] == 17
+    assert early_plan(data, zero_history(), limit=19)["max_requests"] == 19
+    assert early_plan(data, zero_history(), when=(17, 30))["max_requests"] == 5000
+
+
+@pytest.mark.parametrize("receipt", [
+    None, zero_history(run_id="stale"), zero_history(attempts=1),
+    zero_history(phases={"historical_1": {"verified": False, "attempts": 0}}),
+    zero_history(exit_reason="limit_deadline_or_error"), zero_history(remaining=0),
+])
+def test_early_fallback_requires_consistent_finished_historical_inventory(receipt):
+    assert not early_plan(empty_primary(), receipt)["allowed"]
+
+
+def test_early_fallback_does_not_replace_statistics_or_use_unverified_readback():
+    assert not early_plan(verified(), zero_history())["allowed"]
+    data = empty_primary()
+    data[1]["status"] = "UNVERIFIED"
+    assert not early_plan(data, zero_history())["allowed"]
+
+
+def test_early_fallback_cli_entrypoint_with_same_run_evidence(tmp_path, monkeypatch):
+    import json
+    import sys
+    from scripts import hourly_extras_fallback as fallback
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.replace(hour=12).astimezone(tz)
+
+    for name, value in zip(
+        ("download_report.json", "statistics_readback.json", "adaptive_cdb_evidence.json",
+         "historical_collection.json"), (*empty_primary(), zero_history()), strict=True,
+    ):
+        (tmp_path / name).write_text(json.dumps(value))
+    output = tmp_path / "github-output"
+    monkeypatch.setattr(fallback, "datetime", Frozen)
+    monkeypatch.setattr(sys, "argv", ["hourly_extras_fallback.py", "--history-dir", str(tmp_path),
+                        "--max-requests", "5000", "--run-id", RUN_ID, "--stop-at", CUTOFF.isoformat(),
+                        "--github-output", str(output)])
+    fallback.main()
+    assert output.read_text() == "allowed=true\nmax_requests=50\n"
+    assert json.loads((tmp_path / "hourly_extras_fallback_plan.json").read_text())["historical_paid_requests"] == 0
