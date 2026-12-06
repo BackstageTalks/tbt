@@ -2,6 +2,18 @@ from types import SimpleNamespace
 import pytest
 from tbt.data.tennis_score import normalize_score, same_sets, compare_evidence, complete
 from cdb_sackmann_waves import independent
+from cdb_sackmann_waves import large_conflict_sides
+
+
+@pytest.mark.parametrize("field,old,new,severe", [
+    ("aces", 2, 4, False), ("double_faults", 4, 1, True),
+    ("service_points_won", .70, .65, False), ("service_points_won", .70, .649, True),
+    ("service_points_total", 100, 105, False), ("service_points_total", 100, 94, True),
+    ("return_points_won", .6, .3, False),
+])
+def test_large_conflict_is_attributed_to_server(field, old, new, severe):
+    key = "p2_" + field
+    assert large_conflict_sides({key: old}, {key: new}, {key}) == ({"p2"} if severe else set())
 
 
 @pytest.mark.parametrize("spelling", ["7-6(5)", "7-6", "7:6", "76"])

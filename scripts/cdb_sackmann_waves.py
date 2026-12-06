@@ -1,6 +1,7 @@
 """Evaluate Sackmann pilot waves against a manifest-verified canonical snapshot."""
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from tbt.data.tennis_score import compare_evidence, normalize_score, same_sets
 from tbt.data.player_identity import normalize_player_name
@@ -13,6 +14,34 @@ def independent(witnesses, excluded):
         return False
     return any(x[1]!=y[1] and x[2]!=y[2] and x[3]!=y[3]
                for i,x in enumerate(remaining) for y in remaining[i+1:])
+
+
+def large_conflict_sides(existing, incoming, conflicts):
+    """Identify the server from canonical p1/p2 fields, regardless of winner."""
+    sides = set()
+    for key in conflicts:
+        side, field = key.split("_", 1)
+        if existing.get(key) is None or incoming.get(key) is None:
+            continue
+        if field not in {"aces","double_faults","service_points_won","service_points_total",
+                         "service_points_won_n","service_points_total_n"}:
+            continue
+        if type(existing[key]) not in (float,int):
+            sides.add(side)
+            continue
+        old, new = (Decimal(str(stats[key])) for stats in (existing, incoming))
+        if not old.is_finite():
+            sides.add(side)
+            continue
+        if field in {"aces", "double_faults"}:
+            limit = 2
+        elif field == "service_points_won":
+            limit = Decimal("0.05")
+        elif field in {"service_points_total", "service_points_won_n", "service_points_total_n"}:
+            limit = abs(old) * Decimal("0.05")
+        if abs(old - new) > limit:
+            sides.add(side)
+    return sides
 
 
 def pilot_plan(root,history,paths,manifest,existing,wave):
@@ -106,11 +135,18 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
     from cdb_sackmann_csv_stage import read_players
     source_players=read_players(root,manifest)
     canonical_owners=defaultdict(set)
+    held_canonical=set()
     for (source,eid),e in table.items():
+        if source=="sackmann:wta" and e["status"]=="quarantine" and e.get("evidence",{}).get("large_conflict_matches"):
+            held_canonical.add(str(e["cdb_player_id"]))
         if source=="sackmann:wta" and e["status"]=="confirmed":
             canonical_owners[str(e["cdb_player_id"])].add(eid)
     def verified(eid,cid,target):
+        if cid in held_canonical:
+            return False
         prev=table.get(("sackmann:wta",eid))
+        if prev and prev["status"]=="quarantine" and prev.get("evidence",{}).get("large_conflict_matches"):
+            return False
         if prev and prev["status"]=="confirmed" and str(prev["cdb_player_id"])!=cid:
             return False
         if prev and prev["status"]=="confirmed" and prev.get("evidence",{}).get("method")=="exact_normalized_name_and_dob":
@@ -133,6 +169,8 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
     rules=Counter()
     by_season=defaultdict(Counter)
     fields,groups,conflicts=Counter(),Counter(),Counter()
+    blocked=defaultdict(set)
+    candidates=[]
     for item,m,ids,old_exact,rule,reason,pool_size in evaluated:
         mid=str(m.match_id)
         r=item["row"]
@@ -158,6 +196,26 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
                 counts["conflict_matches"]+=1
                 conflicts.update(bad)
                 rejects.append({"reason":"conflict(field)","fields":sorted(bad),"origins":item["origins"]})
+                large=large_conflict_sides(m.stats or {},incoming,bad)
+                for eid,cid in ids:
+                    side="p1" if cid==str(m.player1_id) else "p2"
+                    if side in large:
+                        blocked[eid].add(mid)
+                if large:
+                    counts["large_conflict_matches"]+=1
+                continue
+            candidates.append((item,m,ids,season,rule,new))
+            continue
+        rejects.append({"reason":reason,"origins":item["origins"]})
+    for eid,matches in blocked.items():
+        mapping=table[("sackmann:wta",eid)]
+        table[("sackmann:wta",eid)]={**mapping,"status":"quarantine","evidence":{
+            **mapping["evidence"],"large_conflict_matches":sorted(matches)}}
+    for item,m,ids,season,rule,new in candidates:
+            mid=str(m.match_id)
+            if any(eid in blocked for eid,cid in ids):
+                rejects.append({"reason":"large_conflict_player","origins":item["origins"]})
+                continue
             if new:
                 by_season[season]["new_stat_values"]+=len(new)
                 selected.append({"schema":1,"policy":POLICY,"match_id":mid,"utc_year":m.scheduled_at.year,
@@ -165,15 +223,18 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
                                  "rule":rule,"additions":new,"origins":item["origins"]})
                 fields.update(new.keys())
                 groups.update(REGISTRY[k].report for k in new)
-            continue
-        rejects.append({"reason":reason,"origins":item["origins"]})
     for reject in rejects:
         by_season[Path(reject["origins"][0]["file"]).stem[-4:]]["quarantine"]+=1
     counts.update({"matched":sum(rules.values()),"new_stat_values":sum(fields.values()),
                    "staged_matches":len(selected),"quarantined_matches":len(rejects)})
     counts.setdefault("conflict_matches",0)
+    large_ids=set().union(*blocked.values())
+    eligible_ids={row["match_id"] for row in selected}
+    remaining_large=len(eligible_ids & large_ids)
+    counts["remaining_large_conflicts"]=remaining_large
     report={"scope":wave,"counts":dict(counts),"cohort":dict(old_pool),"rules":dict(rules),
-            "quality_gate":bool(counts["matched"] and counts["conflict_matches"]/counts["matched"]<.01),"by_season":dict(by_season),"new_fields":dict(fields),
+            "quality_gate":bool(eligible_ids and 100*remaining_large<len(eligible_ids)),
+            "blocked_players":len(blocked),"by_season":dict(by_season),"new_fields":dict(fields),
             "new_groups":dict(groups),"conflict_fields":dict(conflicts),
             "quarantine_reasons":dict(Counter(e["reason"] for e in rejects)),
             "notation_diagnostics":{k:{"count":len(v),"examples":sorted(v)[:5]} for k,v in formats.items()},

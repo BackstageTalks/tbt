@@ -135,15 +135,8 @@ jobs:
       - name: Download checksum-verified canonical history
         run: |
           set -euo pipefail
-          python - <<'PY'
-          import os
-          from pathlib import Path
-          from release_store import ReleaseStore
-          directory=Path(".cache/tbt/hwaitt/history")
-          ReleaseStore(os.environ["TBT_DATA_REPOSITORY"],"tbt-data-v1",directory).download(
-              require_bundle_manifest=True
-          )
-          PY
+          python scripts/download_stable_cdb.py --repository "$TBT_DATA_REPOSITORY" \
+            --out .cache/tbt/hwaitt/history --report .cache/tbt/hwaitt/snapshot.json
 
       - name: Link raw match stats to canonical history
         run: |

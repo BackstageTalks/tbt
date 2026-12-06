@@ -224,6 +224,8 @@ def resolve_players(required, source_players, known, profiles, existing):
         namespace = "sackmann:" + tour
         key = (namespace, eid)
         previous = table.get(key)
+        if previous and previous["status"]=="quarantine" and previous.get("evidence",{}).get("large_conflict_matches"):
+            continue
         player = source_players.get((tour, eid))
         reason, pid, evidence = "", "", {}
         if previous and previous["status"] == "confirmed":
@@ -271,6 +273,9 @@ def resolve_players(required, source_players, known, profiles, existing):
     # The first confirmed proposal cannot survive if a second name/DOB source is ambiguous.
     proposals = defaultdict(list)
     for tour, eid in required:
+        prior=table.get(("sackmann:"+tour,eid),{})
+        if prior.get("status")=="quarantine" and prior.get("evidence",{}).get("large_conflict_matches"):
+            continue
         player = source_players.get((tour, eid))
         if player and player["dob"]:
             options = index[(tour, player["name"], player["dob"])]
@@ -484,6 +489,7 @@ def plan(root, history, profiles_path, paths, manifest, existing):
             counts["conflict_matches"] += 1
             conflicts.update(bad)
             rejects.append({"reason":"conflict(field)","fields":sorted(bad),"source_key":item["key"],"origins":item["origins"]})
+            continue
         if not adds:
             counts["matched_no_new_fields"] += 1
             continue
