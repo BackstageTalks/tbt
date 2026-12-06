@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       max_requests:
-        description: Manual pilot only; reasoned maximum 24 including all attempts
+        description: Manual maximum 24 by default, up to 96 for proven 2023 during the 1,000-attempt campaign
         default: '12'
         required: true
         type: string
@@ -76,7 +76,8 @@ jobs:
           MAX_REQUESTS: ${{ inputs.max_requests }}
         run: |
           set -euo pipefail
-          [[ "$MAX_REQUESTS" =~ ^([1-9]|1[0-9]|2[0-4])$ ]]
+          [[ "$MAX_REQUESTS" =~ ^([1-9]|[1-8][0-9]|9[0-6])$ ]]
+          if (( MAX_REQUESTS > 24 )); then [[ "$SAMPLE_COHORT" == '2023' ]]; fi
           repo=BackstageTalks/tbt-data
           root="$(mktemp -d "$RUNNER_TEMP/primary-points.XXXXXX")"
           python scripts/download_stable_cdb.py --repository "$repo" --out "$root/history" --report "$root/snapshot.json"
@@ -85,14 +86,29 @@ jobs:
             # This is isolated source evidence, never the canonical CDB release.
             tag="blinq-primary-totals-pilot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             (cd "$root"; sha256sum tennisapi-point-totals.json > SHA256SUMS)
+            release_assets=("$root/tennisapi-point-totals.json" "$root/SHA256SUMS")
+            baseline=''
+            if (( MAX_REQUESTS > 24 )) && [[ "$SAMPLE_COHORT" == '2023' ]]; then
+              baseline="$root/history/history-2023.parquet"
+              expected_sha="$(jq -er '.year_digests | select(type == "object" and keys == ["2023"]) | .["2023"] | select(type == "string" and test("^[0-9a-f]{64}$"))' "$root/tennisapi-point-totals.json")"
+              test -s "$baseline"
+              (( $(stat -c '%s' "$baseline") <= 268435456 ))
+              printf '%s  %s\n' "$expected_sha" "$baseline" | sha256sum --check --status
+              release_assets+=("$baseline")
+            fi
             python scripts/verify_primary_pilot_archive.py
             echo 'PRIVATE_POINT_TOTALS_RELEASE_PUBLISH'
-            gh release create "$tag" "$root/tennisapi-point-totals.json" "$root/SHA256SUMS" -R "$repo" --prerelease --target main --title "Primary TennisAPI private staged pilot" --notes "NULL-only isolated staging. No CDB write." >/dev/null
+            gh release create "$tag" "${release_assets[@]}" -R "$repo" --prerelease --target main --title "Primary TennisAPI private staged pilot" --notes "NULL-only isolated staging. No CDB write." >/dev/null
             python scripts/verify_primary_pilot_archive.py --release "$tag"
             gh release download "$tag" -R "$repo" -D "$root/readback" >/dev/null
             (cd "$root/readback"; sha256sum -c SHA256SUMS >/dev/null)
             cmp "$root/SHA256SUMS" "$root/readback/SHA256SUMS"
             cmp "$root/tennisapi-point-totals.json" "$root/readback/tennisapi-point-totals.json"
+            if [[ -n "$baseline" ]]; then
+              printf '%s  %s\n' "$expected_sha" "$root/readback/history-2023.parquet" | sha256sum --check --status
+              cmp "$baseline" "$root/readback/history-2023.parquet"
+              echo 'PRIVATE_POINT_TOTALS_BASELINE_READBACK_VERIFIED'
+            fi
             echo 'PRIVATE_POINT_TOTALS_STAGE_READBACK_VERIFIED'
           fi
 
