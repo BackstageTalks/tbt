@@ -181,3 +181,27 @@ def test_publication_compares_manifest_before_commit(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="changed before publication"):
         publication.publish(history, staged, tmp_path / "persisted")
     assert events == ["verified backup"]
+
+
+def test_rehearsal_preserves_full_manifest_with_only_changed_partitions_copied(tmp_path):
+    from cdb_sackmann_csv_stage import rehearse
+    from recover_cdb_opponent_service_rates import _sha, _storage
+    from tbt.data.history_snapshot import load_manifest, load_partitions, write_year_partition
+    from tbt.schemas import MatchRecord
+
+    history = tmp_path / "history"
+    for year in (2024, 2025):
+        original = MatchRecord(str(year), "wta", datetime(year, 1, 15, tzinfo=timezone.utc),
+                               "a", "Alpha One", "b", "Beta Two", stats={"p1_aces": 0.0})
+        write_year_partition([original], history, year)
+    record = load_partitions(history, years=[2025])[0]
+    stage = [{"match_id": record.match_id, "utc_year": 2025,
+              "prewrite_hash": _sha(_storage(record)), "source_stats_hash": _sha(record.stats),
+              "additions": {"p2_aces": 1}}]
+    work = tmp_path / "rehearsal"
+    proof = rehearse(history, work, stage)
+    assert proof["local_rehearsal_new_values"] == 1
+    assert proof["local_second_run_new_values"] == 0
+    assert not (work / "history-2024.parquet").exists()
+    assert load_manifest(work)["years"]["2024"] == load_manifest(history)["years"]["2024"]
+    assert load_partitions(history, years=[2025])[0].stats == {"p1_aces": 0.0}

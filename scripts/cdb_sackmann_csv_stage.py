@@ -448,11 +448,12 @@ def plan(root, history, profiles_path, paths, manifest, existing):
         if w and l and w != l:
             pairs.add((tour,tuple(sorted((w,l)))))
     index = defaultdict(list)
-    for year in years:
-        for m in load_partitions(history, years=[year]):
-            key = (str(m.tour).lower(), tuple(sorted((str(m.player1_id),str(m.player2_id)))))
-            if key in pairs:
-                index[key].append(m)
+    if pairs:
+        for year in years:
+            for m in load_partitions(history, years=[year]):
+                key = (str(m.tour).lower(), tuple(sorted((str(m.player1_id),str(m.player2_id)))))
+                if key in pairs:
+                    index[key].append(m)
     matched = defaultdict(list)
     for item in clean:
         m, reason = match_source(item,mapped,players,index)
@@ -493,6 +494,9 @@ def plan(root, history, profiles_path, paths, manifest, existing):
                       "prewrite_hash":_sha(_storage(m)),"source_stats_hash":_sha(m.stats or {}),
                       "additions":adds,"origins":item["origins"]})
     total, n, c = counts["unique_source_matches"], counts["matched"], counts["conflict_matches"]
+    counts["matched"] = n
+    counts["conflict_matches"] = c
+    counts["canonical_profiles_with_dob"] = sum(bool(profile["dob"]) for profile in profiles.values())
     counts["staged_matches"] = len(stage)
     counts["new_stat_values"] = sum(fields.values())
     counts["canonical_rows_checked"] = len(ids)
@@ -503,7 +507,7 @@ def plan(root, history, profiles_path, paths, manifest, existing):
         season_totals[season]["quarantine"] += 1
     report = {"schema":1,"state":"READ_ONLY_NOT_WRITE_AUTHORIZED","counts":dict(counts),
               "matched_ratio": n/total if total else 0,
-              "conflict_match_ratio": c/n if n else 0,
+              "conflict_match_ratio": c/n if n else None,
               "quality_gate": bool(total and n/total >= .8 and n and c/n < .01),
               "quarantine_reasons":dict(reasons),"player_quarantine_reasons":dict(Counter(map_reasons.values())),
               "new_fields":dict(fields),"new_groups":dict(groups),"conflict_fields":dict(conflicts),
@@ -515,7 +519,7 @@ def plan(root, history, profiles_path, paths, manifest, existing):
 
 def rehearse(history, work, stage):
     """Run the existing exact partition writer locally, then full separate readback."""
-    from tbt.data.history_snapshot import load_partitions
+    from tbt.data.history_snapshot import load_partitions, load_snapshot
     from offline_exact_cdb_write import write_exact_stats_partition
     from recover_cdb_opponent_service_rates import _sha, _storage, verify_readback
     by_year = defaultdict(list)
@@ -527,7 +531,7 @@ def rehearse(history, work, stage):
     for year, rows in sorted(by_year.items()):
         name = f"history-{year}.parquet"
         shutil.copyfile(history/name,work/name)
-        records = load_partitions(work,years=[year])
+        records = load_snapshot(work / name)
         index = {str(m.match_id):m for m in records}
         for row in rows:
             m = index[row["match_id"]]
@@ -539,12 +543,12 @@ def rehearse(history, work, stage):
         write_exact_stats_partition(work,year,records,set(r["match_id"] for r in rows),
                                     approved_count_fields=SACKMANN_COUNT_FIELDS,
                                     approved_rate_fields=SACKMANN_RATE_FIELDS)
-        proof = verify_readback(load_partitions(history,years=[year]),load_partitions(work,years=[year]),rows)
+        proof = verify_readback(load_partitions(history,years=[year]),load_snapshot(work / name),rows)
         if proof["new_stat_values"] != sum(len(r["additions"]) for r in rows):
             raise ValueError("local_readback_count_mismatch")
         total += proof["new_stat_values"]
         # Recompute the same NULL-only delta against persisted local values.
-        after = {str(m.match_id):m for m in load_partitions(work,years=[year])}
+        after = {str(m.match_id):m for m in load_snapshot(work / name)}
         for row in rows:
             more,bad = additions(after[row["match_id"]].stats,row["additions"])
             if more or bad:
