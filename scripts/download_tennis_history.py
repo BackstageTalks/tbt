@@ -23,7 +23,7 @@ from tbt.data.history_safety import sanitize_history_identities, quarantine_budg
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.providers.quota_clock import daytime_history_cutoff, history_window as provider_history_phase
 from tbt.providers.rapidapi import RapidTennisClient
-from tbt.tour_scope import match_is_250_plus_or_native_itf, match_is_itf_like
+from tbt.tour_scope import match_is_250_plus, match_is_250_plus_or_native_itf, match_is_itf_like
 from tbt.services.statistics_enrichment import StatisticsEnricher
 from tbt.services.statistics_enrichment import STATISTICS_SCHEMA_VERSION
 from tbt.services.statistics_gapfill import (
@@ -593,6 +593,13 @@ def _extras_candidates(matches, start, end):
     return sorted(rows, key=key)
 
 
+
+def paid_statistics_scope(hourly_phase, include_itf="false"):
+    """Scheduled primary-phase paid statistics: 250+ only unless ITF is opted in."""
+    if hourly_phase == "primary" and str(include_itf).lower() != "true":
+        return match_is_250_plus
+    return match_is_250_plus_or_native_itf
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", default=None, help="Optional oldest date; overrides lookback")
@@ -713,11 +720,17 @@ def main():
         from historical_statistics_cohorts import keys
         oldest_primary_year = int(os.environ["BLINQ_PRIMARY_OLDEST_YEAR"])
 
+    # Scheduled paid statistics (hourly/night primary phase) skip native ITF:
+    # the 2026-12-05/06 night probe returned 100/100 empty ITF responses. ITF
+    # fixtures, results and the separate ITF staging path are unchanged.
+    # BLINQ_PAID_STATS_INCLUDE_ITF=true restores the previous scope.
+    paid_scope = paid_statistics_scope(hourly_phase, os.getenv("BLINQ_PAID_STATS_INCLUDE_ITF", "false"))
+
     def eligible_rows_for_enrichment():
         return [
             row for row in matches
             if (str(_provider_event_id(row) or "") not in protected_provider_ids
-                and (historical_key in keys(row, oldest_primary_year) if historical_key else match_is_250_plus_or_native_itf(row)))
+                and (historical_key in keys(row, oldest_primary_year) if historical_key else paid_scope(row)))
         ]
     progress_file = directory / "download_progress.json"
     progress = read_json(progress_file, {"schema": 1, "completed_days": []})
