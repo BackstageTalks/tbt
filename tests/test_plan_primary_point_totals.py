@@ -256,3 +256,22 @@ def test_campaign_deduplicates_its_own_known_responses_after_24_hours():
                {**own, "event_id": "14", "outcome": "invalid_json"},
                {**own, "event_id": "15", "attempted_at": "2026-12-06T13:58:00+00:00"}]
     assert p._recent_statistics_ids(archive, now, campaign_workflow="pilot") == {"12"}
+
+def test_scale_workflow_keeps_exact_baseline_in_same_verified_private_release():
+    workflow = (Path(__file__).resolve().parents[1] /
+                ".github/workflows/tennisapi-point-totals-pilot.yml").read_text(encoding="utf-8")
+    staging = workflow.split("- name: Pin private snapshot and stage only verified NULL values")[1]
+    staging = staging.split("- name: Archive and independently verify private TennisAPI usage")[0]
+    publish = staging.index('gh release create "$tag"')
+    download = staging.index('gh release download "$tag"')
+    assert staging.count("gh release create") == 1
+    assert staging.index('if [[ -s "$root/tennisapi-point-totals.json" ]]') < publish
+    assert "MAX_REQUESTS > 24" in staging and "2023" in staging
+    assert staging.index('repo=BackstageTalks/tbt-data') < publish
+    assert staging.index('verify_primary_pilot_archive.py\n') < publish
+    assert publish < staging.index('verify_primary_pilot_archive.py --release "$tag"') < download
+    assert staging.index('release_assets+=("$baseline")') < publish
+    assert '.year_digests' in staging and 'test("^[0-9a-f]{64}$")' in staging
+    assert staging.count("sha256sum --check --status") == 2
+    assert download < staging.index('cmp "$baseline" "$root/readback/history-2023.parquet"')
+    assert 'sha256sum tennisapi-point-totals.json > SHA256SUMS' in staging

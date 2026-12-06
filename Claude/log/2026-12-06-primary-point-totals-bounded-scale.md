@@ -13,9 +13,12 @@ The collector skips known identical TennisAPI statistics responses from any
 workflow for 24 hours and from its own campaign throughout that campaign.
 Each ATP/WTA cohort pauses on six consecutive misses in larger runs; a
 productive cohort can continue. Exact identities, validation controls,
-private digest-pinned V1 staging and readback remain unchanged.
+private digest-pinned V1 staging and readback remain unchanged. A productive
+2023 scale run also retains the exact pinned 2023 partition in the same private
+immutable release. Its pin is checked both before upload and against an
+independent download. No separate baseline release and none on a zero-yield run.
 
-Tests: 51 targeted offline tests passed (collector, denominator parser,
+Tests: 52 targeted offline tests passed (collector, denominator parser,
 private ledger, and archive verification). The read-only GitHub inventory
 filter returned the expected prior campaign run. No paid calls, manual
 dispatch, CDB write or production verification were performed by this change.
