@@ -34,7 +34,7 @@ def download_stable(repository: str, tag: str, destination: Path, attempts: int 
         if scratch.exists():
             shutil.rmtree(scratch)
         scratch.mkdir(parents=True)
-        store = ReleaseStore(repository, tag, scratch)
+        store = ReleaseStore(repository, tag, scratch, require_existing=True)
         before = None
         try:
             # Read manifest independently both before and after the bundle.

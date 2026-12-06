@@ -167,7 +167,7 @@ def assert_history_identities_conserved(previous_file, candidate_file, *, year, 
 
 
 class ReleaseStore:
-    def __init__(self, repository, tag, directory):
+    def __init__(self, repository, tag, directory, *, require_existing=False):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
             raise ValueError("Expected owner/repository")
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", tag):
@@ -191,6 +191,8 @@ class ReleaseStore:
                 or "Not Found" in stderr
                 or "not found" in stderr.lower()
             ):
+                if require_existing:
+                    raise FileNotFoundError("Required private release does not exist; read-only snapshot refused")
                 gh(
                     "release",
                     "create",

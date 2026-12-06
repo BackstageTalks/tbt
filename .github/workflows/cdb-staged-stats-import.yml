@@ -1,10 +1,14 @@
 name: BlinQ guarded staged stats import (NULL-only)
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.matchstat_batch_sha != '' && format('Matchstat {0} {1}', inputs.matchstat_mode, inputs.matchstat_batch_sha) || 'BlinQ guarded staged stats import' }}
 
 on:
   pull_request:
     paths:
       - '.github/workflows/cdb-staged-stats-import.yml'
       - 'scripts/import_cdb_staged_stats.py'
+      - 'scripts/cdb_matchstat_batch.py'
+      - 'scripts/offline_exact_cdb_write.py'
+      - 'tests/test_cdb_matchstat_batch.py'
       - 'scripts/gen_dedup_restore_input.py'
       - 'scripts/cdb_dedup_restore_dry_run.py'
       - 'scripts/cdb_dedup_restore_write.py'
@@ -24,6 +28,20 @@ on:
         type: choice
         options: [legacy, dry-run, write]
         default: legacy
+      matchstat_batch_tag:
+        description: Immutable release tag in private tbt-data (both tag and SHA required)
+        type: string
+      matchstat_batch_sha:
+        description: SHA-256 of exact reviewed private matchstat-batch.json
+        type: string
+      matchstat_mode:
+        description: Dry run first; write only after its successful reviewed run
+        type: choice
+        options: [dry-run, write]
+        default: dry-run
+      matchstat_dry_run:
+        description: Successful same-revision dry-run ID for Matchstat write
+        type: string
   schedule:
     - cron: '0 8 * * *'
 
@@ -50,8 +68,24 @@ jobs:
         shell: bash
         env:
           ITF_MODE: ${{ inputs.itf_mode || 'legacy' }}
+          MATCHSTAT_TAG: ${{ inputs.matchstat_batch_tag }}
+          MATCHSTAT_SHA: ${{ inputs.matchstat_batch_sha }}
+          MATCHSTAT_MODE: ${{ inputs.matchstat_mode }}
+          MATCHSTAT_DRY_RUN: ${{ inputs.matchstat_dry_run }}
         run: |
           set -euo pipefail
+          if [[ -n "$MATCHSTAT_TAG$MATCHSTAT_SHA$MATCHSTAT_DRY_RUN" || "$MATCHSTAT_MODE" == write ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$ITF_MODE" == legacy ]]
+            [[ "$MATCHSTAT_TAG" =~ ^blinq-matchstat-[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$ ]]
+            [[ "$MATCHSTAT_SHA" =~ ^[0-9a-f]{64}$ ]]
+            if [[ "$MATCHSTAT_MODE" == write ]]; then
+              [[ "$MATCHSTAT_DRY_RUN" =~ ^[1-9][0-9]{0,18}$ ]]
+            else
+              [[ "$MATCHSTAT_MODE" == dry-run && -z "$MATCHSTAT_DRY_RUN" ]]
+            fi
+            printf 'source=matchstat\nmode=%s\n' "$MATCHSTAT_MODE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           source=legacy
           if [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == pull_request ||
                 ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ITF_MODE" == legacy ) ]]; then
@@ -125,10 +159,17 @@ jobs:
 
   enrich:
     needs: route
-    if: needs.route.outputs.source == 'legacy' && (github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true')
+    if: needs.route.outputs.source == 'matchstat' || (needs.route.outputs.source == 'legacy' && (github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
     env:
+      MATCHSTAT_SOURCE: ${{ needs.route.outputs.source }}
+      MATCHSTAT_MODE: ${{ needs.route.outputs.mode }}
+      MATCHSTAT_TAG: ${{ inputs.matchstat_batch_tag }}
+      MATCHSTAT_SHA: ${{ inputs.matchstat_batch_sha }}
       PYTHONPATH: api:scripts
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
@@ -154,7 +195,9 @@ jobs:
           set -euo pipefail
           itf=false
           test "$TBT_DATA_REPOSITORY" = "BackstageTalks/tbt-data"
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+          if [[ "$MATCHSTAT_SOURCE" == matchstat ]]; then
+            mode="$MATCHSTAT_MODE"
+          elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             itf=true; mode=write
           elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$ITF_MODE" != legacy ]]; then
             itf=true; mode="$ITF_MODE"
@@ -164,7 +207,10 @@ jobs:
             mode="$(jq -r '.mode // "dry-run"' .github/cdb-staged-stats-request.json)"
           fi
           [[ "$mode" == "dry-run" || "$mode" == "write" ]]
-          if [[ "$itf" == true ]]; then
+          if [[ "$MATCHSTAT_SOURCE" == matchstat ]]; then
+            echo "STAGED_INPUT=.cache/tbt/cdb-staged-stats/matchstat-input.jsonl" >> "$GITHUB_ENV"
+            echo "TBT_STAGED_ALLOW_MATCHSTAT_COUNTS=1" >> "$GITHUB_ENV"
+          elif [[ "$itf" == true ]]; then
             test "$GITHUB_REF" = refs/heads/main
             if [[ "$mode" == write ]]; then
               test "$BLINQ_ITF_AUTO_IMPORT" = true
@@ -193,8 +239,23 @@ jobs:
           test -n "$GH_TOKEN"
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = PRIVATE
           python -m pip install -r api/requirements-train.txt pytest
-          python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py tests/test_itf_staging_auto.py
+          python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py tests/test_itf_staging_auto.py tests/test_cdb_matchstat_batch.py
           python -m compileall -q scripts/import_cdb_staged_stats.py scripts/download_stable_cdb.py
+
+      - name: Verify the reviewed Matchstat dry run before acquiring the writer
+        if: env.MATCHSTAT_SOURCE == 'matchstat' && steps.request.outputs.mode == 'write'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MATCHSTAT_DRY_RUN: ${{ inputs.matchstat_dry_run }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MATCHSTAT_DRY_RUN" |
+            jq -e --arg sha "$GITHUB_SHA" --arg title "Matchstat dry-run $MATCHSTAT_SHA" '
+              .event == "workflow_dispatch" and .head_branch == "main" and
+              .head_sha == $sha and .conclusion == "success" and
+              .path == ".github/workflows/cdb-staged-stats-import.yml" and .display_title == $title
+            ' >/dev/null
 
       - name: Acquire global canonical writer lock
         if: ${{ steps.request.outputs.mode == 'write' }}
@@ -216,6 +277,26 @@ jobs:
             --repository "$TBT_DATA_REPOSITORY" \
             --out .cache/tbt/cdb-staged-stats/history \
             --report .cache/tbt/cdb-staged-stats/source-snapshot.json
+
+      - name: Verify immutable private Matchstat input and exact canonical year pins
+        if: env.MATCHSTAT_SOURCE == 'matchstat'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=.cache/tbt/cdb-staged-stats
+          mkdir -p "$root/matchstat"
+          gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$MATCHSTAT_TAG" |
+            jq -e --arg tag "$MATCHSTAT_TAG" '
+              .tag_name == $tag and .draft == false and .immutable == true and
+              ([.assets[] | select(.name == "matchstat-batch.json")] | length == 1)
+            ' >/dev/null
+          if ! gh release download "$MATCHSTAT_TAG" -R "$TBT_DATA_REPOSITORY" \
+              -p matchstat-batch.json -D "$root/matchstat" >/dev/null 2>&1; then
+            echo "Private Matchstat batch download failed" >&2
+            exit 1
+          fi
+          python scripts/cdb_matchstat_batch.py "$root/matchstat/matchstat-batch.json" \
+            "$MATCHSTAT_SHA" "$root/history" "$STAGED_INPUT" "$root/matchstat-expected.json"
 
       - name: Verify ITF source digests, identity and NULL-only preflight
         if: steps.request.outputs.itf == 'true'
@@ -248,6 +329,12 @@ jobs:
             assert report["changed_years"]==request.get("expected_changed_years"), "Year scope drift"
             assert counts.get("staged_matches",0)>0, "No positive count delta"
           assert counts.get("invalid",0)==0, "Invalid staged values"
+          if os.environ.get("MATCHSTAT_SOURCE") == "matchstat":
+            expected=json.loads((root/"matchstat-expected.json").read_text())
+            assert counts["staged_matches"]==expected["staged_matches"]>0
+            assert counts["new_stat_values"]==expected["new_stat_values"]>0
+            assert report["changed_years"]==expected["changed_years"]
+            assert all(counts.get(k, 0)==0 for k in ("invalid","missing_match","nothing_new","duplicate_input","dropped_unapproved_fields"))
           if "${{ steps.request.outputs.itf }}" == "true":
             expected=json.loads((root/"itf-preflight.json").read_text())["guarded_stage"]
             assert counts == expected, "ITF preflight/stage mismatch"
@@ -321,6 +408,10 @@ jobs:
             --notes "Exact original changed year partitions and both source manifests. Never overwrite. Restore before another writer if readback fails."
           gh release download "$tag" -R "$TBT_DATA_REPOSITORY" -D "$root/backup-readback"
           (cd "$root/backup-readback" && sha256sum -c SHA256SUMS)
+          if [[ "$MATCHSTAT_SOURCE" == matchstat ]]; then
+            gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$tag" |
+              jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and .immutable == true' >/dev/null
+          fi
           cp -a "$root/history" "$root/before"
 
       - name: Persist exact prewrite batch evidence in private data release
@@ -470,7 +561,7 @@ jobs:
         run: python scripts/itf_staging_auto.py receipt
 
       - name: Retain provenance and independent readback evidence
-        if: always()
+        if: always() && env.MATCHSTAT_SOURCE != 'matchstat'
         uses: actions/upload-artifact@v4
         with:
           name: cdb-staged-stats-${{ github.run_id }}

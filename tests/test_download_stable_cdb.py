@@ -17,7 +17,8 @@ def test_retries_only_when_remote_manifest_moves(monkeypatch, tmp_path):
     calls = []
 
     class Store:
-        def __init__(self, repository, tag, directory):
+        def __init__(self, repository, tag, directory, *, require_existing):
+            assert require_existing is True
             self.directory = directory
             self.directory.mkdir(parents=True, exist_ok=True)
 
@@ -49,7 +50,8 @@ def test_stable_manifest_corruption_fails_closed(monkeypatch, tmp_path):
     manifest = b'{"files":{}}'
 
     class Store:
-        def __init__(self, repository, tag, directory):
+        def __init__(self, repository, tag, directory, *, require_existing):
+            assert require_existing is True
             self.directory = directory
             self.directory.mkdir(parents=True, exist_ok=True)
 
@@ -65,4 +67,25 @@ def test_stable_manifest_corruption_fails_closed(monkeypatch, tmp_path):
     monkeypatch.setattr(subject, "ReleaseStore", Store)
     with pytest.raises(RuntimeError, match="manifest_moved=False"):
         subject.download_stable("repo", "tag", tmp_path / "history")
+    assert not (tmp_path / "history").exists()
+
+def test_remote_404_never_creates_canonical_release(monkeypatch, tmp_path):
+    import release_store
+    from subprocess import CompletedProcess
+
+    calls = []
+
+    def stub(args, **kwargs):
+        flat = tuple(args)
+        calls.append(flat)
+        if flat[:2] == ("repo", "view"):
+            return CompletedProcess(flat, 0, '{"visibility":"PRIVATE"}', "")
+        if flat == ("api", "repos/example/data/releases/tags/tbt-data-v1"):
+            return CompletedProcess(flat, 1, "", "HTTP 404: Not Found")
+        raise AssertionError(f"Unexpected remote command: {flat[:2]}")
+
+    monkeypatch.setattr(release_store, "_run_gh", stub)
+    with pytest.raises(FileNotFoundError, match="read-only snapshot refused"):
+        subject.download_stable("example/data", "tbt-data-v1", tmp_path / "history")
+    assert len(calls) == 2
     assert not (tmp_path / "history").exists()
