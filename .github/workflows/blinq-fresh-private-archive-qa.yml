@@ -76,7 +76,7 @@ jobs:
             asset: blinq-atp-archive-2012-37988671325-1.tar.gz
             sha256: c237b1899cecf731937a94adddf4512b45113c75bdb563b93a57677ab39a232e
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DATA_REPO: BackstageTalks/tbt-data
       FAMILY: ${{ matrix.family }}
       CATEGORY: ${{ matrix.category }}
@@ -86,6 +86,9 @@ jobs:
       EXPECTED_SHA256: ${{ matrix.sha256 }}
       PINNED_PRIVATE_CODE: 083d9c0952b6f9bcaea8f80499e7aff9137f5a9f
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:

@@ -188,10 +188,16 @@ jobs:
 
       # Reproduce the user's comparator error using the verified private serving
       # snapshot. This job is read-only and never calls external tennis APIs.
+      - name: Require independent research credential
+        if: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Reproduce comparator with canonical release (PR only)
         if: ${{ github.event_name == 'pull_request' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -205,10 +211,16 @@ jobs:
 
       # Diagnose the existing production publication blocker without changing
       # private artifacts, issuing picks, sending messages or calling providers.
+      - name: Require independent research credential
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/web-quality-audit-20261129' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Replay current publication guards (scoped read-only PR)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/web-quality-audit-20261129' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api:scripts
         shell: bash
         run: |
@@ -216,10 +228,16 @@ jobs:
           test -n "$GH_TOKEN" || { echo 'Missing private release read token'; exit 1; }
           timeout 300s python scripts/audit_current_publication_readonly.py
 
+      - name: Require independent research credential
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/web-quality-audit-20261129' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Prove pinned issued-offer correction without writes (scoped PR)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/web-quality-audit-20261129' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api:scripts
           TBT_GH_TIMEOUT_SECONDS: '30'
         shell: bash
@@ -239,10 +257,16 @@ jobs:
         run: python scripts/audit_comparator_names_second_pass.py
 
 
+      - name: Require independent research credential
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/results-audit-white-navigation-20261010' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Audit 10 October Results categories (target PR only)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/results-audit-white-navigation-20261010' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -252,10 +276,16 @@ jobs:
           gh release download tbt-predictions-v1 --repo BackstageTalks/tbt-data --pattern feed.json --dir .cache/results-category-audit --clobber
           python scripts/audit_results_filter_20261010.py .cache/results-category-audit/feed.json
 
+      - name: Require independent research credential
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/canonical-identity-reconciliation-audit-20261009' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Audit canonical CDB identity overlaps (target PR only)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/canonical-identity-reconciliation-audit-20261009' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -265,10 +295,16 @@ jobs:
           timeout 480s python scripts/build_cdb_verified_player_crosswalk.py
 
       # Read-only replay of real issued ACE UNDER quotes from the private release.
+      - name: Require independent research credential
+        if: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Audit historical Aces UNDER filter (PR only)
         if: ${{ github.event_name == 'pull_request' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -280,10 +316,16 @@ jobs:
       # Scoped read-only verification of the real 2 Nov Farjat issuance.
       # PR-only: ensure the *private* release and SENT Telegram receipt
       # actually link before touching production.
+      - name: Require independent research credential
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/farjat-confirmed-aces-reissue-results-20261102' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Verify actual Farjat Aces receipt linkage (scoped PR)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/farjat-confirmed-aces-reissue-results-20261102' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api:scripts
         shell: bash
         run: |
@@ -360,10 +402,16 @@ jobs:
           print("FARJAT_VERIFIED_ACE_REISSUE_LINKED: 7 > Over 4.5, odds 1.79, +0.79u")
           PYFARJAT
 
+      - name: Require independent research credential
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/local-aces-full-roi-historical-20261105' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Audit Nov 1+ approved local Aces in private Results release (scoped PR)
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/local-aces-full-roi-historical-20261105' }}
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api
         shell: bash
         run: |

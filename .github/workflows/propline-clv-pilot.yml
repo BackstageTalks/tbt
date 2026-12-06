@@ -21,13 +21,16 @@ jobs:
     timeout-minutes: 12
     env:
       PROPL: ${{ secrets.PROPL }}
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
-      TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+      TBT_DATA_GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       CLV_EVENTS_PER_RUN: ${{ inputs.events_per_run || '12' }}
       BLINQ_PUBLIC_BASE_URL: ${{ vars.BLINQ_PUBLIC_BASE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
       BLINQ_LIVE_WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$TBT_DATA_GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -43,10 +46,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      TBT_DATA_GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       CLV_LOOKBACK_DAYS: "3"
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$TBT_DATA_GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:

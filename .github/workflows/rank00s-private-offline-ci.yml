@@ -32,10 +32,15 @@ jobs:
         run: |
           set -euo pipefail
           python -m unittest discover -q -s tests -p 'test_rank00s_private_offline_ci_contract.py'
+      - name: Require independent research credential
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Authenticated pin-only read of two private Python files
         env:
           # Scope the private read token to this single step; never job-wide.
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail

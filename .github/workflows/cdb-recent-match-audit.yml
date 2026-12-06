@@ -53,12 +53,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       BLINQ_DRIVE_READER_JSON: ${{ secrets.BLINQ_DRIVE_READER_JSON }}
       CDB_REPO: BackstageTalks/tbt-data
       CDB_TAG: tbt-data-v1
       PYTHONPATH: .:api:scripts
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:

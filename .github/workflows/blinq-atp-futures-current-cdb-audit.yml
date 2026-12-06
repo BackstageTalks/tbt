@@ -22,8 +22,11 @@ jobs:
     timeout-minutes: 120
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:

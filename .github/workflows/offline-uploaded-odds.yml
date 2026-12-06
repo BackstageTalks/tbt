@@ -42,9 +42,12 @@ jobs:
     timeout-minutes: 120
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
 
       - name: Resolve controlled request
@@ -118,7 +121,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN" || { echo "Missing TBT_DATA_GH_TOKEN"; exit 1; }
+          test -n "$GH_TOKEN" || { echo "Missing TBT_RESEARCH_GH_TOKEN"; exit 1; }
           source_dir=".cache/tbt/offline-odds/source"
           mkdir -p "$source_dir"
           raw_file="$source_dir/raw.csv"

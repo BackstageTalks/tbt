@@ -35,12 +35,15 @@ jobs:
     env:
       PYTHONPATH: api:scripts
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       ATP_REPO: Kadantte/tennis_atp
       ATP_SHA: 712be0c5ade693cdab9e69c23a71a0edf5a23c44
       CHARTING_REPO: JeffSackmann/tennis_MatchChartingProject
       CHARTING_SHA: 1813a1309b7ed7ebf1c7e884b32bf675d00e4edf
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
 
       - name: Resolve controlled request
@@ -88,7 +91,7 @@ jobs:
       - name: Verify private history destination
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN" || { echo "Missing TBT_DATA_GH_TOKEN"; exit 1; }
+          test -n "$GH_TOKEN" || { echo "Missing TBT_RESEARCH_GH_TOKEN"; exit 1; }
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = "PRIVATE"
 
       - name: Download pinned offline source snapshots

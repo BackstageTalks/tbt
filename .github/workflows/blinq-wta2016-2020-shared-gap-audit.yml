@@ -39,10 +39,13 @@ jobs:
     timeout-minutes: 120
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DATA_REPO: BackstageTalks/tbt-data
       ROOT: .cache/tbt/wta2016-2020-shared-rank-gap
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:

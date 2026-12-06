@@ -58,11 +58,16 @@ jobs:
     outputs:
       proceed: ${{ steps.check.outputs.proceed }}
     steps:
+      - name: Require independent research credential
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Bound expensive Drive audit executions
         id: check
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           FORCE_SCAN: ${{ inputs.force_scan }}
           PRIVATE_CACHE_RELEASE: blinq-drive-cdb-audit-cache-archive-20261016-v1
         run: |
@@ -130,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
       DRIVE_ROOT: 1jzdzztz8cXquO8VDswqE19PHupQau-xM
       PRIVATE_CACHE_RELEASE: blinq-drive-cdb-audit-cache-archive-20261016-v1
@@ -145,6 +150,9 @@ jobs:
       NULL_GATE_BLOB: f85f56d365c40f219ae56f87345faab60b33654a
       PYTHONPATH: api:scripts:private/scripts
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Preflight trust and private-only credentials
         id: preflight
         env:
@@ -169,7 +177,7 @@ jobs:
         id: source_repo
         with:
           repository: BackstageTalks/tbt-data
-          token: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          token: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           # Pin the exact audited private commit, not an arbitrary depth-64
           # window of a fast-moving main branch. An old pin may leave that
           # window within hours and falsely block every authorized audit.
@@ -539,9 +547,12 @@ jobs:
     permissions:
       contents: read
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

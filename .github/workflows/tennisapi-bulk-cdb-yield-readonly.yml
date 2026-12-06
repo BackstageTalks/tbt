@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     env:
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       PRIVATE_REPO: BackstageTalks/tbt-data
       RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
@@ -30,6 +30,9 @@ jobs:
       PYTHONPATH: api:scripts
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Configure private TennisAPI usage spool
         if: ${{ github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
         run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -148,6 +151,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api
         run: python scripts/api_usage_report.py

@@ -31,9 +31,14 @@ jobs:
           cache: pip
           cache-dependency-path: api/requirements-train.txt
       - run: python -m pip install -r api/requirements-train.txt
+      - name: Require independent research credential
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Download canonical CDB (read-only)
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         run: |
           mkdir -p .cache/h
           for y in 2022 2023 2024 2025 2026; do gh release download tbt-data-v1 -R BackstageTalks/tbt-data -p "history-$y.parquet" -D .cache/h; done

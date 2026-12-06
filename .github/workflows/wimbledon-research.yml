@@ -21,9 +21,12 @@ jobs:
     env:
       PYTHONPATH: api:scripts
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       SOURCE_COMMIT: 2e7db5b3d505c92a60edd4528f88f443adfcf196
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -34,7 +37,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GH_TOKEN" || { echo 'Missing TBT_DATA_GH_TOKEN'; exit 1; }
+          test -n "$GH_TOKEN" || { echo 'Missing TBT_RESEARCH_GH_TOKEN'; exit 1; }
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = "PRIVATE"
           rm -rf .cache/tbt/wimbledon-source .cache/tbt/wimbledon-research
           git clone --depth 1 https://github.com/ibm-datapalooza/wimbledon-datasets.git .cache/tbt/wimbledon-source

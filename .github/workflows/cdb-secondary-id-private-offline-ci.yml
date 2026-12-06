@@ -29,10 +29,15 @@ jobs:
           python-version: '3.12'
       - name: Validate main-only, read-only and token isolation contracts
         run: python -m unittest discover -q -s tests -p 'test_cdb_secondary_id_private_offline_ci_contract.py'
+      - name: Require independent research credential
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Fetch precisely five SHA-pinned private Python modules
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo 'BLOCKED_MISSING_PRIVATE_READ_TOKEN'; exit 1; }

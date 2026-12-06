@@ -70,11 +70,17 @@ jobs:
         run: python scripts/backfill_daily_bulk_odds.py --start "$START" --end "$END" --max-requests "$MAX" --out .cache/bulk-odds
       # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
 
+      - name: Require independent research credential
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Archive private TennisAPI usage
         if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
         continue-on-error: true
         timeout-minutes: 3
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
           PYTHONPATH: api
         run: python scripts/api_usage_report.py

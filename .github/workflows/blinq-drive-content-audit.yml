@@ -69,10 +69,13 @@ jobs:
     timeout-minutes: 35
     env:
       PRIVATE_REPO: BackstageTalks/tbt-data
-      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       BLINQ_DRIVE_SORT_CREDENTIALS: ${{ secrets.BLINQ_DRIVE_READER_JSON }}
       HASH_LIMIT_MB: ${{ inputs.download_mb || '512' }}
     steps:
+      - name: Require independent research credential
+        shell: bash
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

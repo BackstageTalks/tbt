@@ -2,7 +2,7 @@ name: Market-anchor shadow evaluation (read-only)
 
 # Privacy (Codex review of #2039): this repo is PUBLIC. Metrics are written only
 # to the private repo BackstageTalks/tbt-data (research/market-anchor-shadow/),
-# using the same TBT_DATA_GH_TOKEN contents-API pattern as the other private
+# using the same TBT_RESEARCH_GH_TOKEN contents-API pattern as the other private
 # research outputs. No artifact upload. Job summary and logs carry only status,
 # input digest and admission counts. If the private destination is unreachable,
 # not private, or the write cannot be read back identically, the job fails.
@@ -56,10 +56,16 @@ jobs:
           retired=$(gh run list --workflow top-value-accuracy.yml --branch main --event schedule \
             --limit 100 --json event,conclusion,headBranch,updatedAt | python scripts/accuracy_overlap.py) || retired=false
           echo "retired=$retired" >> "$GITHUB_OUTPUT"
+      - name: Require independent research credential
+        if: steps.overlap.outputs.retired != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Fail closed unless the private destination is reachable and private
         if: steps.overlap.outputs.retired != 'true'
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
@@ -85,10 +91,16 @@ jobs:
             --out "$RUNNER_TEMP/market-anchor/private.json" \
             --public-out "$RUNNER_TEMP/market-anchor/public.md"
           echo "SHADOW_FILE=research/market-anchor-shadow/${until_day}-${SHADOW_MODEL}.json" >> "$GITHUB_ENV"
+      - name: Require independent research credential
+        if: steps.overlap.outputs.retired != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+        run: test -n "$GH_TOKEN" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
       - name: Persist metrics to the private repo and verify read-back
         if: steps.overlap.outputs.retired != 'true'
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
