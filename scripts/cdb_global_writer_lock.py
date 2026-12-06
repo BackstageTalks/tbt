@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
+from email.utils import parsedate_to_datetime
 import os
 from pathlib import Path
 import subprocess
@@ -26,26 +29,105 @@ class LockRefNotVisible(RuntimeError):
     """A newly created lock ref has not become readable yet; never imply ownership."""
 
 
-def _api(repository: str, endpoint: str, *, method: str = "GET", data: dict | None = None) -> dict:
+RATE_LIMIT_MAX_WAIT = 600
+RATE_LIMIT_FALLBACK = 60
+
+
+def _split_http_response(stdout: str) -> tuple[int | None, dict[str, str], str]:
+    """Strip gh api --include headers without changing the response body."""
+    match = re.match(r"^HTTP/\S+\s+(\d{3})[^\r\n]*\r?\n", stdout)
+    if not match:
+        return None, {}, stdout
+    separator = re.search(r"\r?\n\r?\n", stdout)
+    if not separator:
+        return int(match.group(1)), {}, ""
+    headers = {}
+    for line in stdout[match.end():separator.start()].splitlines():
+        key, colon, value = line.partition(":")
+        if colon:
+            headers[key.strip().lower()] = value.strip()
+    return int(match.group(1)), headers, stdout[separator.end():]
+
+
+def _rate_limit_delay(status: int | None, headers: dict[str, str], error: str) -> int | None:
+    """Only explicit GitHub 403/429 throttling is eligible for rate retries."""
+    if status is None:
+        match = re.search(r"\bHTTP\s+(403|429|401|404)\b", error, re.I)
+        status = int(match.group(1)) if match else None
+    if status not in (403, 429):
+        return None
+    for key in ("retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"):
+        match = re.search(r"(?im)^\s*" + key + r"\s*:\s*([^\r\n]+)", error)
+        if match and key not in headers:
+            headers[key] = match.group(1).strip()
+    if not re.search(r"rate[\s-]+limit", error, re.I) and headers.get("x-ratelimit-remaining") != "0":
+        return None
+    try:
+        retry_after = headers.get("retry-after")
+        if retry_after is not None:
+            try:
+                return max(1, math.ceil(float(retry_after)))
+            except ValueError:
+                return max(1, math.ceil(parsedate_to_datetime(retry_after).timestamp() - time.time()))
+        if headers.get("x-ratelimit-remaining") == "0" and "x-ratelimit-reset" in headers:
+            return max(1, math.ceil(float(headers["x-ratelimit-reset"]) - time.time()) + 1)
+    except (ValueError, TypeError, OverflowError):
+        pass
+    return RATE_LIMIT_FALLBACK
+
+
+class GitHubRateLimitError(RuntimeError):
+    """A definite GitHub rate-limit refusal, not an ambiguous transport failure."""
+
+
+def _api(repository: str, endpoint: str, *, method: str = "GET",
+         data: dict | None = None, retry_deadline: float | None = None,
+         delete_state: dict | None = None) -> dict:
     if not os.environ.get("GH_TOKEN"):
         raise RuntimeError("GH_TOKEN required for cross-repository CDB lock")
-    command = ["gh", "api", "--method", method, f"repos/{repository}/{endpoint}"]
+    command = ["gh", "api", "--include", "--method", method, f"repos/{repository}/{endpoint}"]
     if data is not None:
         command += ["--input", "-"]
-    result = subprocess.run(
-        command, input=json.dumps(data) if data is not None else None,
-        text=True, capture_output=True,
-    )
-    if result.returncode:
-        raise RuntimeError(
-            f"GitHub {method} {endpoint} failed: {(result.stderr or '')[:400]}"
+    deadline = retry_deadline if retry_deadline is not None else time.monotonic() + RATE_LIMIT_MAX_WAIT
+    while True:
+        result = subprocess.run(
+            command, input=json.dumps(data) if data is not None else None,
+            text=True, capture_output=True,
         )
-    return json.loads(result.stdout) if result.stdout.strip() else {}
+        status, headers, body = _split_http_response(result.stdout or "")
+        if not result.returncode:
+            return json.loads(body) if body.strip() else {}
+        error = (result.stderr or "") + "\n" + body
+        delay = _rate_limit_delay(status, headers, error)
+        message = f"GitHub {method} {endpoint} failed: " + (
+            f"HTTP {status}: " if status is not None else ""
+        ) + (result.stderr or "")[:400]
+        if delay is None:
+            raise RuntimeError(message)
+        # No blind DELETE retry, including callers outside release().
+        if method == "DELETE" and (
+            delete_state is None or endpoint != "git/refs/tags/blinq-cdb-global-writer"
+        ):
+            raise GitHubRateLimitError(message)
+        if time.monotonic() + delay >= deadline:
+            raise GitHubRateLimitError(message + " (rate-limit retry budget exhausted)")
+        print(f"GitHub rate limit; waiting {delay}s", flush=True)
+        time.sleep(delay)
+        if method == "DELETE":
+            # Use the same deadline for the ownership reads. The exact
+            # ref and immutable owner tag must still match after the wait.
+            _assert_ownership(repository, delete_state, retry_deadline=deadline)
+            remote = _remote_lock(repository, retry_deadline=deadline)
+            if not remote or remote.get("object", {}).get("sha") != delete_state["tag_sha"]:
+                raise RuntimeError("CDB lock missing or owned by a different writer")
+        if time.monotonic() >= deadline:
+            raise GitHubRateLimitError(message + " (rate-limit retry budget exhausted)")
 
 
-def _remote_lock(repository: str) -> dict | None:
+def _remote_lock(repository: str, *, retry_deadline: float | None = None) -> dict | None:
     try:
-        return _api(repository, LOCK_GET)
+        options = {} if retry_deadline is None else {"retry_deadline": retry_deadline}
+        return _api(repository, LOCK_GET, **options)
     except RuntimeError as exc:
         # Treat only a positive HTTP 404 as absent; authorization or transport
         # failures must not be mistaken for an unlocked resource.
@@ -63,16 +145,17 @@ def _owner() -> str:
     return f"{repo}/actions/runs/{run}/attempts/{attempt}"
 
 
-def _assert_ownership(repository: str, state: dict) -> None:
+def _assert_ownership(repository: str, state: dict, *, retry_deadline: float | None = None) -> None:
     if state.get("repository") != repository or state.get("owner") != _owner():
         raise RuntimeError("CDB lock state belongs to a different repository/run")
-    remote = _remote_lock(repository)
+    options = {} if retry_deadline is None else {"retry_deadline": retry_deadline}
+    remote = _remote_lock(repository, **options)
     if remote is None:
         raise LockRefNotVisible("CDB lock ref not visible after creation")
     sha = remote.get("object", {}).get("sha")
     if not sha or sha != state.get("tag_sha"):
         raise RuntimeError("CDB lock missing or owned by a different writer")
-    tag = _api(repository, f"git/tags/{sha}")
+    tag = _api(repository, f"git/tags/{sha}", **options)
     if tag.get("message") != f"owner={state['owner']}":
         raise RuntimeError("CDB lock owner identity mismatch")
 
@@ -98,7 +181,9 @@ def acquire(repository: str, state_file: Path, *, wait_seconds: int = 1800,
         try:
             _api(repository, "git/refs", method="POST",
                  data={"ref": LOCK_REF, "sha": tag_sha})
-        except RuntimeError:
+        except RuntimeError as exc:
+            if "HTTP 422" not in str(exc):
+                raise
             remote = _remote_lock(repository)
             if remote is None:
                 # A failed create not explained by an existing lock is fatal.
@@ -132,19 +217,23 @@ def acquire(repository: str, state_file: Path, *, wait_seconds: int = 1800,
         return state
 
 
-def verify(repository: str, state_file: Path) -> dict:
+def verify(repository: str, state_file: Path, *, retry_deadline: float | None = None) -> dict:
     if not state_file.is_file():
         raise RuntimeError("Canonical CDB mutation blocked: global writer lock not acquired")
     state = json.loads(state_file.read_text(encoding="utf-8"))
-    _assert_ownership(repository, state)
+    _assert_ownership(repository, state, retry_deadline=retry_deadline)
     return state
 
 
 def release(repository: str, state_file: Path, *, if_held: bool = False) -> None:
     if if_held and not state_file.exists():
         return
-    state = verify(repository, state_file)
-    _api(repository, "git/refs/tags/blinq-cdb-global-writer", method="DELETE")
+    deadline = time.monotonic() + RATE_LIMIT_MAX_WAIT
+    state = verify(repository, state_file, retry_deadline=deadline)
+    if time.monotonic() >= deadline:
+        raise GitHubRateLimitError("CDB lock release retry budget exhausted")
+    _api(repository, "git/refs/tags/blinq-cdb-global-writer", method="DELETE",
+         retry_deadline=deadline, delete_state=state)
     state_file.unlink()
     print(f"CDB global lock released: {state['owner']}", flush=True)
 
