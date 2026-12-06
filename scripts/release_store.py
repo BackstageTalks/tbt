@@ -11,8 +11,13 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    from .cdb_global_writer_lock import RATE_LIMIT_MAX_WAIT, _rate_limit_delay, _split_http_response
+except ImportError:  # standalone scripts with PYTHONPATH=scripts
+    from cdb_global_writer_lock import RATE_LIMIT_MAX_WAIT, _rate_limit_delay, _split_http_response
+
 _TRANSIENT_GH_ERROR = re.compile(
-    r"(?:HTTP\s+(?:429|5[0-9]{2})\b|connection reset|timed? out|timeout|temporary failure|TLS handshake|unexpected EOF|EOF)",
+    r"(?:HTTP\s+(?:5[0-9]{2})\b|connection reset|timed? out|timeout|temporary failure|TLS handshake|unexpected EOF|EOF)",
     re.IGNORECASE,
 )
 
@@ -27,37 +32,54 @@ def _redact(text):
 
 
 def _run_gh(args, *, max_attempts=3):
-    """Run gh with bounded retries for transient GitHub/API failures.
-
-    Release asset replacement is idempotent in our callers (uploads use
-    --clobber), so retrying a transient 5xx/429 avoids wasting a completed
-    provider refresh because GitHub briefly failed while persisting the bundle.
-    """
+    """Preserve existing bounded transient retries; handle explicit rate limits separately."""
     command = ["gh", *map(str, args)]
-    result = None
-    for attempt in range(max_attempts):
+    # For single API requests, preserve the actual response headers for
+    # throttling decisions and strip them before returning the original body.
+    include = (bool(args) and args[0] == "api"
+               and "--paginate" not in args and "--include" not in args and "-i" not in args)
+    if include:
+        command.insert(2, "--include")
+    deadline = time.monotonic() + RATE_LIMIT_MAX_WAIT
+    attempt = 0
+    while True:
         try:
             # AUD-10: a hung gh process must not block the run forever.
             result = subprocess.run(command, capture_output=True, text=True,
                                     timeout=_GH_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
             result = subprocess.CompletedProcess(command, 124, "", "gh operation timed out")
+        stdout = getattr(result, "stdout", "") or ""
+        status, headers, body = _split_http_response(stdout) if include else (None, {}, stdout)
+        if include:
+            result = subprocess.CompletedProcess(getattr(result, "args", command), result.returncode, body, result.stderr)
         if result.returncode == 0:
             return result
         stderr = result.stderr.strip()
+        delay = _rate_limit_delay(status, headers, stderr + "\n" + (body or ""))
+        if delay is not None:
+            if time.monotonic() + delay >= deadline:
+                return result
+            print(f"GitHub CLI rate limit; retrying in {delay}s", file=sys.stderr)
+            time.sleep(delay)
+            if time.monotonic() >= deadline:
+                return result
+            continue
+        # Bare 403/429, auth and missing resources never get rate retries.
+        if status in (401, 403, 404, 429) or re.search(r"\bHTTP\s+(401|403|404|429)\b", stderr, re.I):
+            return result
         transient = bool(_TRANSIENT_GH_ERROR.search(stderr))
         if list(args[:2]) == ["release", "upload"]:
             transient |= bool(re.search(r"HTTP (?:409|422)\b", stderr, re.I))
-        if not transient or attempt + 1 >= max_attempts:
+        attempt += 1
+        if not transient or attempt >= max_attempts:
             return result
-        delay = min(2 ** (attempt + 1), 16)
-        print(
-            f"GitHub CLI transient failure; retrying in {delay}s "
-            f"({attempt + 2}/{max_attempts}): {_redact(stderr)[:220]}",
-            file=sys.stderr,
-        )
+        delay = min(2 ** attempt, 16)
+        if time.monotonic() + delay >= deadline:
+            return result
+        print(f"GitHub CLI transient failure; retrying in {delay}s ({attempt + 1}/{max_attempts}): {_redact(stderr)[:220]}",
+              file=sys.stderr)
         time.sleep(delay)
-    return result
 
 
 def gh(*args):
