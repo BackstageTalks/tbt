@@ -77,11 +77,13 @@ class TestMatchstatBatch(unittest.TestCase):
         env = dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
                    MATCHSTAT_TAG="blinq-matchstat-synthetic", MATCHSTAT_SHA="c"*64,
                    MATCHSTAT_MODE="dry-run", MATCHSTAT_DRY_RUN="", ITF_MODE="legacy",
+                   PRIMARY_REVALIDATION_SHA="",
                    GITHUB_OUTPUT=str(self.root / "result"))
         self.assertEqual(subprocess.run(["bash", "-c", route], env=env).returncode, 0)
         self.assertIn("source=matchstat", (self.root / "result").read_text())
         for wrong in ({"GITHUB_REF": "refs/heads/test"}, {"GITHUB_EVENT_NAME": "push"},
-                      {"ITF_MODE": "write"}, {"MATCHSTAT_MODE": "write"}, {"MATCHSTAT_SHA": "bad"}):
+                      {"ITF_MODE": "write"}, {"MATCHSTAT_MODE": "write"}, {"MATCHSTAT_SHA": "bad"},
+                      {"PRIMARY_REVALIDATION_SHA": "a" * 64}):
             self.assertNotEqual(subprocess.run(["bash", "-c", route], env={**env, **wrong}).returncode, 0)
         self.assertIn('.head_sha == $sha and .conclusion == "success"', workflow)
         self.assertIn(".display_title == $title", workflow)
