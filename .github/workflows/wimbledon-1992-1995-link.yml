@@ -23,11 +23,36 @@ jobs:
     timeout-minutes: 150
     env:
       PYTHONPATH: api:scripts
-      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       RESEARCH_RELEASE: tbt-research-sources-v1
 
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -43,10 +68,26 @@ jobs:
           python -m pytest tests/test_wimbledon_1992_1995_pbp.py -q
           python -m compileall -q scripts/link_wimbledon_1992_1995_pbp.py
 
+      - name: Mint scoped research App token
+        id: research_refresh_1
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_1.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Verify private destination and source provenance
         run: |
           set -euo pipefail
-          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = "PRIVATE"
           rm -rf .cache/tbt/wimbledon-link
           mkdir -p .cache/tbt/wimbledon-link/{source,link,dryrun,import,readback}
@@ -65,6 +106,22 @@ jobs:
           print(json.dumps({"sha256":actual,"rows":a.get("tabular_rows_total"),"tables":a.get("table_count")},indent=2))
           PY
 
+      - name: Mint scoped research App token
+        id: research_refresh_2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_2.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Acquire cross-repository canonical writer lock
         shell: bash
         run: |
@@ -161,6 +218,22 @@ jobs:
           print(json.dumps({"canonical_rows":len(safe),"changed_years":years},indent=2))
           PY
 
+      - name: Mint scoped research App token
+        id: research_refresh_3
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_3.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Publish only changed canonical year partitions
         run: |
           set -euo pipefail
@@ -179,6 +252,22 @@ jobs:
           print("published",years)
           PY
 
+      - name: Mint scoped research App token
+        id: research_refresh_4
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_4.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Read back persisted canonical history and verify exact new stats
         run: |
           set -euo pipefail
@@ -238,6 +327,22 @@ jobs:
           print(json.dumps(summary,indent=2))
           PY
 
+      - name: Mint scoped research App token
+        id: research_refresh_5
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_5.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Publish private PBP sidecar and audit
         run: |
           set -euo pipefail
@@ -288,6 +393,24 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       
+      - name: Mint scoped research App token
+        id: research_refresh_6
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        if: ${{ (always()) && (steps.research_token.outcome == 'success') }}
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_refresh_6.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - name: Release cross-repository canonical writer lock
         if: always()
         shell: bash

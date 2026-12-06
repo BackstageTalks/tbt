@@ -33,11 +33,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
       DATA_REPO: BackstageTalks/tbt-data
       SOURCE_GIT_BLOB: aa88294e7d7edcc980302c07a1e9394e6efa5ea9
       SOURCE_SHA256: 9bb1d5b2ecc57fc1c0866e50f722b2a4ebc7616090e8848b41b08f438ce7c753
     steps:
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Bind research token for this job phase
+        shell: bash
+        env:
+          RESEARCH_INSTALLATION_TOKEN: ${{ steps.research_token.outputs.token }}
+        run: |
+          test -n "$RESEARCH_INSTALLATION_TOKEN" || exit 1
+          printf 'GH_TOKEN=%s\n' "$RESEARCH_INSTALLATION_TOKEN" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -45,7 +70,7 @@ jobs:
       - name: Require private token and verified private source identity
         run: |
           set -euo pipefail
-          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test "$(gh api "repos/$DATA_REPO" --jq .private)" = true
       - name: Download SHA-verified original from private Git object, never log source rows
         run: |

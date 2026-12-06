@@ -31,11 +31,30 @@ jobs:
           cache: pip
           cache-dependency-path: api/requirements-train.txt
       - run: python -m pip install -r api/requirements-train.txt
+      - name: Require independent research App credentials
+        shell: bash
+        env:
+          APP_ID: ${{ vars.TBT_RESEARCH_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+        run: |
+          test -n "$APP_ID" && test -n "$APP_PRIVATE_KEY" || {
+            echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
+            exit 1
+          }
+      - name: Mint scoped research App token
+        id: research_token_1
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
       - name: Download canonical CDB (read-only)
         env:
-          GH_TOKEN: ${{ secrets.TBT_RESEARCH_GH_TOKEN }}
+          GH_TOKEN: ${{ steps.research_token_1.outputs.token }}
         run: |
-          test -n "${GH_TOKEN:-}" || { echo 'chýba TBT_RESEARCH_GH_TOKEN'; exit 1; }
+          test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           mkdir -p .cache/h
           for y in 2022 2023 2024 2025 2026; do gh release download tbt-data-v1 -R BackstageTalks/tbt-data -p "history-$y.parquet" -D .cache/h; done
       - run: python scripts/backtest_segments_readonly.py .cache/h

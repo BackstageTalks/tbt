@@ -5,9 +5,11 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
-RESEARCH = "secrets.TBT_RESEARCH_GH_TOKEN"
+RESEARCH = "secrets.TBT_RESEARCH_APP_PRIVATE_KEY"
+LEGACY_RESEARCH = "secrets.TBT_RESEARCH_GH_TOKEN"
+MINT = "actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349"
 PRODUCTION = "secrets.TBT_DATA_GH_TOKEN"
-MISSING = "chýba TBT_RESEARCH_GH_TOKEN"
+MISSING = "Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY"
 
 MIGRATED = (
     "721-identity-probe-readonly.yml",
@@ -87,14 +89,25 @@ def test_research_token_only(filename):
     assert RESEARCH in source
     assert PRODUCTION not in source
     assert MISSING in source
-    assert yaml.safe_load(source)["jobs"]
+    assert LEGACY_RESEARCH not in source
+    jobs = yaml.safe_load(source)["jobs"]
+    mints = [step for job in jobs.values() for step in job.get("steps", [])
+             if str(step.get("uses", "")).startswith("actions/create-github-app-token@")]
+    assert mints
+    for step in mints:
+        assert step["uses"] == MINT
+        assert step["with"]["owner"] == "BackstageTalks"
+        assert step["with"]["repositories"] == "tbt-data"
+        assert step["with"]["permission-contents"] in {"read", "write"}
+        assert "skip-token-revoke" not in step["with"]
 
 
 def test_main_ci_keeps_production_deploy_separate():
     source = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     checks, deploy = source.split("\n  deploy:", 1)
     assert PRODUCTION not in checks
-    assert checks.count(RESEARCH) == 8
+    assert checks.count(MINT) == 8
+    assert LEGACY_RESEARCH not in source
     assert checks.count(MISSING) == 8
     assert PRODUCTION in deploy
     assert RESEARCH not in deploy
