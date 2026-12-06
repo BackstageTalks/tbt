@@ -185,6 +185,7 @@ jobs:
       MATCHSTAT_TAG: ${{ inputs.matchstat_batch_tag }}
       MATCHSTAT_SHA: ${{ inputs.matchstat_batch_sha }}
       PRIMARY_REVALIDATION_SHA: ${{ inputs.primary_revalidation_sha }}
+      MATCHSTAT_DRY_RUN: ${{ inputs.matchstat_dry_run }}
       PYTHONPATH: api:scripts
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
@@ -252,6 +253,9 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
+          if [[ "$MATCHSTAT_SOURCE" == tennisapi_point_totals ]]; then
+            test "$TBT_DATA_REPOSITORY" = BackstageTalks/tbt-data
+          fi
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = PRIVATE
           python -m pip install -r api/requirements-train.txt pytest
           python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py tests/test_itf_staging_auto.py tests/test_cdb_matchstat_batch.py tests/test_cdb_primary_point_totals_batch.py
@@ -493,7 +497,11 @@ jobs:
           if [[ "$MATCHSTAT_SOURCE" == tennisapi_point_totals ]]; then
             cp "$root/matchstat-expected.json" "$root/evidence/source-summary.json"
             jq -n --arg batch "$MATCHSTAT_TAG" --arg sha "$MATCHSTAT_SHA" \
-              '{source:"tennisapi1_verified_point_totals_v1", batch_tag:$batch, batch_sha256:$sha}' \
+              --arg target "$PRIMARY_REVALIDATION_SHA" --arg dry_run "$MATCHSTAT_DRY_RUN" \
+              '{source:"tennisapi1_verified_point_totals_v1", batch_tag:$batch, batch_sha256:$sha,
+                dry_run_id:$dry_run} + (if $target == "" then {} else {
+                baseline_tag:($batch | sub("^blinq-primary-totals-pilot-";"blinq-primary-totals-baseline-")),
+                target_partition_sha256:$target} end)' \
               > "$root/evidence/source-provenance.json"
           fi
           (cd "$root/evidence" && sha256sum *.json stage.jsonl > SHA256SUMS)

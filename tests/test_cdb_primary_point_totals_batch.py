@@ -128,3 +128,13 @@ def test_revalidation_requires_both_exact_partition_hashes(tmp_path):
         batch.read_batch(source, sha, tmp_path, baseline=old, target_sha=digest(old))
     with pytest.raises(ValueError, match="pin mismatch"):
         batch.read_batch(source, sha, tmp_path, baseline=new, target_sha=digest(new))
+
+
+def test_writer_accepts_96_exact_rows_not_97():
+    matches = [fixture_match(str(i + 100)) for i in range(97)]
+    rows = [{"match_id": str(m.match_id), "stats": TOTALS} for m in matches]
+    _, report = batch.validate_rows(2023, rows[:96], matches, NOW)
+    assert report["staged_matches"] == 96
+    assert report["new_stat_values"] == 384
+    with pytest.raises(ValueError, match="batch size"):
+        batch.validate_rows(2023, rows, matches, NOW)
