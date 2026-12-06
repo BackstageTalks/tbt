@@ -151,22 +151,33 @@ def test_external_clock_invalid_metadata_fails_closed():
 
 
 def test_external_cron_handoff_uses_only_existing_protected_orchestrator():
+    import yaml
+
     source = (Path(__file__).resolve().parents[1] /
               ".github/workflows/match-status.yml").read_text()
-    assert source.count("name: Dispatch guarded CDB API gapfill from existing external clock") == 1
-    assert "if: always() && github.event_name == 'workflow_dispatch'" in source
-    assert "gh workflow run data-hourly-quota-gapfill.yml" in source
-    assert "from scripts.api_hourly_evening import external_clock_gapfill_decision" in source
-    assert "CDB_API_GAPFILL_ORCHESTRATOR_DISPATCH_VERIFIED" in source
-    assert 'jq -e \u0027.total_count <= 100' in source
-    assert "continue-on-error: true\n        env:\n          GH_TOKEN:" not in source.split(
-        "- name: Dispatch guarded CDB API gapfill from existing external clock", 1)[1]
-    # No new GitHub native cron or direct CDB import/writer in the handoff.
+    workflow = yaml.safe_load(source)
+    name = "Dispatch guarded CDB API gapfill from existing external clock"
+    matching_steps = [
+        (job_id, step)
+        for job_id, job in workflow["jobs"].items()
+        for step in job.get("steps", [])
+        if step.get("name") == name
+    ]
+    assert len(matching_steps) == 1
+    job_id, step = matching_steps[0]
+    assert job_id == "match-status"
+    assert step["if"] == "always() && github.event_name == 'workflow_dispatch'"
+    assert "continue-on-error" not in step
+    command = step["run"]
+    assert "gh workflow run data-hourly-quota-gapfill.yml" in command
+    assert "from scripts.api_hourly_evening import external_clock_gapfill_decision" in command
+    assert "CDB_API_GAPFILL_ORCHESTRATOR_DISPATCH_VERIFIED" in command
+    assert "jq -e '.total_count <= 100" in command
+    # No new native cron or direct CDB import/writer in match-status.
     assert "cron: '0,15,30,45 * * * *'" in source
-    tail = source.split(
-        "- name: Dispatch guarded CDB API gapfill from existing external clock", 1)[1]
-    assert "download_tennis_history.py" not in tail
-    assert "cdb_global_writer_lock.py" not in tail
+    assert "download_tennis_history.py" not in source
+    assert "cdb_global_writer_lock.py" not in source
+
 
 @pytest.mark.parametrize("instant,expected", [
     ("2026-11-12T23:02:00+00:00", "2026-11-11"),
