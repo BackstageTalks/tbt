@@ -75,8 +75,8 @@ def test_remote_404_never_creates_canonical_release(monkeypatch, tmp_path):
 
     calls = []
 
-    def stub(*args, **kwargs):
-        flat = tuple(args[0]) if len(args) == 1 and isinstance(args[0], list) else args
+    def stub(args, **kwargs):
+        flat = tuple(args)
         calls.append(flat)
         if flat[:2] == ("repo", "view"):
             return CompletedProcess(flat, 0, '{"visibility":"PRIVATE"}', "")
