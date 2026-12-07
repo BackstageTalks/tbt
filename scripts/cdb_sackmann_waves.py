@@ -94,7 +94,7 @@ def identity_method(identity, tour, source_players, profiles, known, bio, extern
         return None
     source = source_players.get((tour, external), {})
     profile = profiles.get((tour, canonical), {})
-    if any(source.get(field) and profile.get(field) and source[field] != profile[field]
+    if profile.get("identity_conflict") or any(source.get(field) and profile.get(field) and source[field] != profile[field]
            for field in ("dob", "hand")):
         return None
     links, reverse = bio
@@ -211,7 +211,7 @@ def service_orientation_evidence(match, incoming):
             or marker.get("orientation") != "provider_home_away"
             or marker.get("scope") != "post_match_only"
             or str(marker.get("event_id")) != eid or str(identity.get("event_id")) != eid
-            or identity.get("status") != "verified"):
+            or identity.get("status") != "finished"):
         return "missing_verified_provider_set_evidence"
     home, away = str(identity.get("home") or ""), str(identity.get("away") or "")
     p1, p2 = str(match.player1_id), str(match.player2_id)
@@ -460,9 +460,11 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
                 for m in load_partitions(history, years=[part]):
                     if str(m.tour).lower() != tour:
                         continue
-                    oriented = oriented_canonical_ids(m)
-                    if oriented and tuple(sorted(oriented)) in by_ids:
-                        by_ids[tuple(sorted(oriented))].append(m)
+                    # Count even an incomplete/winner-ambiguous competing
+                    # fixture. Do not select one by filtering away a rival.
+                    pair = tuple(sorted((str(m.player1_id or ""), str(m.player2_id or ""))))
+                    if pair in by_ids:
+                        by_ids[pair].append(m)
         remaining = []
         for item, prior_reason in unmatched:
             if item["key"] not in wanted or prior_reason != "missing_in_cdb":

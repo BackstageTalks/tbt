@@ -361,6 +361,9 @@ def test_season_verified_profile_id_pair_recovers_name_mismatch(family_index, tm
     canonical.append(replace(match,match_id="duplicate"))
     assert not run()[0]
     canonical.pop()
+    canonical.append(replace(match,match_id="incomplete-duplicate",winner_id=None))
+    assert not run()[0]
+    canonical.pop()
     # Winner and score must independently agree.
     canonical[0] = replace(match,winner_id="c2")
     assert not run()[0]
@@ -401,7 +404,7 @@ def test_provider_set_evidence_can_corroborate_reverse_but_never_write():
     existing = {"p1_service_points_won":.7,"p2_service_points_won":.5,"total_sets":2}
     period = {"home_service_points_won_n":35,"home_service_points_total_n":50,
               "away_service_points_won_n":20,"away_service_points_total_n":40}
-    raw = {"_tbt_event_identity":{"event_id":"123","status":"verified","home":"winner","away":"loser"},
+    raw = {"_tbt_event_identity":{"event_id":"123","status":"finished","home":"winner","away":"loser"},
            "_tbt_statistics_by_set":{"schema":1,"source":"tennisapi1","event_id":"123",
                                      "scope":"post_match_only","orientation":"provider_home_away",
                                      "sets":{"1":period,"2":period}}}

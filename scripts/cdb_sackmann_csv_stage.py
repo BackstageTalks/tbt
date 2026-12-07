@@ -239,6 +239,7 @@ def profile_index(path, known, *, include_unobserved=False):
         if isinstance(country, dict):
             country = country.get("alpha3") or country.get("alpha2") or country.get("code")
         country = normalize_country_code(row.get("country_code") or row.get("country_code3") or country) or ""
+        identity_conflict = False
         if include_unobserved:
             # Read the published player-profile schema, including exact explicit
             # aliases. Never infer identity from initial/surname or token sorting.
@@ -273,7 +274,10 @@ def profile_index(path, known, *, include_unobserved=False):
                 codes.append(raw_country)
             codes = {normalize_country_code(c) for c in codes} - {""}
             country = next(iter(codes)) if len(codes) == 1 else ""
+            identity_conflict = len(dates) > 1 or len(codes) > 1
         item = {"names": names, "dob": birth, "country": country, "hand": hand(row.get("hand") or row.get("plays"))}
+        if identity_conflict:
+            item["identity_conflict"] = True
         if identifier := wikidata_id(row):
             item["wikidata"] = identifier
         if key in by_key and by_key[key] != item:
