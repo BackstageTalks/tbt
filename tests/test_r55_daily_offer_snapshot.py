@@ -538,3 +538,26 @@ def test_supplements_are_append_only_by_match_and_market_across_categories():
     changed["betting"]["odds"] = 2.2
     again, _ = carry_forward_betting_day_market_rows({"prime_picks": [changed]}, first, ledger, now=now)
     assert again["prime_picks"] == [extra] and again["top_daily_picks"] == [issued]
+
+
+def test_empty_confirmed_premium_offer_does_not_lock_first_safe_picks():
+    now = datetime(2026, 11, 17, 7, 0, tzinfo=timezone.utc)
+    first = winner_row("first", "2026-11-17T18:00:00+00:00",
+                       selection="Alpha", odds=1.70, day="2026-11-17")
+    started = winner_row("started", "2026-11-17T06:59:00+00:00",
+                         selection="Alpha", odds=1.70, day="2026-11-17")
+    prime = winner_row("issued-prime", "2026-11-17T10:00:00+00:00",
+                       selection="Alpha", odds=1.70, day="2026-11-17")
+    ledger = [
+        {"event_id": first["event_id"], "market_publications": [publication_for(first, "top_daily", issued=False)]},
+        {"event_id": started["event_id"], "market_publications": [publication_for(started, "top_daily", issued=False)]},
+        {"event_id": prime["event_id"], "market_publications": [publication_for(prime, "prime", issued=True)]},
+    ]
+    feed = {"top_daily_picks": [first, started], "prime_picks": [prime]}
+    prior = build_confirmed_daily_offer_snapshot(feed, ledger, now=now)
+    assert prior["confirmed_only"] is True and prior["top_daily_picks"] == []
+    assert len(prior["prime_picks"]) == 1
+    merged, report = carry_forward_betting_day_market_rows(feed, prior, ledger, now=now)
+    assert [row["event_id"] for row in merged["top_daily_picks"]] == ["first"]
+    assert report["skipped_post_confirmation"]["top_daily_picks"] == 0
+    assert report["skipped_cutoff"]["top_daily_picks"] == 1
