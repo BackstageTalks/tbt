@@ -93,7 +93,7 @@ def test_workflow_operator_smoke_cap_never_increases_proposed_allowance():
                 ".github/workflows/data-hourly-quota-gapfill.yml").read_text()
     assert workflow.count("tick_cap = operator_smoke_request_cap(") == 1
     assert workflow.count("proposed = min(proposed, tick_cap)") == 1
-    assert "TICK_500_SMOKE:" in workflow
+    assert "  push:" not in workflow
     assert "[api-autofill-full-20261122]" not in workflow
 
 
@@ -150,23 +150,12 @@ def test_external_clock_invalid_metadata_fails_closed():
         }])
 
 
-def test_external_cron_handoff_uses_only_existing_protected_orchestrator():
+def test_match_status_does_not_dispatch_paid_gapfill():
     source = (Path(__file__).resolve().parents[1] /
               ".github/workflows/match-status.yml").read_text()
-    assert source.count("name: Dispatch guarded CDB API gapfill from existing external clock") == 1
-    assert "if: always() && github.event_name == 'workflow_dispatch'" in source
-    assert "gh workflow run data-hourly-quota-gapfill.yml" in source
-    assert "from scripts.api_hourly_evening import external_clock_gapfill_decision" in source
-    assert "CDB_API_GAPFILL_ORCHESTRATOR_DISPATCH_VERIFIED" in source
-    assert 'jq -e \u0027.total_count <= 100' in source
-    assert "continue-on-error: true\n        env:\n          GH_TOKEN:" not in source.split(
-        "- name: Dispatch guarded CDB API gapfill from existing external clock", 1)[1]
-    # No new GitHub native cron or direct CDB import/writer in the handoff.
-    assert "cron: '0,15,30,45 * * * *'" in source
-    tail = source.split(
-        "- name: Dispatch guarded CDB API gapfill from existing external clock", 1)[1]
-    assert "download_tennis_history.py" not in tail
-    assert "cdb_global_writer_lock.py" not in tail
+    assert "gh workflow run data-hourly-quota-gapfill.yml" not in source
+    assert "gh workflow run cdb-fill.yml" not in source
+
 
 @pytest.mark.parametrize("instant,expected", [
     ("2026-11-12T23:02:00+00:00", "2026-11-11"),

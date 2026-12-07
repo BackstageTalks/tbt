@@ -10,6 +10,7 @@ This guard is production-critical and must be deployed before provider work resu
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from contextvars import ContextVar
 import json
 import os
 import time
@@ -50,6 +51,8 @@ TABLE = "BlinQApiBudget"
 PARTITION = "rapidapi"
 ROW = "rolling24h-v1"
 MAX_RETRIES = 12
+ITF_DAILY_LIMIT = 1000
+ITF_CANDIDATE = ContextVar("itf_candidate", default=False)
 
 
 class SharedBudgetUnavailable(RequestBudgetExceeded):
@@ -82,7 +85,7 @@ def _provider_day_next_reset(slot: int) -> datetime:
 def _normalized(raw: object, slot: int) -> list[list[int]]:
     if raw is None:
         return []
-    if not isinstance(raw, dict) or raw.get("schema") not in (1, 2):
+    if not isinstance(raw, dict) or raw.get("schema") not in (1, 2, 3):
         raise SharedBudgetUnavailable("Unknown API budget ledger schema")
     buckets = raw.get("buckets", [])
     if not isinstance(buckets, list):
@@ -156,13 +159,27 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
         raise ValueError("Budget times must be timezone-aware")
     if rollover_pause(instant):
         raise SharedBudgetExhausted(rollover_pause_message())
-    if purpose not in PURPOSE_CAPS:
+    if purpose not in {*PURPOSE_CAPS, "itf"}:
         raise ValueError("Unknown budget purpose")
     if isinstance(requested, bool) or not isinstance(requested, int) or not 1 <= requested <= 3000:
         raise ValueError("Requests must be an integer from 1 to 3000")
     slot = _now_slot(instant)
     buckets = _normalized(ledger, slot)
     before = _summary(buckets, slot)
+    # Historical buckets predating ITF attribution may include paid ITF attempts.
+    itf_spent = min(ITF_DAILY_LIMIT, before["spent"]["history"])
+    day = _provider_day_start_slot(slot)
+    if ledger and ledger.get("schema") == 3:
+        if type(ledger.get("itf_day")) is not int or type(ledger.get("itf_spent")) is not int:
+            raise SharedBudgetUnavailable("Missing daily ITF counter")
+        if ledger["itf_day"] > day or not 0 <= ledger["itf_spent"] <= ITF_DAILY_LIMIT:
+            raise SharedBudgetUnavailable("Invalid daily ITF counter")
+        itf_spent = ledger["itf_spent"] if ledger["itf_day"] == day else 0
+    if purpose == "itf":
+        if itf_spent + requested > ITF_DAILY_LIMIT:
+            raise SharedBudgetExhausted("ITF daily allocation exhausted")
+        itf_spent += requested
+        purpose = "history"
     if purpose == "history":
         phase = history_window(instant)
         if phase == "protected":
@@ -178,7 +195,9 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
         buckets.append([slot, 0, 0, 0, 0])
     buckets[-1][PURPOSE_INDEX[purpose]] += requested
     after = _summary(buckets, slot)
-    return {"schema": 2, "buckets": buckets}, after
+    updated = {"schema": 3, "buckets": buckets, "itf_day": day, "itf_spent": itf_spent}
+    after["itf_spent"] = itf_spent
+    return updated, after
 
 
 def _conflict(exc: Exception) -> bool:
@@ -196,7 +215,7 @@ def reserve(purpose: str, requested: int = 1, *, now: datetime | None = None,
     Table may be injected in tests. Retries only on optimistic write races,
     never on uncertain transport failures.
     """
-    if purpose not in PURPOSE_CAPS:
+    if purpose not in {*PURPOSE_CAPS, "itf"}:
         raise ValueError("Unknown budget purpose")
     # Capture runtime provenance before resolving the Azure Table client.
     # Otherwise a direct Azure caller could silently miss the default pace.
@@ -260,6 +279,7 @@ def reserve(purpose: str, requested: int = 1, *, now: datetime | None = None,
                 from ..services.ops_storage import record_system_event
                 for key, spent, limit in (
                     ("global", result["global_spent"], GLOBAL_CEILING),
+                    (purpose, result["itf_spent"], ITF_DAILY_LIMIT) if purpose == "itf" else
                     (purpose, result["spent"][purpose], PURPOSE_CAPS[purpose]),
                 ):
                     for percent in (80, 95):
@@ -317,11 +337,13 @@ class HttpReservation:
     def __init__(self, endpoint: str, token: str, purpose: str) -> None:
         if not endpoint.startswith("https://") or "/api/v1/internal/api-budget/reserve" not in endpoint:
             raise ValueError("Shared budget endpoint must be HTTPS")
-        if not token or purpose not in PURPOSE_CAPS:
+        if not token or purpose not in {*PURPOSE_CAPS, "itf"}:
             raise ValueError("Missing budget credential or invalid purpose")
         self.endpoint = endpoint
         self.token = token
         self.purpose = purpose
+        self.reservations = 0
+        self.last_budget = None
         import httpx
         self._http = httpx.Client(timeout=7.0)
 
@@ -336,7 +358,7 @@ class HttpReservation:
                 response = self._http.post(
                     self.endpoint,
                     headers={"X-Blinq-Worker-Token": self.token},
-                    json={"purpose": self.purpose, "requests": 1},
+                    json={"purpose": "itf" if self.purpose == "history" and ITF_CANDIDATE.get() else self.purpose, "requests": 1},
                 )
                 if response.status_code == 429:
                     try:
@@ -377,6 +399,8 @@ class HttpReservation:
                 # A stale Azure runtime may still use an older, looser limit.
                 # Fail closed rather than trusting only a successful HTTP status.
                 raise SharedBudgetUnavailable("Shared API budget contract mismatch")
+            self.reservations += 1
+            self.last_budget = budget
         except RequestBudgetExceeded:
             raise
         except Exception as exc:

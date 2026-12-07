@@ -614,7 +614,8 @@ def test_schema1_rolling_bucket_migration_at_new_2209_boundary():
     for now in (datetime(2026, 10, 25, 22, 10, 0, tzinfo=timezone.utc),
                 datetime(2026, 10, 25, 22, 10, 50, tzinfo=timezone.utc)):
         migrated, status = shared_budget.calculate(ledger, "refresh", 1, now=now)
-        assert migrated["schema"] == status["schema"] == 2
+        assert migrated["schema"] == 3
+        assert status["schema"] == 2
         assert status["global_spent"] == 31
         assert status["next_reset_utc"] == "2026-10-26T22:09:00+00:00"
 
@@ -841,3 +842,53 @@ def test_header_presence_resets_tolerance_and_low_remaining_never_tolerated(monk
             low.live_events()
     finally:
         low.close()
+
+def test_two_harvests_cannot_cross_itf_or_global_limit():
+    table = AtomicFakeTable()
+    for amount in (3000, 3000, 3000, 3000, 1500):
+        shared_budget.reserve("refresh", amount, now=NOW, table=table)
+    shared_budget.reserve("itf", 999, now=NOW, table=table)
+
+    def attempt(_):
+        try:
+            return shared_budget.reserve("itf", now=NOW, table=table)
+        except shared_budget.SharedBudgetExhausted:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        accepted = [item for item in pool.map(attempt, range(2)) if item]
+    assert len(accepted) == 1
+    assert accepted[0]["itf_spent"] == 1000
+    assert accepted[0]["global_spent"] == 14500
+    tomorrow = NOW + timedelta(days=1)
+    assert shared_budget.reserve("itf", now=tomorrow, table=table)["itf_spent"] == 1
+
+
+def test_itf_limit_preserves_headroom_for_atp_wta_and_refresh():
+    ledger, status = shared_budget.calculate(None, "itf", 1000, now=NOW)
+    with pytest.raises(shared_budget.SharedBudgetExhausted, match="ITF"):
+        shared_budget.calculate(ledger, "itf", now=NOW)
+    assert shared_budget.calculate(ledger, "history", now=NOW)[1]["itf_spent"] == 1000
+    night = datetime(2026, 12, 6, 23, tzinfo=timezone.utc)
+    ledger, _ = shared_budget.calculate(None, "history", 3000, now=night)
+    ledger, _ = shared_budget.calculate(ledger, "history", 2000, now=night)
+    with pytest.raises(shared_budget.SharedBudgetExhausted, match="Night"):
+        shared_budget.calculate(ledger, "history", now=night)
+    assert shared_budget.calculate(ledger, "refresh", now=night)[1]["global_remaining"] == 9499
+
+
+def test_auto_provider_429_stops_with_one_paid_attempt(monkeypatch):
+    monkeypatch.setenv("BLINQ_CDB_FILL_AUTO", "1")
+    calls = []
+    client = RapidTennisClient(Settings(rapidapi_key="test"))
+    client.client.close()
+    client.client = httpx.Client(transport=httpx.MockTransport(
+        lambda req: calls.append(req.url) or httpx.Response(
+            429, headers={"x-ratelimit-requests-remaining": "12000"})))
+    client._throttle = lambda: None
+    try:
+        with pytest.raises(RequestBudgetExceeded, match="429"):
+            client.live_events()
+        assert len(calls) == client.request_count == 1
+    finally:
+        client.close()

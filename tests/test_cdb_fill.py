@@ -169,5 +169,63 @@ def test_workflow_no_provider_credentials_or_public_artifacts():
     assert "blinq-cdb-fill-tick" in text
     assert "repository_dispatch:" in text and "workflow_dispatch:" in text
     assert "schedule:" not in text and "upload-artifact" not in text
-    assert "RAPIDAPI_KEY" not in text
+    assert "RAPIDAPI_KEY" not in text.split("\n  auto:", 1)[0]
     assert "refs/heads/main" in text
+
+def test_auto_queue_recent_then_prediction_history_then_itf(monkeypatch):
+    from datetime import timedelta
+    from scripts.download_tennis_history import auto_statistics_order
+    now = datetime(2026, 12, 7, tzinfo=timezone.utc)
+    rows = []
+    for mid, tour, age, player in [
+        ("1", "atp", 8, "focus"), ("2", "wta", 1, "other"),
+        ("3", "atp", 1, "other"), ("4", "wta", 11, "other"),
+        ("5", "wta", 13, "other"), ("6", "itf", 1, "other"),
+    ]:
+        row = match(mid)
+        row.tour = "wta" if tour == "itf" else tour
+        row.tournament_level = "ITF" if tour == "itf" else tour.upper() + " 250"
+        row.scheduled_at = now - timedelta(days=age)
+        row.player1_id = player
+        rows.append(row)
+    assert [r.match_id for r in auto_statistics_order(rows, {"focus"}, now)] == [
+        "3", "2", "1", "4", "5", "6"]
+
+
+def test_auto_empty_statistics_expire_at_thirty_days():
+    from datetime import timedelta
+    from tbt.services.statistics_gapfill import retry_due
+    row = match()
+    checked = row.scheduled_at + timedelta(hours=2)
+    row.provider_payload["_tbt_statistics"] = {
+        "event_id": "1", "schema": 3, "status": "unavailable",
+        "reason": "empty_whole_match_statistics", "fetched_at": checked.isoformat()}
+    assert not retry_due(row, 3, checked + timedelta(days=2))
+    assert not retry_due(row, 3, checked + timedelta(days=30, seconds=-1))
+    assert retry_due(row, 3, checked + timedelta(days=30))
+
+
+def test_auto_collector_replays_verified_null_only_fields(monkeypatch, tmp_path):
+    from tbt.services.statistics_enrichment import StatisticsEnricher
+    monkeypatch.setenv("BLINQ_CDB_FILL_AUTO", "1")
+    row = match()
+    row.stats = {"p1_aces": 6}
+    row.provider_payload["_tbt_event_identity"] = {
+        "event_id": "1", "status": "finished", "home": "1", "away": "2"}
+    raw = real_fixture()
+    raw["statistics"] = [raw["statistics"][0]]
+    class Provider:
+        def _get(self, path, **kwargs):
+            assert path == "/api/tennis/event/1/statistics"
+            return raw
+    enricher = StatisticsEnricher(Provider(), tmp_path/"stats.sqlite", targeted=True)
+    try:
+        assert enricher.enrich(row) == "enriched"
+        assert row.stats["p1_aces"] == 6
+        assert row.stats["p1_service_points_won_n"] == 30
+        assert row.stats["p1_service_points_won"] == pytest.approx(30 / 59)
+        snapshot = row.stats.copy()
+        assert enricher.enrich(row) == "cached"
+        assert row.stats == snapshot
+    finally:
+        enricher.close()

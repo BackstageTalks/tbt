@@ -1,4 +1,5 @@
 """Shared eligibility for the API queue and collector; no provider calls."""
+import os
 from datetime import datetime, timezone
 
 TARGET_FIELDS = tuple(f"{side}_{field}" for side in ("p1", "p2") for field in
@@ -10,6 +11,10 @@ BREAK_POINT_FIELDS = tuple(f"{side}_{field}" for side in ("p1", "p2") for field 
 
 def missing_fields(match, *, break_points_focus=False):
     fields = BREAK_POINT_FIELDS if break_points_focus else TARGET_FIELDS
+    if not break_points_focus and os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
+        from .cdb_fill_fields import REGISTRY
+        fields = tuple(key for key, meta in REGISTRY.items()
+                       if meta.group != "score" and "_set" not in key)
     return [key for key in fields if (match.stats or {}).get(key) is None]
 
 
@@ -102,6 +107,6 @@ def retry_due(match, schema, now=None, *, break_points_focus=False):
         return False  # damaged retry metadata must not cause repeated paid calls
     recent = (now - match.scheduled_at).total_seconds() < 30 * 86400
     days = (7 if marker.get("status") == "available" else 1) if recent else 30
-    if marker.get("status") == "conflict":
+    if marker.get("status") == "conflict" or marker.get("reason") == "empty_whole_match_statistics":
         days = 30
     return (now - checked).total_seconds() >= days * 86400

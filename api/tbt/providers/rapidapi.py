@@ -392,6 +392,8 @@ class RapidTennisClient:
                     return ({}, received_at) if with_receipt else {}
 
                 if response.status_code == 429:
+                    if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
+                        raise RequestBudgetExceeded("TennisAPI returned HTTP 429")
                     if attempt + 1 >= attempts:
                         raise ProviderError(f"RapidAPI HTTP 429 for {path}")
                     delay = self._retry_after_seconds(
@@ -566,6 +568,8 @@ class RapidTennisClient:
                     usage_outcome = "empty"
                     return None
                 if response.status_code == 429:
+                    if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
+                        raise RequestBudgetExceeded("TennisAPI returned HTTP 429")
                     delay = self._retry_after_seconds(response.headers.get("Retry-After"))
                     delay = delay if delay is not None else 2 + attempt * 2
                     remaining_delay = max(delay, 1.0)

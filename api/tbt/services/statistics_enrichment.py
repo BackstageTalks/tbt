@@ -204,6 +204,7 @@ class StatisticsEnricher:
                 and marker.get("status") == "available"
                 and verified_pair and not recent_score_identity_conflict(match)
                 and not marker.get("conflicting_fields")
+                and os.getenv("BLINQ_CDB_FILL_AUTO") != "1"
                 and complete_opponent_service_rates(match.stats)
                 and (not self.targeted or not missing_fields(
                      match, break_points_focus=self.break_points_focus))):
@@ -314,6 +315,10 @@ class StatisticsEnricher:
             if home != match.player1_id:
                 required = [("p2_" if field.startswith("p1_") else "p1_") + field[3:]
                             for field in required]
+            if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
+                # One missing field is sufficient to make a cached response valuable.
+                # Prefer a rate or count from the established canonical cache contract.
+                required = sorted(required, key=lambda k: (not k.endswith(("_aces", "_points_won")), k))[:1]
             if proof is not None and (proof.home, proof.away) == (str(home), str(away)) and required:
                 payload, _ = self.provider._verified_json(
                     stats_path, kind="verified_final_statistics_v2", enrichment=True, final_detail=detail,
@@ -329,6 +334,23 @@ class StatisticsEnricher:
         if claimed_id is not None and str(claimed_id) != str(event_id):
             raise ProviderError("Statistics event ID mismatch; refusing statistics attachment")
         self._observe_statistics_keys(payload)
+        if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
+            from .cdb_fill_fields import extract, null_additions
+            current = match.stats or {}
+            parsed = extract(payload, home_is_player1=home == match.player1_id,
+                             existing=current, expected_sets=current.get("total_sets"))
+            additions, conflicts = null_additions(current, parsed.values)
+            status = "available" if parsed.values else "unavailable"
+            marker = {"schema": STATISTICS_SCHEMA_VERSION, "event_id": str(event_id),
+                      "source": "tennisapi1", "fetched_at": datetime.now(timezone.utc).isoformat(),
+                      "status": status}
+            if status == "unavailable":
+                marker["reason"] = "empty_whole_match_statistics"
+            if conflicts or parsed.conflicts:
+                marker.update(status="conflict", reason="provider_stat_conflict")
+            match.provider_payload = {**raw, "_tbt_statistics": marker}
+            match.stats = {**current, **additions}
+            return "enriched" if additions else marker["status"]
         try:
             stats, internal_conflicts = _parse_verified_statistics(payload, home == match.player1_id)
         except NoSupportedStatisticsError:

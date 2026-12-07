@@ -1,14 +1,14 @@
-name: CDB fill (offline acceptance)
+name: CDB statistics fill
 on:
   workflow_dispatch:
     inputs:
       lane:
         type: choice
-        options: [atp_wta, itf]
+        options: [auto, atp_wta, itf]
         default: atp_wta
       max_requests:
         type: number
-        default: 1000
+        default: 600
       dry_run:
         type: boolean
         default: false
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   offline-acceptance:
-    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    if: (inputs.lane != 'auto' || inputs.dry_run) && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -53,7 +53,7 @@ jobs:
                   cap = int(cap)
               if isinstance(dry, str) and dry in {"true", "false"}:
                   dry = dry == "true"
-          if lane not in {"atp_wta", "itf"} or type(cap) is not int or not 1 <= cap <= (1000 if lane == "itf" else 5000) or type(dry) is not bool:
+          if lane not in {"auto", "atp_wta", "itf"} or type(cap) is not int or not 1 <= cap <= {"auto": 600, "itf": 1000, "atp_wta": 5000}[lane] or type(dry) is not bool:
               raise SystemExit("Invalid cdb-fill inputs")
           if not dry:
               raise SystemExit("Production activation blocked pending real-cache acceptance and review")
@@ -101,3 +101,87 @@ jobs:
           echo "PRIVATE_CDB_FILL_DRYRUN_READBACK_VERIFIED"
           printf '### CDB fill (dry-run only)\n\n' >> "$GITHUB_STEP_SUMMARY"
           cat "$root/report.json" >> "$GITHUB_STEP_SUMMARY"
+  auto:
+    if: github.event_name == 'workflow_dispatch' && inputs.lane == 'auto' && !inputs.dry_run && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONPATH: api:scripts
+      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      TBT_DATA_REPOSITORY: BackstageTalks/tbt-data
+      BLINQ_CDB_FILL_AUTO: '1'
+      BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
+      BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+      BLINQ_SHARED_API_BUDGET_PURPOSE: history
+      BLINQ_SHARED_RPS_REQUIRED: 'true'
+      BLINQ_REQUIRE_PROVIDER_RATE_LIMIT_HEADER: 'true'
+      BLINQ_PROVIDER_REQUEST_RESERVE: '500'
+      BLINQ_TENNIS_RAW_CACHE_URL: ${{ vars.BLINQ_TENNIS_RAW_CACHE_URL }}
+      MAX_REQUESTS: ${{ inputs.max_requests }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11'
+      - name: Check provider window and morning publication
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$MAX_REQUESTS" =~ ^[1-9][0-9]{0,2}$ && "$MAX_REQUESTS" -le 600 ]]
+          python - <<'PY'
+          import json, os, subprocess
+          from datetime import datetime, timezone
+          from api_hourly_evening import collection_window
+          from c046_morning_evidence import read_morning_publication
+          def get(url):
+              return json.loads(subprocess.check_output(["gh", "api", url]))
+          now = datetime.now(timezone.utc)
+          repo = os.environ["GITHUB_REPOSITORY"]
+          created = get(f"repos/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}")["created_at"]
+          window = collection_window(datetime.fromisoformat(created.replace("Z", "+00:00")))
+          if window and window == collection_window(now) and (
+              window.phase == "night" or read_morning_publication(now, repo, get)
+          ):
+              with open(os.environ["GITHUB_ENV"], "a") as out:
+                  print("BLINQ_API_AUTOFILL_STOP_AT_UTC=" + window.cutoff.isoformat(), file=out)
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  print("eligible=true", file=out)
+          PY
+      - name: Install data dependencies
+        if: steps.plan.outputs.eligible == 'true' && !inputs.dry_run
+        run: python -m pip install -r api/requirements-train.txt
+      - name: Collect and verify under the canonical writer lock
+        if: steps.plan.outputs.eligible == 'true' && !inputs.dry_run
+        env:
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          echo "BLINQ_API_USAGE_SPOOL=$RUNNER_TEMP/auto-usage.sqlite" >> "$GITHUB_ENV"
+          export BLINQ_API_USAGE_SPOOL="$RUNNER_TEMP/auto-usage.sqlite"
+          export CDB_FILL_FEED="$RUNNER_TEMP/feed.json"
+          python scripts/verify_primary_pilot_archive.py
+          gh release download tbt-predictions-v1 -R "$TBT_DATA_REPOSITORY" -p feed.json -D "$RUNNER_TEMP"
+          python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200
+          python scripts/download_tennis_history.py --mode statistics --targeted-statistics --publish --lookback-days 36500 --max-requests "$MAX_REQUESTS" --data-repository "$TBT_DATA_REPOSITORY"
+          python scripts/verify_targeted_statistics.py --data-repository "$TBT_DATA_REPOSITORY"
+          root=.cache/tbt/history
+          jq -s '.[0] + {persisted_new_values_by_field: .[1].persisted_new_values_by_field}' "$root/download_report.json" "$root/statistics_readback.json" > "$root/summary.json"
+          jq '{lane,reserved_calls,used_calls,day_remaining_after_last_reservation,persisted_new_values_by_field,empty_statistics,collection_error}' "$root/summary.json" >> "$GITHUB_STEP_SUMMARY"
+          tag="blinq-cdb-fill-auto-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" "$root/statistics_readback.json" "$root/download_report.json" "$root/summary.json" -R "$TBT_DATA_REPOSITORY" --target main --prerelease --title "CDB fill verified statistics" --notes "Exact remote partition readback and repeat NULL-only delta."
+          gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$tag" --jq .immutable | grep -Fx true
+          gh release download "$tag" -R "$TBT_DATA_REPOSITORY" -D "$RUNNER_TEMP/proof"
+          cmp "$root/statistics_readback.json" "$RUNNER_TEMP/proof/statistics_readback.json"
+          cmp "$root/summary.json" "$RUNNER_TEMP/proof/summary.json"
+          cmp "$root/download_report.json" "$RUNNER_TEMP/proof/download_report.json"
+      - name: Release owned canonical writer lock
+        if: always() && steps.plan.outputs.eligible == 'true' && !inputs.dry_run
+        run: python scripts/cdb_global_writer_lock.py release --if-held
+      - name: Archive usage for the existing provider-day report
+        if: always() && env.BLINQ_API_USAGE_SPOOL != ''
+        run: python scripts/api_usage_report.py

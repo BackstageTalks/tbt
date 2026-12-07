@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -81,6 +82,12 @@ def main():
             rows = load_snapshot(remote/name)
             ids = {str(row.match_id) for row in rows}
             subset = {mid: remaining[mid] for mid in ids & remaining.keys()}
+            if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
+                from tbt.services.cdb_fill_fields import null_additions
+                for row in rows:
+                    planned = subset.get(str(row.match_id))
+                    if planned and null_additions(row.stats or {}, planned) != ({}, set()):
+                        raise ValueError("Repeated persisted NULL-only delta is nonzero or conflicting")
             count += verify_added_fields(rows, subset, field_counts=field_counts,
                                          tour_field_counts=tour_field_counts)
             set_subset = {mid: remaining_sets[mid] for mid in ids & remaining_sets.keys()}
