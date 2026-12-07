@@ -53,13 +53,13 @@ def sample_family(level):
 
 
 def lane_accepts(level, lane):
-    return bool(level) and (level == "itf") == (lane == "itf")
+    return bool(level) and (lane == "auto" or (level == "itf") == (lane == "itf"))
 
 
 def request_inputs(lane, max_requests, dry_run):
-    if lane not in {"atp_wta", "itf"} or type(max_requests) is not int:
+    if lane not in {"auto", "atp_wta", "itf"} or type(max_requests) is not int:
         raise ValueError("Invalid cdb-fill inputs")
-    if not 1 <= max_requests <= (1000 if lane == "itf" else 5000):
+    if not 1 <= max_requests <= {"auto": 600, "itf": 1000, "atp_wta": 5000}[lane]:
         raise ValueError("Invalid cdb-fill request cap")
     if type(dry_run) is not bool:
         raise ValueError("Invalid cdb-fill dry_run")
@@ -355,7 +355,7 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--lane", choices=("atp_wta", "itf"), required=True)
+    parser.add_argument("--lane", choices=("auto", "atp_wta", "itf"), required=True)
     parser.add_argument("--max-requests", type=int, default=1000)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--work", type=Path, required=True)

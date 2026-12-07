@@ -19,7 +19,7 @@ def test_match_status_never_dispatches_deleted_or_nonmanual_workflow():
         "telegram-results.yml", "propline-clv-pilot.yml",
         "the-odds-clv.yml", "model-calibration-monitor.yml",
         "frozen-721-settlement.yml", "cdb-drive-inbox.yml",
-        "blinq-ui-production-watchdog.yml", "data-hourly-quota-gapfill.yml",
+        "blinq-ui-production-watchdog.yml",
         "api-budget-underuse-notify.yml", "morning-offer-alarm.yml",
     }
     assert set(destinations) == expected, "Unexpected Match Status dispatch drift"

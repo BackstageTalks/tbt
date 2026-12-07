@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import os
 
+from tbt.providers.shared_budget import ITF_CANDIDATE
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.tour_scope import match_is_itf_like
 
@@ -52,6 +53,7 @@ class ItfEnrichmentBudget:
         is_stricter = original_limit is None or itf_limit < original_limit
         if is_stricter:
             provider.request_limit = itf_limit
+        token = ITF_CANDIDATE.set(True)
         try:
             yield
         except RequestBudgetExceeded as exc:
@@ -60,5 +62,6 @@ class ItfEnrichmentBudget:
                 raise ItfEnrichmentCapReached from exc
             raise
         finally:
+            ITF_CANDIDATE.reset(token)
             self.requests += provider.request_count - before
             provider.request_limit = original_limit

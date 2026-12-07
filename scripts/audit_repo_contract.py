@@ -325,9 +325,12 @@ native_schedules = {
     'morning-refresh.yml': "cron: '15 5 * * *'",
     'telegram-daily-offer.yml': "cron: '20 6 * * *'",
     'telegram-offer.yml': "cron: '12,42 * * * *'",
-    'data-hourly-quota-gapfill.yml': "cron: '3 * * * *'",
     'nightly-data-maintenance.yml': "cron: '30 0 * * *'",
 }
+for workflow_name in ('data-hourly-quota-gapfill.yml', 'data-autofill.yml', 'itf-gapfill-stage.yml'):
+    workflow = read(ROOT / '.github' / 'workflows' / workflow_name)
+    if '  workflow_dispatch:' not in workflow or '  schedule:' in workflow or '  push:' in workflow:
+        fail(f'legacy TennisAPI collector must be dispatch-only: {workflow_name}')
 for workflow_name, cron_expr in native_schedules.items():
     workflow = read(ROOT / '.github' / 'workflows' / workflow_name)
     if '  schedule:' not in workflow or cron_expr not in workflow:

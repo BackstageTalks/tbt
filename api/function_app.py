@@ -2524,7 +2524,7 @@ def internal_api_budget_reserve(req):
         purpose=str(data.get("purpose") or "").strip()
         count=data.get("requests",1)
         # External paid clients reserve exactly one attempt at a time.
-        if purpose not in {"live","match","refresh","history"} or type(count) is not int or count != 1:
+        if purpose not in {"live","match","refresh","history","itf"} or type(count) is not int or count != 1:
             return response({"error":"invalid_budget_request"},400)
         result=reserve_shared_api_budget(purpose,count, paced=True)
         return response({"ok":True,"budget":result})

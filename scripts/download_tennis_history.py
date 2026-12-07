@@ -594,6 +594,37 @@ def _extras_candidates(matches, start, end):
 
 
 
+def auto_statistics_order(candidates, prediction_players, now, request_count=None):
+    from collections import deque
+    regular, itf = split_enrichment_priority(candidates)
+    groups = {}
+    recent = now - timedelta(days=7)
+    for match in regular:
+        players = {str(match.player1_id), str(match.player2_id)}
+        tier = 0 if match.scheduled_at >= recent else 1 if players & prediction_players else 2
+        group = groups.setdefault((tier, -match.scheduled_at.year), {})
+        group.setdefault(str(match.tour).lower(), []).append(match)
+    for key in sorted(groups):
+        tours = {tour: deque(sorted(rows, key=lambda m: m.scheduled_at, reverse=True))
+                 for tour, rows in groups[key].items()}
+        # Balance paid attempts inside each priority/year. With one queue empty,
+        # the other immediately receives the rest of the run allowance.
+        spent = Counter()
+        served = Counter()
+        while tours:
+            def priority(tour):
+                weight = 3 if tour == "atp" else 2
+                return spent[tour] / weight, served[tour] / weight, tour
+            tour = min(tours, key=priority)
+            before = request_count() if request_count else 0
+            yield tours[tour].popleft()
+            spent[tour] += request_count() - before if request_count else 1
+            served[tour] += 1
+            if not tours[tour]:
+                del tours[tour]
+    yield from sorted(itf, key=lambda m: m.scheduled_at, reverse=True)
+
+
 def paid_statistics_scope(hourly_phase, include_itf="false", *, mode="statistics"):
     """Scheduled primary-phase paid statistics: 250+ only unless ITF is opted in.
 
@@ -634,6 +665,12 @@ def main():
     parser.add_argument("--release-tag", default="tbt-data-v1")
     parser.add_argument("--publish", action="store_true", help="Download/publish via gh; use the supplied serialized workflow")
     args = parser.parse_args()
+    auto = os.getenv("BLINQ_CDB_FILL_AUTO") == "1"
+    if auto and (not args.targeted_statistics or args.mode != "statistics" or
+                 not 1 <= args.max_requests <= 600 or
+                 not os.getenv("BLINQ_SHARED_API_BUDGET_URL") or
+                 os.getenv("BLINQ_SHARED_API_BUDGET_PURPOSE") != "history"):
+        parser.error("Auto requires shared history reservations and a targeted statistics cap of 1..600")
     if args.targeted_statistics and args.mode != "statistics":
         parser.error("--targeted-statistics requires statistics mode")
     if args.target_tour and (args.mode != "statistics" or not args.targeted_statistics):
@@ -652,6 +689,8 @@ def main():
         start, end = history_window(args.start, args.end, args.lookback_days)
     except ValueError as exc:
         parser.error(str(exc))
+    if auto:
+        end = datetime.now(timezone.utc).date()
     if not 1 <= args.max_requests <= 12000:
         parser.error("max-requests must be 1..12000")
     try:
@@ -744,6 +783,10 @@ def main():
         extras_plan = read_json(directory / "hourly_extras_fallback_plan.json", {})
         paid_scope = fallback_extras_scope(extras_plan, os.environ.get("GITHUB_RUN_ID"), args.max_requests)
 
+    if auto:
+        from cdb_fill import family
+        paid_scope = family
+
     def eligible_rows_for_enrichment():
         return [
             row for row in matches
@@ -785,6 +828,8 @@ def main():
     pending_removals = set()
 
     def checkpoint(years, publish=False):
+        if auto and not (years or pending_years or pending_removals):
+            return
         pending_years.update(years)
         for year in sorted(years):
             path, was_removed = sync_year_partition(
@@ -858,6 +903,7 @@ def main():
     identity_recovered_expected = {}
     identity_changed_years = set()
     enricher = None
+    budget_stop_reason = None
     primary_error = None
     primary_traceback = None
     secondary_errors = []
@@ -1019,7 +1065,7 @@ def main():
             enricher = StatisticsEnricher(provider, directory / "statistics_cache.sqlite",
                                          targeted=args.targeted_statistics,
                                          break_points_focus=args.break_points_focus)
-            enricher.quarantine_identity = hourly_phase in {"primary", "historical"}
+            enricher.quarantine_identity = hourly_phase in {"primary", "historical"} or os.getenv("BLINQ_CDB_FILL_AUTO") == "1"
             changed = set()
             # Load CDB-verified cohort evidence BEFORE choosing the initial
             # baseline order, not only after the paid queue has been built.
@@ -1070,6 +1116,11 @@ def main():
             processed = 0
             paid_statistics = (statistics_adaptive_queue if statistics_adaptive_queue is not None
                                else statistics_candidates)
+            if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
+                from enrich_ace_history import _feed_player_ids
+                players = _feed_player_ids(read_json(Path(os.environ["CDB_FILL_FEED"]), {}))
+                paid_statistics = auto_statistics_order(
+                    statistics_candidates, players, clock, lambda: provider.request_count)
             for match in paid_statistics:
                 if daytime_itf_probe is not None and daytime_itf_probe.defer(match):
                     # No attempt, no write, no new cooldown marker: this row
@@ -1132,7 +1183,7 @@ def main():
                         statistics_adaptive_queue.record(
                             match, provider.request_count - requests_before, value_change)
                 report[status] += 1
-                if status in {"enriched", "unavailable", "conflict"}:
+                if status in {"enriched", "unavailable", "conflict"} or (auto and status == "available"):
                     statistics_changed_years.add(match.scheduled_at.year)
                     changed.add(match.scheduled_at.year)
                     pending_years.add(match.scheduled_at.year)
@@ -1160,6 +1211,11 @@ def main():
             checkpoint(changed, True)
     except RequestBudgetExceeded as exc:
         report["budget_stopped"] = 1
+        budget_stop_reason = str(exc)
+        if auto:
+            from tbt.providers.shared_budget import SharedBudgetUnavailable
+            if isinstance(exc, SharedBudgetUnavailable):
+                primary_error, primary_traceback = exc, exc.__traceback__
         if hourly_phase == "historical":
             report["historical_batch_cap_stop"] = int(str(exc) == "Per-run request limit exhausted")
         print(str(exc), flush=True)
@@ -1194,6 +1250,17 @@ def main():
             report["provider_identity_quarantined"] = len(provider_quarantine)
         try:
             output_report = dict(report)
+            if auto:
+                reservation = provider._shared_reservation
+                last = reservation.last_budget or {}
+                remaining = last.get("global_remaining")
+                if remaining is None and os.getenv("CDB_FILL_OPENING_REMAINING"):
+                    remaining = int(os.environ["CDB_FILL_OPENING_REMAINING"])
+                output_report.update(lane="auto", reserved_calls=reservation.reservations,
+                                     used_calls=provider.request_count, budget_stop_reason=budget_stop_reason,
+                                     day_remaining_at_last_observation=remaining,
+                                     empty_statistics=statistics_unavailable_reasons["empty_whole_match_statistics"],
+                                     collection_error=type(primary_error).__name__ if primary_error else None)
             if hourly_phase in {"primary", "historical"}:
                 output_report["provider_remaining"] = getattr(provider,"rate_limit_remaining",None)
             if args.mode == "history":

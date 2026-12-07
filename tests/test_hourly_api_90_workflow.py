@@ -50,8 +50,8 @@ def test_hourly_writer_and_dual_quota_guards():
     assert 'inputs.mode == \'refresh\'' in DATA
     assert '"autofill_stop_at_utc": cutoff.isoformat()' in HOURLY
     assert 'cutoff = window.cutoff' in HOURLY
-    assert "if: ${{ github.event_name != 'schedule' || vars.BLINQ_NATIVE_SCHEDULES_ENABLED == 'true' }}" in HOURLY
-    assert "tbt.providers.quota_clock.PROVIDER_RESET_UTC" in HOURLY
+    assert "  schedule:" not in HOURLY
+    assert "  workflow_dispatch:" in HOURLY
 
 
 def test_utc_closeout_launch_deadline_is_independent_of_bratislava_dst():
