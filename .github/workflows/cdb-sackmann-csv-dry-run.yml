@@ -16,9 +16,9 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Original A first, then remaining A/B/C
+        description: Original A first, then remaining A/B/C, then whole seasons (ATP+WTA) newest first
         type: choice
-        options: [pilot-original, pilot-expanded]
+        options: [pilot-original, pilot-expanded, '2026', '2025', '2024', '2023', '2022', '2021', '2020', '2019', '2018', '2017', '2016']
         default: pilot-original
       mode:
         description: Rehearse privately or publish after a qualifying pilot
@@ -99,7 +99,7 @@ jobs:
             echo 'Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY'
             exit 1
           }
-          case "$SCOPE" in pilot-original|pilot-expanded) ;; *) exit 1 ;; esac
+          case "$SCOPE" in pilot-original|pilot-expanded|20[12][0-9]) ;; *) exit 1 ;; esac
           case "$MODE" in
             dry-run) ;;
             write)
@@ -107,6 +107,10 @@ jobs:
               [[ "$DRY_RUN_RECEIPT" =~ ^blinq-sackmann-dryrun-[0-9]+-[0-9]+-$SCOPE$ ]]
               if [[ "$SCOPE" == pilot-expanded ]]; then
                 [[ "$PRIOR_A_PROOF" =~ ^blinq-sackmann-readback-[0-9]+-[0-9]+-pilot-original$ ]]
+              elif [[ "$SCOPE" =~ ^20[12][0-9]$ ]]; then
+                # A season needs the verified live readback of the previous wave
+                # (pilot-expanded or an earlier-processed season).
+                [[ "$PRIOR_A_PROOF" =~ ^blinq-sackmann-readback-[0-9]+-[0-9]+-(pilot-expanded|20[12][0-9])$ ]]
               fi ;;
             *) exit 1 ;;
           esac
@@ -147,20 +151,23 @@ jobs:
               '.scope==$scope and .workflow_sha==$revision and .mode=="dry-run" and .quality_gate==true and
                .local_second_run_new_values==0 and .existing_values_overwritten==0 and .provider_requests==0' \
               "$root/prior-dry-run/report.json" >/dev/null || { echo PRIOR_DRY_RUN_NOT_QUALIFIED; exit 1; }
-            if [[ "$SCOPE" == pilot-expanded ]]; then
+            if [[ "$SCOPE" != pilot-original ]]; then
+              prior_scope="${PRIOR_A_PROOF##*-}"
+              [[ "$PRIOR_A_PROOF" == *-pilot-original ]] && prior_scope=pilot-original
+              [[ "$PRIOR_A_PROOF" == *-pilot-expanded ]] && prior_scope=pilot-expanded
               gh api "repos/$PRIVATE_REPO/releases/tags/$PRIOR_A_PROOF" |
                 jq -e --arg tag "$PRIOR_A_PROOF" '.tag_name==$tag and .draft==false and .immutable==true' >/dev/null
               mkdir "$root/prior-a"
               gh release download "$PRIOR_A_PROOF" -R "$PRIVATE_REPO" -D "$root/prior-a" >/dev/null 2>&1
               (cd "$root/prior-a"; sha256sum -c READBACK-SHA256SUMS >/dev/null)
-              jq -e '.scope=="pilot-original" and .repeat_new_values==0 and (.workflow_sha|test("^[0-9a-f]{40}$"))' \
+              jq -e --arg ps "$prior_scope" '.scope==$ps and .repeat_new_values==0 and (.workflow_sha|test("^[0-9a-f]{40}$"))' \
                 "$root/prior-a/publication.json" >/dev/null
               # Wave A proof may come from an earlier main revision; it must be
               # this revision or a strict ancestor of it (main only moves forward).
               prior_sha="$(jq -r .workflow_sha "$root/prior-a/publication.json")"
               status="$(GH_TOKEN="$PUBLIC_REPO_TOKEN" gh api "repos/$GITHUB_REPOSITORY/compare/$prior_sha...$GITHUB_SHA" --jq .status)"
               [[ "$status" == identical || "$status" == ahead ]] || { echo PRIOR_A_PROOF_NOT_ANCESTOR; exit 1; }
-              jq -e '.scope=="pilot-original" and .counts.new_stat_values==0' \
+              jq -e --arg ps "$prior_scope" '.scope==$ps and .counts.new_stat_values==0' \
                 "$root/prior-a/second-run-report.json" >/dev/null
             fi
           fi
