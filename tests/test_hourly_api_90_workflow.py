@@ -58,8 +58,8 @@ def test_utc_closeout_launch_deadline_is_independent_of_bratislava_dst():
     # The existing 21:30 SK top-up is still early enough in both seasons.
     for day, utc_local_topup in (("2026-01-12", 20), ("2026-07-12", 19)):
         start = datetime.fromisoformat(f"{day}T{utc_local_topup}:30:00+00:00")
-        assert collection_window(start).cutoff == start.replace(hour=21)
-        assert provider_launch_deadline(start) == start.replace(hour=21, minute=15)
+        assert collection_window(start).cutoff == start.replace(hour=22, minute=7)
+        assert provider_launch_deadline(start) == start.replace(hour=21, minute=52)
 
 
 def test_refresh_pipeline_and_standing_contract_use_shared_14500_ceiling():

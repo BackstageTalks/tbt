@@ -32,7 +32,7 @@ night dispatch is from 22:30 UTC.
 - Opportunistic history waits through morning. After 05:15 Bratislava, daytime
   dispatch also requires a verified same-day morning publication receipt.
   Post-publication history works on eligible missing data and is stopped by
-  21:30 UTC. Neither a green generic workflow nor a stale offer opens daytime.
+  22:07 UTC (23:07 CET / 00:07 CEST next local day), at the start of the unchanged rollover pause. Neither a green generic workflow nor a stale offer opens daytime.
 - Each actual billable attempt, including retries, is reserved atomically before
   HTTP. Never refund uncertain requests or bypass the independent 6/s maximum,
   provider-header floor, writer lock or identity guards. Fail closed on missing

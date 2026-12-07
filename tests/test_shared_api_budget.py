@@ -148,20 +148,26 @@ def test_history_window_protects_local_morning_and_preserves_critical_purposes(
     night_start = reset_day.replace(hour=22, minute=30)
     stop = night_day.replace(hour=night_stop)
     morning = night_day.replace(hour=start_morning, minute=15)
-    day_stop = night_day.replace(hour=21, minute=30)
+    day_stop = night_day.replace(hour=22, minute=7)
     assert quota_clock.nightly_history_window(night_start) == (night_start, stop)
     assert quota_clock.morning_offer_start(night_start) == morning
     for blocked in (
         night_start - timedelta(seconds=1), stop,
-        morning - timedelta(seconds=1), day_stop,
+        morning - timedelta(seconds=1),
     ):
         with pytest.raises(shared_budget.SharedBudgetExhausted, match="Historical collection"):
             shared_budget.calculate(None, "history", 1, now=blocked)
         for critical in ("live", "match", "refresh"):
             shared_budget.calculate(None, critical, 1, now=blocked)
     for allowed in (night_start, stop - timedelta(seconds=1), morning,
+                    night_day.replace(hour=21, minute=30),
                     day_stop - timedelta(seconds=1)):
         shared_budget.calculate(None, "history", 1, now=allowed)
+    # The history cutoff now coincides with the existing universal pause.
+    assert quota_clock.history_window(day_stop) == "protected"
+    for purpose in ("history", "live", "match", "refresh"):
+        with pytest.raises(shared_budget.SharedBudgetExhausted, match="22:07"):
+            shared_budget.calculate(None, purpose, 1, now=day_stop)
 
 
 def test_night_history_same_provider_day_cap_including_after_midnight():
