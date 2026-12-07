@@ -257,7 +257,7 @@ jobs:
           jq --arg rev "$GITHUB_SHA" --arg mode "$MODE" '. + {workflow_sha:$rev,mode:$mode}' "$out/report.json" > "$out/report.tmp"
           mv "$out/report.tmp" "$out/report.json"
           (cd "$out"; sha256sum source-manifest.json report.json stage.jsonl external_ids.jsonl quarantine.jsonl snapshot.json > SHA256SUMS)
-          jq -c '{scope,counts,large_conflict_match_ratio,quality_gate,quarantine_reasons,local_rehearsal_new_values,local_second_run_new_values,existing_values_overwritten,provider_requests}' "$out/summary.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -c '{scope,counts,identity_unconfirmed_row_ratio,large_conflict_match_ratio,quality_gate,quarantine_reasons,season_diagnostics,local_rehearsal_new_values,local_second_run_new_values,existing_values_overwritten,provider_requests}' "$out/summary.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Mint scoped research App token (research_stage_evidence)
         if: steps.completion.outputs.skip != 'true'
         id: research_stage_evidence
@@ -288,7 +288,7 @@ jobs:
           gh release download "$tag" -R "$PRIVATE_REPO" -D "$out/readback" >/dev/null 2>&1
           (cd "$out/readback"; sha256sum -c SHA256SUMS >/dev/null)
           cmp "$out/SHA256SUMS" "$out/readback/SHA256SUMS"
-          jq -e '.quality_gate==true' "$out/summary.json" >/dev/null || { echo SACKMANN_MAJOR_CONFLICT_GATE_FAILED; exit 1; }
+          jq -e '.quality_gate==true' "$out/summary.json" >/dev/null || { echo SACKMANN_MAJOR_CONFLICT_GATE_FAILED_OR_IDENTITY_LIMIT; exit 1; }
       - name: Mint scoped research App token (research_publish)
         id: research_publish
         if: inputs.mode == 'write' && steps.completion.outputs.skip != 'true'

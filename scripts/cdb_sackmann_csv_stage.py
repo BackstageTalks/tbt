@@ -213,8 +213,11 @@ def read_players(root, manifest, include_wikidata=False):
     return {k: v for k, v in result.items() if k not in conflicts}
 
 
-def profile_index(path, known):
-    """Only profiles tied to an existing CDB ID, never a new ID or name-only link."""
+def profile_index(path, known, *, include_unobserved=False):
+    """Index profiles; optionally include explicit-tour rivals for ambiguity checks.
+
+    A profile-only ID is never itself sufficient for admission in the season path.
+    """
     owners = defaultdict(set)
     for tour, pid in known:
         owners[pid].add(tour)
@@ -225,12 +228,12 @@ def profile_index(path, known):
         if not tour and len(owners[pid]) == 1:
             tour = next(iter(owners[pid]))
         key = (tour, pid)
-        if key not in known:
+        if key not in known and not (include_unobserved and pid and tour in FAMILIES):
             continue
         name = {normalize_player_name(row.get(k)) for k in ("name", "display_name", "canonical_name", "player_name")}
         name.discard("")
         # Require a CDB observed name or an explicit profile name for this ID.
-        names = name | known[key]
+        names = name | known.get(key, set())
         birth = dob(row.get("birth_date") or row.get("date_of_birth") or row.get("dateOfBirth"))
         country = row.get("country")
         if isinstance(country, dict):

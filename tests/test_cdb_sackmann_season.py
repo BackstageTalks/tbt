@@ -182,7 +182,8 @@ def test_season_publisher_recalculates_strict_major_conflict_gate(tmp_path, monk
     baseline = tmp_path / "_tbt_bundle_manifest.json"
     baseline.write_text("{}")
     report = {"scope": "season-atp-2025", "canonical_manifest_sha256": publisher.digest(baseline),
-              "quality_gate": True, "counts": {"matched": 100, "large_conflict_matches": 3}}
+              "quality_gate": True, "counts": {"raw_rows": 100, "player_identity_unconfirmed_rows": 0,
+                                                       "matched": 100, "large_conflict_matches": 3}}
     (tmp_path / "report.json").write_text(json.dumps(report))
     monkeypatch.setattr(publisher, "verify", lambda *args: None)
     with pytest.raises(RuntimeError, match="Season thresholds"):
@@ -235,3 +236,74 @@ def test_season_stage_requires_independent_history_for_both_sides(tour, year, tm
     assert not selected
     assert rejects[0]["reason"] == "player_identity_unconfirmed"
     assert report["counts"]["player_identity_unconfirmed_rows"] == 1
+
+
+@pytest.mark.parametrize("tour", ["atp", "wta"])
+def test_profile_identity_is_strict_and_bidirectional(tour):
+    from cdb_sackmann_waves import MatchHistoryIdentity, biographic_candidates, identity_method
+
+    ns = "sackmann:" + tour
+    source = {(tour, "e"): {"name":"same name", "dob":"2000-01-02", "country":"SVK", "hand":"R"}}
+    profile = {(tour, "c"): {"names":{"same name"}, "dob":"2000-01-02", "country":"SVK", "hand":"R"}}
+    known = {(tour, "c"): {"same name"}}
+
+    def method(players=source, profiles=profile, table=None, held=None, history=None, observed=known):
+        identity = MatchHistoryIdentity(ns, table or {}, held or set())
+        if history:
+            for fixture in history:
+                identity.observe(*fixture)
+        bio = biographic_candidates(tour, players, profiles)
+        return identity_method(identity, tour, players, profiles, observed, bio, "e", "c", "target")
+
+    assert method() == "exact_normalized_name_dob_country"
+    assert method(observed={}) is None
+    for key, wrong in (("dob", "2000-01-03"), ("country", "CZE"), ("hand", "L"), ("name", "")):
+        assert method(players={(tour, "e"): {**source[tour, "e"], key:wrong}}) is None
+    assert method(players={**source, (tour,"alias"):source[tour,"e"]}) is None
+    assert method(profiles={**profile, (tour,"other"):profile[tour,"c"]}) is None
+    assert method(held={"c"}) is None
+    owner = {(ns,"other"): {"status":"confirmed", "cdb_player_id":"c", "evidence":{}}}
+    assert method(table=owner) is None
+    assert method(history=[("other-match","t",[("e","wrong"),("opponent","x")])]) is None
+    assert method(history=[("other-match","t",[("alias","c"),("opponent","x")])]) is None
+
+
+def test_season_gate_keeps_both_limits_strict():
+    from cdb_sackmann_waves import season_quality_gate
+    good = {"raw_rows":1000, "player_identity_unconfirmed_rows":299,
+            "matched":500, "large_conflict_matches":14}
+    assert season_quality_gate(good)
+    assert not season_quality_gate({**good, "player_identity_unconfirmed_rows":300})
+    assert not season_quality_gate({**good, "large_conflict_matches":15})
+    assert not season_quality_gate({**good, "raw_rows":0})
+    assert not season_quality_gate({k:v for k,v in good.items() if k != "player_identity_unconfirmed_rows"})
+    assert not season_quality_gate({**good, "matched":True})
+
+
+def test_major_diagnostics_are_counterfactual_and_keep_original_orientation():
+    from cdb_sackmann_waves import large_conflict_fields, large_conflict_sides, major_conflict_diagnostics
+    old = {"p1_aces":1, "p2_aces":9, "p1_double_faults":1, "p2_double_faults":6}
+    incoming = {"p1_aces":9, "p2_aces":1, "p1_double_faults":6, "p2_double_faults":1}
+    major = large_conflict_fields(old, incoming, set(incoming))
+    assert major == set(incoming)
+    assert large_conflict_sides(old, incoming, set(incoming)) == {"p1","p2"}
+    direction, swap = major_conflict_diagnostics(old, incoming, major)
+    assert direction == {"aces:incoming_higher":1, "aces:incoming_lower":1,
+                         "double_faults:incoming_higher":1,"double_faults:incoming_lower":1}
+    assert swap == "swapped_clears_major_on_same_fields"
+    assert incoming["p1_aces"] == 9
+    assert major_conflict_diagnostics(old, {"p1_aces":9}, {"p1_aces"})[1] == "insufficient_comparable_evidence"
+
+
+def test_season_publisher_rejects_identity_gate_independently(tmp_path, monkeypatch):
+    import json
+    import cdb_sackmann_publish as publisher
+    baseline = tmp_path / "_tbt_bundle_manifest.json"
+    baseline.write_text("{}")
+    report = {"scope":"season-atp-2025", "canonical_manifest_sha256":publisher.digest(baseline),
+              "quality_gate":True, "counts":{"raw_rows":100, "player_identity_unconfirmed_rows":30,
+                                              "matched":60,"large_conflict_matches":0}}
+    (tmp_path / "report.json").write_text(json.dumps(report))
+    monkeypatch.setattr(publisher, "verify", lambda *args: None)
+    with pytest.raises(RuntimeError, match="Season thresholds"):
+        publisher.publish(tmp_path, tmp_path, tmp_path / "persisted")
