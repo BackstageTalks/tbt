@@ -2512,11 +2512,12 @@ def internal_api_budget_reserve(req):
     if str(getattr(req, "method", "POST")).upper() == "GET":
         try:
             return response({"ok":True,"budget":shared_api_budget_status()})
-        except SharedBudgetUnavailable:
-            return response({"error":"api_budget_unavailable"},503)
+        except SharedBudgetUnavailable as exc:
+            logging.warning("Shared API budget status unavailable: reason=%s", exc.reason)
+            return response({"error":"api_budget_unavailable","reason":exc.reason},503)
         except Exception:
-            logging.exception("Unexpected API budget status error")
-            return response({"error":"api_budget_unavailable"},503)
+            logging.error("Shared API budget status unavailable: reason=unreadable")
+            return response({"error":"api_budget_unavailable","reason":"unreadable"},503)
     try:
         data=req.get_json()
         if not isinstance(data,dict):
