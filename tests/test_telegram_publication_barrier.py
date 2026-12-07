@@ -121,3 +121,67 @@ def test_live_gate_refuses_unknown_credentials_and_does_not_regrade_legacy():
     old = datetime(2026, 11, 17, 5, 25, tzinfo=timezone.utc)
     assert verify_live_publication_barrier({}, token=None, repository=None,
                                            now=old)["status"] == "legacy_day"
+
+
+def _failed_publication_after_seal():
+    failure = job(status="completed", conclusion="failure",
+                  completed="2026-11-17T05:30:00Z")
+    failure["steps"] = [
+        {"name": name, "status": "completed", "conclusion": outcome}
+        for name, outcome in [
+            ("Prepare immutable serving snapshot", "failure"),
+            ("Freeze immutable issuance evidence before deploy", "skipped"),
+            ("Deploy refreshed feed and application", "skipped"),
+            ("Confirm exactly deployed prediction publication", "skipped"),
+        ]
+    ]
+    state = data_state(failure, status="completed", run_id=9)
+    state["ci.yml"].append({
+        "run": run(11, "2026-11-17T05:00:00Z", "completed"),
+        "jobs": [job(status="completed", conclusion="success",
+                     completed="2026-11-17T05:29:00Z", name="deploy")],
+    })
+    sealed = {"betting_day": "2026-11-17", "source_feed_generated_at": GENERATED,
+              "generated_at": "2026-11-17T05:28:00Z", "final_offer": {"issuer_run_id": 11}}
+    return state, sealed, failure
+
+
+def test_readonly_preflight_failure_does_not_invalidate_sealed_offer():
+    from telegram_publication_barrier import assess_final_offer_writers
+
+    state, sealed, _ = _failed_publication_after_seal()
+    assert assess_final_offer_writers(state, sealed)["status"] == "final_private_offer_writers_idle"
+
+
+@pytest.mark.parametrize("unknown_or_write", [None, "success", "failure", "cancelled"])
+def test_failed_publisher_with_missing_or_non_skipped_write_evidence_still_fences(unknown_or_write):
+    from telegram_publication_barrier import assess_final_offer_writers
+
+    state, sealed, failure = _failed_publication_after_seal()
+    if unknown_or_write is None:
+        failure["steps"].pop(1)
+    else:
+        failure["steps"][1]["conclusion"] = unknown_or_write
+    with pytest.raises(RuntimeError, match="newer publication requires confirmation"):
+        assess_final_offer_writers(state, sealed)
+
+
+def test_ci_preflight_cannot_be_ignored_if_reconcile_was_run():
+    from telegram_publication_barrier import assess_final_offer_writers
+
+    state, sealed, failure = _failed_publication_after_seal()
+    ci_failure = {**failure, "name": "deploy", "steps": [
+        {"name": name, "status": "completed", "conclusion": outcome}
+        for name, outcome in [
+            ("Reconcile explicitly pinned already-issued TOP offer", "skipped"),
+            ("Prepare private serving feed", "failure"),
+            ("Deploy BlinQ to Azure Static Web Apps", "skipped"),
+            ("Confirm deployed prediction publication", "skipped"),
+        ]
+    ]}
+    state["ci.yml"].append({"run": run(12, "2026-11-17T05:30:00Z", "completed"),
+                            "jobs": [ci_failure]})
+    assert assess_final_offer_writers(state, sealed)["status"] == "final_private_offer_writers_idle"
+    ci_failure["steps"][0]["conclusion"] = "success"
+    with pytest.raises(RuntimeError, match="newer publication requires confirmation"):
+        assess_final_offer_writers(state, sealed)

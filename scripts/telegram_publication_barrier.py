@@ -120,6 +120,32 @@ def verify_final_offer_snapshot(source, now, *, activation_day="2026-11-18"):
     }
 
 
+def _failed_readonly_snapshot_preflight(workflow, job):
+    """Recognize only known jobs that stopped before every publication write."""
+    if job.get("conclusion") != "failure" or workflow not in ("data.yml", "ci.yml"):
+        return False
+    steps = job.get("steps")
+    if not isinstance(steps, list):
+        return False
+    required = {
+        "Prepare immutable serving snapshot": "failure",
+        "Freeze immutable issuance evidence before deploy": "skipped",
+        "Deploy refreshed feed and application": "skipped",
+        "Confirm exactly deployed prediction publication": "skipped",
+    } if workflow == "data.yml" else {
+        "Reconcile explicitly pinned already-issued TOP offer": "skipped",
+        "Prepare private serving feed": "failure",
+        "Deploy BlinQ to Azure Static Web Apps": "skipped",
+        "Confirm deployed prediction publication": "skipped",
+    }
+    for name, conclusion in required.items():
+        matches = [step for step in steps if isinstance(step, dict) and step.get("name") == name]
+        if (len(matches) != 1 or matches[0].get("status") != "completed"
+                or matches[0].get("conclusion") != conclusion):
+            return False
+    return True
+
+
 def assess_final_offer_writers(runs_and_jobs, source):
     """A finalized snapshot is sufficient; no live website readback required.
 
@@ -159,6 +185,11 @@ def assess_final_offer_writers(runs_and_jobs, source):
                 if job.get("conclusion") not in ("success", "failure", "cancelled"):
                     raise RuntimeError("Final offer not ready: unknown publication outcome")
                 if int(run.get("id") or 0) != issuer_run_id:
+                    # An explicitly proven read-only rejection did not replace
+                    # the prior issuer's sealed snapshot or publish to the web.
+                    # Any missing/unknown step or later failure still fences.
+                    if _failed_readonly_snapshot_preflight(workflow, job):
+                        continue
                     completed_at = job.get("completed_at")
                     if not completed_at:
                         raise RuntimeError("Final offer not ready: missing publisher completion evidence")
