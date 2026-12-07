@@ -307,3 +307,110 @@ def test_season_publisher_rejects_identity_gate_independently(tmp_path, monkeypa
     monkeypatch.setattr(publisher, "verify", lambda *args: None)
     with pytest.raises(RuntimeError, match="Season thresholds"):
         publisher.publish(tmp_path, tmp_path, tmp_path / "persisted")
+
+
+@pytest.mark.parametrize("family_index", [0, 1], ids=["ATP-main", "ATP-qual-chall"])
+def test_season_verified_profile_id_pair_recovers_name_mismatch(family_index, tmp_path, monkeypatch):
+    from collections import Counter
+    from datetime import datetime, timezone
+    import json
+    from tbt.schemas import MatchRecord
+    import cdb_sackmann_csv_stage as stage
+    import cdb_sackmann_waves as waves
+    import recover_cdb_opponent_service_rates as recovery
+
+    targets = stage.selected_source_files(tmp_path, "season-atp-2025")
+    row = {"winner_name":"Alpha Player", "loser_name":"Beta Player", "winner_id":"e1", "loser_id":"e2",
+           "tourney_id":"t1", "tourney_date":"2025-01-01", "round":"F", "best_of":"3", "score":"6-2 6-1",
+           "w_ace":"5", "l_ace":"1"}
+    item = {"row":row, "key":("atp","t1","1"), "origins":[{"file":targets[family_index].relative_to(tmp_path).as_posix()}]}
+    match = MatchRecord(match_id="fixture", tour="atp", scheduled_at=datetime(2025,1,2,tzinfo=timezone.utc),
+                        player1_id="c2", player1_name="B. Player", player2_id="c1", player2_name="A. Player",
+                        winner_id="c1", round_name="F", status="finished", best_of=3,
+                        stats={"p2_set1_games":6,"p1_set1_games":2,"p2_set2_games":6,"p1_set2_games":1})
+    source = {("atp","e1"):{"name":"alpha player","dob":"2000-01-01","country":"SK","hand":"R"},
+              ("atp","e2"):{"name":"beta player","dob":"2001-02-02","country":"CZ","hand":"R"}}
+    profiles = tmp_path/"profiles.json"
+    payload = {"players":{"c1":{"tour":"ATP", "name":"A. Player","aliases":["Alpha Player"],
+                                "birth_date":"2000-01-01","country_code":"SK","country_code3":"SVK","hand":"R"},
+                          "c2":{"tour":"ATP", "name":"Beta Player","birth_date":"2001-02-02","country_code":"CZ","hand":"R"}}}
+    profiles.write_text(json.dumps(payload))
+    canonical = [match]
+    monkeypatch.setattr(stage, "read_sources", lambda *args: ([item], [], Counter(raw_rows=1)))
+    monkeypatch.setattr(stage, "read_players", lambda *args: source)
+    monkeypatch.setattr(stage, "relevant_years", lambda *args: [2025])
+    monkeypatch.setattr("tbt.data.history_snapshot.load_partitions", lambda *args, **kw: canonical)
+    monkeypatch.setattr(recovery, "_storage", lambda m: {"id":m.match_id})
+    def run(existing=()):
+        return waves.pilot_plan(tmp_path,tmp_path,targets,{},existing,"season-atp-2025",profiles_path=profiles)
+
+    selected, table, rejects, report = run()
+    assert [r["match_id"] for r in selected] == ["fixture"]
+    assert selected[0]["additions"] == {"p1_aces":1,"p2_aces":5}
+    assert report["season_diagnostics"]["id_pair_recovery"]["id_pair_matched"] == 1
+    assert report["season_diagnostics"]["id_pair_recovery"]["id_pair_new_stat_values"] == 2
+    assert report["counts"]["player_identity_unconfirmed_rows"] == 0
+    assert {e["evidence"]["method"] for e in table} == {"exact_normalized_name_dob_country"}
+    assert all(not e["evidence"]["matches"] for e in table)
+    # A held canonical ID cannot be rescued through a different alias.
+    hold = {"source":"sackmann:atp","external_player_id":"old","cdb_player_id":"c1",
+            "status":"quarantine","evidence":{"large_conflict_matches":["prior"]}}
+    assert not run([hold])[0]
+    # Even a proven pair does not disambiguate duplicate fixtures.
+    from dataclasses import replace
+    canonical.append(replace(match,match_id="duplicate"))
+    assert not run()[0]
+    canonical.pop()
+    # Winner and score must independently agree.
+    canonical[0] = replace(match,winner_id="c2")
+    assert not run()[0]
+    canonical[0] = replace(match,stats={**match.stats,"p2_set1_games":4})
+    assert not run()[0]
+    canonical[0] = match
+    payload["players"]["other"] = {**payload["players"]["c1"],"id":"other"}
+    profiles.write_text(json.dumps(payload))
+    assert not run()[0]
+
+
+@pytest.mark.parametrize("winner_p1", [True, False])
+def test_service_ratio_and_counts_follow_canonical_player_ids(winner_p1):
+    from tbt.data.sackmann_stats import source_statistics, additions
+    from cdb_sackmann_waves import large_conflict_fields
+    row = {"w_svpt":"100","w_1stIn":"60","w_1stWon":"50","w_2ndWon":"20",
+           "l_svpt":"80","l_1stIn":"40","l_1stWon":"24","l_2ndWon":"16"}
+    values = source_statistics(row, winner_is_p1=winner_p1)
+    w,l = ("p1","p2") if winner_p1 else ("p2","p1")
+    assert values[w+"_service_points_won"] == .7
+    assert values[l+"_service_points_won"] == .5
+    assert values[w+"_service_points_won_n"] == 70
+    assert values[l+"_service_points_won_n"] == 40
+    assert values[w+"_service_points_total_n"] == 100
+    assert values[l+"_service_points_total_n"] == 80
+    existing = {w+"_service_points_won":.5,l+"_service_points_won":.7}
+    added, bad = additions(existing,values)
+    assert large_conflict_fields(existing,values,bad) == set(existing)
+    assert not set(existing) & set(added)
+    assert existing[w+"_service_points_won"] == .5
+
+
+def test_provider_set_evidence_can_corroborate_reverse_but_never_write():
+    from types import SimpleNamespace
+    from cdb_sackmann_waves import service_orientation_evidence
+    incoming = {"p1_service_points_won":.5,"p1_service_points_won_n":40,"p1_service_points_total_n":80,
+                "p2_service_points_won":.7,"p2_service_points_won_n":70,"p2_service_points_total_n":100}
+    existing = {"p1_service_points_won":.7,"p2_service_points_won":.5,"total_sets":2}
+    period = {"home_service_points_won_n":35,"home_service_points_total_n":50,
+              "away_service_points_won_n":20,"away_service_points_total_n":40}
+    raw = {"_tbt_event_identity":{"event_id":"123","status":"verified","home":"winner","away":"loser"},
+           "_tbt_statistics_by_set":{"schema":1,"source":"tennisapi1","event_id":"123",
+                                     "scope":"post_match_only","orientation":"provider_home_away",
+                                     "sets":{"1":period,"2":period}}}
+    match = SimpleNamespace(player1_id="loser",player2_id="winner",stats=existing,provider_payload=raw)
+    assert service_orientation_evidence(match,incoming) == "canonical_rates_reverse_corroborated"
+    assert existing["p1_service_points_won"] == .7
+    assert incoming["p1_service_points_won"] == .5
+    raw["_tbt_statistics_by_set"]["sets"].pop("2")
+    assert service_orientation_evidence(match,incoming) == "incomplete_provider_sets"
+    raw["_tbt_statistics_by_set"]["sets"]["2"] = period
+    raw["_tbt_event_identity"]["home"] = "different"
+    assert service_orientation_evidence(match,incoming) == "provider_identity_mismatch"

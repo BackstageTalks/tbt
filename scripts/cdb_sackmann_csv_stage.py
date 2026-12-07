@@ -224,7 +224,7 @@ def profile_index(path, known, *, include_unobserved=False):
     by_key, bad = {}, set()
     for row in _profile_rows(json.loads(path.read_text(encoding="utf-8"))):
         pid = str(row.get("id") or row.get("player_id") or row.get("api_team_id") or row.get("team_id") or "").strip()
-        tour = str(row.get("tour") or "").lower()
+        tour = str(row.get("tour") or "").strip().lower()
         if not tour and len(owners[pid]) == 1:
             tour = next(iter(owners[pid]))
         key = (tour, pid)
@@ -239,6 +239,40 @@ def profile_index(path, known, *, include_unobserved=False):
         if isinstance(country, dict):
             country = country.get("alpha3") or country.get("alpha2") or country.get("code")
         country = normalize_country_code(row.get("country_code") or row.get("country_code3") or country) or ""
+        if include_unobserved:
+            # Read the published player-profile schema, including exact explicit
+            # aliases. Never infer identity from initial/surname or token sorting.
+            from tbt.data.player_identity import comparator_name_key
+            aliases = row.get("aliases")
+            if not isinstance(aliases, list):
+                aliases = []
+            for alias in [row.get(k) for k in ("name", "display_name", "canonical_name", "player_name")] + aliases:
+                if isinstance(alias, str) and alias.strip():
+                    names.add(normalize_player_name(alias))
+                    names.add(comparator_name_key(alias))
+            names.discard("")
+            dates = {dob(row.get(k)) for k in ("birth_date", "date_of_birth", "dateOfBirth", "birthDate")}
+            dates.discard("")
+            # The profile producer writes a UTC Unix-second birth_timestamp.
+            # Only use a real date; conflicts disable the biographic route.
+            stamp = row.get("birth_timestamp")
+            if type(stamp) is int and stamp > 0:
+                try:
+                    d = datetime.fromtimestamp(stamp, tz=timezone.utc).date()
+                    if 1900 <= d.year <= 2026:
+                        dates.add(d.isoformat())
+                except (ValueError, OSError, OverflowError):
+                    pass
+            birth = next(iter(dates)) if len(dates) == 1 else ""
+            raw_country = row.get("country")
+            codes = [row.get(k) for k in ("country_code", "country_code2", "country_code3",
+                                         "countryAlpha2", "countryAlpha3", "country_alpha3")]
+            if isinstance(raw_country, dict):
+                codes.extend(raw_country.get(k) for k in ("alpha2", "alpha3", "code"))
+            else:
+                codes.append(raw_country)
+            codes = {normalize_country_code(c) for c in codes} - {""}
+            country = next(iter(codes)) if len(codes) == 1 else ""
         item = {"names": names, "dob": birth, "country": country, "hand": hand(row.get("hand") or row.get("plays"))}
         if identifier := wikidata_id(row):
             item["wikidata"] = identifier

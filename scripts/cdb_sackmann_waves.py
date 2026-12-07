@@ -5,7 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 from tbt.data.tennis_score import compare_evidence, normalize_score, same_sets
 from tbt.data.player_identity import normalize_player_name
-from tbt.services.statistics_gapfill import identity_quarantined
+from tbt.services.statistics_gapfill import event_id, identity_quarantined
 
 
 def independent(witnesses, excluded):
@@ -179,6 +179,91 @@ def major_conflict_diagnostics(existing, incoming, major):
     return directions, swap
 
 
+def oriented_canonical_ids(match):
+    p1, p2, winner = (str(getattr(match, key) or "") for key in ("player1_id", "player2_id", "winner_id"))
+    if not p1 or not p2 or p1 == p2 or winner not in (p1, p2):
+        return None
+    return (p1, p2) if winner == p1 else (p2, p1)
+
+
+def candidate_pool(matches, row, start):
+    """Same date/round contract for both name and canonical-ID searches."""
+    from cdb_sackmann_csv_stage import round_key
+    end = start + timedelta(days=21 if row.get("tourney_level") == "G" else 14)
+    return [m for m in matches if start <= m.scheduled_at.date() <= end
+            and round_key(m.round_name) == round_key(row["round"])]
+
+
+def service_orientation_evidence(match, incoming):
+    """Read-only same-unit diagnosis against complete source-native set counts.
+
+    Provider-side labels survive canonical p1/p2 swaps. Require the exact event
+    identity and both complete per-set count pairs. Never use a better match
+    after swapping to admit cells or reinterpret populated canonical stats.
+    """
+    from tbt.services.cdb_fill_fields import valid, equivalent
+    raw = getattr(match, "provider_payload", {}) or {}
+    marker = raw.get("_tbt_statistics_by_set") or {}
+    identity = raw.get("_tbt_event_identity") or {}
+    eid = event_id(match)
+    if (not eid or not isinstance(marker, dict) or not isinstance(identity, dict)
+            or marker.get("schema") != 1 or marker.get("source") != "tennisapi1"
+            or marker.get("orientation") != "provider_home_away"
+            or marker.get("scope") != "post_match_only"
+            or str(marker.get("event_id")) != eid or str(identity.get("event_id")) != eid
+            or identity.get("status") != "verified"):
+        return "missing_verified_provider_set_evidence"
+    home, away = str(identity.get("home") or ""), str(identity.get("away") or "")
+    p1, p2 = str(match.player1_id), str(match.player2_id)
+    if not home or home == away or {home, away} != {p1, p2}:
+        return "provider_identity_mismatch"
+    existing = match.stats or {}
+    n = existing.get("total_sets")
+    sets = marker.get("sets")
+    if (type(n) not in (int, float) or n not in (2, 3, 4, 5)
+            or not isinstance(sets, dict) or set(sets) != {str(i) for i in range(1, int(n)+1)}):
+        return "incomplete_provider_sets"
+    independent = {}
+    for native, cid in (("home", home), ("away", away)):
+        side = "p1" if cid == p1 else "p2"
+        won = total = 0
+        for fields in sets.values():
+            if not isinstance(fields, dict):
+                return "incomplete_provider_counts"
+            a = fields.get(native + "_service_points_won_n")
+            b = fields.get(native + "_service_points_total_n")
+            # Legacy parser also stores a typed service_points_total count.
+            if b is None:
+                b = fields.get(native + "_service_points_total")
+            if (not valid(side + "_service_points_won_n", a)
+                    or not valid(side + "_service_points_total_n", b)
+                    or not 0 <= a <= b or b == 0):
+                return "incomplete_provider_counts"
+            rate = fields.get(native + "_service_points_won")
+            if rate is not None and not equivalent(side + "_service_points_won", rate, a/b):
+                return "provider_set_ratio_count_conflict"
+            won += a
+            total += b
+        independent[side + "_service_points_won"] = won/total
+        independent[side + "_service_points_won_n"] = won
+        independent[side + "_service_points_total_n"] = total
+    rates = ("p1_service_points_won", "p2_service_points_won")
+    if not all(valid(k, existing.get(k)) and valid(k, incoming.get(k)) for k in rates):
+        return "missing_or_invalid_whole_match_ratios"
+    # Count corroboration is also required before classifying a source agreement.
+    if not all(k in incoming and equivalent(k, incoming[k], v)
+               for k, v in independent.items()):
+        return "sackmann_provider_counts_disagree"
+    direct = all(equivalent(k, existing[k], independent[k]) for k in rates)
+    reverse = all(equivalent(k, existing[k], independent[("p2_" if k.startswith("p1_") else "p1_")+k[3:]])
+                  for k in rates)
+    if direct and not reverse:
+        return "canonical_rates_direct_confirmed"
+    if reverse and not direct:
+        return "canonical_rates_reverse_corroborated"
+    return "ambiguous_or_different_canonical_rates"
+
+
 def wave_quality_gate(matched, large_conflicts):
     """Measure major conflicts before excluding them; minor conflicts do not count."""
     if not 0 <= large_conflicts <= matched:
@@ -246,7 +331,8 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
         if all(names) and names[0] != names[1]:
             pairs[names]
     known = defaultdict(set)
-    for part in relevant_years(history, evidence_paths if seasonal else paths):
+    years = relevant_years(history, evidence_paths if seasonal else paths)
+    for part in years:
         for m in load_partitions(history, years=[part]):
             if str(m.tour).lower() != tour:
                 continue
@@ -344,9 +430,77 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
     def verified(eid, cid, target):
         return bool(method(eid, cid, target))
 
-    # Preserve the old matcher's identity-first accounting for rows with no
-    # exact fixture. Otherwise switching order would artificially lower the
-    # ATP 2025 acceptance rate by renaming identity failures as missing fixtures.
+    # The first pass is ONLY a frozen source of independent exact-name/score
+    # witnesses. An alias target recovered below never becomes a witness.
+    id_route = Counter()
+    recovered_keys = set()
+    if seasonal:
+        # A profile/history-proven identity can recover a fixture despite
+        # different display names. Build only required canonical-ID pair keys.
+        # Both endpoints must be verified before an ID pair can be searched.
+        wanted = {}
+        cache = {}
+        for item, _ in unmatched:
+            row = item["row"]
+            endpoints = tuple(str(row.get(k) or "").strip() for k in ("winner_id", "loser_id"))
+            resolved = []
+            for eid in endpoints:
+                if eid not in cache:
+                    options = identity.links[eid] | bio[0][eid]
+                    cache[eid] = (next(iter(options)) if len(options) == 1
+                                  and verified(eid, next(iter(options)), None) else None)
+                resolved.append(cache[eid])
+            if all(resolved) and resolved[0] != resolved[1]:
+                wanted[item["key"]] = (endpoints, tuple(resolved))
+        by_ids = {tuple(sorted(cids)): [] for _, cids in wanted.values()}
+        if by_ids:
+            # A second read of the immutable snapshot avoids retaining every
+            # unrelated match in memory; no provider calls or mutable writes.
+            for part in years:
+                for m in load_partitions(history, years=[part]):
+                    if str(m.tour).lower() != tour:
+                        continue
+                    oriented = oriented_canonical_ids(m)
+                    if oriented and tuple(sorted(oriented)) in by_ids:
+                        by_ids[tuple(sorted(oriented))].append(m)
+        remaining = []
+        for item, prior_reason in unmatched:
+            if item["key"] not in wanted or prior_reason != "missing_in_cdb":
+                remaining.append((item, prior_reason))
+                continue
+            endpoints, cids = wanted[item["key"]]
+            row = item["row"]
+            pool = candidate_pool(by_ids[tuple(sorted(cids))], row, dates[row["tourney_date"]])
+            # Do not disambiguate multiple meetings by the same source score.
+            # A winner contradiction is not a recoverable name-format problem.
+            if len(pool) != 1 or oriented_canonical_ids(pool[0]) != cids:
+                id_route["id_pair_missing_or_ambiguous_or_winner_conflict"] += 1
+                remaining.append((item, prior_reason))
+                continue
+            m = pool[0]
+            mid = str(m.match_id)
+            if identity_quarantined(m) or not all(verified(eid, cid, mid) for eid, cid in zip(endpoints, cids)):
+                id_route["id_pair_identity_or_hold_rejected"] += 1
+                remaining.append((item, prior_reason))
+                continue
+            rule, reason = compare_evidence(row, m)
+            if not rule:
+                id_route["id_pair_score_rejected"] += 1
+                remaining.append((item, prior_reason))
+                continue
+            evaluated.append((item, m, list(zip(endpoints, cids)), False, rule, reason, len(pool)))
+            recovered_keys.add(item["key"])
+            id_route["id_pair_recovered_before_final_gates"] += 1
+        unmatched = remaining
+        # The alias path may reveal another source row for a canonical match.
+        # Remove every such match from positive history, retain contradictions,
+        # and recheck all identities and match uniqueness before staging.
+        target_counts = Counter(str(m.match_id) for _,m,*_ in evaluated)
+        for link, witnesses in identity.witnesses.items():
+            identity.witnesses[link] = [v for v in witnesses if target_counts[v[0]] == 1]
+
+    # Preserve identity-first accounting, and separately report actual recovered
+    # matches and local additions; mere reclassification is not success.
     for item, reason in unmatched:
         row = item["row"]
         ids = [str(row.get(k) or "").strip() for k in ("winner_id", "loser_id")]
@@ -389,6 +543,7 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
     fields,groups,conflicts=Counter(),Counter(),Counter()
     major_directions, swap_diagnostics, matched_identity = Counter(), Counter(), Counter()
     major_by_family = defaultdict(Counter)
+    service_evidence = Counter()
     blocked=defaultdict(set)
     candidates=[]
     for item,m,ids,old_exact,rule,reason,pool_size in evaluated:
@@ -413,6 +568,9 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
                 by_family[family]["matched_unique_primary_origin"] += 1
                 for eid, cid in ids:
                     matched_identity[method(eid, cid, mid)] += 1
+                if item["key"] in recovered_keys:
+                    id_route["id_pair_matched"] += 1
+                    by_family[family]["id_pair_matched"] += 1
             try:
                 incoming=source_statistics(r,winner_is_p1=str(m.winner_id)==str(m.player1_id))
                 new,bad=additions(m.stats or {},incoming)
@@ -433,6 +591,10 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
                     by_family[family]["large_conflict_unique_primary_origin"] += 1
                     orientation = "winner_p1" if str(m.winner_id)==str(m.player1_id) else "winner_p2"
                     swap_diagnostics[f"{orientation}:{rule}:{swap}"] += 1
+                    if any(k.endswith(("_service_points_won", "_service_points_won_n",
+                                       "_service_points_total", "_service_points_total_n")) for k in major):
+                        outcome = service_orientation_evidence(m, incoming)
+                        service_evidence[f"{family}:{orientation}:{outcome}"] += 1
                 for eid,cid in ids:
                     side="p1" if cid==str(m.player1_id) else "p2"
                     if side in large:
@@ -456,6 +618,9 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
                 rejects.append({"reason":"large_conflict_player","origins":item["origins"]})
                 continue
             if new:
+                if seasonal and item["key"] in recovered_keys:
+                    id_route["id_pair_staged_matches"] += 1
+                    id_route["id_pair_new_stat_values"] += len(new)
                 by_season[season]["new_stat_values"]+=len(new)
                 selected.append({"schema":1,"policy":POLICY,"match_id":mid,"utc_year":m.scheduled_at.year,
                                  "prewrite_hash":_sha(_storage(m)),"source_stats_hash":_sha(m.stats or {}),
@@ -496,11 +661,28 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
             "write_authorized":False,"production_mutated":False,"provider_requests":0}
     if seasonal:
         raw = counts["raw_rows"]
+        source_inventory = [p for (pt, _), p in source_players.items() if pt == tour]
+        profile_inventory = [p for (pt, _), p in profiles.items() if pt == tour]
+        coverage = {"source_players":len(source_inventory),
+                    "source_with_name_dob_country":sum(all(p.get(k) for k in ("name","dob","country")) for p in source_inventory),
+                    "canonical_players_observed":sum(pt == tour for pt, _ in known),
+                    "profiles":len(profile_inventory),
+                    "profiles_with_dob":sum(bool(p.get("dob")) for p in profile_inventory),
+                    "profiles_with_country":sum(bool(p.get("country")) for p in profile_inventory),
+                    "profiles_with_names_dob_country":sum(all(p.get(k) for k in ("names","dob","country")) for p in profile_inventory),
+                    "bio_external_candidates":sum(bool(v) for v in bio[0].values()),
+                    "bio_unique_pairs":sum(len(v)==1 and bio[1][next(iter(v))]=={eid}
+                                            for eid,v in bio[0].items()),
+                    "verified_id_endpoints_for_missing_name_matches":len(cache),
+                    "verified_id_endpoints":sum(bool(v) for v in cache.values())}
         report.update({"quality_gate":season_quality_gate(counts),
                        "identity_unconfirmed_row_ratio":counts["player_identity_unconfirmed_rows"] / raw if raw else None,
                        "season_diagnostics":{"by_source_family":dict(by_family),
                                              "major_field_direction":dict(major_directions),
                                              "major_field_direction_by_family":dict(major_by_family),
                                              "swap_counterfactual":dict(swap_diagnostics),
+                                             "service_orientation_evidence":dict(service_evidence),
+                                             "identity_profile_coverage":coverage,
+                                             "id_pair_recovery":dict(id_route),
                                              "matched_player_sides_by_identity_method":dict(matched_identity)}})
     return selected,[table[k] for k in sorted(table)],rejects,report
