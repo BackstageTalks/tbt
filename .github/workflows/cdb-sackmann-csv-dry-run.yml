@@ -129,6 +129,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ steps.research_preflight.outputs.token }}
+          PUBLIC_REPO_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           umask 077
@@ -152,9 +153,13 @@ jobs:
               mkdir "$root/prior-a"
               gh release download "$PRIOR_A_PROOF" -R "$PRIVATE_REPO" -D "$root/prior-a" >/dev/null 2>&1
               (cd "$root/prior-a"; sha256sum -c READBACK-SHA256SUMS >/dev/null)
-              jq -e --arg revision "$GITHUB_SHA" \
-                '.scope=="pilot-original" and .workflow_sha==$revision and .repeat_new_values==0' \
+              jq -e '.scope=="pilot-original" and .repeat_new_values==0 and (.workflow_sha|test("^[0-9a-f]{40}$"))' \
                 "$root/prior-a/publication.json" >/dev/null
+              # Wave A proof may come from an earlier main revision; it must be
+              # this revision or a strict ancestor of it (main only moves forward).
+              prior_sha="$(jq -r .workflow_sha "$root/prior-a/publication.json")"
+              status="$(GH_TOKEN="$PUBLIC_REPO_TOKEN" gh api "repos/$GITHUB_REPOSITORY/compare/$prior_sha...$GITHUB_SHA" --jq .status)"
+              [[ "$status" == identical || "$status" == ahead ]] || { echo PRIOR_A_PROOF_NOT_ANCESTOR; exit 1; }
               jq -e '.scope=="pilot-original" and .counts.new_stat_values==0' \
                 "$root/prior-a/second-run-report.json" >/dev/null
             fi
