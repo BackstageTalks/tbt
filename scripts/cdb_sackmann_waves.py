@@ -16,6 +16,53 @@ def independent(witnesses, excluded):
                for i,x in enumerate(remaining) for y in remaining[i+1:])
 
 
+class MatchHistoryIdentity:
+    """A tour-scoped bijection, with canonical holds shared across aliases."""
+
+    def __init__(self, namespace, table, held_canonical, *, legacy_dob=False):
+        self.namespace = namespace
+        self.table = table
+        self.held = held_canonical
+        self.legacy_dob = legacy_dob
+        self.witnesses = defaultdict(list)
+        self.links = defaultdict(set)
+        self.reverse = defaultdict(set)
+        self.owners = defaultdict(set)
+        for (source, external), entry in table.items():
+            if source == namespace and entry["status"] == "confirmed":
+                self.owners[str(entry["cdb_player_id"])].add(external)
+
+    def observe(self, match_id, tournament, ids):
+        (e1, c1), (e2, c2) = ids
+        if not all((match_id, tournament, e1, c1, e2, c2)) or e1 == e2 or c1 == c2:
+            return
+        held_match = not self.legacy_dob and (c1 in self.held or c2 in self.held)
+        for (external, canonical), (opponent, other) in (ids, ids[::-1]):
+            # A newly held player can remove positive evidence but must never
+            # erase a contradictory link and make a second pass permissive.
+            self.links[external].add(canonical)
+            self.reverse[canonical].add(external)
+            if not held_match:
+                self.witnesses[(external, canonical)].append((match_id, tournament, opponent, other))
+
+    def verified(self, external, canonical, target):
+        if not external or not canonical or canonical in self.held:
+            return False
+        previous = self.table.get((self.namespace, external), {})
+        evidence = previous.get("evidence") or {}
+        if previous.get("status") == "quarantine" and evidence.get("large_conflict_matches"):
+            return False
+        if previous.get("status") == "confirmed" and str(previous["cdb_player_id"]) != canonical:
+            return False
+        if (self.links[external] - {canonical} or self.reverse[canonical] - {external}
+                or self.owners[canonical] - {external}):
+            return False
+        if self.legacy_dob and previous.get("status") == "confirmed" and evidence.get("method") == "exact_normalized_name_and_dob":
+            return True  # Preserve only the original pilots' reviewed behavior.
+        return (self.links[external] == {canonical} and self.reverse[canonical] == {external}
+                and independent(self.witnesses[(external, canonical)], target))
+
+
 def large_conflict_sides(existing, incoming, conflicts):
     """Identify the server from canonical p1/p2 fields, regardless of winner."""
     sides = set()
@@ -52,47 +99,82 @@ def wave_quality_gate(matched, large_conflicts):
     return matched > 0 and 100 * large_conflicts < 3 * matched
 
 
-def pilot_plan(root,history,paths,manifest,existing,wave):
+def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=None):
     from cdb_sackmann_csv_stage import (
         read_sources, round_key, canonical_score, source_score, source_statistics,
         additions, POLICY, REGISTRY, relevant_years, held_canonical_ids,
+        read_players, profile_index, season_parts, source_files,
     )
     from tbt.data.history_snapshot import load_partitions
     from recover_cdb_opponent_service_rates import _sha,_storage
 
-    clean,rejects,counts=read_sources(root,paths,manifest)
-    pairs=defaultdict(list)
-    dates={}
-    for item in clean:
-        r=item["row"]
-        key=tuple(sorted(normalize_player_name(r[k]) for k in ("winner_name","loser_name")))
-        pairs[key]
-        dates[r["tourney_date"]]=date.fromisoformat(r["tourney_date"])
-    for year in relevant_years(history,paths):
-        for m in load_partitions(history,years=[year]):
-            if str(m.tour).lower()!="wta":
+    seasonal = wave.startswith("season-")
+    tour, year = season_parts(wave) if seasonal else ("wta", None)
+    namespace = "sackmann:" + tour
+    clean, rejects, counts = read_sources(root, paths, manifest)
+    targets = {item["key"] for item in clean} if seasonal else set()
+    observed = clean
+    if seasonal:
+        # Nearby seasons are evidence only, never additional write candidates.
+        # Read all families of the target year together so overlapping archive
+        # files cannot provide duplicate/contradictory witnesses.
+        evidence_paths = [p for p in source_files(root)
+                          if p.parent.name == tour and abs(int(p.stem[-4:]) - year) <= 1]
+        complete, _, _ = read_sources(root, evidence_paths, manifest)
+        accepted_keys = {item["key"] for item in complete}
+        ambiguous = targets - accepted_keys
+        for item in clean:
+            if item["key"] in ambiguous:
+                rejects.append({"reason": "conflicting_duplicate", "origins": item["origins"]})
+        targets &= accepted_keys
+        target_rows = {item["key"]: item for item in clean if item["key"] in targets}
+        observed = [target_rows.get(item["key"], item) for item in complete]
+    pairs = defaultdict(list)
+    dates = {}
+    for item in observed:
+        r = item["row"]
+        start = r["tourney_date"]
+        if start not in dates:
+            try:
+                dates[start] = date.fromisoformat(start)
+            except ValueError:
+                dates[start] = None
+        names = tuple(sorted(normalize_player_name(r[k]) for k in ("winner_name", "loser_name")))
+        if all(names) and names[0] != names[1]:
+            pairs[names]
+    known = defaultdict(set)
+    for part in relevant_years(history, evidence_paths if seasonal else paths):
+        for m in load_partitions(history, years=[part]):
+            if str(m.tour).lower() != tour:
                 continue
-            key=tuple(sorted((normalize_player_name(m.player1_name),normalize_player_name(m.player2_name))))
+            key = tuple(sorted((normalize_player_name(m.player1_name), normalize_player_name(m.player2_name))))
             if key in pairs:
                 pairs[key].append(m)
+                if seasonal:
+                    for pid, name in ((m.player1_id, m.player1_name), (m.player2_id, m.player2_name)):
+                        if pid:
+                            known[(tour, str(pid))].add(normalize_player_name(name))
 
-    witnesses=defaultdict(list)
-    links=defaultdict(set)
-    reverse=defaultdict(set)
     evaluated=[]
+    unmatched=[]
     diagnostics=defaultdict(list)
     formats=defaultdict(list)
     old_pool=Counter()
-    for item in clean:
+    for item in observed:
+        is_target = not seasonal or item["key"] in targets
         r=item["row"]
         w,l=(normalize_player_name(r[k]) for k in ("winner_name","loser_name"))
         start=dates[r["tourney_date"]]
+        if start is None or not w or not l or w == l:
+            if is_target:
+                rejects.append({"reason":"invalid_source_identity_or_date","origins":item["origins"]})
+            continue
         end=start+timedelta(days=21 if r.get("tourney_level")=="G" else 14)
         pool=[m for m in pairs[tuple(sorted((w,l)))]
               if start<=m.scheduled_at.date()<=end and round_key(m.round_name)==round_key(r["round"])]
         oriented=[]
         for m in pool:
-            if str(m.winner_id) not in (str(m.player1_id),str(m.player2_id)):
+            if not m.player1_id or not m.player2_id or str(m.winner_id) not in (str(m.player1_id),str(m.player2_id)):
                 continue
             names=(normalize_player_name(m.player1_name),normalize_player_name(m.player2_name))
             if str(m.winner_id)!=str(m.player1_id):
@@ -101,18 +183,22 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
                 oriented.append(m)
         if len(oriented)!=1:
             reason="multiple_cdb_candidates" if oriented else "missing_in_cdb"
-            rejects.append({"reason":reason,"origins":item["origins"]})
+            if is_target:
+                if seasonal:
+                    unmatched.append((item,reason))
+                else:
+                    rejects.append({"reason":reason,"origins":item["origins"]})
             continue
         m=oriented[0]
         old_pool["unique_oriented"]+=1
         winning=str(m.winner_id)
         losing=str(m.player2_id if winning==str(m.player1_id) else m.player1_id)
-        ids=[(str(r["winner_id"]),winning),(str(r["loser_id"]),losing)]
+        ids=[(str(r["winner_id"] or "").strip(),winning),(str(r["loser_id"] or "").strip(),losing)]
         old=source_score(r)
         old_witness=canonical_score(m)
         if old_witness and winning!=str(m.player1_id):
             old_witness=tuple((b,a) for a,b in old_witness)
-        old_exact=bool(old and old_witness==old and m.best_of==int(r["best_of"]))
+        old_exact=bool(old and old_witness==old and str(m.best_of)==str(r["best_of"]))
         rule,reason=compare_evidence(r,m)
         if old_exact:
             old_pool["old_exact"]+=1
@@ -130,48 +216,67 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
                 formats["compact_set"].append(str(m.match_id))
             if reason=="exact_set_games" and m.best_of is None:
                 formats["exact_sets_cdb_best_of_missing"].append(str(m.match_id))
-        if rule=="A" and len(pool)==1 and not identity_quarantined(m):
-            for (external,canonical),(opponent,other) in (ids,ids[::-1]):
-                witnesses[(external,canonical)].append((str(m.match_id),r["tourney_id"],opponent,other))
-                links[external].add(canonical)
-                reverse[canonical].add(external)
         evaluated.append((item,m,ids,old_exact,rule,reason,len(pool)))
 
     table={(e["source"],str(e["external_player_id"])):e for e in existing}
     if len(table)!=len(existing):
         raise ValueError("duplicate_existing_mapping")
-    from cdb_sackmann_csv_stage import read_players
-    source_players=read_players(root,manifest)
-    canonical_owners=defaultdict(set)
-    held_canonical=held_canonical_ids(table.values())
-    for (source,eid),e in table.items():
-        if source=="sackmann:wta" and e["status"]=="confirmed":
-            canonical_owners[str(e["cdb_player_id"])].add(eid)
-    def verified(eid,cid,target):
-        if cid in held_canonical:
-            return False
-        prev=table.get(("sackmann:wta",eid))
-        if prev and prev["status"]=="quarantine" and prev.get("evidence",{}).get("large_conflict_matches"):
-            return False
-        if prev and prev["status"]=="confirmed" and str(prev["cdb_player_id"])!=cid:
-            return False
-        if prev and prev["status"]=="confirmed" and prev.get("evidence",{}).get("method")=="exact_normalized_name_and_dob":
-            return not (links[eid]-{cid} or reverse[cid]-{eid} or canonical_owners[cid]-{eid})
-        return (links[eid]=={cid} and reverse[cid]=={eid}
-                and not (canonical_owners[cid]-{eid}) and independent(witnesses[(eid,cid)],target))
+    source_players = read_players(root, manifest, True) if seasonal else read_players(root, manifest)
+    profiles = profile_index(profiles_path, known) if seasonal and profiles_path else {}
+    held_canonical = held_canonical_ids(table.values())
+    identity = MatchHistoryIdentity(namespace, table, held_canonical, legacy_dob=not seasonal)
+    target_counts = Counter(str(m.match_id) for _,m,*_ in evaluated)
+    for item, m, ids, _, rule, _, pool_size in evaluated:
+        mid = str(m.match_id)
+        if (rule == "A" and pool_size == 1 and not identity_quarantined(m)
+                and (not seasonal or target_counts[mid] == 1)):
+            identity.observe(mid, item["row"]["tourney_id"], ids)
 
-    for (eid,cid),observed in witnesses.items():
-        if verified(eid,cid,None):
-            k=("sackmann:wta",eid)
+    def verified(eid, cid, target):
+        if not identity.verified(eid, cid, target):
+            return False
+        if not seasonal:
+            return True
+        # Biographical evidence can veto a contradiction; it never replaces matches.
+        source = source_players.get((tour, eid), {})
+        canonical = profiles.get((tour, cid), {})
+        return not any(source.get(field) and canonical.get(field)
+                       and source[field] != canonical[field] for field in ("dob", "hand"))
+
+    # Preserve the old matcher's identity-first accounting for rows with no
+    # exact fixture. Otherwise switching order would artificially lower the
+    # ATP 2025 acceptance rate by renaming identity failures as missing fixtures.
+    for item, reason in unmatched:
+        row = item["row"]
+        ids = [str(row.get(k) or "").strip() for k in ("winner_id", "loser_id")]
+        options = [identity.links[eid] for eid in ids]
+        if any(cids & held_canonical for cids in options):
+            rejection = "large_conflict_player"
+        elif not all(len(cids) == 1 and verified(eid, next(iter(cids)), None)
+                     for eid, cids in zip(ids, options)):
+            rejection = "player_identity_unconfirmed"
+        else:
+            rejection = reason
+        rejects.append({"reason":rejection,"match_reason":reason,"origins":item["origins"]})
+
+    eligible_pairs = {(eid, cid) for item, _, ids, *_ in evaluated
+                      if not seasonal or item["key"] in targets for eid, cid in ids}
+    for (eid,cid),observed in identity.witnesses.items():
+        if (eid, cid) in eligible_pairs and verified(eid,cid,None):
+            k=(namespace,eid)
             if k not in table or table[k]["status"]!="confirmed":
-                table[k]={"source":k[0],"external_player_id":eid,"cdb_player_id":cid,"status":"confirmed",
-                          "evidence":{"method":"independent_match_history","source_player":source_players.get(("wta",eid),{}),
-                                      "matches":sorted(set(observed))}}
+                evidence = {"method":"independent_match_history",
+                            "source_player":source_players.get((tour,eid),{}),
+                            "matches":sorted(set(observed))}
+                wikidata = source_players.get((tour, eid), {}).get("wikidata")
+                if seasonal and wikidata and profiles.get((tour, cid), {}).get("wikidata") == wikidata:
+                    evidence["corroborating_wikidata"] = wikidata
+                table[k]={"source":k[0],"external_player_id":eid,"cdb_player_id":cid,
+                          "status":"confirmed","evidence":evidence}
     if wave=="pilot-original":
         # Rows without a target belong to the expanded/remainder cohort only.
         rejects=[]
     selected=[]
-    target_counts=Counter(str(m.match_id) for _,m,*_ in evaluated)
     rules=Counter()
     by_season=defaultdict(Counter)
     fields,groups,conflicts=Counter(),Counter(),Counter()
@@ -181,7 +286,7 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
         mid=str(m.match_id)
         r=item["row"]
         season=Path(item["origins"][0]["file"]).stem[-4:]
-        if old_exact!=(wave=="pilot-original"):
+        if (seasonal and item["key"] not in targets) or (not seasonal and old_exact!=(wave=="pilot-original")):
             continue
         if not rule or (wave=="pilot-original" and rule!="A"):
             pass
@@ -190,7 +295,7 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
         elif any(cid in held_canonical for _,cid in ids):
             reason="large_conflict_player"
         elif not all(verified(eid,cid,mid) for eid,cid in ids):
-            reason="independent_identity_unconfirmed"
+            reason="player_identity_unconfirmed" if seasonal else "independent_identity_unconfirmed"
         else:
             rules[rule]+=1
             by_season[season]["matched"]+=1
@@ -216,11 +321,11 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
             continue
         rejects.append({"reason":reason,"origins":item["origins"]})
     for eid,matches in blocked.items():
-        mapping=table[("sackmann:wta",eid)]
-        table[("sackmann:wta",eid)]={**mapping,"status":"quarantine","evidence":{
+        mapping=table[(namespace,eid)]
+        table[(namespace,eid)]={**mapping,"status":"quarantine","evidence":{
             **mapping["evidence"],"large_conflict_matches":sorted(matches)}}
     blocked_canonical = {
-        str(table[("sackmann:wta", eid)]["cdb_player_id"]) for eid in blocked
+        str(table[(namespace, eid)]["cdb_player_id"]) for eid in blocked
     } | held_canonical
     for item,m,ids,season,rule,new in candidates:
             mid=str(m.match_id)
@@ -239,6 +344,9 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
     counts.update({"matched":sum(rules.values()),"new_stat_values":sum(fields.values()),
                    "staged_matches":len(selected),"quarantined_matches":len(rejects)})
     counts.setdefault("conflict_matches",0)
+    if seasonal:
+        counts["player_identity_unconfirmed_rows"] = sum(len(e["origins"]) for e in rejects
+                                                         if e["reason"] == "player_identity_unconfirmed")
     large_ids = set().union(*blocked.values())
     eligible_ids = {row["match_id"] for row in selected}
     if eligible_ids & large_ids:

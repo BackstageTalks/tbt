@@ -1,0 +1,237 @@
+from pathlib import Path
+import pytest
+
+from cdb_sackmann_csv_stage import (
+    PILOT_PATHS, SEASON_SCOPES, previous_scope, season_parts, season_scope,
+    selected_source_files, source_files,
+)
+
+
+def test_season_partition_covers_pinned_archive_without_overlap():
+    root = Path("archive")
+    selected = [p for scope in SEASON_SCOPES for p in selected_source_files(root, scope)]
+    pilot = {root / p for p in PILOT_PATHS}
+    assert len(SEASON_SCOPES) == 22
+    assert len(selected) == len(set(selected)) == 53
+    assert set(selected) | pilot == set(source_files(root))
+    assert not set(selected) & pilot
+    assert [p.name for p in selected_source_files(root, "season-atp-2026")] == [
+        "atp_matches_2026.csv", "atp_matches_qual_chall_2026.csv", "atp_matches_futures_2026.csv"]
+    assert [p.name for p in selected_source_files(root, "season-wta-2026")] == ["wta_matches_2026.csv"]
+    assert [p.name for p in selected_source_files(root, "season-wta-2025")] == ["wta_matches_2025.csv"]
+    assert [p.name for p in selected_source_files(root, "season-wta-2024")] == [
+        "wta_matches_2024.csv", "wta_matches_qual_itf_2024.csv"]
+
+
+def test_season_order_and_immediate_predecessor():
+    assert SEASON_SCOPES[0] == "season-atp-2026"
+    assert SEASON_SCOPES[-1] == "season-wta-2016"
+    assert previous_scope(SEASON_SCOPES[0]) == "pilot-expanded"
+    assert previous_scope("season-wta-2026") == "season-atp-2016"
+    for i, scope in enumerate(SEASON_SCOPES[1:], 1):
+        assert previous_scope(scope) == SEASON_SCOPES[i-1]
+        assert season_scope(*season_parts(scope)) == scope
+
+
+@pytest.mark.parametrize("tour,year", [("bad",2026), ("atp",2015), ("wta",2027), (None,2026), ("atp",None)])
+def test_invalid_season(tour, year):
+    with pytest.raises(ValueError):
+        season_scope(tour, year)
+
+
+@pytest.mark.parametrize("tour", ["atp", "wta"])
+def test_match_history_excludes_target_and_holds_every_alias(tour):
+    from cdb_sackmann_csv_stage import held_canonical_ids
+    from cdb_sackmann_waves import MatchHistoryIdentity
+
+    ns = "sackmann:" + tour
+    database = {(ns, "e"): {"source": ns, "status": "confirmed", "cdb_player_id": "p",
+                            "evidence": {"method": "Wikidata"}}}
+    identity = MatchHistoryIdentity(ns, database, set())
+    identity.observe("target", "t1", [("e", "p"), ("x", "q")])
+    identity.observe("only-independent", "t2", [("e", "p"), ("y", "r")])
+    assert identity.verified("e", "p", None)
+    assert not identity.verified("e", "p", "target")
+    identity.observe("same-tournament", "t2", [("e", "p"), ("z", "s")])
+    identity.observe("same-opponent", "t3", [("e", "p"), ("y", "r")])
+    assert identity.verified("e", "p", "target")
+    identity.observe("conflicting-forward", "t4", [("e", "different"), ("v", "u")])
+    assert not identity.verified("e", "p", "target")
+    reverse = MatchHistoryIdentity(ns, database, set())
+    reverse.observe("w1", "t1", [("e", "p"), ("x", "q")])
+    reverse.observe("w2", "t2", [("e", "p"), ("y", "r")])
+    reverse.observe("w3", "t3", [("alias", "p"), ("z", "s")])
+    assert not reverse.verified("e", "p", "target")
+    assert not reverse.verified("alias", "p", "target")
+
+    database[ns, "held-alias"] = {"source": ns, "status": "quarantine", "cdb_player_id": "p",
+                                   "evidence": {"large_conflict_matches": ["major-conflict"]}}
+    held = MatchHistoryIdentity(ns, database, held_canonical_ids(database.values()))
+    held.observe("w1", "a", [("new-alias", "p"), ("x", "q")])
+    held.observe("w2", "b", [("new-alias", "p"), ("y", "r")])
+    assert not held.verified("new-alias", "p", "target")
+    assert not held.verified("e", "p", "target")
+
+
+def test_same_canonical_opponent_cannot_satisfy_two_witnesses():
+    from cdb_sackmann_waves import MatchHistoryIdentity
+
+    identity = MatchHistoryIdentity("sackmann:atp", {}, set())
+    identity.observe("first", "t1", [("e", "p"), ("x", "same")])
+    identity.observe("second", "t2", [("e", "p"), ("y", "same")])
+    assert not identity.verified("e", "p", "target")
+
+
+def test_exact_proof_requires_predecessor_and_original_success(monkeypatch):
+    import json
+    from cdb_sackmann_proof import (
+        WORKFLOW_PATH, proof_tag, require_previous_attempt, verified_documents, verify_predecessor,
+    )
+
+    sha = "a" * 40
+    run = {"id": 17, "run_attempt": 1, "head_sha": sha, "head_branch": "main",
+           "event": "workflow_dispatch", "status": "completed", "conclusion": "success",
+           "path": WORKFLOW_PATH}
+    publication = {"scope": "season-atp-2026", "workflow_sha": sha,
+                   "workflow_run_id": 17, "workflow_run_attempt": 1, "repeat_new_values": 0}
+    repeat = {"scope": "season-atp-2026", "counts": {"new_stat_values": 0}}
+    tag = proof_tag("season-atp-2026")
+    assert verified_documents(tag, "season-atp-2026", publication, repeat) == (sha, 17, 1)
+    with pytest.raises(ValueError, match="wrong_predecessor"):
+        verified_documents(tag, "season-atp-2025", publication, repeat)
+    with pytest.raises(ValueError, match="nonzero"):
+        verified_documents(tag, "season-atp-2026", publication, {**repeat, "counts": {"new_stat_values": 1}})
+    for status in ("identical", "ahead"):
+        require_previous_attempt(run, sha, 17, 1, status)
+    for status in ("behind", "diverged", None):
+        with pytest.raises(ValueError, match="not_ancestor"):
+            require_previous_attempt(run, sha, 17, 1, status)
+    for fields in ({"conclusion": "failure"}, {"run_attempt": 2}, {"head_branch": "codex/branch"},
+                   {"path": "another.yml"}, {"status": "in_progress"}):
+        with pytest.raises(ValueError, match="not_successful"):
+            require_previous_attempt({**run, **fields}, sha, 17, 1, "ahead")
+    monkeypatch.setattr("cdb_sackmann_proof.load_proof",
+                        lambda t, scope: verified_documents(t, scope, publication, repeat))
+    monkeypatch.setattr("cdb_sackmann_proof.gh",
+                        lambda action, url, **kw: json.dumps(run if "/attempts/" in url else {"status": "ahead"}))
+    verify_predecessor("season-atp-2025", tag, "b" * 40)
+    with pytest.raises(ValueError, match="wrong_predecessor"):
+        verify_predecessor("season-atp-2024", tag, "b" * 40)
+
+
+def test_completed_season_skip_requires_exact_immutable_verified_proof(monkeypatch):
+    import json
+    import cdb_sackmann_proof as proof
+
+    scope = "season-wta-2026"
+    tag = proof.proof_tag(scope)
+    valid = {"ref": f"refs/tags/{tag}"}
+    refs = [{"ref": f"refs/tags/{tag}-not-an-exact-tag"}]
+    monkeypatch.setattr(proof, "gh", lambda *args: json.dumps(refs))
+    verified = []
+
+    def load(t, s):
+        assert (t, s) == (tag, scope)
+        verified.append(True)
+
+    monkeypatch.setattr(proof, "load_proof", load)
+    # Legacy combined 2026 readback is not a completion proof for either tour.
+    refs.append({"ref": "refs/tags/blinq-sackmann-readback-47783853926-1-2026"})
+    assert not proof.completion_exists(scope)
+    assert not verified
+    refs.append(valid)
+    assert proof.completion_exists(scope)
+    assert verified == [True]
+    refs.append(valid)
+    with pytest.raises(ValueError, match="ambiguous"):
+        proof.completion_exists(scope)
+
+
+def test_season_write_flow_is_guarded_before_any_publication():
+    job = Path(".github/workflows/cdb-sackmann-csv-dry-run.yml").read_text(
+        encoding="utf-8"
+    ).split("  private-import:", 1)[1]
+    chunks = job.split("      - name: ")[1:]
+    names = [chunk.splitlines()[0] for chunk in chunks]
+    steps = dict(zip(names, chunks))
+    ordered = [
+        "Acquire global canonical writer lock",
+        "Skip a completed season under the global writer lock",
+        "Verify the reviewed dry-run and exact predecessor under the lock",
+        "Download coherent canonical snapshot",
+        "Exact private stage and local NULL-only rehearsal (no network)",
+        "Preserve immutable dry-run evidence and verify readback",
+        "Publish reviewed NULL-only wave and independently read back live CDB",
+        "Repeat staging on independently persisted canonical bytes",
+        "Retain immutable live readback and repeat-zero evidence",
+        "Release owned lock with a fresh token; fail closed on inconsistent publication",
+    ]
+    assert [names.index(k) for k in ordered] == sorted(names.index(k) for k in ordered)
+    for name in ordered[2:-1]:
+        assert "steps.completion.outputs.skip != 'true'" in steps[name]
+    assert "if: always()" in steps[ordered[-1]]
+    assert "refs/heads/main" in job.split("    steps:", 1)[0]
+    assert "      actions: read" in job.split("    steps:", 1)[0]
+    assert "if: inputs.mode == 'write'" in steps[ordered[6]]
+
+
+def test_season_publisher_recalculates_strict_major_conflict_gate(tmp_path, monkeypatch):
+    import json
+    import cdb_sackmann_publish as publisher
+
+    baseline = tmp_path / "_tbt_bundle_manifest.json"
+    baseline.write_text("{}")
+    report = {"scope": "season-atp-2025", "canonical_manifest_sha256": publisher.digest(baseline),
+              "quality_gate": True, "counts": {"matched": 100, "large_conflict_matches": 3}}
+    (tmp_path / "report.json").write_text(json.dumps(report))
+    monkeypatch.setattr(publisher, "verify", lambda *args: None)
+    with pytest.raises(RuntimeError, match="Season thresholds"):
+        publisher.publish(tmp_path, tmp_path, tmp_path / "persisted")
+
+
+@pytest.mark.parametrize("tour,year", [("atp",2025), ("wta",2024)])
+def test_season_stage_requires_independent_history_for_both_sides(tour, year, tmp_path, monkeypatch):
+    from collections import Counter
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    import cdb_sackmann_csv_stage as stage
+    import cdb_sackmann_waves as waves
+    import recover_cdb_opponent_service_rates as recovery
+
+    targets = stage.selected_source_files(tmp_path, stage.season_scope(tour, year))
+    def make(match_id, tournament, e1, e2):
+        names = [f"Player {p}" for p in (e1, e2)]
+        r = {"winner_name": names[0], "loser_name": names[1], "winner_id": e1, "loser_id": e2,
+             "tourney_id": tournament, "tourney_date": f"{year}-01-01", "round": "F",
+             "best_of": "3", "score": "6-2 6-1"}
+        item = {"row": r, "key": (tour, tournament, match_id),
+                "origins": [{"file": targets[0].relative_to(tmp_path).as_posix()}]}
+        m = SimpleNamespace(match_id=match_id, tour=tour, winner_id="c"+e1,
+                            player1_id="c"+e1, player2_id="c"+e2, player1_name=names[0],
+                            player2_name=names[1], scheduled_at=datetime(year, 1, 2, tzinfo=timezone.utc),
+                            round_name="F", best_of=3, stats={})
+        return item, m
+
+    fixtures = [make("target","t0","11","22"), make("w1","t1","11","33"),
+                make("w2","t2","11","44"), make("w3","t3","22","55"),
+                make("w4","t4","22","66")]
+    monkeypatch.setattr(stage, "read_sources", lambda root, paths, manifest:
+                        ([fixtures[0][0]] if paths == targets else [f[0] for f in fixtures],
+                         [], Counter(raw_rows=1 if paths == targets else len(fixtures))))
+    monkeypatch.setattr(stage, "read_players", lambda *args: {})
+    monkeypatch.setattr(stage, "relevant_years", lambda *args: [year])
+    monkeypatch.setattr("tbt.data.history_snapshot.load_partitions", lambda *args, **kw: [f[1] for f in fixtures])
+    monkeypatch.setattr(stage, "canonical_score", lambda *args: ((6, 2), (6, 1)))
+    monkeypatch.setattr(waves, "compare_evidence", lambda *args: ("A", "exact_set_games"))
+    monkeypatch.setattr(waves, "identity_quarantined", lambda m: False)
+    monkeypatch.setattr(stage, "source_statistics", lambda *args, **kw: {"p1_aces": 1})
+    monkeypatch.setattr(recovery, "_storage", lambda m: {"id":m.match_id})
+    scope = stage.season_scope(tour, year)
+    selected, _, _, report = waves.pilot_plan(tmp_path, tmp_path, targets, {}, [], scope)
+    assert [r["match_id"] for r in selected] == ["target"]
+    assert report["counts"]["player_identity_unconfirmed_rows"] == 0
+    fixtures.pop()  # Target + one match is not independent history for player 22.
+    selected, _, rejects, report = waves.pilot_plan(tmp_path, tmp_path, targets, {}, [], scope)
+    assert not selected
+    assert rejects[0]["reason"] == "player_identity_unconfirmed"
+    assert report["counts"]["player_identity_unconfirmed_rows"] == 1
