@@ -148,12 +148,12 @@ def test_completed_season_skip_requires_exact_immutable_verified_proof(monkeypat
 
 
 def test_season_write_flow_is_guarded_before_any_publication():
-    from yaml import safe_load
-
-    doc = safe_load(Path(".github/workflows/cdb-sackmann-csv-dry-run.yml").read_text(encoding="utf-8"))
-    job = doc["jobs"]["private-import"]
-    steps = job["steps"]
-    names = [s.get("name", "") for s in steps]
+    job = Path(".github/workflows/cdb-sackmann-csv-dry-run.yml").read_text(
+        encoding="utf-8"
+    ).split("  private-import:", 1)[1]
+    chunks = job.split("      - name: ")[1:]
+    names = [chunk.splitlines()[0] for chunk in chunks]
+    steps = dict(zip(names, chunks))
     ordered = [
         "Acquire global canonical writer lock",
         "Skip a completed season under the global writer lock",
@@ -168,11 +168,11 @@ def test_season_write_flow_is_guarded_before_any_publication():
     ]
     assert [names.index(k) for k in ordered] == sorted(names.index(k) for k in ordered)
     for name in ordered[2:-1]:
-        assert "steps.completion.outputs.skip != 'true'" in steps[names.index(name)]["if"]
-    assert "always()" in steps[names.index(ordered[-1])]["if"]
-    assert "refs/heads/main" in job["if"]
-    assert job["permissions"]["actions"] == "read"
-    assert "inputs.mode == 'write'" in steps[names.index(ordered[6])]["if"]
+        assert "steps.completion.outputs.skip != 'true'" in steps[name]
+    assert "if: always()" in steps[ordered[-1]]
+    assert "refs/heads/main" in job.split("    steps:", 1)[0]
+    assert "      actions: read" in job.split("    steps:", 1)[0]
+    assert "if: inputs.mode == 'write'" in steps[ordered[6]]
 
 
 def test_season_publisher_recalculates_strict_major_conflict_gate(tmp_path, monkeypatch):
