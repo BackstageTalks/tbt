@@ -155,12 +155,22 @@ def test_acceptance_needs_twenty_and_each_family():
     assert fill.acceptance(samples)["passed"] is False
 
 
-@pytest.mark.parametrize("args", [("itf", 1001, True), ("atp_wta", 5001, True),
+@pytest.mark.parametrize("args", [("auto", 1001, True), ("itf", 1001, True), ("atp_wta", 5001, True),
                                 ("other", 10, True), ("itf", True, True),
                                 ("itf", 1, "false")])
 def test_reject_invalid_dispatch(args):
     with pytest.raises(ValueError):
         fill.request_inputs(*args)
+
+
+def test_auto_cap_and_pace():
+    assert fill.request_inputs("auto", 1000, True) == ("auto", 1000, True)
+    path = Path(__file__).resolve().parents[1] / ".github/workflows/cdb-fill.yml"
+    offline, auto = path.read_text().split("\n  auto:", 1)
+    assert '"auto": 1000, "itf": 1000, "atp_wta": 5000' in offline
+    assert '"$MAX_REQUESTS" -le 1000' in auto
+    assert "BLINQ_RAPIDAPI_MAX_RPS: '6'" in auto
+    assert "BLINQ_RAPIDAPI_MAX_RPS" not in offline
 
 
 def test_workflow_no_provider_credentials_or_public_artifacts():

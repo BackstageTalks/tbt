@@ -842,6 +842,7 @@ jobs:
           assert budget.get("window") == PROVIDER_BUDGET_WINDOW
           assert budget.get("provider_plan_limit") == 15000
           assert budget.get("global_limit") == 14500
+          assert budget.get("itf_daily_limit") == 1000
           assert budget.get("reserved_provider_headroom") == 500
           spent = budget.get("global_spent")
           remaining = budget.get("global_remaining")
@@ -858,7 +859,7 @@ jobs:
           expected_clock = reset.astimezone(bratislava).strftime("%H:%M")
           assert budget.get("next_reset_bratislava_time") == expected_clock
           assert budget.get("next_reset_bratislava_zone") == reset.astimezone(bratislava).tzname()
-          print(f"Deployed TennisAPI readback PASS: spent={spent}, remaining={remaining}, "
+          print(f"Deployed TennisAPI readback PASS: ok=true, global_limit=14500, itf_daily_limit=1000, spent={spent}, remaining={remaining}, "
                 f"reset_utc={reset.isoformat()}, reset_bratislava={local_reset.isoformat()}")
           PYBUDGET
             then
