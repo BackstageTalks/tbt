@@ -59,7 +59,7 @@ def lane_accepts(level, lane):
 def request_inputs(lane, max_requests, dry_run):
     if lane not in {"auto", "atp_wta", "itf"} or type(max_requests) is not int:
         raise ValueError("Invalid cdb-fill inputs")
-    if not 1 <= max_requests <= {"auto": 600, "itf": 1000, "atp_wta": 5000}[lane]:
+    if not 1 <= max_requests <= {"auto": 1000, "itf": 1000, "atp_wta": 5000}[lane]:
         raise ValueError("Invalid cdb-fill request cap")
     if type(dry_run) is not bool:
         raise ValueError("Invalid cdb-fill dry_run")

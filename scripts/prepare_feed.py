@@ -25,6 +25,10 @@ from tbt.services.publication import (
     validate_no_late_telegram_offer_rows,
     build_confirmed_daily_offer_snapshot,
     prepared_offer_clock,
+    _current_betting_day,
+    _row_betting_day,
+    _market_ledger_index,
+    _issued_exact_market_row,
 )
 from telegram_offer_publisher import verify_frozen_daily_offer
 from morning_clock import early_publication_enabled
@@ -707,6 +711,53 @@ def _drop_void_only_rows_without_result(path) -> None:
         path.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
 
 
+def _validate_serving_morning_offer(payload, ledger, *, now, offer_now):
+    """Owner-approved incident exception: only the 2026-12-07 serving feed.
+
+    Keep the raw candidate intact for private-candidate parity and preserve
+    the independent Telegram receipt fence. Never issue an already-started tip.
+    """
+    try:
+        return validate_no_late_telegram_offer_rows(payload, ledger, now=now)
+    except RuntimeError as exc:
+        day = "2026-12-07"
+        if (_current_betting_day(now) != day
+                or _current_betting_day(offer_now) != day
+                or str(exc) != "Already-issued morning offer cannot acquire new Telegram-category picks: top_daily_picks=1"):
+            raise
+        index = _market_ledger_index(ledger)
+        counts = {}
+        unissued = []
+        for key in ("top_daily_picks", "value_picks", "ace_picks"):
+            rows = [row for row in payload.get(key) or [] if _row_betting_day(row) == day]
+            pending = [row for row in rows
+                       if not _issued_exact_market_row(row, key, index, betting_day=day)]
+            counts[key] = (len(rows), len(pending))
+            if key == "top_daily_picks":
+                unissued = pending
+        if counts != {"top_daily_picks": (4, 1), "value_picks": (0, 0), "ace_picks": (28, 0)}:
+            raise
+        # The one owner-approved extra TOP must be demonstrably past its start.
+        # Missing/invalid clocks and any later rescheduled clock fail closed.
+        extra = unissued[0]
+        source = index.get(str(extra.get("event_id") or "").strip()) or {}
+        for row in (extra, source):
+            if not row.get("scheduled_at"):
+                raise RuntimeError("December 7 exception requires known start clocks") from exc
+            for field in ("scheduled_at", "start_at", "start_time"):
+                if row.get(field) is None:
+                    continue
+                try:
+                    start = datetime.fromisoformat(str(row[field]).replace("Z", "+00:00"))
+                except ValueError:
+                    raise RuntimeError("December 7 exception requires valid start clocks") from exc
+                if start.tzinfo is None or start >= now:
+                    raise RuntimeError("December 7 exception cannot accept a future TOP") from exc
+        return {"locked": True, "betting_day": day, "new": 1,
+                "exception": "owner_approved_2026-12-07_started_top",
+                "issued_top": 3, "issued_aces": 28}
+
+
 def main() -> None:
     target = ROOT / "api/data/feed.json"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -764,14 +815,15 @@ def main() -> None:
             # Every UI and prediction deployment packages this exact feed.
             # Prevent an unconfirmed concurrent refresh from adding paid picks
             # after the first issued morning offer (before any Azure upload).
-            print("Morning offer freeze preflight:", json.dumps(
-                validate_no_late_telegram_offer_rows(payload, ledger), sort_keys=True,
-            ))
-            telegram_state = _read_confirmed_telegram_state(repository)
             fence_now = datetime.now(timezone.utc)
             # C-011: a pre-06:00 prepared offer is fenced against its own day.
             offer_now = (prepared_offer_clock(payload, fence_now)
                          if early_publication_enabled() else fence_now)
+            print("Morning offer freeze preflight:", json.dumps(
+                _validate_serving_morning_offer(payload, ledger, now=fence_now, offer_now=offer_now),
+                sort_keys=True,
+            ))
+            telegram_state = _read_confirmed_telegram_state(repository)
             print("Exact Telegram sent/reserved offer fence:", json.dumps(
                 verify_frozen_daily_offer(
                     build_confirmed_daily_offer_snapshot(
