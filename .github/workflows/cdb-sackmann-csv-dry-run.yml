@@ -321,8 +321,8 @@ jobs:
           (cd "$out/proof-readback"; sha256sum -c READBACK-SHA256SUMS >/dev/null)
           mkdir -p "$root/verified"
           cp "$out/proof-readback/publication.json" "$root/verified/$SCOPE.json"
-          printf '| Vlna | Zápasy | Nové hodnoty v živej CDB | Karanténa |\n| --- | ---: | ---: | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
-          jq -r '[.scope,.matched,.new_stat_values,.quarantine] | "| " + (map(tostring) | join(" | ")) + " |"' "$out/publication.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '| Vlna | Zápasy | Nové hodnoty v živej CDB | Karanténa (zápasy / hráči / zápasy pre hold / veľké konflikty) |\n| --- | ---: | ---: | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
+          jq -r '[.scope,.matched,.new_stat_values,([.quarantine,.quarantined_players,.quarantined_player_matches,.large_conflicts] | map(tostring) | join(" / "))] | "| " + (map(tostring) | join(" | ")) + " |"' "$out/publication.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Determine whether an owned lock needs cleanup
         id: cleanup
         if: always() && inputs.mode == 'write'
@@ -370,7 +370,7 @@ jobs:
           path="$RUNNER_TEMP/sackmann/verified/$SCOPE.json"
           [[ -f "$path" ]] || exit 0
           {
-            printf '| Vlna | Zápasy | Nové hodnoty v živej CDB | Karanténa |\n| --- | ---: | ---: | ---: |\n'
-            jq -r '[.scope,.matched,.new_stat_values,.quarantine] | "| " + (map(tostring) | join(" | ")) + " |"' "$path"
+            printf '| Vlna | Zápasy | Nové hodnoty v živej CDB | Karanténa (zápasy / hráči / zápasy pre hold / veľké konflikty) |\n| --- | ---: | ---: | ---: |\n'
+            jq -r '[.scope,.matched,.new_stat_values,([.quarantine,.quarantined_players,.quarantined_player_matches,.large_conflicts] | map(tostring) | join(" / "))] | "| " + (map(tostring) | join(" | ")) + " |"' "$path"
           } > "$RUNNER_TEMP/sackmann-issue.md"
           gh issue comment 2169 --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/sackmann-issue.md" >/dev/null

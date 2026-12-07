@@ -223,9 +223,10 @@ def test_major_conflict_strict_thresholds(old, new, field, expected):
 
 def test_wave_major_threshold_is_prequarantine_and_not_a_staged_row_ratio():
     from cdb_sackmann_waves import wave_quality_gate
-    assert wave_quality_gate(101, 1)
-    assert not wave_quality_gate(100, 1)
-    assert not wave_quality_gate(99, 1)
+    assert wave_quality_gate(5405, 77)
+    assert wave_quality_gate(101, 3)
+    assert not wave_quality_gate(100, 3)
+    assert not wave_quality_gate(99, 3)
     assert wave_quality_gate(100, 0)
     assert not wave_quality_gate(0, 0)
     with pytest.raises(ValueError):
@@ -274,6 +275,8 @@ def test_pilot_quarantines_whole_match_and_all_matches_of_major_conflict_player(
     assert report["counts"]["large_conflict_matches"] == 1
     assert report["counts"]["matched"] == 5
     assert report["counts"]["quarantined_matches"] == 3
+    assert report["counts"]["quarantined_players"] == 1
+    assert report["counts"]["quarantined_player_matches"] == 1
     assert report["large_conflict_match_ratio"] == .2
     assert not report["quality_gate"]
     assert {r["external_player_id"] for r in table if r["status"] == "quarantine"} == {"11"}
@@ -283,3 +286,50 @@ def test_pilot_quarantines_whole_match_and_all_matches_of_major_conflict_player(
         tmp_path, tmp_path, [], {}, table, "pilot-original")
     assert {r["match_id"] for r in selected2} == {"4", "5"}
     assert {r["external_player_id"] for r in table2 if r["status"] == "quarantine"} == {"11"}
+    assert report2["counts"]["quarantined_players"] == 1
+    assert report2["counts"]["quarantined_player_matches"] == 2
+
+@pytest.mark.parametrize("confirmed_alias", [False, True])
+def test_canonical_major_conflict_hold_cannot_be_bypassed_by_external_alias(confirmed_alias):
+    profile={"names":{"alpha one"},"dob":"2000-01-01","hand":"R","country":"SVK"}
+    player={"name":"alpha one","dob":"2000-01-01","hand":"R","country":"SVK"}
+    sources={("wta",eid):dict(player) for eid in ("11","22","33")}
+    hold={"source":"sackmann:wta","external_player_id":"11","cdb_player_id":"a",
+          "status":"quarantine","evidence":{"large_conflict_matches":["fixture"]}}
+    existing=[hold]
+    if confirmed_alias:
+        existing.append({"source":"sackmann:wta","external_player_id":"22",
+                         "cdb_player_id":"a","status":"confirmed",
+                         "evidence":{"method":"exact_normalized_name_and_dob"}})
+    mapped,reasons,table=resolve_players(set(sources),sources,
+        {("wta","a"):{"alpha one"}},{("wta","a"):profile},existing)
+    assert not mapped
+    assert set(reasons.values())=={"large_conflict_player"}
+    assert hold in table
+    # New aliases remain blocked on the next import too.
+    mapped,reasons,_=resolve_players({("wta","33")},sources,
+        {("wta","a"):{"alpha one"}},{("wta","a"):profile},table)
+    assert not mapped and reasons[("wta","33")]=="large_conflict_player"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_standard_exact_import_rejects_observed_tiebreak_contradiction(reverse):
+    r=dict(row(),score="7-6(5) 6-2")
+    m=SimpleNamespace(match_id="fixture",tour="wta",player1_id="a",player2_id="b",winner_id="a",
+        is_completed=True,status="completed",scheduled_at=datetime(2025,1,15,tzinfo=timezone.utc),
+        round_name="Final",best_of=3,provider_payload={})
+    if reverse:
+        m.player1_id,m.player2_id="b","a"
+    winner,loser=(2,1) if reverse else (1,2)
+    m.stats={"total_sets":2,f"p{winner}_set1_games":7,f"p{loser}_set1_games":6,
+             f"p{winner}_set2_games":6,f"p{loser}_set2_games":2,
+             f"p{loser}_set1_tiebreak_points":3}
+    item={"row":r,"tour":"wta"}
+    mapped={("wta","11"):"a",("wta","22"):"b"}
+    players={("wta","11"):{"name":"alpha one"},("wta","22"):{"name":"beta two"}}
+    index={("wta",("a","b")):[m]}
+    assert match_source(item,mapped,players,index)==(None,"tiebreak_points_differ")
+    m.stats[f"p{loser}_set1_tiebreak_points"]=5
+    assert match_source(item,mapped,players,index)==(m,"matched")
+    m.stats[f"p{loser}_set1_tiebreak_points"]=None
+    assert match_source(item,mapped,players,index)==(m,"matched")

@@ -19,6 +19,7 @@ import subprocess
 
 from _bootstrap import ROOT  # noqa: F401
 from tbt.data.player_identity import normalize_player_name, _profile_rows
+from tbt.data.tennis_score import compare_evidence
 from tbt.data.sackmann_stats import (
     SACKMANN_COUNT_FIELDS, SACKMANN_RATE_FIELDS, additions, complete_score,
     source_score, source_statistics, uint,
@@ -203,6 +204,18 @@ def profile_index(path, known):
     return {k: v for k, v in by_key.items() if k not in bad}
 
 
+def held_canonical_ids(mappings):
+    """Major-conflict holds belong to canonical players, not external aliases."""
+    return {
+        str(item["cdb_player_id"])
+        for item in mappings
+        if item.get("status") == "quarantine"
+        and item.get("evidence", {}).get("large_conflict_matches")
+        and item.get("cdb_player_id") is not None
+        and str(item["cdb_player_id"])
+    }
+
+
 def resolve_players(required, source_players, known, profiles, existing):
     """Confirmed mappings first; new links require unique normalized full name + DOB."""
     table, mapped, reasons = {}, {}, {}
@@ -217,9 +230,7 @@ def resolve_players(required, source_players, known, profiles, existing):
             for name in profile["names"]:
                 index[(tour, name, profile["dob"])].add(pid)
     target_sources = defaultdict(set)
-    held_targets = {(key[0], str(item.get("cdb_player_id") or ""))
-                    for key, item in table.items()
-                    if item["status"] == "quarantine" and item.get("evidence", {}).get("large_conflict_matches")}
+    held_targets = held_canonical_ids(table.values())
     for key, item in table.items():
         if item["status"] == "confirmed":
             target_sources[(key[0], str(item.get("cdb_player_id") or ""))].add(key[1])
@@ -234,7 +245,7 @@ def resolve_players(required, source_players, known, profiles, existing):
         reason, pid, evidence = "", "", {}
         if previous and previous["status"] == "confirmed":
             pid = str(previous.get("cdb_player_id") or "")
-            if (namespace, pid) in held_targets:
+            if pid in held_targets:
                 reason = "large_conflict_player"
             elif (tour, pid) not in known or not isinstance(previous.get("evidence"), dict) or not previous["evidence"]:
                 reason = "existing_mapping_unverified"
@@ -259,7 +270,7 @@ def resolve_players(required, source_players, known, profiles, existing):
                 evidence = {"method": "exact_normalized_name_and_dob", "name": player["name"],
                             "dob": player["dob"], "source_country": player["country"],
                             "cdb_country": profile["country"], "source_hand": player["hand"], "cdb_hand": profile["hand"]}
-                if (namespace, pid) in held_targets:
+                if pid in held_targets:
                     reason = "large_conflict_player"
                 elif player["hand"] and profile["hand"] and player["hand"] != profile["hand"]:
                     reason = "hand_conflict"
@@ -291,7 +302,7 @@ def resolve_players(required, source_players, known, profiles, existing):
                 proposals[(tour, next(iter(options)))].append(eid)
     existing_keys = {(r["source"], str(r["external_player_id"])) for r in existing if r["status"] == "confirmed"}
     for (tour, pid), eids in proposals.items():
-        if len(set(eids)) <= 1:
+        if pid in held_targets or len(set(eids)) <= 1:
             continue
         for eid in eids:
             key = ("sackmann:" + tour, eid)
@@ -415,6 +426,11 @@ def match_source(item, mapped, source_players, index):
         return None, "canonical_score_unavailable"
     if witness != expected:
         return None, "score_conflict"
+    # Retain the strict standard exact-score admission, but apply the same
+    # independent evidence validator as the waves (including observed TBs).
+    rule, reason = compare_evidence(row, m)
+    if rule != "A":
+        return None, reason
     return m, "matched"
 
 
@@ -471,6 +487,11 @@ def plan(root, history, profiles_path, paths, manifest, existing):
     for item in clean:
         m, reason = match_source(item,mapped,players,index)
         if m is None:
+            if reason == "player_identity_unconfirmed" and any(
+                map_reasons.get((item["tour"], str(item["row"][k]).strip())) == "large_conflict_player"
+                for k in ("winner_id", "loser_id")
+            ):
+                reason = "large_conflict_player"
             rejects.append({"reason":reason,"source_key":item["key"],"origins":item["origins"]})
         else:
             matched[str(m.match_id)].append((m,item))
@@ -478,11 +499,7 @@ def plan(root, history, profiles_path, paths, manifest, existing):
     stage, fields, groups, conflicts = [], Counter(), Counter(), Counter()
     season_totals = defaultdict(Counter)
     table_by_key = {(e["source"], str(e["external_player_id"])): e for e in table}
-    held = {
-        (e["source"], str(e["cdb_player_id"]))
-        for e in table
-        if e["status"] == "quarantine" and e.get("evidence", {}).get("large_conflict_matches")
-    }
+    held = held_canonical_ids(table)
     blocked = defaultdict(set)
     candidates = []
     for mid, entries in sorted(matched.items()):
@@ -521,10 +538,9 @@ def plan(root, history, profiles_path, paths, manifest, existing):
         mapping = table_by_key[key]
         table_by_key[key] = {**mapping, "status": "quarantine", "evidence": {
             **mapping["evidence"], "large_conflict_matches": sorted(match_ids)}}
-        held.add((key[0], str(mapping["cdb_player_id"])))
+        held.add(str(mapping["cdb_player_id"]))
     for mid, m, item, season, adds in candidates:
-        namespace = "sackmann:" + item["tour"]
-        if any((namespace, str(cid)) in held for cid in (m.player1_id, m.player2_id)):
+        if any(str(cid) in held for cid in (m.player1_id, m.player2_id)):
             rejects.append({"reason":"large_conflict_player","source_key":item["key"],"origins":item["origins"]})
             continue
         if not adds:
@@ -546,6 +562,8 @@ def plan(root, history, profiles_path, paths, manifest, existing):
     counts["canonical_rows_checked"] = len(ids)
     reasons = Counter(r["reason"] for r in rejects)
     counts["quarantined_matches"] = len(rejects)
+    counts["quarantined_players"] = len(held)
+    counts["quarantined_player_matches"] = reasons["large_conflict_player"]
     for rejected in rejects:
         season = Path(rejected["origins"][0]["file"]).stem[-4:]
         season_totals[season]["quarantine"] += 1

@@ -121,6 +121,9 @@ def publish(history, staged, persisted):
         raise RuntimeError("Untouched canonical assets changed during write")
     return {"scope": report["scope"], "matched": report["counts"]["matched"],
             "quarantine": report["counts"]["quarantined_matches"],
+            "quarantined_players": report["counts"]["quarantined_players"],
+            "quarantined_player_matches": report["counts"]["quarantined_player_matches"],
+            "large_conflicts": report["counts"]["large_conflict_matches"],
             "new_stat_values": expected, "external_ids_changed": changed_map,
             "conflicts": report["counts"]["conflict_matches"],
             "quarantine_reasons": report["quarantine_reasons"], "by_season": report["by_season"]}
