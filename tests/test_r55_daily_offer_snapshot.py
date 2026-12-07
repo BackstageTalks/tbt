@@ -549,8 +549,8 @@ def test_empty_confirmed_premium_offer_does_not_lock_first_safe_picks():
     prime = winner_row("issued-prime", "2026-11-17T10:00:00+00:00",
                        selection="Alpha", odds=1.70, day="2026-11-17")
     ledger = [
-        {"event_id": first["event_id"], "market_publications": [publication_for(first, "top_daily")]},
-        {"event_id": started["event_id"], "market_publications": [publication_for(started, "top_daily")]},
+        {"event_id": first["event_id"], "market_publications": [publication_for(first, "top_daily", issued=False)]},
+        {"event_id": started["event_id"], "market_publications": [publication_for(started, "top_daily", issued=False)]},
         {"event_id": prime["event_id"], "market_publications": [publication_for(prime, "prime", issued=True)]},
     ]
     feed = {"top_daily_picks": [first, started], "prime_picks": [prime]}
