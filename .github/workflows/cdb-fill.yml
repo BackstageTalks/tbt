@@ -151,6 +151,10 @@ jobs:
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                   print("eligible=true", file=out)
           PY
+      - name: Report skipped collection
+        if: steps.plan.outputs.eligible != 'true'
+        run: |
+          echo '{"lane":"auto","status":"outside_window_or_morning_publication_unconfirmed","reserved_calls":0,"used_calls":0}' >> "$GITHUB_STEP_SUMMARY"
       - name: Install data dependencies
         if: steps.plan.outputs.eligible == 'true' && !inputs.dry_run
         run: python -m pip install -r api/requirements-train.txt
@@ -165,13 +169,17 @@ jobs:
           export BLINQ_API_USAGE_SPOOL="$RUNNER_TEMP/auto-usage.sqlite"
           export CDB_FILL_FEED="$RUNNER_TEMP/feed.json"
           python scripts/verify_primary_pilot_archive.py
+          curl --silent --show-error --fail --max-time 15 -H "X-Blinq-Worker-Token: $BLINQ_SHARED_API_BUDGET_TOKEN" "$BLINQ_SHARED_API_BUDGET_URL" > "$RUNNER_TEMP/auto-budget.json"
+          jq -e '.ok == true and .budget.itf_daily_limit == 1000 and .budget.global_limit == 14500' "$RUNNER_TEMP/auto-budget.json" > /dev/null
+          CDB_FILL_OPENING_REMAINING=$(jq -er '.budget.global_remaining | select(type == "number" and . >= 0 and . <= 14500)' "$RUNNER_TEMP/auto-budget.json")
+          export CDB_FILL_OPENING_REMAINING
           gh release download tbt-predictions-v1 -R "$TBT_DATA_REPOSITORY" -p feed.json -D "$RUNNER_TEMP"
           python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200
           python scripts/download_tennis_history.py --mode statistics --targeted-statistics --publish --lookback-days 36500 --max-requests "$MAX_REQUESTS" --data-repository "$TBT_DATA_REPOSITORY"
           python scripts/verify_targeted_statistics.py --data-repository "$TBT_DATA_REPOSITORY"
           root=.cache/tbt/history
           jq -s '.[0] + {persisted_new_values_by_field: .[1].persisted_new_values_by_field}' "$root/download_report.json" "$root/statistics_readback.json" > "$root/summary.json"
-          jq '{lane,reserved_calls,used_calls,day_remaining_after_last_reservation,persisted_new_values_by_field,empty_statistics,collection_error}' "$root/summary.json" >> "$GITHUB_STEP_SUMMARY"
+          jq '{lane,reserved_calls,used_calls,day_remaining_at_last_observation,persisted_new_values_by_field,empty_statistics,collection_error}' "$root/summary.json" >> "$GITHUB_STEP_SUMMARY"
           tag="blinq-cdb-fill-auto-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$tag" "$root/statistics_readback.json" "$root/download_report.json" "$root/summary.json" -R "$TBT_DATA_REPOSITORY" --target main --prerelease --title "CDB fill verified statistics" --notes "Exact remote partition readback and repeat NULL-only delta."
           gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$tag" --jq .immutable | grep -Fx true

@@ -94,3 +94,85 @@ def test_primary_provider_error_survives_final_checkpoint_failure(monkeypatch, t
     assert "checkpoint-upload-failed" in str(caught.value.__cause__)
     report = json.loads((tmp_path / "download_report.json").read_text())
     assert report["checkpoint_failed"] == 1
+
+def test_auto_publishes_once_and_verifies_independent_mock_release(monkeypatch, match_factory, tmp_path):
+    import hashlib
+    import shutil
+    from pathlib import Path
+    from tbt.data.history_snapshot import sync_year_partition
+    import verify_targeted_statistics as readback
+
+    remote, local = tmp_path / "remote", tmp_path / "local"
+    remote.mkdir()
+    local.mkdir()
+    row = match_factory("42", "1", "2", "1")
+    row.provider_payload = {"id": "42", "_tbt_event_identity": {
+        "event_id": "42", "status": "finished", "home": "1", "away": "2"}}
+    row.stats = {"p1_aces": 6}
+    sync_year_partition([row], remote, 2025)
+    feed = tmp_path / "feed.json"
+    feed.write_text('{"upcoming":[]}')
+    for key, value in {
+        "CDB_FILL_FEED": str(feed), "BLINQ_CDB_FILL_AUTO": "1",
+        "BLINQ_SHARED_API_BUDGET_PURPOSE": "history",
+        "BLINQ_SHARED_API_BUDGET_URL": "https://quota.example.test/api/v1/internal/api-budget/reserve",
+    }.items():
+        monkeypatch.setenv(key, value)
+    uploaded = []
+    calls = []
+
+    class Store:
+        def __init__(self, *_):
+            pass
+
+        def download(self):
+            shutil.copytree(remote, local, dirs_exist_ok=True)
+
+        def upload_bundle(self, paths):
+            uploaded.append([p.name for p in paths])
+            for path in paths:
+                shutil.copyfile(path, remote / path.name)
+            inventory = {p.name: {"sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+                         for p in remote.glob("*.parquet")}
+            (remote / "_tbt_bundle_manifest.json").write_text(json.dumps({"files": inventory}))
+
+    class Provider:
+        def __init__(self, **_):
+            self.client = SimpleNamespace(close=lambda: None)
+            self.request_count = 0
+            self._shared_reservation = SimpleNamespace(reservations=0, last_budget=None)
+
+        def _get(self, path, **_):
+            assert path == "/api/tennis/event/42/statistics"
+            self._shared_reservation.reservations += 1
+            self._shared_reservation.last_budget = {"global_remaining": 14499}
+            self.request_count += 1
+            calls.append(path)
+            fixture = Path(__file__).parent / "fixtures/tennisapi_stats_14232981_minimal.json"
+            return json.loads(fixture.read_bytes())
+
+    def gh_download(command, **_):
+        assert command[:3] == ["gh", "release", "download"]
+        name = command[command.index("--pattern") + 1]
+        destination = Path(command[command.index("--dir") + 1])
+        shutil.copyfile(remote / name, destination / name)
+
+    monkeypatch.setattr(downloader, "ReleaseStore", Store)
+    monkeypatch.setattr(downloader, "RapidTennisClient", Provider)
+    monkeypatch.setattr(downloader, "settings", replace(downloader.settings, rapidapi_key="test"))
+    for expected in (1, 0):
+        monkeypatch.setattr("sys.argv", ["download", "--mode", "statistics", "--targeted-statistics",
+                            "--publish", "--max-requests", "600", "--history-dir", str(local),
+                            "--start", "2020-01-01", "--data-repository", "test/private"])
+        downloader.main()
+        report = json.loads((local / "download_report.json").read_bytes())
+        assert report["reserved_calls"] == report["used_calls"] == expected
+        monkeypatch.setattr("sys.argv", ["verify", "--data-repository", "test/private", "--history-dir", str(local)])
+        monkeypatch.setattr(readback.subprocess, "run", gh_download)
+        readback.main()
+        proof = json.loads((local / "statistics_readback.json").read_bytes())
+        assert proof["repeat_new_values"] == 0
+        assert bool(proof["persisted_new_statistic_values"]) == bool(expected)
+    assert len(uploaded) == len(calls) == 1
+    persisted = load_partitions(remote)[0].stats
+    assert persisted["p1_aces"] == 6 and persisted["p1_service_points_won_n"] == 30

@@ -305,6 +305,8 @@ class StatisticsEnricher:
 
             ttl = legacy_statistics_ttl(detail if detail is not None else raw, event_id,
                                         as_of=datetime.now(timezone.utc).timestamp())
+            if marker.get("reason") == "empty_whole_match_statistics":
+                ttl = min(ttl, 30 * 86400)
             payload = self._get(stats_path, max_age=ttl)
         else:
             from .tennis_verified_cache_policy import final_detail_identity
@@ -337,8 +339,13 @@ class StatisticsEnricher:
         if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
             from .cdb_fill_fields import extract, null_additions
             current = match.stats or {}
-            parsed = extract(payload, home_is_player1=home == match.player1_id,
-                             existing=current, expected_sets=current.get("total_sets"))
+            for key, expected in (("homeTeam", home), ("awayTeam", away)):
+                team = payload.get(key)
+                if isinstance(team, dict) and team.get("id") is not None and str(team["id"]) != str(expected):
+                    raise ProviderError("Statistics participant identity mismatch")
+            sets = current.get("total_sets")
+            parsed = extract(payload, home_is_player1=str(home) == str(match.player1_id),
+                             existing=current, expected_sets=sets if sets in (2, 3, 4, 5) else None)
             additions, conflicts = null_additions(current, parsed.values)
             status = "available" if parsed.values else "unavailable"
             marker = {"schema": STATISTICS_SCHEMA_VERSION, "event_id": str(event_id),

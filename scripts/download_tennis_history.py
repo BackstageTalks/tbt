@@ -903,6 +903,7 @@ def main():
     identity_recovered_expected = {}
     identity_changed_years = set()
     enricher = None
+    budget_stop_reason = None
     primary_error = None
     primary_traceback = None
     secondary_errors = []
@@ -1182,7 +1183,7 @@ def main():
                         statistics_adaptive_queue.record(
                             match, provider.request_count - requests_before, value_change)
                 report[status] += 1
-                if status in {"enriched", "unavailable", "conflict"}:
+                if status in {"enriched", "unavailable", "conflict"} or (auto and status == "available"):
                     statistics_changed_years.add(match.scheduled_at.year)
                     changed.add(match.scheduled_at.year)
                     pending_years.add(match.scheduled_at.year)
@@ -1210,6 +1211,11 @@ def main():
             checkpoint(changed, True)
     except RequestBudgetExceeded as exc:
         report["budget_stopped"] = 1
+        budget_stop_reason = str(exc)
+        if auto:
+            from tbt.providers.shared_budget import SharedBudgetUnavailable
+            if isinstance(exc, SharedBudgetUnavailable):
+                primary_error, primary_traceback = exc, exc.__traceback__
         if hourly_phase == "historical":
             report["historical_batch_cap_stop"] = int(str(exc) == "Per-run request limit exhausted")
         print(str(exc), flush=True)
@@ -1247,9 +1253,12 @@ def main():
             if auto:
                 reservation = provider._shared_reservation
                 last = reservation.last_budget or {}
+                remaining = last.get("global_remaining")
+                if remaining is None and os.getenv("CDB_FILL_OPENING_REMAINING"):
+                    remaining = int(os.environ["CDB_FILL_OPENING_REMAINING"])
                 output_report.update(lane="auto", reserved_calls=reservation.reservations,
-                                     used_calls=provider.request_count,
-                                     day_remaining_after_last_reservation=last.get("global_remaining"),
+                                     used_calls=provider.request_count, budget_stop_reason=budget_stop_reason,
+                                     day_remaining_at_last_observation=remaining,
                                      empty_statistics=statistics_unavailable_reasons["empty_whole_match_statistics"],
                                      collection_error=type(primary_error).__name__ if primary_error else None)
             if hourly_phase in {"primary", "historical"}:

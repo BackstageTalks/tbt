@@ -115,6 +115,8 @@ def main():
               },
               'partition_sha256':proof,
               'note':'Exact remote/local partition hashes and all proposed new fields verified; no accuracy claim.'}
+    if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
+        report["repeat_new_values"] = 0
     (root/'statistics_readback.json').write_text(json.dumps(report,indent=2))
     print(json.dumps(report))
 

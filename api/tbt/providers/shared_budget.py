@@ -144,11 +144,24 @@ def _summary(buckets: list[list[int]], slot: int) -> dict[str, Any]:
         "global_spent": total,
         "global_remaining": global_remaining,
         "reserved_provider_headroom": PROVIDER_RESERVE,
+        "itf_daily_limit": ITF_DAILY_LIMIT,
         "purpose_limits": dict(PURPOSE_CAPS),
         "spent": spent,
         "remaining": {name: min(global_remaining, max(0, PURPOSE_CAPS[name] - spent[name]))
                       for name in PURPOSE_CAPS},
     }
+
+
+def _itf_spent(ledger, day, historical_spend):
+    # Historical buckets predating ITF attribution may include paid ITF attempts.
+    itf_spent = min(ITF_DAILY_LIMIT, historical_spend)
+    if ledger and ledger.get("schema") == 3:
+        if type(ledger.get("itf_day")) is not int or type(ledger.get("itf_spent")) is not int:
+            raise SharedBudgetUnavailable("Missing daily ITF counter")
+        if ledger["itf_day"] > day or not 0 <= ledger["itf_spent"] <= ITF_DAILY_LIMIT:
+            raise SharedBudgetUnavailable("Invalid daily ITF counter")
+        itf_spent = ledger["itf_spent"] if ledger["itf_day"] == day else 0
+    return itf_spent
 
 
 def calculate(ledger: dict | None, purpose: str, requested: int = 1,
@@ -166,15 +179,8 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
     slot = _now_slot(instant)
     buckets = _normalized(ledger, slot)
     before = _summary(buckets, slot)
-    # Historical buckets predating ITF attribution may include paid ITF attempts.
-    itf_spent = min(ITF_DAILY_LIMIT, before["spent"]["history"])
     day = _provider_day_start_slot(slot)
-    if ledger and ledger.get("schema") == 3:
-        if type(ledger.get("itf_day")) is not int or type(ledger.get("itf_spent")) is not int:
-            raise SharedBudgetUnavailable("Missing daily ITF counter")
-        if ledger["itf_day"] > day or not 0 <= ledger["itf_spent"] <= ITF_DAILY_LIMIT:
-            raise SharedBudgetUnavailable("Invalid daily ITF counter")
-        itf_spent = ledger["itf_spent"] if ledger["itf_day"] == day else 0
+    itf_spent = _itf_spent(ledger, day, before["spent"]["history"])
     if purpose == "itf":
         if itf_spent + requested > ITF_DAILY_LIMIT:
             raise SharedBudgetExhausted("ITF daily allocation exhausted")
@@ -323,10 +329,14 @@ def status(*, now: datetime | None = None, table: Any = None) -> dict:
     except Exception as exc:
         from ..services.admin_storage import _storage_not_found
         if _storage_not_found(exc):
-            return _summary([], _now_slot(now))
+            return {**_summary([], _now_slot(now)), "itf_spent": 0}
         raise SharedBudgetUnavailable("API budget read failed") from exc
     try:
-        return _summary(_normalized(json.loads(row["payload"]), _now_slot(now)), _now_slot(now))
+        ledger = json.loads(row["payload"])
+        slot = _now_slot(now)
+        summary = _summary(_normalized(ledger, slot), slot)
+        summary["itf_spent"] = _itf_spent(ledger, _provider_day_start_slot(slot), summary["spent"]["history"])
+        return summary
     except (ValueError, KeyError, TypeError) as exc:
         raise SharedBudgetUnavailable("API budget ledger unreadable") from exc
 
