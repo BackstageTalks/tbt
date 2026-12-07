@@ -49,7 +49,11 @@ def read_morning_publication(now, repo, get_json):
         if not isinstance(runs, list) or result["total_count"] != len(runs) or len(runs) > 100:
             return False
         for run in runs:
-            if (not MORNING_PARENT_TITLE.fullmatch(run.get("display_title", ""))
+            title = run.get("display_title", "")
+            same_day_repair = re.fullmatch(
+                rf"BlinQ morning refresh repair-[1-9][0-9]*-{now.astimezone(ZONE).date().isoformat()}", title,
+            )
+            if (not (MORNING_PARENT_TITLE.fullmatch(title) or same_day_repair)
                     or run.get("head_branch") != "main"
                     or run.get("event") != "workflow_dispatch"
                     or run.get("status") != "completed" or run.get("conclusion") != "success"
