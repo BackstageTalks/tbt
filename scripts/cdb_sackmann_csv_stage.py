@@ -702,6 +702,12 @@ def rehearse(history, work, stage):
             "existing_values_overwritten":0,"production_mutated":False}
 
 
+def public_summary(report):
+    private_keys = {"source_commit","canonical_manifest_sha256","profiles_sha256",
+                    "score_diagnostics","notation_diagnostics","private_major_conflict_samples"}
+    return {k:v for k,v in report.items() if k not in private_keys}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source",type=Path,required=True)
@@ -741,8 +747,10 @@ def main():
     dump_rows(a.out/"stage.jsonl",stage)
     dump_rows(a.out/"external_ids.jsonl",table)
     dump_rows(a.out/"quarantine.jsonl",rejects)
-    # Never print IDs, rows, names, private digests or exception details.
-    public = {k:v for k,v in report.items() if k not in {"source_commit","canonical_manifest_sha256","profiles_sha256","score_diagnostics","notation_diagnostics"}}
+    # Never print real IDs, raw rows, names, private digests or exception details.
+    # The sample projection contains run-local ordinal event IDs and numeric
+    # comparisons only; the true ID/origin/provenance crosswalk stays private.
+    public = public_summary(report)
     dump_json(a.out/"summary.json",public)
     print(json.dumps(public,sort_keys=True))
 
