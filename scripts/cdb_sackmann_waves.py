@@ -48,13 +48,14 @@ def wave_quality_gate(matched, large_conflicts):
     """Measure major conflicts before excluding them; minor conflicts do not count."""
     if not 0 <= large_conflicts <= matched:
         raise ValueError("invalid_wave_conflict_counts")
-    return matched > 0 and 100 * large_conflicts < matched
+    # The reviewed 3% ceiling is exclusive and uses pre-quarantine counts.
+    return matched > 0 and 100 * large_conflicts < 3 * matched
 
 
 def pilot_plan(root,history,paths,manifest,existing,wave):
     from cdb_sackmann_csv_stage import (
         read_sources, round_key, canonical_score, source_score, source_statistics,
-        additions, POLICY, REGISTRY, relevant_years,
+        additions, POLICY, REGISTRY, relevant_years, held_canonical_ids,
     )
     from tbt.data.history_snapshot import load_partitions
     from recover_cdb_opponent_service_rates import _sha,_storage
@@ -142,10 +143,8 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
     from cdb_sackmann_csv_stage import read_players
     source_players=read_players(root,manifest)
     canonical_owners=defaultdict(set)
-    held_canonical=set()
+    held_canonical=held_canonical_ids(table.values())
     for (source,eid),e in table.items():
-        if source=="sackmann:wta" and e["status"]=="quarantine" and e.get("evidence",{}).get("large_conflict_matches"):
-            held_canonical.add(str(e["cdb_player_id"]))
         if source=="sackmann:wta" and e["status"]=="confirmed":
             canonical_owners[str(e["cdb_player_id"])].add(eid)
     def verified(eid,cid,target):
@@ -188,6 +187,8 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
             pass
         elif identity_quarantined(m) or pool_size!=1 or target_counts[mid]!=1:
             reason="canonical_identity_ambiguous"
+        elif any(cid in held_canonical for _,cid in ids):
+            reason="large_conflict_player"
         elif not all(verified(eid,cid,mid) for eid,cid in ids):
             reason="independent_identity_unconfirmed"
         else:
@@ -242,6 +243,10 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
     eligible_ids = {row["match_id"] for row in selected}
     if eligible_ids & large_ids:
         raise ValueError("large_conflict_match_escaped_quarantine")
+    counts["quarantined_players"] = len(blocked_canonical)
+    counts["quarantined_player_matches"] = sum(
+        e["reason"] == "large_conflict_player" for e in rejects
+    )
     counts["remaining_large_conflicts"] = 0
     counts["large_conflict_matches"] = len(large_ids)
     matched_count = counts["matched"]
@@ -249,7 +254,7 @@ def pilot_plan(root,history,paths,manifest,existing,wave):
     report={"scope":wave,"counts":dict(counts),"cohort":dict(old_pool),"rules":dict(rules),
             "large_conflict_match_ratio": large_count / matched_count if matched_count else None,
             "quality_gate":wave_quality_gate(matched_count, large_count),
-            "blocked_players":len(blocked),"by_season":dict(by_season),"new_fields":dict(fields),
+            "blocked_players":len(blocked_canonical),"by_season":dict(by_season),"new_fields":dict(fields),
             "new_groups":dict(groups),"conflict_fields":dict(conflicts),
             "quarantine_reasons":dict(Counter(e["reason"] for e in rejects)),
             "notation_diagnostics":{k:{"count":len(v),"examples":sorted(v)[:5]} for k,v in formats.items()},

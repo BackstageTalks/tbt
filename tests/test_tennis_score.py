@@ -78,3 +78,22 @@ def test_deciding_set_derived_only_from_canonical_side_totals():
     assert compare_evidence(row,match(stats))==("A","exact_set_games_derived")
     assert compare_evidence(row,match(dict(stats,p2_games_won=14)))[0] is None
     assert compare_evidence(row,match(dict(stats,p2_games_won=None)))[0] is None
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("known_games", [None, 6])
+def test_partial_set_tiebreak_evidence_independent_of_game_counts(reverse, known_games):
+    row={"score":"7-6(5) 6-2","best_of":"3","w_SvGms":"11","l_SvGms":"10"}
+    m=match({"total_sets":2,"total_games":21})
+    if reverse:
+        m.player1_id,m.player2_id="l","w"
+    loser=1 if reverse else 2
+    m.stats[f"p{loser}_set1_games"]=known_games
+    key=f"p{loser}_set1_tiebreak_points"
+    m.stats[key]=3
+    assert compare_evidence(row,m)==(None,"tiebreak_points_differ")
+    m.stats[key]=5
+    assert compare_evidence(row,m)[0]=="B"
+    m.stats[key]=None
+    assert compare_evidence(row,m)[0]=="B"
+    m.stats[key]="5"
+    assert compare_evidence(row,m)==(None,"invalid_canonical_score")

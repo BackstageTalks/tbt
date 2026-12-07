@@ -150,14 +150,23 @@ def compare_evidence(row,match):
         for j,v in enumerate(vals):
             if v is not None and (not numeric(v) or i>n or v!=score.sets[i-1][j]):
                 disagreement=True
+        # A source TB's losing side is known from its oriented set score.
+        # Check independent canonical TB points even when either game count
+        # is NULL; never turn a contradiction into rule B admission.
+        tb=None
+        if i<=n and i-1 not in score.match_tiebreaks:
+            a,b,source_tb=score.sets[i-1]
+            if {a,b}=={6,7}:
+                loser=int(a>b)
+                tb=stats.get(f"p{sides[loser]}_set{i}_tiebreak_points")
+                if tb is not None and not numeric(tb):
+                    return None,"invalid_canonical_score"
+                if tb is not None and source_tb is not None and tb!=source_tb:
+                    return None,"tiebreak_points_differ"
         if all(numeric(v) for v in vals):
-            loser=(0 if vals[0]<vals[1] else 1) if vals[0]!=vals[1] else None
-            tb=stats.get(f"p{sides[loser]}_set{i}_tiebreak_points") if loser is not None and set(vals)=={6,7} else None
-            if tb is not None and not numeric(tb):
-                return None,"invalid_canonical_score"
-            if i<=n and tb is not None and score.sets[i-1][2] is not None and tb!=score.sets[i-1][2]:
-                return None,"tiebreak_points_differ"
-            supplied.append((i,(int(vals[0]),int(vals[1]),int(tb) if tb is not None else None)))
+            # Keep structured canonical sets valid even if games disagree.
+            supplied_tb=tb if i<=n and tuple(vals)==score.sets[i-1][:2] else None
+            supplied.append((i,(int(vals[0]),int(vals[1]),int(supplied_tb) if supplied_tb is not None else None)))
     full=len(supplied)==n and [i for i,_ in supplied]==list(range(1,n+1))
     other=None
     if full:
