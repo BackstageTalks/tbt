@@ -37,6 +37,8 @@ PILOT_PATHS = (
 SOURCE_PINS = Path(__file__).with_name("sackmann_source_sha256.json")
 FAMILIES = {"atp": ("", "qual_chall_", "futures_"), "wta": ("", "qual_itf_")}
 POLICY = "sackmann_verified_csv_null_only_v1"
+SEASON_SCOPES = tuple(f"season-{tour}-{year}" for tour in ("atp", "wta")
+                      for year in range(2026, 2015, -1))
 
 
 def digest(path):
@@ -48,6 +50,38 @@ def source_files(root):
     return [root / tour / f"{tour}_matches_{family}{year}.csv"
             for year in range(2016, 2027) for tour, families in FAMILIES.items()
             for family in families]
+
+
+def season_scope(tour, year):
+    scope = f"season-{tour}-{year}"
+    if scope not in SEASON_SCOPES:
+        raise ValueError("invalid_season")
+    return scope
+
+
+def season_parts(scope):
+    if scope not in SEASON_SCOPES:
+        raise ValueError("invalid_season")
+    _, tour, year = scope.split("-")
+    return tour, int(year)
+
+
+def previous_scope(scope):
+    index = SEASON_SCOPES.index(scope)
+    return SEASON_SCOPES[index - 1] if index else "pilot-expanded"
+
+
+def selected_source_files(root, scope):
+    if scope in ("pilot", "pilot-original", "pilot-expanded"):
+        return [root / k for k in PILOT_PATHS]
+    if scope in SEASON_SCOPES:
+        tour, year = season_parts(scope)
+        return [root / tour / f"{tour}_matches_{family}{year}.csv"
+                for family in FAMILIES[tour]
+                if f"{tour}/{tour}_matches_{family}{year}.csv" not in PILOT_PATHS]
+    if scope in {str(y) for y in range(2016, 2027)}:
+        return [p for p in source_files(root) if p.stem.endswith(scope)]
+    raise ValueError("invalid_scope")
 
 
 def source_manifest(root):
@@ -628,13 +662,19 @@ def main():
     p.add_argument("--profiles-sha",required=True)
     p.add_argument("--external-ids",type=Path)
     p.add_argument("--out",type=Path,required=True)
-    p.add_argument("--scope",choices=["pilot","pilot-original","pilot-expanded"]+[str(y) for y in range(2016,2027)],required=True)
+    p.add_argument("--scope",choices=["pilot","pilot-original","pilot-expanded","season"]+list(SEASON_SCOPES)+[str(y) for y in range(2016,2027)],required=True)
+    p.add_argument("--tour",choices=["atp","wta"])
+    p.add_argument("--year",type=int)
     a = p.parse_args()
+    if a.scope == "season":
+        a.scope = season_scope(a.tour, a.year)
+    elif a.tour is not None or a.year is not None:
+        p.error("--tour/--year require --scope season")
     if digest(a.profiles) != a.profiles_sha:
         raise SystemExit("player_profile_sha_mismatch")
     a.out.mkdir(parents=True,exist_ok=False)
     manifest = source_manifest(a.source)
-    paths = [a.source/k for k in PILOT_PATHS] if a.scope.startswith("pilot") else [p for p in source_files(a.source) if p.stem.endswith(a.scope)]
+    paths = selected_source_files(a.source, a.scope)
     external = read_rows(a.external_ids)
     if a.scope in ("pilot-original","pilot-expanded"):
         from cdb_sackmann_waves import pilot_plan
@@ -644,6 +684,8 @@ def main():
     report.update(rehearse(a.history,a.out/"rehearsal",stage))
     report["source_commit"] = SOURCE_COMMIT
     report["scope"] = a.scope
+    if a.scope in SEASON_SCOPES:
+        report["tour"], report["year"] = season_parts(a.scope)
     report["canonical_manifest_sha256"] = digest(a.history/"_tbt_bundle_manifest.json")
     report["profiles_sha256"] = a.profiles_sha
     dump_json(a.out/"source-manifest.json",manifest)
