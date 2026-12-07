@@ -331,6 +331,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
+          timeout 300s python scripts/audit_current_publication_readonly.py
           timeout 300s python - <<'PYRECONCILE'
           import json
           from pathlib import Path
