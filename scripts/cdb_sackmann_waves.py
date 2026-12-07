@@ -232,15 +232,31 @@ def service_orientation_evidence(match, incoming):
                 return "incomplete_provider_counts"
             a = fields.get(native + "_service_points_won_n")
             b = fields.get(native + "_service_points_total_n")
-            # Legacy parser also stores a typed service_points_total count.
+            legacy_total = fields.get(native + "_service_points_total")
+            if b is not None and legacy_total is not None and not equivalent(
+                    side + "_service_points_total_n", b, legacy_total):
+                return "provider_set_ratio_count_conflict"
             if b is None:
-                b = fields.get(native + "_service_points_total")
-            if (not valid(side + "_service_points_won_n", a)
-                    or not valid(side + "_service_points_total_n", b)
-                    or not 0 <= a <= b or b == 0):
-                return "incomplete_provider_counts"
+                b = legacy_total
+            rate_key = side + "_service_points_won"
             rate = fields.get(native + "_service_points_won")
-            if rate is not None and not equivalent(side + "_service_points_won", rate, a/b):
+            if not valid(side + "_service_points_total_n", b) or b == 0:
+                return "incomplete_provider_counts"
+            # The existing parse_statistics producer persists the exact fraction
+            # and verified denominator, not necessarily a numerator field.
+            # Accept reconstruction only when the fraction identifies an
+            # integral point count at floating-point precision, never round an
+            # approximate percentage into a plausible count.
+            if a is None:
+                if not valid(rate_key, rate):
+                    return "incomplete_provider_counts"
+                product = rate * b
+                if abs(product - round(product)) > 1e-6:
+                    return "incomplete_provider_counts"
+                a = round(product)
+            if not valid(side + "_service_points_won_n", a) or not 0 <= a <= b:
+                return "incomplete_provider_counts"
+            if rate is not None and (not valid(rate_key, rate) or abs(rate - a/b) > 1e-8):
                 return "provider_set_ratio_count_conflict"
             won += a
             total += b

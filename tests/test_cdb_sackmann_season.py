@@ -412,6 +412,15 @@ def test_provider_set_evidence_can_corroborate_reverse_but_never_write():
     assert service_orientation_evidence(match,incoming) == "canonical_rates_reverse_corroborated"
     assert existing["p1_service_points_won"] == .7
     assert incoming["p1_service_points_won"] == .5
+    # This is the actual compact provider schema emitted by parse_statistics:
+    # fractional rates and typed service_points_total, with no won_n keys.
+    legacy = {"home_service_points_won":.7,"home_service_points_total":50,
+              "away_service_points_won":.5,"away_service_points_total":40}
+    raw["_tbt_statistics_by_set"]["sets"] = {"1":legacy,"2":legacy}
+    assert service_orientation_evidence(match,incoming) == "canonical_rates_reverse_corroborated"
+    raw["_tbt_statistics_by_set"]["sets"]["1"] = {**legacy,"home_service_points_won":.705}
+    assert service_orientation_evidence(match,incoming) == "incomplete_provider_counts"
+    raw["_tbt_statistics_by_set"]["sets"]["1"] = legacy
     raw["_tbt_statistics_by_set"]["sets"].pop("2")
     assert service_orientation_evidence(match,incoming) == "incomplete_provider_sets"
     raw["_tbt_statistics_by_set"]["sets"]["2"] = period
