@@ -9,7 +9,7 @@ import shutil
 
 from cdb_global_writer_lock import verify
 from cdb_sackmann_csv_stage import SEASON_SCOPES, digest, read_rows
-from cdb_sackmann_waves import wave_quality_gate
+from cdb_sackmann_waves import season_quality_gate
 from download_stable_cdb import download_stable
 from recover_cdb_opponent_service_rates import verify_readback
 from release_store import ReleaseStore, gh
@@ -56,7 +56,7 @@ def publish(history, staged, persisted):
     if scope in SEASON_SCOPES:
         counts = report["counts"]
         if (report.get("quality_gate") is not True
-                or not wave_quality_gate(counts["matched"], counts["large_conflict_matches"])):
+                or not season_quality_gate(counts)):
             raise RuntimeError("Season thresholds not satisfied")
     elif scope in ("pilot", "pilot-original", "pilot-expanded"):
         if report["quality_gate"] is not True:
