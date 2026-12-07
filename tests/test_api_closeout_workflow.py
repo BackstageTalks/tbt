@@ -31,7 +31,7 @@ def test_external_clock_gives_provider_day_one_deduplicated_night_slot():
     )
     assert external_clock_gapfill_decision(at("03:00", "2026-12-01"), [])[0] is False
     assert provider_launch_deadline(at("22:30")) == at("02:45", "2026-12-01")
-    assert provider_launch_deadline(at("20:30")) == at("21:15")
+    assert provider_launch_deadline(at("20:30")) == at("21:52")
 
 
 def test_existing_extras_rotation_remains_day_only_and_bounded():
@@ -137,7 +137,7 @@ def test_real_guard_never_checks_new_ledger_or_dispatches_after_queue_rollover(m
 
 def test_real_guard_expires_a_busy_writer_before_the_next_day(monkeypatch, capsys):
     seen = run_guard(
-        monkeypatch, created=at("20:35:12"), current=at("21:14:45"), spent=8700, busy=True,
+        monkeypatch, created=at("20:35:12"), current=at("21:51:45"), spent=8700, busy=True,
     )
     assert not any(url.endswith("/dispatches") for url, _ in seen)
     assert sum(url == "https://test.invalid/status" for url, _ in seen) == 1
@@ -145,9 +145,9 @@ def test_real_guard_expires_a_busy_writer_before_the_next_day(monkeypatch, capsy
 
 
 @pytest.mark.parametrize("created,current,spent,history_spent,mode,cap,cutoff", [
-    ("12:01", "12:02", 4500, 1000, "extras", "450", "2026-11-30T21:30:00+00:00"),
-    ("14:01", "14:02", 4600, 2000, "statistics", "5000", "2026-11-30T21:30:00+00:00"),
-    ("14:01", "14:02", 14250, 4000, "statistics", "250", "2026-11-30T21:30:00+00:00"),
+    ("12:01", "12:02", 4500, 1000, "extras", "450", "2026-11-30T22:07:00+00:00"),
+    ("14:01", "14:02", 4600, 2000, "statistics", "5000", "2026-11-30T22:07:00+00:00"),
+    ("14:01", "14:02", 14250, 4000, "statistics", "250", "2026-11-30T22:07:00+00:00"),
     ("22:31", "22:32", 130, 100, "statistics", "4900", "2026-12-01T03:00:00+00:00"),
 ])
 def test_real_guard_dispatches_only_with_phase_limits(

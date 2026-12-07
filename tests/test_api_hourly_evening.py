@@ -1,6 +1,7 @@
 """Network-free post-reset quota window regression tests."""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -28,7 +29,7 @@ def test_night_is_fixed_utc_at_start_and_keeps_morning_protection_in_both_season
     assert collection_window(stop) is None
     assert collection_window(morning-timedelta(seconds=1)) is None
     assert collection_window(morning).phase == "day"
-    assert collection_window(morning).cutoff == morning.replace(hour=21, minute=30)
+    assert collection_window(morning).cutoff == morning.replace(hour=22, minute=7)
     assert hourly_wait_window_open(stop-timedelta(minutes=16))
     assert not hourly_wait_window_open(stop-timedelta(minutes=15))
 
@@ -47,6 +48,17 @@ def test_external_clock_always_rejects_protected_or_imminent_cutoff():
         assert hourly_wait_window_open(direct)  # Existing direct Auto API job not blocked.
     assert not external_clock_gapfill_decision(at("2026-11-11T21:15:00"), [])[0]
     assert not external_clock_gapfill_decision(at("2026-11-11T21:30:00"), [])[0]
+    # The legacy closeout dispatch policy stays unchanged; direct AUTO uses
+    # the central collection window, including the additional 37 minutes.
+    for day, expected_local in (("2026-12-07", "23:07"), ("2026-07-12", "00:07")):
+        before = at(f"{day}T22:06:59")
+        cutoff = at(f"{day}T22:07:00")
+        window = collection_window(before)
+        assert window.phase == "day" and window.cutoff == cutoff
+        assert window.cutoff.astimezone(ZoneInfo("Europe/Bratislava")).strftime("%H:%M") == expected_local
+        assert collection_window(cutoff) is None
+        assert hourly_wait_window_open(at(f"{day}T21:51:59"))
+        assert not hourly_wait_window_open(at(f"{day}T21:52:00"))
 
 
 def test_wait_window_rejects_unknown_timezone():

@@ -102,7 +102,7 @@ def test_hourly_workflow_rechecks_budget_and_keeps_quota_and_writer_guards():
 def test_busy_writer_closeout_expires_before_reset_instead_of_spending_new_day():
     from scripts.api_hourly_evening import provider_launch_deadline
 
-    now = [datetime(2026, 11, 30, 21, 14, 45, tzinfo=timezone.utc)]
+    now = [datetime(2026, 11, 30, 21, 51, 45, tzinfo=timezone.utc)]
     created = datetime(2026, 11, 30, 20, 35, tzinfo=timezone.utc)
     with pytest.raises(TimeoutError, match="retry window expired"):
         wait_for_writer(
@@ -110,11 +110,11 @@ def test_busy_writer_closeout_expires_before_reset_instead_of_spending_new_day()
             clock=lambda: now[0], pause=lambda s: now.__setitem__(0, now[0] + timedelta(seconds=s)),
             ready=hourly_wait_window_open,
         )
-    assert now[0] == datetime(2026, 11, 30, 21, 15, tzinfo=timezone.utc)
+    assert now[0] == datetime(2026, 11, 30, 21, 52, tzinfo=timezone.utc)
 
 
 def test_unlocked_writer_cannot_dispatch_outside_allowed_provider_window():
-    now = [datetime(2026, 11, 13, 21, 16, tzinfo=timezone.utc)]
+    now = [datetime(2026, 11, 13, 21, 53, tzinfo=timezone.utc)]
     with pytest.raises(TimeoutError, match="retry window expired"):
         wait_for_writer(
             lambda: [], now[0] + timedelta(minutes=2),
@@ -122,7 +122,7 @@ def test_unlocked_writer_cannot_dispatch_outside_allowed_provider_window():
             pause=lambda seconds: now.__setitem__(0, now[0] + timedelta(seconds=seconds)),
             poll_seconds=30, ready=hourly_wait_window_open,
         )
-    assert now[0] == datetime(2026, 11, 13, 21, 18, tzinfo=timezone.utc)
+    assert now[0] == datetime(2026, 11, 13, 21, 55, tzinfo=timezone.utc)
 
 
 def _private_cdb_responses(*, locked=False, bad_tag=False):
