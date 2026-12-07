@@ -135,6 +135,8 @@ def test_completed_season_skip_requires_exact_immutable_verified_proof(monkeypat
         verified.append(True)
 
     monkeypatch.setattr(proof, "load_proof", load)
+    # Legacy combined 2026 readback is not a completion proof for either tour.
+    refs.append({"ref": "refs/tags/blinq-sackmann-readback-47783853926-1-2026"})
     assert not proof.completion_exists(scope)
     assert not verified
     refs.append(valid)
@@ -169,6 +171,7 @@ def test_season_write_flow_is_guarded_before_any_publication():
         assert "steps.completion.outputs.skip != 'true'" in steps[names.index(name)]["if"]
     assert "always()" in steps[names.index(ordered[-1])]["if"]
     assert "refs/heads/main" in job["if"]
+    assert job["permissions"]["actions"] == "read"
     assert "inputs.mode == 'write'" in steps[names.index(ordered[6])]["if"]
 
 

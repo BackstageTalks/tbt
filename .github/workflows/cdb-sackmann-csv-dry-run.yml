@@ -76,6 +76,7 @@ jobs:
     timeout-minutes: 360
     permissions:
       contents: read
+      actions: read
       issues: write
     env:
       PYTHONPATH: api:scripts
