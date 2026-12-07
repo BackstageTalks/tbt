@@ -48,9 +48,10 @@ SCORE_FIELDS = frozenset((
 
 
 from cdb_matchstat_batch import COUNT_FIELDS as MATCHSTAT_COUNT_FIELDS
+from tbt.data.sackmann_stats import SACKMANN_COUNT_FIELDS, SACKMANN_RATE_FIELDS
 
 
-def _additions(original, changed, *, approved_count_fields=frozenset(), approved_score_fields=frozenset()):
+def _additions(original, changed, *, approved_count_fields=frozenset(), approved_score_fields=frozenset(), approved_rate_fields=frozenset()):
     if not _same_except_stats(original, changed):
         raise ValueError("Staged write attempted canonical identity or context change")
     old = dict(original.stats or {})
@@ -63,7 +64,7 @@ def _additions(original, changed, *, approved_count_fields=frozenset(), approved
     # Opt-in typed count cells; existing allowed rates retain exact old contract.
     approved=frozenset(approved_count_fields)
     if approved - {"p1_return_break_points_converted_count",
-                   "p2_return_break_points_converted_count"} - MATCHSTAT_COUNT_FIELDS:
+                   "p2_return_break_points_converted_count"} - MATCHSTAT_COUNT_FIELDS - SACKMANN_COUNT_FIELDS:
         raise ValueError("Unapproved CDB count-valued field")
     if any(not isinstance(v,(int,float)) or isinstance(v,bool)
            or not math.isfinite(v) or v < 0 or int(v) != v for k,v in added.items() if k in approved):
@@ -71,7 +72,13 @@ def _additions(original, changed, *, approved_count_fields=frozenset(), approved
     score_ok = frozenset(approved_score_fields)
     if score_ok - SCORE_FIELDS:
         raise ValueError("Unapproved CDB score field")
-    if not added or not set(added).issubset(ALLOWED | approved | score_ok):
+    rate_ok = frozenset(approved_rate_fields)
+    if rate_ok - SACKMANN_RATE_FIELDS:
+        raise ValueError("Unapproved source rate field")
+    if any(type(v) not in (int, float) or not math.isfinite(v) or not 0 <= v <= 1
+           for k, v in added.items() if k in rate_ok):
+        raise ValueError("Invalid source rate value")
+    if not added or not set(added).issubset(ALLOWED | approved | score_ok | rate_ok):
         raise ValueError("Missing or invalid additive source statistics")
     return added
 
@@ -92,7 +99,7 @@ def _verify_entire_partition(before, persisted, expected_additions):
     return len(before_by)
 
 
-def write_exact_stats_partition(history_dir, year, changed_matches, changed_ids, *, approved_count_fields=frozenset(), approved_score_fields=frozenset()):
+def write_exact_stats_partition(history_dir, year, changed_matches, changed_ids, *, approved_count_fields=frozenset(), approved_score_fields=frozenset(), approved_rate_fields=frozenset()):
     """Patch exact stats_json rows for proven additions; fail before local replace."""
     directory = Path(history_dir)
     year = int(year)
@@ -122,7 +129,8 @@ def write_exact_stats_partition(history_dir, year, changed_matches, changed_ids,
                 raise ValueError(f"Unstaged match mutated in memory: {mid}")
             continue
         additions = _additions(old, updated, approved_count_fields=approved_count_fields,
-                               approved_score_fields=approved_score_fields)
+                               approved_score_fields=approved_score_fields,
+                               approved_rate_fields=approved_rate_fields)
         raw = frame.at[by_index[mid], "stats_json"]
         if not isinstance(raw, str):
             raise ValueError("Missing original stats_json")

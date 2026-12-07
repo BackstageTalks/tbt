@@ -26,7 +26,8 @@ def _sha(path: Path) -> str:
     return h.hexdigest()
 
 
-def download_stable(repository: str, tag: str, destination: Path, attempts: int = 4) -> dict:
+def download_stable(repository: str, tag: str, destination: Path, attempts: int = 4, *,
+                    optional_assets: tuple[str, ...] = ()) -> dict:
     if attempts < 1 or attempts > 6:
         raise ValueError("Refuse unbounded or zero retry count")
     for attempt in range(1, attempts + 1):
@@ -42,7 +43,17 @@ def download_stable(repository: str, tag: str, destination: Path, attempts: int 
                 raise FileNotFoundError("Canonical bundle manifest missing")
             store._download_asset(MANIFEST)
             before = _sha(scratch / MANIFEST)
-            store.download(require_bundle_manifest=True)
+            required = ()
+            if optional_assets:
+                manifest = json.loads((scratch / MANIFEST).read_text(encoding="utf-8"))
+                required = tuple(name for name in optional_assets if name in manifest["files"])
+            store.download(
+                extra_names=optional_assets,
+                required_names=required,
+                require_bundle_manifest=True,
+            )
+            if any((scratch / name).is_file() and name not in required for name in optional_assets):
+                raise RuntimeError("Optional CDB asset lacks committed checksum")
             store._download_asset(MANIFEST)
             after = _sha(scratch / MANIFEST)
             if before != after:
@@ -78,8 +89,9 @@ def main():
     p.add_argument("--tag", default="tbt-data-v1")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--report", required=True, type=Path)
+    p.add_argument("--optional-asset", action="append", default=[])
     args = p.parse_args()
-    report = download_stable(args.repository, args.tag, args.out)
+    report = download_stable(args.repository, args.tag, args.out, optional_assets=tuple(args.optional_asset))
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))

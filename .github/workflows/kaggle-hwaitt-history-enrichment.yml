@@ -211,14 +211,20 @@ jobs:
       - name: Download checksum-verified canonical history
         run: |
           set -euo pipefail
+          # Re-pin against the current coherent bundle, not a stale 2022 partition.
+          python scripts/download_stable_cdb.py --repository "$TBT_DATA_REPOSITORY" \
+            --out .cache/tbt/hwaitt/history --report .cache/tbt/hwaitt/snapshot.json
           python - <<'PY'
-          import os
+          import hashlib, json
           from pathlib import Path
-          from release_store import ReleaseStore
-          directory=Path(".cache/tbt/hwaitt/history")
-          ReleaseStore(os.environ["TBT_DATA_REPOSITORY"],"tbt-data-v1",directory).download(
-              require_bundle_manifest=True
-          )
+          history = Path(".cache/tbt/hwaitt/history")
+          manifest = json.loads((history / "_tbt_bundle_manifest.json").read_bytes())
+          pin = manifest["files"]["history-2022.parquet"]["sha256"]
+          with (history / "history-2022.parquet").open("rb") as f:
+              actual = hashlib.file_digest(f, "sha256").hexdigest()
+          if actual != pin:
+              raise SystemExit("Current 2022 partition does not match verified canonical manifest")
+          print("2022 current manifest partition pin verified")
           PY
 
       - name: Link raw match stats to canonical history
