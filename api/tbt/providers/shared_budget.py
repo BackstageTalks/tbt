@@ -58,6 +58,15 @@ ITF_CANDIDATE = ContextVar("itf_candidate", default=False)
 class SharedBudgetUnavailable(RequestBudgetExceeded):
     """No verified global reservation was possible; do not spend."""
 
+    _SAFE_REASONS = frozenset({
+        "storage", "missing_itf_counter", "invalid_itf_counter",
+        "invalid_bucket", "unknown_schema", "unreadable",
+    })
+
+    def __init__(self, *args, reason="unreadable"):
+        super().__init__(*args)
+        self.reason = reason if isinstance(reason, str) and reason in self._SAFE_REASONS else "unreadable"
+
 
 class SharedBudgetExhausted(RequestBudgetExceeded):
     """The shared ceiling or this purpose's allocation was reached."""
@@ -86,16 +95,19 @@ def _normalized(raw: object, slot: int) -> list[list[int]]:
     if raw is None:
         return []
     if not isinstance(raw, dict) or raw.get("schema") not in (1, 2, 3):
-        raise SharedBudgetUnavailable("Unknown API budget ledger schema")
+        raise SharedBudgetUnavailable("Unknown API budget ledger schema", reason="unknown_schema")
     buckets = raw.get("buckets", [])
     if not isinstance(buckets, list):
-        raise SharedBudgetUnavailable("Invalid budget ledger")
+        raise SharedBudgetUnavailable("Invalid budget ledger", reason="invalid_bucket")
     start_slot = _provider_day_start_slot(slot)
     values: dict[int, list[int]] = {}
     for entry in buckets:
         if not isinstance(entry, list) or len(entry) != 5:
-            raise SharedBudgetUnavailable("Invalid budget bucket")
-        numbers = [int(v) for v in entry]
+            raise SharedBudgetUnavailable("Invalid budget bucket", reason="invalid_bucket")
+        try:
+            numbers = [int(v) for v in entry]
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise SharedBudgetUnavailable("Invalid budget bucket", reason="invalid_bucket") from exc
         minute_slot = numbers[0]
         if raw["schema"] == 1:
             # Count a legacy bucket through its end to preserve spend when
@@ -105,7 +117,7 @@ def _normalized(raw: object, slot: int) -> list[list[int]]:
             # The legacy clock can legitimately start a bucket inside the
             # current reset-aligned five-minute slot.
             if legacy_start >= current_start + SLOT_SECONDS:
-                raise SharedBudgetUnavailable("Future-dated legacy budget bucket")
+                raise SharedBudgetUnavailable("Future-dated legacy budget bucket", reason="invalid_bucket")
             legacy_end = datetime.fromtimestamp(
                 legacy_start + SLOT_SECONDS - 1, tz=timezone.utc
             )
@@ -114,10 +126,10 @@ def _normalized(raw: object, slot: int) -> list[list[int]]:
             minute_slot = min(_now_slot(legacy_end), slot)
             numbers[0] = minute_slot
         if any(v < 0 for v in numbers[1:]) or minute_slot > slot:
-            raise SharedBudgetUnavailable("Corrupt or future-dated budget bucket")
+            raise SharedBudgetUnavailable("Corrupt or future-dated budget bucket", reason="invalid_bucket")
         if minute_slot >= start_slot:
             if minute_slot in values:
-                raise SharedBudgetUnavailable("Duplicate budget bucket")
+                raise SharedBudgetUnavailable("Duplicate budget bucket", reason="invalid_bucket")
             values[minute_slot] = numbers
     return [values[key] for key in sorted(values)]
 
@@ -156,12 +168,30 @@ def _itf_spent(ledger, day, historical_spend):
     # Historical buckets predating ITF attribution may include paid ITF attempts.
     itf_spent = min(ITF_DAILY_LIMIT, historical_spend)
     if ledger and ledger.get("schema") == 3:
-        if type(ledger.get("itf_day")) is not int or type(ledger.get("itf_spent")) is not int:
-            raise SharedBudgetUnavailable("Missing daily ITF counter")
-        if ledger["itf_day"] > day or not 0 <= ledger["itf_spent"] <= ITF_DAILY_LIMIT:
-            raise SharedBudgetUnavailable("Invalid daily ITF counter")
+        # Legacy schema-3 rows may predate both ITF fields. Their existing
+        # global/purpose buckets remain authoritative. GET does not migrate;
+        # calculate() adds both fields in the next existing conditional write.
+        if "itf_day" not in ledger and "itf_spent" not in ledger:
+            return 0
+        if "itf_day" not in ledger or "itf_spent" not in ledger:
+            raise SharedBudgetUnavailable("Missing daily ITF counter", reason="missing_itf_counter")
+        if (type(ledger["itf_day"]) is not int or type(ledger["itf_spent"]) is not int
+                or not 0 <= ledger["itf_day"] <= day
+                or not 0 <= ledger["itf_spent"] <= ITF_DAILY_LIMIT):
+            raise SharedBudgetUnavailable("Invalid daily ITF counter", reason="invalid_itf_counter")
         itf_spent = ledger["itf_spent"] if ledger["itf_day"] == day else 0
     return itf_spent
+
+
+def _decode_ledger(entity):
+    """A missing row is distinct from a present row with unreadable payload."""
+    try:
+        ledger = json.loads(entity["payload"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise SharedBudgetUnavailable("API budget ledger unreadable", reason="unreadable") from exc
+    if not isinstance(ledger, dict):
+        raise SharedBudgetUnavailable("Unknown API budget ledger schema", reason="unknown_schema")
+    return ledger
 
 
 def calculate(ledger: dict | None, purpose: str, requested: int = 1,
@@ -232,7 +262,7 @@ def reserve(purpose: str, requested: int = 1, *, now: datetime | None = None,
         try:
             table = _table(TABLE)
         except Exception as exc:
-            raise SharedBudgetUnavailable("API budget storage unavailable") from exc
+            raise SharedBudgetUnavailable("API budget storage unavailable", reason="storage") from exc
     # Reserve a global time slot before the independent provider-day quota.
     # A failed daily budget may waste a time slot but cannot spend quota on a
     # request that never happens. Both operations fail closed on store errors.
@@ -261,10 +291,10 @@ def reserve(purpose: str, requested: int = 1, *, now: datetime | None = None,
         except Exception as exc:
             from ..services.admin_storage import _storage_not_found
             if not _storage_not_found(exc):
-                raise SharedBudgetUnavailable("API budget read failed") from exc
+                raise SharedBudgetUnavailable("API budget read failed", reason="storage") from exc
             entity = None
         try:
-            ledger = json.loads(entity["payload"]) if entity else None
+            ledger = _decode_ledger(entity) if entity is not None else None
             new_ledger, result = calculate(ledger, purpose, requested, now=now)
             updated = {"PartitionKey": PARTITION, "RowKey": ROW,
                        "payload": json.dumps(new_ledger, separators=(",", ":"))}
@@ -323,22 +353,22 @@ def status(*, now: datetime | None = None, table: Any = None) -> dict:
         try:
             table = _table(TABLE)
         except Exception as exc:
-            raise SharedBudgetUnavailable("API budget storage unavailable") from exc
+            raise SharedBudgetUnavailable("API budget storage unavailable", reason="storage") from exc
     try:
         row = table.get_entity(partition_key=PARTITION, row_key=ROW)
     except Exception as exc:
         from ..services.admin_storage import _storage_not_found
         if _storage_not_found(exc):
             return {**_summary([], _now_slot(now)), "itf_spent": 0}
-        raise SharedBudgetUnavailable("API budget read failed") from exc
+        raise SharedBudgetUnavailable("API budget read failed", reason="storage") from exc
     try:
-        ledger = json.loads(row["payload"])
+        ledger = _decode_ledger(row)
         slot = _now_slot(now)
         summary = _summary(_normalized(ledger, slot), slot)
         summary["itf_spent"] = _itf_spent(ledger, _provider_day_start_slot(slot), summary["spent"]["history"])
         return summary
-    except (ValueError, KeyError, TypeError) as exc:
-        raise SharedBudgetUnavailable("API budget ledger unreadable") from exc
+    except (ValueError, KeyError, TypeError, OverflowError) as exc:
+        raise SharedBudgetUnavailable("API budget ledger unreadable", reason="unreadable") from exc
 
 
 class HttpReservation:

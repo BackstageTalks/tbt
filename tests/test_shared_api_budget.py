@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import threading
+import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -232,6 +234,163 @@ class AtomicFakeTable:
                 raise Conflict()
             self.row.update(entity)
             self.version += 1
+
+
+
+def _seed_budget_table(ledger):
+    table = AtomicFakeTable()
+    table.create_entity({
+        "PartitionKey": shared_budget.PARTITION,
+        "RowKey": shared_budget.ROW,
+        "payload": json.dumps(ledger, separators=(",", ":")),
+    })
+    return table
+
+
+def _budget_get(monkeypatch, table):
+    import function_app
+    monkeypatch.setenv("BLINQ_LIVE_WORKER_TOKEN", "mock-worker-token")
+    monkeypatch.setattr(function_app, "shared_api_budget_status",
+                        lambda: shared_budget.status(now=NOW, table=table))
+    req = SimpleNamespace(method="GET", headers={"X-Blinq-Worker-Token": "mock-worker-token"})
+    out = function_app.internal_api_budget_reserve(req)
+    return out.status_code, json.loads(out.get_body())
+
+
+@pytest.mark.parametrize("schema,counter,expected_itf", [
+    (2, {}, 20),  # Keep the existing conservative attribution for schema 2.
+    (3, {}, 0),
+    (3, {"itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW - timedelta(days=1))),
+         "itf_spent": 999}, 0),
+    (3, {"itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW)),
+         "itf_spent": 7}, 7),
+])
+def test_budget_get_legacy_and_current_ledger_is_read_only(monkeypatch, schema, counter, expected_itf):
+    ledger = {"schema": schema, "buckets": [[shared_budget._now_slot(NOW), 11, 0, 0, 20]], **counter}
+    table = _seed_budget_table(ledger)
+    original = dict(table.row)
+    code, body = _budget_get(monkeypatch, table)
+    assert code == 200 and body["ok"] is True
+    budget = body["budget"]
+    assert budget["global_limit"] == 14500 and budget["itf_daily_limit"] == 1000
+    assert budget["global_spent"] == 31 and budget["global_remaining"] == 14469
+    assert budget["spent"]["history"] == 20 and budget["itf_spent"] == expected_itf
+    assert table.row == original and table.version == 1
+
+
+@pytest.mark.parametrize("purpose,expected_itf", [("history", 0), ("itf", 1)])
+def test_first_reservation_migrates_missing_itf_fields_using_etag(monkeypatch, purpose, expected_itf):
+    from azure.core import MatchConditions
+
+    slot = shared_budget._now_slot(NOW)
+    day = shared_budget._provider_day_start_slot(slot)
+    table = _seed_budget_table({"schema": 3, "buckets": [[slot, 11, 0, 0, 20]]})
+    original_update = table.update_entity
+    writes = []
+
+    def update(entity, *, mode, etag, match_condition):
+        writes.append((mode, etag, match_condition))
+        original_update(entity, mode=mode, etag=etag, match_condition=match_condition)
+
+    monkeypatch.setattr(table, "update_entity", update)
+    result = shared_budget.reserve(purpose, now=NOW, table=table)
+    assert writes == [("merge", 1, MatchConditions.IfNotModified)]
+    assert result["global_spent"] == 32 and result["itf_spent"] == expected_itf
+    assert json.loads(table.row["payload"]) == {
+        "schema": 3, "buckets": [[slot, 11, 0, 0, 21]],
+        "itf_day": day, "itf_spent": expected_itf,
+    }
+    assert table.version == 2
+    assert shared_budget.status(now=NOW, table=table)["itf_spent"] == expected_itf
+
+
+def test_migration_retries_etag_race_without_resetting_concurrent_itf_counter(monkeypatch):
+    slot = shared_budget._now_slot(NOW)
+    day = shared_budget._provider_day_start_slot(slot)
+    table = _seed_budget_table({"schema": 3, "buckets": [[slot, 0, 0, 0, 20]]})
+    original_update = table.update_entity
+    etags = []
+
+    def update(entity, *, mode, etag, match_condition):
+        etags.append(etag)
+        if len(etags) == 1:
+            # Another writer wins migration and its first ITF reservation.
+            other = dict(table.row, payload=json.dumps({
+                "schema": 3, "buckets": [[slot, 0, 0, 0, 21]],
+                "itf_day": day, "itf_spent": 1,
+            }))
+            original_update(other, mode=mode, etag=etag, match_condition=match_condition)
+        original_update(entity, mode=mode, etag=etag, match_condition=match_condition)
+
+    monkeypatch.setattr(table, "update_entity", update)
+    monkeypatch.setattr(shared_budget.time, "sleep", lambda _: None)
+    result = shared_budget.reserve("itf", now=NOW, table=table)
+    assert etags == [1, 2]
+    assert table.version == 3
+    assert result["global_spent"] == 22 and result["itf_spent"] == 2
+
+
+@pytest.mark.parametrize("ledger,reason", [
+    ({"schema": 99, "buckets": []}, "unknown_schema"),
+    (None, "unknown_schema"),
+    ({"schema": 3, "buckets": "private-data"}, "invalid_bucket"),
+    ({"schema": 3, "buckets": [[shared_budget._now_slot(NOW), -1, 0, 0, 0]]}, "invalid_bucket"),
+    ({"schema": 3, "buckets": [[shared_budget._now_slot(NOW), "private-data", 0, 0, 0]]}, "invalid_bucket"),
+    ({"schema": 3, "buckets": [], "itf_spent": 0}, "missing_itf_counter"),
+    ({"schema": 3, "buckets": [], "itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW))}, "missing_itf_counter"),
+    ({"schema": 3, "buckets": [], "itf_day": None, "itf_spent": None}, "invalid_itf_counter"),
+    ({"schema": 3, "buckets": [], "itf_day": -1, "itf_spent": 0}, "invalid_itf_counter"),
+    ({"schema": 3, "buckets": [], "itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW)) + 288, "itf_spent": 0}, "invalid_itf_counter"),
+    ({"schema": 3, "buckets": [], "itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW)), "itf_spent": -1}, "invalid_itf_counter"),
+    ({"schema": 3, "buckets": [], "itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW)), "itf_spent": 1001}, "invalid_itf_counter"),
+])
+def test_budget_get_corrupt_ledger_has_safe_reason_and_post_stays_closed(monkeypatch, caplog, ledger, reason):
+    table = _seed_budget_table(ledger)
+    original = dict(table.row)
+    code, body = _budget_get(monkeypatch, table)
+    assert code == 503 and body == {"error": "api_budget_unavailable", "reason": reason}
+    assert f"reason={reason}" in caplog.text
+    assert "private-data" not in caplog.text
+    with pytest.raises(shared_budget.SharedBudgetUnavailable) as err:
+        shared_budget.reserve("history", now=NOW, table=table)
+    assert err.value.reason == reason
+    assert table.row == original and table.version == 1
+
+
+def test_budget_get_unreadable_json_reports_only_safe_reason(monkeypatch, caplog):
+    table = _seed_budget_table({})
+    table.row["payload"] = "{private-data"
+    code, body = _budget_get(monkeypatch, table)
+    assert code == 503 and body == {"error": "api_budget_unavailable", "reason": "unreadable"}
+    assert "reason=unreadable" in caplog.text and "private-data" not in caplog.text
+    assert table.version == 1
+
+
+@pytest.mark.parametrize("failure", ["table_factory", "get_entity"])
+def test_budget_get_storage_failure_reports_only_safe_reason(monkeypatch, caplog, failure):
+    from tbt.services import admin_storage
+
+    def fail(*args, **kwargs):
+        raise OSError("private-data")
+
+    table = None
+    if failure == "table_factory":
+        monkeypatch.setattr(admin_storage, "_table", fail)
+    else:
+        table = SimpleNamespace(get_entity=fail)
+    code, body = _budget_get(monkeypatch, table)
+    assert code == 503 and body == {"error": "api_budget_unavailable", "reason": "storage"}
+    assert "reason=storage" in caplog.text and "private-data" not in caplog.text
+
+
+def test_budget_get_diagnostics_stay_worker_authenticated(monkeypatch):
+    import function_app
+    monkeypatch.setenv("BLINQ_LIVE_WORKER_TOKEN", "mock-worker-token")
+    monkeypatch.setattr(function_app, "shared_api_budget_status",
+                        lambda: pytest.fail("Unauthorized GET must not read storage"))
+    out = function_app.internal_api_budget_reserve(SimpleNamespace(method="GET", headers={}))
+    assert out.status_code == 403
+    assert json.loads(out.get_body()) == {"error": "forbidden"}
 
 
 def test_parallel_reservations_never_overspend(monkeypatch):
