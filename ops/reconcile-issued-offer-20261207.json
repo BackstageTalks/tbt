@@ -1,0 +1,9 @@
+{
+  "expected_day": "2026-12-07",
+  "expected_late_top_count": 1,
+  "expected_feed_sha256": "f8fa1335c155c14acc8b4b166bd7811ae18f7a77153872ef9f435051ec35de6a",
+  "expected_ledger_sha256": "4517635597c0848c1c3ff7e69043b53ef14364faab1015233ba0d22d015ba2e1",
+  "expected_snapshot_sha256": "5ba77c8c55df1923d8f9458deaded5a8738d426617469f6785eb98cba286dba7",
+  "expected_manifest_sha256": "6eeaf17b857e60105f336d46a43ed356802206512f1d810781a3e249fae9203a",
+  "expected_state_sha256": "742ec6b48d2db4c0b426495ebad33ff77b426f6c84e5cf7ffabb0d2017bed019"
+}
