@@ -912,7 +912,8 @@ class ReleaseStore:
             "committed_generation_verified" if committed
             else "previous_generation_restored")}
 
-    def upload_bundle(self, paths, *, before_upload=None, remove_names=(), approved_removals=None):
+    def upload_bundle(self, paths, *, before_upload=None, remove_names=(), approved_removals=None,
+                      profile_dob_marker=None):
         """Upload related assets, then commit their checksums last.
 
         Readers that see a partial overwrite will fail checksum verification
@@ -932,6 +933,26 @@ class ReleaseStore:
             verify(self.repository, Path(".cdb-global-writer-lock.json"))
         files = [Path(p) for p in paths]
         removals = {str(name) for name in remove_names}
+        player_assets = self.repository == "BackstageTalks/tbt-data" and self.tag == "tbt-player-assets-v1"
+        if profile_dob_marker is not None and not player_assets:
+            raise ValueError("DOB transaction is restricted to the private player asset release")
+        if player_assets:
+            inventory = self._release_asset_inventory()
+            pending = {n for n in inventory if n.startswith("blinq-profile-dob-inflight-")}
+            debris = {n for n in inventory if n.startswith(("blinq-txn-","blinq-candidate-","blinq-rollback-"))}
+            if debris:
+                raise RuntimeError("Unresolved player asset transaction requires manual review")
+            if profile_dob_marker is None:
+                if pending:
+                    raise RuntimeError("Player DOB publication in progress or awaiting recovery")
+            else:
+                marker = Path(profile_dob_marker)
+                if (pending != {marker.name} or not self._verified_asset(inventory, marker.name, marker)
+                        or [p.name for p in files] != ["player_profiles.json"] or removals
+                        or before_upload is None):
+                    raise RuntimeError("Invalid guarded player DOB publication")
+                from cdb_global_writer_lock import verify
+                verify(self.repository, Path(".cdb-global-writer-lock.json"))
         if self.repository == "BackstageTalks/tbt-data" and self.tag == "tbt-data-v1":
             assert_history_partition_bundle_atomic(files, removals)
         previous = self._remote_bundle_files()
@@ -1008,7 +1029,8 @@ class ReleaseStore:
 
         guarded = (
             self.repository == "BackstageTalks/tbt-data"
-            and self.tag in {"tbt-data-v1", "tbt-predictions-v1"}
+            and (self.tag in {"tbt-data-v1", "tbt-predictions-v1"}
+                 or (player_assets and profile_dob_marker is not None))
         )
         remote_assets = self._asset_names() if removals else set()
         if not guarded:

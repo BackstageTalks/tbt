@@ -9,6 +9,7 @@ WRITERS = (
     "cdb-service-complement-write.yml",
     "cdb-staged-stats-import.yml",
     "cdb-sackmann-csv-dry-run.yml",
+    "cdb-sackmann-profile-dob.yml",
     "cdb-context-key-import.yml",
     "cdb-rank-import.yml",
     "cdb-bulk-odds-import.yml",
