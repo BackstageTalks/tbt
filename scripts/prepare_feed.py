@@ -730,13 +730,19 @@ def _validate_serving_morning_offer(payload, ledger, *, now, offer_now):
         unissued = []
         for key in ("top_daily_picks", "value_picks", "ace_picks"):
             rows = [row for row in payload.get(key) or [] if _row_betting_day(row) == day]
+            # Match the existing freeze guard and read-only production audit
+            # exactly. The confirmed Telegram snapshot independently applies
+            # its stricter immutable betting-day/receipt checks below.
             pending = [row for row in rows
-                       if not _issued_exact_market_row(row, key, index, betting_day=day)]
+                       if not _issued_exact_market_row(row, key, index)]
             counts[key] = (len(rows), len(pending))
             if key == "top_daily_picks":
                 unissued = pending
         if counts != {"top_daily_picks": (4, 1), "value_picks": (0, 0), "ace_picks": (28, 0)}:
-            raise
+            raise RuntimeError(
+                "December 7 exception rejected: audited offer shape changed: "
+                + json.dumps(counts, sort_keys=True)
+            ) from exc
         # The one owner-approved extra TOP must be demonstrably past its start.
         # Missing/invalid clocks and any later rescheduled clock fail closed.
         extra = unissued[0]

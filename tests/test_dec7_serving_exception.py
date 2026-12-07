@@ -48,6 +48,23 @@ def test_other_days_keep_original_freeze(day):
         _validate_serving_morning_offer(feed, ledger, now=now, offer_now=now)
 
 
+def test_exception_uses_same_ledger_identity_as_audited_freeze():
+    feed, ledger = case()
+    # Legacy contract with an exact market match but no explicit immutable
+    # issuance day; its frozen original clock predates the current card day.
+    # This still matches the ordinary freeze guard and the production audit.
+    ace = feed["ace_picks"][0]
+    ace["betting"]["betting_day"] = None
+    publication = ledger[4]["market_publications"][0]
+    publication["betting_day"] = None
+    publication["issued_snapshot"] = {"scheduled_at": "2026-12-06T12:00:00+00:00"}
+    original = deepcopy((feed, ledger))
+    report = _validate_serving_morning_offer(feed, ledger, now=NOW, offer_now=NOW)
+    assert report["exception"] == "owner_approved_2026-12-07_started_top"
+    assert (report["issued_top"], report["issued_aces"]) == (3, 28)
+    assert (feed, ledger) == original
+
+
 def test_next_prepared_day_is_not_exempt():
     feed, ledger = case()
     with pytest.raises(RuntimeError, match="top_daily_picks=1"):

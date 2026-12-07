@@ -9,7 +9,7 @@ from tbt.services.statistics_gapfill import identity_quarantined
 
 UTC = timezone.utc
 NOW = datetime(2026,11,27,12,tzinfo=UTC)
-STOP = NOW.replace(hour=21,minute=30)
+STOP = NOW.replace(hour=22,minute=7)
 
 
 def evidence(remaining, calls, fields):
@@ -52,11 +52,13 @@ def test_bp_pilot_and_capped_continuations():
 
 def test_time_fences():
     night = NOW.replace(hour=3)
-    for hour, minute in [(3, 0), (4, 14), (21, 30), (22, 8)]:
+    for hour, minute in [(3, 0), (4, 14), (22, 7), (22, 8)]:
         now = NOW.replace(hour=hour, minute=minute)
         assert deadline(now, STOP) is None
         assert deadline(now, night) is None
     assert deadline(NOW.replace(hour=4, minute=15), STOP) == STOP
+    assert deadline(NOW.replace(hour=21, minute=30), STOP) == STOP
+    assert deadline(NOW, NOW.replace(hour=21, minute=30)) is None
     assert deadline(NOW.replace(hour=2, minute=59), night) == night
     assert deadline(NOW.replace(hour=2, minute=59), STOP) is None
     assert deadline(NOW, STOP + timedelta(days=1)) is None

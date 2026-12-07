@@ -9,7 +9,7 @@ from scripts.hourly_extras_fallback import plan
 
 RUN_ID = "43902745969"
 NOW = datetime(2026, 11, 16, 19, 16, tzinfo=timezone.utc)
-CUTOFF = datetime(2026, 11, 16, 21, 30, tzinfo=timezone.utc)
+CUTOFF = datetime(2026, 11, 16, 22, 7, tzinfo=timezone.utc)
 
 
 def verified(*, paid=215, gained=52, reason="cross_tour_paid_statistics_unavailable"):
@@ -111,7 +111,7 @@ def test_rejects_unbounded_or_invalid_per_run_maximum(max_calls):
 
 
 @pytest.mark.parametrize("now", [
-    datetime(2026, 11, 16, 21, 18, tzinfo=timezone.utc),
+    datetime(2026, 11, 16, 21, 55, tzinfo=timezone.utc),
     datetime(2026, 11, 16, 22, 8, tzinfo=timezone.utc),
     datetime(2026, 11, 16, 22, 9, tzinfo=timezone.utc),
 ])
@@ -129,6 +129,7 @@ def test_initial_provider_day_is_reserved_for_primary_statistics():
 
 
 def test_rejects_stale_or_naive_utc_cutoff():
+    assert select(cutoff=CUTOFF - timedelta(minutes=37))["reason"] == "cutoff_not_current_provider_day"
     assert select(cutoff=CUTOFF - timedelta(days=1))["reason"] == (
         "cutoff_not_current_provider_day"
     )
@@ -352,7 +353,7 @@ def test_empty_daytime_statistics_allows_only_a_small_shared_allowance():
     assert result["max_requests"] == 50
     assert early_plan(data, zero_history(remaining=17))["max_requests"] == 17
     assert early_plan(data, zero_history(), limit=19)["max_requests"] == 19
-    assert early_plan(data, zero_history(), when=(17, 30))["max_requests"] == 5000
+    assert early_plan(data, zero_history(), when=(18, 7))["max_requests"] == 5000
 
 
 @pytest.mark.parametrize("receipt", [
