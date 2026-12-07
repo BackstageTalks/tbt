@@ -1128,7 +1128,12 @@ def carry_forward_betting_day_market_rows(
     frozen_after_confirmation = daily_telegram_offer_locked(
         ledger, now=now, timezone_name=timezone_name, start_hour=start_hour,
     ) or any(
-        source.get("confirmed_only") is True and source.get("betting_day") == day
+        source.get("confirmed_only") is True
+        and source.get("betting_day") == day
+        # A successful empty confirmation is not an issued premium offer.
+        # PRIME and other independent sections cannot lock the first TOP/VALUE/ACES.
+        and any(isinstance(source.get(key), list) and source[key]
+                for key in DAILY_TELEGRAM_MARKET_KEYS)
         for source in prior_sources
     )
 
