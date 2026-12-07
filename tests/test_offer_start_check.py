@@ -303,3 +303,49 @@ def test_on_invalid_structure_is_fail_closed(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="Invalid offer section or card"):
         _run_fresh(tmp_path, feed, [], now)
     assert (tmp_path / "feed.json").read_bytes() == json.dumps(feed).encode()
+
+
+def _dayless_issued_ace(current_start, frozen_start):
+    snapshot, ledger = fixture(section="ace", market="aces", day="2026-12-07")
+    card = snapshot["ace_picks"][0]
+    card.pop("betting_day")
+    card["scheduled_at"] = current_start
+    ledger[0]["scheduled_at"] = current_start
+    pub = ledger[0]["market_publications"][0]
+    pub.pop("betting_day")
+    pub["issued_at"] = "2026-12-06T05:08:00+00:00"
+    pub["issued_snapshot"] = {"scheduled_at": frozen_start}
+    return snapshot, ledger
+
+
+def test_rescheduled_legacy_ace_cannot_roll_into_a_new_sealed_offer():
+    from copy import deepcopy
+    from tbt.services.publication import (
+        build_confirmed_daily_offer_snapshot, daily_telegram_offer_locked, final_offer_digest,
+    )
+
+    # Both starts are 04:00 Bratislava: their betting day is the previous date.
+    feed, ledger = _dayless_issued_ace("2026-12-08T03:00:00+00:00", "2026-12-07T03:00:00+00:00")
+    feed_before, ledger_before = deepcopy(feed), deepcopy(ledger)
+    now = stamp("2026-12-07", "07:06")
+    final = build_confirmed_daily_offer_snapshot(feed, ledger, now=now)
+    assert final["betting_day"] == "2026-12-07"
+    assert final["ace_picks"] == []
+    assert final["totals"]["ace_picks"] == 0
+    assert final["final_offer"]["premium_sha256"] == final_offer_digest(final)
+    assert check.audit_confirmed_offer(final, ledger)[0]["status"] == "VERIFIED"
+    assert not daily_telegram_offer_locked(ledger, now=now)
+    assert daily_telegram_offer_locked(ledger, now=stamp("2026-12-06", "07:06"))
+    assert feed == feed_before and ledger == ledger_before
+
+
+def test_same_day_schedule_disagreement_still_fails_start_verification():
+    from tbt.services.publication import build_confirmed_daily_offer_snapshot, daily_telegram_offer_locked
+
+    feed, ledger = _dayless_issued_ace("2026-12-07T11:00:00+00:00", "2026-12-07T10:00:00+00:00")
+    now = stamp("2026-12-07", "07:06")
+    final = build_confirmed_daily_offer_snapshot(feed, ledger, now=now)
+    assert len(final["ace_picks"]) == 1
+    assert daily_telegram_offer_locked(ledger, now=now)
+    report, _ = check.audit_confirmed_offer(final, ledger)
+    assert report["status"] == "INCOMPLETE" and report["missing_start"] == 1

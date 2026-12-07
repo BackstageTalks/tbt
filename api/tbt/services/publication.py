@@ -896,7 +896,21 @@ def _market_ledger_index(ledger):
     return index
 
 
-def _issued_exact_market_row(row, key, ledger_index):
+def _immutable_issued_betting_day(publication, *, timezone_name, start_hour):
+    """Infer a legacy issuance day only from its frozen pre-match start."""
+    explicit = str(publication.get("betting_day") or "").strip()
+    if explicit:
+        return explicit
+    frozen = publication.get("issued_snapshot")
+    if not isinstance(frozen, dict):
+        return ""
+    return _row_betting_day({"scheduled_at": frozen.get("scheduled_at")},
+                            timezone_name=timezone_name, start_hour=start_hour)
+
+
+def _issued_exact_market_row(
+    row, key, ledger_index, *, betting_day=None, timezone_name="Europe/Bratislava", start_hour=6,
+):
     section = _market_row_section(key, row)
     if not section:
         return False
@@ -912,6 +926,15 @@ def _issued_exact_market_row(row, key, ledger_index):
             continue
         if str(publication.get("publication_status") or "") != "published":
             continue
+        if betting_day is not None:
+            issued_day = _immutable_issued_betting_day(
+                publication, timezone_name=timezone_name, start_hour=start_hour,
+            )
+            # Do not let a moved fixture promote a previously issued legacy
+            # contract into a new daily offer. Unknown start evidence still
+            # reaches the existing strict start check; it is not guessed here.
+            if issued_day and issued_day != betting_day:
+                continue
         try:
             if _market_commitment_from_publication(commitment[0], publication) == commitment:
                 return True
@@ -1007,7 +1030,7 @@ def daily_telegram_offer_locked(
         and publication.get("issued_at")
         and publication.get("publication_status") == "published"
         and publication.get("section") in DAILY_TELEGRAM_SECTIONS
-        and (str(publication.get("betting_day") or "")
+        and (_immutable_issued_betting_day(publication, timezone_name=timezone_name, start_hour=start_hour)
              or _row_betting_day(source, timezone_name=timezone_name, start_hour=start_hour)) == day
         for source in ledger
         for publication in ((source.get("market_publications") or []) if isinstance(source, dict) else [])
@@ -1406,7 +1429,10 @@ def build_confirmed_daily_offer_snapshot(
             deepcopy(row)
             for row in rows
             if isinstance(row, dict)
-            and _issued_exact_market_row(row, key, ledger_index)
+            and _issued_exact_market_row(
+                row, key, ledger_index, betting_day=snapshot["betting_day"],
+                timezone_name=timezone_name, start_hour=start_hour,
+            )
         ]
         snapshot[key] = kept
         totals[key] = len(kept)
