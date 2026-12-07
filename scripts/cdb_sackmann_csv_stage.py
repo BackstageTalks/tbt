@@ -79,8 +79,6 @@ def selected_source_files(root, scope):
         return [root / tour / f"{tour}_matches_{family}{year}.csv"
                 for family in FAMILIES[tour]
                 if f"{tour}/{tour}_matches_{family}{year}.csv" not in PILOT_PATHS]
-    if scope in {str(y) for y in range(2016, 2027)}:
-        return [p for p in source_files(root) if p.stem.endswith(scope)]
     raise ValueError("invalid_scope")
 
 
@@ -184,7 +182,12 @@ def hand(value):
             "l": "L", "left": "L", "left-handed": "L"}.get(str(value or "").strip().lower(), "")
 
 
-def read_players(root, manifest):
+def wikidata_id(row):
+    raw = str(row.get("wikidata_id") or row.get("wikidata") or "").strip()
+    return raw if re.fullmatch(r"Q[1-9][0-9]*", raw) else ""
+
+
+def read_players(root, manifest, include_wikidata=False):
     result, conflicts = {}, set()
     for tour in FAMILIES:
         rel = f"{tour}/{tour}_players.csv"
@@ -202,6 +205,8 @@ def read_players(root, manifest):
                           "dob": dob(row.get("dob") or row.get("birth_date")),
                           "country": normalize_country_code(row.get("ioc") or row.get("country_code") or row.get("country")) or "",
                           "hand": hand(row.get("hand"))}
+                if include_wikidata and (identifier := wikidata_id(row)):
+                    record["wikidata"] = identifier
                 if key in result and result[key] != record:
                     conflicts.add(key)
                 result[key] = record
@@ -232,6 +237,8 @@ def profile_index(path, known):
             country = country.get("alpha3") or country.get("alpha2") or country.get("code")
         country = normalize_country_code(row.get("country_code") or row.get("country_code3") or country) or ""
         item = {"names": names, "dob": birth, "country": country, "hand": hand(row.get("hand") or row.get("plays"))}
+        if identifier := wikidata_id(row):
+            item["wikidata"] = identifier
         if key in by_key and by_key[key] != item:
             bad.add(key)
         by_key[key] = item
@@ -662,7 +669,7 @@ def main():
     p.add_argument("--profiles-sha",required=True)
     p.add_argument("--external-ids",type=Path)
     p.add_argument("--out",type=Path,required=True)
-    p.add_argument("--scope",choices=["pilot","pilot-original","pilot-expanded","season"]+list(SEASON_SCOPES)+[str(y) for y in range(2016,2027)],required=True)
+    p.add_argument("--scope",choices=["pilot","pilot-original","pilot-expanded","season"]+list(SEASON_SCOPES),required=True)
     p.add_argument("--tour",choices=["atp","wta"])
     p.add_argument("--year",type=int)
     a = p.parse_args()
@@ -676,9 +683,9 @@ def main():
     manifest = source_manifest(a.source)
     paths = selected_source_files(a.source, a.scope)
     external = read_rows(a.external_ids)
-    if a.scope in ("pilot-original","pilot-expanded"):
+    if a.scope in ("pilot-original","pilot-expanded") or a.scope in SEASON_SCOPES:
         from cdb_sackmann_waves import pilot_plan
-        stage,table,rejects,report = pilot_plan(a.source,a.history,paths,manifest,external,a.scope)
+        stage,table,rejects,report = pilot_plan(a.source,a.history,paths,manifest,external,a.scope,profiles_path=a.profiles)
     else:
         stage,table,rejects,report = plan(a.source,a.history,a.profiles,paths,manifest,external)
     report.update(rehearse(a.history,a.out/"rehearsal",stage))

@@ -8,7 +8,8 @@ from pathlib import Path
 import shutil
 
 from cdb_global_writer_lock import verify
-from cdb_sackmann_csv_stage import digest, read_rows
+from cdb_sackmann_csv_stage import SEASON_SCOPES, digest, read_rows
+from cdb_sackmann_waves import wave_quality_gate
 from download_stable_cdb import download_stable
 from recover_cdb_opponent_service_rates import verify_readback
 from release_store import ReleaseStore, gh
@@ -51,8 +52,17 @@ def publish(history, staged, persisted):
     before_sha = digest(history / BUNDLE)
     if report["canonical_manifest_sha256"] != before_sha:
         raise RuntimeError("Rehearsal baseline changed")
-    if report["scope"].startswith("pilot") and report["quality_gate"] is not True:
-        raise RuntimeError("Pilot thresholds not satisfied")
+    scope = report["scope"]
+    if scope in SEASON_SCOPES:
+        counts = report["counts"]
+        if (report.get("quality_gate") is not True
+                or not wave_quality_gate(counts["matched"], counts["large_conflict_matches"])):
+            raise RuntimeError("Season thresholds not satisfied")
+    elif scope in ("pilot", "pilot-original", "pilot-expanded"):
+        if report["quality_gate"] is not True:
+            raise RuntimeError("Pilot thresholds not satisfied")
+    else:
+        raise RuntimeError("Unknown Sackmann write scope")
     rows = read_rows(staged / "stage.jsonl")
     years = sorted({row["utc_year"] for row in rows})
     changes = [f"history-{year:04d}.parquet" for year in years]
