@@ -1,6 +1,7 @@
 """Evaluate Sackmann pilot waves against a manifest-verified canonical snapshot."""
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from datetime import date, timedelta
+import math
 from decimal import Decimal
 from pathlib import Path
 from tbt.data.tennis_score import compare_evidence, normalize_score, same_sets
@@ -89,7 +90,12 @@ class MatchHistoryIdentity:
 
 
 def identity_method(identity, tour, source_players, profiles, known, bio, external, canonical, target):
-    """Independent history or exact, mutually unique profile corroboration."""
+    """Only independent match history confirms a seasonal player identity.
+
+    Profile data, including DOB copied from Sackmann, can nominate candidates
+    or veto contradictions; it cannot corroborate its own source. The legacy
+    pilot's separate identity path remains unchanged.
+    """
     if not identity.compatible(external, canonical):
         return None
     source = source_players.get((tour, external), {})
@@ -104,10 +110,146 @@ def identity_method(identity, tour, source_players, profiles, known, bio, extern
         return None
     if identity.verified(external, canonical, target):
         return "independent_match_history"
-    if ((tour, canonical) in known and links[external] == {canonical}
-            and reverse[canonical] == {external}):
-        return "exact_normalized_name_dob_country"
     return None
+
+
+IDENTITY_REASONS = ("conflict", "ambiguous_name", "missing_in_cdb_evidence",
+                    "insufficient_independent_witnesses", "unresolved")
+
+
+def identity_name_index(tour, known, profiles):
+    """Diagnostic only: exact observed names and aliases of observed CDB IDs."""
+    names = defaultdict(set)
+    for (pt, cid), observed in known.items():
+        if pt == tour:
+            for name in observed | set(profiles.get((pt, cid), {}).get("names", ())):
+                if name:
+                    names[name].add(cid)
+    return names
+
+
+def endpoint_identity_failure(identity, tour, source_players, profiles, known, bio,
+                              names, eid, raw_name, expected, target):
+    """Explain a failed endpoint without changing identity admission.
+
+    Missing evidence is NOT proof that a player does not exist in CDB.
+    Precedence is conflict, ambiguous name, missing evidence, too few witnesses,
+    unresolved. Only count an endpoint if its existing verification fails.
+    """
+    if not eid:
+        return "unresolved"
+    options = identity.links[eid] | bio[0][eid]
+    if expected is not None:
+        candidate = expected
+    else:
+        candidate = next(iter(options)) if len(options) == 1 else None
+    if candidate and identity_method(identity, tour, source_players, profiles, known,
+                                     bio, eid, candidate, target):
+        return None
+    previous = identity.table.get((identity.namespace, eid), {})
+    previous_id = str(previous.get("cdb_player_id") or "")
+    considered = set(options)
+    if expected:
+        considered.add(expected)
+    if previous.get("status") == "confirmed" and previous_id:
+        considered.add(previous_id)
+    if (previous.get("status") == "quarantine"
+            and (previous.get("evidence") or {}).get("large_conflict_matches")):
+        return "conflict"
+    source = source_players.get((tour, eid), {})
+    for cid in considered:
+        profile = profiles.get((tour, cid), {})
+        if (not identity.compatible(eid, cid)
+                or bio[0][eid] - {cid} or bio[1][cid] - {eid}
+                or profile.get("identity_conflict")
+                or any(source.get(field) and profile.get(field) and source[field] != profile[field]
+                       for field in ("dob", "hand"))):
+            return "conflict"
+    named = set()
+    keys = {normalize_player_name(raw_name), source.get("name", "")} - {""}
+    for key in keys:
+        named.update(names.get(key, ()))
+    if len(named) > 1:
+        return "ambiguous_name"
+    if not considered and not named:
+        return "missing_in_cdb_evidence" if keys else "unresolved"
+    if not any((tour, cid) in known for cid in considered | named):
+        return "missing_in_cdb_evidence"
+    return "insufficient_independent_witnesses"
+
+
+def row_identity_failure(identity, tour, source_players, profiles, known, bio,
+                         names, endpoints, target):
+    reasons = {endpoint_identity_failure(identity, tour, source_players, profiles,
+                                          known, bio, names, eid, name, cid, target)
+               for eid, name, cid in endpoints}
+    return next((reason for reason in IDENTITY_REASONS if reason in reasons), "unresolved")
+
+
+def public_number(value):
+    # Invalid old stats can be arbitrary strings. Never echo those to public CI.
+    return value if type(value) in (int, float) and math.isfinite(value) else None
+
+
+def major_sample(match, incoming, major, family, orientation, rule, origins):
+    """Keep provenance private; raw count comparisons are not source verdicts."""
+    old = match.stats or {}
+    fields = [{"field":k, "cdb_value":public_number(old[k]),
+               "sackmann_value":public_number(incoming[k])} for k in sorted(major)]
+    raw = getattr(match, "provider_payload", {}) or {}
+    marker = raw.get("_tbt_statistics") or {}
+    provenance = {k:marker.get(k) for k in ("source","schema","status","fetched_at","event_id")} if isinstance(marker,dict) else {}
+    return {"match_id":str(match.match_id), "provider_event_id":event_id(match),
+            "source_family":family, "winner_side":orientation, "rule":rule,
+            "fields":fields, "origins":origins, "canonical_statistics_provenance":provenance,
+            "verdict":"unresolved"}
+
+
+def select_major_conflict_samples(records, limit=20):
+    """Deterministic distinct-match sample: prefer 10 ace and 10 DF matches.
+
+    Within each metric round-robin family/winner strata, then fill remaining
+    places from the other metric or other major fields. No raw identifiers in
+    the public projection; use a run-local ordinal linked in the private report.
+    """
+    ordered = sorted(records, key=lambda row: row["match_id"])
+    picked = []
+    used = set()
+
+    def take(metric, quota):
+        groups = defaultdict(deque)
+        for row in ordered:
+            for field in row["fields"]:
+                if metric is None or field["field"].split("_", 1)[1] == metric:
+                    groups[row["source_family"],row["winner_side"]].append((row,field))
+                    break
+        keys = sorted(groups)
+        count = 0
+        while count < quota and len(picked) < limit and any(groups.values()):
+            for key in keys:
+                if count >= quota or len(picked) >= limit:
+                    break
+                group = groups[key]
+                while group and group[0][0]["match_id"] in used:
+                    group.popleft()
+                if group:
+                    row, field = group.popleft()
+                    used.add(row["match_id"])
+                    picked.append((row,field))
+                    count += 1
+    take("aces", limit // 2)
+    take("double_faults", limit - limit // 2)
+    take("aces", limit - len(picked))
+    take("double_faults", limit - len(picked))
+    take(None, limit - len(picked))
+    public, private = [], []
+    for i, (row, field) in enumerate(picked, 1):
+        token = f"sample-{i:03d}"
+        sample = {"event_id":token, "source_family":row["source_family"],
+                  "winner_side":row["winner_side"], **field, "verdict":"unresolved"}
+        public.append(sample)
+        private.append({**row, "sample_id":token, "sampled_field":field["field"]})
+    return public, private
 
 
 MAJOR_FIELDS = frozenset({"aces", "double_faults", "service_points_won", "service_points_total",
@@ -319,12 +461,11 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
     targets = {item["key"] for item in clean} if seasonal else set()
     observed = clean
     if seasonal:
-        # Nearby seasons are evidence only, never additional write candidates.
-        # Read all families of the target year together so overlapping archive
-        # files cannot provide duplicate/contradictory witnesses.
-        evidence_paths = [p for p in source_files(root)
-                          if p.parent.name == tour and abs(int(p.stem[-4:]) - year) <= 1]
-        complete, _, _ = read_sources(root, evidence_paths, manifest)
+        # All pinned same-tour seasons are evidence only. Keep the requested
+        # target scope unchanged, including the pilot exclusions. Deduplicate
+        # across the entire archive before establishing positive witnesses.
+        evidence_paths = [p for p in source_files(root) if p.parent.name == tour]
+        complete, evidence_rejects, evidence_counts = read_sources(root, evidence_paths, manifest)
         accepted_keys = {item["key"] for item in complete}
         ambiguous = targets - accepted_keys
         for item in clean:
@@ -446,13 +587,24 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
     def verified(eid, cid, target):
         return bool(method(eid, cid, target))
 
+    # Diagnostics do not feed any admission or matching predicate.
+    name_index = identity_name_index(tour, known, profiles) if seasonal else {}
+
+    def explain(row, ids=None, target=None):
+        expected = dict(ids or ())
+        endpoints = [(str(row.get(side+"_id") or "").strip(), row.get(side+"_name"),
+                      expected.get(str(row.get(side+"_id") or "").strip()))
+                     for side in ("winner","loser")]
+        return row_identity_failure(identity, tour, source_players, profiles, known,
+                                    bio, name_index, endpoints, target)
+
     # The first pass is ONLY a frozen source of independent exact-name/score
     # witnesses. An alias target recovered below never becomes a witness.
     id_route = Counter()
     recovered_keys = set()
     if seasonal:
-        # A profile/history-proven identity can recover a fixture despite
-        # different display names. Build only required canonical-ID pair keys.
+        # A history-proven identity can recover a fixture despite different
+        # display names. Profile candidates may only help search or veto.
         # Both endpoints must be verified before an ID pair can be searched.
         wanted = {}
         cache = {}
@@ -530,7 +682,10 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
             rejection = "player_identity_unconfirmed"
         else:
             rejection = reason
-        rejects.append({"reason":rejection,"match_reason":reason,"origins":item["origins"]})
+        detail = {"reason":rejection,"match_reason":reason,"origins":item["origins"]}
+        if rejection == "player_identity_unconfirmed":
+            detail["identity_failure"] = explain(row)
+        rejects.append(detail)
 
     eligible_pairs = {(eid, cid) for item, _, ids, *_ in evaluated
                       if not seasonal or item["key"] in targets for eid, cid in ids}
@@ -544,9 +699,6 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
                 profile = profiles.get((tour,cid),{})
                 evidence = {"method":confirmed_method, "source_player":source,
                             "matches":sorted(set(identity.witnesses[(eid,cid)]))}
-                if confirmed_method == "exact_normalized_name_dob_country":
-                    evidence["profile"] = {"name":source["name"], "dob":profile["dob"],
-                                           "country":profile["country"]}
                 wikidata = source.get("wikidata")
                 if seasonal and wikidata and profile.get("wikidata") == wikidata:
                     evidence["corroborating_wikidata"] = wikidata
@@ -562,6 +714,9 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
     major_directions, swap_diagnostics, matched_identity = Counter(), Counter(), Counter()
     major_by_family = defaultdict(Counter)
     service_evidence = Counter()
+    winner_counts = defaultdict(Counter)
+    sample_candidates = []
+    identity_failures = defaultdict(Counter)
     blocked=defaultdict(set)
     candidates=[]
     for item,m,ids,old_exact,rule,reason,pool_size in evaluated:
@@ -584,6 +739,8 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
             if seasonal:
                 family = source_family(item["origins"][0])
                 by_family[family]["matched_unique_primary_origin"] += 1
+                orientation = "winner_p1" if str(m.winner_id)==str(m.player1_id) else "winner_p2"
+                winner_counts[orientation]["matched"] += 1
                 for eid, cid in ids:
                     matched_identity[method(eid, cid, mid)] += 1
                 if item["key"] in recovered_keys:
@@ -607,8 +764,9 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
                     major_directions.update(direction)
                     major_by_family[family].update(direction)
                     by_family[family]["large_conflict_unique_primary_origin"] += 1
-                    orientation = "winner_p1" if str(m.winner_id)==str(m.player1_id) else "winner_p2"
+                    winner_counts[orientation]["large_conflicts"] += 1
                     swap_diagnostics[f"{orientation}:{rule}:{swap}"] += 1
+                    sample_candidates.append(major_sample(m,incoming,major,family,orientation,rule,item["origins"]))
                     if any(k.endswith(("_service_points_won", "_service_points_won_n",
                                        "_service_points_total", "_service_points_total_n")) for k in major):
                         outcome = service_orientation_evidence(m, incoming)
@@ -622,7 +780,10 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
                 continue
             candidates.append((item,m,ids,season,rule,new))
             continue
-        rejects.append({"reason":reason,"origins":item["origins"]})
+        detail = {"reason":reason,"origins":item["origins"]}
+        if seasonal and reason == "player_identity_unconfirmed":
+            detail["identity_failure"] = explain(r, ids, mid)
+        rejects.append(detail)
     for eid,matches in blocked.items():
         mapping=table[(namespace,eid)]
         table[(namespace,eid)]={**mapping,"status":"quarantine","evidence":{
@@ -649,7 +810,9 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
         by_season[Path(reject["origins"][0]["file"]).stem[-4:]]["quarantine"]+=1
         if seasonal and reject["reason"] == "player_identity_unconfirmed":
             for origin in reject["origins"]:
-                by_family[source_family(origin)]["identity_unconfirmed_rows"] += 1
+                family = source_family(origin)
+                by_family[family]["identity_unconfirmed_rows"] += 1
+                identity_failures[family][reject.get("identity_failure", "unresolved")] += 1
     counts.update({"matched":sum(rules.values()),"new_stat_values":sum(fields.values()),
                    "staged_matches":len(selected),"quarantined_matches":len(rejects)})
     counts.setdefault("conflict_matches",0)
@@ -693,9 +856,44 @@ def pilot_plan(root, history, paths, manifest, existing, wave, *, profiles_path=
                                             for eid,v in bio[0].items()),
                     "verified_id_endpoints_for_missing_name_matches":len(cache),
                     "verified_id_endpoints":sum(bool(v) for v in cache.values())}
+        # The four requested reasons plus an honest residual reconcile exactly
+        # to the same existing raw-row rejection population. This never changes
+        # the denominator, gate or quarantine reason.
+        breakdown = {family:{reason:identity_failures[family][reason] for reason in IDENTITY_REASONS}
+                     for family in sorted(by_family)}
+        if any(sum(reasons.values()) != by_family[family]["identity_unconfirmed_rows"]
+               for family,reasons in breakdown.items()):
+            raise ValueError("identity_diagnostic_family_count_mismatch")
+        if sum(sum(v.values()) for v in breakdown.values()) != counts["player_identity_unconfirmed_rows"]:
+            raise ValueError("identity_diagnostic_total_count_mismatch")
+        by_winner = {}
+        for orientation in ("winner_p1","winner_p2"):
+            n = winner_counts[orientation]["matched"]
+            c = winner_counts[orientation]["large_conflicts"]
+            by_winner[orientation] = {"matched":n,"large_conflicts":c,
+                                     "large_conflict_ratio":c/n if n else None}
+        if (sum(v["matched"] for v in by_winner.values()) != matched_count
+                or sum(v["large_conflicts"] for v in by_winner.values()) != large_count):
+            raise ValueError("winner_diagnostic_count_mismatch")
+        samples, private_samples = select_major_conflict_samples(sample_candidates)
+        report["private_major_conflict_samples"] = private_samples
         report.update({"quality_gate":season_quality_gate(counts),
                        "identity_unconfirmed_row_ratio":counts["player_identity_unconfirmed_rows"] / raw if raw else None,
                        "season_diagnostics":{"by_source_family":dict(by_family),
+                                             "identity_evidence_scope":{"archive_years":[2016,2026],
+                                                 "tour":tour,"source_files":len(evidence_paths),
+                                                 "raw_rows":evidence_counts["raw_rows"],
+                                                 "unique_source_rows":len(complete),
+                                                 "rejected_source_groups":len(evidence_rejects),
+                                                 "canonical_years":years,
+                                                 "a_witness_matches":len({v[0] for ws in identity.witnesses.values() for v in ws}),
+                                                 "profile_dob_is_independent_evidence":False},
+                                             "identity_unconfirmed_by_family_and_reason":breakdown,
+                                             "identity_reason_precedence":list(IDENTITY_REASONS),
+                                             "missing_in_cdb_evidence_definition":"no observed canonical name/ID evidence; not proof of player absence",
+                                             "major_conflicts_by_winner":by_winner,
+                                             "major_conflict_sample_count":len(samples),
+                                             "major_conflict_samples":samples,
                                              "major_field_direction":dict(major_directions),
                                              "major_field_direction_by_family":dict(major_by_family),
                                              "swap_counterfactual":dict(swap_diagnostics),

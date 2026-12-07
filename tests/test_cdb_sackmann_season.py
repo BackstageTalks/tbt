@@ -200,28 +200,32 @@ def test_season_stage_requires_independent_history_for_both_sides(tour, year, tm
     import recover_cdb_opponent_service_rates as recovery
 
     targets = stage.selected_source_files(tmp_path, stage.season_scope(tour, year))
-    def make(match_id, tournament, e1, e2):
+    def make(match_id, tournament, e1, e2, season_year):
         names = [f"Player {p}" for p in (e1, e2)]
         r = {"winner_name": names[0], "loser_name": names[1], "winner_id": e1, "loser_id": e2,
-             "tourney_id": tournament, "tourney_date": f"{year}-01-01", "round": "F",
+             "tourney_id": tournament, "tourney_date": f"{season_year}-01-01", "round": "F",
              "best_of": "3", "score": "6-2 6-1"}
         item = {"row": r, "key": (tour, tournament, match_id),
-                "origins": [{"file": targets[0].relative_to(tmp_path).as_posix()}]}
+                "origins": [{"file": f"{tour}/{tour}_matches_{season_year}.csv"}]}
         m = SimpleNamespace(match_id=match_id, tour=tour, winner_id="c"+e1,
                             player1_id="c"+e1, player2_id="c"+e2, player1_name=names[0],
-                            player2_name=names[1], scheduled_at=datetime(year, 1, 2, tzinfo=timezone.utc),
+                            player2_name=names[1], scheduled_at=datetime(season_year, 1, 2, tzinfo=timezone.utc),
                             round_name="F", best_of=3, stats={})
         return item, m
 
-    fixtures = [make("target","t0","11","22"), make("w1","t1","11","33"),
-                make("w2","t2","11","44"), make("w3","t3","22","55"),
-                make("w4","t4","22","66")]
-    monkeypatch.setattr(stage, "read_sources", lambda root, paths, manifest:
-                        ([fixtures[0][0]] if paths == targets else [f[0] for f in fixtures],
-                         [], Counter(raw_rows=1 if paths == targets else len(fixtures))))
+    fixtures = [make("target","t0","11","22",year), make("w1","t1","11","33",2016),
+                make("w2","t2","11","44",2017), make("w3","t3","22","55",2018),
+                make("w4","t4","22","66",2019)]
+    def read(root, paths, manifest):
+        if paths == targets:
+            return [fixtures[0][0]], [], Counter(raw_rows=1)
+        assert paths == [p for p in stage.source_files(root) if p.parent.name == tour]
+        return [f[0] for f in fixtures], [], Counter(raw_rows=len(fixtures))
+    monkeypatch.setattr(stage, "read_sources", read)
     monkeypatch.setattr(stage, "read_players", lambda *args: {})
-    monkeypatch.setattr(stage, "relevant_years", lambda *args: [year])
-    monkeypatch.setattr("tbt.data.history_snapshot.load_partitions", lambda *args, **kw: [f[1] for f in fixtures])
+    monkeypatch.setattr(stage, "relevant_years", lambda *args: [2016,2017,2018,2019,year])
+    monkeypatch.setattr("tbt.data.history_snapshot.load_partitions", lambda *args, **kw:
+                        [f[1] for f in fixtures if f[1].scheduled_at.year in kw["years"]])
     monkeypatch.setattr(stage, "canonical_score", lambda *args: ((6, 2), (6, 1)))
     monkeypatch.setattr(waves, "compare_evidence", lambda *args: ("A", "exact_set_games"))
     monkeypatch.setattr(waves, "identity_quarantined", lambda m: False)
@@ -231,11 +235,14 @@ def test_season_stage_requires_independent_history_for_both_sides(tour, year, tm
     selected, _, _, report = waves.pilot_plan(tmp_path, tmp_path, targets, {}, [], scope)
     assert [r["match_id"] for r in selected] == ["target"]
     assert report["counts"]["player_identity_unconfirmed_rows"] == 0
+    assert report["season_diagnostics"]["identity_evidence_scope"]["a_witness_matches"] == 5
+    assert report["season_diagnostics"]["major_conflicts_by_winner"]["winner_p1"]["matched"] == 1
     fixtures.pop()  # Target + one match is not independent history for player 22.
     selected, _, rejects, report = waves.pilot_plan(tmp_path, tmp_path, targets, {}, [], scope)
     assert not selected
     assert rejects[0]["reason"] == "player_identity_unconfirmed"
     assert report["counts"]["player_identity_unconfirmed_rows"] == 1
+    assert report["season_diagnostics"]["identity_unconfirmed_by_family_and_reason"]["main"]["insufficient_independent_witnesses"] == 1
 
 
 @pytest.mark.parametrize("tour", ["atp", "wta"])
@@ -255,17 +262,25 @@ def test_profile_identity_is_strict_and_bidirectional(tour):
         bio = biographic_candidates(tour, players, profiles)
         return identity_method(identity, tour, players, profiles, observed, bio, "e", "c", "target")
 
-    assert method() == "exact_normalized_name_dob_country"
+    # A perfect DOB/name/country match may come from the same Sackmann archive.
+    # It nominates a candidate, but cannot independently confirm it.
+    assert method() is None
+    witnesses = [("w1","t1",[("e","c"),("x","cx")]),
+                 ("w2","t2",[("e","c"),("y","cy")])]
+    assert method(history=witnesses) == "independent_match_history"
+    assert method(history=witnesses[:1]) is None
     assert method(observed={}) is None
     for key, wrong in (("dob", "2000-01-03"), ("country", "CZE"), ("hand", "L"), ("name", "")):
         assert method(players={(tour, "e"): {**source[tour, "e"], key:wrong}}) is None
-    assert method(players={**source, (tour,"alias"):source[tour,"e"]}) is None
-    assert method(profiles={**profile, (tour,"other"):profile[tour,"c"]}) is None
-    assert method(held={"c"}) is None
+    assert method(players={**source, (tour,"alias"):source[tour,"e"]}, history=witnesses) is None
+    assert method(profiles={**profile, (tour,"other"):profile[tour,"c"]}, history=witnesses) is None
+    assert method(held={"c"}, history=witnesses) is None
+    assert method(players={(tour,"e"):{**source[tour,"e"],"dob":"2000-01-03"}},
+                  history=witnesses) is None
     owner = {(ns,"other"): {"status":"confirmed", "cdb_player_id":"c", "evidence":{}}}
-    assert method(table=owner) is None
-    assert method(history=[("other-match","t",[("e","wrong"),("opponent","x")])]) is None
-    assert method(history=[("other-match","t",[("alias","c"),("opponent","x")])]) is None
+    assert method(table=owner, history=witnesses) is None
+    assert method(history=witnesses+[("other-match","t",[("e","wrong"),("opponent","x")])]) is None
+    assert method(history=witnesses+[("other-match","t",[("alias","c"),("opponent","x")])]) is None
 
 
 def test_season_gate_keeps_both_limits_strict():
@@ -310,7 +325,7 @@ def test_season_publisher_rejects_identity_gate_independently(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("family_index", [0, 1], ids=["ATP-main", "ATP-qual-chall"])
-def test_season_verified_profile_id_pair_recovers_name_mismatch(family_index, tmp_path, monkeypatch):
+def test_season_history_verified_id_pair_recovers_name_mismatch(family_index, tmp_path, monkeypatch):
     from collections import Counter
     from datetime import datetime, timezone
     import json
@@ -336,22 +351,50 @@ def test_season_verified_profile_id_pair_recovers_name_mismatch(family_index, tm
                           "c2":{"tour":"ATP", "name":"Beta Player","birth_date":"2001-02-02","country_code":"CZ","hand":"R"}}}
     profiles.write_text(json.dumps(payload))
     canonical = [match]
-    monkeypatch.setattr(stage, "read_sources", lambda *args: ([item], [], Counter(raw_rows=1)))
+    history_rows = []
+    def read(root, paths, manifest):
+        rows = [item] if paths == targets else [item,*history_rows]
+        return rows, [], Counter(raw_rows=len(rows))
+    monkeypatch.setattr(stage, "read_sources", read)
     monkeypatch.setattr(stage, "read_players", lambda *args: source)
-    monkeypatch.setattr(stage, "relevant_years", lambda *args: [2025])
-    monkeypatch.setattr("tbt.data.history_snapshot.load_partitions", lambda *args, **kw: canonical)
+    monkeypatch.setattr(stage, "relevant_years", lambda *args: [2017,2018,2025])
+    monkeypatch.setattr("tbt.data.history_snapshot.load_partitions", lambda *args, **kw:
+                        [m for m in canonical if m.scheduled_at.year in kw["years"]])
     monkeypatch.setattr(recovery, "_storage", lambda m: {"id":m.match_id})
     def run(existing=()):
         return waves.pilot_plan(tmp_path,tmp_path,targets,{},existing,"season-atp-2025",profiles_path=profiles)
 
+    # Profile/DOB matches alone must not recover a fixture.
+    selected, table, rejects, report = run()
+    assert not selected and not table
+    assert report["counts"]["player_identity_unconfirmed_rows"] == 1
+    # Independent old exact-name matches, two tournaments/opponents each.
+    for eid,cid,name in (("e1","c1","Alpha Player"),("e2","c2","Beta Player")):
+        for i,yr in enumerate((2017,2018),1):
+            mid = f"witness-{eid}-{i}"
+            opponent = f"opponent-{eid}-{i}"
+            opponent_name = f"Historical {eid} Player {i}"
+            witness_row = {**row,"winner_name":name,"loser_name":opponent_name,
+                           "winner_id":eid,"loser_id":opponent,
+                           "tourney_id":mid,"tourney_date":f"{yr}-01-01"}
+            history_rows.append({"row":witness_row,"key":("atp",mid,"1"),
+                                 "origins":[{"file":f"atp/atp_matches_{yr}.csv"}]})
+            canonical.append(MatchRecord(match_id=mid,tour="atp",
+                             scheduled_at=datetime(yr,1,2,tzinfo=timezone.utc),
+                             player1_id=cid,player1_name=name,
+                             player2_id="c-"+opponent,player2_name=opponent_name,
+                             winner_id=cid,round_name="F",status="finished",best_of=3,
+                             stats={"p1_set1_games":6,"p2_set1_games":2,
+                                    "p1_set2_games":6,"p2_set2_games":1}))
     selected, table, rejects, report = run()
     assert [r["match_id"] for r in selected] == ["fixture"]
     assert selected[0]["additions"] == {"p1_aces":1,"p2_aces":5}
     assert report["season_diagnostics"]["id_pair_recovery"]["id_pair_matched"] == 1
     assert report["season_diagnostics"]["id_pair_recovery"]["id_pair_new_stat_values"] == 2
     assert report["counts"]["player_identity_unconfirmed_rows"] == 0
-    assert {e["evidence"]["method"] for e in table} == {"exact_normalized_name_dob_country"}
-    assert all(not e["evidence"]["matches"] for e in table)
+    assert {e["evidence"]["method"] for e in table} == {"independent_match_history"}
+    assert all(len(e["evidence"]["matches"]) == 2 for e in table)
+    assert all("fixture" not in {v[0] for v in e["evidence"]["matches"]} for e in table)
     # A held canonical ID cannot be rescued through a different alias.
     hold = {"source":"sackmann:atp","external_player_id":"old","cdb_player_id":"c1",
             "status":"quarantine","evidence":{"large_conflict_matches":["prior"]}}
@@ -426,3 +469,63 @@ def test_provider_set_evidence_can_corroborate_reverse_but_never_write():
     raw["_tbt_statistics_by_set"]["sets"]["2"] = period
     raw["_tbt_event_identity"]["home"] = "different"
     assert service_orientation_evidence(match,incoming) == "provider_identity_mismatch"
+
+
+def test_identity_failure_reasons_and_precedence():
+    from collections import defaultdict
+    from cdb_sackmann_waves import MatchHistoryIdentity, identity_name_index, row_identity_failure
+    known = {("atp","a"):{"alpha player"}, ("atp","b"):{"same player"},
+             ("atp","c"):{"same player"}, ("wta","x"):{"other tour"}}
+    bio = defaultdict(set), defaultdict(set)
+    identity = MatchHistoryIdentity("sackmann:atp",{},set())
+    names = identity_name_index("atp",known,{})
+    def explain(*endpoints):
+        return row_identity_failure(identity,"atp",{},{},known,bio,names,endpoints,"target")
+    assert explain(("e","Unseen Player",None)) == "missing_in_cdb_evidence"
+    assert explain(("e","Other Tour",None)) == "missing_in_cdb_evidence"
+    assert explain(("e","Same Player",None)) == "ambiguous_name"
+    assert explain(("e","Alpha Player","a")) == "insufficient_independent_witnesses"
+    assert explain(("","",None)) == "unresolved"
+    identity.observe("w1","t1",[("e","a"),("x","cx")])
+    identity.observe("w2","t2",[("e","different"),("y","cy")])
+    assert explain(("e","Alpha Player","a"),("f","Unseen Player",None)) == "conflict"
+
+
+def test_samples_distinct_stratified_and_public_projection_hides_real_ids():
+    import json
+    from cdb_sackmann_csv_stage import public_summary
+    from cdb_sackmann_waves import select_major_conflict_samples
+    records = []
+    for i in range(32):
+        records.append({"match_id":f"private-match-{i}","provider_event_id":f"private-event-{i}",
+                        "source_family":("main","qual_chall","futures")[i%3],
+                        "winner_side":("winner_p1","winner_p2")[i%2],"rule":"A",
+                        "origins":[{"file":"private-file","row":i}],
+                        "canonical_statistics_provenance":{"event_id":"private-origin"},
+                        "fields":[{"field":"p1_"+("aces" if i<16 else "double_faults"),
+                                   "cdb_value":9,"sackmann_value":1}],"verdict":"unresolved"})
+    public, private = select_major_conflict_samples(records)
+    assert len(public) == len(private) == 20
+    assert len({v["match_id"] for v in private}) == 20
+    assert sum(v["field"]=="p1_aces" for v in public) == 10
+    assert sum(v["field"]=="p1_double_faults" for v in public) == 10
+    assert {v["winner_side"] for v in public} == {"winner_p1","winner_p2"}
+    assert {v["source_family"] for v in public} == {"main","qual_chall","futures"}
+    assert public[0]["event_id"] == private[0]["sample_id"] == "sample-001"
+    assert select_major_conflict_samples(list(reversed(records))) == (public,private)
+    summary = public_summary({"private_major_conflict_samples":private,
+                              "season_diagnostics":{"major_conflict_samples":public}})
+    assert "private-" not in json.dumps(summary)
+    assert len(select_major_conflict_samples(records[:2])[0]) == 2
+
+
+def test_major_sample_redacts_invalid_non_numeric_values():
+    from types import SimpleNamespace
+    from cdb_sackmann_waves import major_sample, select_major_conflict_samples
+    m = SimpleNamespace(match_id="private-match",stats={"p1_aces":"private-raw"},
+                        provider_payload={"event_id":"123"})
+    record = major_sample(m,{"p1_aces":5},{"p1_aces"},"main","winner_p1","A",[])
+    public,private = select_major_conflict_samples([record])
+    assert public[0]["cdb_value"] is None
+    assert public[0]["sackmann_value"] == 5
+    assert private[0]["provider_event_id"] == "123"
