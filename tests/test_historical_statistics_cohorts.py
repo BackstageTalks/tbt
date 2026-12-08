@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
-from historical_statistics_cohorts import allowance, batch_limit, choose, deadline, family, keys, measure
+from historical_statistics_cohorts import allowance, batch_limit, choose, collectable, deadline, family, keys, measure
 from tbt.services.statistics_gapfill import identity_quarantined
 
 UTC = timezone.utc
@@ -271,3 +271,10 @@ def test_current_season_precedes_higher_yield_older_season():
     assert choose(counts, state, set(), NOW) == "serve:atp:2026"
     # Tier order is unchanged: serve before break points, tour before lower levels.
     assert choose(counts, state, {"serve:atp:2026"}, NOW) == "serve:atp:2022"
+
+
+def test_break_point_cohorts_are_not_collected():
+    from historical_statistics_cohorts import collectable
+    counts = {"bp:atp:2026": 500, "serve:atp:2020": 3}
+    assert choose(collectable(counts), {}, set(), NOW) == "serve:atp:2020"
+    assert choose(collectable({"bp:atp:2026": 500}), {}, set(), NOW) is None
