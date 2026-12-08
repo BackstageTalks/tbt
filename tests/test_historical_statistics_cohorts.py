@@ -101,6 +101,9 @@ def test_issued_or_new_precedes_other_primary_targets():
 
 def test_hourly_controller_runs_readback_batches_and_restores_primary(tmp_path, monkeypatch):
     import json
+    import historical_statistics_cohorts
+    # Exercise the optional break-point path explicitly; it is disabled by default.
+    monkeypatch.setattr(historical_statistics_cohorts, "COLLECT_BREAK_POINTS", True)
     from unittest.mock import MagicMock
     from azure.core.exceptions import ResourceNotFoundError
     from tbt.services import media_storage
