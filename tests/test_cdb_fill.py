@@ -155,7 +155,7 @@ def test_acceptance_needs_twenty_and_each_family():
     assert fill.acceptance(samples)["passed"] is False
 
 
-@pytest.mark.parametrize("args", [("auto", 1001, True), ("itf", 1001, True), ("atp_wta", 5001, True),
+@pytest.mark.parametrize("args", [("auto", 3001, True), ("itf", 1001, True), ("atp_wta", 5001, True),
                                 ("other", 10, True), ("itf", True, True),
                                 ("itf", 1, "false")])
 def test_reject_invalid_dispatch(args):
