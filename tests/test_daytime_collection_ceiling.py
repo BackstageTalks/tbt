@@ -17,11 +17,11 @@ def test_history_and_itf_share_stage_with_refresh():
 
     now = datetime(2026, 12, 8, 11, tzinfo=BRATISLAVA)
     ledger, _ = calculate(None, "refresh", 3000, now=now)
-    ledger, _ = calculate(ledger, "history", 2699, now=now)
-    ledger, _ = calculate(ledger, "itf", 1, now=now)
+    ledger, _ = calculate(ledger, "history", 2699, staged=True, now=now)
+    ledger, _ = calculate(ledger, "itf", 1, staged=True, now=now)
     for purpose in ("history", "itf"):
         with pytest.raises(SharedBudgetExhausted):
-            calculate(ledger, purpose, 1, now=now)
+            calculate(ledger, purpose, 1, staged=True, now=now)
     ledger, _ = calculate(ledger, "refresh", 1, now=now)
-    _, result = calculate(ledger, "history", 959, now=now.replace(hour=12))
+    _, result = calculate(ledger, "history", 959, staged=True, now=now.replace(hour=12))
     assert result["global_spent"] == 6660

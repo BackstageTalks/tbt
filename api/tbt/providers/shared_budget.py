@@ -195,7 +195,7 @@ def _decode_ledger(entity):
 
 
 def calculate(ledger: dict | None, purpose: str, requested: int = 1,
-              *, now: datetime | None = None) -> tuple[dict, dict]:
+              *, now: datetime | None = None, staged: bool = False) -> tuple[dict, dict]:
     """Pure reservation planning; no paid API or storage requests."""
     instant = now or datetime.now(timezone.utc)
     if instant.tzinfo is None:
@@ -220,7 +220,7 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
         phase = history_window(instant)
         if phase == "protected":
             raise SharedBudgetExhausted("Historical collection is outside its permitted window")
-        if phase == "day" and before["global_spent"] + requested > daytime_collection_ceiling(instant):
+        if staged and phase == "day" and before["global_spent"] + requested > daytime_collection_ceiling(instant):
             raise SharedBudgetExhausted("Daytime history hourly allocation exhausted")
         if phase == "night" and before["spent"]["history"] + requested > NIGHT_HISTORY_CAP:
             # The same ETag transaction guards every history caller, including
@@ -247,7 +247,8 @@ def _conflict(exc: Exception) -> bool:
 
 
 def reserve(purpose: str, requested: int = 1, *, now: datetime | None = None,
-            table: Any = None, paced: bool | None = None, pace_table: Any = None) -> dict:
+            table: Any = None, paced: bool | None = None, pace_table: Any = None,
+            staged: bool = False) -> dict:
     """Atomic reservation in the same durable store used by BlinQ admin.
 
     Table may be injected in tests. Retries only on optimistic write races,
@@ -297,7 +298,7 @@ def reserve(purpose: str, requested: int = 1, *, now: datetime | None = None,
             entity = None
         try:
             ledger = _decode_ledger(entity) if entity is not None else None
-            new_ledger, result = calculate(ledger, purpose, requested, now=now)
+            new_ledger, result = calculate(ledger, purpose, requested, now=now, staged=staged)
             updated = {"PartitionKey": PARTITION, "RowKey": ROW,
                        "payload": json.dumps(new_ledger, separators=(",", ":"))}
             if entity is None:
@@ -396,11 +397,14 @@ class HttpReservation:
         try:
             # A distributed pace denial must never count as a paid attempt.
             # Wait only for the server-provided short slot and re-reserve.
+            purpose = "itf" if self.purpose == "history" and ITF_CANDIDATE.get() else self.purpose
+            if purpose in {"history", "itf"} and os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
+                purpose = "cdb_auto_" + purpose
             for pace_retry in range(24):
                 response = self._http.post(
                     self.endpoint,
                     headers={"X-Blinq-Worker-Token": self.token},
-                    json={"purpose": "itf" if self.purpose == "history" and ITF_CANDIDATE.get() else self.purpose, "requests": 1},
+                    json={"purpose": purpose, "requests": 1},
                 )
                 if response.status_code == 429:
                     try:
