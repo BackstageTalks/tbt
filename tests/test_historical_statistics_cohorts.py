@@ -263,3 +263,11 @@ def test_historical_main_produces_verified_empty_queue_receipt(tmp_path, monkeyp
     assert receipt["attempts"] == 0 and receipt["phases"] == {}
     assert receipt["remaining"] == 5000
     assert "no_ready_historical_cohort" in capsys.readouterr().out
+
+
+def test_current_season_precedes_higher_yield_older_season():
+    counts = {"serve:atp:2022": 50, "serve:atp:2026": 50, "bp:atp:2026": 9}
+    state = {"serve:atp:2022": {"yield": 8.0}, "serve:atp:2026": {"yield": 1.0}}
+    assert choose(counts, state, set(), NOW) == "serve:atp:2026"
+    # Tier order is unchanged: serve before break points, tour before lower levels.
+    assert choose(counts, state, {"serve:atp:2026"}, NOW) == "serve:atp:2022"

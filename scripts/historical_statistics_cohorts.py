@@ -93,7 +93,10 @@ def choose(counts, state, visited, now):
     def rank(key):
         kind, level, year = key.split(":")
         tier = (0 if kind == "serve" else 1) if level in ("atp", "wta") else 2
-        return tier, -(state.get(key, {}).get("yield") or 0), -int(year), level
+        # Owner priority (2026-12-08): the current season is collected first
+        # within each tier; older seasons keep the yield-then-recency order.
+        current = 0 if int(year) == now.year else 1
+        return tier, current, -(state.get(key, {}).get("yield") or 0), -int(year), level
     for key in sorted(counts, key=rank):
         until = state.get(key, {}).get("cooldown_until")
         if counts[key] and key not in visited and (not until or datetime.fromisoformat(until) <= now):
