@@ -667,10 +667,10 @@ def main():
     args = parser.parse_args()
     auto = os.getenv("BLINQ_CDB_FILL_AUTO") == "1"
     if auto and (not args.targeted_statistics or args.mode != "statistics" or
-                 not 1 <= args.max_requests <= 600 or
+                 not 1 <= args.max_requests <= 3000 or
                  not os.getenv("BLINQ_SHARED_API_BUDGET_URL") or
                  os.getenv("BLINQ_SHARED_API_BUDGET_PURPOSE") != "history"):
-        parser.error("Auto requires shared history reservations and a targeted statistics cap of 1..600")
+        parser.error("Auto requires shared history reservations and a targeted statistics cap of 1..3000")
     if args.targeted_statistics and args.mode != "statistics":
         parser.error("--targeted-statistics requires statistics mode")
     if args.target_tour and (args.mode != "statistics" or not args.targeted_statistics):
