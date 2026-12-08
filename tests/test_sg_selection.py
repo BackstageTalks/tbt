@@ -210,3 +210,10 @@ def test_sets_suspension_is_owner_gated(monkeypatch):
     cards, report = select_sg_picks(rows, pred, now=now)
     assert {c["market"] for c in cards} == {"games"}
     assert report["sets_suspended"] is True
+    # Suspended SETS stay out of the published cards but remain available,
+    # flagged shadow-only and with their own confidence floor, for shadow.
+    shadow = report["shadow_only_candidates"]
+    assert shadow and {c["market"] for c in shadow} == {"sets"}
+    assert all(c["shadow_only"] is True and "projection_score" not in c for c in shadow)
+    assert report["adaptive_confidence_floor"]["sets"] is not None
+    assert report["shadow_only_selected"]["sets"] == len(shadow)

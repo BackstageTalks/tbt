@@ -2028,6 +2028,7 @@ def main():
     ace_winner_report = None
     fortuna_attachment_report = None
     sg_picks = []
+    sg_shadow_only = []
     sg_report = None
     doubles_picks = []
     doubles_report = None
@@ -2659,6 +2660,9 @@ def main():
                 bookmaker_lines_by_event if projection_odds_cap else None
             ),
         )
+        # Suspended SETS/GAMES selections are shadow-only: priced with the
+        # published cards, then split off before any feed or publication.
+        sg_shadow_only = list((sg_report or {}).pop("shadow_only_candidates", []) or [])
         projection_odds_report["discovery"] = projection_discovery_report
         # Aces line-first candidate (PR #1798): virtual Shadow-testing rows only.
         # Reuses already captured Prop-Line offers and the RapidAPI cache
@@ -2689,7 +2693,7 @@ def main():
                 }
         if (projection_odds_cap or prop_market_payloads) and (ace_picks or sg_picks):
             ace_picks, sg_picks, attachment_report = enrich_projection_odds(
-                provider, ace_picks, sg_picks,
+                provider, ace_picks, sg_picks + sg_shadow_only,
                 max_events=projection_odds_cap, provider_id=1,
                 prefetched_payloads=projection_market_cache,
                 prefetched_at=projection_market_capture_times,
@@ -2697,6 +2701,8 @@ def main():
             )
             projection_odds_report.update(attachment_report)
             projection_odds_report["discovery"] = projection_discovery_report
+            sg_shadow_only = [row for row in sg_picks if row.get("shadow_only")]
+            sg_picks = [row for row in sg_picks if not row.get("shadow_only")]
         # Nightly quote read is optional and free: it must never reselect
         # matches, overwrite live API prices or mutate frozen issued cards.
         # Its only eligible use is exact pre-start player Aces O/U at the
@@ -3042,7 +3048,8 @@ def main():
                 print(json.dumps({"warning":"weather_shadow_failed","type":type(exc).__name__}),flush=True)
         _point_shadow_after_offer(upcoming, predictions, challenger_predictions, model_dir / "model.joblib",
                                   candidate_dir / "model.joblib", matches,
-                                  (feed.get("sg_picks", []), sg_picks, projection_market_cache, prop_market_payloads,
+                                  (feed.get("sg_picks", []) + sg_shadow_only, sg_picks + sg_shadow_only,
+                                   projection_market_cache, prop_market_payloads,
                                    (sg_report or {}).get("adaptive_confidence_floor", {}))
                                   if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather)
     refresh_report = {

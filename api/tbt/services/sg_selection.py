@@ -526,10 +526,9 @@ def select_sg_picks(
                     by_market["games"].append(card)
                     break
 
-    if games_suspended():
-        by_market["games"] = []
-    if sets_suspended():
-        by_market["sets"] = []
+    # A suspended market is not published, but it keeps its exact selection so
+    # the shadow evaluator can still freeze and settle comparable predictions.
+    suspended_markets = {m for m, off in (("games", games_suspended()), ("sets", sets_suspended())) if off}
 
     for market in by_market:
         by_market[market].sort(
@@ -557,7 +556,15 @@ def select_sg_picks(
         applied_floors[market] = None if floor is None else float(floor)
         tier_counts_by_market[market] = counts
 
-    combined = selected_by_market["sets"] + selected_by_market["games"]
+    shadow_only = [
+        dict(row, shadow_only=True)
+        for market in ("sets", "games") if market in suspended_markets
+        for row in selected_by_market[market]
+    ]
+    for row in shadow_only:
+        row.pop("projection_score", None)
+    combined = [row for market in ("sets", "games") if market not in suspended_markets
+                for row in selected_by_market[market]]
     combined.sort(key=lambda row: float(row.get("projection_score") or 0.0), reverse=True)
     combined = combined[: max(0, int(total_limit))]
     for row in combined:
@@ -598,6 +605,10 @@ def select_sg_picks(
         "games_suspended": games_suspended(),
         "sets_suspended": sets_suspended(),
         "candidate_cards": {market: len(by_market[market]) for market in ("sets", "games")},
+        "shadow_only_selected": {market: sum(r.get("market") == market for r in shadow_only)
+                                 for market in ("sets", "games")},
+        # Popped by the pipeline before any feed is written; never published.
+        "shadow_only_candidates": shadow_only,
         "adaptive_confidence_floor": applied_floors,
         "adaptive_tier_counts": tier_counts_by_market,
         "confidence_caps": {"sets": 0.90, "games": 0.90},
