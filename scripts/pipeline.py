@@ -2691,7 +2691,7 @@ def main():
                     "status": "blocked", "error_type": type(exc).__name__,
                     "detail": str(exc)[:200], "incremental_provider_requests": 0,
                 }
-        if (projection_odds_cap or prop_market_payloads) and (ace_picks or sg_picks):
+        if (projection_odds_cap or prop_market_payloads) and (ace_picks or sg_picks or sg_shadow_only):
             ace_picks, sg_picks, attachment_report = enrich_projection_odds(
                 provider, ace_picks, sg_picks + sg_shadow_only,
                 max_events=projection_odds_cap, provider_id=1,
