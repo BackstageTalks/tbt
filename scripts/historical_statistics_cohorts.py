@@ -89,11 +89,24 @@ def allowance(download, proof, evidence, limit, run_id):
     return headroom(download,limit-paid) if empty or (paid and fields < paid) else 0
 
 
+# Owner decision (2026-12-08): break-point cohorts are not collected. An
+# offline ATP 2010-2022 test showed no accuracy gain over serve/return totals,
+# so the paid quota goes to serve/return/aces/double-fault cohorts only.
+COLLECT_BREAK_POINTS = False
+
+
+def collectable(counts):
+    return {k: v for k, v in counts.items() if COLLECT_BREAK_POINTS or not k.startswith("bp:")}
+
+
 def choose(counts, state, visited, now):
     def rank(key):
         kind, level, year = key.split(":")
         tier = (0 if kind == "serve" else 1) if level in ("atp", "wta") else 2
-        return tier, -(state.get(key, {}).get("yield") or 0), -int(year), level
+        # Owner priority (2026-12-08): the current season is collected first
+        # within each tier; older seasons keep the yield-then-recency order.
+        current = 0 if int(year) == now.year else 1
+        return tier, current, -(state.get(key, {}).get("yield") or 0), -int(year), level
     for key in sorted(counts, key=rank):
         until = state.get(key, {}).get("cooldown_until")
         if counts[key] and key not in visited and (not until or datetime.fromisoformat(until) <= now):
@@ -267,7 +280,7 @@ def main():
             phases.pop("historical_state")
             save()
             while remaining and (stop := deadline(now(),cutoff)):
-                key = choose(counts,state,visited,now())
+                key = choose(collectable(counts),state,visited,now())
                 if key is None:
                     log["exit_reason"] = "no_ready_historical_cohort"
                     log["remaining"] = remaining

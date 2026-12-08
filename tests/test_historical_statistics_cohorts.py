@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
-from historical_statistics_cohorts import allowance, batch_limit, choose, deadline, family, keys, measure
+from historical_statistics_cohorts import allowance, batch_limit, choose, collectable, deadline, family, keys, measure
 from tbt.services.statistics_gapfill import identity_quarantined
 
 UTC = timezone.utc
@@ -101,6 +101,9 @@ def test_issued_or_new_precedes_other_primary_targets():
 
 def test_hourly_controller_runs_readback_batches_and_restores_primary(tmp_path, monkeypatch):
     import json
+    import historical_statistics_cohorts
+    # Exercise the optional break-point path explicitly; it is disabled by default.
+    monkeypatch.setattr(historical_statistics_cohorts, "COLLECT_BREAK_POINTS", True)
     from unittest.mock import MagicMock
     from azure.core.exceptions import ResourceNotFoundError
     from tbt.services import media_storage
@@ -263,3 +266,18 @@ def test_historical_main_produces_verified_empty_queue_receipt(tmp_path, monkeyp
     assert receipt["attempts"] == 0 and receipt["phases"] == {}
     assert receipt["remaining"] == 5000
     assert "no_ready_historical_cohort" in capsys.readouterr().out
+
+
+def test_current_season_precedes_higher_yield_older_season():
+    counts = {"serve:atp:2022": 50, "serve:atp:2026": 50, "bp:atp:2026": 9}
+    state = {"serve:atp:2022": {"yield": 8.0}, "serve:atp:2026": {"yield": 1.0}}
+    assert choose(counts, state, set(), NOW) == "serve:atp:2026"
+    # Tier order is unchanged: serve before break points, tour before lower levels.
+    assert choose(counts, state, {"serve:atp:2026"}, NOW) == "serve:atp:2022"
+
+
+def test_break_point_cohorts_are_not_collected():
+    from historical_statistics_cohorts import collectable
+    counts = {"bp:atp:2026": 500, "serve:atp:2020": 3}
+    assert choose(collectable(counts), {}, set(), NOW) == "serve:atp:2020"
+    assert choose(collectable({"bp:atp:2026": 500}), {}, set(), NOW) is None
