@@ -19,6 +19,7 @@ permissions:
   actions: read
 concurrency:
   group: cdb-fill
+  queue: max
   cancel-in-progress: false
 jobs:
   offline-acceptance:
@@ -104,7 +105,7 @@ jobs:
   auto:
     if: github.event_name == 'workflow_dispatch' && inputs.lane == 'auto' && !inputs.dry_run && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     env:
       PYTHONPATH: api:scripts
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
@@ -136,6 +137,7 @@ jobs:
           python - <<'PY'
           import json, os, subprocess
           from datetime import datetime, timezone
+          from tbt.providers.quota_clock import daytime_collection_ceiling
           from api_hourly_evening import collection_window
           from c046_morning_evidence import read_morning_publication
           def get(url):
@@ -145,7 +147,7 @@ jobs:
           created = get(f"repos/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}")["created_at"]
           window = collection_window(datetime.fromisoformat(created.replace("Z", "+00:00")))
           if window and window == collection_window(now) and (
-              window.phase == "night" or read_morning_publication(now, repo, get)
+              window.phase == "night" or (daytime_collection_ceiling(now) > 0 and read_morning_publication(now, repo, get))
           ):
               with open(os.environ["GITHUB_ENV"], "a") as out:
                   print("BLINQ_API_AUTOFILL_STOP_AT_UTC=" + window.cutoff.isoformat(), file=out)
@@ -170,12 +172,24 @@ jobs:
           export BLINQ_API_USAGE_SPOOL="$RUNNER_TEMP/auto-usage.sqlite"
           export CDB_FILL_FEED="$RUNNER_TEMP/feed.json"
           python scripts/verify_primary_pilot_archive.py
+          cutoff=$(date -d "$BLINQ_API_AUTOFILL_STOP_AT_UTC" +%s)
+          wait_seconds=$((cutoff - $(date -u +%s)))
+          if (( wait_seconds <= 0 )); then
+            echo "Collection window closed before lock acquisition." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Leave two hours of the runner's six-hour limit for collection and cleanup.
+          if (( wait_seconds > 14400 )); then wait_seconds=14400; fi
+          python scripts/cdb_global_writer_lock.py acquire --wait-seconds "$wait_seconds"
+          if (( $(date -u +%s) >= cutoff )); then
+            echo "Collection window closed while waiting for the CDB lock." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           curl --silent --show-error --fail --max-time 15 -H "X-Blinq-Worker-Token: $BLINQ_SHARED_API_BUDGET_TOKEN" "$BLINQ_SHARED_API_BUDGET_URL" > "$RUNNER_TEMP/auto-budget.json"
           jq -e '.ok == true and .budget.itf_daily_limit == 1000 and .budget.global_limit == 14500' "$RUNNER_TEMP/auto-budget.json" > /dev/null
           CDB_FILL_OPENING_REMAINING=$(jq -er '.budget.global_remaining | select(type == "number" and . >= 0 and . <= 14500)' "$RUNNER_TEMP/auto-budget.json")
           export CDB_FILL_OPENING_REMAINING
           gh release download tbt-predictions-v1 -R "$TBT_DATA_REPOSITORY" -p feed.json -D "$RUNNER_TEMP"
-          python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200
           python scripts/download_tennis_history.py --mode statistics --targeted-statistics --publish --lookback-days 36500 --max-requests "$MAX_REQUESTS" --data-repository "$TBT_DATA_REPOSITORY"
           python scripts/verify_targeted_statistics.py --data-repository "$TBT_DATA_REPOSITORY"
           root=.cache/tbt/history
