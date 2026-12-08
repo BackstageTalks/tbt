@@ -83,3 +83,12 @@ def budget_notice_window(instant: datetime) -> tuple[datetime, datetime, datetim
     reset = next_provider_reset(instant)
     return (reset - timedelta(minutes=84), reset - timedelta(minutes=79),
             reset - timedelta(minutes=63))
+
+def daytime_collection_ceiling(instant: datetime) -> int:
+    """Cumulative provider-day spending allowed for a daytime history request."""
+    hour = _utc(instant).astimezone(BRATISLAVA).hour
+    if hour < 11:
+        return 0
+    if hour <= 16:
+        return 5700 + (hour - 11) * 960
+    return 10500 + (min(hour, 22) - 16) * 4000 // 6

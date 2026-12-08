@@ -136,6 +136,7 @@ jobs:
           python - <<'PY'
           import json, os, subprocess
           from datetime import datetime, timezone
+          from tbt.providers.quota_clock import daytime_collection_ceiling
           from api_hourly_evening import collection_window
           from c046_morning_evidence import read_morning_publication
           def get(url):
@@ -145,7 +146,7 @@ jobs:
           created = get(f"repos/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}")["created_at"]
           window = collection_window(datetime.fromisoformat(created.replace("Z", "+00:00")))
           if window and window == collection_window(now) and (
-              window.phase == "night" or read_morning_publication(now, repo, get)
+              window.phase == "night" or (daytime_collection_ceiling(now) > 0 and read_morning_publication(now, repo, get))
           ):
               with open(os.environ["GITHUB_ENV"], "a") as out:
                   print("BLINQ_API_AUTOFILL_STOP_AT_UTC=" + window.cutoff.isoformat(), file=out)

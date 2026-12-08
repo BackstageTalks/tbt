@@ -18,7 +18,7 @@ from typing import Any
 from .budget import RequestBudgetExceeded
 from .quota_clock import (
     BRATISLAVA, NIGHT_HISTORY_CAP, PROVIDER_BUDGET_WINDOW, PROVIDER_RESET_UTC,
-    ROLLOVER_STOP_BEFORE, history_window, next_provider_reset, provider_day_start,
+    ROLLOVER_STOP_BEFORE, daytime_collection_ceiling, history_window, next_provider_reset, provider_day_start,
     rollover_pause, rollover_pause_message,
 )
 
@@ -220,6 +220,8 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
         phase = history_window(instant)
         if phase == "protected":
             raise SharedBudgetExhausted("Historical collection is outside its permitted window")
+        if phase == "day" and before["global_spent"] + requested > daytime_collection_ceiling(instant):
+            raise SharedBudgetExhausted("Daytime history hourly allocation exhausted")
         if phase == "night" and before["spent"]["history"] + requested > NIGHT_HISTORY_CAP:
             # The same ETag transaction guards every history caller, including
             # ITF, retries and separate workflow invocations in this provider day.
