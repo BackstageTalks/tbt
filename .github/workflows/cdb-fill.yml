@@ -53,7 +53,7 @@ jobs:
                   cap = int(cap)
               if isinstance(dry, str) and dry in {"true", "false"}:
                   dry = dry == "true"
-          if lane not in {"auto", "atp_wta", "itf"} or type(cap) is not int or not 1 <= cap <= {"auto": 1000, "itf": 1000, "atp_wta": 5000}[lane] or type(dry) is not bool:
+          if lane not in {"auto", "atp_wta", "itf"} or type(cap) is not int or not 1 <= cap <= {"auto": 3000, "itf": 1000, "atp_wta": 5000}[lane] or type(dry) is not bool:
               raise SystemExit("Invalid cdb-fill inputs")
           if not dry:
               raise SystemExit("Production activation blocked pending real-cache acceptance and review")
@@ -132,7 +132,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$MAX_REQUESTS" =~ ^[1-9][0-9]{0,3}$ && "$MAX_REQUESTS" -le 1000 ]]
+          [[ "$MAX_REQUESTS" =~ ^[1-9][0-9]{0,3}$ && "$MAX_REQUESTS" -le 3000 ]]
           python - <<'PY'
           import json, os, subprocess
           from datetime import datetime, timezone
