@@ -21,3 +21,5 @@ Keep the existing authenticated POST to `https://api.github.com/repos/BackstageT
 ```
 
 Replace overlapping daytime ticks on activation. Verify the next scheduled executions in local time and check the first actual Actions run and usage readback.
+
+Queue overlapping hourly dispatches in the existing cdb-fill concurrency group. Wait for the canonical lock up to four hours or the original window cutoff, whichever is earlier. Refresh budget and feed after acquisition and retain owner-only cleanup. Validate against actual production contention after deployment.
