@@ -3050,7 +3050,8 @@ def main():
                                   candidate_dir / "model.joblib", matches,
                                   (feed.get("sg_picks", []) + sg_shadow_only, sg_picks + sg_shadow_only,
                                    projection_market_cache, prop_market_payloads,
-                                   (sg_report or {}).get("adaptive_confidence_floor", {}))
+                                   {**(sg_report or {}).get("adaptive_confidence_floor", {}),
+                                    **(sg_report or {}).get("shadow_confidence_floor", {})})
                                   if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather)
     refresh_report = {
         "paired_market_shadow_status": paired_market_shadow_status,
