@@ -241,3 +241,11 @@ def test_sets_suspension_is_owner_gated(monkeypatch):
     assert report["adaptive_confidence_floor"]["sets"] is not None
     assert report["shadow_only_selected"]["sets"] == len(shadow)
     assert report["shadow_confidence_floor"] == {"sets": 0.60}
+
+
+def test_matchup_sets_card_keeps_under_consistent():
+    tot = {"estimate": 2.6, "samples": 24, "surface_samples": 8}
+    lng = {"estimate": 0.60, "samples": 24, "surface_samples": 8}
+    card = sg._sets_card(prediction(datetime(2026, 9, 7, tzinfo=timezone.utc)), tot, tot, lng, lng,
+                         best_of=3, baseline_sets=2.3, baseline_long=0.30, mismatch=0.45, tour="atp")
+    assert card is not None and card["pick"] == "Under 2.5 Sets" and card["projection"] < 2.5

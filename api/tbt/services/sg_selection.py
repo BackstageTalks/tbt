@@ -246,6 +246,10 @@ def _sets_card(
     line = 2.5 if best_of == 3 else 3.5
     selection = f"{'Over' if is_over else 'Under'} {line:.1f} Sets"
     expected_sets = (float(p1_total["estimate"]) + float(p2_total["estimate"])) / 2.0
+    if best_of == 3 and mismatch is not None:
+        # Bo3 total sets = 2 + P(3 sets): keep it consistent with the
+        # matchup-adjusted long-match probability that chose the direction.
+        expected_sets = 2.0 + raw_probability
     # Keep the public projection physically possible for the match format.
     expected_sets = max(2.0 if best_of == 3 else 3.0, min(float(best_of), expected_sets))
     # The displayed total and the selected O/U direction must never contradict

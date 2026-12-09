@@ -12,7 +12,7 @@ Zmena:
 - OOS (posledných 30 %): MAE gemov 4,524 → 4,431; Brier 3 sety 0,2004 → 0,1966.
 - Value gate v pipeline: publikovať SETY/GEMY len ak projection_confidence × kurz > 1 (report `sg_value_gate_dropped`). Shadow bez zmeny.
 
-Testy: tests/test_sg_selection.py 10 passed (nový test_matchup_adjust_*; ostatné s identitou koeficientov);
+Testy: tests/test_sg_selection.py 11 passed (aj Bo3 Under konzistencia projekcie) (nový test_matchup_adjust_*; ostatné s identitou koeficientov);
 `pytest -k "sg or sets or games or pipeline or projection"` 247 passed (22 collection errors = chýbajúce lokálne závislosti, bez súvisu).
 Riziko: menej SETY/GEMY v ponuke (value gate + konzervatívnejšie projekcie). TOP/VALUE/ESÁ/LOCKS/champion bez zmeny.
 Návrat: revert PR.
