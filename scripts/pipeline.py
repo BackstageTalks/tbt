@@ -2856,6 +2856,16 @@ def main():
                         selected_aces.append(local)
             ace_picks = selected_aces
             sg_picks = [row for row in sg_picks if publishable_api_price(row)]
+            # Value gate: publish SETS/GAMES only where the model sees more than
+            # the bookmaker (direction probability x real odds > 1).
+            def sg_has_value(row):
+                try:
+                    return float(row.get("projection_confidence") or 0) * float(row.get("odds") or 0) > 1.0
+                except (TypeError, ValueError, OverflowError):
+                    return False
+            sg_value_dropped = sum(not sg_has_value(row) for row in sg_picks)
+            sg_picks = [row for row in sg_picks if sg_has_value(row)]
+            projection_odds_report["sg_value_gate_dropped"] = sg_value_dropped
         # Ten per independent category, sorted by validated projection
         # confidence and evidence, NOT simply by the highest bookmaker price.
         def priced_first_ten(rows):

@@ -1,8 +1,31 @@
+import pytest
 from datetime import datetime, timedelta, timezone
 
 from tbt.schemas import MatchRecord
 from tbt.services.market_selection import select_market_sections
 from tbt.services.sg_selection import select_sg_picks
+
+
+import tbt.services.sg_selection as sg
+@pytest.fixture(autouse=True)
+def _identity_matchup(monkeypatch, request):
+    # Selection/publication tests use synthetic extremes; the fitted matchup
+    # calibration is covered separately by test_matchup_adjust_*.
+    if "matchup" not in request.node.name:
+        monkeypatch.setattr(sg, "GAMES_MISMATCH", (0.0, 1.0, 0.0, 0.0, 0.0))
+        monkeypatch.setattr(sg, "LONG_MISMATCH", (0.0, 1.0, 0.0, 0.0, 0.0))
+
+
+def test_matchup_adjust_shortens_lopsided_bo3():
+    even = sg._matchup_adjust(22.0, 22.0, 0.02, tour="wta", best_of=3, coef=sg.GAMES_MISMATCH)
+    heavy = sg._matchup_adjust(22.0, 22.0, 0.45, tour="wta", best_of=3, coef=sg.GAMES_MISMATCH)
+    assert even > 22.5 and heavy < 20.0
+    assert sg._matchup_adjust(22.0, 22.0, 0.45, tour="wta", best_of=5, coef=sg.GAMES_MISMATCH) == 22.0
+    assert sg._matchup_adjust(22.0, 22.0, None, tour="wta", best_of=3, coef=sg.GAMES_MISMATCH) == 22.0
+    long_even = sg._matchup_adjust(.30, .30, .05, tour="atp", best_of=3, coef=sg.LONG_MISMATCH)
+    long_heavy = sg._matchup_adjust(.30, .30, .45, tour="atp", best_of=3, coef=sg.LONG_MISMATCH)
+    assert long_even > .35 and long_heavy < .15
+
 
 
 def historical(match_id, when, p1, p2, total_sets, total_games, *, surface="hard", best_of=3):

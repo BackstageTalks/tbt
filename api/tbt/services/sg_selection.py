@@ -70,6 +70,30 @@ def _long_match(total_sets: float, best_of: int) -> float:
     return 0.0
 
 
+# Matchup strength (|p_win - 0.5|) shortens matches. Fitted 2026-12-09 on
+# 47 133 Bo3 matches (Mar-Nov 2026, market no-vig p): GAMES residual ran from
+# +1.2 (even) to -3.1 (heavy favourite); the projection ignored it, which
+# produced the +2.3 overestimate on published overs. Terms:
+# intercept, slope on (raw - baseline), m, m^2, ATP. Bo3 only.
+GAMES_MISMATCH = (1.2329, 0.7769, 5.0982, -33.3049, -0.2369)
+LONG_MISMATCH = (0.0802, 0.5760, 0.1478, -1.5210, -0.0171)
+
+
+def _mismatch(row: dict[str, Any]) -> float | None:
+    p = _number((row.get("player1") or {}).get("probability")) if isinstance(row.get("player1"), dict) else None
+    if p is None or not 0.0 < p < 1.0:
+        return None
+    return abs(p - 0.5)
+
+
+def _matchup_adjust(raw: float, baseline: float, mismatch: float | None, *, tour: str,
+                    best_of: int, coef: tuple[float, ...]) -> float:
+    if mismatch is None or best_of != 3:
+        return raw
+    c, k, a, b, atp = coef
+    return baseline + c + k * (raw - baseline) + a * mismatch + b * mismatch ** 2 + atp * (tour == "atp")
+
+
 def _history_index(history, cutoff: datetime):
     by_player: dict[str, list[dict[str, Any]]] = defaultdict(list)
     baselines: dict[tuple[str, int], dict[str, list[float]]] = defaultdict(
@@ -192,12 +216,16 @@ def _sets_card(
     best_of: int,
     baseline_sets: float,
     baseline_long: float,
+    mismatch: float | None = None,
+    tour: str = "",
 ) -> dict[str, Any] | None:
     # Selection confidence remains a probability of the O/U direction, while
     # `projection` is now the expected TOTAL number of sets in the match.  The
     # previous v3 payload exposed direction confidence (for example 0.90) as if
     # it were "0.9 sets", which was semantically wrong in Results.
-    raw_probability = max(0.02, min(0.98, (p1_long["estimate"] + p2_long["estimate"]) / 2.0))
+    raw_probability = _matchup_adjust((p1_long["estimate"] + p2_long["estimate"]) / 2.0, baseline_long,
+                                      mismatch, tour=tour, best_of=best_of, coef=LONG_MISMATCH)
+    raw_probability = max(0.02, min(0.98, raw_probability))
     depth_n = min(int(p1_long["samples"]), int(p2_long["samples"]), int(p1_total["samples"]), int(p2_total["samples"]))
     depth = min(1.0, depth_n / 24.0)
     surface_depth = min(
@@ -301,8 +329,11 @@ def _games_card(
     best_of: int,
     baseline: float,
     bookmaker_line: float | None = None,
+    mismatch: float | None = None,
+    tour: str = "",
 ) -> dict[str, Any] | None:
-    estimate = (p1["estimate"] + p2["estimate"]) / 2.0
+    estimate = _matchup_adjust((p1["estimate"] + p2["estimate"]) / 2.0, baseline, mismatch,
+                               tour=tour, best_of=best_of, coef=GAMES_MISMATCH)
     # Odds-first: the probability must refer to the real offered O/U line,
     # never to a historical mean that no bookmaker is offering.
     reference = float(bookmaker_line) if bookmaker_line is not None else baseline
@@ -484,7 +515,7 @@ def select_sg_picks(
             card = _sets_card(
                 effective_row, p1_sets_total, p2_sets_total, p1_sets_long, p2_sets_long,
                 best_of=best_of, baseline_sets=float(baseline["sets"]),
-                baseline_long=float(baseline["long"]),
+                baseline_long=float(baseline["long"]), mismatch=_mismatch(row), tour=tour,
             )
             if card:
                 # SETS needs the exact published O/U line, typically 2.5 or
@@ -514,13 +545,16 @@ def select_sg_picks(
             # Closest to the model's projection, rather than an extreme
             # alternate low-price line. Require the existing hard signal and
             # predictive-variance floors for every possible offered line.
-            estimated_total = (float(p1_games["estimate"]) + float(p2_games["estimate"])) / 2
+            estimated_total = _matchup_adjust(
+                (float(p1_games["estimate"]) + float(p2_games["estimate"])) / 2, float(baseline["games"]),
+                _mismatch(row), tour=tour, best_of=best_of, coef=GAMES_MISMATCH)
             for line in sorted(market_lines, key=lambda x: abs(
                 (float(x) if x is not None else float(baseline["games"])) - estimated_total
             )):
                 card = _games_card(
                     effective_row, p1_games, p2_games, best_of=best_of,
                     baseline=float(baseline["games"]), bookmaker_line=line,
+                    mismatch=_mismatch(row), tour=tour,
                 )
                 if card:
                     by_market["games"].append(card)
