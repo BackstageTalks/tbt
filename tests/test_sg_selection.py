@@ -217,3 +217,4 @@ def test_sets_suspension_is_owner_gated(monkeypatch):
     assert all(c["shadow_only"] is True and "projection_score" not in c for c in shadow)
     assert report["adaptive_confidence_floor"]["sets"] is not None
     assert report["shadow_only_selected"]["sets"] == len(shadow)
+    assert report["shadow_confidence_floor"] == {"sets": 0.60}

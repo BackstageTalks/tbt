@@ -556,10 +556,12 @@ def select_sg_picks(
         applied_floors[market] = None if floor is None else float(floor)
         tier_counts_by_market[market] = counts
 
+    # Suspended markets: shadow sees the whole priced pool, not only cards that
+    # passed the legacy confidence floor, so the point model selects on its own.
     shadow_only = [
         dict(row, shadow_only=True)
         for market in ("sets", "games") if market in suspended_markets
-        for row in selected_by_market[market]
+        for row in by_market[market]
     ]
     for row in shadow_only:
         row.pop("projection_score", None)
@@ -610,6 +612,9 @@ def select_sg_picks(
         # Popped by the pipeline before any feed is written; never published.
         "shadow_only_candidates": shadow_only,
         "adaptive_confidence_floor": applied_floors,
+        # Point-model floor for suspended markets, independent of the legacy floor.
+        "shadow_confidence_floor": {market: 0.60 for market in ("sets", "games")
+                                    if market in suspended_markets},
         "adaptive_tier_counts": tier_counts_by_market,
         "confidence_caps": {"sets": 0.90, "games": 0.90},
         "uncertainty_model": "future_match_predictive_variance",
