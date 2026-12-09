@@ -768,7 +768,9 @@ def internal_issued_offer_authority(req):
 
 @app.route(route="v1/comparator/players", methods=["GET"])
 def comparator_players(req):
-    _, denied = _comparator_user(req)
+    # Bracket lookups are gated by bracket_analysis, like comparator_compare.
+    feature = "bracket_analysis" if str(req.params.get("context") or "") == "bracket" else "comparator"
+    _, denied = _comparator_user(req, feature)
     if denied:
         return denied
     query = str(req.params.get("q") or "").strip()[:80]

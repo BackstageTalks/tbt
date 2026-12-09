@@ -22,8 +22,6 @@
         ids.some((id, index) => id !== recordedIds[index]) ||
         typeof record.probability !== 'number' || !Number.isFinite(record.probability) ||
         record.probability < 0 || record.probability > 1 ||
-        typeof record.frozen_at !== 'string' || !Number.isFinite(Date.parse(record.frozen_at)) ||
-        typeof record.model_version !== 'string' || !record.model_version.trim() ||
         !['pending', 'correct', 'incorrect', 'excluded'].includes(record.outcome)) return null;
     const player = players.find(item => item && String(item.id) === String(record.predicted_winner_id));
     if (!player?.name) return null;
@@ -77,47 +75,14 @@
     const probability = element('strong', percent(record.probability), 'bracket-forecast-probability');
     probability.title = copy('Pôvodná pravdepodobnosť modelu', 'Original model probability', 'Původní pravděpodobnost modelu');
     if (Number.isFinite(record.odds) && record.odds > 1) {
-      label.append(element('small', (record.odds_captured_at ? copy('Predzápasový kurz', 'Pre-match odds', 'Předzápasový kurz') : copy('Kurz pri predikcii', 'Odds at prediction', 'Kurz při predikci')) + ' ' + record.odds.toFixed(2)));
+      label.append(element('small', (record.odds_kind === 'prematch' ? copy('Predzápasový kurz', 'Pre-match odds', 'Předzápasový kurz') : copy('Kurz pri predikcii', 'Odds at prediction', 'Kurz při predikci')) + ' ' + record.odds.toFixed(2)));
     }
     line.append(label, probability);
     const status = element('span', predictionState(record), 'bracket-forecast-state bracket-outcome-' + record.outcome);
     status.title = predictionReason(record);
     block.append(line, status);
-    if (details) {
-      const evidence = element('details', '', 'bracket-forecast-evidence');
-      evidence.append(element('summary', copy('Podrobnosti záznamu', 'Record details', 'Podrobnosti záznamu')));
-      const provenance = element('dl', '', 'bracket-forecast-provenance');
-      const frozen = new Date(record.frozen_at);
-      const time = element('time', frozen.toLocaleString(document.documentElement.lang || 'sk', {
-        dateStyle: 'medium', timeStyle: 'short',
-      }));
-      time.dateTime = frozen.toISOString();
-      time.dataset.predictionTime = 'frozen';
-      const timestamp = element('dd');
-      timestamp.append(time);
-      provenance.append(element('dt', copy('Uzamknuté', 'Frozen', 'Uzamčeno')), timestamp,
-        element('dt', copy('Model', 'Model')), element('dd', String(record.model_version)));
-      if (typeof record.first_persisted_at === 'string' && Number.isFinite(Date.parse(record.first_persisted_at))) {
-        const persisted = new Date(record.first_persisted_at);
-        const receipt = element('time', persisted.toLocaleString(document.documentElement.lang || 'sk', {
-          dateStyle: 'medium', timeStyle: 'short',
-        }));
-        receipt.dateTime = persisted.toISOString();
-        receipt.dataset.predictionTime = 'persisted';
-        const saved = element('dd');
-        saved.append(receipt);
-        provenance.append(element('dt', copy('Uložené', 'Persisted', 'Uloženo')), saved);
-      }
-      if (record.source === 'offer' || record.source === 'comparator') {
-        provenance.append(element('dt', copy('Zdroj', 'Source', 'Zdroj')), element('dd', record.source === 'offer'
-          ? copy('Publikovaná', 'Published', 'Publikovaná')
-          : copy('Model pre tento zápas', 'Model for this match', 'Model pro tento zápas')));
-      }
-      evidence.append(provenance);
-      if (record.outcome === 'excluded' || ['awaiting_start_evidence', 'invalid_start_evidence', 'awaiting_persistence_evidence'].includes(record.outcome_reason)) {
-        evidence.append(element('p', predictionReason(record), 'bracket-forecast-note'));
-      }
-      block.append(evidence);
+    if (details && (record.outcome === 'excluded' || ['awaiting_start_evidence', 'invalid_start_evidence', 'awaiting_persistence_evidence'].includes(record.outcome_reason))) {
+      block.append(element('p', predictionReason(record), 'bracket-forecast-note'));
     }
     return block;
   }
@@ -662,8 +627,9 @@
     const { analysisAllowed, comparison } = view;
     if (activeView !== view || analysisAllowed === false || !comparison || match.pending_slot ||
         !['allowed', 'accessMessage', 'context', 'load', 'render'].every(name => typeof comparison[name] === 'function') ||
-        match.players.length !== 2 || !match.players.every(player => player?.id && player.name) ||
-        String(match.players[0].id) === String(match.players[1].id)) return null;
+        match.players.length !== 2 || !match.players.every(player => player?.name) ||
+        // A missing native id is resolved by name lookup, never guessed.
+        (match.players[0].id && String(match.players[0].id) === String(match.players[1].id))) return null;
     return comparison;
   }
 

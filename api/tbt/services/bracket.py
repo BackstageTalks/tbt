@@ -1670,6 +1670,10 @@ def tournament_stats(entry, draws, *, records=None):
     ]
 
 
+_PUBLIC_PREDICTION_FIELDS = ("event_id", "edition_id", "player_ids", "predicted_winner_id",
+                             "probability", "outcome", "outcome_reason")
+
+
 def public_brackets(snapshot, day, *, analysis_allowed=False):
     today = day.isoformat()
     tournaments = []
@@ -1691,8 +1695,14 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                 key = ":".join((match["event_id"], *_pair(match)))
                 prediction = records.get(key)
                 if prediction and _valid_prediction(prediction, key, entry["id"]):
-                    match["prediction"] = {k: deepcopy(v) for k, v in prediction.items()
-                                           if k not in ("odds", "player_prices", "prematch_quote")}
+                    # Member presentation contract: an explicit allowlist. Internal
+                    # times, model versions, sources and audit evidence stay private.
+                    match["prediction"] = {k: deepcopy(prediction[k]) for k in _PUBLIC_PREDICTION_FIELDS
+                                           if k in prediction}
+                    context = prediction.get("forecast_context")
+                    if isinstance(context, dict):
+                        match["prediction"]["forecast_context"] = {
+                            k: context[k] for k in ("tour", "surface", "best_of") if k in context}
                     price = prediction_price(prediction)
                     # An issued/archived price is shown alone. Both sides are shown only
                     # from the one stored quote that itself priced the pick (common origin).
@@ -1700,7 +1710,7 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                         match["prediction"]["odds"] = price
                         if prediction.get("prematch_quote") and not (prediction.get("odds") or prediction.get("historical_odds")):
                             match["prediction"]["player_prices"] = deepcopy(prediction["prematch_quote"]["prices"])
-                            match["prediction"]["odds_captured_at"] = prediction["prematch_quote"]["captured_at"]
+                            match["prediction"]["odds_kind"] = "prematch"
                     match["prediction"]["outcome"] = _effective_outcome(prediction, key, entry["id"])
                     if _publication_deadline_missed(prediction):
                         match["prediction"]["outcome_reason"] = "late_publication"
@@ -1708,7 +1718,8 @@ def public_brackets(snapshot, day, *, analysis_allowed=False):
                 match.pop("analysis_context", None)
                 match.pop("current_analysis_context", None)
         if analysis_allowed:
-            item["prediction_summary"] = prediction_summary(entry, draws, records=records)
+            item["prediction_summary"] = {k: v for k, v in prediction_summary(entry, draws, records=records).items()
+                                          if k not in ("first_frozen_at", "last_frozen_at")}
             item["tournament_stats"] = tournament_stats(entry, draws, records=records)
         tournaments.append(item)
     return {"schema": 1, "date": today, "tournaments": tournaments}

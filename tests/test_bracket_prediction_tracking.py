@@ -187,8 +187,12 @@ def test_summary_is_full_edition_and_deduplicates_visible_matches_without_hiding
     result = visible(snapshot)
     summary = result["prediction_summary"]
     assert summary == {"correct": 3, "incorrect": 1, "evaluated": 4, "pending": 1, "excluded": 1,
-                       "recorded": 6, "without_prediction": 1, "rate": .75, "yield_units": None, "yield_sample": 0,
-                       "first_frozen_at": NOW.isoformat(), "last_frozen_at": NOW.isoformat()}
+                       "recorded": 6, "without_prediction": 1, "rate": .75, "yield_units": None, "yield_sample": 0}
+    # Internal freeze times stay private (owner 2026-12-08, #2202).
+    shown = [m["prediction"] for d in result["draws"] for r in d["rounds"] for m in r["matches"] if m.get("prediction")]
+    assert shown and all(set(p) <= {"event_id", "edition_id", "player_ids", "predicted_winner_id", "probability",
+                                    "outcome", "outcome_reason", "odds", "player_prices", "odds_kind",
+                                    "forecast_context"} for p in shown)
     assert result["tournament_stats"][0]["items"][0]["value"] == "75,0 %"
     del matches[:4]
     assert visible(snapshot)["prediction_summary"] == summary
