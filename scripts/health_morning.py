@@ -49,6 +49,13 @@ def morning_findings(log, jobs, day):
     return errors
 
 
+def comparator_unavailable(diag):
+    if diag.get("budget_stop_reason") == "index_unavailable":
+        return True
+    return any("mismatch" in str(label).lower() and count
+               for label, count in (diag.get("inference_errors") or {}).items())
+
+
 def collect(now):
     today = now.astimezone(ZoneInfo("Europe/Bratislava")).date().isoformat()
     after = (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -73,10 +80,13 @@ def collect(now):
         break
     else:
         errors.add("Chýba ranný beh")
-    cards, _ = read_blob(_url("READ"))
-    if not any(card.get("sg_shadow") and any(str(value.get("frozen_at", "")).startswith(today)
-               for value in card["sg_shadow"].values()) for card in cards.values()):
-        errors.add("Chýba dnešný uložený sg_shadow")
+    try:
+        cards, _ = read_blob(_url("READ"))
+        if not any(card.get("sg_shadow") and any(str(value.get("frozen_at", "")).startswith(today)
+                   for value in card["sg_shadow"].values()) for card in cards.values()):
+            errors.add("Chýba dnešný uložený sg_shadow")
+    except (OSError, ValueError, KeyError, TypeError):
+        errors.add("SG shadow sa nepodarilo načítať")
     candidates = frozen = ticks = 0
     coverage = None
     for run in runs("match-status.yml", after):
@@ -92,6 +102,8 @@ def collect(now):
             row = json.loads(msg)
             if job == "match-status" and row.get("brackets_readback_verified"):
                 diag = row["brackets"]["prediction_diagnostics"]
+                if comparator_unavailable(diag):
+                    errors.add("Komparátor")
                 candidates += diag["fallback_candidates"]
                 frozen += diag["fallback_frozen"]
                 found = True

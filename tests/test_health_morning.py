@@ -31,3 +31,13 @@ def test_old_and_new_warnings(marker):
     messages = "pipeline\tstep\t2026-12-10T03:00:00Z ##[warning]" + marker
     expected = "Admin prepínače" if marker.startswith("Admin") else "Komparátor"
     assert expected in health.morning_findings(messages, [], "2026-12-10")
+
+
+@pytest.mark.parametrize("diag,expected", [
+    ({"fallback_candidates": 5}, False),
+    ({"inference_errors": {"ComparatorIndexError:comparator index / directory mismatch": 1}}, True),
+    ({"budget_stop_reason": "index_unavailable"}, True),
+    ({"inference_errors": {"ComparatorIndexError:player_not_found": 1}}, False),
+])
+def test_match_status_comparator_compatibility(diag, expected):
+    assert health.comparator_unavailable(diag) is expected
