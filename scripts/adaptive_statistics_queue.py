@@ -11,6 +11,16 @@ from collections import Counter, defaultdict, deque
 from audit_statistics_inventory import _quality_ready
 
 
+# 2026-12-10 audit: 82 % of new cells went to already ~99 %-ready 2025,
+# only 21 new quality_ready rows from 11.8k calls. Reward the transition
+# to a model-usable (quality_ready) match far above detailed cell volume.
+QUALITY_WEIGHT = 100.0
+VALUE_WEIGHT = 0.05
+ACE_DF_WEIGHT = 0.25
+# Rows that are already quality_ready (only extended stats missing).
+ACE_DF_KIND_FACTOR = 0.35
+
+
 class AdaptiveStatisticsQueue:
     """Exploit proven CDB gain without starving under-covered cohorts.
 
@@ -105,7 +115,7 @@ class AdaptiveStatisticsQueue:
                 # Bound historical influence; latest in-run observations win.
                 scale = min(requests, self.RECENT_MATCH_WINDOW) / requests
                 self._prior_paid[group] = min(requests, self.RECENT_MATCH_WINDOW)
-                self._prior_reward[group] = scale * (16 * ready + 0.75 * fields)
+                self._prior_reward[group] = scale * (QUALITY_WEIGHT * ready + VALUE_WEIGHT * fields)
                 # Persisted no-gain evidence should also suppress repeated
                 # paid misses across hourly runs, not merely lower the score.
                 # Require a substantial sample because prior reports aggregate
@@ -182,9 +192,13 @@ class AdaptiveStatisticsQueue:
         age = max(0, self._reference_year - int(group.split(":")[1]))
         # Favor 2025-26 mildly at comparable verified paid-field yield.
         # Reward per paid request stays dominant: history can still win.
-        recency = (1.32 if age == 0 else 1.27 if age == 1 else
+        recency = (1.6 if age == 0 else 1.0 if age == 1 else
                    1.12 if age == 2 else 0.94 if age == 3 else 0.82)
-        return per_call * (1.0 + 0.25 * (1.0 - self._coverage[group])) * recency
+        # Model-usable rows matter, not raw cell volume: a nearly complete
+        # season (e.g. 2025 at ~99 %) must not absorb most of the quota.
+        coverage_gap = 1.0 - self._coverage[group]
+        kind_factor = ACE_DF_KIND_FACTOR if group.endswith(":ace_df") else 1.0
+        return per_call * (1.0 + 2.0 * coverage_gap) * recency * kind_factor
 
     def __next__(self):
         if not self._remaining:
@@ -255,7 +269,7 @@ class AdaptiveStatisticsQueue:
         self._values[group] += values
         self._quality[group] += quality
         self._ace_df[group] += ace_df
-        gain = 16 * quality + 0.75 * values + 0.25 * ace_df
+        gain = QUALITY_WEIGHT * quality + VALUE_WEIGHT * values + ACE_DF_WEIGHT * ace_df
         self._reward[group] += gain
         # Keep a bounded sample of paid attempts. Weight by actual provider
         # requests (including retries) so low-yield and retry-heavy cohorts
@@ -276,7 +290,7 @@ class AdaptiveStatisticsQueue:
     def summary(self):
         groups = sorted(self._pending)
         return {
-            "policy": "bounded_online_observed_cdb_yield_v1",
+            "policy": "bounded_online_observed_cdb_yield_v2_quality_ready_first",
             "no_extra_api_calls": True,
             "min_paid_requests": self.MIN_TOTAL_REQUESTS,
             "min_cohort_paid_requests": self.MIN_COHORT_REQUESTS,

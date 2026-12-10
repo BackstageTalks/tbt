@@ -508,7 +508,7 @@ def test_hourly_verified_atp_2024_leads_initial_evidence_order(match_factory):
     assert len({row.match_id for row in ordered}) == len(rows)
 
 
-def test_wta_2025_eligible_probe_precedes_repeatedly_empty_2026_baseline(
+def test_2026_gaps_precede_2025_but_2025_still_sampled(
     match_factory,
 ):
     from datetime import date
@@ -527,8 +527,9 @@ def test_wta_2025_eligible_probe_precedes_repeatedly_empty_2026_baseline(
         rows, date(2025, 1, 1), date(2026, 12, 31),
         targeted=True, historical_high_yield=True,
     )
-    assert (ordered[0].tour, ordered[0].scheduled_at.year) == ("WTA", 2025)
-    assert sum(row.scheduled_at.year == 2026 for row in ordered[:8]) > 0
+    # 2026-12-10 audit: lowest-coverage/newest season first (P1).
+    assert ordered[0].scheduled_at.year == 2026
+    assert sum(row.scheduled_at.year == 2025 for row in ordered[:8]) > 0
     assert plan["eligibility_by_tour_year"]["wta:2025"]["eligible"] == 8
     assert len(ordered) == len(rows)
 

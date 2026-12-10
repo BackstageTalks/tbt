@@ -327,9 +327,12 @@ def _balanced_targeted_gap_order(candidates, bucket_total, bucket_ready, *, veri
             return None
         paid = int(item.get("api_requests", 0))
         fields = int(item.get("new_fields", 0))
+        ready = int(item.get("full_serve_return_rows", 0))
         if paid < 12:
             return None  # insufficient paid evidence: retain historical order
-        return fields / paid if fields > 0 else 0.0
+        # Model-usable (quality_ready) transitions dominate raw cell volume.
+        score = (100 * ready + 0.05 * fields) / paid
+        return score if score > 0 else 0.0
 
     families = ("recent_verified", "recent_gap", "historic_verified",
                 "historic_gap", "other")
@@ -377,8 +380,8 @@ def _balanced_targeted_gap_order(candidates, bucket_total, bucket_ready, *, veri
                 return (0 if observed > 0 else 2, -observed,
                         -bucket[1], bucket[0])
             if family == "recent_gap":
-                return (1, 0 if bucket == ("wta", 2025) else 1,
-                        bucket_ready[bucket] / max(1, bucket_total[bucket]),
+                # Lowest-coverage recent season first (2026 before ~99 % 2025).
+                return (1, bucket_ready[bucket] / max(1, bucket_total[bucket]),
                         -bucket[1], bucket[0])
             prior = (VERIFIED_HIGH_YIELD_COHORTS.index(bucket)
                      if family in {"recent_verified", "historic_verified"}
