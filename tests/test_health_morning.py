@@ -11,6 +11,8 @@ from scripts import health_morning as health
 def test_one_alarm(errors, opened, expected, tmp_path, monkeypatch):
     commands = []
     def gh(*args):
+        if args[:2] == ("label", "list"):
+            return "[]"
         if args[:2] == ("issue", "list"):
             return json.dumps(opened)
         if args[0] == "issue":

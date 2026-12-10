@@ -84,6 +84,8 @@ def collect(now):
             continue
         log = gh("run", "view", run["databaseId"], "--log")
         found = False
+        if run["conclusion"] != "success":
+            errors.add("Neúspešný beh Match Status")
         for job, msg in reports(log):
             if not msg.startswith("{") or ("brackets_readback_verified" not in msg and "verified_both" not in msg):
                 continue
@@ -122,7 +124,9 @@ def main():
     if existing:
         gh("issue", "comment", existing["number"], "--body-file", body)
     else:
-        gh("label", "create", "alarm", "--color", "B60205", "--force")
+        labels = json.loads(gh("label", "list", "--search", "alarm", "--json", "name"))
+        if not any(label["name"] == "alarm" for label in labels):
+            gh("label", "create", "alarm", "--color", "B60205")
         gh("issue", "create", "--title", TITLE, "--label", "alarm", "--body-file", body)
 
 
