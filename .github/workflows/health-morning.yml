@@ -1,0 +1,23 @@
+name: Morning health check
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  issues: write
+concurrency:
+  group: health-morning
+  cancel-in-progress: false
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python scripts/health_morning.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLINQ_POINT_BLOB_READ_URL: ${{ secrets.BLINQ_POINT_BLOB_READ_URL }}
