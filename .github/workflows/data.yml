@@ -154,6 +154,7 @@ jobs:
       BLINQ_POINT_SG_MIN_EDGE: ${{ vars.BLINQ_POINT_SG_MIN_EDGE || '0' }}
       BLINQ_POINT_MODEL_SHADOW: ${{ vars.BLINQ_POINT_MODEL_SHADOW || 'true' }}
       BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ inputs.morning_refresh && (secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING) || '' }}
+      BLINQ_MEDIA_CONTAINER: ${{ vars.BLINQ_MEDIA_CONTAINER }}
       BLINQ_POINT_BLOB_WRITE_URL: ${{ inputs.morning_refresh && secrets.BLINQ_POINT_BLOB_WRITE_URL || '' }}
       MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
       # C-011 early publication: OFF unless the repository variable is exactly 'true'.
@@ -690,7 +691,12 @@ jobs:
             # Admin 'Ponuka' switches override GitHub Variables for keys the
             # owner saved in admin. Unreachable store => Variables unchanged.
             flags_url="${BLINQ_SHARED_API_BUDGET_URL%/api-budget/reserve}/offer-flags"
-            if flags_json="$(curl -fsS -m 15 -H "X-Blinq-Worker-Token: $BLINQ_SHARED_API_BUDGET_TOKEN" "$flags_url")"; then
+            if [[ "$MORNING_REFRESH" == true ]]; then
+              flags_file="$(mktemp)"
+              python scripts/morning_offer_flags.py "$flags_url" "$flags_file"
+              while IFS='=' read -r k v; do export "$k=$v"; done < "$flags_file"
+              rm -f "$flags_file"
+            elif flags_json="$(curl -fsS -m 15 -H "X-Blinq-Worker-Token: $BLINQ_SHARED_API_BUDGET_TOKEN" "$flags_url")"; then
               while IFS='=' read -r k v; do
                 [[ "$k" =~ ^TBT_[A-Z0-9_]+$ ]] || continue
                 export "$k=$v"; echo "Admin offer flag: $k=$v"
