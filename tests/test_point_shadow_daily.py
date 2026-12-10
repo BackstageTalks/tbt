@@ -104,6 +104,7 @@ def test_morning_memory_guard_leaves_handoff_unready(tmp_path, monkeypatch, caps
     monkeypatch.setenv("MORNING_REFRESH", "true")
     monkeypatch.setenv("BLINQ_POINT_MODEL_SHADOW", "true")
     monkeypatch.setattr(pipeline, "_memory_checkpoint", lambda phase: 13771)
+    monkeypatch.setattr(pipeline, "_available_mib", lambda: 900)  # real free memory too low
     stage = MagicMock()
     monkeypatch.setattr(point_shadow_job, "stage", stage)
 

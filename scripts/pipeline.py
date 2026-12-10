@@ -123,7 +123,9 @@ def _memory_checkpoint(phase: str) -> int:
 # archive + paired status). Judged on CURRENT free memory, not lifetime peak:
 # VmHWM already exceeds 10 GiB right after the mandatory history load
 # (10,518 MiB, run 46801318871), so a peak-based gate skipped them every morning.
-_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536}
+# point_handoff only streams staged history to a blob; gate it on real free
+# memory like the other post-offer phases, not on the earlier process peak.
+_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536, "point_handoff": 1536}
 
 
 def _read_int_file(path: Path) -> int | None:
