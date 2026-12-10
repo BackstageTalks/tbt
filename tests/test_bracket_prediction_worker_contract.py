@@ -505,7 +505,7 @@ def test_failed_status_readback_never_publishes_prepared_bracket_predictions(wor
     assert not worker.calls["saves"]
 
 
-def test_preparation_still_caps_inference_at_four_pairs(worker, monkeypatch):
+def test_preparation_still_caps_inference_at_ten_pairs(worker, monkeypatch):
     original_build = app.build_bracket_feed
     original_scan = app.scan_match_statuses
 
@@ -513,21 +513,21 @@ def test_preparation_still_caps_inference_at_four_pairs(worker, monkeypatch):
         snapshot, report = original_build(*args)
         matches = snapshot["tournaments"][0]["draws"][0]["rounds"][0]["matches"]
         first = matches[0]
-        matches[:] = [{**deepcopy(first), "id": str(eid), "event_id": str(eid)} for eid in range(7, 13)]
+        matches[:] = [{**deepcopy(first), "id": str(eid), "event_id": str(eid)} for eid in range(7, 21)]
         return snapshot, report
 
     def scan(*args, **kwargs):
         snapshot = original_scan(*args, **kwargs)
-        kwargs["bracket_events"].update({str(eid): {**EVENT, "id": eid} for eid in range(8, 13)})
+        kwargs["bracket_events"].update({str(eid): {**EVENT, "id": eid} for eid in range(8, 21)})
         return snapshot
 
     monkeypatch.setattr(app, "build_bracket_feed", build)
     monkeypatch.setattr(app, "scan_match_statuses", scan)
     code, payload = worker.run()
     assert code == 200
-    assert worker.calls["compared"] == 4
-    assert payload["brackets"]["inference_attempts"] == 4
-    assert payload["brackets"]["recorded"] == 4
+    assert worker.calls["compared"] == 10
+    assert payload["brackets"]["inference_attempts"] == 10
+    assert payload["brackets"]["recorded"] == 10
     assert payload["brackets"]["prediction_diagnostics"]["budget_stop_reason"] == "pair_limit"
 
 
@@ -551,7 +551,7 @@ def test_prediction_diagnostics_distinguish_local_preparation_deadline(worker, m
     original = app.update_bracket_predictions
 
     def update(*args, **kwargs):
-        elapsed[0] = 2.1
+        elapsed[0] = 5.1
         return original(*args, **kwargs)
 
     monkeypatch.setattr(app, "time", SimpleNamespace(monotonic=lambda: elapsed[0]))
@@ -561,7 +561,7 @@ def test_prediction_diagnostics_distinguish_local_preparation_deadline(worker, m
     diagnostics = payload["brackets"]["prediction_diagnostics"]
     assert diagnostics["can_compare_calls"] == 1
     assert diagnostics["budget_stop_reason"] == "preparation_deadline"
-    assert diagnostics["preparation_elapsed_ms"] == 2100
+    assert diagnostics["preparation_elapsed_ms"] == 5100
 
 
 def test_no_prediction_context_is_distinct_from_exhausted_inference_budget(worker, monkeypatch):
@@ -849,3 +849,33 @@ def test_bracket_readback_storage_failure_is_not_reported_as_empty_success(readb
     monkeypatch.setattr(app, "load_bracket_snapshot", failed_load)
     code, payload = readback.run()
     assert (code, payload) == (503, {"error": "bracket_readback_unavailable"})
+
+
+def test_systemic_index_error_stops_after_first_pair_and_is_reported(worker, monkeypatch):
+    original_build = app.build_bracket_feed
+    original_scan = app.scan_match_statuses
+
+    def build(*args):
+        snapshot, report = original_build(*args)
+        matches = snapshot["tournaments"][0]["draws"][0]["rounds"][0]["matches"]
+        first = matches[0]
+        matches[:] = [{**deepcopy(first), "id": str(eid), "event_id": str(eid)} for eid in range(7, 13)]
+        return snapshot, report
+
+    def scan(*args, **kwargs):
+        snapshot = original_scan(*args, **kwargs)
+        kwargs["bracket_events"].update({str(eid): {**EVENT, "id": eid} for eid in range(8, 13)})
+        return snapshot
+
+    def broken(*args, **kwargs):
+        raise app.ComparatorIndexError("comparator index / directory mismatch")
+
+    monkeypatch.setattr(app, "build_bracket_feed", build)
+    monkeypatch.setattr(app, "scan_match_statuses", scan)
+    monkeypatch.setattr(app, "load_pair_artifact", broken)
+    code, payload = worker.run()
+    assert code == 200
+    diagnostics = payload["brackets"]["prediction_diagnostics"]
+    assert payload["brackets"]["inference_attempts"] == 1
+    assert diagnostics["budget_stop_reason"] == "index_unavailable"
+    assert diagnostics["inference_errors"] == {"ComparatorIndexError:comparator index / directory mismatch": 1}
