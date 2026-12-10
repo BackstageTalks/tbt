@@ -729,6 +729,12 @@ def double_faults_has_value(card):
             and odds is not None and odds > 1 and probability * odds > 1)
 
 
+def filter_df_publication_value(cards):
+    """Filter only priced DF publication candidates; leave other cards untouched."""
+    return [card for card in cards
+            if card.get("market") != "double_faults" or double_faults_has_value(card)]
+
+
 def eligible_projection(row, market, samples, *, shadow=False):
     from .top_policy import competition_group
     if min(samples) < minimum_stat_matches():
