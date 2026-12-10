@@ -10093,7 +10093,6 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         <p class="comparator-analytics-note">${escapeHtml(lcopy('Model probabilities are estimates, not guaranteed results. Missing or limited samples are marked —. Only completed historical data before the UTC-day cutoff are used; no live odds.','Pravdepodobnosti sú odhady modelu, nie garancia. Chýbajúce alebo malé vzorky sú označené —. Používa sa len história pred dennou UTC uzávierkou, bez LIVE kurzov.','Pravděpodobnosti jsou odhady modelu, ne záruka. Chybějící nebo malé vzorky jsou označené —. Použita je jen historie před denní UTC uzávěrkou, bez LIVE kurzů.'))}</p>
       </div>
       ${pointAnalysisHtml(result)}
-      <footer><span>${escapeHtml(lcopy('Model','Model','Model'))}: ${escapeHtml(shortModelVersion(result.model_version)||'—')}</span><span>${escapeHtml(lcopy('Snapshot','Snapshot','Snapshot'))}: ${escapeHtml(String(fresh.generated_at||'—').replace('T',' ').slice(0,16))} UTC</span></footer>
     </section>`;
   }
   const bracketComparison = {
@@ -10121,7 +10120,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const bestOf=[fixture?.best_of,row?.best_of,context?.best_of].map(Number).find(value=>value===3||value===5);
       return {tour:tour||'',surface:surface||'',bestOf:bestOf||null};
     },
-    search(name,tour){return BlinqAuth.comparatorPlayers(name,tour);},
+    search(name,tour){return BlinqAuth.comparatorPlayers(name,tour,'bracket');},
     load(left,right,tour,surface,best_of,event_id){
       const pair={tour,surface,best_of,event_id};
       for(const [index,player] of [left,right].entries()){

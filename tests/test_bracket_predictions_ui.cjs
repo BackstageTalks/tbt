@@ -106,10 +106,6 @@ test('a saved pick retains its original player, probability and provenance witho
   const record = api.frozenPrediction(match);
   assert.equal(record.player, match.players[0]);
   assert.equal(record.probability, .724);
-  assert.equal(record.model_version, 'demo-7.2.1');
-  assert.equal(record.frozen_at, '2026-11-27T08:05:00+00:00');
-  assert.equal(record.first_persisted_at, '2026-11-27T08:06:00+00:00');
-  assert.notEqual(record.first_persisted_at, record.frozen_at);
   assert.equal(JSON.stringify(match), before);
   // A correct fixture's result is not enough to invent a historical pick.
   delete match.prediction;
@@ -124,8 +120,6 @@ test('a pending saved pick without persistence evidence never invents a receipt 
   const record = api.frozenPrediction(match);
   assert.equal(record.player, match.players[0]);
   assert.equal(record.probability, .724);
-  assert.equal(record.frozen_at, '2026-11-27T08:05:00+00:00');
-  assert.equal(Object.hasOwn(record, 'first_persisted_at'), false);
   assert.equal(api.predictionState(record), 'Čaká na overenie');
   assert.match(api.predictionReason(record), /overený čas prvého uloženia/);
   assert.equal(JSON.stringify(match), before);
@@ -170,13 +164,9 @@ test('placeholders, absent identities and unnamed predicted players never displa
   }
 });
 
-test('malformed timestamps, versions and outcomes are hidden instead of presented as saved evidence', () => {
+test('malformed outcomes are hidden; internal times and versions are a server-side contract (#2202)', () => {
   const api = runtime();
   for (const override of [
-    { frozen_at: '' }, { frozen_at: null }, { frozen_at: 'not a timestamp' },
-    { frozen_at: 1 }, { frozen_at: 1795785900000 },
-    { model_version: '' }, { model_version: '   ' }, { model_version: null },
-    { model_version: true }, { model_version: 7.2 }, { model_version: {} },
     { outcome: '' }, { outcome: 'won' }, { outcome: true }, { outcome: null },
   ]) assert.equal(api.frozenPrediction(fixture(override)), null, JSON.stringify(override));
   for (const outcome of ['pending', 'correct', 'incorrect', 'excluded']) {

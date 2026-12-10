@@ -106,21 +106,13 @@ def slot_for(page, match_id):
     return page.locator(f'.bracket-match-slot[data-match-id="{match_id}"]')
 
 
-def assert_prediction_times(saved, frozen_at, first_persisted_at=None):
-    """The application freeze and storage receipt are distinct provenance facts."""
-    frozen = saved.locator('time[data-prediction-time="frozen"]')
-    assert frozen.count() == 1
-    assert frozen.get_attribute('datetime') == frozen_at
-    assert saved.get_by_text('Uzamknuté', exact=True).count() == 1
-    persisted = saved.locator('time[data-prediction-time="persisted"]')
-    if first_persisted_at is None:
-        assert persisted.count() == 0, 'A missing persistence receipt must not inherit the frozen time'
-        assert saved.get_by_text('Uložené', exact=True).count() == 0
-    else:
-        assert persisted.count() == 1
-        assert persisted.get_attribute('datetime') == first_persisted_at
-        assert saved.get_by_text('Uložené', exact=True).count() == 1
-
+def assert_prediction_times(saved, *_ignored):
+    """#2202: internal freeze/storage times, model version and source are never shown."""
+    assert saved.locator('time[data-prediction-time]').count() == 0
+    assert saved.locator('details.bracket-forecast-evidence').count() == 0
+    for label in ('Uzamknuté', 'Uložené', 'Podrobnosti záznamu', 'Zdroj'):
+        assert saved.get_by_text(label, exact=True).count() == 0
+    assert 'demo-7.2.1' not in saved.inner_text()
 
 def layout_case(browser, width, out, skin=False):
     context, page, errors, network = page_for(browser, width, skin=skin)
@@ -423,10 +415,8 @@ def dialogs_case(browser, width, out):
         assert panel.locator('.bracket-current-analysis h3').is_visible()
         saved = panel.locator('.bracket-forecast-details')
         assert normalized_text(saved.locator('.bracket-forecast-probability')) == '72,4 %'
-        assert saved.locator('time[data-prediction-time="frozen"]').count() == 1
-        assert saved.locator('details.bracket-forecast-evidence').count() == 1
+        assert_prediction_times(saved)
         assert saved.get_by_text('✓ Správna', exact=True).is_visible()
-        assert saved.locator('details.bracket-forecast-evidence').count() == 1
         box = panel.bounding_box()
         assert box['x'] >= 0 and box['x'] + box['width'] <= width + 1
         assert panel.evaluate('node=>node.scrollWidth<=node.clientWidth+1')

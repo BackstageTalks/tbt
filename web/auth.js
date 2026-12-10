@@ -753,11 +753,12 @@
     });
     return apiWithSession(`/api/v1/match-intelligence?${params.toString()}`);
   }
-  async function comparatorPlayers(query, tour = 'atp') {
+  async function comparatorPlayers(query, tour = 'atp', context) {
     const params = new URLSearchParams({
       q: String(query || '').slice(0, 80),
       tour: String(tour || 'atp').toLowerCase(),
     });
+    if (context === 'bracket') params.set('context', 'bracket');
     return apiWithSession(`/api/v1/comparator/players?${params.toString()}`);
   }
   async function comparatorCompare(payload, context) {

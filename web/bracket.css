@@ -8,7 +8,8 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
 .bracket-view {
   --bracket-edge: var(--bqd-glass-line, rgba(74, 159, 116, .25));
   --bracket-glass: var(--bqd-glass, linear-gradient(145deg, rgba(1, 18, 14, .82), rgba(2, 23, 18, .73)));
-  --bracket-card: rgba(5, 20, 17, .93);
+  /* #2202: same translucent green glass as the rest of BlinQ. */
+  --bracket-card: var(--bqd-glass, linear-gradient(145deg, rgba(1, 18, 14, .78), rgba(2, 23, 18, .66)));
   --bracket-head: var(--bqd-head-bg, rgba(8, 24, 21, .92));
   --bracket-ink: #e4eee9;
   --bracket-muted: var(--bqd-muted, #8fa9a0);
@@ -29,7 +30,7 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
   flex: 0 0 auto; max-width: min(25rem, 85%);
   padding: .65rem 1rem; min-height: 44px;
   border: 1px solid var(--bracket-edge); border-radius: 10px;
-  background: rgba(4, 23, 18, .88); color: var(--bracket-muted);
+  background: var(--bracket-glass); color: var(--bracket-muted);
   font: inherit; font-size: .85rem; font-weight: 600;
   text-align: start; cursor: pointer;
   transition: border-color .15s, background-color .15s;
@@ -177,8 +178,9 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
   max-height: min(30rem, 85dvh, calc(100dvh - var(--bracket-top) - 1rem));
   overflow: auto;
   padding: 1rem; border: 1px solid var(--bracket-edge); border-radius: 14px;
-  color: var(--bracket-ink); background: rgba(3, 19, 15, .98);
-  box-shadow: 0 12px 45px rgba(0, 0, 0, .5); backdrop-filter: blur(14px);
+  color: var(--bracket-ink); background: var(--bracket-glass);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(157, 246, 199, .035);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
 .bracket-match-panel::backdrop { background: rgba(0, 15, 11, .2); }
 .bracket-match-panel h2 { margin: 0 2rem .7rem 0; font-size: 1.05rem; }
