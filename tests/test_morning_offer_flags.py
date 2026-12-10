@@ -60,3 +60,13 @@ def test_morning_workflow_exports_media_container():
 
     workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/data.yml").read_text(encoding="utf-8"))
     assert workflow["jobs"]["pipeline"]["env"]["BLINQ_MEDIA_CONTAINER"] == "${{ vars.BLINQ_MEDIA_CONTAINER }}"
+
+
+def test_no_cache_never_blocks_morning_offer():
+    def fetch():
+        raise TimeoutError()
+
+    def load():
+        raise RuntimeError("Offer flags require private storage")
+
+    assert resolve(fetch, load, lambda data: None, lambda seconds: None) == {}

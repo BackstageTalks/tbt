@@ -40,7 +40,13 @@ def resolve(fetch, load, save, sleep=time.sleep):
         save({"ok": True, "env": flags})
         return flags
     print("::warning::Admin offer flags stale", file=sys.stderr)
-    return validated(load())
+    try:
+        return validated(load())
+    except Exception as exc:
+        # Never block the morning offer: no cache -> GitHub Variables unchanged.
+        print(f"::warning::Admin offer flags unavailable; using GitHub Variables ({type(exc).__name__})",
+              file=sys.stderr)
+        return {}
 
 
 def main(url, output):
