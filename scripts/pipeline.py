@@ -1556,7 +1556,7 @@ def main():
     # under the writer lock. Do not overwrite it with a newer mutable CDB tag.
     if not frozen:
         history_store.download()
-    matches = load_partitions(history_dir)
+    matches = load_partitions(history_dir, compact=args.morning_refresh)
     matches, history_safety = sanitize_history_identities(matches)
     _memory_checkpoint("history_loaded")
     if history_safety.get("changed"):
