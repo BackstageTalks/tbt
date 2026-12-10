@@ -56,6 +56,61 @@ def comparator_unavailable(diag):
                for label, count in (diag.get("inference_errors") or {}).items())
 
 
+def morning_group_findings(runs, fetch_log, fetch_jobs, day):
+    # The refresh and deploy-current recovery share the exact parent run title.
+    # Do not mix independent morning orchestrators from the same day.
+    matching = [run for run in runs
+                if re.fullmatch(r"BlinQ morning refresh \d+", run["displayTitle"])]
+    if not matching:
+        return {"Chýba ranný beh"}
+    title = matching[0]["displayTitle"]
+    errors, logs, jobs = set(), [], []
+    for run in reversed([run for run in matching if run["displayTitle"] == title]):
+        if run["status"] != "completed":
+            errors.add("Ranný beh nedokončený")
+            continue
+        try:
+            log = fetch_log(run["databaseId"])
+            if not re.search(r"Z   MODE: (?:current-refresh|refresh|deploy-current)\s*$", log, re.M):
+                errors.add("Neoverený režim ranného behu")
+                continue
+            logs.append(log)
+            jobs.extend(fetch_jobs(run["databaseId"]))
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+            errors.add("Nedostupné podklady ranného behu")
+    # Keep skipped phases and warnings from refresh even when recovery deploy succeeds.
+    return errors | morning_findings("\n".join(logs), jobs, day)
+
+
+def _count(value):
+    return type(value) is int and value >= 0
+
+
+def match_status_report(log):
+    diag = coverage = None
+    invalid = False
+    for job, msg in reports(log):
+        if not msg.startswith("{") or ("brackets_readback_verified" not in msg and "verified_both" not in msg):
+            continue
+        try:
+            row = json.loads(msg)
+            if job == "match-status" and row.get("brackets_readback_verified") is True:
+                candidate = row["brackets"]["prediction_diagnostics"]
+                if not all(_count(candidate.get(k)) for k in ("fallback_candidates", "fallback_frozen")):
+                    raise ValueError("Invalid diagnostics counters")
+                if candidate.get("inference_errors") is not None and not isinstance(candidate["inference_errors"], dict):
+                    raise ValueError("Invalid inference errors")
+                diag = candidate
+            if "verified_both" in row:
+                both, upcoming = row["verified_both"], row["verified_upcoming"]
+                if not (_count(both) and _count(upcoming) and both <= upcoming):
+                    raise ValueError("Invalid coverage counters")
+                coverage = (both, upcoming)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            invalid = True
+    return diag, coverage, invalid
+
+
 def collect(now):
     today = now.astimezone(ZoneInfo("Europe/Bratislava")).date().isoformat()
     after = (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -64,54 +119,46 @@ def collect(now):
         return json.loads(gh("run", "list", "-w", workflow, "--branch", "main", "--created", ">="+start,
                              "--limit", 300, "--json", "databaseId,displayTitle,status,conclusion"))
 
-    errors = set()
-    for run in runs("data.yml", today):
-        if not run["displayTitle"].startswith("BlinQ morning refresh "):
-            continue
-        rid = run["databaseId"]
-        if run["status"] != "completed":
-            errors.add("Ranný beh nedokončený")
-            break
-        log = gh("run", "view", rid, "--log")
-        if not re.search(r"Z   MODE: (?:current-)?refresh\s*$", log, re.M):
-            continue
-        jobs = json.loads(gh("run", "view", rid, "--json", "jobs"))["jobs"]
-        errors.update(morning_findings(log, jobs, today))
-        break
-    else:
-        errors.add("Chýba ranný beh")
+    def fetch_log(rid):
+        return gh("run", "view", rid, "--log")
+
+    def fetch_jobs(rid):
+        return json.loads(gh("run", "view", rid, "--json", "jobs"))["jobs"]
+
+    errors = morning_group_findings(runs("data.yml", today), fetch_log, fetch_jobs, today)
     try:
         cards, _ = read_blob(_url("READ"))
         if not any(card.get("sg_shadow") and any(str(value.get("frozen_at", "")).startswith(today)
                    for value in card["sg_shadow"].values()) for card in cards.values()):
             errors.add("Chýba dnešný uložený sg_shadow")
-    except (OSError, ValueError, KeyError, TypeError):
+    except Exception:
+        # Keep the independent Match Status audit even when storage is unavailable.
         errors.add("SG shadow sa nepodarilo načítať")
     candidates = frozen = ticks = 0
     coverage = None
     for run in runs("match-status.yml", after):
         if run["status"] != "completed" or run["conclusion"] == "skipped":
             continue
-        log = gh("run", "view", run["databaseId"], "--log")
-        found = False
         if run["conclusion"] != "success":
             errors.add("Neúspešný beh Match Status")
-        for job, msg in reports(log):
-            if not msg.startswith("{") or ("brackets_readback_verified" not in msg and "verified_both" not in msg):
-                continue
-            row = json.loads(msg)
-            if job == "match-status" and row.get("brackets_readback_verified"):
-                diag = row["brackets"]["prediction_diagnostics"]
-                if comparator_unavailable(diag):
-                    errors.add("Komparátor")
-                candidates += diag["fallback_candidates"]
-                frozen += diag["fallback_frozen"]
-                found = True
-                ticks += 1
-            if coverage is None and "verified_both" in row:
-                coverage = (row["verified_both"], row["verified_upcoming"])
-        if not found:
+        try:
+            log = fetch_log(run["databaseId"])
+        except (OSError, subprocess.CalledProcessError):
+            errors.add("Nedostupný Match Status report")
+            continue
+        diag, tick_coverage, invalid = match_status_report(log)
+        if invalid:
+            errors.add("Neplatný Match Status report")
+        if diag is None:
             errors.add("Neúplný Match Status report")
+        else:
+            if comparator_unavailable(diag):
+                errors.add("Komparátor")
+            candidates += diag["fallback_candidates"]
+            frozen += diag["fallback_frozen"]
+            ticks += 1
+        if coverage is None and tick_coverage is not None:
+            coverage = tick_coverage
     if not ticks or candidates and not frozen:
         errors.add("Match Status bez dôkazu o pokrytí kandidátov")
     if coverage is None:
@@ -119,7 +166,6 @@ def collect(now):
     else:
         print(f"Overené kurzy medzi nadchádzajúcimi tipmi: {coverage[0]}/{coverage[1]}")
     return errors
-
 
 def main():
     try:
