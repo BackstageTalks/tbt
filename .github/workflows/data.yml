@@ -154,6 +154,7 @@ jobs:
       BLINQ_POINT_SG_MIN_EDGE: ${{ vars.BLINQ_POINT_SG_MIN_EDGE || '0' }}
       BLINQ_POINT_MODEL_SHADOW: ${{ vars.BLINQ_POINT_MODEL_SHADOW || 'true' }}
       BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ inputs.morning_refresh && (secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING) || '' }}
+      BLINQ_MEDIA_CONTAINER: ${{ vars.BLINQ_MEDIA_CONTAINER }}
       BLINQ_POINT_BLOB_WRITE_URL: ${{ inputs.morning_refresh && secrets.BLINQ_POINT_BLOB_WRITE_URL || '' }}
       MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
       # C-011 early publication: OFF unless the repository variable is exactly 'true'.
