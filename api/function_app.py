@@ -3144,8 +3144,12 @@ def internal_match_status_worker(req):
                 # Prepare bounded local predictions while the provider phase is
                 # still fresh. Azure status/archive latency must not consume the
                 # existing inference allowance. Nothing is published here.
-                remaining_evaluations = 4
-                prediction_diagnostics = {"can_compare_calls": 0, "budget_stop_reason": None}
+                # #2202: 4 pairs/run left 92 % of eligible fixtures deferred.
+                # Time guards below still bound the worker.
+                pair_cap = remaining_evaluations = 10
+                prediction_diagnostics = {"can_compare_calls": 0, "budget_stop_reason": None,
+                                          "inference_errors": {}}
+                systemic_error = None
                 bracket_report["prediction_diagnostics"] = prediction_diagnostics
                 before_inference = None
                 try:
@@ -3156,15 +3160,16 @@ def internal_match_status_worker(req):
                     def can_compare():
                         prediction_diagnostics["can_compare_calls"] += 1
                         now = time.monotonic()
-                        reason = ("pair_limit" if remaining_evaluations <= 0 else
+                        reason = ("index_unavailable" if systemic_error else
+                                  "pair_limit" if remaining_evaluations <= 0 else
                                   "worker_deadline" if now - worker_started >= 17 else
-                                  "preparation_deadline" if now - before_inference >= 2 else None)
+                                  "preparation_deadline" if now - before_inference >= 5 else None)
                         if reason:
                             prediction_diagnostics["budget_stop_reason"] = reason
                         return reason is None
 
                     def predict_bracket_pair(pair, context):
-                        nonlocal directory, remaining_evaluations
+                        nonlocal directory, remaining_evaluations, systemic_error
                         remaining_evaluations -= 1
                         try:
                             if directory is None:
@@ -3175,7 +3180,17 @@ def internal_match_status_worker(req):
                                 artifact, **args, surface=context["surface"], best_of=context["best_of"],
                             )
                         except Exception as error:
-                            logging.warning("Bracket pair inference unavailable: %s", type(error).__name__)
+                            # Record why, so a stale index is visible in the run report.
+                            label = type(error).__name__
+                            if isinstance(error, ComparatorIndexError):
+                                label += ":" + str(error)[:60]
+                            errors = prediction_diagnostics["inference_errors"]
+                            errors[label] = errors.get(label, 0) + 1
+                            logging.warning("Bracket pair inference unavailable: %s", label)
+                            # Index/directory problems hit every pair: stop burning slots.
+                            if any(token in str(error).lower() for token in (
+                                    "mismatch", "index_metadata", "schema", "unable to open", "no such table")):
+                                systemic_error = label
                             return None
                         return {
                             "predicted_winner_id": compared["winner"]["player_id"],
@@ -3230,7 +3245,7 @@ def internal_match_status_worker(req):
                     }
                     logging.exception("Tournament bracket prediction preparation failed")
                 finally:
-                    bracket_inference_attempts = 4 - remaining_evaluations
+                    bracket_inference_attempts = pair_cap - remaining_evaluations
                     if before_inference is not None:
                         prediction_diagnostics["preparation_elapsed_ms"] = round(
                             max(0.0, time.monotonic() - before_inference) * 1000
