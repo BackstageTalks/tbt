@@ -100,7 +100,7 @@ def morning(monkeypatch):
     return monkeypatch
 
 
-@pytest.mark.parametrize("phase", ["selection_diagnostics", "paired_capture"])
+@pytest.mark.parametrize("phase", ["selection_diagnostics", "paired_capture", "point_handoff"])
 def test_archive_phases_use_current_headroom_not_lifetime_peak(morning, phase):
     morning.setattr(pipeline, "_available_mib", lambda: 2400)
     assert pipeline._optional_allowed(phase) is True
