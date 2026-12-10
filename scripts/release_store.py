@@ -419,6 +419,19 @@ class ReleaseStore:
                 f"Required release bundle manifest is missing: {self.BUNDLE_MANIFEST}"
             )
 
+        if pin_asset_ids:
+            # During a guarded swap the manifest can still reference the old
+            # bytes while their asset ID is temporarily named blinq-rollback-*.
+            by_digest = {asset.get("digest"): asset for asset in inventory.values()
+                         if asset.get("digest")}
+            for name, metadata in bundle_files.items():
+                if not isinstance(metadata, dict):
+                    continue
+                pinned = by_digest.get("sha256:" + str(metadata.get("sha256", "")))
+                if pinned:
+                    inventory[name] = pinned
+                    assets.add(name)
+
         history_pattern = re.compile(r"history-\d{4}\.parquet")
         remote_history_assets = {name for name in assets if history_pattern.fullmatch(name)}
         committed_history_assets = {
