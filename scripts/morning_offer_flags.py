@@ -1,0 +1,67 @@
+"""Resolve morning admin switches and retain the last verified response privately."""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+from tbt.services.media_storage import _blob_service, _container_name
+from tbt.services.offer_flags import BY_KEY
+
+
+def validated(payload):
+    flags = payload["env"]
+    if payload.get("ok") is not True or not isinstance(flags, dict):
+        raise ValueError("Invalid flag response")
+    for key, value in flags.items():
+        if key not in BY_KEY or not isinstance(value, str) or any(c in value for c in "\r\n\x00"):
+            raise ValueError("Invalid offer flag")
+    return flags
+
+
+def resolve(fetch, load, save, sleep=time.sleep):
+    for attempt in range(3):
+        try:
+            flags = validated(fetch())
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            status = getattr(exc, "code", None) or type(exc).__name__
+            print(f"Admin offer flags attempt {attempt + 1} failed ({status})", file=sys.stderr)
+            if attempt < 2:
+                sleep((2, 5)[attempt])
+            continue
+        save({"ok": True, "env": flags})
+        return flags
+    print("::warning::Admin offer flags stale", file=sys.stderr)
+    return validated(load())
+
+
+def main(url, output):
+    request = Request(url, headers={"X-Blinq-Worker-Token": os.environ["BLINQ_SHARED_API_BUDGET_TOKEN"]})
+
+    def fetch():
+        with urlopen(request, timeout=15) as response:
+            return json.load(response)
+
+    def cache(data=None):
+        with _blob_service() as service:
+            container = service.get_container_client(_container_name())
+            if container.get_container_properties().public_access:
+                raise RuntimeError("Offer flags require private storage")
+            blob = container.get_blob_client("admin/offer-flags-last.json")
+            if data is None:
+                return json.loads(blob.download_blob().readall())
+            blob.upload_blob(json.dumps(data).encode(), overwrite=True)
+
+    def save(data):
+        try:
+            cache(data)
+        except Exception:
+            print("::warning::Admin offer flags cache write failed", file=sys.stderr)
+
+    flags = resolve(fetch, cache, save)
+    Path(output).write_text("".join(f"{key}={value}\n" for key, value in flags.items()), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
