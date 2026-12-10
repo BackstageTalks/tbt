@@ -282,7 +282,7 @@ jobs:
 
           directory = Path(".cache/tbt/offline-odds/history")
           store = ReleaseStore(os.environ["TBT_DATA_REPOSITORY"], "tbt-data-v1", directory)
-          store.download(require_bundle_manifest=True)
+          store.download(require_bundle_manifest=True, pin_asset_ids=True)
           PY
 
       - name: Link historical odds to canonical identities
