@@ -347,3 +347,9 @@ def test_deploy_receives_pipeline_digest_and_fails_closed_for_recovery():
     assert "inputs.mode == 'deploy-current'" in rule and "'[deploy-current]'" in rule
     assert deploy.index('export COMPARATOR_VERIFIED_SHA256="$VERIFIED_COMPARATOR"') < deploy.index("python scripts/prepare_feed.py")
     assert deploy.index("export COMPARATOR_VERIFIED_SHA256=none") < deploy.index("python scripts/prepare_feed.py")
+
+def test_deploy_current_performs_same_persisted_comparator_readback():
+    workflow = (ROOT / ".github/workflows/data.yml").read_text(encoding="utf-8")
+    verify = workflow.split("name: Refresh comparator snapshot", 1)[1].split("name: Daily 30-day", 1)[0]
+    assert verify.count("env.MODE == 'deploy-current'") == 2
+    assert "verify_comparator_artifact.py" in verify
