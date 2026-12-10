@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import time
+from http.client import HTTPException
 from pathlib import Path
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -30,7 +31,7 @@ def resolve(fetch, load, save, sleep=time.sleep):
     for attempt in range(3):
         try:
             flags = validated(fetch())
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (OSError, HTTPException, ValueError, KeyError, TypeError) as exc:
             status = getattr(exc, "code", None) or type(exc).__name__
             print(f"Admin offer flags attempt {attempt + 1} failed ({status})", file=sys.stderr)
             if attempt < 2:
