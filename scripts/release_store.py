@@ -304,6 +304,9 @@ class ReleaseStore:
                 f"Release asset {name} disappeared during deployment; "
                 "retry when the prediction release upload is complete"
             )
+        self._download_asset_id(name, current)
+
+    def _download_asset_id(self, name, current):
         asset_id = int(current["id"])
         expected_bytes = int(current["size"])
         if expected_bytes <= 0:
@@ -378,8 +381,17 @@ class ReleaseStore:
         *,
         required_names=(),
         require_bundle_manifest=False,
+        pin_asset_ids=False,
     ):
-        assets = self._asset_names()
+        if pin_asset_ids:
+            inventory = self._release_asset_inventory()
+            assets = set(inventory)
+
+            def download_asset(name):
+                self._download_asset_id(name, inventory[name])
+        else:
+            assets = self._asset_names()
+            download_asset = self._download_asset
         required = {str(name) for name in required_names}
         missing = sorted(required - assets)
         if missing:
@@ -390,7 +402,7 @@ class ReleaseStore:
         bundle_manifest = {}
         bundle_files = {}
         if self.BUNDLE_MANIFEST in assets:
-            self._download_asset(self.BUNDLE_MANIFEST)
+            download_asset(self.BUNDLE_MANIFEST)
             try:
                 bundle_manifest = json.loads(
                     (self.directory / self.BUNDLE_MANIFEST).read_text(encoding="utf-8")
@@ -406,6 +418,19 @@ class ReleaseStore:
             raise FileNotFoundError(
                 f"Required release bundle manifest is missing: {self.BUNDLE_MANIFEST}"
             )
+
+        if pin_asset_ids:
+            # During a guarded swap the manifest can still reference the old
+            # bytes while their asset ID is temporarily named blinq-rollback-*.
+            by_digest = {asset.get("digest"): asset for asset in inventory.values()
+                         if asset.get("digest")}
+            for name, metadata in bundle_files.items():
+                if not isinstance(metadata, dict):
+                    continue
+                pinned = by_digest.get("sha256:" + str(metadata.get("sha256", "")))
+                if pinned:
+                    inventory[name] = pinned
+                    assets.add(name)
 
         history_pattern = re.compile(r"history-\d{4}\.parquet")
         remote_history_assets = {name for name in assets if history_pattern.fullmatch(name)}
@@ -444,7 +469,7 @@ class ReleaseStore:
         }
 
         for name in sorted(selected):
-            self._download_asset(name)
+            download_asset(name)
 
         # history_manifest.json is the authoritative partition inventory.
         # A missing remote partition must fail closed instead of silently
