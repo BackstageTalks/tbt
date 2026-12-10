@@ -374,6 +374,12 @@ def status(*, now: datetime | None = None, table: Any = None) -> dict:
         raise SharedBudgetUnavailable("API budget ledger unreadable", reason="unreadable") from exc
 
 
+# Shared Budget Service outages (HTTP 5xx, timeouts) interrupted whole
+# harvest jobs on 2026-12-10. Retry briefly before failing closed.
+TRANSIENT_RETRIES = 4
+TRANSIENT_BACKOFF = (1.0, 2.0, 4.0, 8.0)
+
+
 class HttpReservation:
     """Per-attempt reservation for GitHub Actions jobs without storage keys."""
 
@@ -400,12 +406,28 @@ class HttpReservation:
             purpose = "itf" if self.purpose == "history" and ITF_CANDIDATE.get() else self.purpose
             if purpose in {"history", "itf"} and os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
                 purpose = "cdb_auto_" + purpose
+            transient_failures = 0
             for pace_retry in range(24):
-                response = self._http.post(
-                    self.endpoint,
-                    headers={"X-Blinq-Worker-Token": self.token},
-                    json={"purpose": purpose, "requests": 1},
-                )
+                try:
+                    response = self._http.post(
+                        self.endpoint,
+                        headers={"X-Blinq-Worker-Token": self.token},
+                        json={"purpose": purpose, "requests": 1},
+                    )
+                except Exception:
+                    # Timeout/connection reset. A retry may over-count one
+                    # reservation (conservative), never under-count paid use.
+                    transient_failures += 1
+                    if transient_failures > TRANSIENT_RETRIES:
+                        raise
+                    time.sleep(TRANSIENT_BACKOFF[transient_failures - 1])
+                    continue
+                if response.status_code in {502, 503, 504}:
+                    transient_failures += 1
+                    if transient_failures > TRANSIENT_RETRIES:
+                        break
+                    time.sleep(TRANSIENT_BACKOFF[transient_failures - 1])
+                    continue
                 if response.status_code == 429:
                     try:
                         is_pace = response.json().get("error") == "api_rate_busy"
