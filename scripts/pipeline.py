@@ -2245,6 +2245,9 @@ def main():
                 "detail": str(exc)[:500],
             }, ensure_ascii=False), flush=True)
 
+        # The comparator is the last consumer of the champion replay builder.
+        del prediction_context
+
         # Score the exact same pre-match fixtures with the private challenger.
         # Only the first snapshot for a model-pair/fixture is retained. Results
         # are settled later from canonical completed history.
