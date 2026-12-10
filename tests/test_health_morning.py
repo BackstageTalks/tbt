@@ -41,3 +41,60 @@ def test_old_and_new_warnings(marker):
 ])
 def test_match_status_comparator_compatibility(diag, expected):
     assert health.comparator_unavailable(diag) is expected
+
+
+def _run_line(message, job="pipeline"):
+    return f"{job}\tstep\t2026-12-10T03:00:00Z {message}"
+
+
+def test_recovery_readback_uses_same_parent_and_keeps_refresh_diagnostics():
+    runs = [
+        {"databaseId": 2, "displayTitle": "BlinQ morning refresh 10", "status": "completed"},
+        {"databaseId": 1, "displayTitle": "BlinQ morning refresh 10", "status": "completed"},
+        {"databaseId": 0, "displayTitle": "BlinQ morning refresh 9", "status": "completed"},
+    ]
+    offer = {"target_offer_day": "2026-12-10", "status": "verified",
+             "stale": False, "visible_counts": {"top_daily_picks": 4}}
+    logs = {
+        1: "\n".join([_run_line("  MODE: refresh"),
+                      _run_line(json.dumps({"warning": "morning_memory_budget", "skipped": "point_handoff"})),
+                      _run_line("##[warning]Admin offer flags stale")]),
+        2: "\n".join([_run_line("  MODE: deploy-current"),
+                      _run_line("BLINQ_SERVING_READBACK " + json.dumps(offer), "deploy")]),
+    }
+
+    def get_jobs(rid):
+        return [{"name": health.SHADOW, "conclusion": "success"}] if rid == 2 else []
+
+    errors = health.morning_group_findings(runs, logs.__getitem__, get_jobs, "2026-12-10")
+    assert errors == {"point_handoff preskočený", "Admin prepínače"}
+
+
+def test_missing_and_invalid_match_status_are_distinct():
+    assert health.match_status_report("") == (None, None, False)
+    invalid = _run_line('{"brackets_readback_verified":true,"brackets":{}}', "match-status")
+    assert health.match_status_report(invalid) == (None, None, True)
+    row = {"brackets_readback_verified": True,
+           "brackets": {"prediction_diagnostics": {"fallback_candidates": 5, "fallback_frozen": 2}}}
+    coverage = {"verified_both": 4, "verified_upcoming": 5}
+    log = "\n".join([_run_line(json.dumps(row), "match-status"),
+                     _run_line(json.dumps(coverage), "bracket-odds")])
+    assert health.match_status_report(log) == (row["brackets"]["prediction_diagnostics"], (4, 5), False)
+
+
+def test_health_schedule_is_external_and_storage_fallback_is_configured():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    health_yml = (root / ".github/workflows/health-morning.yml").read_text(encoding="utf-8")
+    match_yml = (root / ".github/workflows/match-status.yml").read_text(encoding="utf-8")
+    assert "  schedule:" not in health_yml
+    assert "workflow_dispatch:" in health_yml
+    assert "github.ref == 'refs/heads/main'" in health_yml
+    assert 'secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING' in health_yml
+    assert 'python -m pip install -r api/requirements.txt' in health_yml
+    assert "azure-storage-blob" in (root / "api/requirements.txt").read_text(encoding="utf-8")
+    dispatch = match_yml.split("name: Dispatch daily morning health check", 1)[1].split("      - name:", 1)[0]
+    assert 'date -u +%H' in dispatch and '!= "06"' in dispatch
+    assert "gh workflow run health-morning.yml" in dispatch
+    assert "event=workflow_dispatch -f branch=main" in dispatch
+    assert "already dispatched today" in dispatch
