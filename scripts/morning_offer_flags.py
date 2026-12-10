@@ -4,10 +4,16 @@ import os
 import sys
 import time
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from tbt.services.media_storage import _blob_service, _container_name
 from tbt.services.offer_flags import BY_KEY
+
+
+class NoRedirect(HTTPRedirectHandler):
+    # Keep the worker credential on the configured endpoint, as with curl without -L.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def validated(payload):
@@ -39,8 +45,10 @@ def resolve(fetch, load, save, sleep=time.sleep):
 def main(url, output):
     request = Request(url, headers={"X-Blinq-Worker-Token": os.environ["BLINQ_SHARED_API_BUDGET_TOKEN"]})
 
+    client = build_opener(NoRedirect())
+
     def fetch():
-        with urlopen(request, timeout=15) as response:
+        with client.open(request, timeout=15) as response:
             return json.load(response)
 
     def cache(data=None):
