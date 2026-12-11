@@ -32,6 +32,8 @@ jobs:
       STATE_TAG: blinq-matchstat-bulk-state
       PYTHONPATH: api:scripts
     steps:
+      - name: Configure private TennisAPI usage spool
+        run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -64,3 +66,10 @@ jobs:
             || gh release create "$STATE_TAG" -R "$CDB_REPO" --title "$STATE_TAG" --notes "Matchstat collector state"
           gh release upload "$STATE_TAG" work/state.json -R "$CDB_REPO" --clobber
           jq 'del(.shapes)' work/report.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive private TennisAPI usage
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py
