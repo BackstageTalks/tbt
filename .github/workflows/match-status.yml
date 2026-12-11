@@ -111,6 +111,27 @@ jobs:
           gh workflow run morning-offer-alarm.yml -R "$GITHUB_REPOSITORY" --ref main
           echo "Dispatched morning offer alarm."
 
+      - name: Dispatch daily morning health check at 06 UTC
+        # Reuse the external clock; tolerate a delayed tick within this hour.
+        if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(date -u +%H)" != "06" ]]; then
+            exit 0
+          fi
+          since="$(date -u +%Y-%m-%d)T06:00:00Z"
+          runs="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/health-morning.yml/runs" -f event=workflow_dispatch -f branch=main -f per_page=20)"
+          jq -e '.workflow_runs | type == "array"' <<<"$runs" >/dev/null
+          if jq -e --arg since "$since" '.workflow_runs | any(.created_at >= $since)' <<<"$runs" >/dev/null; then
+            echo "Morning health check already dispatched today."
+            exit 0
+          fi
+          gh workflow run health-morning.yml --repo "$GITHUB_REPOSITORY" --ref main
+
       - name: Dispatch private calibration monitor every six hours
         # External scheduler already drives Match Status. Reuse its cadence
         # instead of adding a forbidden GitHub cron schedule.

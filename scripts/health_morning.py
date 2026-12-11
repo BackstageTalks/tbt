@@ -1,0 +1,192 @@
+"""Audit existing morning and Match Status reports. Emit aggregate findings only."""
+import json
+import os
+import re
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from point_shadow_blob import _url, read_blob
+
+
+TITLE = "BlinQ – denná kontrola zdravia rána"
+SHADOW = "Post-deploy point model and SG shadow"
+
+
+def gh(*args):
+    return subprocess.check_output(["gh", *map(str, args)], text=True, encoding="utf-8")
+
+
+def reports(log):
+    for line in log.splitlines():
+        match = re.match(r"^([^\t]+)\t[^\t]+\t\S+Z (.*)$", line)
+        if match and "\x1b" not in match[2] and "^[[" not in match[2]:
+            yield match[1], match[2]
+
+
+def morning_findings(log, jobs, day):
+    errors = set()
+    offer = False
+    for job, msg in reports(log):
+        if msg.startswith("BLINQ_SERVING_READBACK "):
+            data = json.loads(msg.split(" ", 1)[1])
+            counts = data.get("visible_counts", {})
+            offer |= (data.get("target_offer_day") == day and data.get("status") == "verified"
+                      and data.get("stale") is False and any(counts.get(k, 0) > 0 for k in ("top_daily_picks", "value_picks")))
+        if job == "pipeline" and msg.startswith("{") and "morning_memory_budget" in msg:
+            row = json.loads(msg)
+            if row.get("warning") == "morning_memory_budget" and row.get("skipped") == "point_handoff":
+                errors.add("point_handoff preskočený")
+        if any(s in msg for s in ("Admin offer flags unavailable", "Admin offer flags stale", "Admin offer flags cache write failed")):
+            errors.add("Admin prepínače")
+        if "COMPARATOR_DEGRADED" in msg or "no_verified_comparator" in msg or "comparator index / directory mismatch" in msg:
+            errors.add("Komparátor")
+    if not offer:
+        errors.add("Chýba potvrdenie dnešnej neprázdnej ponuky")
+    if not any(j["name"] == SHADOW and j["conclusion"] == "success" for j in jobs):
+        errors.add("SG shadow job")
+    return errors
+
+
+def comparator_unavailable(diag):
+    if diag.get("budget_stop_reason") == "index_unavailable":
+        return True
+    return any("mismatch" in str(label).lower() and count
+               for label, count in (diag.get("inference_errors") or {}).items())
+
+
+def morning_group_findings(runs, fetch_log, fetch_jobs, day):
+    # The refresh and deploy-current recovery share the exact parent run title.
+    # Do not mix independent morning orchestrators from the same day.
+    matching = [run for run in runs
+                if re.fullmatch(r"BlinQ morning refresh \d+", run["displayTitle"])]
+    if not matching:
+        return {"Chýba ranný beh"}
+    title = matching[0]["displayTitle"]
+    errors, logs, jobs = set(), [], []
+    for run in reversed([run for run in matching if run["displayTitle"] == title]):
+        if run["status"] != "completed":
+            errors.add("Ranný beh nedokončený")
+            continue
+        try:
+            log = fetch_log(run["databaseId"])
+            if not re.search(r"Z   MODE: (?:current-refresh|refresh|deploy-current)\s*$", log, re.M):
+                errors.add("Neoverený režim ranného behu")
+                continue
+            logs.append(log)
+            jobs.extend(fetch_jobs(run["databaseId"]))
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+            errors.add("Nedostupné podklady ranného behu")
+    # Keep skipped phases and warnings from refresh even when recovery deploy succeeds.
+    return errors | morning_findings("\n".join(logs), jobs, day)
+
+
+def _count(value):
+    return type(value) is int and value >= 0
+
+
+def match_status_report(log):
+    diag = coverage = None
+    invalid = False
+    for job, msg in reports(log):
+        if not msg.startswith("{") or ("brackets_readback_verified" not in msg and "verified_both" not in msg):
+            continue
+        try:
+            row = json.loads(msg)
+            if job == "match-status" and row.get("brackets_readback_verified") is True:
+                candidate = row["brackets"]["prediction_diagnostics"]
+                if not all(_count(candidate.get(k)) for k in ("fallback_candidates", "fallback_frozen")):
+                    raise ValueError("Invalid diagnostics counters")
+                if candidate.get("inference_errors") is not None and not isinstance(candidate["inference_errors"], dict):
+                    raise ValueError("Invalid inference errors")
+                diag = candidate
+            if "verified_both" in row:
+                both, upcoming = row["verified_both"], row["verified_upcoming"]
+                if not (_count(both) and _count(upcoming) and both <= upcoming):
+                    raise ValueError("Invalid coverage counters")
+                coverage = (both, upcoming)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            invalid = True
+    return diag, coverage, invalid
+
+
+def collect(now):
+    today = now.astimezone(ZoneInfo("Europe/Bratislava")).date().isoformat()
+    after = (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def runs(workflow, start):
+        return json.loads(gh("run", "list", "-w", workflow, "--branch", "main", "--created", ">="+start,
+                             "--limit", 300, "--json", "databaseId,displayTitle,status,conclusion"))
+
+    def fetch_log(rid):
+        return gh("run", "view", rid, "--log")
+
+    def fetch_jobs(rid):
+        return json.loads(gh("run", "view", rid, "--json", "jobs"))["jobs"]
+
+    errors = morning_group_findings(runs("data.yml", today), fetch_log, fetch_jobs, today)
+    try:
+        cards, _ = read_blob(_url("READ"))
+        if not any(card.get("sg_shadow") and any(str(value.get("frozen_at", "")).startswith(today)
+                   for value in card["sg_shadow"].values()) for card in cards.values()):
+            errors.add("Chýba dnešný uložený sg_shadow")
+    except Exception:
+        # Keep the independent Match Status audit even when storage is unavailable.
+        errors.add("SG shadow sa nepodarilo načítať")
+    candidates = frozen = ticks = 0
+    coverage = None
+    for run in runs("match-status.yml", after):
+        if run["status"] != "completed" or run["conclusion"] == "skipped":
+            continue
+        if run["conclusion"] != "success":
+            errors.add("Neúspešný beh Match Status")
+        try:
+            log = fetch_log(run["databaseId"])
+        except (OSError, subprocess.CalledProcessError):
+            errors.add("Nedostupný Match Status report")
+            continue
+        diag, tick_coverage, invalid = match_status_report(log)
+        if invalid:
+            errors.add("Neplatný Match Status report")
+        if diag is None:
+            errors.add("Neúplný Match Status report")
+        else:
+            if comparator_unavailable(diag):
+                errors.add("Komparátor")
+            candidates += diag["fallback_candidates"]
+            frozen += diag["fallback_frozen"]
+            ticks += 1
+        if coverage is None and tick_coverage is not None:
+            coverage = tick_coverage
+    if not ticks or candidates and not frozen:
+        errors.add("Match Status bez dôkazu o pokrytí kandidátov")
+    if coverage is None:
+        errors.add("Chýba meranie predzápasových kurzov")
+    else:
+        print(f"Overené kurzy medzi nadchádzajúcimi tipmi: {coverage[0]}/{coverage[1]}")
+    return errors
+
+def main():
+    try:
+        errors = collect(datetime.now(timezone.utc))
+    except Exception as exc:
+        errors = {"Nedostupné podklady: " + type(exc).__name__}
+    if not errors:
+        return
+    body = Path(os.environ["RUNNER_TEMP"]) / "health-alarm.md"
+    body.write_text("\n".join("- " + error for error in sorted(errors)) +
+                    f"\n\n[Beh](https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']})", encoding="utf-8")
+    opened = json.loads(gh("issue", "list", "--label", "alarm", "--state", "open", "--search", TITLE + " in:title", "--json", "number,title"))
+    existing = next((i for i in opened if i["title"] == TITLE), None)
+    if existing:
+        gh("issue", "comment", existing["number"], "--body-file", body)
+    else:
+        labels = json.loads(gh("label", "list", "--search", "alarm", "--json", "name"))
+        if not any(label["name"] == "alarm" for label in labels):
+            gh("label", "create", "alarm", "--color", "B60205")
+        gh("issue", "create", "--title", TITLE, "--label", "alarm", "--body-file", body)
+
+
+if __name__ == "__main__":
+    main()

@@ -21,6 +21,7 @@ def test_match_status_never_dispatches_deleted_or_nonmanual_workflow():
         "frozen-721-settlement.yml", "cdb-drive-inbox.yml",
         "blinq-ui-production-watchdog.yml",
         "api-budget-underuse-notify.yml", "morning-offer-alarm.yml",
+        "health-morning.yml",  # #2222 daily health check on the external clock
     }
     assert set(destinations) == expected, "Unexpected Match Status dispatch drift"
     assert "model-711-forward-blind.yml" not in source, "Retired 7.1.1 dispatch returned HTTP 422"
