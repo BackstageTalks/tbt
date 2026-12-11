@@ -38,7 +38,7 @@ jobs:
           dispatch_and_wait() {  # workflow file, then -f key=value...
             local wf="$1"; shift
             local since; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            gh workflow run "$wf" -R "$REPO" --ref main "$@"
+            gh workflow run "$wf" -R "$REPO" --ref main "$@" >&2
             local id=""
             for _ in $(seq 1 30); do
               sleep 10
