@@ -1,0 +1,83 @@
+name: BlinQ Matchstat daily (collect → build → guarded dry-run → write)
+
+# One click / one external-cron call. Orchestrates the existing guarded workflows
+# in order and stops at the first failure; the CDB write still goes only through
+# cdb-staged-stats-import.yml with its own dry-run proof, global writer lock,
+# immutable pre-write backup, persisted read-back and zero-delta re-run.
+on:
+  workflow_dispatch:
+    inputs:
+      skip_collect:
+        description: Skip the API collect step (only build + import what is already captured)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: blinq-matchstat-daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DATA_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Orchestrate
+        env:
+          SKIP_COLLECT: ${{ inputs.skip_collect }}
+        run: |
+          set -euo pipefail
+          dispatch_and_wait() {  # workflow file, then -f key=value...
+            local wf="$1"; shift
+            local since; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            gh workflow run "$wf" -R "$REPO" --ref main "$@"
+            local id=""
+            for _ in $(seq 1 30); do
+              sleep 10
+              id="$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=5" \
+                --jq "[.workflow_runs[] | select(.created_at >= \"$since\")] | sort_by(.created_at) | first | .id // empty")"
+              [[ -n "$id" ]] && break
+            done
+            [[ -n "$id" ]] || { echo "::error::$wf run did not start"; exit 1; }
+            echo "$wf run $id" >&2
+            while :; do
+              sleep 30
+              read -r status conclusion < <(gh api "repos/$REPO/actions/runs/$id" --jq '"\(.status) \(.conclusion)"')
+              [[ "$status" == completed ]] && break
+            done
+            echo "- $wf: [$id](https://github.com/$REPO/actions/runs/$id) → $conclusion" >> "$GITHUB_STEP_SUMMARY"
+            [[ "$conclusion" == success ]] || { echo "::error::$wf $id $conclusion"; exit 1; }
+            echo "$id"
+          }
+
+          echo "### Matchstat daily" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$SKIP_COLLECT" != true ]]; then
+            dispatch_and_wait matchstat-bulk-collect.yml -f mode=collect -f max_requests=48 -f year="$(date -u +%Y)" >/dev/null
+          fi
+          build_id="$(dispatch_and_wait matchstat-bulk-collect.yml -f mode=build -f year="$(date -u +%Y)")"
+          tag="blinq-matchstat-draws-$build_id"
+
+          mkdir -p work
+          GH_TOKEN="$DATA_TOKEN" gh release download "$tag" -R BackstageTalks/tbt-data -p matchstat-batch.json -D work
+          sha="$(sha256sum work/matchstat-batch.json | cut -d' ' -f1)"
+          rows="$(jq '.rows | length' work/matchstat-batch.json)"
+          echo "- batch \`$tag\` ($rows matches) sha \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$rows" -eq 0 ]]; then
+            echo "- nothing new for CDB; import skipped" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          dry_id="$(dispatch_and_wait cdb-staged-stats-import.yml -f itf_mode=legacy \
+            -f matchstat_batch_tag="$tag" -f matchstat_batch_sha="$sha" -f matchstat_mode=dry-run)"
+          dispatch_and_wait cdb-staged-stats-import.yml -f itf_mode=legacy \
+            -f matchstat_batch_tag="$tag" -f matchstat_batch_sha="$sha" \
+            -f matchstat_mode=write -f matchstat_dry_run="$dry_id" >/dev/null
+          echo "- CDB write verified by the guarded import (see its read-back steps)" >> "$GITHUB_STEP_SUMMARY"
