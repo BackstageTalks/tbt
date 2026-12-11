@@ -35,15 +35,15 @@ jobs:
           SKIP_COLLECT: ${{ inputs.skip_collect }}
         run: |
           set -euo pipefail
-          dispatch_and_wait() {  # workflow file, then -f key=value...
-            local wf="$1"; shift
+          dispatch_and_wait() {  # workflow file, exact run title, then -f key=value...
+            local wf="$1" title="$2"; shift 2
             local since; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             gh workflow run "$wf" -R "$REPO" --ref main "$@" >&2
             local id=""
             for _ in $(seq 1 30); do
               sleep 10
               id="$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=5" \
-                --jq "[.workflow_runs[] | select(.created_at >= \"$since\")] | sort_by(.created_at) | first | .id // empty")"
+                --jq "[.workflow_runs[] | select(.created_at >= \"$since\" and .display_title == \"$title\")] | sort_by(.created_at) | first | .id // empty")"
               [[ -n "$id" ]] && break
             done
             [[ -n "$id" ]] || { echo "::error::$wf run did not start"; exit 1; }
@@ -60,12 +60,16 @@ jobs:
 
           echo "### Matchstat daily" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$SKIP_COLLECT" != true ]]; then
-            dispatch_and_wait matchstat-bulk-collect.yml -f mode=collect -f max_requests=48 -f year="$(date -u +%Y)" >/dev/null
+            dispatch_and_wait matchstat-bulk-collect.yml "Matchstat collect c$GITHUB_RUN_ID" -f corr="c$GITHUB_RUN_ID" -f mode=collect -f max_requests=48 -f year="$(date -u +%Y)" >/dev/null
           fi
-          build_id="$(dispatch_and_wait matchstat-bulk-collect.yml -f mode=build -f year="$(date -u +%Y)")"
+          build_id="$(dispatch_and_wait matchstat-bulk-collect.yml "Matchstat build b$GITHUB_RUN_ID" -f corr="b$GITHUB_RUN_ID" -f mode=build -f year="$(date -u +%Y)")"
           tag="blinq-matchstat-draws-$build_id"
 
           mkdir -p work
+          if ! GH_TOKEN="$DATA_TOKEN" gh release view "$tag" -R BackstageTalks/tbt-data >/dev/null 2>&1; then
+            echo "- nothing new for CDB; import skipped" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           GH_TOKEN="$DATA_TOKEN" gh release download "$tag" -R BackstageTalks/tbt-data -p matchstat-batch.json -D work
           sha="$(sha256sum work/matchstat-batch.json | cut -d' ' -f1)"
           rows="$(jq '.rows | length' work/matchstat-batch.json)"
@@ -75,9 +79,9 @@ jobs:
             exit 0
           fi
 
-          dry_id="$(dispatch_and_wait cdb-staged-stats-import.yml -f itf_mode=legacy \
+          dry_id="$(dispatch_and_wait cdb-staged-stats-import.yml "Matchstat dry-run $sha" -f itf_mode=legacy \
             -f matchstat_batch_tag="$tag" -f matchstat_batch_sha="$sha" -f matchstat_mode=dry-run)"
-          dispatch_and_wait cdb-staged-stats-import.yml -f itf_mode=legacy \
+          dispatch_and_wait cdb-staged-stats-import.yml "Matchstat write $sha" -f itf_mode=legacy \
             -f matchstat_batch_tag="$tag" -f matchstat_batch_sha="$sha" \
             -f matchstat_mode=write -f matchstat_dry_run="$dry_id" >/dev/null
           echo "- CDB write verified by the guarded import (see its read-back steps)" >> "$GITHUB_STEP_SUMMARY"

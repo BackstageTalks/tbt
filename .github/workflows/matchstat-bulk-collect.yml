@@ -1,4 +1,5 @@
 name: BlinQ Matchstat bulk collect (free 50/day, read-only)
+run-name: ${{ format('Matchstat {0} {1}', inputs.mode, inputs.corr) }}
 
 on:
   workflow_dispatch:
@@ -14,6 +15,9 @@ on:
       year:
         description: Season
         default: '2026'
+      corr:
+        description: Optional correlation id (set by the daily orchestrator)
+        default: ''
 
 permissions:
   contents: read
@@ -139,11 +143,17 @@ jobs:
           python scripts/matchstat_draws_pair.py --raw-dir work/raw \
             --history "work/history/history-$IN_YEAR.parquet" --year "$IN_YEAR" \
             --out work/matchstat-batch.json --report work/pair-report.json
+          if [[ "$(jq '.rows | length' work/matchstat-batch.json)" -eq 0 ]]; then
+            echo "### Matchstat batch: nothing new for CDB (no release published)" >> "$GITHUB_STEP_SUMMARY"
+            echo empty > work/empty.flag
+            exit 0
+          fi
           sha="$(sha256sum work/matchstat-batch.json | cut -d' ' -f1)"
           python scripts/cdb_matchstat_batch.py work/matchstat-batch.json "$sha" work/history \
             work/staged.jsonl work/expected.json
           echo "$sha" > work/sha.txt
       - name: Publish private immutable batch
+        if: hashFiles('work/empty.flag') == ''
         run: |
           set -euo pipefail
           tag="blinq-matchstat-draws-${GITHUB_RUN_ID}"
