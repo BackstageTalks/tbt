@@ -1,0 +1,79 @@
+name: BlinQ Matchstat bulk collect (free 50/day, read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_requests:
+        description: Max provider calls this run (1-50, free plan)
+        default: '48'
+      year:
+        description: Season
+        default: '2026'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blinq-matchstat-bulk
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MATCHSTAT_RAPIDAPI_KEY: ${{ secrets.MATCHSTAT_RAPIDAPI_KEY || secrets.RAPIDAPI_KEY }}
+      BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
+      BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+      BLINQ_SHARED_API_BUDGET_PURPOSE: history
+      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      CDB_REPO: BackstageTalks/tbt-data
+      STATE_TAG: blinq-matchstat-bulk-state
+      PYTHONPATH: api:scripts
+    steps:
+      - name: Configure private TennisAPI usage spool
+        run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: api/requirements-train.txt
+      - run: python -m pip install -r api/requirements-train.txt
+      - name: Load private collector state
+        run: |
+          set -euo pipefail
+          mkdir -p work/raw
+          gh release download "$STATE_TAG" -R "$CDB_REPO" -p state.json -D work 2>/dev/null || echo '{}' > work/state.json
+      - name: Collect (private raw, public aggregates only)
+        env:
+          IN_YEAR: ${{ inputs.year }}
+          IN_MAX: ${{ inputs.max_requests }}
+        run: |
+          set -euo pipefail
+          [[ "$IN_YEAR" =~ ^20[0-9]{2}$ && "$IN_MAX" =~ ^[0-9]{1,2}$ ]]
+          python scripts/matchstat_bulk_collect.py --year "$IN_YEAR" \
+            --max-requests "$IN_MAX" --state work/state.json \
+            --out-dir work/raw --report work/report.json
+      - name: Store raw + state privately
+        if: always()
+        run: |
+          set -euo pipefail
+          test -f work/report.json || exit 0
+          tag="blinq-matchstat-raw-$(date -u +%Y%m%d)-${GITHUB_RUN_ID}"
+          gh release create "$tag" -R "$CDB_REPO" --title "$tag" --notes "Private Matchstat raw capture (#2160)" work/report.json work/raw/* 2>/dev/null \
+            || gh release create "$tag" -R "$CDB_REPO" --title "$tag" --notes "Private Matchstat raw capture (#2160)" work/report.json
+          gh release view "$STATE_TAG" -R "$CDB_REPO" >/dev/null 2>&1 \
+            || gh release create "$STATE_TAG" -R "$CDB_REPO" --title "$STATE_TAG" --notes "Matchstat collector state"
+          gh release upload "$STATE_TAG" work/state.json -R "$CDB_REPO" --clobber
+          jq 'del(.shapes)' work/report.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive private TennisAPI usage
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py

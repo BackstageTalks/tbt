@@ -23,11 +23,20 @@ from .shared_budget import SharedBudgetUnavailable, from_environment
 
 
 class GuardedRapidApiHttp:
-    def __init__(self, key: str, host: str, *, budget=None, timeout: float = 20.0):
+    # Separately subscribed free plans whose whole daily allowance is below the
+    # paid-provider headroom may use a smaller, explicit per-host reserve.
+    SMALL_PLAN_HOSTS = {"tennis-api-atp-wta-itf.p.rapidapi.com"}
+
+    def __init__(self, key: str, host: str, *, budget=None, timeout: float = 20.0,
+                 provider_reserve: int | None = None):
         self.key = str(key or "").strip()
         self.host = str(host or "").strip().lower()
         if not self.key or not self.host.endswith(".p.rapidapi.com"):
             raise ValueError("A RapidAPI subscription key and approved host are required")
+        if provider_reserve is not None and (
+                self.host not in self.SMALL_PLAN_HOSTS or not 1 <= int(provider_reserve) <= 50):
+            raise ValueError("Custom provider reserve only for approved small-plan hosts")
+        self.provider_reserve = provider_reserve
         self.budget = budget if budget is not None else from_environment()
         if self.budget is None:
             raise SharedBudgetUnavailable("Paid RapidAPI calls require an atomic shared budget")
@@ -55,7 +64,8 @@ class GuardedRapidApiHttp:
                 or not parts.path.startswith("/")):
             raise ValueError("Paid RapidAPI request outside configured HTTPS provider host")
         _enforce_provider_day_hard_stop()
-        reserve = _provider_request_reserve()
+        reserve = (self.provider_reserve if self.provider_reserve is not None
+                   else _provider_request_reserve())
         if self.remaining is not None and self.remaining <= reserve:
             raise RequestBudgetExceeded("Provider remaining reserve reached")
         # Never spend without an atomic ETag-backed reservation, including

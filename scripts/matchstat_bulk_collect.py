@@ -1,0 +1,230 @@
+"""Read-only bulk collector for the free Matchstat (SportsAPI365) Tennis API (#2160).
+
+Phase 1 of the bulk CDB enrichment: discover editions from the season calendar
+and capture complete tournament draws (includeAll=true) into a PRIVATE store.
+No CDB writes. Canonical writes stay with the existing guarded
+cdb-staged-stats-import.yml (matchstat_draws_v1 batch) after pairing.
+
+Budget rules (fail closed):
+- every request first reserves the shared atomic BlinQ budget (conservative
+  over-count against the primary ledger, never under-count);
+- the provider's own x-ratelimit-requests-remaining header for THIS host is
+  mandatory; the run stops when it is missing or reaches --keep;
+- 401/403/429 stop immediately; no blind retry of empty/error responses;
+- at most --max-requests attempts per run, <= 1 request/second.
+Public output is aggregate-only (counts and JSON key shapes, no values).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import time
+from pathlib import Path
+
+from _bootstrap import ROOT  # noqa: F401
+from tbt.providers.budget import RequestBudgetExceeded
+from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp
+
+HOST = "tennis-api-atp-wta-itf.p.rapidapi.com"
+BASE = f"https://{HOST}/tennis/v2"
+STOP_STATUSES = {401, 403, 429}
+
+
+class Stop(Exception):
+    pass
+
+
+class Client:
+    def __init__(self, key, max_requests, keep, http=None, sleep=time.sleep):
+        if not key and http is None:
+            raise Stop("credentials_missing")
+        self.max, self.keep = max_requests, keep
+        if http is None:
+            try:
+                # Shared atomic reservation + mandatory provider header live in the adapter.
+                http = GuardedRapidApiHttp(key, HOST, timeout=30.0, provider_reserve=keep)
+            except Exception as exc:
+                raise Stop("shared_budget_unavailable") from exc
+        self.http = http
+        self.sleep, self.attempts, self.remaining, self._last = sleep, 0, None, 0.0
+        self.by_endpoint = {}
+
+    def get(self, kind, path, params=None):
+        if self.attempts >= self.max:
+            raise Stop("run_cap_reached")
+        if self.remaining is not None and self.remaining <= self.keep:
+            raise Stop("provider_remaining_reached")
+        wait = 1.0 - (time.monotonic() - self._last)
+        if wait > 0:
+            self.sleep(wait)
+        self._last = time.monotonic()
+        self.attempts += 1
+        self.by_endpoint[kind] = self.by_endpoint.get(kind, 0) + 1
+        try:
+            resp = self.http.get(BASE + path, params=params)
+        except RequestBudgetExceeded:
+            raise Stop("provider_remaining_reached_or_header_missing") from None
+        raw = resp.headers.get("x-ratelimit-requests-remaining")
+        if raw is None or not str(raw).strip().isdigit():
+            raise Stop("provider_remaining_header_missing")
+        self.remaining = int(raw)
+        if resp.status_code in STOP_STATUSES:
+            raise Stop(f"http_{resp.status_code}")
+        if not 200 <= resp.status_code < 300 or not resp.content:
+            return None
+        try:
+            return resp.json()
+        except ValueError:
+            return None
+
+
+def rows_of(payload):
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in ("data", "results", "items", "tournaments"):
+            if isinstance(payload.get(key), list):
+                return payload[key]
+    return []
+
+
+def has_next(payload):
+    if isinstance(payload, dict):
+        for holder in (payload, payload.get("meta") or {}, payload.get("pagination") or {}):
+            if isinstance(holder, dict) and "hasNextPage" in holder:
+                return bool(holder["hasNextPage"])
+    return False
+
+
+def shape(value, depth=0):
+    """Key/type shape only; never values."""
+    if depth > 5:
+        return "…"
+    if isinstance(value, dict):
+        return {k: shape(v, depth + 1) for k, v in list(value.items())[:40]}
+    if isinstance(value, list):
+        return [shape(value[0], depth + 1)] if value else []
+    return type(value).__name__
+
+
+def edition_key(item):
+    for key in ("id", "tournamentId", "editionId"):
+        if isinstance(item, dict) and isinstance(item.get(key), (int, str)) and str(item[key]).strip():
+            return str(item[key])
+    return None
+
+
+def edition_date(item):
+    for key in ("date", "startDate", "start", "dateStart"):
+        value = item.get(key) if isinstance(item, dict) else None
+        if isinstance(value, str) and len(value) >= 10:
+            return value[:10]
+    return ""
+
+
+def count_matches(payload):
+    """Count dicts that look like matches and those carrying stats for both sides."""
+    total = with_stats = 0
+    stack = [payload]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            keys = {k.lower() for k in node}
+            if any("player1" in k or "home" in k for k in keys) and any(
+                    "player2" in k or "away" in k for k in keys):
+                total += 1
+                if any("stat" in k for k in keys):
+                    with_stats += 1
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return total, with_stats
+
+
+def run(client, state, out_dir, year, tours, today):
+    report = {"editions_fetched": 0, "draw_match_like": 0, "draw_with_stats": 0,
+              "empty_responses": 0, "shapes": {}}
+    cal = state.setdefault("calendar", {})
+    seen = state.setdefault("seen_editions", {})
+    try:
+        for tour in tours:
+            key = f"{tour}:{year}"
+            if key in cal and cal[key].get("fetched") == today:
+                continue
+            items, page = [], 1
+            while True:
+                payload = client.get("calendar", f"/{tour}/tournament/calendar/{year}",
+                                     {"pageSize": 500, "pageNo": page})
+                if payload is None:
+                    report["empty_responses"] += 1
+                    break
+                report["shapes"].setdefault("calendar", shape(payload))
+                batch = rows_of(payload)
+                items.extend({"id": edition_key(i), "date": edition_date(i)}
+                             for i in batch if edition_key(i))
+                if not batch or not has_next(payload) or page >= 5:
+                    break
+                page += 1
+            cal[key] = {"fetched": today, "editions": items}
+        queue = []
+        for tour in tours:
+            for item in cal.get(f"{tour}:{year}", {}).get("editions", []):
+                ident = f"{tour}:{item['id']}:{year}"
+                # Completed editions only (started >= 8 days ago), newest first.
+                if ident not in seen and item["date"] and item["date"] <= (
+                        dt.date.fromisoformat(today) - dt.timedelta(days=8)).isoformat():
+                    queue.append((item["date"], tour, item["id"], ident))
+        queue.sort(reverse=True)
+        for _, tour, eid, ident in queue:
+            payload = client.get("draws", f"/tournament/{tour}/{eid}/{year}/draws",
+                                 {"includeAll": "true"})
+            if payload is None:
+                report["empty_responses"] += 1
+                seen[ident] = {"status": "empty", "at": today}
+                continue
+            report["shapes"].setdefault("draws", shape(payload))
+            total, stats = count_matches(payload)
+            report["editions_fetched"] += 1
+            report["draw_match_like"] += total
+            report["draw_with_stats"] += stats
+            (out_dir / f"draws-{tour}-{eid}-{year}.json").write_text(
+                json.dumps(payload, sort_keys=True), encoding="utf-8")
+            seen[ident] = {"status": "captured", "at": today, "matches": total}
+    except Stop as exc:
+        report["stop_reason"] = str(exc)
+    report.setdefault("stop_reason", "queue_exhausted")
+    report["requests"] = client.attempts
+    report["requests_by_endpoint"] = client.by_endpoint
+    report["provider_remaining"] = client.remaining
+    return report
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--year", type=int, default=dt.date.today().year)
+    ap.add_argument("--tours", default="atp,wta")
+    ap.add_argument("--max-requests", type=int, default=48)
+    ap.add_argument("--keep", type=int, default=1)
+    ap.add_argument("--state", type=Path, required=True)
+    ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--report", type=Path, required=True)
+    a = ap.parse_args()
+    if not 1 <= a.max_requests <= 50:
+        raise SystemExit("max-requests must be 1..50 (free plan)")
+    tours = [t for t in a.tours.split(",") if t in ("atp", "wta")]
+    state = json.loads(a.state.read_text()) if a.state.exists() else {}
+    a.out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        client = Client(os.getenv("MATCHSTAT_RAPIDAPI_KEY", "").strip(), a.max_requests, a.keep)
+    except Stop as exc:
+        raise SystemExit(f"BLOCKED: {exc}") from None
+    report = run(client, state, a.out_dir, a.year, tours, dt.date.today().isoformat())
+    a.state.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
+    a.report.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
+    print(json.dumps({k: v for k, v in report.items() if k != "shapes"}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
