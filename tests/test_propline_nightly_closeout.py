@@ -141,11 +141,11 @@ class CloseoutContractTests(unittest.TestCase):
             mod.collect()
 
         odds = [(path, params) for path, params in paths if path.endswith("/odds")]
-        self.assertEqual(len(odds), 2)
-        self.assertEqual(odds[0][0], "/sports/tennis/events/202/odds")
-        self.assertEqual(set(odds[0][1]["markets"].split(",")), niche)
-        self.assertEqual(odds[1][0], "/sports/tennis/events/101/odds")
-        self.assertEqual(odds[1][1]["markets"], "h2h")
+        # One bulk request for every event instead of markets+odds per event.
+        self.assertEqual(len(odds), 1)
+        self.assertEqual(odds[0][0], "/sports/tennis/odds")
+        self.assertTrue(niche <= set(odds[0][1]["markets"].split(",")))
+        self.assertFalse([p for p, _ in paths if p.endswith("/markets")])
 
 
     def test_player_game_probe_targets_only_unambiguous_atp_wta_singles(self):

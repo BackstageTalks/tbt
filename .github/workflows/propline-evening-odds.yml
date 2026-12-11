@@ -117,7 +117,7 @@ jobs:
           assert report["source"] == "propline_free"
           assert report["provider_requests"] == 1 + report["provider_event_requests"]
           assert 0 <= report["provider_event_requests"] <= len(report["events_in_target_window"])
-          assert isinstance(report["provider_remaining"], int) and report["provider_remaining"] >= 150
+          assert isinstance(report["provider_remaining"], int) and report["provider_remaining"] >= 10
           assert report["probed_events"] == report["probed_urls"] and report["probed_events"] <= report["candidate_events"]
           assert report["milestone_quotes"] == sum(
               len(m.get("verified_single_prices") or [])

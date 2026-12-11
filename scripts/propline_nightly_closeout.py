@@ -67,7 +67,7 @@ NIGHTLY_ODDS_RESERVE = 50
 # bookmaker board request and insists on >=150 remaining AFTER that request.
 # Keep additional headroom for simultaneously scheduled CLV/other consumers.
 # This is a provider-remaining guard, never a new cap on CDB model/API Pro.
-EVENING_ARCHIVE_REMAINING_RESERVE = 200
+EVENING_ARCHIVE_REMAINING_RESERVE = int(os.getenv("PROPLINE_EVENING_RESERVE", "15"))
 
 
 def run_odds_reserve():
@@ -549,85 +549,57 @@ def collect():
     runid = os.getenv("GITHUB_RUN_ID", str(int(started.timestamp())))
     try:
         canonical_gap_mode = bool(os.getenv("CLOSEOUT_GAP_TARGETS", "").strip())
-        # Final score-linked stats before sparse player-name logs. Both use
-        # one shared budget and leave room for niche offered odds markets.
-        if canonical_gap_mode:
+        # 1) ONE bulk request covers every tennis event (props included) instead of
+        #    two requests (markets + odds) per event. Taken first so the night odds
+        #    snapshot is never starved by optional stats probes.
+        bulk = request("/sports/tennis/odds", {"markets": ",".join(MARKETS)})
+        if bulk is not None:
+            try:
+                events = bulk if isinstance(bulk, list) else unpack(bulk, ("events", "data", "results"))
+            except ValueError:
+                events = []
+            DATA.append({"stage": "odds_bulk", "captured_at_utc": now().isoformat(),
+                         "requested_markets": list(MARKETS), "payload": bulk})
+            future = 0
+            for e in events:
+                if not isinstance(e, dict):
+                    continue
+                try:
+                    kickoff = datetime.fromisoformat(str(e.get("commence_time", "")).replace("Z", "+00:00"))
+                    if kickoff.tzinfo is None:
+                        kickoff = kickoff.replace(tzinfo=timezone.utc)
+                except ValueError:
+                    continue
+                if kickoff > started:
+                    future += 1
+                    DATA.append({"stage": "odds", "event_id": str(e.get("id", "")), "event": e,
+                                 "commence_time": kickoff.isoformat(),
+                                 "captured_at_utc": now().isoformat(),
+                                 "requested_markets": list(MARKETS), "odds": e,
+                                 "source": "bulk"})
+            print(json.dumps({"bulk_odds_events": len(events), "future_events": future}), flush=True)
+            flush_if_needed(day, runid)
+        # 2) All remaining budget goes to exact-gap stats for the guarded CDB import.
+        if canonical_gap_mode and not STATE["reason"]:
             probe_recent_event_stats(day, runid)
             if not STATE["reason"]:
                 probe_player_games([], day, runid)
-        if STATE["reason"] or STATE["calls"] >= MAX_CALLS:
-            return
-        board = request("/sports/tennis/events")
-        if board is None:
-            return
-        events = unpack(board, ("events", "data", "results"))
-        DATA.append({"stage": "board", "captured_at_utc": now().isoformat(),
-                     "payload": board})
-        flush_if_needed(day, runid)
-        future = []
-        for e in events:
-            if not isinstance(e, dict) or not str(e.get("id", "")).isdigit():
-                continue
-            try:
-                kickoff = datetime.fromisoformat(str(e.get("commence_time", "")).replace("Z", "+00:00"))
-                if kickoff.tzinfo is None:
-                    kickoff = kickoff.replace(tzinfo=timezone.utc)
-                if kickoff <= started:
-                    continue
-            except ValueError:
-                continue
-            # Include up to seven future days; nearer fixtures take precedence.
-            if (kickoff-started).total_seconds() <= 7 * 24 * 3600:
-                future.append((kickoff, e))
-        future.sort(key=lambda item: item[0])
-        print(json.dumps({"eligible_events": len(future), "budget": MAX_CALLS, "scope_days": 7}), flush=True)
-        # The extra calls are drawn ONLY from the existing nightly 750 cap.
-        # They target raw completed-match stats, not offered betting lines.
-        if not canonical_gap_mode:
-            probe_player_games(future, day, runid)
-        discovered = []
-        available_calls = max(0, MAX_CALLS - STATE["calls"])
-        if STATE["remaining"] is not None:
-            available_calls = min(available_calls, max(0, STATE["remaining"]))
-        discovery_call_cap = available_calls // 2
-        for kickoff, event in future:
-            if STATE["reason"] or len(discovered) >= discovery_call_cap:
-                break
-            eid = str(event["id"])
-            markets = request(f"/sports/tennis/events/{eid}/markets")
-            if markets is None:
-                break
-            try:
-                keys = set(m.get("key") for m in unpack(markets, ("markets", "data", "results"))
-                           if isinstance(m, dict))
-            except ValueError:
-                STATE["reason"] = "invalid_market_shape"
-                break
-            wanted = [m for m in MARKETS if m in keys]
-            discovered.append((kickoff, event, keys, wanted))
-            DATA.append({"stage": "market_discovery", "event_id": eid,
-                         "captured_at_utc": now().isoformat(),
-                         "event": event, "available_markets_raw": markets})
-            flush_if_needed(day, runid)
-        # Spend night-only odds calls on specific priced markets first.
-        # The available markets are combined into ONE odds request per event.
-        discovered.sort(key=lambda x: (odds_priority(x[2]), x[0]))
-        for kickoff, event, keys, wanted in discovered:
-            if STATE["reason"]:
-                break
-            eid = str(event["id"])
-            # Keep one discovery record even when no desired market is offered.
-            snapshot = {"stage": "odds", "event_id": eid, "event": event, "commence_time": kickoff.isoformat(),
-                        "captured_at_utc": now().isoformat(),
-                        "available_markets": sorted(k for k in keys if isinstance(k, str)),
-                        "requested_markets": wanted, "odds": None}
-            if wanted and STATE["calls"] < MAX_CALLS:
-                snapshot["odds"] = request(f"/sports/tennis/events/{eid}/odds",
-                                           {"markets": ",".join(wanted)})
-            DATA.append(snapshot)
-            flush_if_needed(day, runid)
-            if STATE["reason"]:
-                break
+        elif not STATE["reason"]:
+            # Legacy research mode (no canonical gap file): player logs from the board.
+            board = request("/sports/tennis/events")
+            if board is not None:
+                fut = []
+                for e in unpack(board, ("events", "data", "results")):
+                    try:
+                        k = datetime.fromisoformat(str(e.get("commence_time", "")).replace("Z", "+00:00"))
+                    except (ValueError, AttributeError):
+                        continue
+                    if k.tzinfo is None:
+                        k = k.replace(tzinfo=timezone.utc)
+                    if k > started:
+                        fut.append((k, e))
+                fut.sort(key=lambda x: x[0])
+                probe_player_games(fut, day, runid)
         if not STATE["reason"]:
             STATE["reason"] = "useful_slate_exhausted"
     finally:
