@@ -40,10 +40,10 @@ def test_calendar_then_draw_and_no_repeat(tmp_path):
     draw = {"singles": [{"player1": {"stats": {"aces": 1}}, "player2": {"stats": {"aces": 2}}}]}
     state = {}
     c = client([R(200, cal), R(200, draw)])
-    rep = m.run(c, state, tmp_path, 2026, ["atp"], "2026-12-11")
+    rep = m.run(c, state, tmp_path, 2026, ["atp"], "2026-12-11", 0)
     assert rep["requests"] == 2 and rep["draw_with_stats"] == 1
     c2 = client([])
-    assert m.run(c2, state, tmp_path, 2026, ["atp"], "2026-12-11")["requests"] == 0
+    assert m.run(c2, state, tmp_path, 2026, ["atp"], "2026-12-11", 0)["requests"] == 0
 
 
 def test_run_cap(tmp_path):
@@ -64,3 +64,10 @@ def test_pair_derive_conservation():
     assert abs(d["break_point_serve_win"] - 0.5) < 1e-9
     bad = dict(a, totalPointsWon=78)
     assert p.derive(bad, b) is None
+
+
+def test_falls_back_to_previous_season(tmp_path):
+    state = {"calendar": {"atp:2026": {"fetched": "2026-12-11", "editions": []}}}
+    c = client([R(200, {"data": [{"id": 9, "date": "2025-05-01"}]}), R(200, {"singles": []})])
+    rep = m.run(c, state, tmp_path, 2026, ["atp"], "2026-12-11", 1)
+    assert rep["years"] == [2026, 2025] and rep["editions_fetched"] == 1
