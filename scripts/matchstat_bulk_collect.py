@@ -23,10 +23,9 @@ import os
 import time
 from pathlib import Path
 
-import httpx
-
 from _bootstrap import ROOT  # noqa: F401
-from tbt.providers.shared_budget import from_environment
+from tbt.providers.budget import RequestBudgetExceeded
+from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp
 
 HOST = "tennis-api-atp-wta-itf.p.rapidapi.com"
 BASE = f"https://{HOST}/tennis/v2"
@@ -38,14 +37,17 @@ class Stop(Exception):
 
 
 class Client:
-    def __init__(self, key, max_requests, keep, budget=None, http=None, sleep=time.sleep):
-        if not key:
+    def __init__(self, key, max_requests, keep, http=None, sleep=time.sleep):
+        if not key and http is None:
             raise Stop("credentials_missing")
-        self.key, self.max, self.keep = key, max_requests, keep
-        self.budget = budget if budget is not None else from_environment()
-        if self.budget is None:
-            raise Stop("shared_budget_unavailable")
-        self.http = http or httpx.Client(timeout=30.0)
+        self.max, self.keep = max_requests, keep
+        if http is None:
+            try:
+                # Shared atomic reservation + mandatory provider header live in the adapter.
+                http = GuardedRapidApiHttp(key, HOST, timeout=30.0, provider_reserve=keep)
+            except Exception as exc:
+                raise Stop("shared_budget_unavailable") from exc
+        self.http = http
         self.sleep, self.attempts, self.remaining, self._last = sleep, 0, None, 0.0
         self.by_endpoint = {}
 
@@ -54,15 +56,16 @@ class Client:
             raise Stop("run_cap_reached")
         if self.remaining is not None and self.remaining <= self.keep:
             raise Stop("provider_remaining_reached")
-        self.budget()
         wait = 1.0 - (time.monotonic() - self._last)
         if wait > 0:
             self.sleep(wait)
         self._last = time.monotonic()
         self.attempts += 1
         self.by_endpoint[kind] = self.by_endpoint.get(kind, 0) + 1
-        resp = self.http.get(BASE + path, params=params, headers={
-            "X-RapidAPI-Key": self.key, "X-RapidAPI-Host": HOST, "Accept": "application/json"})
+        try:
+            resp = self.http.get(BASE + path, params=params)
+        except RequestBudgetExceeded:
+            raise Stop("provider_remaining_reached_or_header_missing") from None
         raw = resp.headers.get("x-ratelimit-requests-remaining")
         if raw is None or not str(raw).strip().isdigit():
             raise Stop("provider_remaining_header_missing")

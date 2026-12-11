@@ -21,7 +21,7 @@ class H:
 
 
 def client(seq, cap=10):
-    return m.Client("k", cap, 1, budget=lambda: None, http=H(seq), sleep=lambda s: None)
+    return m.Client("k", cap, 1, http=H(seq), sleep=lambda s: None)
 
 
 def test_stop_on_429(tmp_path):
