@@ -481,3 +481,29 @@ class CloseoutContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloseoutReviewFixTests(unittest.TestCase):
+    def test_bulk_odds_502_does_not_block_stats_and_reserve_is_released(self):
+        utc = datetime(2026, 10, 11, 21, 0, tzinfo=timezone.utc)
+        seen = {}
+        def fake_request(path, params=None, **kw):
+            if path == "/sports/tennis/odds":
+                mod.STATE["reason"] = "provider_http_502"
+                return None
+            raise AssertionError(path)
+        def stats(day, runid):
+            seen["stats"] = True
+            seen["reserve"] = mod.run_odds_reserve()
+        with mock.patch.dict(mod.os.environ, {"CLOSEOUT_GAP_TARGETS": "x.json"}), \
+             mock.patch.object(mod, "KEY", "offline"), mock.patch.object(mod, "TOKEN", "offline"), \
+             mock.patch.object(mod, "now", return_value=utc), \
+             mock.patch.object(mod, "request", side_effect=fake_request), \
+             mock.patch.object(mod, "probe_recent_event_stats", side_effect=stats), \
+             mock.patch.object(mod, "probe_player_games"), \
+             mock.patch.object(mod, "save"), mock.patch.object(mod, "flush_if_needed"):
+            mod.STATE.update({"calls": 0, "remaining": None, "reason": "", "batches": 0})
+            mod.collect()
+        self.assertTrue(seen.get("stats"))
+        self.assertEqual(seen["reserve"], 0)
+        self.assertEqual(mod.STATE.get("odds_error"), "provider_http_502")

@@ -71,8 +71,14 @@ EVENING_ARCHIVE_REMAINING_RESERVE = int(os.getenv("PROPLINE_EVENING_RESERVE", "1
 
 
 def run_odds_reserve():
-    """Scale per-run reservation, while keeping provider daily guard at 50."""
+    """Scale per-run reservation; released once the night odds are collected."""
+    if STATE.get("odds_done"):
+        return 0
     return min(NIGHTLY_ODDS_RESERVE, max(1, MAX_CALLS // 3))
+
+
+def odds_floor():
+    return 0 if STATE.get("odds_done") else NIGHTLY_ODDS_RESERVE
 
 
 PLAYER_GAMES_LIMIT = 100
@@ -220,7 +226,7 @@ def probe_recent_event_stats(day, runid):
     # guessing and no optional stats traffic after reserve is reached.
     if (STATE["reason"] or STATE["calls"] >= MAX_CALLS - run_odds_reserve()
             or STATE["remaining"] is not None
-            and STATE["remaining"] <= NIGHTLY_ODDS_RESERVE):
+            and STATE["remaining"] <= odds_floor()):
         return
     try:
         board = request("/sports/tennis/scores", {"days_from": RECENT_SCORES_DAYS},
@@ -262,7 +268,7 @@ def probe_recent_event_stats(day, runid):
     for _started, eid in selected:
         if (STATE["reason"] or STATE["calls"] >= MAX_CALLS - run_odds_reserve()
                 or STATE["remaining"] is not None
-                and STATE["remaining"] <= NIGHTLY_ODDS_RESERVE):
+                and STATE["remaining"] <= odds_floor()):
             break
         try:
             payload = request(f"/sports/tennis/events/{eid}/stats",
@@ -318,7 +324,7 @@ def probe_player_games(future, day, runid):
         # Preserve nightly odds bandwidth within this run's actual request cap.
         if exact_targets is not None and (
             STATE["calls"] >= MAX_CALLS - run_odds_reserve()
-            or (STATE["remaining"] is not None and STATE["remaining"] <= NIGHTLY_ODDS_RESERVE)
+            or (STATE["remaining"] is not None and STATE["remaining"] <= odds_floor())
         ):
             break
         path = "/sports/tennis/players/" + urllib.parse.quote(name, safe="") + "/games"
@@ -553,6 +559,12 @@ def collect():
         #    two requests (markets + odds) per event. Taken first so the night odds
         #    snapshot is never starved by optional stats probes.
         bulk = request("/sports/tennis/odds", {"markets": ",".join(MARKETS)})
+        if STATE["reason"] in ("burst_throttle", "provider_network_error", "invalid_market_shape") \
+                or STATE["reason"].startswith("provider_http_5"):
+            # An isolated odds failure must not block the independent stats phase.
+            STATE["odds_error"] = STATE["reason"]
+            STATE["reason"] = ""
+        prop_missing = []
         if bulk is not None:
             try:
                 events = bulk if isinstance(bulk, list) else unpack(bulk, ("events", "data", "results"))
@@ -572,6 +584,10 @@ def collect():
                     continue
                 if kickoff > started:
                     future += 1
+                    present = {m.get("key") for b in (e.get("bookmakers") or []) if isinstance(b, dict)
+                               for m in (b.get("markets") or []) if isinstance(m, dict)}
+                    if not present & set(SPECIAL_MARKETS + ("player_aces", "player_double_faults")):
+                        prop_missing.append((kickoff, str(e.get("id", ""))))
                     DATA.append({"stage": "odds", "event_id": str(e.get("id", "")), "event": e,
                                  "commence_time": kickoff.isoformat(),
                                  "captured_at_utc": now().isoformat(),
@@ -579,7 +595,9 @@ def collect():
                                  "source": "bulk"})
             print(json.dumps({"bulk_odds_events": len(events), "future_events": future}), flush=True)
             flush_if_needed(day, runid)
-        # 2) All remaining budget goes to exact-gap stats for the guarded CDB import.
+        # Odds are collected: release the per-run odds reservation for stats.
+        STATE["odds_done"] = True
+        # 2) Remaining budget goes to exact-gap stats for the guarded CDB import.
         if canonical_gap_mode and not STATE["reason"]:
             probe_recent_event_stats(day, runid)
             if not STATE["reason"]:
@@ -600,9 +618,21 @@ def collect():
                         fut.append((k, e))
                 fut.sort(key=lambda x: x[0])
                 probe_player_games(fut, day, runid)
+        # 3) Leftover: per-event detail for nearest events whose bulk row lacked props
+        #    (event detail is the primary player-prop surface).
+        prop_missing.sort()
+        for kickoff, eid in prop_missing[:100]:
+            if STATE["reason"] or STATE["calls"] >= MAX_CALLS or not eid.isdigit():
+                break
+            DATA.append({"stage": "odds", "event_id": eid, "commence_time": kickoff.isoformat(),
+                         "captured_at_utc": now().isoformat(), "requested_markets": list(MARKETS),
+                         "source": "event_detail",
+                         "odds": request(f"/sports/tennis/events/{eid}/odds", {"markets": ",".join(MARKETS)})})
+            flush_if_needed(day, runid)
         if not STATE["reason"]:
             STATE["reason"] = "useful_slate_exhausted"
     finally:
+        STATE.pop("odds_done", None)
         save(day, runid)
         print(json.dumps({"summary": STATE, "records_pending": len(DATA)}), flush=True)
 
