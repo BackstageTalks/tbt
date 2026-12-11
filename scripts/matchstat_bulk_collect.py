@@ -135,7 +135,9 @@ def count_matches(payload):
             if any("player1" in k or "home" in k for k in keys) and any(
                     "player2" in k or "away" in k for k in keys):
                 total += 1
-                if any("stat" in k for k in keys):
+                p1, p2 = node.get("player1"), node.get("player2")
+                if (isinstance(p1, dict) and isinstance(p2, dict)
+                        and p1.get("stats") and p2.get("stats")):
                     with_stats += 1
             stack.extend(node.values())
         elif isinstance(node, list):
