@@ -20,6 +20,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -223,6 +224,46 @@ def run_year(client, state, out_dir, year, tours, today):
     return report
 
 
+PROBE_PATTERNS = (
+    (re.compile(r"^/(atp|wta)/player/past-matches/[1-9][0-9]{0,9}$"),
+     {"include": "round,tournament.court,tournament.rank,stat", "pageSize": 500, "pageNo": 1}),
+    (re.compile(r"^/extend/api/historical-odds/history$"), {"market_id": 1}),
+)
+
+
+def probe(client, path, year, match_key, out_dir):
+    """Exactly one whitelisted read-only request; private raw + aggregate report."""
+    for pattern, params in PROBE_PATTERNS:
+        if pattern.match(path):
+            break
+    else:
+        raise Stop("probe_path_not_allowed")
+    params = dict(params)
+    if "past-matches" in path:
+        params["filter"] = f"GameYear:{year};PlayerGroup:singles"
+    else:
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", match_key or ""):
+            raise Stop("match_key_required")
+        params["match_key"] = match_key
+    report = {"probe_path": path}
+    try:
+        payload = client.get("probe", path, params)
+    except Stop as exc:
+        report["stop_reason"] = str(exc)
+        payload = None
+    if payload is not None:
+        (out_dir / "probe.json").write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+        rows = rows_of(payload)
+        total, stats = count_matches(payload)
+        report.update(rows=len(rows), match_like=total, with_both_stats=stats,
+                      has_next=has_next(payload), shape=shape(payload))
+    else:
+        report.setdefault("stop_reason", "empty_response")
+    report["requests"] = client.attempts
+    report["provider_remaining"] = client.remaining
+    return report
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--year", type=int, default=dt.date.today().year)
@@ -230,6 +271,8 @@ def main():
     ap.add_argument("--max-requests", type=int, default=48)
     ap.add_argument("--keep", type=int, default=1)
     ap.add_argument("--fallback-years", type=int, default=1)
+    ap.add_argument("--probe-path", default="")
+    ap.add_argument("--match-key", default="")
     ap.add_argument("--state", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--report", type=Path, required=True)
@@ -243,6 +286,14 @@ def main():
         client = Client(os.getenv("MATCHSTAT_RAPIDAPI_KEY", "").strip(), a.max_requests, a.keep)
     except Stop as exc:
         raise SystemExit(f"BLOCKED: {exc}") from None
+    if a.probe_path:
+        try:
+            report = probe(client, a.probe_path, a.year, a.match_key, a.out_dir)
+        except Stop as exc:
+            raise SystemExit(f"BLOCKED: {exc}") from None
+        a.report.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
+        print(json.dumps({k: v for k, v in report.items() if k != "shape"}, sort_keys=True))
+        return
     report = run(client, state, a.out_dir, a.year, tours, dt.date.today().isoformat(), a.fallback_years)
     a.state.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
     a.report.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
