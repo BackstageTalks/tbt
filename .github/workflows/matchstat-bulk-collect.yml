@@ -7,7 +7,7 @@ on:
       mode:
         description: collect = API capture (spends free calls); build = pair captured draws with CDB into a private NULL-only batch (0 API calls)
         type: choice
-        options: [collect, build]
+        options: [collect, build, probe]
         default: collect
       max_requests:
         description: Max provider calls this run (1-50, free plan; collect only)
@@ -17,6 +17,12 @@ on:
         default: '2026'
       corr:
         description: Optional correlation id (set by the daily orchestrator)
+        default: ''
+      probe_path:
+        description: "probe only: whitelisted path, e.g. /wta/player/past-matches/25216 or /extend/api/historical-odds/history (1 call)"
+        default: ''
+      match_key:
+        description: probe only, historical-odds match_key
         default: ''
 
 permissions:
@@ -28,7 +34,7 @@ concurrency:
 
 jobs:
   collect:
-    if: github.ref == 'refs/heads/main' && inputs.mode == 'collect'
+    if: github.ref == 'refs/heads/main' && (inputs.mode == 'collect' || inputs.mode == 'probe')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -79,17 +85,37 @@ jobs:
         env:
           IN_YEAR: ${{ inputs.year }}
           IN_MAX: ${{ inputs.max_requests }}
+          IN_MODE: ${{ inputs.mode }}
+          IN_PROBE: ${{ inputs.probe_path }}
+          IN_KEY: ${{ inputs.match_key }}
         run: |
           set -euo pipefail
           [[ "$IN_YEAR" =~ ^20[0-9]{2}$ && "$IN_MAX" =~ ^[0-9]{1,2}$ ]]
+          if [[ "$IN_MODE" == probe ]]; then
+            [[ "$IN_PROBE" =~ ^/[a-z0-9/_-]{1,80}$ ]]
+            python scripts/matchstat_bulk_collect.py --year "$IN_YEAR" --max-requests 1 \
+              --probe-path "$IN_PROBE" --match-key "$IN_KEY" --state work/state.json \
+              --out-dir work/raw --report work/report.json
+            mv work/raw/probe.json "work/probe-$(date -u +%s).json" 2>/dev/null || true
+            exit 0
+          fi
           python scripts/matchstat_bulk_collect.py --year "$IN_YEAR" \
             --max-requests "$IN_MAX" --state work/state.json \
             --out-dir work/raw --report work/report.json
       - name: Store raw + state privately
         if: always()
+        env:
+          IN_MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
           test -f work/report.json || exit 0
+          if [[ "$IN_MODE" == probe ]]; then
+            tag="blinq-matchstat-probe-${GITHUB_RUN_ID}"
+            gh release create "$tag" -R "$CDB_REPO" --title "$tag" --notes "Private Matchstat probe (#2243)" work/report.json work/probe-*.json 2>/dev/null \
+              || gh release create "$tag" -R "$CDB_REPO" --title "$tag" --notes "Private Matchstat probe (#2243)" work/report.json
+            jq 'del(.shape)' work/report.json >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           tag="blinq-matchstat-raw-$(date -u +%Y%m%d)-${GITHUB_RUN_ID}"
           gh release create "$tag" -R "$CDB_REPO" --title "$tag" \
             --notes "Private Matchstat raw capture (#2160)" work/report.json work/state.json work/raw/*.json 2>/dev/null \
@@ -134,15 +160,29 @@ jobs:
         run: |
           python scripts/download_stable_cdb.py --repository "$CDB_REPO" \
             --out work/history --report work/source-snapshot.json
-      - name: Pair and validate (NULL-only, aggregates only)
-        env:
-          IN_YEAR: ${{ inputs.year }}
+      - name: Pair and validate (NULL-only, every captured season, aggregates only)
         run: |
           set -euo pipefail
-          [[ "$IN_YEAR" =~ ^20[0-9]{2}$ ]]
-          python scripts/matchstat_draws_pair.py --raw-dir work/raw \
-            --history "work/history/history-$IN_YEAR.parquet" --year "$IN_YEAR" \
-            --out work/matchstat-batch.json --report work/pair-report.json
+          years="$(ls work/raw | sed -nE 's/^draws-[a-z]+-[0-9]+-(20[0-9]{2})\.json$/\1/p' | sort -u)"
+          for y in $years; do
+            test -f "work/history/history-$y.parquet" || continue
+            python scripts/matchstat_draws_pair.py --raw-dir work/raw \
+              --history "work/history/history-$y.parquet" --year "$y" \
+              --out "work/batch-$y.json" --report "work/pair-report-$y.json"
+          done
+          python - <<'PY'
+          import glob, json
+          rows, digests, rep = [], {}, {}
+          for f in sorted(glob.glob("work/batch-*.json")):
+              b = json.load(open(f))
+              if b["rows"]:
+                  rows += b["rows"]; digests.update(b["year_digests"])
+          for f in sorted(glob.glob("work/pair-report-*.json")):
+              rep[f[-9:-5]] = json.load(open(f))
+          json.dump({"source": "matchstat_draws_v1", "year_digests": digests, "rows": rows},
+                    open("work/matchstat-batch.json", "w"), sort_keys=True)
+          json.dump(rep, open("work/pair-report.json", "w"), sort_keys=True)
+          PY
           if [[ "$(jq '.rows | length' work/matchstat-batch.json)" -eq 0 ]]; then
             echo "### Matchstat batch: nothing new for CDB (no release published)" >> "$GITHUB_STEP_SUMMARY"
             echo empty > work/empty.flag

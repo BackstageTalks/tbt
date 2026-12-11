@@ -71,3 +71,12 @@ def test_falls_back_to_previous_season(tmp_path):
     c = client([R(200, {"data": [{"id": 9, "date": "2025-05-01"}]}), R(200, {"singles": []})])
     rep = m.run(c, state, tmp_path, 2026, ["atp"], "2026-12-11", 1)
     assert rep["years"] == [2026, 2025] and rep["editions_fetched"] == 1
+
+
+def test_probe_is_one_whitelisted_call(tmp_path):
+    import pytest
+    c = client([R(200, {"data": [{"player1": {"stats": {"a": 1}}, "player2": {"stats": {"a": 2}}}]})])
+    rep = m.probe(c, "/wta/player/past-matches/25216", 2026, "", tmp_path)
+    assert rep["requests"] == 1 and rep["with_both_stats"] == 1
+    with pytest.raises(m.Stop):
+        m.probe(client([]), "/atp/results/2026-01-01/2026-02-01", 2026, "", tmp_path)
