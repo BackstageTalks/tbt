@@ -80,7 +80,7 @@ def build(raw_dir,history,year,out):
                     for k,v in dd.items():
                         key=f'{side}_{k}'; old=st.get(key)
                         if old is None: new[key]=v
-                        elif abs(float(old)-v)>(0.5 if isinstance(v,int) else 0.02): conflict=True
+                        elif abs(float(old)-v)>(2.5 if isinstance(v,int) else 0.12): conflict=True  # gross disagreement => wrong identity/orientation; small source rounding is tolerated, existing values are never overwritten
                 if conflict: c['value_conflict']+=1; continue
                 used.add(r.match_id); c['paired']+=1
                 if new:

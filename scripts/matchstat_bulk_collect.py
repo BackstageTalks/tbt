@@ -145,7 +145,27 @@ def count_matches(payload):
     return total, with_stats
 
 
-def run(client, state, out_dir, year, tours, today):
+def run(client, state, out_dir, year, tours, today, fallback_years=1):
+    """Current season first; when its completed editions are exhausted, older seasons."""
+    report = None
+    for y in range(year, year - fallback_years - 1, -1):
+        part = run_year(client, state, out_dir, y, tours, today)
+        if report is None:
+            report = part
+        else:
+            for k in ("editions_fetched", "draw_match_like", "draw_with_stats", "empty_responses"):
+                report[k] += part[k]
+            report["stop_reason"] = part["stop_reason"]
+        report.setdefault("years", []).append(y)
+        if part["stop_reason"] != "queue_exhausted":
+            break
+    report["requests"] = client.attempts
+    report["requests_by_endpoint"] = client.by_endpoint
+    report["provider_remaining"] = client.remaining
+    return report
+
+
+def run_year(client, state, out_dir, year, tours, today):
     report = {"editions_fetched": 0, "draw_match_like": 0, "draw_with_stats": 0,
               "empty_responses": 0, "shapes": {}}
     cal = state.setdefault("calendar", {})
@@ -209,6 +229,7 @@ def main():
     ap.add_argument("--tours", default="atp,wta")
     ap.add_argument("--max-requests", type=int, default=48)
     ap.add_argument("--keep", type=int, default=1)
+    ap.add_argument("--fallback-years", type=int, default=1)
     ap.add_argument("--state", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--report", type=Path, required=True)
@@ -222,7 +243,7 @@ def main():
         client = Client(os.getenv("MATCHSTAT_RAPIDAPI_KEY", "").strip(), a.max_requests, a.keep)
     except Stop as exc:
         raise SystemExit(f"BLOCKED: {exc}") from None
-    report = run(client, state, a.out_dir, a.year, tours, dt.date.today().isoformat())
+    report = run(client, state, a.out_dir, a.year, tours, dt.date.today().isoformat(), a.fallback_years)
     a.state.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
     a.report.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
     print(json.dumps({k: v for k, v in report.items() if k != "shapes"}, sort_keys=True))
