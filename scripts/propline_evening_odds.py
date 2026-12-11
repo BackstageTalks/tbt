@@ -28,7 +28,7 @@ QUERY = {"markets": "player_aces,total_aces"}
 SOURCE_URL = API + ODDS_PATH + "?" + urlencode(QUERY)
 DFS = frozenset(("dabble", "sleeper", "prizepicks", "underdog",
                  "parlayplay", "draftkings_pick6"))
-MIN_REMAINING = 150
+MIN_REMAINING = 10
 # Reserve 200 for shared nightly closeout plus 50 overlapping-call headroom.
 EVENT_DETAIL_MIN_REMAINING = 250
 MAX_RESPONSE = 20_000_000
