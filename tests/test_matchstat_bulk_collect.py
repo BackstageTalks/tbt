@@ -37,7 +37,7 @@ def test_missing_header_stops(tmp_path):
 
 def test_calendar_then_draw_and_no_repeat(tmp_path):
     cal = {"data": [{"id": 5, "date": "2026-11-01"}, {"id": 6, "date": "2026-12-10"}], "hasNextPage": False}
-    draw = {"data": [{"player1": {}, "player2": {}, "stats": {}}]}
+    draw = {"singles": [{"player1": {"stats": {"aces": 1}}, "player2": {"stats": {"aces": 2}}}]}
     state = {}
     c = client([R(200, cal), R(200, draw)])
     rep = m.run(c, state, tmp_path, 2026, ["atp"], "2026-12-11")
@@ -49,3 +49,18 @@ def test_calendar_then_draw_and_no_repeat(tmp_path):
 def test_run_cap(tmp_path):
     c = client([R(200, {"data": [{"id": i, "date": "2026-01-01"} for i in range(5)]})], cap=1)
     assert m.run(c, {}, tmp_path, 2026, ["atp"], "2026-12-11")["stop_reason"] == "run_cap_reached"
+
+
+def test_pair_derive_conservation():
+    import matchstat_draws_pair as p
+    a = dict(firstServeOf=79, winningOnFirstServe=27, winningOnFirstServeOf=38, winningOnSecondServe=20,
+             winningOnSecondServeOf=41, aces=8, doubleFaults=6, breakPointsConverted=3,
+             breakPointsConvertedOf=7, totalPointsWon=77, firstServe=38)
+    b = dict(firstServeOf=71, winningOnFirstServe=28, winningOnFirstServeOf=40, winningOnSecondServe=13,
+             winningOnSecondServeOf=31, aces=2, doubleFaults=6, breakPointsConverted=2,
+             breakPointsConvertedOf=4, totalPointsWon=73, firstServe=40)
+    d = p.derive(a, b)
+    assert d["service_points_total"] == 79 and abs(d["return_points_won"] - 30 / 71) < 1e-9
+    assert abs(d["break_point_serve_win"] - 0.5) < 1e-9
+    bad = dict(a, totalPointsWon=78)
+    assert p.derive(bad, b) is None
