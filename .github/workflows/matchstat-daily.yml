@@ -66,9 +66,12 @@ jobs:
           tag="blinq-matchstat-draws-$build_id"
 
           mkdir -p work
-          if ! GH_TOKEN="$DATA_TOKEN" gh release view "$tag" -R BackstageTalks/tbt-data >/dev/null 2>&1; then
-            echo "- nothing new for CDB; import skipped" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          if ! out="$(GH_TOKEN="$DATA_TOKEN" gh api "repos/BackstageTalks/tbt-data/releases/tags/$tag" 2>&1 >/dev/null)"; then
+            if grep -q "HTTP 404" <<<"$out"; then
+              echo "- nothing new for CDB (build published no batch); import skipped" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::release lookup failed (not a confirmed empty build)"; exit 1
           fi
           GH_TOKEN="$DATA_TOKEN" gh release download "$tag" -R BackstageTalks/tbt-data -p matchstat-batch.json -D work
           sha="$(sha256sum work/matchstat-batch.json | cut -d' ' -f1)"
