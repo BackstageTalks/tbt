@@ -18,7 +18,7 @@ def test_current_or_insufficient_membership_never_offers_misleading_upgrade():
     assert "else if(alreadyOwned)" in card
     assert "else if(lockedContext&&below)" in card
     assert "Neodomkne túto sekciu" in card
-    assert "Predĺžiť členstvo ${id.toUpperCase()}" in card
+    assert "Predĺžiť členstvo ${publicPlanLabel(id)}" in card
     assert 'if(isCurrent&&url) action=`<a class="upgrade-tier-cta"' in card
     assert 'href="${escapeHtml(url)}"' in card
     assert 'target="_blank" rel="noopener noreferrer"' in card
