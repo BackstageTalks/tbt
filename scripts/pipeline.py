@@ -1556,7 +1556,10 @@ def main():
     # under the writer lock. Do not overwrite it with a newer mutable CDB tag.
     if not frozen:
         history_store.download()
-    matches = load_partitions(history_dir)
+    if args.morning_refresh:
+        matches = load_partitions(history_dir, compact=True)
+    else:
+        matches = load_partitions(history_dir)
     matches, history_safety = sanitize_history_identities(matches)
     _memory_checkpoint("history_loaded")
     if history_safety.get("changed"):
@@ -2244,6 +2247,9 @@ def main():
                 "warning": "comparator_artifact_unavailable",
                 "detail": str(exc)[:500],
             }, ensure_ascii=False), flush=True)
+
+        # The comparator is the last consumer of the champion replay builder.
+        del prediction_context
 
         # Score the exact same pre-match fixtures with the private challenger.
         # Only the first snapshot for a model-pair/fixture is retained. Results

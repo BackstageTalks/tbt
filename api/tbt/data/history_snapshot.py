@@ -35,6 +35,7 @@ def _json_loads(
     *,
     field: str = "json",
     strict: bool = False,
+    decoder=None,
 ) -> dict[str, Any]:
     if isinstance(value, dict):
         return value
@@ -49,7 +50,7 @@ def _json_loads(
         return {}
 
     try:
-        loaded = json.loads(str(value))
+        loaded = decoder(str(value)) if decoder else json.loads(str(value))
     except (TypeError, ValueError, json.JSONDecodeError) as exc:
         if strict:
             raise ValueError(f"Malformed {field}") from exc
@@ -231,7 +232,7 @@ def write_snapshot(matches: Iterable[MatchRecord], path: str | Path) -> dict[str
     }
 
 
-def load_snapshot(path: str | Path, before: datetime | None = None) -> list[MatchRecord]:
+def load_snapshot(path: str | Path, before: datetime | None = None, *, compact=False) -> list[MatchRecord]:
     path = Path(path)
     if not path.is_file() or path.stat().st_size == 0:
         raise FileNotFoundError(f"History snapshot missing or empty: {path}")
@@ -245,13 +246,25 @@ def load_snapshot(path: str | Path, before: datetime | None = None) -> list[Matc
 
     matches: list[MatchRecord] = []
     # Preserve whole-column pandas dtypes while bounding temporary row dictionaries.
+    # MatchRecord dictionaries stay independent. Only immutable strings are shared.
+    strings = {}
+    def shared(text):
+        return strings.setdefault(text, text)
+
+    text_field = _text_or_empty
+    decoder = None
+    if compact:
+        def text_field(value):
+            return shared(_text_or_empty(value))
+
+        decoder = json.JSONDecoder(object_hook=lambda obj: {shared(k): v for k, v in obj.items()}).decode
     columns = list(frame.columns)
     for row_number, values in enumerate(frame.itertuples(index=False, name=None), start=1):
         row = dict(zip(columns, values))
         scheduled_at = _dt(row.get("scheduled_at"))
         match_id = _text_or_empty(row.get("match_id"))
-        player1_id = _text_or_empty(row.get("player1_id"))
-        player2_id = _text_or_empty(row.get("player2_id"))
+        player1_id = text_field(row.get("player1_id"))
+        player2_id = text_field(row.get("player2_id"))
 
         if not match_id:
             raise ValueError(
@@ -269,21 +282,21 @@ def load_snapshot(path: str | Path, before: datetime | None = None) -> list[Matc
         matches.append(
             MatchRecord(
                 match_id=match_id,
-                tour=_text_or_empty(row.get("tour")).lower(),
+                tour=text_field(row.get("tour")).lower(),
                 scheduled_at=scheduled_at,
                 player1_id=player1_id,
-                player1_name=_text_or_empty(row.get("player1_name")),
+                player1_name=text_field(row.get("player1_name")),
                 player2_id=player2_id,
-                player2_name=_text_or_empty(row.get("player2_name")),
-                surface=_text_or_empty(row.get("surface")) or "unknown",
-                tournament=_text_or_empty(row.get("tournament")),
-                tournament_id=_text_or_empty(row.get("tournament_id")),
-                tournament_level=_text_or_empty(row.get("tournament_level")),
-                round_name=_text_or_empty(row.get("round_name")),
+                player2_name=text_field(row.get("player2_name")),
+                surface=text_field(row.get("surface")) or "unknown",
+                tournament=text_field(row.get("tournament")),
+                tournament_id=text_field(row.get("tournament_id")),
+                tournament_level=text_field(row.get("tournament_level")),
+                round_name=text_field(row.get("round_name")),
                 player1_rank=_none_if_na(row.get("player1_rank")),
                 player2_rank=_none_if_na(row.get("player2_rank")),
-                winner_id=_text_or_empty(row.get("winner_id")) or None,
-                status=_text_or_empty(row.get("status")),
+                winner_id=text_field(row.get("winner_id")) or None,
+                status=text_field(row.get("status")),
                 best_of=_none_if_na(row.get("best_of")),
                 indoor=_none_if_na(row.get("indoor")),
                 stats=_validate_stats(
@@ -293,14 +306,14 @@ def load_snapshot(path: str | Path, before: datetime | None = None) -> list[Matc
                             field="stats_json",
                             strict=True,
                         ),
-                        tour=_text_or_empty(row.get("tour")),
+                        tour=text_field(row.get("tour")),
                         scheduled_at=scheduled_at,
-                        tournament=_text_or_empty(row.get("tournament")),
-                        player1_name=_text_or_empty(row.get("player1_name")),
-                        player2_name=_text_or_empty(row.get("player2_name")),
+                        tournament=text_field(row.get("tournament")),
+                        player1_name=text_field(row.get("player1_name")),
+                        player2_name=text_field(row.get("player2_name")),
                     )
                 ),
-                provider_payload=_json_loads(row.get("provider_context_json")),
+                provider_payload=_json_loads(row.get("provider_context_json"), decoder=decoder),
             )
         )
     matches.sort(key=lambda item: (item.scheduled_at, str(item.match_id)))
@@ -452,6 +465,7 @@ def load_partitions(
     *,
     years: Iterable[int] | None = None,
     before: datetime | None = None,
+    compact: bool = False,
 ) -> list[MatchRecord]:
     directory = Path(directory)
     manifest_file = manifest_path(directory)
@@ -506,7 +520,7 @@ def load_partitions(
 
     matches: list[MatchRecord] = []
     for year in selected_years:
-        matches.extend(load_snapshot(partition_path(directory, year), before=before))
+        matches.extend(load_snapshot(partition_path(directory, year), before=before, compact=compact))
 
     matches.sort(key=lambda item: (item.scheduled_at, str(item.match_id)))
     return matches
