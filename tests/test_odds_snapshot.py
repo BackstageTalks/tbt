@@ -2,38 +2,160 @@ import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from odds_snapshot import MAX_CALLS, allowed, collect, slot_start
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from odds_snapshot import (
+    MAX_PROP_CALLS, MAX_RAPID_CALLS, PROP_MARKETS, allowed, collect,
+    collect_prop, days_in_window, prop_slot, rapid_rows, slot_start,
+)
+
+NOW = datetime(2026, 12, 12, 10, tzinfo=timezone.utc)
+
+
+def native_event(i=1, now=NOW):
+    return dict(id=str(i), startTimestamp=int((now + timedelta(hours=4)).timestamp()),
+                status={"type": "notstarted"}, homeTeam={"id": str(i * 2), "name": "A"},
+                awayTeam={"id": str(i * 2 + 1), "name": "B"})
+
+
+def market(mid=1, **kwargs):
+    choices = [dict(name="1", fractionalValue="2/3"), dict(name="2", fractionalValue="6/5")]
+    if mid == 12:
+        choices = [dict(name=side, choiceGroup="22.5", fractionalValue="9/10")
+                   for side in ("Over", "Under")]
+    return dict(marketId=mid, choices=choices, **kwargs)
+
+
+class FakeRapid:
+    def __init__(self, *, failure=False, seen=False, n=80):
+        self.request_count = 0
+        self.failure = failure
+        self.seen = seen
+        self.events = [native_event(i) for i in range(1, n + 1)]
+
+    def hit(self):
+        self.request_count += 1
+        if self.failure:
+            raise RuntimeError("offline simulated provider failure")
+
+    def category_events(self, category, day):
+        self.hit()
+        return self.events
+
+    def events_with_odds_for_status_day(self, day):
+        self.hit()
+        return {"odds": {event["id"]: market() for event in self.events}}
+
+    def event_odds(self, eid, provider):
+        self.hit()
+        assert provider == 1
+        markets = [market(1), market(11), market(12)]
+        if self.seen:
+            markets.append(market(99, marketName="Total sets"))
+        return {"eventId": eid, "markets": markets}
+
+
+def prop_event(i=1, now=NOW):
+    return dict(id=str(i), home_team="A", away_team="B",
+                commence_time=(now + timedelta(hours=4)).isoformat(),
+                bookmakers=[dict(key="book", markets=[
+                    dict(key="player_aces", outcomes=[dict(name="Over", price=-150, point=5.5)]),
+                    dict(key="h2h", outcomes=[dict(name="A", price=-150)]),
+                    dict(key="total_games", outcomes=[dict(name="Over", price=-150, point=22.5)]),
+                    dict(key="total_sets", outcomes=[dict(name="Over", price=-150, point=2.5)]),
+                ])])
 
 
 class SnapshotTest(unittest.TestCase):
-    def test_budget_window_prices_and_duplicates(self):
-        now = datetime(2026, 12, 12, 10, tzinfo=timezone.utc)
-        event = dict(id='1', home_team='A', away_team='B', commence_time=(now + timedelta(hours=4)).isoformat(),
-                     bookmakers=[dict(key='book', markets=[dict(key='h2h', outcomes=[
-                         dict(name='A', price=-150), dict(name='A', price=-150)])])])
-        board = [dict(event, id=str(i)) for i in range(80)]
+    def test_primary_winners_details_and_per_provider_caps(self):
         urls = []
-
         def fetch(url):
             urls.append(url)
-            if '/events/' in url:
-                return dict(event, id=url.split('/events/')[1].split('/')[0]), 900
-            return board + [dict(event, id='999', commence_time=(now + timedelta(hours=49)).isoformat())], 900
+            markets = set(parse_qs(urlsplit(url).query)["markets"][0].split(","))
+            self.assertEqual(markets, PROP_MARKETS)
+            if "/events/" in url:
+                return prop_event(int(url.split("/events/")[1].split("/")[0])), 900
+            return [prop_event(i) for i in range(1, 81)], 900
+        fake = FakeRapid()
+        report = collect(slot_start(NOW), fake, fetch, lambda: NOW)
+        self.assertIsNone(report["rapidapi"]["error"])
+        self.assertIsNone(report["propline"]["error"])
+        self.assertEqual(fake.request_count, MAX_RAPID_CALLS)
+        self.assertEqual(len(urls), MAX_PROP_CALLS)
+        self.assertLessEqual(MAX_RAPID_CALLS * 49, 2000)
+        self.assertLessEqual(MAX_PROP_CALLS * 25, 400)
+        rapid = [r for r in report["rows"] if r["provider"] == "rapidapi"]
+        prop = [r for r in report["rows"] if r["provider"] == "propline"]
+        self.assertEqual(len([r for r in rapid if r["market"] == "h2h"]), 160)
+        self.assertTrue(any(r["market"] == "first_set_winner" for r in rapid))
+        self.assertTrue(any(r["market"] == "total_games" and r["line"] == 22.5 for r in rapid))
+        self.assertTrue(all(r["bookmaker"] is None for r in rapid))
+        self.assertTrue(all(r["market"] in PROP_MARKETS for r in prop))
+        self.assertEqual(len(prop), 160)  # bulk/detail duplicates, fixed clock
+        self.assertTrue(all(r["odds"] == 1.666667 for r in prop))
 
-        report = collect(slot_start(now), fetch, lambda: now)
-        self.assertEqual(len(urls), MAX_CALLS)
-        self.assertEqual(len(report['rows']), 80)
-        self.assertEqual(report['rows'][0]['odds'], 1.666667)
+    def test_positive_primary_market_evidence_removes_prop_market(self):
+        def fetch(url):
+            query = parse_qs(urlsplit(url).query)["markets"][0].split(",")
+            self.assertNotIn("total_sets", query)
+            return [prop_event()], 250
+        report = collect(slot_start(NOW), FakeRapid(seen=True, n=1), fetch, lambda: NOW)
+        self.assertEqual(report["propline"]["requests"], 1)
+        self.assertNotIn("total_sets", [r["market"] for r in report["rows"]])
+        self.assertIn("total_sets", report["rapidapi"]["blocked_prop"])
 
-    def test_morning_protection_cet_and_cest(self):
-        for month, hour in [(12, 4), (7, 3)]:
+    def test_primary_error_does_not_trigger_prop_fallback(self):
+        def forbidden(url):
+            self.fail("must not request PropLine")
+        report = collect(slot_start(NOW), FakeRapid(failure=True), forbidden, lambda: NOW)
+        self.assertEqual(report["rapidapi"]["requests"], 1)
+        self.assertEqual(report["propline"]["requests"], 0)
+        self.assertEqual(report["propline"]["diagnostics"]["skipped"], "primary_error")
+
+    def test_propline_reserve_and_hour_and_no_retry_on_failure(self):
+        calls = []
+        def fetch(url):
+            calls.append(url)
+            if len(calls) > 1:
+                self.fail("250 reserve prevents detail")
+            return [prop_event()], 250
+        r = collect_prop(slot_start(NOW), fetch=fetch, clock=lambda: NOW)
+        self.assertEqual(r["requests"], 1)
+        self.assertEqual(r["remaining"], 250)
+        later = NOW + timedelta(minutes=30)
+        r = collect_prop(slot_start(later), fetch=fetch, clock=lambda: later)
+        self.assertEqual(r["requests"], 0)
+        def fail(url):
+            raise RuntimeError("429")
+        r = collect_prop(slot_start(NOW), fetch=fail, clock=lambda: NOW)
+        self.assertEqual(r["requests"], 1)
+        self.assertIsNotNone(r["error"])
+
+    def test_morning_protection_cet_cest_and_evening(self):
+        for month, hour in ((12, 4), (7, 3)):
             now = datetime(2026, month, 12, hour, 30, tzinfo=timezone.utc)
             self.assertFalse(allowed(now))
             self.assertFalse(allowed(now + timedelta(minutes=45)))
             self.assertTrue(allowed(now + timedelta(minutes=46)))
+            evening = now + timedelta(hours=17, minutes=30)
+            self.assertFalse(prop_slot(slot_start(evening), evening))
+        self.assertGreaterEqual(len(days_in_window(slot_start(NOW))), 3)
+
+    def test_live_suspended_and_incomplete_prices_rejected(self):
+        identity = ("1", NOW + timedelta(hours=1), "2", "3", "A", "B")
+        self.assertFalse(rapid_rows(market(isLive=True), identity, NOW, "bulk"))
+        self.assertFalse(rapid_rows(market(suspended=True), identity, NOW, "bulk"))
+        bad = market()
+        bad["choices"].pop()
+        self.assertFalse(rapid_rows(bad, identity, NOW, "bulk"))
+        self.assertFalse(rapid_rows(market(), identity, NOW + timedelta(hours=2), "bulk"))
+
+    def test_duplicate_slot_capture_no_cross_provider_id_join(self):
+        r = collect(slot_start(NOW), FakeRapid(n=1), lambda _: ([prop_event()], 250), lambda: NOW)
+        self.assertIn("rapidapi:1", {x["match_id"] for x in r["rows"]})
+        self.assertIn("propline:1", {x["match_id"] for x in r["rows"]})
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

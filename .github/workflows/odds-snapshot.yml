@@ -13,15 +13,35 @@ concurrency:
 
 jobs:
   capture:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      DATA_REPO: BackstageTalks/tbt-data
+      RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+      BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
+      BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+      BLINQ_SHARED_API_BUDGET_PURPOSE: refresh
+      PROPL: ${{ secrets.PROPL }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Capture the private 48-hour tennis board
-        env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
-          DATA_REPO: BackstageTalks/tbt-data
-          PROPL: ${{ secrets.PROPL }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r api/requirements.txt
+      - name: Configure private TennisAPI usage spool
+        run: printf 'BLINQ_API_USAGE_SPOOL=%s/blinq-api-usage.sqlite\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Offline odds-snapshot regression tests
+        run: python -m unittest discover -s tests -p test_odds_snapshot.py -v
+      - name: Capture the private prematch tennis board
         run: python scripts/odds_snapshot.py
+      - name: Archive private TennisAPI usage
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py
