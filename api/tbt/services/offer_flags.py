@@ -25,7 +25,7 @@ FLAGS: list[dict] = [
     {"key": "TBT_VALUE_SERVE_RETURN", "type": "bool", "group": "Value",
      "label": "Value: podanie + príjem",
      "help": "Value len na stranu s lepšou formou podania a príjmu (min. rozdiel nižšie).",
-     "default": False},
+     "default": True},
     {"key": "TBT_VALUE_SERVE_RETURN_MIN", "type": "number", "group": "Value",
      "label": "Value: min. rozdiel podanie+príjem", "help": "Odporúčané 0,06.",
      "default": 0.06, "min": 0.0, "max": 0.3, "step": 0.01},

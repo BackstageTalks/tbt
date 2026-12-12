@@ -379,3 +379,22 @@ def test_observed_morning_peak_no_longer_blocks_archive_when_headroom_exists(mon
     assert receipt["candidate_archive_status"] == "UPLOADED_UNVERIFIED"
     assert receipt["readback_status"] == "PRIVATE_READBACK_VERIFIED"
     assert any(x.startswith("selection_candidates_") for x in assets)
+
+
+def test_private_value_2266_does_not_change_feed(monkeypatch, tmp_path):
+    import pipeline
+    args, _, assets = _offline_publish_fixture(monkeypatch, tmp_path)
+    monkeypatch.setenv("TBT_VALUE_SERVE_RETURN", "true")
+    monkeypatch.setenv("TBT_VALUE_LEVELS", "ATP,ITF-M")
+    args[2][0] = fixture(odds=1.90, opposite=2.00)[0]
+    pipeline._publish_predictions(*args)
+    before = bytes(assets["feed.json"])
+    monkeypatch.setenv("TBT_OFFER_SHADOW_DISABLED", "false")
+    monkeypatch.setattr(pipeline, "_publish_offer_shadow", lambda *_: None)
+    pipeline._publish_predictions(*args)
+    assert assets["feed.json"] == before
+    for name in ("feed.json", "ledger.json", "daily_offer_snapshot.json"):
+        assert b"shadow_2266" not in assets[name]
+    history = json.loads(gzip.decompress(assets["selection_candidates_2026-09.json.gz"]))
+    batch = history["snapshots"][-1]["shadow_2266"]
+    assert [r["variant"] for r in batch["rows"]] == ["shadow_2266"]

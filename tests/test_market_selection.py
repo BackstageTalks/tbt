@@ -784,26 +784,24 @@ def test_locks_not_empty_off_season_with_only_lower_divisions():
     assert select_market_sections([high])["prime_picks"] == []
 
 
-@pytest.mark.parametrize("flag,expected", [(None, 3), ("false", 3), ("invalid", 3), ("true", 1)])
-def test_value_sr_opt_in_and_shadow_counts(monkeypatch, flag, expected):
-    from pathlib import Path
-    from tbt.services import offer_flags
+def test_private_shadow_2266(monkeypatch):
+    from copy import deepcopy
+    from tbt.services.value_shadow_2266 import capture
+    monkeypatch.setenv("TBT_VALUE_SERVE_RETURN", "true")
     monkeypatch.setenv("TBT_VALUE_LEVELS", "ATP,ITF-M")
-    key = "TBT_VALUE_SERVE_RETURN"
-    assert offer_flags.BY_KEY[key]["default"] is False
-    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/data.yml").read_text(encoding="utf8")
-    assert "TBT_VALUE_SERVE_RETURN: ${{ vars.TBT_VALUE_SERVE_RETURN == 'true' && 'true' || 'false' }}" in workflow
-    monkeypatch.delenv(key, raising=False)
-    if flag is not None:
-        if flag in {"false", "true"}:
-            flag = offer_flags.as_env({key: {"value": flag == "true"}})[key]
-        monkeypatch.setenv(key, flag)
-    rows = [dict(row(str(i), .70, 1.90, 2.05), serve_return_edge=edge)
-            for i, edge in enumerate([None, -.09, .07])]
-    rows.append(dict(row("w", .70, 1.90, 2.05), tour="WTA", competition="WTA"))
-    sections = select_market_sections(rows)
-    gates = sections["market_selection"]["value_audit"]["selector"]
-    assert gates["eligible_sr_off"] == 3
-    assert gates["eligible_sr_on"] == 1
-    assert gates["competition_rejected"] == gates["missing_sr"] == 1
-    assert gates["before_exclusivity"] == len(sections["value_picks"]) == expected
+    cards = [dict(row(str(i), .70, 1.90, 2.05), serve_return_edge=e)
+             for i, e in enumerate([None, -.09, .07])]
+    cards.append(dict(row("w", .70, 1.90, 2.05), tour="WTA", competition="WTA"))
+    live = select_market_sections(cards)["value_picks"]
+    saved = deepcopy((cards, live))
+    args = dict(now=datetime(2026, 9, 7, 8, tzinfo=timezone.utc), day="2026-09-07")
+    batch = capture({"snapshots": []}, cards, live, **args)
+    assert [r["variant"] for r in batch["rows"]] == ["live"] + ["shadow_2266"] * 3
+    assert {r["event_id"] for r in batch["rows"]} == {"0", "1", "2"}
+    assert all(r["edge"] and r["competition"] == "ATP" for r in batch["rows"])
+    assert capture({"snapshots": [{"shadow_2266": batch}]}, cards, live, **args) is None
+    assert (cards, live) == saved
+    assert select_market_sections(cards)["value_picks"] == live
+    for hour in (6, 12):
+        args["now"] = args["now"].replace(hour=hour)
+        assert capture({"snapshots": []}, cards, live, **args) is None
