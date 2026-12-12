@@ -182,8 +182,8 @@ def test_admin_access_update_can_be_active_without_subscription_plan():
 def test_avatar_variant_is_separate_profile_metadata_only():
     account = public_account(user(), cfg=cfg(), now=NOW, profile={"avatar_variant": "w"})
     invalid = public_account(user(), cfg=cfg(), now=NOW, profile={"avatar_variant": "other"})
-    assert account["avatar_variant"] == "w"
-    assert invalid["avatar_variant"] == ""
+    assert "avatar_variant" not in account
+    assert "avatar_variant" not in invalid
 
 
 def test_suspension_overrides_admin_claim():

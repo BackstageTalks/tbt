@@ -201,18 +201,20 @@ Latest successful player enrichment cached roughly 727 player profiles/photos. T
 
 User-owned assets are linked by filename and are not embedded/recreated by code.
 
-- male player fallback: `missing_foto_m.png`
-- female player fallback: `missing_foto_w.png`
+- male player fallback: `missing_foto_m.webp`
+- female player fallback: `missing_foto_w.webp`
 - favicon: `blinq_favi.png`
 - background: `blinq_background.png`
 
 Plan/avatar assets:
 
-- Rookie: `rookie_m.webp`, `rookie_w.webp`
-- PRO: `pro_m.webp`, `pro_w.webp`
-- Elite: `elite_m.webp`, `elite_w.webp`
-- Legend: `legend_m.webp`, `legend_w.webp`
-- GOAT: `goat.webp`
+- ROOKIE → `/assets/bronze.webp`
+- PRO → `/assets/silver.webp`
+- ELITE → `/assets/gold.webp`
+- LEGEND → `/assets/platinum.webp`
+- GOAT → `/assets/diamond.webp`
+
+Member artwork follows effective membership. It never grants access.
 
 Rule: real player photo wins; fallback only if real photo is missing; initials are the last resort.
 

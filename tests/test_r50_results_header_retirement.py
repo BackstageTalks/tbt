@@ -28,7 +28,7 @@ def test_upgrade_modal_removes_generic_duplicate_badges_and_copy():
     assert "upgrade-account-role" not in APP
     assert "More predictions, more data and premium functions in one BlinQ workspace." not in APP
     assert "Every higher level adds more data, functions and access." not in APP
-    assert "const summaryLabel=isAdmin?'ADMIN':(currentLabel||'FREE');" in APP
+    assert "const summaryLabel=isAdmin?'ADMIN':(currentLabel||publicPlanLabel('rookie'));" in APP
 
 
 def test_results_match_winner_highlights_selected_player_not_row_order():

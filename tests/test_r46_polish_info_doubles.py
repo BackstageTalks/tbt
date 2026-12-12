@@ -22,11 +22,11 @@ def test_r46_release_and_cache_contract():
     assert "const AUTH_RUNTIME = '736-r61'" in AUTH
 
 
-def test_rookie_stays_internal_but_public_membership_is_free():
+def test_rookie_stays_internal_but_public_membership_is_bronze():
     tiers = json.loads((ROOT / 'web' / 'config' / 'membership-tiers.json').read_text(encoding='utf-8'))['tiers']
     assert tiers['rookie']['label'] == 'BlinQ ROOKIE'
     assert tiers['rookie']['card_title'] == 'FREE'
-    assert "if(id==='rookie')return 'FREE'" in APP
+    assert "rookie:'Bronze'" in APP
     assert "id==='rookie'&&status==='expired'" in APP
     assert 'data-reactivate-free' in APP
     assert 'route="v1/auth/free"' in API

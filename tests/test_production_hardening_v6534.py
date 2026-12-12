@@ -46,7 +46,7 @@ def test_profile_fields_are_not_read_from_firebase_claims():
         _user(app_metadata={"blinq_avatar_variant": "w"}),
         profile={"avatar_variant": "m", "telegram_nick": "@member123"},
     )
-    assert account["avatar_variant"] == "m"
+    assert "avatar_variant" not in account
     assert account["telegram_nick"] == "@member123"
 
 
@@ -86,14 +86,14 @@ def test_rss_fetch_guard_accepts_public_https_hostname():
     assert content_news._safe_http_url("https://example.com/feed.xml") == "https://example.com/feed.xml"
 
 
-def test_profile_validation_normalizes_telegram_and_avatar():
+def test_profile_validation_normalizes_telegram_and_ignores_retired_avatar():
     normalized = account_storage.normalize_profile_update({
         "telegram_nick": "blinq_user",
         "blinq_avatar_variant": "W",
         "display_name": "BlinQ User",
     })
     assert normalized["telegram_nick"] == "@blinq_user"
-    assert normalized["avatar_variant"] == "w"
+    assert "avatar_variant" not in normalized
 
 
 def test_preview_pages_are_not_in_production_web_root():
@@ -153,10 +153,37 @@ def test_profile_save_is_patch_like_and_does_not_clear_omitted_fields(monkeypatc
     monkeypatch.setattr(account_storage, "_table", lambda name: table)
     saved = account_storage.save_profile_metadata("u1", {"display_name": "New Name"})
     assert saved["telegram_nick"] == "@existing_user"
-    assert saved["avatar_variant"] == "w"
+    assert "avatar_variant" not in saved
 
 
 def test_admin_access_normalizer_rejects_nonsensical_admin_expired_status():
     from tbt.services.admin_accounts import normalize_access_update
     with pytest.raises(ValueError, match="Admin status"):
         normalize_access_update({"role": "admin", "status": "expired"})
+
+
+def test_retired_avatar_is_read_only_for_old_clients(monkeypatch):
+    metadata = {"telegram_nick": "@existing_user", "legal_consent_version": "v1"}
+    monkeypatch.setattr(account_storage, "load_account_metadata", lambda uid: metadata)
+    monkeypatch.setattr(account_storage, "_table", lambda *_: pytest.fail("unexpected write"))
+    assert account_storage.save_profile_metadata("u1", {"blinq_avatar_variant": "w"}) == metadata
+
+
+def test_unverified_legacy_profile_cannot_change_display_name(monkeypatch):
+    import function_app as api
+
+    monkeypatch.setattr(api, "_verified_user", lambda req: {"id": "u1", "email_verified": False})
+    monkeypatch.setattr(api, "auth_provider", lambda cfg: "firebase")
+    monkeypatch.setattr(api, "update_firebase_profile", lambda cfg, uid, data: {"id": uid})
+    monkeypatch.setattr(api, "save_profile_metadata", lambda uid, data: account_storage.normalize_profile_update(data))
+    monkeypatch.setattr(api, "public_account", lambda user, cfg, profile: profile)
+    data = {"telegram_nick": "@alex_test", "blinq_avatar_variant": "obsolete", "legal_consent_version": "v1"}
+    req = SimpleNamespace(get_json=lambda: data)
+    result = api.auth_profile(req)
+    assert result.status_code == 200
+    assert b"@alex_test" in result.get_body() and b"v1" in result.get_body()
+    assert b"avatar" not in result.get_body()
+    data["display_name"] = "Denied"
+    result = api.auth_profile(req)
+    assert result.status_code == 403
+    assert b"email_not_verified" in result.get_body()

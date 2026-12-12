@@ -13,10 +13,10 @@ def test_static_asset_contract_is_configured():
         "atp": "/assets/missing_foto_m.webp",
         "wta": "/assets/missing_foto_w.webp",
     }
-    for plan, variants in assets["account_avatars"].items():
-        for _, asset_path in variants.items():
-            assert asset_path.startswith("/assets/") and asset_path.endswith(".webp")
-            assert (ROOT / "web" / asset_path.lstrip("/")).is_file()
+    js = (ROOT / "web/app.js").read_text(encoding="utf-8")
+    for plan, metal in {'rookie': 'bronze', 'pro': 'silver', 'elite': 'gold', 'legend': 'platinum', 'goat': 'diamond'}.items():
+        assert f"{plan}:'{metal.title()}'" in js
+        assert (ROOT / f"web/assets/{metal}.webp").is_file()
 
 
 

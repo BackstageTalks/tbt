@@ -92,12 +92,8 @@ def save_daily_access_allocations(user_id: object, *, day: str, allocations: dic
 
 def _public_entity(entity: dict | None) -> dict:
     row = entity or {}
-    avatar = str(row.get("avatar_variant") or "").strip().lower()
-    if avatar not in {"m", "w"}:
-        avatar = ""
     return {
         "telegram_nick": str(row.get("telegram_nick") or "")[:33],
-        "avatar_variant": avatar,
         "payment_reference": str(row.get("payment_reference") or "")[:120],
         # Admin-only operational metadata. These values are intentionally kept
         # outside Firebase custom claims and are never returned by public_account().
@@ -228,9 +224,6 @@ def normalize_profile_update(payload: object) -> dict:
         if not telegram.startswith("@"):
             telegram = "@" + telegram
 
-    avatar = str(payload.get("blinq_avatar_variant") or "").strip().lower()
-    if avatar not in {"", "m", "w"}:
-        raise ValueError("Invalid avatar style")
 
     display_name = str(payload.get("display_name") or "").strip()
     if len(display_name) > 80:
@@ -245,7 +238,6 @@ def normalize_profile_update(payload: object) -> dict:
 
     return {
         "telegram_nick": telegram,
-        "avatar_variant": avatar,
         "display_name": display_name,
         "legal_consent_version": legal_consent_version,
         "legal_consent_locale": legal_consent_locale,
@@ -256,6 +248,8 @@ def save_profile_metadata(user_id: object, payload: object) -> dict:
     uid = str(user_id or "").strip()
     key = _key(uid)
     values = normalize_profile_update(payload)
+    if set(payload) == {"blinq_avatar_variant"}:
+        return load_account_metadata(uid)
     now = datetime.now(timezone.utc).isoformat()
     entity = {
         "PartitionKey": "account",
@@ -264,11 +258,9 @@ def save_profile_metadata(user_id: object, payload: object) -> dict:
         "profile_updated_at": now,
     }
     # Profile updates are PATCH-like: changing a display name must not silently
-    # wipe Telegram/avatar metadata, and changing an avatar must not wipe Telegram.
+    # wipe Telegram metadata.
     if "telegram_nick" in payload:
         entity["telegram_nick"] = values["telegram_nick"]
-    if "blinq_avatar_variant" in payload:
-        entity["avatar_variant"] = values["avatar_variant"]
     if "legal_consent_version" in payload:
         # The timestamp is server-generated so registration records cannot forge
         # when consent was captured. The version identifies the JSON legal copy.

@@ -18,15 +18,11 @@ def test_rebuild_keeps_v65_dashboard_contract_and_complete_assets():
         "blinq_favi.png",
         "missing_foto_m.webp",
         "missing_foto_w.webp",
-        "rookie_m.webp",
-        "rookie_w.webp",
-        "pro_m.webp",
-        "pro_w.webp",
-        "elite_m.webp",
-        "elite_w.webp",
-        "goat.webp",
-        "legend_m.webp",
-        "legend_w.webp",
+        "bronze.webp",
+        "silver.webp",
+        "gold.webp",
+        "platinum.webp",
+        "diamond.webp",
     ):
         assert (ROOT / "web" / "assets" / name).is_file(), name
 

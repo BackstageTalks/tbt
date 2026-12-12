@@ -6,7 +6,7 @@ This pass keeps the uploaded repository as the baseline and focuses on functiona
 
 - Firebase signup now requests `VERIFY_EMAIL`; unverified users cannot open the prediction feed or Admin.
 - Login detects an unverified Firebase account and exposes a resend-verification action.
-- Account page now contains profile, avatar style, verified-email status, access/trial details, password reset and sign-out controls.
+- Account page now contains profile, membership avatar, verified-email status, access/trial details, password reset and sign-out controls.
 - Membership checkout links are accepted only as explicit HTTP(S) destinations; plans without checkout remain informational instead of pretending to be purchasable.
 - GOAT is labelled `INVITE ONLY`; this is intentionally separate from email verification.
 - BTTS uses an internal beta route and never silently falls back to Dashboard.

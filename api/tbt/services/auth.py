@@ -263,7 +263,7 @@ def verify_user(authorization, cfg, client=None):
 def update_firebase_profile(cfg, user_id, payload):
     """Update Firebase-owned profile fields without touching authorization claims.
 
-    Non-auth profile metadata (Telegram/avatar) is stored separately in Azure
+    Non-auth profile metadata (Telegram) is stored separately in Azure
     Table Storage by the API layer. Keeping this function claim-free prevents a
     profile save from racing with or overwriting plan/admin custom claims.
     """
@@ -295,17 +295,13 @@ def update_firebase_profile(cfg, user_id, payload):
 def profile_claims(user) -> dict:
     """Read the tiny non-sensitive profile mirror stored in Firebase claims.
 
-    Durable account storage remains preferred. These claims keep Telegram/avatar
+    Durable account storage remains preferred. These claims keep Telegram
     identity available when Azure Table/Firestore is temporarily unavailable.
     """
     app = (user or {}).get("app_metadata") or {}
     telegram = str(app.get("blinq_telegram_nick") or "").strip()[:33]
-    avatar = str(app.get("blinq_avatar_variant") or "").strip().lower()
-    if avatar not in {"m", "w"}:
-        avatar = ""
     return {
         "telegram_nick": telegram,
-        "avatar_variant": avatar,
         "tg_private_member": bool(app.get("blinq_tg_private_member", False)),
         "payment_reference": "",
         "admin_note": "",
@@ -514,9 +510,6 @@ def public_account(user, *, cfg=None, now=None, profile=None):
     hide_ads_allowed = False
     hide_ads = False
     profile = profile if isinstance(profile, dict) else {}
-    avatar_variant = str(profile.get("avatar_variant") or "").strip().lower()
-    if avatar_variant not in {"m", "w"}:
-        avatar_variant = ""
     telegram_nick = str(profile.get("telegram_nick") or "").strip()[:33]
     return {
         "id": user["id"],
@@ -526,7 +519,6 @@ def public_account(user, *, cfg=None, now=None, profile=None):
         "created_at": user.get("created_at"),
         "last_sign_in_at": user.get("last_sign_in_at"),
         **access,
-        "avatar_variant": avatar_variant,
         "telegram_nick": telegram_nick,
         "hide_ads_allowed": hide_ads_allowed,
         "hide_ads": hide_ads,
