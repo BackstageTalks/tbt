@@ -33,6 +33,19 @@ BASE = f"https://{HOST}/tennis/v2"
 STOP_STATUSES = {401, 403, 429}
 
 
+class _OwnQuotaBudget:
+    """No-op reservation: Matchstat is guarded by its own remaining header."""
+
+    def __call__(self, *a, **k):
+        return None
+
+    def close(self):
+        return None
+
+
+_own_quota_budget = _OwnQuotaBudget()
+
+
 class Stop(Exception):
     pass
 
@@ -45,7 +58,10 @@ class Client:
         if http is None:
             try:
                 # Shared atomic reservation + mandatory provider header live in the adapter.
-                http = GuardedRapidApiHttp(key, HOST, timeout=30.0, provider_reserve=keep)
+                # Separate free subscription with its own provider quota header; it must
+                # not consume or be gated by the paid TennisAPI shared daily budget.
+                http = GuardedRapidApiHttp(key, HOST, timeout=30.0, provider_reserve=keep,
+                                           budget=_own_quota_budget)
             except Exception as exc:
                 raise Stop("shared_budget_unavailable") from exc
         self.http = http
@@ -65,8 +81,8 @@ class Client:
         self.by_endpoint[kind] = self.by_endpoint.get(kind, 0) + 1
         try:
             resp = self.http.get(BASE + path, params=params)
-        except RequestBudgetExceeded:
-            raise Stop("provider_remaining_reached_or_header_missing") from None
+        except RequestBudgetExceeded as exc:
+            raise Stop("guard: " + str(exc)[:120]) from None
         raw = resp.headers.get("x-ratelimit-requests-remaining")
         if raw is None or not str(raw).strip().isdigit():
             raise Stop("provider_remaining_header_missing")

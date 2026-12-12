@@ -34,7 +34,7 @@ class GuardedRapidApiHttp:
         if not self.key or not self.host.endswith(".p.rapidapi.com"):
             raise ValueError("A RapidAPI subscription key and approved host are required")
         if provider_reserve is not None and (
-                self.host not in self.SMALL_PLAN_HOSTS or not 1 <= int(provider_reserve) <= 50):
+                self.host not in self.SMALL_PLAN_HOSTS or not 0 <= int(provider_reserve) <= 50):
             raise ValueError("Custom provider reserve only for approved small-plan hosts")
         self.provider_reserve = provider_reserve
         self.budget = budget if budget is not None else from_environment()
