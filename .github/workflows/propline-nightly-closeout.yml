@@ -66,8 +66,9 @@ jobs:
           python -m unittest discover -s tests -p 'test_propline_extra.py' -v
           python -m unittest discover -s tests -p 'test_propline_nightly_cdb.py' -v
       - name: Authorized private historical score capture only
-        if: inputs.board_run == '49031696483' && github.ref == 'refs/heads/codex/propline-score-pilot-1212'
+        if: vars.PROPL_EXTRA_DISABLED != 'true' && inputs.board_run == '49031696483' && github.ref == 'refs/heads/codex/propline-score-pilot-1212'
         env:
           PROPL_B: ${{ secrets.PROPL_B }}
           PROPL_M: ${{ secrets.PROPL_M }}
         run: python scripts/propline_score_pilot.py
+
