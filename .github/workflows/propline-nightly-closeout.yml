@@ -70,5 +70,6 @@ jobs:
         env:
           PROPL_B: ${{ secrets.PROPL_B }}
           PROPL_M: ${{ secrets.PROPL_M }}
-        run: python scripts/propline_score_pilot.py
+        run: python scripts/propline_serve_pilot.py
+
 
