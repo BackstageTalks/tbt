@@ -153,8 +153,10 @@ def count_matches(payload):
                     "player2" in k or "away" in k for k in keys):
                 total += 1
                 p1, p2 = node.get("player1"), node.get("player2")
-                if (isinstance(p1, dict) and isinstance(p2, dict)
-                        and p1.get("stats") and p2.get("stats")):
+                st = node.get("stats") if isinstance(node.get("stats"), dict) else {}
+                if ((isinstance(p1, dict) and isinstance(p2, dict)
+                        and p1.get("stats") and p2.get("stats"))
+                        or (st.get("player1") and st.get("player2"))):
                     with_stats += 1
             stack.extend(node.values())
         elif isinstance(node, list):
@@ -247,6 +249,87 @@ PROBE_PATTERNS = (
 )
 
 
+PAST_PARAMS = {"include": "round,tournament.court,tournament.rank,stat", "pageSize": 500}
+REFRESH_DAYS = 14
+
+
+def _player_pool(raw_dir, year):
+    """Matchstat player id -> (tour, name) from already captured private raw files."""
+    pool = {}
+    for f in sorted(Path(raw_dir).glob("*.json")):
+        m = re.match(r"^(draws|past)-(atp|wta)-\d+-(\d{4})\.json$", f.name)
+        if not m or m[3] != str(year):
+            continue
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        stack = [data]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                for k in ("player1", "player2"):
+                    p = node.get(k)
+                    if isinstance(p, dict) and isinstance(p.get("id"), int) and p.get("name"):
+                        pool.setdefault(p["id"], (m[2], p["name"]))
+                stack.extend(node.values())
+            elif isinstance(node, list):
+                stack.extend(node)
+    return pool
+
+
+def _missing_by_name(history_path, keys_fn):
+    """name-key -> number of finished CDB matches with no service stats (no values leave)."""
+    import pandas as pd
+    d = pd.read_parquet(history_path, columns=["tour", "player1_name", "player2_name", "stats_json", "winner_id"])
+    d = d[d.winner_id.notna()]
+    miss = {}
+    for r in d.itertuples():
+        st = json.loads(r.stats_json) if r.stats_json else {}
+        if st.get("p1_service_points_total") is not None and st.get("p2_service_points_total") is not None:
+            continue
+        for name in (r.player1_name, r.player2_name):
+            for k in keys_fn(name):
+                miss[(r.tour, k)] = miss.get((r.tour, k), 0) + 1
+    return miss
+
+
+def run_players(client, state, out_dir, year, raw_dir, history_path, today):
+    """Per-player season (past-matches): ~80 stat rows per call, prioritised by CDB gaps."""
+    from matchstat_draws_pair import keys
+    pool = _player_pool(raw_dir, year)
+    miss = _missing_by_name(history_path, keys)
+    seen = state.setdefault("players", {})
+    cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=REFRESH_DAYS)).isoformat()
+    ranked = []
+    for pid, (tour, name) in pool.items():
+        last = seen.get(f"{tour}:{pid}:{year}", "")
+        if last and last >= cutoff:
+            continue
+        score = max((miss.get((tour, k), 0) for k in keys(name)), default=0)
+        if score > 0:
+            ranked.append((-score, pid, tour))
+    ranked.sort()
+    report = {"strategy": "players", "pool": len(pool), "candidates": len(ranked),
+              "players": 0, "matches_with_stats": 0}
+    try:
+        for _, pid, tour in ranked:
+            params = dict(PAST_PARAMS, filter=f"GameYear:{year};PlayerGroup:singles")
+            payload = client.get("past-matches", f"/{tour}/player/past-matches/{pid}", params)
+            seen[f"{tour}:{pid}:{year}"] = today
+            if payload is None:
+                continue
+            (out_dir / f"past-{tour}-{pid}-{year}.json").write_text(
+                json.dumps(payload, sort_keys=True), encoding="utf-8")
+            report["players"] += 1
+            report["matches_with_stats"] += count_matches(payload)[1]
+    except Stop as exc:
+        report["stop_reason"] = str(exc)
+    report["requests"] = client.attempts
+    report["provider_remaining"] = client.remaining
+    return report
+
+
 def probe(client, path, year, match_key, out_dir):
     """Exactly one whitelisted read-only request; private raw + aggregate report."""
     for pattern, params in PROBE_PATTERNS:
@@ -289,6 +372,9 @@ def main():
     ap.add_argument("--fallback-years", type=int, default=1)
     ap.add_argument("--probe-path", default="")
     ap.add_argument("--match-key", default="")
+    ap.add_argument("--strategy", choices=["draws", "players"], default="draws")
+    ap.add_argument("--raw-dir", type=Path, help="captured private raw files (players strategy)")
+    ap.add_argument("--history", type=Path, help="CDB history-YEAR.parquet (players strategy)")
     ap.add_argument("--state", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--report", type=Path, required=True)
@@ -310,7 +396,13 @@ def main():
         a.report.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
         print(json.dumps({k: v for k, v in report.items() if k != "shape"}, sort_keys=True))
         return
-    report = run(client, state, a.out_dir, a.year, tours, dt.date.today().isoformat(), a.fallback_years)
+    if a.strategy == "players":
+        if not (a.raw_dir and a.history and a.history.exists()):
+            raise SystemExit("BLOCKED: players strategy needs --raw-dir and --history")
+        report = run_players(client, state, a.out_dir, a.year, a.raw_dir, a.history,
+                             dt.date.today().isoformat())
+    else:
+        report = run(client, state, a.out_dir, a.year, tours, dt.date.today().isoformat(), a.fallback_years)
     a.state.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
     a.report.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8")
     print(json.dumps({k: v for k, v in report.items() if k != "shapes"}, sort_keys=True))
