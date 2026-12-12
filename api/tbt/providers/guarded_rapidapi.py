@@ -127,6 +127,8 @@ class GuardedRapidApiHttp:
             ) from exc
         # Current billable attempt has already happened. Never allow another
         # request once the provider has reached the safety reserve.
-        if self.remaining <= reserve:
+        if self.remaining <= reserve and self.provider_reserve is None:
             raise RequestBudgetExceeded("Provider remaining reserve reached")
+        # Small-plan hosts: keep the already-paid payload; the pre-request
+        # check above blocks any further call once the reserve is reached.
         return response
