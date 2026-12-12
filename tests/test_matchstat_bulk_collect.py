@@ -80,3 +80,36 @@ def test_probe_is_one_whitelisted_call(tmp_path):
     assert rep["requests"] == 1 and rep["with_both_stats"] == 1
     with pytest.raises(m.Stop):
         m.probe(client([]), "/atp/results/2026-01-01/2026-02-01", 2026, "", tmp_path)
+
+
+def test_last_allowed_call_payload_kept_then_blocked(monkeypatch):
+    import httpx
+    from tbt.providers import guarded_rapidapi as g
+    from tbt.providers.budget import RequestBudgetExceeded
+
+    class Budget:
+        def __call__(self, *a, **k):
+            return None
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(g, "_enforce_provider_day_hard_stop", lambda: None)
+    http = g.GuardedRapidApiHttp("k", "tennis-api-atp-wta-itf.p.rapidapi.com",
+                                 provider_reserve=0, budget=Budget())
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"data": [1]},
+                              headers={"x-ratelimit-requests-remaining": "0"})
+
+    http.client = httpx.Client(transport=httpx.MockTransport(handler))
+    url = "https://tennis-api-atp-wta-itf.p.rapidapi.com/tennis/v2/wta/player/past-matches/1"
+    assert http.get(url).json() == {"data": [1]}
+    try:
+        http.get(url)
+        raise AssertionError("second call must be blocked")
+    except RequestBudgetExceeded:
+        pass
+    assert len(calls) == 1
