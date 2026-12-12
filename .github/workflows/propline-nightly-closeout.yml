@@ -70,7 +70,7 @@ jobs:
         env:
           PROPL_B: ${{ secrets.PROPL_B }}
           PROPL_M: ${{ secrets.PROPL_M }}
-        run: python scripts/propline_event_pilot.py
+        run: python scripts/propline_linked_pilot.py
 
 
 
