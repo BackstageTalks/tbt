@@ -142,3 +142,27 @@ def test_repair_rejects_invalid_pinned_count_even_for_known_match(bad):
         "stats_json": json.dumps({"p2_break_points_won": bad}),
     }
     assert invalid_reason(row) == "invalid_statistics"
+
+@pytest.mark.parametrize("rate", [0, 4 / 9, 1])
+def test_migrated_count_and_refilled_rate_roundtrip(match_factory, tmp_path, rate):
+    match = replace(
+        match_factory("wimbledon-refill", "a", "b", "a"),
+        tour="wta", scheduled_at=datetime(2023, 7, 12, tzinfo=timezone.utc),
+        tournament="Wimbledon", player1_name="Ons Jabeur",
+        player2_name="Elena Rybakina",
+        stats={"p2_break_points_won_count": 4, "p2_break_points_won": rate},
+    )
+    path = tmp_path / "history-2023.parquet"
+    write_snapshot([match], path)
+    assert load_snapshot(path)[0].stats == match.stats
+
+
+@pytest.mark.parametrize("count,rate", [(4, 2), (0.5, 0.4), (True, 1), (4, -1)])
+def test_invalid_migrated_pair_rejected(count, rate):
+    with pytest.raises(ValueError):
+        _validate_stats(_interpret_wimbledon_2023_count_fields(
+            {"p2_break_points_won_count": count, "p2_break_points_won": rate},
+            tour="wta", scheduled_at=datetime(2023, 7, 12, tzinfo=timezone.utc),
+            tournament="Wimbledon", player1_name="Ons Jabeur",
+            player2_name="Elena Rybakina",
+        ))

@@ -119,7 +119,11 @@ def _interpret_wimbledon_2023_count_fields(
         rate_key = f"{side}_break_points_won"
         if rate_key not in translated or translated[rate_key] is None:
             continue
-        count = translated.pop(rate_key)
+        # After a canonical rewrite, NULL-only fills can add a genuine
+        # rate alongside the migrated count. Validate the count here and
+        # leave the rate for the normal [0, 1] checks in both readers.
+        count_key = f"{rate_key}_count"
+        count = translated.get(count_key, translated[rate_key])
         if (
             isinstance(count, bool)
             or not isinstance(count, Real)
@@ -128,10 +132,8 @@ def _interpret_wimbledon_2023_count_fields(
             or not 0 <= count <= 200
         ):
             raise ValueError(f"Invalid pinned Wimbledon count for {rate_key}: {count!r}")
-        count_key = f"{rate_key}_count"
-        if count_key in translated:
-            raise ValueError(f"Conflicting pinned Wimbledon count field: {count_key}")
-        translated[count_key] = count
+        if count_key not in translated:
+            translated[count_key] = translated.pop(rate_key)
     return translated
 
 
