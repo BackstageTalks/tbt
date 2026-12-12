@@ -796,7 +796,12 @@ def test_private_shadow_2266(monkeypatch):
     saved = deepcopy((cards, live))
     args = dict(now=datetime(2026, 9, 7, 8, tzinfo=timezone.utc), day="2026-09-07")
     batch = capture({"snapshots": []}, cards, live, **args)
-    assert [r["variant"] for r in batch["rows"]] == ["live"] + ["shadow_2266"] * 3
+    assert [r["variant"] for r in batch["rows"]] == ["live", "calibrated"] + ["shadow_2266"] * 3
+    original, calibrated = batch["rows"][:2]
+    assert calibrated["probability"] == pytest.approx(.68548, abs=.001)
+    assert calibrated["original_probability"] == original["probability"] == .7
+    assert calibrated["edge"] == pytest.approx(calibrated["probability"] - original["betting"]["fair_implied_probability"])
+    assert calibrated["positive_ev"] and calibrated["betting"] == original["betting"]
     assert {r["event_id"] for r in batch["rows"]} == {"0", "1", "2"}
     assert all(r["edge"] and r["competition"] == "ATP" for r in batch["rows"])
     assert capture({"snapshots": [{"shadow_2266": batch}]}, cards, live, **args) is None

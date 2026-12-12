@@ -1,10 +1,22 @@
 """Private, prospective VALUE comparison. Never feed rows back to publication."""
 from copy import deepcopy
 import json
+import math
 import os
 
 from .market_selection import _belongs_to_public_offer_day, select_market_sections
 from .offer_shadow import _ts, _num, category, _digest
+
+
+def calibrated_copy(row):
+    """Fixed pre-13 September Platt transform, evaluated only on live VALUE."""
+    p = row["probability"]
+    z = 1.0287202144971186 * math.log(p / (1 - p)) - 0.09253905718209153
+    q = 1 / (1 + math.exp(-z))
+    # Keep betting as original immutable evidence for price comparisons.
+    return dict(deepcopy(row), variant="calibrated", calibration="platt_20260912_v1",
+                original_probability=p, original_edge=row["edge"], probability=q,
+                edge=row["edge"] + q - p, positive_ev=q * row["odds"] > 1)
 
 
 def capture(history, predictions, live, *, now, day):
@@ -51,6 +63,9 @@ def capture(history, predictions, live, *, now, day):
                              betting=deepcopy(b), market=deepcopy(card.get("match_winner_market")),
                              depth=card.get("data_depth"), quality=deepcopy(card.get("quality")),
                              blinq_probability=card.get("blinq_probability")))
+            if variant == "live" and ("calibrated", event) not in seen:
+                rows.append(calibrated_copy(rows[-1]))
+                seen.add(("calibrated", event))
     if not rows:
         return None
     batch = dict(schema=1, public_offer_day=day, captured_at=now.isoformat(), rows=rows,
