@@ -319,7 +319,7 @@ class CloseoutContractTests(unittest.TestCase):
                  mock.patch.object(mod, "request", side_effect=respond), \
                  mock.patch.object(mod, "flush_if_needed"):
                 mod.probe_player_games([], "2026-10-12", "test")
-            self.assertEqual(mod.STATE["calls"], 30)
+            self.assertEqual(mod.STATE["calls"], 20)
             self.assertEqual(mod.STATE["reason"], "")
 
     def test_gap_probes_rotate_between_nights_within_priority_tiers(self):
@@ -453,8 +453,8 @@ class CloseoutContractTests(unittest.TestCase):
              mock.patch.object(mod, "request", side_effect=respond), \
              mock.patch.object(mod, "flush_if_needed"):
             mod.probe_player_games([], "2026-10-21", "test")
-        self.assertEqual(len(requested), 40)
-        self.assertEqual(len(mod.DATA), 40)
+        self.assertEqual(len(requested), 20)
+        self.assertEqual(len(mod.DATA), 20)
         self.assertIn("set_1_games", mod.DATA[0]["summary"]["focus_fields"])
 
     def test_optional_stats_network_errors_do_not_block_later_odds(self):

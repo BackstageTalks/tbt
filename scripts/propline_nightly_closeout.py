@@ -64,10 +64,10 @@ PLAYER_GAMES_PROBE_MAX = 16  # Offline compatibility; active night reads exact C
 NIGHTLY_GAP_PLAYER_MAX = 600
 NIGHTLY_ODDS_RESERVE = 50
 # Shared PropLine account: the independent 23:00 archive requires one
-# bookmaker board request and insists on >=150 remaining AFTER that request.
+# bookmaker board request and insists on >=10 remaining AFTER that request.
 # Keep additional headroom for simultaneously scheduled CLV/other consumers.
 # This is a provider-remaining guard, never a new cap on CDB model/API Pro.
-EVENING_ARCHIVE_REMAINING_RESERVE = int(os.getenv("PROPLINE_EVENING_RESERVE", "5"))
+EVENING_ARCHIVE_REMAINING_RESERVE = max(30, int(os.getenv("PROPLINE_EVENING_RESERVE", "30")))
 
 
 def run_odds_reserve():
@@ -265,7 +265,10 @@ def probe_recent_event_stats(day, runid):
         selected.append((started, eid))
     selected.sort()
     fetched, useful, raw_fields = 0, 0, {}
+    baseline = STATE["calls"]
     for _started, eid in selected:
+        if STATE["calls"] - baseline >= 20:
+            break
         if (STATE["reason"] or STATE["calls"] >= MAX_CALLS - run_odds_reserve()
                 or STATE["remaining"] is not None
                 and STATE["remaining"] <= odds_floor()):
@@ -318,7 +321,10 @@ def probe_player_games(future, day, runid):
     detailed_stat_rows = 0
     raw_fields = {}
     dry_streak = 0
+    baseline = STATE["calls"]
     for name in targets:
+        if exact_targets is not None and STATE["calls"] - baseline >= 20:
+            break
         if STATE["reason"] or STATE["calls"] >= MAX_CALLS:
             break
         # Preserve nightly odds bandwidth within this run's actual request cap.
@@ -525,7 +531,7 @@ def request(path, params=None, *, allow_not_found=False, optional_stats=False):
                 if STATE["remaining"] == 0 or seconds > 60:
                     STATE["reason"] = "daily_quota_exhausted"
                     return None
-                if retries < 3 and seconds <= 10:
+                if retries < 3 and seconds <= 10 and not allow_not_found:
                     retries += 1
                     time.sleep(max(1, seconds))
                     continue
@@ -625,6 +631,9 @@ def collect():
                         fut.append((k, e))
                 fut.sort(key=lambda x: x[0])
                 probe_player_games(fut, day, runid)
+        # Canonical evenings delegate all event detail to the shared B/M queue.
+        if canonical_gap_mode and os.getenv("PROPL_EXTRA_DISABLED") != "true":
+            prop_missing.clear()
         # 3) Leftover: per-event detail for nearest events whose bulk row lacked props
         #    (event detail is the primary player-prop surface).
         prop_missing.sort()

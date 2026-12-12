@@ -3,6 +3,11 @@ name: PropLine nightly quota closeout
 on:
   workflow_dispatch:
     inputs:
+      board_run:
+        description: "B/M only using an existing same-day private board run ID (blank for normal A+B+M)"
+        required: false
+        type: string
+        default: ''
       max_requests:
         description: "Maximum PropLine attempts in this run (1-1000)"
         required: false
@@ -12,13 +17,31 @@ on:
 permissions:
   contents: read
 
-# No GitHub cron: caller owns the schedule. No overlapping closeout writers.
-concurrency:
-  group: propline-nightly-closeout
-  cancel-in-progress: false
+  actions: read
 
 jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Give the external archive priority before acquiring the shared lock
+        if: inputs.board_run == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..12}; do
+            state=$(gh run list -R "$GITHUB_REPOSITORY" -w propline-evening-odds.yml -b main -L 1 --created "$(date -u +%F)" --json status,createdAt --jq '.[0] | select(.createdAt[11:13] >= "21") | .status') || state=""
+            case "$state" in
+              completed|in_progress) exit 0 ;;
+            esac
+            sleep 30
+          done
+          echo "::warning::Archive not observed, keeping A reserve"
   collect:
+    needs: archive
+    concurrency:
+      group: propline-nightly-closeout
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 115
     env:
@@ -28,6 +51,7 @@ jobs:
       CLOSEOUT_GAP_TARGETS: .cache/tbt/propline-night/gap_targets.json
       TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+      PROPL_EXTRA_DISABLED: ${{ vars.PROPL_EXTRA_DISABLED }}
       CLOSEOUT_MAX_REQUESTS: ${{ inputs.max_requests || 1000 }}
     steps:
       - uses: actions/checkout@v4
@@ -39,11 +63,22 @@ jobs:
       - name: Test night-only CDB linker and closeout invariants offline
         run: |
           python -m unittest discover -s tests -p 'test_propline_nightly_closeout.py' -v
+          python -m unittest discover -s tests -p 'test_propline_extra.py' -v
           python -m unittest discover -s tests -p 'test_propline_nightly_cdb.py' -v
       - name: Read current canonical 2026 gaps (no provider requests)
+        if: inputs.board_run == ''
         run: python scripts/propline_nightly_cdb.py plan
       - name: Collect gap-targeted historical stats and remaining nightly odds
+        if: inputs.board_run == ''
         run: python scripts/propline_nightly_closeout.py
       - name: Strict exact-link additive CDB import and persisted readback
+        if: inputs.board_run == ''
         run: python scripts/propline_nightly_cdb.py publish
+      - name: Capture independent evening ace details from the private board
+        if: vars.PROPL_EXTRA_DISABLED != 'true'
+        env:
+          BOARD_RUN: ${{ inputs.board_run }}
+          PROPL_B: ${{ secrets.PROPL_B }}
+          PROPL_M: ${{ secrets.PROPL_M }}
+        run: python scripts/propline_evening_extra.py
       # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
