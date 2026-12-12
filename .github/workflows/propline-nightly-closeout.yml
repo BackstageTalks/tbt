@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       max_requests:
-        description: "Maximum PropLine attempts in this run (1-750)"
+        description: "Maximum PropLine attempts in this run (1-1000)"
         required: false
         type: number
-        default: 750
+        default: 1000
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
       CLOSEOUT_GAP_TARGETS: .cache/tbt/propline-night/gap_targets.json
       TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
-      CLOSEOUT_MAX_REQUESTS: ${{ inputs.max_requests || 750 }}
+      CLOSEOUT_MAX_REQUESTS: ${{ inputs.max_requests || 1000 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
