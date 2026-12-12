@@ -21,7 +21,7 @@ import azure.functions as func
 from tbt.config import settings
 from tbt.services.bracket import (
     BRATISLAVA, build_feed as build_bracket_feed, load_bracket_snapshot,
-    prediction_summary, public_brackets, save_bracket_snapshot, settle_draws, update_bracket_predictions,
+    admin_brackets, prediction_summary, public_brackets, strip_bracket_financials, save_bracket_snapshot, settle_draws, update_bracket_predictions,
 )
 from tbt.services.bracket_presentation import enrich_draws, load_index as load_bracket_index
 from tbt.services.bracket_observations import ObservedBracketEvents
@@ -436,6 +436,19 @@ def _bracket_analysis_plans(runtime_ui: dict) -> dict | None:
     """Explicit per-level map from Admin; None = fall back to Comparator rules."""
     plans = (((runtime_ui or {}).get("dashboard") or {}).get("bracket_analysis") or {}).get("plans")
     return plans if isinstance(plans, dict) else None
+
+
+def _bracket_financials_access(account: dict, runtime_ui: dict) -> bool:
+    """#2239: explicit per-level opt-in; default OFF, no admin bypass, no inheritance."""
+    financials = ((runtime_ui or {}).get("dashboard") or {}).get("bracket_financials")
+    plans = financials.get("plans") if isinstance(financials, dict) else None
+    if not isinstance(plans, dict):
+        return False
+    status = str((account or {}).get("status") or "expired").lower()
+    if status not in {"active", "lifetime", "trial"}:
+        return False
+    plan = "rookie" if status == "trial" else str((account or {}).get("plan") or "").lower()
+    return plan in {"rookie", "pro", "elite", "legend", "goat"} and plans.get(plan) is True
 
 
 def _comparator_access(account: dict, runtime_ui: dict, feature: str = "comparator") -> tuple[bool, str]:
@@ -2079,7 +2092,7 @@ def tournament_brackets(req):
     if user is None:
         return response({"error": "unauthorized"}, 401)
     try:
-        analysis_allowed = False
+        analysis_allowed = financials_allowed = False
         try:
             profile = _profile_for(user, required=False)
             account = public_account(user, cfg=settings, profile=profile)
@@ -2087,16 +2100,38 @@ def tournament_brackets(req):
             analysis_allowed = bool(
                 _comparator_access(account, runtime_ui, "bracket_analysis")[0]
                 and bool(user.get("email_verified", False)) and not is_suspended(user))
+            financials_allowed = analysis_allowed and _bracket_financials_access(account, runtime_ui)
         except Exception:
             logging.exception("Bracket analysis access check failed")
+            analysis_allowed = financials_allowed = False
         payload = public_brackets(
             load_bracket_snapshot(), datetime.now(BRATISLAVA).date(), analysis_allowed=analysis_allowed,
         )
         enrich_draws(payload, load_bracket_index(FEED.with_name("bracket-presentation.json")))
+        if not financials_allowed:
+            payload = strip_bracket_financials(payload)
         payload["analysis_allowed"] = analysis_allowed
+        payload["financials_allowed"] = financials_allowed
         return response(payload)
     except Exception:
         logging.exception("Tournament bracket snapshot unavailable")
+        return response({"error": "brackets_unavailable"}, 503)
+
+
+@app.route(route="v1/admin/brackets", methods=["GET"])
+def admin_tournament_brackets(req):
+    """Read-only admin bracket report with verified odds, units and Yield (#2239)."""
+    try:
+        admin, denied = _admin_user(req)
+    except AuthUnavailable:
+        return response({"error": "auth_unavailable"}, 503)
+    if denied:
+        return denied
+    try:
+        payload = admin_brackets(load_bracket_snapshot(), datetime.now(BRATISLAVA).date())
+        return response(payload)
+    except Exception:
+        logging.exception("Admin bracket report unavailable")
         return response({"error": "brackets_unavailable"}, 503)
 
 
