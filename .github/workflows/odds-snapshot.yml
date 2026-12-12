@@ -1,0 +1,27 @@
+name: odds-snapshot
+on:
+  repository_dispatch:
+    types: [odds-snapshot]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odds-snapshot
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Capture the private 48-hour tennis board
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          DATA_REPO: BackstageTalks/tbt-data
+          PROPL: ${{ secrets.PROPL }}
+        run: python scripts/odds_snapshot.py
