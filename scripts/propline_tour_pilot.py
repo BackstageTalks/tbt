@@ -122,7 +122,7 @@ def main():
             for k in keys:flush(k)
             summary=dict(sha=sha,attempts=calls,remaining=left,reported=reported,
                          reason=reason,errors=errors,cdb_writes=0,preliminary_fields=len(staged))
-            store(f"{ROOT}/{run}/stage.json.gz",list(staged.values()))
+            store(f"{ROOT}/{run}/stage.json.gz",sorted(staged))
             store(f"{ROOT}/{run}/summary.json.gz",summary)
             print(json.dumps(summary),flush=True)
 
