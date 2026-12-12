@@ -39,7 +39,7 @@ jobs:
       - name: Capture the private prematch tennis board
         run: python scripts/odds_snapshot.py
       - name: Archive private TennisAPI usage
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 3
         env:
