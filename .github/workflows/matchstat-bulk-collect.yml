@@ -24,6 +24,11 @@ on:
       match_key:
         description: probe only, historical-odds match_key
         default: ''
+      strategy:
+        description: "collect only: players = per-player season past-matches prioritised by CDB gaps (~80 stat rows/call); draws = tournament draws"
+        type: choice
+        options: [players, draws]
+        default: players
 
 permissions:
   contents: read
@@ -81,8 +86,20 @@ jobs:
           json.dump({"seen_editions": seen}, open("work/state.json", "w"))
           PY
           fi
+      - name: Players strategy inputs (captured raw + CDB snapshot, 0 API calls)
+        if: inputs.mode == 'collect' && inputs.strategy != 'draws'
+        run: |
+          set -euo pipefail
+          mkdir -p work/pool
+          for tag in $(gh api "repos/$CDB_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("blinq-matchstat-raw-")) | .tag_name'); do
+            gh release download "$tag" -R "$CDB_REPO" -p 'draws-*.json' -D work/pool --skip-existing 2>/dev/null || true
+            gh release download "$tag" -R "$CDB_REPO" -p 'past-*.json' -D work/pool --skip-existing 2>/dev/null || true
+          done
+          python scripts/download_stable_cdb.py --repository "$CDB_REPO" \
+            --out work/history --report work/source-snapshot.json
       - name: Collect (private raw, public aggregates only)
         env:
+          IN_STRATEGY: ${{ inputs.strategy }}
           IN_YEAR: ${{ inputs.year }}
           IN_MAX: ${{ inputs.max_requests }}
           IN_MODE: ${{ inputs.mode }}
@@ -99,9 +116,13 @@ jobs:
             mv work/raw/probe.json "work/probe-$(date -u +%s).json" 2>/dev/null || true
             exit 0
           fi
+          extra=()
+          if [[ "$IN_STRATEGY" != draws ]]; then
+            extra=(--strategy players --raw-dir work/pool --history "work/history/history-$IN_YEAR.parquet")
+          fi
           python scripts/matchstat_bulk_collect.py --year "$IN_YEAR" \
             --max-requests "$IN_MAX" --state work/state.json \
-            --out-dir work/raw --report work/report.json
+            --out-dir work/raw --report work/report.json "${extra[@]}"
       - name: Store raw + state privately
         if: always()
         env:
@@ -154,6 +175,7 @@ jobs:
           mkdir -p work/raw
           for tag in $(gh api "repos/$CDB_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("blinq-matchstat-raw-")) | .tag_name'); do
             gh release download "$tag" -R "$CDB_REPO" -p 'draws-*.json' -D work/raw --skip-existing 2>/dev/null || true
+            gh release download "$tag" -R "$CDB_REPO" -p 'past-*.json' -D work/raw --skip-existing 2>/dev/null || true
           done
           ls work/raw | wc -l
       - name: Download one coherent checksum-verified canonical snapshot
@@ -163,7 +185,7 @@ jobs:
       - name: Pair and validate (NULL-only, every captured season, aggregates only)
         run: |
           set -euo pipefail
-          years="$(ls work/raw | sed -nE 's/^draws-[a-z]+-[0-9]+-(20[0-9]{2})\.json$/\1/p' | sort -u)"
+          years="$(ls work/raw | sed -nE 's/^(draws|past)-[a-z]+-[0-9]+-(20[0-9]{2})\.json$/\2/p' | sort -u)"
           for y in $years; do
             test -f "work/history/history-$y.parquet" || continue
             python scripts/matchstat_draws_pair.py --raw-dir work/raw \

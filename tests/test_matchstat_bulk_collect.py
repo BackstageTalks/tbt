@@ -113,3 +113,52 @@ def test_last_allowed_call_payload_kept_then_blocked(monkeypatch):
     except RequestBudgetExceeded:
         pass
     assert len(calls) == 1
+
+
+def _hist(tmp_path):
+    import json
+    import pandas as pd
+    rows = [
+        {"match_id": "a", "tour": "wta", "player1_name": "Anna Gap", "player2_name": "Bea Gap",
+         "stats_json": json.dumps({}), "winner_id": "x"},
+        {"match_id": "b", "tour": "wta", "player1_name": "Anna Gap", "player2_name": "Cleo Full",
+         "stats_json": json.dumps({"p1_service_points_total": 50, "p2_service_points_total": 40}),
+         "winner_id": "x"},
+    ]
+    p = tmp_path / "history-2026.parquet"
+    pd.DataFrame(rows).to_parquet(p)
+    return p
+
+
+def test_players_prioritised_by_cdb_gaps_and_not_repeated(tmp_path):
+    import json
+    raw = tmp_path / "pool"; raw.mkdir(); out = tmp_path / "out"; out.mkdir()
+    (raw / "draws-wta-1-2026.json").write_text(json.dumps({"singles": [
+        {"player1": {"id": 11, "name": "Anna Gap"}, "player2": {"id": 22, "name": "Cleo Full"}}]}))
+    hist = _hist(tmp_path)
+    past = {"data": [{"player1": {"id": 11}, "player2": {"id": 22},
+                      "stats": {"player1": {"aces": 1}, "player2": {"aces": 0}}}], "hasNextPage": False}
+    h = H([R(200, past)])
+    c = m.Client("k", 10, 1, http=h, sleep=lambda s: None)
+    state = {}
+    rep = m.run_players(c, state, out, 2026, raw, hist, "2026-12-12")
+    # Cleo has no gap -> only Anna fetched, exactly one call.
+    assert rep["players"] == 1 and rep["requests"] == 1 and h.calls == 1
+    assert (out / "past-wta-11-2026.json").exists() and rep["matches_with_stats"] == 1
+    rep2 = m.run_players(m.Client("k", 10, 1, http=H([]), sleep=lambda s: None),
+                         state, out, 2026, raw, hist, "2026-12-13")
+    assert rep2["candidates"] == 0 and rep2["requests"] == 0
+
+
+def test_pair_past_matches_skips_non_winner_first(tmp_path):
+    import json
+    import matchstat_draws_pair as p
+    f = tmp_path / "past-wta-11-2026.json"
+    f.write_text(json.dumps({"data": [
+        {"match_winner": 11, "player1": {"id": 11, "name": "A"}, "player2": {"id": 22, "name": "B"},
+         "result": "6-1 6-1", "date": "2026-01-01", "stats": {"player1": {"x": 1}, "player2": {"x": 2}}},
+        {"match_winner": 22, "player1": {"id": 11, "name": "A"}, "player2": {"id": 22, "name": "B"},
+         "result": "6-1 6-1", "date": "2026-01-02", "stats": {"player1": {}, "player2": {}}},
+    ]}))
+    got = list(p.iter_matches(str(f)))
+    assert len(got) == 1 and got[0][0]["stats"] == {"x": 1} and got[0][0]["name"] == "A"

@@ -11,6 +11,21 @@ def norm(n):
 def keys(n):
     t=norm(n); 
     return {' '.join(sorted(t))} | ({t[-1]+'|'+t[0][0], t[0]+'|'+t[-1][0]} if len(t)>=2 else set())
+def iter_matches(f):
+    """(player1, player2, result, date) with stats attached and player1 = winner."""
+    D=json.load(open(f))
+    if f.rsplit('/',1)[-1].startswith('past-'):
+        for m in D.get('data') or []:
+            st=m.get('stats') or {}; p1=dict(m.get('player1') or {}); p2=dict(m.get('player2') or {})
+            p1['stats'],p2['stats']=st.get('player1'),st.get('player2')
+            # Provider lists the winner as player1 (same as draws); anything else is skipped.
+            if m.get('match_winner') is None or m.get('match_winner')!=p1.get('id'): continue
+            res=m.get('result') or ''
+            yield p1,p2,res,m.get('date')
+    else:
+        for sec in ('singles','qualifying'):
+            for m in D.get(sec) or []:
+                yield m.get('player1') or {},m.get('player2') or {},m.get('result') or '',m.get('date')
 ap=argparse.ArgumentParser();ap.add_argument('--raw-dir');ap.add_argument('--history');ap.add_argument('--year');ap.add_argument('--out');ap.add_argument('--report')
 
 def games(res):
@@ -45,16 +60,15 @@ def build(raw_dir,history,year,out):
             for k2 in keys(r.player2_name):
                 idx[(r.tour,)+tuple(sorted((k1,k2)))].append(r)
     c=collections.Counter(); rows=[]; used=set(); fields=collections.Counter()
-    for f in sorted(glob.glob(raw_dir+'/draws-*-'+year+'.json')):
-        tour=f.split('-')[1]; D=json.load(open(f))
-        for sec in ('singles','qualifying'):
-            for m in D.get(sec) or []:
-                p1,p2=m.get('player1') or {},m.get('player2') or {}
+    files=sorted(glob.glob(raw_dir+'/draws-*-'+year+'.json'))+sorted(glob.glob(raw_dir+'/past-*-'+year+'.json'))
+    for f in files:
+        tour=f.rsplit('/',1)[-1].split('-')[1]
+        for p1,p2,res,mdate in iter_matches(f):
+            if True:
                 if not (p1.get('stats') and p2.get('stats')): continue
                 c['ms_with_stats']+=1
-                res=m.get('result') or ''
                 if not res or re.search(r'[a-zA-Z]',res.replace('(','').replace(')','')): c['skip_ret_wo']+=1; continue
-                day=pd.Timestamp(m['date']).date()
+                day=pd.Timestamp(mdate).date()
                 cands={}
                 for k1 in keys(p1.get('name')):
                     for k2 in keys(p2.get('name')):
