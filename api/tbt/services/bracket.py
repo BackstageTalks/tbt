@@ -1674,8 +1674,22 @@ _PUBLIC_PREDICTION_FIELDS = ("event_id", "edition_id", "player_ids", "predicted_
                              "probability", "outcome", "outcome_reason")
 
 
-def public_brackets(snapshot, day, *, analysis_allowed=False):
+PUBLIC_FALLBACK_DAYS = 3
+
+
+def _public_day(snapshot, day):
+    """Keep the last verified draw visible until today's collection lands (#2247)."""
     today = day.isoformat()
+    seen = {entry.get("last_seen") for entry in snapshot.get("tournaments", []) if entry.get("last_seen")}
+    if today in seen:
+        return today
+    floor = (day - timedelta(days=PUBLIC_FALLBACK_DAYS)).isoformat()
+    recent = [value for value in seen if floor <= value < today]
+    return max(recent) if recent else today
+
+
+def public_brackets(snapshot, day, *, analysis_allowed=False):
+    today = _public_day(snapshot, day)
     tournaments = []
     for entry in snapshot.get("tournaments", []):
         if entry["last_seen"] != today:

@@ -140,7 +140,8 @@ def test_deferred_tournament_is_loaded_on_a_later_tick_without_new_evidence():
     snapshot, report = build_feed(OFFER, {}, snapshot, DAY, lambda *_: CUP, 1)
     assert report["cup_tree_attempts"] == 1
     assert public_brackets(snapshot, DAY)["tournaments"][0]["draws"]
-    assert not public_brackets(snapshot, date(2026, 11, 26))["tournaments"]
+    assert public_brackets(snapshot, date(2026, 11, 26))["tournaments"]  # #2247 fallback
+    assert not public_brackets(snapshot, date(2026, 11, 29))["tournaments"]
 
 
 def test_match_connections_follow_the_provider_tree():
@@ -274,3 +275,12 @@ def test_bracket_match_outside_offer_inherits_tournament_analysis_context(monkey
     assert final_match["event_id"] == "200"
     context = final_match["analysis_context"]
     assert {k: context[k] for k in ("tour", "surface", "best_of")} == verified and context["inherited"] is True
+
+
+def test_public_brackets_keeps_last_verified_day_after_midnight_2247():
+    from datetime import timedelta
+    snapshot = {"tournaments": [{"id": "t", "name": "T", "draws": [], "last_seen": (DAY - timedelta(days=1)).isoformat()}]}
+    assert [t["id"] for t in public_brackets(snapshot, DAY)["tournaments"]] == ["t"]
+    assert public_brackets(snapshot, DAY + timedelta(days=4))["tournaments"] == []
+    snapshot["tournaments"].append({"id": "n", "name": "N", "draws": [], "last_seen": DAY.isoformat()})
+    assert [t["id"] for t in public_brackets(snapshot, DAY)["tournaments"]] == ["n"]
