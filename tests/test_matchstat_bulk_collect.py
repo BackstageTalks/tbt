@@ -162,3 +162,13 @@ def test_pair_past_matches_skips_non_winner_first(tmp_path):
     ]}))
     got = list(p.iter_matches(str(f)))
     assert len(got) == 1 and got[0][0]["stats"] == {"x": 1} and got[0][0]["name"] == "A"
+
+
+def test_pool_keeps_same_id_on_both_tours_and_any_season(tmp_path):
+    import json
+    (tmp_path / "draws-atp-1-2025.json").write_text(json.dumps({"singles": [
+        {"player1": {"id": 7, "name": "Atp Man"}, "player2": {"id": 8, "name": "X Y"}}]}))
+    (tmp_path / "draws-wta-1-2025.json").write_text(json.dumps({"singles": [
+        {"player1": {"id": 7, "name": "Wta Woman"}, "player2": {"id": 9, "name": "Z Q"}}]}))
+    pool = m._player_pool(tmp_path, 2026)
+    assert pool[("atp", 7)] == "Atp Man" and pool[("wta", 7)] == "Wta Woman"
