@@ -354,7 +354,7 @@ def main():
                 page.mouse.move(2, 2)
                 page.wait_for_timeout(320)
                 assert hint.is_visible()
-                assert 'LEGEND' in page.locator('#accessHintTitle').inner_text()
+                assert 'PLATINUM' in page.locator('#accessHintTitle').inner_text()
                 page.evaluate("""() => {
                     const h=comparatorHarness;
                     h.state.route='compare';
@@ -364,7 +364,7 @@ def main():
                 assert page.locator('.comparator-route-lock').count() == 0
                 assert page.locator('.comparator-locked-inline').count() == 1
                 page.locator('.comparator-locked-inline').click()
-                assert 'LEGEND' in page.locator('#accessHintTitle').inner_text()
+                assert 'PLATINUM' in page.locator('#accessHintTitle').inner_text()
                 page.evaluate("""() => {
                     const h=comparatorHarness;
                     h.state.feed.account.plan='legend';

@@ -72,7 +72,7 @@ def main():
                 page.locator('#upgradeDialogClose').focus()
                 page.evaluate("accessTest.showUpgradePrompt('pro','Other',true)")
                 assert page.locator('#upgradeDialogClose').evaluate('(e)=>e===document.activeElement')
-                assert 'ELITE' in page.locator('#upgradeDialogContent').inner_text()
+                assert 'GOLD' in page.locator('#upgradeDialogContent').inner_text()
                 page.keyboard.press('Escape')
                 # Inspect the actual rendered SETS and mixed-table cells.
                 page.evaluate('''() => {
