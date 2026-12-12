@@ -568,9 +568,6 @@ def main():
     payload = gzip.compress(json.dumps(report, separators=(",", ":"), allow_nan=False).encode(), mtime=0)
     if not locked_put(repo, root + ".json.gz", payload):
         raise RuntimeError("Unexpected existing capture")
-    # Archive receipts only after the raw board has passed independent readback.
-    from closing_receipts import append
-    append(report, root)
     counts = Counter(row["provider"] for row in report["rows"])
     print(json.dumps(dict(rows=dict(counts), rapidapi=report["rapidapi"],
                           propline=report["propline"]), sort_keys=True))

@@ -55,6 +55,14 @@ jobs:
           gh workflow run telegram-results.yml --repo "$GITHUB_REPOSITORY" --ref main
           echo 'ELITE_RESULTS_CHECK_QUEUED; publication only when ALL issued picks settle'
 
+      - name: Dispatch private per-tip closing clock
+        if: always() && github.ref == 'refs/heads/main' && github.event_name != 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run closing-receipts.yml --repo "$GITHUB_REPOSITORY" --ref main
+
       - name: Dispatch hourly selected-match CLV snapshot
         if: always()
         continue-on-error: true

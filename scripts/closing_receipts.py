@@ -1,6 +1,10 @@
 """Append-only private CLV evidence. No network calls to odds providers."""
 from collections import defaultdict
-from datetime import datetime, timedelta
+import base64
+import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import gzip
 import hashlib
@@ -56,57 +60,6 @@ def same_contract(r, x, q):
             and x.get("ou_side") == side)
 
 
-def receipts(ledger, report):
-    slot = stamp(report["slot"])
-    if not slot:
-        raise ValueError("Invalid snapshot slot")
-    index = defaultdict(list)
-    for quote in report["rows"]:
-        index[str(quote.get("event_id"))].append(quote)
-    rows = []
-    seen = set()
-    for r in ledger:
-        start = stamp(r.get("scheduled_at"))
-        if not start or not slot - timedelta(days=1) < start <= slot + timedelta(days=2):
-            continue
-        for x in r.get("market_publications") or []:
-            issued = stamp(x.get("issued_at"))
-            if x.get("publication_status") != "published" or not issued or issued >= start:
-                continue
-            if issued >= slot + timedelta(minutes=30):
-                continue
-            if x["publication_key"] in seen:
-                raise ValueError("Duplicate publication")
-            seen.add(x["publication_key"])
-            opening = x.get("odds")
-            last = {}
-            latest = {}
-            original = stamp(r.get("original_scheduled_at")) or start
-            if price(opening) and r.get("event_id") and x.get("selection_id"):
-                for eid in {str(r["event_id"]), str(x.get("odds_provider_event_id"))}:
-                    for q in index.get(eid, []):
-                        at = stamp(q.get("captured_at"))
-                        if (at and issued < at < min(original, start) and slot <= at < slot + timedelta(minutes=30)
-                                and stamp(q.get("scheduled_at")) == start
-                                and same_contract(r, x, q)):
-                            latest.setdefault(at, set()).add(q["odds"])
-                            if 300 <= (start - at).total_seconds() <= 600:
-                                last.setdefault(at, set()).add(q["odds"])
-            seen_at = max(latest, default=None)
-            observed = next(iter(latest[seen_at])) if seen_at and len(latest[seen_at]) == 1 else None
-            at = max(last, default=None)
-            close = next(iter(last[at])) if at and len(last[at]) == 1 else None
-            rows.append(dict(publication_hash=hashlib.sha256(x["publication_key"].encode()).hexdigest(),
-                             issued_at=issued.isoformat(), scheduled_at=start.isoformat(),
-                             market=x["market"], section=x["section"], issued_odds=opening if price(opening) else None,
-                             last_observed_odds=observed, last_observed_at=seen_at.isoformat() if observed else None,
-                             closing_odds=close, received_at=at.isoformat() if close else None,
-                             clv_pct=100 * (opening / close - 1) if close else None,
-                             status="observed" if close else "ambiguous" if at else
-                             "no_issued_price" if not price(opening) else "no_matching_quote"))
-    return rows
-
-
 def confirmed_offer():
     from issued_replay_aggregate import assets, command, digest, FINAL_OFFER, MANIFEST, REPO, TAG
     before = assets()
@@ -127,12 +80,138 @@ def confirmed_offer():
         return [r for key, rows in docs[FINAL_OFFER].items() if key.endswith("_picks") for r in rows]
 
 
-def append(report, root):
-    from odds_snapshot import DATA_REPOSITORY, locked_put
-    ledger = confirmed_offer()
-    rows = receipts(ledger, report)
-    payload = dict(schema=1, slot=report["slot"], source=root + ".json.gz", rows=rows)
-    raw = gzip.compress(json.dumps(payload, allow_nan=False, separators=(",", ":")).encode(), mtime=0)
-    if not locked_put(DATA_REPOSITORY, root.replace("/v1/", "/v1/clv/") + ".json.gz", raw):
-        raise RuntimeError("CLV receipt already exists")
-    print(json.dumps({"clv_rows": len(rows), "observed": sum(r["clv_pct"] is not None for r in rows)}))
+ROOT = "data/odds-snapshot/v1"
+UTC = timezone.utc
+
+
+def plan(ledger, now):
+    """Overlap external ticks. Immutable paths deduplicate repeated work."""
+    batches = defaultdict(dict)
+    for r in ledger:
+        start = stamp(r.get("scheduled_at"))
+        if not start:
+            continue
+        start = start.astimezone(UTC)
+        for x in r.get("market_publications") or []:
+            issued = stamp(x.get("issued_at"))
+            if x.get("publication_status") != "published" or not issued or issued >= start:
+                continue
+            key = hashlib.sha256(x["publication_key"].encode()).hexdigest()
+            for lead in (10, 2, 0):
+                target = start - timedelta(minutes=lead)
+                # Reconcile the fallback after the source has finished writing.
+                due = target if lead else start + timedelta(minutes=35)
+                if now - timedelta(minutes=45) <= due <= now + timedelta(minutes=16):
+                    batches[due, lead][key] = (r, x)
+    return batches
+
+
+def receipt(key, r, x, lead, quotes, now):
+    start = stamp(r["scheduled_at"])
+    issued = stamp(x["issued_at"])
+    opening = x.get("odds")
+    cutoff = min(start, stamp(r.get("original_scheduled_at")) or start,
+                 stamp(r.get("actual_start")) or start)
+    target = start - timedelta(minutes=lead)
+    candidates = defaultdict(set)
+    if price(opening) and r.get("event_id") and x.get("selection_id"):
+        for q in quotes:
+            at = stamp(q.get("captured_at"))
+            if (at and issued < at < cutoff and at <= min(now, target)
+                    and stamp(q.get("scheduled_at")) == start and same_contract(r, x, q)):
+                candidates[at].add(q["odds"])
+    at = max(candidates, default=None)
+    close = next(iter(candidates[at])) if at and len(candidates[at]) == 1 else None
+    quality = "no_issued_price" if not price(opening) else "missing"
+    if at:
+        quality = "ambiguous"
+    if close:
+        quality = "last_known"
+        for minutes in (2, 10):
+            lag = (start - at).total_seconds() - 60 * minutes
+            if 0 <= lag < 60:
+                quality = f"t_minus_{minutes}"
+                break
+    return dict(publication_hash=key, market=x["market"], section=x["section"],
+                issued_at=issued.isoformat(), issued_odds=opening if price(opening) else None,
+                scheduled_at=start.isoformat(), target_at=target.isoformat(), lead_minutes=lead,
+                observed_at=now.isoformat(), received_at=at.isoformat() if close else None,
+                closing_odds=close, closing_quality=quality,
+                clv_pct=100 * (opening / close - 1) if close else None)
+
+
+def boards(first, last, cache):
+    from issued_replay_aggregate import get, PREFIX, private_head
+    sha = private_head()
+    day = first.astimezone(UTC).date()
+    index = defaultdict(list)
+    while day <= last.astimezone(UTC).date():
+        folder = ROOT + day.strftime("/%Y/%m/%d")
+        files = get(f"{PREFIX}/contents/{folder}?ref={sha}", missing=True)
+        for entry in files or []:
+            name = entry["name"]
+            if not re.fullmatch(r"(?:[01]\d|2[0-3])(?:00|30)\.json\.gz", name):
+                continue
+            slot = datetime.strptime(str(day) + name[:4], "%Y-%m-%d%H%M").replace(tzinfo=UTC)
+            if slot > last or slot + timedelta(minutes=30) <= first:
+                continue
+            digest = entry["sha"]
+            if digest not in cache:
+                doc = get(f"{PREFIX}/contents/{folder}/{name}?ref={sha}")
+                raw = base64.b64decode(doc["content"])
+                if hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest() != digest:
+                    raise ValueError("Board digest mismatch")
+                board = json.loads(gzip.decompress(raw))
+                if stamp(board["slot"]) != slot:
+                    raise ValueError("Wrong board slot")
+                cache[digest] = board["rows"]
+            for q in cache[digest]:
+                at = stamp(q.get("captured_at"))
+                if at and slot <= at < slot + timedelta(minutes=30):
+                    index[str(q.get("event_id"))].append(q)
+        day += timedelta(days=1)
+    return sha, index
+
+
+def capture(due, lead, batch, cache):
+    from odds_snapshot import DATA_REPOSITORY, remote_sha, locked_put
+    start = due + timedelta(minutes=lead) if lead else due - timedelta(minutes=35)
+    target = start - timedelta(minutes=lead)
+    fingerprint = hashlib.sha256("".join(sorted(batch)).encode()).hexdigest()[:20]
+    path = f"{ROOT}/clv/{start:%Y/%m/%d/%H%M%S}-{lead}-{fingerprint}.json.gz"
+    if remote_sha(DATA_REPOSITORY, path).returncode == 0:
+        return
+    first = min(stamp(x["issued_at"]) for r, x in batch.values())
+    sha, index = boards(first, target, cache) if first < target else (None, {})
+    now = datetime.now(UTC)
+    rows = []
+    for key, (r, x) in batch.items():
+        ids = {str(r.get("event_id")), str(x.get("odds_provider_event_id"))}
+        quotes = (q for eid in ids for q in index.get(eid, []))
+        rows.append(receipt(key, r, x, lead, quotes, now))
+    raw = gzip.compress(json.dumps(dict(schema=2, board_commit=sha, rows=rows),
+                                   allow_nan=False, separators=(",", ":")).encode(), mtime=0)
+    if locked_put(DATA_REPOSITORY, path, raw):
+        print(json.dumps({"clv_rows": len(rows), "lead_minutes": lead,
+                          "observed": sum(r["clv_pct"] is not None for r in rows)}))
+
+
+def main():
+    if os.getenv("GITHUB_REF") != "refs/heads/main" or os.getenv("GITHUB_REPOSITORY") != "BackstageTalks/tbt":
+        raise RuntimeError("Main branch only")
+    batches = plan(confirmed_offer(), datetime.now(UTC))
+    cache = {}
+    failed = 0
+    for (due, lead), batch in sorted(batches.items()):
+        time.sleep(max(0, (due - datetime.now(UTC)).total_seconds()))
+        try:
+            capture(due, lead, batch, cache)
+        except Exception as exc:
+            print("Closing receipt failed:", type(exc).__name__)
+            failed += 1
+    if failed:
+        raise RuntimeError("Incomplete closing capture; next clock tick retries")
+
+
+if __name__ == "__main__":
+    main()

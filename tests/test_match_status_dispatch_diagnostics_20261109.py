@@ -16,7 +16,7 @@ def test_match_status_never_dispatches_deleted_or_nonmanual_workflow():
     source = (WORKFLOWS / "match-status.yml").read_text(encoding="utf-8")
     destinations = re.findall(r"(?m)^\s*gh workflow run\s+([a-z0-9_-]+\.yml)\b", source)
     expected = {
-        "telegram-results.yml", "propline-clv-pilot.yml",
+        "telegram-results.yml", "propline-clv-pilot.yml", "closing-receipts.yml",
         "the-odds-clv.yml", "model-calibration-monitor.yml",
         "frozen-721-settlement.yml", "cdb-drive-inbox.yml",
         "blinq-ui-production-watchdog.yml",

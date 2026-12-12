@@ -1,19 +1,20 @@
-# Append private issued and closing price receipts
+# Private per-tip closing receipts
 
-Use the existing board after successful independent readback. Read the small
-confirmed daily offer and validate the release, manifest and checksums. No
-additional odds requests, new scheduler or paid endpoints. Create one immutable
-private companion partition in data/odds-snapshot/v1/clv with the existing
-CDB writer lock and readback. Never rewrite a match or public prediction.
-This journal is separate from canonical historical parquet partitions.
+The external Match Status tick dispatches an independent worker with no
+provider credentials. It plans T−10 and T−2 for confirmed publications,
+waiting until each deadline or reconstructing a missed read from immutable
+boards with a strict cutoff. No new paid calls. The underlying supply of
+quotes still depends on the existing board collectors. A scheduled read
+cannot guarantee a fresh quote. Only receipts in the minute ending at a
+target are labelled t_minus_10 or t_minus_2. Older matches are last_known.
+A final reconciliation 35 minutes after scheduled start looks back to the
+last receipt strictly before start. Exclude any earlier actual start when
+settling. Missing, ambiguous and unpriced observations have no CLV.
 
-Record the issued price, last comparable observation and strict 5–10 minute
-window separately. Missing, conflicting or unpriced quotes keep null CLV.
-Use the publication hash across slots and retain the latest eligible receipt,
-not one bet per snapshot. Final reports must exclude observations after an
-earlier verified actual start. Provider 1 is provider-level only. Never infer
-a bookmaker. Unsupported markets and sparse 30-minute collection leave gaps.
+Store by start, lead and publication fingerprint in the private append-only
+data/odds-snapshot/v1/clv journal using the existing lock and independent
+readback. No existing matches, predictions, raw boards or public files edited.
+Deduplicate by publication hash for analysis. Revert to stop future writes.
 
-19 offline checks passed. Private dry run verified 30 publications and zero
-eligible closing pairs for the first board. No paid calls. Revert to stop
-new companion partitions without deleting prior evidence.
+29 offline checks passed. Verified the private offer and an existing board
+read-only. Production delivery and freshness need a natural clock tick.

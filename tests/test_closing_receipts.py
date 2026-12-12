@@ -24,15 +24,19 @@ def report(*rows):
     return dict(slot=START.replace(minute=0).isoformat(), rows=rows)
 
 
-@pytest.mark.parametrize("mins,ok", [(10, True), (5, True), (4, False), (11, False), (0, False)])
-def test_receipt_window(mins, ok):
-    row, q = fixture()
+def result(r, lead, *qs):
+    return cr.receipt("digest", r, r["market_publications"][0], lead, qs, START + timedelta(hours=1))
+
+
+@pytest.mark.parametrize("mins,lead,expected", [
+    (10, 10, "t_minus_10"), (2, 2, "t_minus_2"), (11, 10, "last_known"),
+    (1, 2, "missing"), (1, 0, "last_known"), (0, 0, "missing"), (-1, 0, "missing")])
+def test_cutoffs(mins, lead, expected):
+    r, q = fixture()
     q["captured_at"] = (START - timedelta(minutes=mins)).isoformat()
-    result, = cr.receipts([row], report(q))
-    assert result["issued_odds"] == 2.
-    assert (result["clv_pct"] is not None) == ok
-    if ok:
-        assert result["clv_pct"] == pytest.approx(100 / 9)
+    obs = result(r, lead, q)
+    assert obs["closing_quality"] == expected
+    assert (obs["clv_pct"] is None) == (expected == "missing")
 
 
 @pytest.mark.parametrize("bad", [dict(event_id="other"), dict(selection_id="b"),
@@ -40,27 +44,37 @@ def test_receipt_window(mins, ok):
 def test_no_wrong_contract(bad):
     row, q = fixture()
     q.update(bad)
-    assert cr.receipts([row], report(q))[0]["closing_odds"] is None
+    assert result(row, 2, q)["closing_odds"] is None
 
 
 def test_conflict_and_latest():
     r, q = fixture()
     later = dict(q, odds=1.7)
-    assert cr.receipts([r], report(q, later))[0]["status"] == "ambiguous"
+    assert result(r, 2, q, later)["closing_quality"] == "ambiguous"
     later["captured_at"] = (START - timedelta(minutes=6)).isoformat()
-    assert cr.receipts([r], report(later, q))[0]["closing_odds"] == 1.7
-    r["market_publications"][0]["publication_status"] = "pending"
-    assert not cr.receipts([r], report(q))
+    assert result(r, 2, later, q)["closing_odds"] == 1.7
+    r["actual_start"] = (START - timedelta(minutes=6)).isoformat()
+    assert result(r, 2, later, q)["closing_odds"] == 1.8
 
 
-def test_create_only_private(monkeypatch):
+def test_plan_and_private_clock(monkeypatch):
     import odds_snapshot
     r, q = fixture()
-    monkeypatch.setattr(cr, "confirmed_offer", lambda: [r])
+    batches = cr.plan([r], START - timedelta(minutes=15))
+    assert {k[1] for k in batches} == {10, 2}
+    assert (START + timedelta(minutes=35), 0) in cr.plan([r], START + timedelta(minutes=30))
+    monkeypatch.setattr(cr, "boards", lambda *_: ("sha", {"e": [q]}))
+    monkeypatch.setattr(odds_snapshot, "remote_sha", lambda *_: type("R", (), {"returncode": 1}))
+    paths = []
     def put(repo, path, raw):
         assert repo == "BackstageTalks/tbt-data"
-        assert path == "data/odds-snapshot/v1/clv/2026/12/12/1000.json.gz"
-        assert json.loads(gzip.decompress(raw))["rows"][0]["closing_odds"] == 1.8
+        assert path.startswith("data/odds-snapshot/v1/clv/2026/12/12/101500-")
+        assert json.loads(gzip.decompress(raw))["rows"][0]["issued_odds"] == 2.
+        paths.append(path)
         return True
     monkeypatch.setattr(odds_snapshot, "locked_put", put)
-    cr.append(report(q), "data/odds-snapshot/v1/2026/12/12/1000")
+    for (due, lead), batch in batches.items():
+        cr.capture(due, lead, batch, {})
+    assert len(set(paths)) == 2
+    r["market_publications"][0]["publication_status"] = "pending"
+    assert not cr.plan([r], START)
