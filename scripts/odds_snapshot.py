@@ -1,0 +1,529 @@
+"""Independent, private prematch odds observations; never mutate canonical CDB."""
+from __future__ import annotations
+
+import base64
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from fractions import Fraction
+import gzip
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlencode
+
+from propline_evening_odds import (
+    API, DFS, EVENT_DETAIL_MIN_REMAINING, TZ, _events, _fetch_url, _price, _stamp,
+)
+
+# Contract: docs/TENNISAPI_PROVIDER_CONTRACT_2026-08-24.md, 2026-10-14
+# clarification and later observed market 13. A missing/suspended/failed
+# RapidAPI response is NOT evidence that a market is unavailable there.
+RAPID_MARKETS = {"1": "h2h", "11": "first_set_winner", "12": "total_games",
+                 "13": "tie_break_in_match"}
+CATEGORIES = (3, 6, 72, 785, 213, 871, -100)
+# Explicit unsupported market families in the provider contract.
+# Never add generic totals or h2h here. No speculative markets.
+PROP_MARKETS = frozenset(("player_aces", "total_aces", "total_sets",
+                          "player_double_faults", "spreads"))
+MAX_RAPID_CALLS = 40  # <= 1,960 per any rolling 24h, <= 2,000 cap
+MAX_PROP_CALLS = 16   # <= 400 per any rolling 24h (even 25 hourly buckets)
+DATA_REPOSITORY = "BackstageTalks/tbt-data"
+
+
+def current_time():
+    return datetime.now(timezone.utc)
+
+
+def slot_start(now):
+    return now.astimezone(timezone.utc).replace(
+        minute=30 * (now.minute // 30), second=0, microsecond=0)
+
+
+def allowed(now):
+    local = now.astimezone(TZ)
+    minute = local.hour * 60 + local.minute
+    # Keep the existing 05:30-06:15 Bratislava protection with a timeout margin.
+    return minute < 329 or minute >= 376
+
+
+def slot_open(slot, now):
+    return (allowed(now) and allowed(now + timedelta(seconds=30))
+            and slot_start(now) == slot
+            and slot_start(now + timedelta(seconds=30)) == slot)
+
+
+def prop_slot(slot, now):
+    local = now.astimezone(TZ)
+    # Once per UTC hour, no overlap with the 23:00 closeout; stop by 22:00.
+    return (slot.minute == 0 and slot_open(slot, now)
+            and 7 <= local.hour < 22)
+
+
+def native_id(value):
+    value = str(value or "")
+    return value if value.isascii() and value.isdecimal() and int(value) > 0 else None
+
+
+def rapid_identity(raw):
+    if not isinstance(raw, dict):
+        return None
+    event = raw.get("event", raw)
+    if not isinstance(event, dict):
+        return None
+    eid = native_id(event.get("id"))
+    status = event.get("status")
+    if (not eid or not isinstance(status, dict)
+            or status.get("type") != "notstarted"
+            or event.get("actual_started_at") or event.get("actualStartTimestamp")):
+        return None
+    ts = event.get("startTimestamp")
+    if type(ts) is not int or ts <= 0:
+        return None
+    try:
+        start = datetime.fromtimestamp(ts, timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return None
+    h, a = event.get("homeTeam"), event.get("awayTeam")
+    if not isinstance(h, dict) or not isinstance(a, dict):
+        return None
+    hid, aid = native_id(h.get("id")), native_id(a.get("id"))
+    home, away = str(h.get("name") or "").strip(), str(a.get("name") or "").strip()
+    if not hid or not aid or hid == aid or not home or not away:
+        return None
+    return (eid, start, hid, aid, home, away)
+
+
+def days_in_window(slot):
+    # Cover all dates touched in both UTC and the operating timezone.
+    days = set()
+    for zone in (timezone.utc, TZ):
+        start = slot.astimezone(zone).date()
+        end = (slot + timedelta(hours=48)).astimezone(zone).date()
+        while start <= end:
+            days.add(start)
+            start += timedelta(days=1)
+    return sorted(days)
+
+
+def available(node):
+    return (isinstance(node, dict)
+            and node.get("suspended", False) is False
+            and node.get("isLive", False) is False)
+
+
+def fractional(value):
+    # Native fractionalValue is not decimal odds or an opening quote.
+    if not isinstance(value, str) or "/" not in value:
+        return None
+    try:
+        odds = 1 + float(Fraction(value))
+    except (ValueError, ZeroDivisionError, OverflowError):
+        return None
+    return round(odds, 6) if math.isfinite(odds) and 1 < odds <= 1000 else None
+
+
+def total_line(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        line = float(str(value).strip().replace(",", "."))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return line if math.isfinite(line) and line > 0 else None
+
+
+def prop_families_seen(market):
+    """Positive capability evidence overrides the static unsupported allowlist."""
+    name = str(market.get("marketName") or "").casefold().replace("_", " ")
+    result = set()
+    if "ace" in name:
+        result.update(("player_aces", "total_aces"))
+    if "double fault" in name:
+        result.add("player_double_faults")
+    if "total sets" in name or "number of sets" in name or "sets over/under" in name:
+        result.add("total_sets")
+    if "handicap" in name or "spread" in name:
+        result.add("spreads")
+    return result
+
+
+def rapid_rows(market, identity, captured, route):
+    eid, start, hid, aid, home, away = identity
+    if not available(market) or not captured < start <= captured + timedelta(hours=48):
+        return []
+    key = RAPID_MARKETS.get(str(market.get("marketId")))
+    choices = market.get("choices")
+    if not key or not isinstance(choices, list):
+        return []
+    groups = defaultdict(list)
+    for choice in choices:
+        if not available(choice):
+            continue
+        name = str(choice.get("name") or "").strip()
+        price = fractional(choice.get("fractionalValue"))
+        if price is None:
+            continue
+        line = None
+        if key == "total_games":
+            line = total_line(choice.get("choiceGroup"))
+            if line is None or name.casefold() not in ("over", "under"):
+                continue
+            selection = name.casefold()
+        elif key == "tie_break_in_match":
+            selection = name.casefold()
+            if selection not in ("yes", "no"):
+                continue
+        else:
+            if name not in ("1", "2") or any(
+                str(choice.get(field) or "").strip() in ("1", "2")
+                and str(choice[field]).strip() != name
+                for field in ("choiceName", "choiceCode", "outcomeCode")
+            ):
+                continue
+            selection = name
+        groups[line].append((selection, price, choice))
+    expected = ({"over", "under"} if key == "total_games" else
+                {"yes", "no"} if key == "tie_break_in_match" else {"1", "2"})
+    rows = []
+    for line, items in groups.items():
+        # Never construct a pair across containers or duplicate sides.
+        if len(items) != 2 or {item[0] for item in items} != expected:
+            continue
+        for side, price, choice in items:
+            rows.append(dict(
+                provider="rapidapi", provider_id=1, event_id=eid,
+                match_id="rapidapi:" + eid, scheduled_at=start.isoformat(),
+                home=home, away=away, home_id=hid, away_id=aid,
+                market=key, native_market_id=str(market["marketId"]),
+                native_market_name=market.get("marketName"),
+                native_market_source_id=market.get("sourceId") or market.get("fid"),
+                selection_id=hid if side == "1" else aid if side == "2" else None,
+                selection=home if side == "1" else away if side == "2" else side,
+                subject=None, line=line, source="rapidapi:provider1",
+                bookmaker=None, odds=price, captured_at=captured.isoformat(),
+                source_updated_at=None, route=route,
+                native_selection=side, native_selection_id=choice.get("sourceId"),
+            ))
+    return rows
+
+
+def collect_rapid(slot, client, clock=current_time):
+    """Use only the existing guarded client; bulk winners before bounded details."""
+    rows, identities, conflicts, blocked_prop = [], {}, set(), set()
+    diagnostics = Counter()
+    client.request_limit = MAX_RAPID_CALLS
+    client.retry_attempts = 1
+    error = None
+
+    def request(method, *args):
+        if client.request_count >= MAX_RAPID_CALLS or not slot_open(slot, clock()):
+            raise RuntimeError("slot_or_budget_closed")
+        payload = method(*args)
+        if not slot_open(slot, clock()):
+            raise RuntimeError("slot_or_budget_closed")
+        return payload, clock()
+
+    try:
+        days = days_in_window(slot)
+        # Native schedule is required: bulk odds alone contain no reliable
+        # start time/players. Enumerate the documented stable categories.
+        for day in days:
+            for category in CATEGORIES:
+                events, observed = request(client.category_events, category, day)
+                for raw in events:
+                    if not isinstance(raw, dict):
+                        continue
+                    event = raw.get("event", raw)
+                    if not isinstance(event, dict):
+                        continue
+                    eid = native_id(event.get("id"))
+                    identity = rapid_identity(raw)
+                    if not eid:
+                        continue
+                    if identity is None:
+                        if eid in identities:
+                            conflicts.add(eid)
+                        # A later notstarted row must not revive conflicting status.
+                        if isinstance(event.get("status"), dict) and event["status"].get("type") != "notstarted":
+                            conflicts.add(eid)
+                        continue
+                    if eid in identities and identities[eid] != identity:
+                        conflicts.add(eid)
+                    identities.setdefault(eid, identity)
+        identities = {eid: identity for eid, identity in identities.items()
+                      if eid not in conflicts and slot < identity[1] <= slot + timedelta(hours=48)}
+        diagnostics["identity_conflicts"] = len(conflicts)
+        diagnostics["scheduled_events"] = len(identities)
+
+        winners = set()
+        for day in days:
+            payload, captured = request(client.events_with_odds_for_status_day, day)
+            if not isinstance(payload, dict) or not available(payload):
+                diagnostics["bulk_unavailable"] += 1
+                continue
+            board = payload.get("odds")
+            if not isinstance(board, dict):
+                diagnostics["bulk_unavailable"] += 1
+                continue
+            for eid, market in board.items():
+                eid = str(eid)
+                if eid not in identities or eid in winners or not isinstance(market, dict):
+                    continue
+                blocked_prop.update(prop_families_seen(market))
+                if str(market.get("marketId")) != "1":
+                    continue
+                found = rapid_rows(market, identities[eid], captured, "daily_bulk")
+                if found:
+                    rows.extend(found)
+                    winners.add(eid)
+        diagnostics["bulk_winner_events"] = len(winners)
+        # Prefer events with missing winner quotes, then rotate the full
+        # scheduled board through the remaining per-slot detail budget.
+        ids = sorted(identities, key=lambda x: (x in winners, int(x)))
+        room = max(0, MAX_RAPID_CALLS - client.request_count)
+        offset = (int(slot.timestamp() // 1800) * max(1, room)) % max(1, len(ids))
+        for eid in ids[offset:] + ids[:offset]:
+            if client.request_count >= MAX_RAPID_CALLS or not slot_open(slot, clock()):
+                break
+            if identities[eid][1] <= clock():
+                continue
+            payload, captured = request(client.event_odds, eid, 1)
+            diagnostics["detail_events"] += 1
+            if not available(payload) or not isinstance(payload.get("markets"), list):
+                diagnostics["detail_unavailable"] += 1
+                continue
+            if native_id(payload.get("eventId")) != eid:
+                diagnostics["detail_identity_mismatch"] += 1
+                continue
+            for market in payload["markets"]:
+                if not isinstance(market, dict):
+                    continue
+                blocked_prop.update(prop_families_seen(market))
+                if str(market.get("marketId")) == "1" and eid in winners:
+                    continue
+                rows.extend(rapid_rows(market, identities[eid], captured, "event_detail"))
+    except Exception as exc:
+        # Keep already received observations, but fail closed on further work.
+        # Log only the exception type, never URLs, credentials or provider data.
+        error = type(exc).__name__
+
+    return dict(rows=rows, requests=client.request_count, error=error,
+                diagnostics=dict(diagnostics), blocked_prop=sorted(blocked_prop))
+
+
+def prop_identity(event):
+    if not isinstance(event, dict):
+        return None
+    eid = native_id(event.get("id"))
+    start = _stamp(event.get("commence_time") or event.get("start_time"))
+    home, away = str(event.get("home_team") or "").strip(), str(event.get("away_team") or "").strip()
+    if not eid or not start or not home or not away or home.casefold() == away.casefold():
+        return None
+    return (eid, start, home, away)
+
+
+def prop_rows(event, captured, markets):
+    identity = prop_identity(event)
+    if identity is None or not available(event):
+        return []
+    eid, start, home, away = identity
+    if not captured < start <= captured + timedelta(hours=24):
+        return []
+    rows = []
+    for book in event.get("bookmakers") or []:
+        if not isinstance(book, dict):
+            continue
+        source = str(book.get("key") or book.get("title") or "").strip()
+        if not source or source.casefold() in DFS:
+            continue
+        for market in book.get("markets") or []:
+            if not available(market) or market.get("key") not in markets:
+                continue
+            for outcome in market.get("outcomes") or []:
+                if not available(outcome):
+                    continue
+                price = _price(outcome.get("price"))
+                if price is None or not outcome.get("name"):
+                    continue
+                rows.append(dict(
+                    provider="propline", provider_id=None, event_id=eid,
+                    match_id="propline:" + eid, scheduled_at=start.isoformat(),
+                    home=home, away=away, market=market["key"],
+                    selection=outcome["name"], subject=outcome.get("description"),
+                    line=outcome.get("point"), source="propline:" + source,
+                    bookmaker=source, odds=price, captured_at=captured.isoformat(),
+                    source_updated_at=market.get("last_update") or book.get("last_update"),
+                ))
+    return rows
+
+
+def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
+    markets = PROP_MARKETS.difference(blocked)
+    result = dict(rows=[], requests=0, error=None, diagnostics={},
+                  markets=sorted(markets), remaining=None)
+    if not markets or not prop_slot(slot, clock()):
+        result["diagnostics"]["skipped"] = "market_or_hour"
+        return result
+    query = "?" + urlencode({"markets": ",".join(sorted(markets))})
+    rows = result["rows"]
+
+    def request(url):
+        if result["requests"] >= MAX_PROP_CALLS or not prop_slot(slot, clock()):
+            raise RuntimeError("prop_slot_or_budget_closed")
+        result["requests"] += 1  # includes all failed billable attempts
+        payload, left = fetch(url)
+        if type(left) is not int or left < 0:
+            raise RuntimeError("prop_invalid_quota")
+        result["remaining"] = left
+        if not prop_slot(slot, clock()):
+            raise RuntimeError("prop_slot_closed")
+        return payload, clock()
+
+    try:
+        board, captured = request(API + "/sports/tennis/odds" + query)
+        # Header is only available after the first request. No detail calls
+        # once the existing 250-request closeout reserve is reached.
+        unique, conflicts = {}, set()
+        for event in _events(board):
+            identity = prop_identity(event)
+            if identity is None:
+                continue
+            eid, start, _, _ = identity
+            if not captured < start <= captured + timedelta(hours=24):
+                continue
+            if eid in unique and prop_identity(unique[eid]) != identity:
+                conflicts.add(eid)
+            unique.setdefault(eid, event)
+        for eid in conflicts:
+            unique.pop(eid, None)
+        result["diagnostics"]["board_events"] = len(unique)
+        result["diagnostics"]["identity_conflicts"] = len(conflicts)
+        for event in unique.values():
+            rows.extend(prop_rows(event, captured, markets))
+        ids = sorted(unique, key=int)
+        offset = int(slot.timestamp() // 3600) * (MAX_PROP_CALLS - 1) % max(len(ids), 1)
+        for eid in ids[offset:] + ids[:offset]:
+            if (result["requests"] >= MAX_PROP_CALLS
+                    or result["remaining"] <= EVENT_DETAIL_MIN_REMAINING
+                    or not prop_slot(slot, clock())):
+                break
+            if prop_identity(unique[eid])[1] <= clock():
+                continue
+            detail, observed = request(API + "/sports/tennis/events/" + eid + "/odds" + query)
+            detail = detail.get("data", detail) if isinstance(detail, dict) else None
+            if prop_identity(detail) != prop_identity(unique[eid]):
+                raise ValueError("prop_event_identity_mismatch")
+            rows.extend(prop_rows(detail, observed, markets))
+    except Exception as exc:
+        result["error"] = type(exc).__name__
+    return result
+
+
+def collect(slot, client, prop_fetch=_fetch_url, clock=current_time):
+    rapid = collect_rapid(slot, client, clock)
+    if rapid["error"]:
+        # Never convert a primary failure or empty market into a fallback.
+        prop = dict(rows=[], requests=0, error=None,
+                    diagnostics={"skipped": "primary_error"}, markets=[], remaining=None)
+    else:
+        prop = collect_prop(slot, rapid["blocked_prop"], prop_fetch, clock)
+    rows = {json.dumps(row, sort_keys=True, allow_nan=False)
+            for report in (rapid, prop) for row in report.pop("rows")}
+    return dict(schema=1, slot=slot.isoformat(), rapidapi=rapid, propline=prop,
+                provider_requests=rapid["requests"] + prop["requests"],
+                rows=[json.loads(row) for row in sorted(rows)])
+
+
+def remote_sha(repo, path):
+    return subprocess.run(["gh", "api", "repos/" + repo + "/contents/" + path,
+                           "--jq", ".sha"], capture_output=True, text=True, timeout=40)
+
+
+def put_new(repo, path, data):
+    if repo != DATA_REPOSITORY or not path.startswith("data/odds-snapshot/v1/"):
+        raise ValueError("Private append-only archive target required")
+    endpoint = "repos/" + repo + "/contents/" + path
+    payload = dict(message="Append odds snapshot " + path,
+                   content=base64.b64encode(data).decode())
+    result = subprocess.run(["gh", "api", "--method", "PUT", endpoint, "--input", "-"],
+                            input=json.dumps(payload), text=True, capture_output=True, timeout=40)
+    expected = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+    existing = remote_sha(repo, path)
+    if result.returncode:
+        # A confirmed immutable existing file prevents another paid attempt.
+        if existing.returncode == 0 and existing.stdout.strip():
+            return False
+        raise RuntimeError("Private archive create failed")
+    if (json.loads(result.stdout)["content"]["sha"] != expected
+            or existing.returncode or existing.stdout.strip() != expected):
+        raise RuntimeError("Private archive independent readback mismatch")
+    return True
+
+
+def locked_put(repo, path, data):
+    # Use the existing cross-repo lock for the short archive transaction only;
+    # never hold it while waiting for provider responses.
+    from cdb_global_writer_lock import acquire, verify, release
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp) / "writer.json"
+        try:
+            acquire(repo, state, wait_seconds=30, interval_seconds=5)
+            verify(repo, state)
+            return put_new(repo, path, data)
+        finally:
+            if state.exists():
+                release(repo, state)
+
+
+def main():
+    if os.environ.get("GITHUB_REF") != "refs/heads/main":
+        raise RuntimeError("Production collection is main-only")
+    repo = os.environ["DATA_REPO"]
+    if repo != DATA_REPOSITORY:
+        raise RuntimeError("Unexpected data repository")
+    now = current_time()
+    slot = slot_start(now)
+    if not slot_open(slot, now):
+        print("Morning/slot protection active")
+        return
+    root = "data/odds-snapshot/v1/" + slot.strftime("%Y/%m/%d/%H%M")
+    # Avoid acquiring the global lock for already completed/reserved slots.
+    if remote_sha(repo, root + ".reserved").returncode == 0:
+        if remote_sha(repo, root + ".json.gz").returncode == 0:
+            print("Already captured")
+            return
+        raise RuntimeError("Previously reserved slot is incomplete; no paid retry")
+    if not locked_put(repo, root + ".reserved", slot.isoformat().encode()):
+        raise RuntimeError("Slot already reserved; no paid retry")
+    if not slot_open(slot, current_time()):
+        raise RuntimeError("Slot closed after reservation; no provider requests")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
+    from tbt.providers.rapidapi import RapidTennisClient
+    client = RapidTennisClient()
+    try:
+        if (client.cfg.rapidapi_host != "tennisapi1.p.rapidapi.com"
+                or client.cfg.rapidapi_base_url != "https://tennisapi1.p.rapidapi.com"):
+            raise RuntimeError("Unexpected RapidAPI PRO provider")
+        if getattr(client, "_shared_reservation", None) is None:
+            raise RuntimeError("Shared RapidAPI budget required")
+        client.configure_runtime_fast_fail(timeout_seconds=12, attempts=1)
+        report = collect(slot, client)
+    finally:
+        client.close()
+    payload = gzip.compress(json.dumps(report, separators=(",", ":"), allow_nan=False).encode(), mtime=0)
+    if not locked_put(repo, root + ".json.gz", payload):
+        raise RuntimeError("Unexpected existing capture")
+    counts = Counter(row["provider"] for row in report["rows"])
+    print(json.dumps(dict(rows=dict(counts), rapidapi=report["rapidapi"],
+                          propline=report["propline"]), sort_keys=True))
+    if report["rapidapi"]["error"] or report["propline"]["error"]:
+        raise RuntimeError("Partial capture persisted; inspect provider diagnostics")
+
+
+if __name__ == "__main__":
+    main()
