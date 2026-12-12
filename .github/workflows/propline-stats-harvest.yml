@@ -47,6 +47,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_propline_stats_harvest.py' -v
           python -m unittest discover -s tests -p 'test_propline_nightly_cdb.py' -v
       - name: Harvest player logs on supplemental keys
-        run: python scripts/propline_stats_harvest.py --reports reports-harvest --max-requests "${{ inputs.max_requests || 4000 }}"
+        env:
+          HARVEST_MAX: ${{ inputs.max_requests || 4000 }}
+        run: python scripts/propline_stats_harvest.py --reports reports-harvest --max-requests "$HARVEST_MAX"
       - name: Strict exact-link NULL-only CDB import with persisted readback
         run: python scripts/propline_nightly_cdb.py publish --reports reports-harvest --history-dir .cache/tbt/propline-harvest/publish/history
