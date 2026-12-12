@@ -33,7 +33,7 @@ REPO = os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data")
 ROOT = "research/propline_closeout"
 KEY = os.getenv("PROPL", "")
 TOKEN = os.getenv("TBT_DATA_GH_TOKEN", "")
-MAX_CALLS = min(750, max(0, int(os.getenv("CLOSEOUT_MAX_REQUESTS", "750"))))
+MAX_CALLS = min(1000, max(0, int(os.getenv("CLOSEOUT_MAX_REQUESTS", "1000"))))
 BATCH_SIZE = 25
 # Night-only research: additional priced player and match totals, which
 # Tennis API PRO's historical match stats do not supply as bookmaker lines.
@@ -67,7 +67,7 @@ NIGHTLY_ODDS_RESERVE = 50
 # bookmaker board request and insists on >=150 remaining AFTER that request.
 # Keep additional headroom for simultaneously scheduled CLV/other consumers.
 # This is a provider-remaining guard, never a new cap on CDB model/API Pro.
-EVENING_ARCHIVE_REMAINING_RESERVE = int(os.getenv("PROPLINE_EVENING_RESERVE", "15"))
+EVENING_ARCHIVE_REMAINING_RESERVE = int(os.getenv("PROPLINE_EVENING_RESERVE", "5"))
 
 
 def run_odds_reserve():
@@ -482,8 +482,14 @@ def request(path, params=None, *, allow_not_found=False, optional_stats=False):
                 STATE["remaining"] <= EVENING_ARCHIVE_REMAINING_RESERVE):
             STATE["reason"] = "evening_archive_quota_reserved"
             return None
-        STATE["calls"] += 1
         time.sleep(WAIT)
+        if not allowed(now()) or time.time() >= STATE.get("reset_at", float("inf")) - 300:
+            STATE["reason"] = "quota_reset_cutoff"
+            return None
+        STATE["calls"] += 1
+        # Charge attempts even when an error response omits quota headers.
+        if STATE["remaining"] is not None:
+            STATE["remaining"] -= 1
         req = urllib.request.Request(url, headers={
             "X-API-Key": KEY, "Accept": "application/json",
             "User-Agent": "BlinQ-nightly-closeout/1"})
@@ -496,7 +502,8 @@ def request(path, params=None, *, allow_not_found=False, optional_stats=False):
                     return None
                 STATE["remaining"] = int(remaining)
                 # Never allow crossing the provider's own reset time.
-                if int(reset) <= int(time.time()):
+                STATE["reset_at"] = min(int(reset), STATE.get("reset_at", int(reset)))
+                if STATE["reset_at"] <= time.time():
                     STATE["reason"] = "provider_reset"
                     return None
                 return json.load(resp)
