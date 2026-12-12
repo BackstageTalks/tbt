@@ -182,6 +182,15 @@ def public_refresh_report(report):
     counts["ace_winner"] = public_counts(report.get("ace_winner"), (
         "selected", "presented", "fresh_published", "ledger_quarantined"))
     counts["row_quarantine"] = public_counts(report.get("row_quarantine"), ("count",))
+    doubles = report.get("doubles_model") or {}
+    if doubles.get("model") and doubles.get("selection"):
+        model, selection = doubles["model"], doubles["selection"]
+        counts["doubles_filters"] = {
+            **public_counts(model, ("upcoming_seen", "prediction_candidates")),
+            "model_rejected": public_counts(model.get("rejected"), ("history_gate", "identity", "members", "history", "depth")),
+            "selection_rejected": public_counts(selection.get("rejected"), ("no_match_winner_odds", "invalid_price", "probability", "odds")),
+            **public_counts(selection, ("selected",)),
+        }
     fortuna = report.get("fortuna_aces_attachment")
     if isinstance(fortuna, dict):
         status = fortuna.get("source_status")

@@ -2883,6 +2883,8 @@ def main():
             chosen.sort(key=lambda pair: pair[0])
             return [row for _, row in chosen]
 
+        from tbt.services.ace_selection import filter_df_publication_value
+        ace_picks = filter_df_publication_value(ace_picks)
         ace_picks = priced_first_ten(ace_picks)
         sg_picks = priced_first_ten(sg_picks)
         projection_odds_report["published_priced_cards"] = {

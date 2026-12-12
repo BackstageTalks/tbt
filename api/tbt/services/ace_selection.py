@@ -720,6 +720,21 @@ def minimum_stat_matches(env=None):
         return 10
 
 
+def double_faults_has_value(card):
+    fields = {"player_superiority": "projection_confidence", "player_total_ou": "model_probability"}
+    field = fields.get(card.get("price_contract"))
+    probability = _number(card.get(field)) if field else None
+    odds = _number(card.get("odds"))
+    return (probability is not None and 0 < probability <= 1
+            and odds is not None and odds > 1 and probability * odds > 1)
+
+
+def filter_df_publication_value(cards):
+    """Filter only priced DF publication candidates; leave other cards untouched."""
+    return [card for card in cards
+            if card.get("market") != "double_faults" or double_faults_has_value(card)]
+
+
 def eligible_projection(row, market, samples, *, shadow=False):
     from .top_policy import competition_group
     if min(samples) < minimum_stat_matches():
