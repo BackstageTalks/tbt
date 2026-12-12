@@ -10402,6 +10402,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function accessHintDetails(planId='elite',sectionLabel=''){
     const levelName=String(upgradePlanLabel(planId)||planId).replace(/^BlinQ\s+/i,'').toUpperCase();
     const section=String(sectionLabel||'').trim();
+    if(locale==='sk'&&section==='Výsledky')return {levelName,title:`Výsledky sú dostupné od úrovne ${levelName}.`,text:''};
     return {levelName,title:lcopy(`Available from ${levelName}`,`Dostupné od úrovne ${levelName}`,`Dostupné od úrovně ${levelName}`),text:section?lcopy(`Upgrade for full access to ${section}.`,`Upgrade pre plný prístup k ${section}.`,`Upgrade pro plný přístup k ${section}.`):lcopy('Upgrade for full access.','Upgrade pre plný prístup.','Upgrade pro plný přístup.')};
   }
   function hideAccessHint(delay=0){
@@ -10430,7 +10431,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const wasPinned=accessHintPinnedByClick&&accessHintTarget===target&&!hint.hidden;
     const pinned=autoHide||wasPinned;
     const d=accessHintDetails(planId,sectionLabel);accessHintTarget=target;accessHintPinnedByClick=pinned;
-    if(title)title.textContent=d.title;if(text)text.textContent=d.text;
+    if(title)title.textContent=d.title;if(text){text.textContent=d.text;text.hidden=!d.text;}
     if(button){button.textContent=`Upgrade na ${d.levelName}`;button.dataset.upgradePlan=planId;button.dataset.upgradeSection=sectionLabel||d.levelName;}
     hint.hidden=false;positionAccessHint(target);
     // Keep the original click timeout if another focus/hover event follows.
