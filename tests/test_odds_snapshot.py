@@ -157,5 +157,46 @@ class SnapshotTest(unittest.TestCase):
         self.assertIn("propline:1", {x["match_id"] for x in r["rows"]})
 
 
+class CoverageTest(unittest.TestCase):
+    def test_schedule_order_and_distinct_causes(self):
+        from collections import Counter
+        from odds_snapshot import resolve_schedule
+        original = native_event()
+        for change, reason in [
+            (dict(homeTeam={}), "incomplete"),
+            (dict(status={"type": "finished"}), "non_prematch"),
+            (dict(startTimestamp=original["startTimestamp"] + 1), "start_conflicts"),
+            (dict(homeTeam={"id": "8", "name": "A"}), "side_conflicts"),
+            (dict(homeTeam={"id": "2", "name": "Alias"}), "name_only"),
+        ]:
+            events = [original, dict(original, **change)]
+            diagnostics = Counter()
+            result = resolve_schedule(events, NOW, diagnostics)
+            self.assertEqual(result, resolve_schedule(reversed(events), NOW, Counter()))
+            self.assertEqual(bool(result), reason == "name_only")
+            self.assertEqual(diagnostics[reason], 1)
+
+    def test_missing_first_across_rotation_boundaries(self):
+        from odds_snapshot import detail_order
+        for offset in range(50):
+            order = list(detail_order({"1", "2", "3", "4"}, {"1", "3"},
+                                      NOW + timedelta(minutes=30 * offset), 1))
+            self.assertEqual(set(order[:2]), {"2", "4"})
+
+    def test_recovery_and_bulk_errors(self):
+        from odds_snapshot import collect_rapid
+        client = FakeRapid(n=3)
+        responses = iter([None, {"odds": {"1": market(), "2": {"marketId": 1}}}])
+        client.events_with_odds_for_status_day = lambda day: next(responses, {"odds": {}})
+        result = collect_rapid(NOW, client, lambda: NOW)
+        self.assertIsNone(result["error"])
+        counts = result["diagnostics"]
+        self.assertEqual(counts["bulk_unavailable"], 1)
+        self.assertEqual(counts["bulk_unusable_pair"], 1)
+        self.assertEqual(counts["bulk_no_h2h"], 1)
+        self.assertEqual(counts["detail_new_winners"], 2)
+        self.assertTrue(counts["coverage_target_met"])
+
+
 if __name__ == "__main__":
     unittest.main()
