@@ -254,11 +254,12 @@ REFRESH_DAYS = 14
 
 
 def _player_pool(raw_dir, year):
-    """Matchstat player id -> (tour, name) from already captured private raw files."""
+    """(tour, Matchstat player id) -> name from captured private raw files of any season
+    (ids are stable across seasons, so a new season bootstraps from older captures)."""
     pool = {}
     for f in sorted(Path(raw_dir).glob("*.json")):
         m = re.match(r"^(draws|past)-(atp|wta)-\d+-(\d{4})\.json$", f.name)
-        if not m or m[3] != str(year):
+        if not m:
             continue
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
@@ -271,7 +272,7 @@ def _player_pool(raw_dir, year):
                 for k in ("player1", "player2"):
                     p = node.get(k)
                     if isinstance(p, dict) and isinstance(p.get("id"), int) and p.get("name"):
-                        pool.setdefault(p["id"], (m[2], p["name"]))
+                        pool.setdefault((m[2], p["id"]), p["name"])
                 stack.extend(node.values())
             elif isinstance(node, list):
                 stack.extend(node)
@@ -302,7 +303,7 @@ def run_players(client, state, out_dir, year, raw_dir, history_path, today):
     seen = state.setdefault("players", {})
     cutoff = (dt.date.fromisoformat(today) - dt.timedelta(days=REFRESH_DAYS)).isoformat()
     ranked = []
-    for pid, (tour, name) in pool.items():
+    for (tour, pid), name in pool.items():
         last = seen.get(f"{tour}:{pid}:{year}", "")
         if last and last >= cutoff:
             continue
