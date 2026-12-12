@@ -1426,6 +1426,7 @@ def select_market_sections(
     value_min_edge: float = VALUE_MIN_EDGE,
     value_min_expected_value: float = VALUE_MIN_EXPECTED_VALUE,
     value_limit: int | None = VALUE_LIMIT,
+    _shadow_2266: bool = False,
     section_priority: tuple[str, ...] = SECTION_PRIORITY,
     ace_picks: list[dict[str, Any]] | None = None,
     sg_picks: list[dict[str, Any]] | None = None,
@@ -1498,7 +1499,7 @@ def select_market_sections(
                 min_surface_matches=value_min_surface_matches,
             )
             and _is_close_odds_value(card)
-            and value_serve_return_ok(card)
+            and (_shadow_2266 or value_serve_return_ok(card))
             and value_level_ok(card)
         ):
             value_qualified.append(card)

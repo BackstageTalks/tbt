@@ -1251,6 +1251,15 @@ def _publish_predictions(
             candidate_snapshot["paired_market_shadow_status"] = {
                 "status": paired_status["status"], "counts": paired_status["counts"],
             }
+        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
+            try:
+                from tbt.services.value_shadow_2266 import capture
+                batch = capture(candidate_history, ledger_predictions, feed.get("value_picks") or [],
+                                now=datetime.now(timezone.utc), day=public_offer_day)
+                if batch:
+                    candidate_snapshot["shadow_2266"] = batch
+            except Exception:
+                print(json.dumps({"warning": "shadow_2266_capture_failed"}), flush=True)
         candidate_history["snapshots"].append(candidate_snapshot)
         with gzip.open(candidate_month_path, "wt", encoding="utf-8", compresslevel=6) as handle:
             json.dump(clean(candidate_history), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
