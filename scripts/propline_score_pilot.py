@@ -12,7 +12,7 @@ import propline_nightly_closeout as n
 from propline_evening_extra import accounts, store
 
 DAY = "2026-12-12"
-ROOT = "research/propline-score-pilot/" + DAY
+ROOT = "research/propline-score-weekly/" + DAY
 norm = n.norm_text
 FIELDS = [f"p{i}_set{j}_games" for i in (1, 2) for j in (1, 2)]
 
@@ -47,7 +47,7 @@ def additions(m, rows):
             return {}
         scores[key] = int(value)
     sets = len(scores) // 2
-    if sets not in (2, 3) or len(scores) != sets * 2 or m.best_of != 3:
+    if sets not in (2, 3) or len(scores) != sets * 2 or m.best_of not in (3,None):
         return {}
     wins, games, stats = [0, 0], [0, 0], {}
     for j in range(1, sets + 1):
@@ -79,9 +79,10 @@ class Stop(Exception):
 class Budget:
     def __init__(self, keys):
         self.keys = keys
-        self.left = {"B":989, "M":991}
+        self.left = {"B":988, "M":991}
         self.calls = Counter()
         self.headers = {}
+        self.errors=0
         self.paths = set()
         self.raw = defaultdict(list)
         self.run = os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]
@@ -117,6 +118,11 @@ class Budget:
                 self.left[k]=min(left,self.left[k])
                 data=json.load(resp)
         except HTTPError as exc:
+            if exc.code in (500,502,503,504):
+                self.errors+=1
+                if self.errors>=3:
+                    raise Stop("repeated_server_errors")
+                return None,k
             if exc.code==404:
                 return None,k
             raise Stop("http_"+str(exc.code)) from None
@@ -143,9 +149,12 @@ def main():
                 (norm(m.player1_name),norm(m.player2_name)))))].append(m)
     targets={key:ms[0] for key,ms in index.items() if len(ms)==1 and
              len(set(key[1]))==2 and all(cdb._valid_name(p) for p in key[1]) and
-             ms[0].best_of==3 and cdb.api_pro_gap_reason(ms[0]) is not None and
+             (ms[0].best_of==3 or (ms[0].best_of is None and (ms[0].stats or {}).get("total_sets") in (2,3))) and cdb.api_pro_gap_reason(ms[0]) is not None and
              any((ms[0].stats or {}).get(f) is None for f in FIELDS)}
     print("targets",len(targets),flush=True)
+    prior=read("research/propline-score-pilot/2026-12-12/49036515773-1/summary.json.gz")
+    if prior["reason"]!="http_504" or prior["attempts"]!={"B":1}:
+        raise RuntimeError("unexpected balance")
     b=Budget(keys)
     store(ROOT+"/claim.json.gz",dict(run=b.run,sha=sha,limits=b.left))
     staged={}
@@ -156,14 +165,15 @@ def main():
         ids=defaultdict(set)
         events={}
         start=datetime(2026,12,8,tzinfo=timezone.utc)
-        for j in range(12):
-            end=start-timedelta(days=31*j)
-            first=max(end-timedelta(days=30),datetime(2026,1,1,tzinfo=timezone.utc))
+        for j in range(50):
+            end=start-timedelta(days=7*j)
+            first=max(end-timedelta(days=6),datetime(2026,1,1,tzinfo=timezone.utc))
             if first>end:
                 break
             lo,hi=first.date().isoformat(),end.date().isoformat()
             data,k=b.get("scores?"+urlencode(dict(date_from=lo,date_to=hi)))
             if data is None:
+                if b.errors>=2: break
                 continue
             rows=n.unpack(data,("scores","events","data","results"))
             for e in rows:
@@ -175,6 +185,8 @@ def main():
                     ids[key].add(eid)
                     events[eid]=key
             print(lo,hi,len(rows),len(ids),flush=True)
+            if j>=19 and not ids:
+                break
         queue=[(key,next(iter(v))) for key,v in ids.items() if len(v)==1]
         queue.sort(key=lambda t: ((targets[t[0]].stats or {}).get("total_games") is not None,t[0]),reverse=True)
         misses=0
@@ -197,6 +209,52 @@ def main():
             if sum(b.calls.values())%100==0:
                 print(dict(calls=b.calls,cells=counts),flush=True)
                 store(f"{ROOT}/{b.run}/checkpoint-{sum(b.calls.values())}.json.gz",list(staged.values()))
+        # Pull paired historical game logs in the most productive gaps.
+        if not staged:
+            used=set()
+            paired=defaultdict(dict)
+            history=Counter()
+            names={}
+            for key,m in targets.items():
+                if key[0] >= "2026-12-01":
+                    continue
+                for name in (m.player1_name,m.player2_name):
+                    history[norm(name)]+=1
+                    names[norm(name)]=name
+            misses=0
+            priorities=[]
+            while history and misses<20:
+                player=priorities.pop() if priorities else history.most_common(1)[0][0]
+                if player not in history:
+                    continue
+                del history[player]
+                data,k=b.get("players/"+quote(names[player],safe="")+"/games?limit=100&before=2026-12-01T00:00:00Z")
+                misses+=1
+                if not data:
+                    continue
+                for game in data.get("games",[]):
+                    if not game.get("commence_time") or not isinstance(game.get("stats"),dict):
+                        continue
+                    key=identity(game)
+                    eid=str(game.get("event_id",""))
+                    if key not in targets or player not in key[1] or not eid.isdigit():
+                        continue
+                    if not all(f"set_{j}_games" in game["stats"] for j in (1,2)):
+                        continue
+                    opposite=next(x for x in key[1] if x!=player)
+                    if opposite in history:
+                        priorities.append(opposite)
+                    paired[key,eid][player]=game["stats"]
+                    if len(paired[key,eid])==2:
+                        rows=[dict(player_name=name,stat_type=f,stat_value=v)
+                              for name,stats in paired[key,eid].items() for f,v in stats.items()]
+                        m=targets[key]
+                        values=additions(m,rows)
+                        mid=str(m.match_id)
+                        if values and mid not in staged:
+                            staged[mid]=dict(match_id=mid,stats=values,event_id=eid,lane=k)
+                            counts[k]+=len(values)
+                            misses=0
     except Stop as exc:
         reason=str(exc)
     finally:
