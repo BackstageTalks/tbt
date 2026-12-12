@@ -28,12 +28,20 @@ def reports(log):
 def morning_findings(log, jobs, day):
     errors = set()
     offer = False
+    empty = False
+    sections = ("top_daily_picks", "prime_picks", "value_picks", "ace_picks", "sg_picks", "doubles_picks")
     for job, msg in reports(log):
         if msg.startswith("BLINQ_SERVING_READBACK "):
             data = json.loads(msg.split(" ", 1)[1])
             counts = data.get("visible_counts", {})
-            offer |= (data.get("target_offer_day") == day and data.get("status") == "verified"
-                      and data.get("stale") is False and any(counts.get(k, 0) > 0 for k in ("top_daily_picks", "value_picks")))
+            if data.get("target_offer_day") != day:
+                continue
+            # The last readback for today wins, including a recovery deployment.
+            current = (data.get("status") == "verified" and data.get("stale") is False
+                       and isinstance(counts, dict))
+            empty = current and data.get("betting_day") == day and all(_count(counts.get(k)) and counts[k] == 0 for k in sections)
+            offer = current and any(_count(counts.get(k)) and counts[k] > 0
+                                    for k in ("top_daily_picks", "value_picks"))
         if job == "pipeline" and msg.startswith("{") and "morning_memory_budget" in msg:
             row = json.loads(msg)
             if row.get("warning") == "morning_memory_budget" and row.get("skipped") == "point_handoff":
@@ -42,8 +50,10 @@ def morning_findings(log, jobs, day):
             errors.add("Admin prepínače")
         if "COMPARATOR_DEGRADED" in msg or "no_verified_comparator" in msg or "comparator index / directory mismatch" in msg:
             errors.add("Komparátor")
-    if not offer:
-        errors.add("Chýba potvrdenie dnešnej neprázdnej ponuky")
+    if empty:
+        errors.add("ALARM: 0 tipov v dnešnej rannej ponuke vo všetkých sekciách")
+    elif not offer:
+        errors.add("Chýba potvrdenie dnešnej ponuky TOP alebo VALUE")
     if not any(j["name"] == SHADOW and j["conclusion"] == "success" for j in jobs):
         errors.add("SG shadow job")
     return errors

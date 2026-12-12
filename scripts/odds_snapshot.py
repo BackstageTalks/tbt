@@ -212,9 +212,62 @@ def rapid_rows(market, identity, captured, route):
     return rows
 
 
+def detail_order(identities, winners, slot, room):
+    """Rotate independently so covered events never displace missing pairs."""
+    for group in (set(identities) - winners, winners):
+        if group:
+            ids = sorted(group, key=int)
+            offset = int(slot.timestamp() // 1800) * max(1, room) % len(ids)
+            yield from ids[offset:] + ids[:offset]
+
+
+def resolve_schedule(records, slot, diagnostics):
+    identities = {}
+    reasons = defaultdict(set)
+    candidates = defaultdict(set)
+    for event in records:
+        eid = native_id(event.get("id"))
+        if not eid:
+            diagnostics["invalid_event_id_rows"] += 1
+            continue
+        status = event.get("status")
+        if not isinstance(status, dict) or not status.get("type"):
+            reasons["incomplete"].add(eid)
+        elif (status["type"] != "notstarted" or event.get("actual_started_at")
+              or event.get("actualStartTimestamp")):
+            reasons["non_prematch"].add(eid)
+        else:
+            identity = rapid_identity(event)
+            if identity:
+                candidates[eid].add(identity)
+            else:
+                reasons["incomplete"].add(eid)
+    conflicts = set()
+    for eid, variants in candidates.items():
+        if len({item[2:4] for item in variants}) > 1:
+            reasons["side_conflicts"].add(eid)
+            conflicts.add(eid)
+        if len({item[1] for item in variants}) > 1:
+            reasons["start_conflicts"].add(eid)
+            conflicts.add(eid)
+        if eid in conflicts:
+            continue
+        if len(variants) > 1:
+            reasons["name_only"].add(eid)
+        if eid in reasons["incomplete"] or eid in reasons["non_prematch"]:
+            continue
+        identity = min(variants)
+        if slot < identity[1] <= slot + timedelta(hours=48):
+            identities[eid] = identity
+    diagnostics.update({key: len(ids) for key, ids in reasons.items()})
+    diagnostics["identity_conflicts"] = len(conflicts)
+    diagnostics["scheduled_events"] = len(identities)
+    return identities
+
+
 def collect_rapid(slot, client, clock=current_time):
     """Use only the existing guarded client; bulk winners before bounded details."""
-    rows, identities, conflicts, blocked_prop = [], {}, set(), set()
+    rows, records, blocked_prop = [], [], set()
     diagnostics = Counter()
     client.request_limit = MAX_RAPID_CALLS
     client.retry_attempts = 1
@@ -241,33 +294,20 @@ def collect_rapid(slot, client, clock=current_time):
                     event = raw.get("event", raw)
                     if not isinstance(event, dict):
                         continue
-                    eid = native_id(event.get("id"))
-                    identity = rapid_identity(raw)
-                    if not eid:
-                        continue
-                    if identity is None:
-                        if eid in identities:
-                            conflicts.add(eid)
-                        # A later notstarted row must not revive conflicting status.
-                        if isinstance(event.get("status"), dict) and event["status"].get("type") != "notstarted":
-                            conflicts.add(eid)
-                        continue
-                    if eid in identities and identities[eid] != identity:
-                        conflicts.add(eid)
-                    identities.setdefault(eid, identity)
-        identities = {eid: identity for eid, identity in identities.items()
-                      if eid not in conflicts and slot < identity[1] <= slot + timedelta(hours=48)}
-        diagnostics["identity_conflicts"] = len(conflicts)
-        diagnostics["scheduled_events"] = len(identities)
-
+                    records.append(event)
+        identities = resolve_schedule(records, slot, diagnostics)
+        bulk_seen = set()
+        bulk_down = set()
         winners = set()
         for day in days:
             payload, captured = request(client.events_with_odds_for_status_day, day)
             if not isinstance(payload, dict) or not available(payload):
+                bulk_down.add(day.isoformat())
                 diagnostics["bulk_unavailable"] += 1
                 continue
             board = payload.get("odds")
             if not isinstance(board, dict):
+                bulk_down.add(day.isoformat())
                 diagnostics["bulk_unavailable"] += 1
                 continue
             for eid, market in board.items():
@@ -277,22 +317,25 @@ def collect_rapid(slot, client, clock=current_time):
                 blocked_prop.update(prop_families_seen(market))
                 if str(market.get("marketId")) != "1":
                     continue
+                bulk_seen.add(eid)
                 found = rapid_rows(market, identities[eid], captured, "daily_bulk")
                 if found:
                     rows.extend(found)
                     winners.add(eid)
         diagnostics["bulk_winner_events"] = len(winners)
-        # Prefer events with missing winner quotes, then rotate the full
-        # scheduled board through the remaining per-slot detail budget.
-        ids = sorted(identities, key=lambda x: (x in winners, int(x)))
+        diagnostics["bulk_unavailable_dates"] = sorted(bulk_down)
+        diagnostics["bulk_unusable_pair"] = len(bulk_seen - winners)
+        diagnostics["bulk_no_h2h"] = len(set(identities) - bulk_seen)
         room = max(0, MAX_RAPID_CALLS - client.request_count)
-        offset = (int(slot.timestamp() // 1800) * max(1, room)) % max(1, len(ids))
-        for eid in ids[offset:] + ids[:offset]:
+        requested = set()
+        recovered = set()
+        for eid in detail_order(identities, winners, slot, room):
             if client.request_count >= MAX_RAPID_CALLS or not slot_open(slot, clock()):
                 break
             if identities[eid][1] <= clock():
                 continue
             payload, captured = request(client.event_odds, eid, 1)
+            requested.add(eid)
             diagnostics["detail_events"] += 1
             if not available(payload) or not isinstance(payload.get("markets"), list):
                 diagnostics["detail_unavailable"] += 1
@@ -306,7 +349,14 @@ def collect_rapid(slot, client, clock=current_time):
                 blocked_prop.update(prop_families_seen(market))
                 if str(market.get("marketId")) == "1" and eid in winners:
                     continue
-                rows.extend(rapid_rows(market, identities[eid], captured, "event_detail"))
+                found = rapid_rows(market, identities[eid], captured, "event_detail")
+                if found and found[0]["market"] == "h2h":
+                    recovered.add(eid)
+                rows.extend(found)
+        diagnostics["missing_pair_detail_unrequested"] = len(set(identities) - winners - requested)
+        diagnostics["detail_new_winners"] = len(recovered)
+        diagnostics["winner_events"] = len(winners | recovered)
+        diagnostics["coverage_target_met"] = bool(identities) and 5 * len(winners | recovered) >= 4 * len(identities)
     except Exception as exc:
         # Keep already received observations, but fail closed on further work.
         # Log only the exception type, never URLs, credentials or provider data.
