@@ -4,6 +4,7 @@ import gzip
 import json
 import os
 import time
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -81,18 +82,13 @@ def fetch(key, eid):
         return json.loads(raw), left, reset
 
 
-def collect(events, keys, day, save, prior=None):
+def collect(events, keys, day, save):
     stats = {k: dict(attempts=0, remaining=None, reset=None, nonempty=0, empty=0,
                      unique_quotes=0, matched_rows=0, verified_cells=0, stop="")
              for k in keys}
     batches = {k: [] for k in keys}
     queue = list(keys)
     misses = 0
-    if prior:
-        stats = prior
-        for s in stats.values():
-            misses += s["attempts"]
-            s["stop"] = ""
     reason = "queue_exhausted"
     try:
         for e in events:
@@ -118,7 +114,7 @@ def collect(events, keys, day, save, prior=None):
                 detail, left, reset = fetch(keys[k], eid)
                 # Cached responses may repeat the counter. Charge every attempt
                 # locally even when the provider does not decrement its header.
-                previous = s.get("reported_remaining", s["remaining"])
+                previous = s.get("reported_remaining")
                 s.update(reported_remaining=left, reported_reset=reset)
                 if (not 0 <= left <= 1000 or
                         (previous is not None and left < previous - 1) or
@@ -169,35 +165,31 @@ def main():
     source = os.getenv("BOARD_RUN") or run
     if not source.isdecimal() or not night.allowed(now):
         raise RuntimeError("invalid source or cutoff")
+    root = f"research/propline-evening-extra/{day}"
+    raw = board(day, source)
+    if source == run:
+        state = json.loads(Path("reports/propline_a.json").read_text())
+        result = json.loads(Path("reports/propline_cdb_gapfill_report.json").read_text())
+        cells = result.get("readback", {}).get("added_values", 0)
+        unique = {(str(e["id"]), q) for e in raw if isinstance(e, dict)
+                  and e.get("id") and identity(e)[2] and identity(e)[2] > now for q in quotes(e)}
+        receipt = dict(lane="A", attempts=state["calls"], remaining=state["remaining"],
+                       reset=state.get("reset_at"), stop=state["reason"],
+                       nonempty=state.get("nonempty", 0), empty=state.get("empty", 0),
+                       matched_rows=result["counts"].get("matches_staged", 0),
+                       verified_cells=cells, unique_quotes=len(unique),
+                       cells_per_attempt=cells / max(1, state["calls"]))
+        store(f"{root}/A/{run}-{attempt}/summary.json.gz", receipt)
+        print(json.dumps(receipt), flush=True)
     keys = accounts(os.environ)
     for k in ("B", "M"):
         if k not in keys:
             print(f"::warning::Lane {k} missing or duplicate")
     if not keys:
         return
-    events = candidates(board(day, source), now)
-    root = f"research/propline-evening-extra/{day}"
+    events = candidates(raw, now)
     # A single immutable claim reserves the entire day's ceiling, even on a crash.
     claim = root + "/claim.json.gz"
-    prior = None
-    if day == "2026-12-12" and source == "49031696483" and set(keys) == {"B", "M"}:
-        def read(path):
-            data = night.github(path)
-            raw = base64.b64decode(data["content"])
-            if night.blob_sha(raw) != data["sha"]:
-                raise RuntimeError("invalid prior receipt")
-            return json.loads(gzip.decompress(raw))
-        if read(claim)["run"] != "49035575327":
-            raise RuntimeError("unexpected claim")
-        prior = {k: read(f"{root}/{k}/49035575327-1/summary.json.gz") for k in keys}
-        if any(s["stop"] != "quota_anomaly" or s["remaining"] != 997
-               or s["attempts"] != (4 if k == "B" else 3) for k,s in prior.items()):
-            raise RuntimeError("unexpected prior counters")
-        prior["B"]["remaining"] = 996
-        prior["B"]["reported_remaining"] = 996
-        skip = {"1024218","1024264","1023785","1023786","1023797","1023879","1024217"}
-        events = [e for e in events if str(e["id"]) not in skip]
-        claim = root + "/recovery.json.gz"
     if night.github(claim, optional=True):
         print("::warning::Daily allocation already claimed")
         return
@@ -207,7 +199,7 @@ def main():
     def save(k, part, obj):
         store(f"{root}/{k}/{run}-{attempt}/{part}.json.gz", obj)
 
-    stats = collect(events, keys, day, save, prior)
+    stats = collect(events, keys, day, save)
     if any(s["stop"] not in ("queue_exhausted", "zero_yield_20", "limit", "cutoff")
            for s in stats.values()):
         raise RuntimeError("provider stop, inspect sanitized receipts")

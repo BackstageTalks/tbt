@@ -301,6 +301,8 @@ def probe_recent_event_stats(day, runid):
                 fields[key] = fields.get(key, 0) + 1
         for key, count in fields.items():
             raw_fields[key] = raw_fields.get(key, 0) + count
+        if fields.keys() & {"aces", "dblfaults", "breakpts_w"}:
+            baseline = STATE["calls"]
         useful += bool(fields)
         DATA.append({"stage": "event_stats_probe", "captured_at_utc": now().isoformat(),
                      "event_id": eid, "payload": payload, "research_only": True})
@@ -320,7 +322,6 @@ def probe_player_games(future, day, runid):
     with_stats = 0
     detailed_stat_rows = 0
     raw_fields = {}
-    dry_streak = 0
     baseline = STATE["calls"]
     for name in targets:
         if exact_targets is not None and STATE["calls"] - baseline >= 20:
@@ -345,19 +346,14 @@ def probe_player_games(future, day, runid):
         if result is None:
             if STATE["reason"]:
                 break
-            dry_streak += 1
-            if exact_targets is not None and dry_streak >= 30:
-                print(json.dumps({"player_games_gap_stop": "30_consecutive_missing_or_empty"}), flush=True)
-                break
             continue
         summary = summarize_player_games(result)
         examined += 1
-        # PropLine has much broader tennis box scores than Aces/DF. Never
-        # stop a useful stats stream merely because serve detail is absent.
         detailed = sum(summary["focus_fields"].get(key, 0)
-                       for key in ("aces", "dblfaults"))
-        dry_streak = 0 if summary["completed_with_focus"] else dry_streak + 1
-        detailed_stat_rows += summary["focus_fields"].get("aces", 0)
+                       for key in ("aces", "dblfaults", "breakpts_w"))
+        if detailed:
+            baseline = STATE["calls"]
+        detailed_stat_rows += detailed
         with_stats += summary["completed_with_focus"]
         for field, count in summary["focus_fields"].items():
             raw_fields[field] = raw_fields.get(field, 0) + count
@@ -365,12 +361,9 @@ def probe_player_games(future, day, runid):
                      "captured_at_utc": now().isoformat(), "summary": summary,
                      "payload": result, "research_only": True})
         flush_if_needed(day, runid)
-        if exact_targets is not None and dry_streak >= 30:
-            print(json.dumps({"player_games_gap_stop": "30_consecutive_no_supported_stats"}), flush=True)
-            break
     print(json.dumps({"player_games_probe": {"attempted": attempted,
                       "responses": examined, "games_with_relevant_stats": with_stats,
-                      "detailed_ace_df_rows": detailed_stat_rows,
+                      "target_field_values": detailed_stat_rows,
                       "available_fields": dict(sorted(raw_fields.items())),
                       "new_cdb_cells_verified": None}}), flush=True)
 
@@ -512,7 +505,12 @@ def request(path, params=None, *, allow_not_found=False, optional_stats=False):
                 if STATE["reset_at"] <= time.time():
                     STATE["reason"] = "provider_reset"
                     return None
-                return json.load(resp)
+                payload = json.load(resp)
+                if payload:
+                    STATE["nonempty"] = STATE.get("nonempty", 0) + 1
+                else:
+                    STATE["empty"] = STATE.get("empty", 0) + 1
+                return payload
         except urllib.error.HTTPError as exc:
             rem = exc.headers.get("X-Daily-Remaining")
             if rem is not None:
@@ -650,6 +648,9 @@ def collect():
     finally:
         STATE.pop("odds_done", None)
         save(day, runid)
+        if os.getenv("GITHUB_RUN_ID") and os.getenv("CLOSEOUT_GAP_TARGETS"):
+            Path("reports").mkdir(exist_ok=True)
+            Path("reports/propline_a.json").write_text(json.dumps(STATE), encoding="utf-8")
         print(json.dumps({"summary": STATE, "records_pending": len(DATA)}), flush=True)
 
 

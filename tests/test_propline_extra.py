@@ -1,9 +1,12 @@
 import os
+import sys
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import propline_evening_extra as x
 
 NOW = datetime(2026, 12, 12, 22, tzinfo=timezone.utc)
@@ -54,9 +57,28 @@ class Extra(unittest.TestCase):
                          "quota_anomaly")
 
     def test_rerun(self):
-        with patch.dict(os.environ, dict(GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="2", PROPL_B="b")), \
+        with patch.dict(os.environ, dict(GITHUB_RUN_ID="1", BOARD_RUN="2", GITHUB_RUN_ATTEMPT="2", PROPL_B="b")), \
              patch.object(x.night, "TOKEN", "test"), patch.object(x.night, "now", return_value=NOW), \
              patch.object(x, "board", return_value=[]), patch.object(x.night, "github", return_value={ "sha": "exists" }), \
              patch.object(x, "collect") as collect:
             x.main()
             collect.assert_not_called()
+
+    def test_normal_combined_receipts_and_archive_order(self):
+        workflow = (Path(__file__).resolve().parents[1] /
+                    ".github/workflows/propline-nightly-closeout.yml").read_text()
+        self.assertIn("needs: archive", workflow)
+        self.assertIn("vars.PROPL_EXTRA_DISABLED != 'true'", workflow)
+        self.assertGreaterEqual(x.night.EVENING_ARCHIVE_REMAINING_RESERVE, 30)
+        with patch.dict(os.environ, dict(GITHUB_RUN_ID="1", BOARD_RUN="", GITHUB_RUN_ATTEMPT="1",
+                                         PROPL="a", PROPL_B="b", PROPL_M="m")), \
+             patch.object(x.night, "TOKEN", "test"), patch.object(x.night, "now", return_value=NOW), \
+             patch.object(x, "board", return_value=[]), patch.object(x.night, "github", return_value=None), \
+             patch.object(x.Path, "read_text", side_effect=['{"calls":1,"remaining":100,"reason":"done"}',
+                                                            '{"counts":{},"cdb_updated":false}']), \
+             patch.object(x, "store") as store:
+            x.main()
+            self.assertEqual(len(store.call_args_list), 4)
+            self.assertIn("/A/", store.call_args_list[0].args[0])
+            self.assertIn("/B/", store.call_args_list[2].args[0])
+            self.assertIn("/M/", store.call_args_list[3].args[0])

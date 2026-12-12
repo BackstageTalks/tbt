@@ -303,7 +303,7 @@ class CloseoutContractTests(unittest.TestCase):
             self.assertEqual(mod.STATE["calls"], 20)
             self.assertEqual(mod.STATE["remaining"], 50)
 
-    def test_night_player_probe_stops_after_thirty_empty_lookups(self):
+    def test_night_player_probe_stops_after_twenty_empty_lookups(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "gaps.json"
             path.write_text(json.dumps({
@@ -439,7 +439,7 @@ class CloseoutContractTests(unittest.TestCase):
             mod.probe_player_games([], "2026-10-21", "test")
         self.assertEqual(mod.STATE["calls"], 0)
 
-    def test_player_logs_with_games_and_sets_do_not_trigger_aces_only_stop(self):
+    def test_player_logs_with_games_and_sets_stop_after_bounded_pilot(self):
         utc = datetime(2026, 10, 21, 21, 0, tzinfo=timezone.utc)
         requested = []
         def respond(path, *args, **kwargs):
