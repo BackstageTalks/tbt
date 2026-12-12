@@ -1688,6 +1688,41 @@ def _public_day(snapshot, day):
     return max(recent) if recent else today
 
 
+# Bracket-specific financial fields (#2239): admin-only unless the owner enables
+# a level in dashboard.bracket_financials.plans. Stripped from every nesting level.
+BRACKET_FINANCIAL_KEYS = frozenset({
+    "odds", "player_prices", "odds_kind", "yield_units", "yield_sample", "match_winner_odds",
+    "prematch_quote", "historical_odds", "price", "prices", "units", "profit", "yield",
+    "priced", "priced_count", "yield_percent",
+})
+
+
+def strip_bracket_financials(value):
+    """Return a deep copy with every bracket financial key removed."""
+    if isinstance(value, dict):
+        return {k: strip_bracket_financials(v) for k, v in value.items() if k not in BRACKET_FINANCIAL_KEYS}
+    if isinstance(value, list):
+        return [strip_bracket_financials(v) for v in value]
+    return value
+
+
+def admin_brackets(snapshot, day):
+    """Admin report: full financial projection plus per-match units (#2239)."""
+    payload = public_brackets(snapshot, day, analysis_allowed=True)
+    for tournament in payload["tournaments"]:
+        for match in draw_matches(tournament["draws"]):
+            prediction = match.get("prediction")
+            if not prediction:
+                continue
+            price, outcome = prediction.get("odds"), prediction.get("outcome")
+            if outcome in ("correct", "incorrect") and type(price) in (float, int) and price > 1:
+                prediction["units"] = round(price - 1, 4) if outcome == "correct" else -1.0
+        summary = tournament.get("prediction_summary") or {}
+        sample, units = summary.get("yield_sample") or 0, summary.get("yield_units")
+        summary["yield_percent"] = round(100 * units / sample, 2) if sample and units is not None else None
+    return payload
+
+
 def public_brackets(snapshot, day, *, analysis_allowed=False):
     today = _public_day(snapshot, day)
     tournaments = []

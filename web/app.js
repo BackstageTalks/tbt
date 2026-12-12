@@ -1930,6 +1930,11 @@
     const source=current&&typeof current==='object'?current:fallback;
     return {plans:Object.fromEntries(membershipHierarchy.map(id=>[id,current?source?.[id]===true:source?.[id]!==false]))};
   }
+  // #2239: default OFF for every level; no inheritance, no fallback.
+  function bracketFinancialsAccessConfig(){
+    const current=state.ui?.dashboard?.bracket_financials?.plans;
+    return {plans:Object.fromEntries(membershipHierarchy.map(id=>[id,current?.[id]===true]))};
+  }
   function bracketAnalysisAllowed(plan=accountPlan()){
     if(String(plan||'').toLowerCase()==='admin')return true;
     const normalized=String(plan||'').toLowerCase()==='trial'?'rookie':String(plan||'').toLowerCase();
@@ -6591,6 +6596,7 @@ function adminActivityRows(){
     const detailCfg=matchDetailAccessConfig(),detailEnabled=detailCfg.plans?.[id]!==false;
     const comparatorEnabled=comparatorAccessConfig().plans?.[id]!==false;
     const bracketAnalysisEnabled=bracketAnalysisAccessConfig().plans?.[id]===true;
+    const bracketFinancialsEnabled=bracketFinancialsAccessConfig().plans?.[id]===true;
     const historyCfg=state.ui?.dashboard?.results_history_window||{};
     const historyValue=String(historyCfg[id]||(id==='rookie'?'24h':id==='pro'?'48h':'all')).toLowerCase();
     const historyChoices=[['24h','24H'],['48h','48H'],['3d','3D'],['7d','7D'],['14d','14D'],['30d','30D'],['all','ALL']];
@@ -6614,6 +6620,7 @@ function adminActivityRows(){
       <div class="admin-display-access-grid">
         ${toggle('comparator','Porovnávač','Porovnanie hráčov a prístup k API.',comparatorEnabled)}
         ${toggle('bracket_analysis','Analýza v pavúku','Analýza zápasu a kvalita dát v turnajovom pavúku.',bracketAnalysisEnabled)}
+        ${toggle('bracket_financials','Turnajový pavúk – kurzy a Yield','Zobraziť overené kurzy, Yield, units a pokrytie kurzami v turnajovom pavúku.',bracketFinancialsEnabled)}
         ${toggle('results','Výsledky','Odomknutie sekcie a jej dát.',resultsEnabled)}
         ${toggle('detail','Detail zápasu','Otvorenie karty detailu zápasu.',detailEnabled)}
         <label class="admin-display-access-history"><span>História výsledkov</span>
@@ -7718,7 +7725,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return [...saved,...ids.filter(id=>!saved.includes(id))];
   }
   function moveAdminTab(source,target){
-    const ids=['accounts','projects','levels','dashboard','testresults','dataexport','monthlyresults','layout','banners','telegram','tgbot','insights','calibration','system'];
+    const ids=['accounts','projects','levels','dashboard','testresults','dataexport','monthlyresults','bracketreport','layout','banners','telegram','tgbot','insights','calibration','system'];
     const ordered=orderedAdminTabs(ids),from=ordered.indexOf(source),to=ordered.indexOf(target);
     if(from<0||to<0||from===to)return false;
     ordered.splice(from,1);ordered.splice(to,0,source);
@@ -7946,15 +7953,16 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
   function renderAdminRoute(){
-    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['layout','Zobrazenie','Prístupy · panely · riadky'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika']];
+    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika']];
     const valid=tabs.map(row=>row[0]);if(!valid.includes(state.adminTab))state.adminTab='accounts';
-    const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,layout:renderAdminLayout,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
-    const info={accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
+    const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,bracketreport:renderAdminBracketReport,layout:renderAdminLayout,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
+    const info={bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
     let contextual='';
     if(state.adminTab==='accounts')contextual='';
     else if(state.adminTab==='projects')contextual='<div class="admin-account-direct-note"><span></span>Projektové operácie majú vlastné uloženie · bez globálneho Publikovať</div>';
     else if(state.adminTab==='insights')contextual='<div class="admin-account-direct-note"><span></span>Správy, publikum a história: samostatné tlačidlá Uložiť / Publikovať</div>';
     else if(state.adminTab==='monthlyresults')contextual='<div class="admin-account-direct-note"><span></span>Interaktívny prehľad · bez zmien zdrojových údajov</div>';
+    else if(state.adminTab==='bracketreport')contextual='<div class="admin-account-direct-note"><span></span>Len na čítanie · bez publikovania alebo zmien dát</div>';
     else if(state.adminTab==='dataexport')contextual='<div class="admin-account-direct-note"><span></span>Len na čítanie · bez publikovania alebo zmien dát</div>';
     else if(state.adminTab==='testresults')contextual='<div class="admin-account-direct-note"><span></span>Výber sa ukladá po potvrdení</div>';
     else if(state.adminTab==='calibration')contextual='<div class="admin-account-direct-note"><span></span>Model Lab · riadené operácie a súkromný audit bez automatickej produkčnej aktivácie</div>';
@@ -7964,7 +7972,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(state.adminTab==='offer')contextual='<button class="btn btn-primary" type="button" data-admin-action="offer-save" '+(state.adminOfferSaving?'disabled aria-busy="true"':'')+'>Uložiť Ponuku</button>';
     else if(state.adminTab==='telegram')contextual='<button class="btn btn-primary" type="button" data-admin-action="tg-publish" '+(state.uiStorageAvailable===true?'':'disabled')+'>Uložiť a publikovať</button>';
     else contextual='<div class="admin-publish-hint"><span>Koncept</span><i></i><b>Live po publikovaní</b></div><button class="btn btn-ghost" type="button" data-admin-action="load-draft">Načítať koncept</button><button class="btn btn-ghost" type="button" data-admin-action="save-draft">Uložiť koncept</button><button class="btn btn-primary" type="button" data-admin-action="publish-config" '+(state.uiStorageAvailable===true?'':'disabled title="Publikovanie je pozastavené, kým sa neoverí Azure konfigurácia"')+'>Publikovať</button>';
-    const publishingTab=!['accounts','projects','insights','monthlyresults','dataexport','testresults','calibration','system','offer','pickdiagnostics','shadow'].includes(state.adminTab);
+    const publishingTab=!['accounts','projects','insights','monthlyresults','bracketreport','dataexport','testresults','calibration','system','offer','pickdiagnostics','shadow'].includes(state.adminTab);
     const uiWarning=state.uiStorageAvailable===false&&publishingTab
       ?'<div class="admin-runtime-note is-error" role="alert"><strong>Publikovanie konfigurácie je pozastavené</strong><span>'+escapeHtml(state.uiRuntimeNotice||'Azure konfigurácia je nedostupná.')+' Zobrazené nastavenia môžu byť iba posledná overená kópia alebo predvolené hodnoty. Nemeň živé bannery ani odkazy, kým sa spojenie neobnoví.</span></div>'
       :'';
@@ -7972,7 +7980,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const accountsTab=state.adminTab==='accounts';
     const guideMap=state.adminGuideOpen?adminGuideHtml():'';
     const guideButton='<button type="button" data-admin-guide-toggle aria-label="Nápoveda: kde čo nastavím" aria-expanded="'+Boolean(state.adminGuideOpen)+'"'+(state.adminGuideOpen?' aria-controls="adminGuidePanel"':'')+'>Nápoveda</button>';
-    const adminGroups=[['Prevádzka',['system','calibration']],['Ponuka a model',['offer','pickdiagnostics','shadow','testresults','dashboard']],['Obsah',['layout','banners','telegram','tgbot','insights']],['Členovia',['accounts','levels','projects']],['Reporty',['monthlyresults','dataexport']]];
+    const adminGroups=[['Prevádzka',['system','calibration']],['Ponuka a model',['offer','pickdiagnostics','shadow','testresults','dashboard']],['Obsah',['layout','banners','telegram','tgbot','insights']],['Členovia',['accounts','levels','projects']],['Reporty',['monthlyresults','bracketreport','dataexport']]];
     const groupOf=id=>(adminGroups.find(g=>g[1].includes(id))||['Ostatné'])[0];
     const userOrder=orderedAdminTabs(valid);
     const groupedOrder=editable?userOrder:[...adminGroups.map(g=>g[0]),'Ostatné'].flatMap(g=>userOrder.filter(id=>groupOf(id)===g));
@@ -8168,6 +8176,49 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     }
   }
   function exportUiConfig(){ const blob=new Blob([JSON.stringify(state.ui,null,2)+'\n'],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a');a.href=url;a.download='ui-config.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),0); }
+  // #2239: admin-only bracket financial report (read-only, in-memory only).
+  async function loadAdminBracketReport(force=false){
+    const generation=feedGeneration;
+    if(state.adminBracketLoading||(!force&&state.adminBracket))return;
+    state.adminBracketLoading=true;state.adminBracketError='';rerenderAdmin();
+    try{
+      const data=await BlinqAuth.adminTournamentBrackets();
+      if(generation!==feedGeneration)return;
+      if(data?.schema!==1||!Array.isArray(data.tournaments))throw new Error('Invalid bracket report');
+      state.adminBracket=data;
+      if(!data.tournaments.some(t=>t.id===state.adminBracketTournament))state.adminBracketTournament=data.tournaments[0]?.id||'';
+    }catch(error){
+      if(generation!==feedGeneration)return;
+      state.adminBracket=null;state.adminBracketError=error?.status===403?'Prístup len pre admina.':'Report pavúka je dočasne nedostupný.';
+    }finally{
+      if(generation===feedGeneration){state.adminBracketLoading=false;rerenderAdmin();}
+    }
+  }
+  function adminBracketUnits(value){return Number.isFinite(value)?(value>0?'+':'')+value.toFixed(2)+' u':'—';}
+  function renderAdminBracketReport(){
+    const data=state.adminBracket,head='<div class="admin-ux-heading"><div><small>REPORTY · READ ONLY</small><h2>Turnajový pavúk</h2><p>Overené kurzy, units a Yield predikcií v pavúku. Bežný pavúk ich zobrazí iba levelom povoleným v Zobrazení.</p></div><button type="button" class="btn btn-ghost" data-admin-action="bracket-report-refresh" '+(state.adminBracketLoading?'disabled aria-busy="true"':'')+'>Obnoviť</button></div>';
+    if(state.adminBracketLoading&&!data)return head+'<div class="admin-runtime-note">Načítavam…</div>';
+    if(state.adminBracketError)return head+'<div class="admin-runtime-note is-error" role="alert">'+escapeHtml(state.adminBracketError)+'</div>';
+    if(!data)return head;
+    if(!data.tournaments.length)return head+'<div class="admin-runtime-note">Žiadny aktuálny turnaj v pavúku.</div>';
+    const tournament=data.tournaments.find(t=>t.id===state.adminBracketTournament)||data.tournaments[0];
+    const summary=tournament.prediction_summary||{},evaluated=(summary.correct||0)+(summary.incorrect||0);
+    const accuracy=evaluated?Math.round(100*(summary.correct||0)/evaluated)+' %':'—';
+    const yieldPct=Number.isFinite(summary.yield_percent)?(summary.yield_percent>0?'+':'')+summary.yield_percent.toFixed(1)+' %':'—';
+    const select='<label class="admin-bracket-select"><span>Turnaj</span><select data-admin-bracket-tournament>'+data.tournaments.map(t=>'<option value="'+escapeHtml(t.id)+'"'+(t.id===tournament.id?' selected':'')+'>'+escapeHtml(t.name||t.id)+'</option>').join('')+'</select></label>';
+    const kpi=(label,value)=>'<div class="admin-kpi"><small>'+label+'</small><strong>'+value+'</strong></div>';
+    const kpis='<div class="admin-bracket-kpis">'+kpi('Úspešnosť',accuracy)+kpi('Skóre',(summary.correct||0)+'–'+(summary.incorrect||0))+kpi('Yield',yieldPct)+kpi('Čistý zisk',adminBracketUnits(summary.yield_units))+kpi('Tipy s kurzom',(summary.yield_sample||0)+'/'+evaluated)+'</div>';
+    const rows=[];
+    for(const draw of tournament.draws||[])for(const round of draw.rounds||[])for(const match of round.matches||[]){
+      const p=match.prediction;if(!p)continue;
+      const players=match.players||[],name=id=>escapeHtml((players.find(x=>x.id===id)||{}).name||'—');
+      const prices=p.player_prices?players.map(x=>Number(p.player_prices[x.id])>1?Number(p.player_prices[x.id]).toFixed(2):'—').join(' / '):(Number(p.odds)>1?Number(p.odds).toFixed(2):'—');
+      const outcome={correct:'✔ správne',incorrect:'✖ nesprávne',pending:'čaká',excluded:'nezapočítané'}[p.outcome]||'—';
+      rows.push('<tr><td>'+escapeHtml(round.name||'')+'</td><td>'+players.map(x=>escapeHtml(x.name||'—')).join(' – ')+'</td><td>'+name(p.predicted_winner_id)+'</td><td>'+outcome+'</td><td>'+prices+(p.odds_kind==='prematch'?' <small>predzápas</small>':'')+'</td><td>'+adminBracketUnits(p.units)+'</td></tr>');
+    }
+    const table=rows.length?'<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Kolo</th><th>Zápas</th><th>Predikcia</th><th>Výsledok</th><th>Kurz</th><th>Units</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>':'<div class="admin-runtime-note">Turnaj zatiaľ nemá predikcie.</div>';
+    return head+select+kpis+table;
+  }
   async function loadAdminCalibration(force=false){
     if(force||!state.adminTraining)loadAdminTraining();
     if(force||!state.adminModelLab)loadAdminModelLab();
@@ -8373,6 +8424,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       }
     });
     // Mobile: one section picker reuses the regular tab button handler.
+    document.querySelector('[data-admin-bracket-tournament]')?.addEventListener('change',event=>{state.adminBracketTournament=event.target.value;rerenderAdmin();});
     document.querySelector('[data-admin-tab-select]')?.addEventListener('change',event=>{
       const id=event.target.value;document.querySelector('.admin-side-nav [data-admin-tab="'+id+'"]')?.click();
     });
@@ -8525,7 +8577,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         }
         return;
       }
-      const tab=event.target.closest('[data-admin-tab],[data-admin-guide-tab]');if(tab){state.adminTab=tab.dataset.adminTab||tab.dataset.adminGuideTab;state.adminGuideOpen=false;if(!state.adminNavEditing)state.adminNavExpanded=false;rerenderAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='insights'){loadAdminInsights();loadAdminInfoResults();loadAdminLiveResults();loadAdminHistoryRetention();}if(state.adminTab==='system')loadAdminDiagnostics(true);if(state.adminTab==='calibration')loadAdminCalibration();if(state.adminTab==='testresults')loadAdminTestList();return;}
+      const tab=event.target.closest('[data-admin-tab],[data-admin-guide-tab]');if(tab){state.adminTab=tab.dataset.adminTab||tab.dataset.adminGuideTab;state.adminGuideOpen=false;if(!state.adminNavEditing)state.adminNavExpanded=false;rerenderAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='insights'){loadAdminInsights();loadAdminInfoResults();loadAdminLiveResults();loadAdminHistoryRetention();}if(state.adminTab==='system')loadAdminDiagnostics(true);if(state.adminTab==='calibration')loadAdminCalibration();if(state.adminTab==='testresults')loadAdminTestList();if(state.adminTab==='bracketreport')loadAdminBracketReport();return;}
       const tgAction=event.target.closest('[data-admin-action="tg-add"],[data-admin-action="tg-remove"]');if(tgAction){const cfg=state.ui.telegram_groups=state.ui.telegram_groups||{schema:1,enabled:true,groups:[]};cfg.groups=Array.isArray(cfg.groups)?cfg.groups:[];if(tgAction.dataset.adminAction==='tg-add'){cfg.groups.push({id:`group_${Date.now()}`,enabled:true,badge:'KOMUNITA',title:'Telegram skupina',description:'',cta:'Otvoriť Telegram',url:'',min_plan:'rookie'});}else{const index=Number(tgAction.dataset.tgIndex);if(Number.isInteger(index)&&index>=0)cfg.groups.splice(index,1);}renderTelegramGroupsPanel();rerenderAdmin();return;}
       const openLevelDisplay=event.target.closest('[data-admin-open-level-display]');
       if(openLevelDisplay){
@@ -8789,6 +8841,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       }
       if(action==='live-radar-scan'){if(state.adminLiveRadarLoading)return;state.adminLiveRadarLoading=true;state.adminLiveRadarStatus=null;rerenderAdmin();try{const result=await BlinqAuth.adminLiveRadar(true,true);state.adminLiveRadarStatus={...result,ok:true,new_alerts:Number(result?.created)||0};state.adminInsights=null;await loadAdminInsights(true);await loadInsights(true);showStatus(`LIVE Radar: ${Number(result?.signals?.length??result?.signals)||0} signálov · ${Number(result?.created)||0} nových upozornení.`);}catch(error){state.adminLiveRadarStatus={error:error.message||'LIVE Radar sa nepodarilo spustiť.'};showStatus(state.adminLiveRadarStatus.error);}finally{state.adminLiveRadarLoading=false;rerenderAdmin();}return;}
       if(action==='calibration-refresh'){loadAdminCalibration(true);return;}
+      if(action==='bracket-report-refresh'){loadAdminBracketReport(true);return;}
       if(action==='model-lab-refresh'){loadAdminModelLab();return;}
       if(action==='model-factory-promote'){
         const source_tag=document.getElementById('admin-production-candidate')?.value||'';
@@ -9068,12 +9121,17 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(t.dataset.adminHubRowState){if(!membershipHierarchy.includes(state.adminPlan))return;const tab=t.dataset.adminHubTab,position=String(t.dataset.adminHubRowState),hub=state.ui.dashboard.daily_hub=state.ui.dashboard.daily_hub||{tabs:{}};hub.tabs=hub.tabs||{};const tc=hub.tabs[tab]=hub.tabs[tab]||{enabled:true,plans:{}};tc.plans=tc.plans||{};const rule=tc.plans[state.adminPlan]=tc.plans[state.adminPlan]||{};rule.row_overrides=rule.row_overrides&&typeof rule.row_overrides==='object'?rule.row_overrides:{};if(t.value==='active')delete rule.row_overrides[position];else rule.row_overrides[position]=t.value;if(state.adminPlan==='rookie')tc.plans.trial=clone(rule);renderAllUiContent();rerenderAdmin();return;}
       if(t.dataset.adminDisplayAccess!==undefined){
         const id=state.adminPlan,kind=String(t.dataset.adminDisplayAccess);
-        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_analysis'].includes(kind))return;
+        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_analysis','bracket_financials'].includes(kind))return;
         if(kind==='results'){
           const item=elements()?.SIDEBAR_RESULTS;
           if(!item)return;
           item.access=item.access||{};item.access[id]=t.checked?'active':'locked';
           if(id==='rookie')item.access.trial=item.access[id];
+        }else if(kind==='bracket_financials'){
+          const cfg=bracketFinancialsAccessConfig();
+          cfg.plans[id]=Boolean(t.checked);
+          state.ui.dashboard=state.ui.dashboard||{};
+          state.ui.dashboard.bracket_financials=cfg;
         }else if(kind==='bracket_analysis'){
           const cfg=bracketAnalysisAccessConfig();
           cfg.plans[id]=Boolean(t.checked);
@@ -10268,7 +10326,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       // Admin controls and prediction export stay usable while full Results
       // hydrate. The results CSV itself is fail-closed until completion.
       if(state.feed?.results_boot_partial&&!fullResultsError)loadCompleteResults();
-      host.innerHTML=renderAdminRoute();wireAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='system')loadAdminDiagnostics();if(state.adminTab==='calibration')loadAdminCalibration();return;}
+      host.innerHTML=renderAdminRoute();wireAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='system')loadAdminDiagnostics();if(state.adminTab==='calibration')loadAdminCalibration();if(state.adminTab==='bracketreport')loadAdminBracketReport();return;}
     if(route==='bracket'){
       window.BlinqBracket.open(host,
         ['daily','prime','value','ace','ace_winner','double_faults','sets','games'].flatMap(tab=>{
@@ -10480,6 +10538,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     $('upgradeDialogClose')?.focus({preventScroll:true});
   }
   function clearPrivateWorkspaceState(){
+    state.adminBracket=null;state.adminBracketError='';state.adminBracketLoading=false;
     // Rendered Results HTML contains private member data; discard on sign-out.
     resultsRouteMemo=null;state._feedShellJustRendered=false;
     cancelResultsPreload();

@@ -1486,6 +1486,11 @@ def validate_ui_config(payload: object) -> dict:
         if (not isinstance(plans, dict) or not set(detail_levels) <= set(plans)
                 or any(type(enabled) is not bool for enabled in plans.values())):
             raise ValueError("Invalid bracket analysis access configuration")
+    if "bracket_financials" in dashboard:
+        financials = dashboard["bracket_financials"]
+        plans = financials.get("plans") if isinstance(financials, dict) else None
+        if not isinstance(plans, dict) or any(type(enabled) is not bool for enabled in plans.values()):
+            raise ValueError("Invalid bracket financials access configuration")
     results_windows = dashboard.get("results_history_window") or {}
     allowed_result_windows = {"24h", "48h", "3d", "7d", "14d", "30d", "all"}
     if not isinstance(results_windows, dict):

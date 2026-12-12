@@ -74,7 +74,7 @@
       element('strong', record.player.name, 'bracket-forecast-name'));
     const probability = element('strong', percent(record.probability), 'bracket-forecast-probability');
     probability.title = copy('Pôvodná pravdepodobnosť modelu', 'Original model probability', 'Původní pravděpodobnost modelu');
-    if (Number.isFinite(record.odds) && record.odds > 1) {
+    if (activeView?.financialsAllowed === true && Number.isFinite(record.odds) && record.odds > 1) {
       label.append(element('small', (record.odds_kind === 'prematch' ? copy('Predzápasový kurz', 'Pre-match odds', 'Předzápasový kurz') : copy('Kurz pri predikcii', 'Odds at prediction', 'Kurz při predikci')) + ' ' + record.odds.toFixed(2)));
     }
     line.append(label, probability);
@@ -147,7 +147,9 @@
       element('strong', yieldText(summary), 'bracket-summary-figure'),
       element('small', copy('Tipy s kurzom', 'Picks with odds', 'Tipy s kurzem') + ' ' + (summary.yield_sample || 0) + '/' + evaluated, 'bracket-figure-sample'));
     gain.title = copy('Čistý zisk ako percento vkladov pri vklade 1 u na tip s kurzom', 'Net profit as a percentage of stakes at 1 u per priced pick', 'Čistý zisk jako procento vkladů při vkladu 1 u na tip s kurzem');
-    metrics.append(main, balance, gain);
+    // #2239: Yield only when the server explicitly allowed bracket financials.
+    if (activeView?.financialsAllowed === true && Number.isFinite(summary.yield_sample)) metrics.append(main, balance, gain);
+    else { metrics.classList.add('bracket-summary-metrics--sport'); metrics.append(main, balance); }
     panel.append(metrics, counts, footer);
     return panel;
   }
@@ -459,9 +461,10 @@
     if (Number.isInteger(rank) && rank > 0) name.append(element('small', ' #' + rank, 'bracket-rank'));
     const picked = player?.id && player.id === match.prediction?.predicted_winner_id;
     const prediction = match.prediction;
-    const odds = prediction
+    // #2239: only server-authorized bracket prices; never a daily-feed fallback.
+    const odds = activeView?.financialsAllowed !== true ? null : prediction
       ? (prediction.player_prices ? prediction.player_prices[player?.id] : (picked ? prediction.odds : null))
-      : (meta.odds ?? player?.match_winner_odds);
+      : player?.match_winner_odds;
     line.append(name);
     if (Number.isFinite(odds) && odds > 1) {
       line.append(element('small', copy('Kurz', 'Odds') + ' ' + odds.toFixed(2), 'bracket-score'));
@@ -1087,10 +1090,6 @@
         const meta = view.playerRows.get(id) || {};
         meta.country ||= p.country_code || p.country_code2 || p.country_code3 || row[key + '_country_code'] || row['p'+side+'_country_code'];
         meta.rank ||= p.rank || p.ranking || p.current_rank || row[key + '_rank'] || row['p'+side+'_rank'];
-        const marketPrice = row.match_winner_market?.[key + '_odds'];
-        const pickPrice = (row.market || 'match_winner') === 'match_winner' &&
-          String(row.pick || '').trim().toLowerCase() === name ? row.odds : null;
-        meta.odds ||= Number(marketPrice) > 1 ? Number(marketPrice) : Number(pickPrice) > 1 ? Number(pickPrice) : null;
         view.playerRows.set(id, meta);
       }
     }
@@ -1111,6 +1110,7 @@
       }
       // Server decides per level (Admin → Zobrazenie → Analýza v pavúku).
       view.analysisAllowed = data.analysis_allowed !== false;
+      view.financialsAllowed = data.financials_allowed === true;
       view.comparison = view.analysisAllowed ? comparison : null;
       const tournaments = data.tournaments.slice().sort((a, b) =>
         Number(Boolean(b.draws.length)) - Number(Boolean(a.draws.length)) || String(a.name || '').localeCompare(String(b.name || '')));

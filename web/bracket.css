@@ -365,3 +365,4 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
   .bracket-summary-metrics {gap:.4rem}
   .bracket-summary-result {display:block}
 }
+.bracket-summary-metrics.bracket-summary-metrics--sport {grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
