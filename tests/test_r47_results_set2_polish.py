@@ -51,7 +51,7 @@ def test_shared_background_watermarks_and_free_membership_contract_survive_r47()
     assert 'anti-share-watermarks' not in INDEX
     assert 'id="dashboardHero"' in INDEX and '#dashboardHero::after' in CSS
     assert 'wm-a' not in INDEX and 'wm-c' not in INDEX
-    assert "if(id==='rookie')return 'FREE'" in APP
+    assert "Object.hasOwn(memberTiers,id)" in APP
     assert 'data-reactivate-free' in APP
     assert "detail=String(p.description||'').trim()" in APP
 

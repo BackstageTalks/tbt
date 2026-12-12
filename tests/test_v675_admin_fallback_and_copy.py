@@ -17,7 +17,7 @@ def test_profile_claim_fallback_is_small_and_non_sensitive():
     }
     profile = profile_claims(user)
     assert profile["telegram_nick"] == "@member_name"
-    assert profile["avatar_variant"] == "w"
+    assert "avatar_variant" not in profile
     assert profile["tg_private_member"] is True
     assert profile["admin_note"] == ""
     assert profile["payment_reference"] == ""

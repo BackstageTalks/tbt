@@ -369,11 +369,10 @@ body#blinqPremium .membership-card-copy p{font-size:13px!important;line-height:1
 body#blinqPremium .membership-cta,body#blinqPremium .membership-current,body#blinqPremium .membership-unavailable{min-height:42px!important;font-size:13px!important}
 body#blinqPremium .membership-badge{font-size:10px!important}
 
-body#blinqPremium .plan-avatar-pair{position:relative!important;display:block!important;width:88px!important;height:56px!important}
-body#blinqPremium .plan-avatar-chip{position:absolute!important;top:0!important;left:0!important;width:52px!important;height:52px!important;border-radius:50%!important;overflow:hidden!important;border:2px solid rgba(47,77,104,.95)!important;background:#07131f!important;box-shadow:0 12px 28px rgba(0,0,0,.24)!important}
-body#blinqPremium .plan-avatar-chip.is-back{left:34px!important;top:4px!important;z-index:0!important;opacity:.96!important}
-body#blinqPremium .plan-avatar-chip img{display:block!important;width:100%!important;height:100%!important;object-fit:cover!important}
-body#blinqPremium .plan-avatar-pair.plan-goat .plan-avatar-chip,.plan-avatar-pair.plan-legend .plan-avatar-chip{border-color:rgba(164,128,38,.95)!important}
+
+
+
+
 
 @media (max-width: 980px){
   body#blinqPremium .account-profile-head{grid-template-columns:auto 1fr!important}
@@ -415,9 +414,9 @@ body#blinqPremium .account-modal-plan a,body#blinqPremium .account-modal-plan b,
 body#blinqPremium .account-plan-grid{grid-template-columns:repeat(6,minmax(0,1fr))!important}
 body#blinqPremium .account-plan-grid>.membership-card{grid-column:span 2!important;min-height:246px!important}
 body#blinqPremium .account-plan-grid>.membership-card.plan-goat{grid-column:3 / span 2!important}
-body#blinqPremium .plan-avatar-pair{width:98px!important;height:64px!important}
-body#blinqPremium .plan-avatar-chip{width:60px!important;height:60px!important}
-body#blinqPremium .plan-avatar-chip.is-back{left:38px!important;top:4px!important}
+
+
+
 body#blinqPremium .membership-card-copy p{min-height:70px!important}
 
 body#blinqPremium .hub-player-meta .hub-flag{font-size:14px!important;line-height:1!important;display:inline-flex!important;align-items:center!important}
@@ -560,7 +559,7 @@ body#blinqPremium input,
 body#blinqPremium select,
 body#blinqPremium textarea{border-radius:9px!important}
 
-/* Account modal: Telegram/avatar belongs to the main account card, not a second panel. */
+/* Account modal: Telegram belongs to the main account card, not a second panel. */
 body#blinqPremium .account-dialog{width:min(94vw,960px)!important;max-height:min(92vh,900px)!important;overflow:auto!important;padding:26px!important;border-radius:18px!important}
 body#blinqPremium .account-dialog .dialog-close{top:18px!important;right:18px!important;width:38px!important;height:38px!important;border-radius:11px!important;background:#0a2030!important;border:1px solid #31556c!important;color:#c8d9e4!important;box-shadow:none!important}
 body#blinqPremium .account-dialog .dialog-close:hover{background:#102b3d!important;border-color:#47748e!important;color:#fff!important}
@@ -606,15 +605,22 @@ body#blinqPremium .account-plan-current,
 body#blinqPremium .account-plan-upgrade{display:inline-flex!important;align-items:center!important;justify-content:center!important;min-height:34px!important;padding:0 11px!important;border:1px solid #3bd980!important;border-radius:8px!important;background:rgba(31,139,88,.10)!important;color:#71eda9!important;font-size:9px!important;font-weight:850!important;text-decoration:none!important;white-space:nowrap!important}
 body#blinqPremium .account-plan-current{border-color:#2c7757!important;color:#76d9a6!important}
 body#blinqPremium .account-plan-upgrade.is-disabled{border-color:#334b5a!important;color:#77909f!important;background:rgba(11,33,47,.55)!important;cursor:default!important}
-body#blinqPremium .account-modal-plan .plan-avatar-pair{width:86px!important;height:58px!important}
-body#blinqPremium .account-modal-plan .plan-avatar-chip{width:56px!important;height:56px!important}
-body#blinqPremium .account-modal-plan .plan-avatar-chip.is-back{left:30px!important;top:2px!important}
-body#blinqPremium .account-modal-plan .plan-card-avatar{width:58px!important;height:58px!important}
+
+
+
+body#blinqPremium .account-modal-plan .plan-card-avatar,
+body#blinqPremium .upgrade-tier-top .plan-card-avatar{
+  width:54px!important;height:54px!important;max-width:54px!important;max-height:54px!important;
+}
+body#blinqPremium .plan-card-avatar img{max-width:100%!important;max-height:100%!important}
+body#blinqPremium .is-unavailable-plan .plan-card-avatar{filter:grayscale(.88) brightness(.72)!important;opacity:.68!important}
 
 /* Full account route uses the same rhythm. */
 body#blinqPremium .account-overview-v676{gap:14px!important}
 body#blinqPremium .account-profile-card-v676{padding:20px!important}
-body#blinqPremium .account-profile-form-v676{grid-template-columns:minmax(0,1fr) 180px auto!important;align-items:end!important;gap:10px!important;margin-top:15px!important}
+body#blinqPremium .account-profile-form-v676{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;align-items:end!important;gap:10px!important;margin-top:15px!important}
+body#blinqPremium .account-profile-form-v676 label{display:grid;gap:6px;min-width:0}
+body#blinqPremium .account-profile-form-v676 input{width:100%;min-width:0}
 body#blinqPremium .account-profile-form-v676 .form-message{grid-column:1/-1!important;margin:0!important}
 body#blinqPremium .account-access-actions{display:flex!important;gap:8px!important;margin-top:14px!important}
 
@@ -623,9 +629,9 @@ body#blinqPremium .account-plan-grid{display:grid!important;grid-template-column
 body#blinqPremium .account-plan-grid>.membership-card{grid-column:span 2!important;min-height:238px!important;padding:18px!important;border-radius:14px!important}
 body#blinqPremium .account-plan-grid>.membership-card.plan-legend{grid-column:2/span 2!important}
 body#blinqPremium .account-plan-grid>.membership-card.plan-goat{grid-column:4/span 2!important}
-body#blinqPremium .membership-card .plan-avatar-pair{width:96px!important;height:62px!important}
-body#blinqPremium .membership-card .plan-avatar-chip{width:58px!important;height:58px!important}
-body#blinqPremium .membership-card .plan-avatar-chip.is-back{left:36px!important;top:3px!important}
+
+
+
 body#blinqPremium .membership-card-copy strong{font-size:16px!important;line-height:1.25!important}
 body#blinqPremium .membership-card-copy p{font-size:11.5px!important;line-height:1.55!important;min-height:54px!important}
 body#blinqPremium .membership-cta{width:max-content!important;min-height:38px!important;padding:0 13px!important}
@@ -764,14 +770,14 @@ body#blinqPremium .profile-shell{min-width:270px!important;max-width:320px!impor
 body#blinqPremium .profile-copy strong{max-width:180px!important}
 
 body#blinqPremium .account-dialog{max-width:1040px!important;width:min(1040px,calc(100vw - 32px))!important;overflow-x:hidden!important}
-body#blinqPremium .account-modal-main-card{display:grid!important;grid-template-columns:190px minmax(0,1fr) 210px 150px auto!important;grid-template-areas:"access facts telegram avatar save" "access facts message message message"!important;gap:12px!important;align-items:end!important;padding:18px!important;overflow:hidden!important}
+body#blinqPremium .account-modal-main-card{display:grid!important;grid-template-columns:190px minmax(0,1fr) 210px auto!important;grid-template-areas:"access facts telegram save" "access facts message message"!important;gap:12px!important;align-items:end!important;padding:18px!important;overflow:hidden!important}
 body#blinqPremium .account-modal-access{grid-area:access!important;align-self:stretch!important;min-width:0!important}
 body#blinqPremium .account-profile-facts{grid-area:facts!important;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;min-width:0!important}
 body#blinqPremium .account-profile-facts>span{display:block!important;min-width:0!important;padding:8px 10px!important;border:1px solid rgba(31,75,98,.7)!important;border-radius:9px!important;background:rgba(4,17,28,.42)!important}
 body#blinqPremium .account-profile-facts small{display:block!important;font-size:8px!important;letter-spacing:.08em!important;color:#6f93a8!important;text-transform:uppercase!important}
 body#blinqPremium .account-profile-facts strong{display:block!important;margin-top:3px!important;font-size:11px!important;line-height:1.25!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;color:#eef7fb!important}
 body#blinqPremium .account-inline-telegram{grid-area:telegram!important;min-width:0!important}
-body#blinqPremium .account-inline-avatar{grid-area:avatar!important;min-width:0!important}
+
 body#blinqPremium .account-profile-save{grid-area:save!important;min-width:118px!important;height:42px!important}
 body#blinqPremium .account-inline-message{grid-area:message!important;margin:0!important;min-height:16px!important}
 body#blinqPremium .account-modal-security{margin-top:10px!important;padding:9px 12px!important}
@@ -783,9 +789,9 @@ body#blinqPremium .account-modal-plans{display:grid!important;grid-template-colu
 body#blinqPremium .account-modal-plans>.account-modal-section-title{grid-column:1/-1!important}
 body#blinqPremium .account-modal-plan{display:grid!important;grid-template-columns:94px minmax(0,1fr)!important;grid-template-rows:auto auto!important;gap:10px 12px!important;min-width:0!important;min-height:126px!important;padding:14px!important;overflow:hidden!important}
 body#blinqPremium .account-modal-plan.plan-goat{grid-column:1/-1!important;width:calc(50% - 5.5px)!important;justify-self:center!important}
-body#blinqPremium .account-modal-plan .plan-avatar-pair{grid-row:1/3!important;width:90px!important;height:66px!important;align-self:center!important}
-body#blinqPremium .account-modal-plan .plan-avatar-chip{width:62px!important;height:62px!important}
-body#blinqPremium .account-modal-plan .plan-avatar-chip.is-back{left:28px!important;top:4px!important}
+
+
+
 body#blinqPremium .account-modal-plan-copy{min-width:0!important;align-self:end!important}
 body#blinqPremium .account-modal-plan-copy strong{font-size:14px!important;white-space:normal!important;overflow:visible!important}
 body#blinqPremium .account-modal-plan-copy span{font-size:9.5px!important;line-height:1.35!important;-webkit-line-clamp:2!important}
@@ -796,9 +802,9 @@ body#blinqPremium .account-plan-upgrade.is-disabled,body#blinqPremium .membershi
 body#blinqPremium .account-plan-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:13px!important}
 body#blinqPremium .account-plan-grid>.membership-card{grid-column:auto!important;min-width:0!important;min-height:224px!important}
 body#blinqPremium .account-plan-grid>.membership-card.plan-goat{grid-column:1/-1!important;width:calc(50% - 6.5px)!important;justify-self:center!important}
-body#blinqPremium .membership-card .plan-avatar-pair{width:106px!important;height:70px!important}
-body#blinqPremium .membership-card .plan-avatar-chip{width:66px!important;height:66px!important}
-body#blinqPremium .membership-card .plan-avatar-chip.is-back{left:40px!important;top:4px!important}
+
+
+
 
 
 
@@ -819,7 +825,7 @@ body#blinqPremium .admin-accounts-grid input,body#blinqPremium .admin-accounts-g
 @media(max-width:1100px){
   body#blinqPremium .header-actions{min-width:0!important}
   body#blinqPremium .profile-shell{min-width:230px!important}
-  body#blinqPremium .account-modal-main-card{grid-template-columns:170px 1fr 1fr!important;grid-template-areas:"access facts facts" "telegram avatar save" "message message message"!important}
+  body#blinqPremium .account-modal-main-card{grid-template-columns:170px 1fr 1fr!important;grid-template-areas:"access facts facts" "telegram telegram save" "message message message"!important}
 
 
   
@@ -828,7 +834,7 @@ body#blinqPremium .admin-accounts-grid input,body#blinqPremium .admin-accounts-g
 @media(max-width:760px){
   body#blinqPremium .profile-shell{min-width:52px!important;width:52px!important}
   body#blinqPremium .account-dialog{width:calc(100vw - 16px)!important}
-  body#blinqPremium .account-modal-main-card{grid-template-columns:1fr!important;grid-template-areas:"access" "facts" "telegram" "avatar" "save" "message"!important}
+  body#blinqPremium .account-modal-main-card{grid-template-columns:1fr!important;grid-template-areas:"access" "facts" "telegram" "save" "message"!important}
   body#blinqPremium .account-profile-facts{grid-template-columns:1fr 1fr!important}
   body#blinqPremium .account-modal-plans{grid-template-columns:1fr!important}
   body#blinqPremium .account-modal-plan.plan-goat{grid-column:auto!important;width:100%!important}
@@ -1086,7 +1092,7 @@ body#blinqPremium .boot-tennis-card img{
 /* Account modal — clearer three-column structure with facts as rows. */
 body#blinqPremium .account-modal-main-card{
   grid-template-columns:210px minmax(300px,1fr) 230px!important;
-  grid-template-areas:"access facts telegram" "access facts avatar" "access facts save" "access facts message"!important;
+  grid-template-areas:"access facts telegram" "access facts save" "access facts message"!important;
   align-items:start!important;
   gap:9px 16px!important;
   padding:18px!important;
@@ -1103,34 +1109,25 @@ body#blinqPremium .account-profile-facts strong{margin:0!important;font-size:12p
 body#blinqPremium .account-inline-field{font-size:10px!important}
 body#blinqPremium .account-inline-field input{height:40px!important;font-size:12px!important;border-radius:8px!important}
 body#blinqPremium .account-profile-save{align-self:end!important;width:100%!important;min-width:0!important;height:40px!important}
-body#blinqPremium .avatar-sex-toggle{display:grid!important;grid-template-columns:1fr 1fr!important;gap:6px!important;width:100%!important}
-body#blinqPremium .avatar-sex-toggle button{
-  height:40px!important;border:1px solid #2b5269!important;border-radius:8px!important;background:#061724!important;color:#7d96a7!important;
-  font-size:22px!important;font-weight:500!important;line-height:1!important;cursor:pointer!important;transition:.16s ease!important;
-}
-body#blinqPremium .avatar-sex-toggle button:hover{border-color:#388166!important;color:#b7d7c9!important}
-body#blinqPremium .avatar-sex-toggle button.is-active{
-  border-color:#35e99a!important;background:#08251d!important;color:#49f0a5!important;box-shadow:0 0 0 1px rgba(53,233,154,.14),0 0 16px rgba(53,233,154,.08)!important;
-}
+
+
 
 /* Membership art: show both characters; overlap only slightly. */
-body#blinqPremium .account-modal-plan .plan-avatar-pair{width:116px!important;height:66px!important}
-body#blinqPremium .account-modal-plan .plan-avatar-chip{width:62px!important;height:62px!important;z-index:1!important}
-body#blinqPremium .account-modal-plan .plan-avatar-chip.is-back{left:50px!important;top:3px!important;z-index:0!important}
-body#blinqPremium .membership-card .plan-avatar-pair{width:126px!important;height:70px!important}
-body#blinqPremium .membership-card .plan-avatar-chip{width:66px!important;height:66px!important;z-index:1!important}
-body#blinqPremium .membership-card .plan-avatar-chip.is-back{left:56px!important;top:3px!important;z-index:0!important}
+
+
+
+
+
+
 body#blinqPremium .account-modal-plan{grid-template-columns:120px minmax(0,1fr)!important}
 
-/* Full account page gets the same symbol selector. */
-body#blinqPremium .account-page-avatar-choice{display:grid!important;gap:5px!important;align-content:end!important;font-size:10px!important;color:#9eb4c2!important}
-body#blinqPremium .account-page-avatar-choice>span{font-weight:750!important}
+
 
 @media (max-width:1100px){
-  body#blinqPremium .account-modal-main-card{grid-template-columns:180px 1fr 210px!important;grid-template-areas:"access facts telegram" "access facts avatar" "access facts save" "message message message"!important}
+  body#blinqPremium .account-modal-main-card{grid-template-columns:180px 1fr 210px!important;grid-template-areas:"access facts telegram" "access facts save" "message message message"!important}
 }
 @media (max-width:760px){
-  body#blinqPremium .account-modal-main-card{grid-template-columns:1fr!important;grid-template-areas:"access" "facts" "telegram" "avatar" "save" "message"!important}
+  body#blinqPremium .account-modal-main-card{grid-template-columns:1fr!important;grid-template-areas:"access" "facts" "telegram" "save" "message"!important}
   body#blinqPremium .account-modal-access{padding-right:0!important;padding-bottom:12px!important;border-right:0!important;border-bottom:1px solid rgba(42,82,106,.55)!important}
   body#blinqPremium .account-profile-facts>span{grid-template-columns:1fr!important;gap:3px!important}
   body#blinqPremium .account-profile-facts strong{text-align:left!important}
@@ -1243,13 +1240,12 @@ body#blinqPremium .auth-card label{font-size:12px!important;color:#d4e0e4!import
 body#blinqPremium .auth-card input{min-height:45px!important;font-size:13px!important;border-radius:9px!important;}
 body#blinqPremium .auth-card .primary-button{min-height:46px!important;font-size:14px!important;border-radius:9px!important;}
 body#blinqPremium .auth-links button{font-size:11.5px!important;}
-
 /* Membership art shares one exact baseline across every plan. */
-body#blinqPremium .account-modal-plan .plan-avatar-pair,body#blinqPremium .membership-card .plan-avatar-pair{position:relative!important;display:block!important;height:70px!important;width:126px!important;align-self:center!important;}
-body#blinqPremium .account-modal-plan .plan-avatar-chip,body#blinqPremium .membership-card .plan-avatar-chip{position:absolute!important;top:50%!important;transform:translateY(-50%)!important;width:64px!important;height:64px!important;margin:0!important;}
-body#blinqPremium .account-modal-plan .plan-avatar-chip:first-child,body#blinqPremium .membership-card .plan-avatar-chip:first-child{left:0!important;z-index:2!important;}
-body#blinqPremium .account-modal-plan .plan-avatar-chip.is-back,body#blinqPremium .membership-card .plan-avatar-chip.is-back{left:50px!important;z-index:1!important;}
-body#blinqPremium .account-modal-plan .plan-avatar-chip img,body#blinqPremium .membership-card .plan-avatar-chip img{width:100%!important;height:100%!important;object-fit:cover!important;object-position:center!important;}
+
+
+
+
+
 body#blinqPremium .account-modal-section-title{margin-bottom:8px!important;}
 body#blinqPremium .account-modal-section-title h3{display:none!important;}
 
@@ -1425,14 +1421,14 @@ body#blinqPremium .account-profile-facts>span:last-child{border-bottom:0!importa
 body#blinqPremium .account-profile-facts small{font-size:7.5px!important;color:#76909e!important}
 body#blinqPremium .account-profile-facts strong{font-size:11.5px!important;color:#e6eef1!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
 body#blinqPremium .account-profile-facts strong em{font-style:normal;color:#70b99a;font-size:9px;font-weight:750}
-body#blinqPremium .account-profile-editor{grid-area:editor!important;display:grid!important;grid-template-rows:auto auto auto auto auto!important;gap:8px!important;align-content:center!important;padding-left:2px!important}
+body#blinqPremium .account-profile-editor{grid-area:editor!important;display:grid!important;grid-template-rows:auto auto auto!important;gap:8px!important;align-content:center!important;padding-left:2px!important}
 body#blinqPremium .account-profile-editor-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:1px}
 body#blinqPremium .account-profile-editor-head small{color:#8c71ee;font-size:7px;font-weight:900;letter-spacing:.1em}
 body#blinqPremium .account-profile-editor-head span{color:#6b8b80;font-size:7px}
 body#blinqPremium .account-profile-editor .account-inline-field{display:grid!important;gap:5px!important}
 body#blinqPremium .account-profile-editor .account-inline-field>span{font-size:8px!important;color:#92a9b3!important;font-weight:800!important}
 body#blinqPremium .account-profile-editor input{height:39px!important;background:#061722!important;border-color:#2b5367!important}
-body#blinqPremium .account-profile-editor .avatar-sex-toggle button{height:39px!important}
+
 body#blinqPremium .account-profile-editor .account-profile-save{height:39px!important;margin-top:1px!important;background:linear-gradient(135deg,#3eea9b,#2bd98b)!important;color:#052116!important}
 body#blinqPremium .account-inline-message{min-height:14px!important;margin:0!important;font-size:7px!important}
 
@@ -1443,10 +1439,10 @@ body#blinqPremium .account-modal-section-title small{font-size:8px!important;col
 body#blinqPremium .account-modal-section-title span{font-size:8px!important;color:#6f8893!important}
 body#blinqPremium .account-modal-plan{display:grid!important;grid-template-columns:104px minmax(0,1fr) auto!important;grid-template-rows:1fr!important;align-items:center!important;gap:13px!important;min-height:104px!important;padding:12px 14px!important;border-radius:11px!important}
 body#blinqPremium .account-modal-plan.plan-goat{grid-column:1/-1!important;width:64%!important;min-width:540px!important;justify-self:center!important}
-body#blinqPremium .account-modal-plan .plan-avatar-pair{grid-row:auto!important;width:98px!important;height:64px!important;align-self:center!important}
-body#blinqPremium .account-modal-plan .plan-avatar-chip{top:50%!important;width:60px!important;height:60px!important;transform:translateY(-50%)!important}
-body#blinqPremium .account-modal-plan .plan-avatar-chip:first-child{left:0!important;z-index:2!important}
-body#blinqPremium .account-modal-plan .plan-avatar-chip.is-back{left:38px!important;top:50%!important;z-index:1!important}
+
+
+
+
 body#blinqPremium .account-modal-plan-copy{align-self:center!important;display:grid!important;gap:2px!important;min-width:0!important}
 body#blinqPremium .account-modal-plan-copy small{font-size:7px!important;letter-spacing:.1em!important}
 body#blinqPremium .account-modal-plan-copy strong{font-size:14px!important;line-height:1.1!important}
@@ -1501,7 +1497,7 @@ body#blinqPremium .insight-feed-empty strong{color:#d8e6e1;font-size:12px}.insig
 @media(max-width:900px){
   body#blinqPremium .reference-search{min-width:190px!important}
   body#blinqPremium .account-modal-main-card-v2{grid-template-columns:1fr 1fr!important;grid-template-areas:"access facts" "editor editor"!important}
-  body#blinqPremium .account-profile-editor{grid-template-columns:1fr 1fr auto!important;grid-template-rows:auto auto!important;align-items:end!important}
+  body#blinqPremium .account-profile-editor{grid-template-columns:minmax(0,1fr) auto!important;grid-template-rows:auto auto!important;align-items:end!important}
   body#blinqPremium .account-profile-editor-head{grid-column:1/-1!important}
   body#blinqPremium .account-modal-plan{grid-template-columns:92px minmax(0,1fr)!important;grid-template-rows:auto auto!important}
   body#blinqPremium .account-modal-plan .account-plan-upgrade,body#blinqPremium .account-modal-plan .account-plan-current{grid-column:2!important;grid-row:2!important;justify-self:start!important}
@@ -3087,9 +3083,9 @@ body#blinqPremium .account-profile-editor-head{display:flex!important;align-item
 body#blinqPremium .account-profile-editor-head small{color:var(--bq-ui-purple)!important;font-size:7.5px!important;letter-spacing:.11em!important}
 body#blinqPremium .account-profile-editor-head span{color:#69867c!important;font-size:7px!important}
 body#blinqPremium .account-profile-editor input{height:40px!important;border-color:#2b5367!important;background:#061722!important}
-body#blinqPremium .account-profile-editor .avatar-sex-toggle{display:grid!important;grid-template-columns:1fr 1fr!important;gap:7px!important}
-body#blinqPremium .account-profile-editor .avatar-sex-toggle button{height:40px!important;border:1px solid #2b5367!important;border-radius:8px!important;background:#061722!important;color:#7894a3!important;font-size:18px!important}
-body#blinqPremium .account-profile-editor .avatar-sex-toggle button.is-active{border-color:#38e99c!important;background:#08271f!important;color:#46efa3!important;box-shadow:inset 0 0 0 1px rgba(56,239,160,.08)!important}
+
+
+
 body#blinqPremium .account-profile-editor .account-profile-save{height:41px!important;border-radius:8px!important;font-size:11px!important;font-weight:900!important}
 body#blinqPremium .account-inline-message{min-height:0!important;margin:0!important;font-size:8px!important}
 body#blinqPremium .account-modal-plans{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:11px 12px!important;margin-top:17px!important}
@@ -3101,7 +3097,7 @@ body#blinqPremium .account-modal-section-title>div{display:grid!important;gap:2p
 body#blinqPremium .account-modal-section-title h3{margin:0!important;font-size:20px!important;line-height:1.1!important;color:#f2f7f5!important}
 body#blinqPremium .account-modal-section-title>span{max-width:460px!important;color:#758d83!important;font-size:9px!important;text-align:right!important;line-height:1.45!important}
 body#blinqPremium .account-modal-plan{
-  min-height:108px!important;display:grid!important;grid-template-columns:108px minmax(0,1fr) auto!important;align-items:center!important;gap:13px!important;
+  min-height:108px!important;display:grid!important;grid-template-columns:58px minmax(0,1fr) auto!important;align-items:center!important;gap:13px!important;
   padding:13px 14px!important;border:1px solid #21485f!important;border-radius:11px!important;background:linear-gradient(145deg,#071b2a,#061521)!important;
 }
 body#blinqPremium .account-modal-plan:hover{border-color:#337258!important;transform:translateY(-1px)!important;box-shadow:0 10px 26px rgba(0,0,0,.16)!important}
@@ -3118,7 +3114,7 @@ body#blinqPremium .account-modal-plan .account-plan-upgrade:hover{background:#36
 @media(max-width:920px){
   body#blinqPremium .account-dialog{width:calc(100vw - 18px)!important;padding:22px 18px 24px!important}
   body#blinqPremium .account-modal-main-card-v3{grid-template-columns:180px minmax(0,1fr)!important;grid-template-areas:"access facts" "editor editor"!important}
-  body#blinqPremium .account-profile-editor{grid-template-columns:minmax(0,1fr) 180px auto!important;grid-template-rows:auto auto!important;align-items:end!important}
+  body#blinqPremium .account-profile-editor{grid-template-columns:minmax(0,1fr) auto!important;grid-template-rows:auto auto!important;align-items:end!important}
   body#blinqPremium .account-profile-editor-head{grid-column:1/-1!important}
   body#blinqPremium .account-inline-message{grid-column:1/-1!important}
   body#blinqPremium .account-modal-plan.plan-goat{width:100%!important;min-width:0!important}
@@ -3230,19 +3226,19 @@ body#blinqPremium .account-profile-editor .account-inline-field>span{
   position:static!important;transform:none!important;margin:0!important;padding:0!important;
   min-height:15px!important;line-height:1.2!important;
 }
-body#blinqPremium .account-profile-editor .account-inline-avatar{display:grid!important;gap:5px!important}
-body#blinqPremium .account-profile-editor #accountModalAvatarVariant{display:none!important}
+
+
 body#blinqPremium .account-modal-section-title small{color:var(--bq-ui-purple)!important;font-size:7.5px!important;font-weight:900!important;letter-spacing:.11em!important}
 
 @media(min-width:921px){
-  body#blinqPremium .account-profile-editor{grid-template-columns:1fr!important;grid-template-rows:auto auto auto auto auto!important}
+  body#blinqPremium .account-profile-editor{grid-template-columns:1fr!important;grid-template-rows:auto auto auto!important}
 }
 @media(min-width:651px) and (max-width:920px){
-  body#blinqPremium .account-profile-editor{grid-template-columns:minmax(0,1fr) 190px auto!important;grid-template-rows:auto auto auto!important}
+  body#blinqPremium .account-profile-editor{grid-template-columns:minmax(0,1fr) auto!important;grid-template-rows:auto auto!important}
   body#blinqPremium .account-profile-editor-head{grid-column:1/-1!important}
   body#blinqPremium .account-profile-editor .account-inline-telegram{grid-column:1!important}
-  body#blinqPremium .account-profile-editor .account-inline-avatar{grid-column:2!important}
-  body#blinqPremium .account-profile-editor .account-profile-save{grid-column:3!important;align-self:end!important;min-width:132px!important}
+
+  body#blinqPremium .account-profile-editor .account-profile-save{grid-column:2!important;align-self:end!important;min-width:132px!important}
   body#blinqPremium .account-profile-editor .account-inline-message{grid-column:1/-1!important}
 }
 
@@ -5728,9 +5724,9 @@ body#blinqPremium .upgrade-tier-card.plan-legend,body#blinqPremium .upgrade-tier
 body#blinqPremium .upgrade-tier-card.plan-legend::before,body#blinqPremium .upgrade-tier-card.plan-goat::before{background:linear-gradient(90deg,#d6aa36,transparent 72%)}
 body#blinqPremium .upgrade-tier-card.is-below-required{opacity:.68}
 body#blinqPremium .upgrade-tier-top{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center}
-body#blinqPremium .upgrade-tier-card .plan-avatar-pair{width:86px!important;height:58px!important}
-body#blinqPremium .upgrade-tier-card .plan-avatar-chip{width:54px!important;height:54px!important}
-body#blinqPremium .upgrade-tier-card .plan-avatar-chip.is-back{left:31px!important}
+
+
+
 body#blinqPremium .upgrade-tier-copy small{display:block;color:#63e9b5;font-size:8px;font-weight:900;letter-spacing:.1em;text-transform:uppercase}
 body#blinqPremium .upgrade-tier-card.plan-legend .upgrade-tier-copy small,body#blinqPremium .upgrade-tier-card.plan-goat .upgrade-tier-copy small{color:#d9b55b}
 body#blinqPremium .upgrade-tier-copy strong{display:block;margin-top:2px;color:#f5faf8;font-size:17px;line-height:1.08}
@@ -5773,7 +5769,7 @@ body#blinqPremium .membership-cta,
 body#blinqPremium .account-profile-save{border-color:rgba(49,226,156,.72)!important;background:linear-gradient(90deg,#2ddf99,#43e8a8)!important;color:#03150f!important;font-weight:900!important}
 body#blinqPremium .account-plan-current,
 body#blinqPremium .membership-current{border-color:rgba(49,226,156,.28)!important;background:rgba(10,69,51,.18)!important;color:#83edc5!important}
-body#blinqPremium .avatar-sex-toggle button.is-active{border-color:rgba(49,226,156,.72)!important;background:rgba(20,110,78,.22)!important;color:#65efbb!important}
+
 body#blinqPremium .account-inline-field input,
 body#blinqPremium .account-profile-form input{border-color:rgba(54,128,122,.34)!important;background:#031a1c!important;color:#eaf5f0!important}
 
@@ -5850,10 +5846,10 @@ body#blinqPremium .upgrade-tier-note{
   text-transform:uppercase!important;
   letter-spacing:.05em!important;
 }
-body#blinqPremium .upgrade-tier-top{align-items:start!important;grid-template-columns:78px minmax(0,1fr)!important;gap:10px!important}
-body#blinqPremium .upgrade-tier-card .plan-avatar-pair{width:78px!important;height:54px!important;min-width:78px!important}
-body#blinqPremium .upgrade-tier-card .plan-avatar-chip{width:49px!important;height:49px!important}
-body#blinqPremium .upgrade-tier-card .plan-avatar-chip.is-back{left:28px!important}
+body#blinqPremium .upgrade-tier-top{align-items:start!important;grid-template-columns:54px minmax(0,1fr)!important;gap:10px!important}
+
+
+
 body#blinqPremium .upgrade-tier-copy{display:grid!important;gap:3px!important;min-width:0!important}
 body#blinqPremium .upgrade-tier-copy small{margin:0!important;font-size:7.5px!important;line-height:1.1!important}
 body#blinqPremium .upgrade-tier-copy strong{margin:0!important;font-size:16px!important;line-height:1.12!important;overflow-wrap:anywhere!important}
@@ -6078,7 +6074,7 @@ body#blinqPremium .admin-membership-card{border:1px solid rgba(71,145,127,.22)!i
 body#blinqPremium .admin-membership-card>summary{list-style:none!important;display:flex!important;align-items:center!important;justify-content:space-between!important;gap:14px!important;padding:12px 14px!important;cursor:pointer!important}
 body#blinqPremium .admin-membership-card>summary::-webkit-details-marker{display:none!important}
 body#blinqPremium .admin-membership-card>summary>div{display:flex!important;align-items:center!important;gap:11px!important;min-width:0!important}
-body#blinqPremium .admin-membership-card>summary .plan-avatar-pair,body#blinqPremium .admin-membership-card>summary .plan-card-avatar{transform:scale(.82)!important;transform-origin:left center!important;margin-right:-8px!important}
+body#blinqPremium .admin-membership-card>summary .plan-card-avatar{transform:scale(.82)!important;transform-origin:left center!important;margin-right:-8px!important}
 body#blinqPremium .admin-membership-card>summary span{display:grid!important;gap:1px!important;min-width:0!important}
 body#blinqPremium .admin-membership-card>summary small{font-size:7px!important;letter-spacing:.11em!important;color:#4fd6aa!important;font-weight:900!important}
 body#blinqPremium .admin-membership-card>summary strong{font-size:11px!important;color:#edf7f3!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}
@@ -7112,11 +7108,7 @@ body#blinqPremium .account-plan-grid>.membership-card.is-unavailable-plan{
   opacity:.52!important;
   filter:saturate(.24)!important;
 }
-body#blinqPremium .account-modal-plan.is-unavailable-plan .plan-avatar-pair,
-body#blinqPremium .account-plan-grid>.membership-card.is-unavailable-plan .plan-avatar-pair{
-  filter:grayscale(.88) brightness(.72)!important;
-  opacity:.68!important;
-}
+
 body#blinqPremium .account-modal-plan.is-unavailable-plan .account-modal-plan-copy small,
 body#blinqPremium .account-modal-plan.is-unavailable-plan .account-modal-plan-copy strong,
 body#blinqPremium .account-modal-plan.is-unavailable-plan .account-modal-plan-copy span,

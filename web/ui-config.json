@@ -61,7 +61,6 @@
       "description": "Entry access to the BlinQ workspace.",
       "cta_label": "Prejsť na FREE",
       "url": "",
-      "avatar": "rookie",
       "order": 1,
       "card_title": "FREE",
       "show_price": false,
@@ -78,7 +77,6 @@
       "description": "Core predictions + expanded daily board.",
       "cta_label": "Upgrade to PRO",
       "url": "",
-      "avatar": "pro",
       "order": 2,
       "card_title": "Core predictions",
       "show_price": false,
@@ -95,7 +93,6 @@
       "description": "Expanded analytical access for users who follow more matches and context.",
       "cta_label": "Choose Elite",
       "url": "",
-      "avatar": "elite",
       "order": 3,
       "card_title": "Advanced analytics",
       "show_price": false,
@@ -112,7 +109,6 @@
       "description": "The highest publicly available BlinQ tier.",
       "cta_label": "Choose Legend",
       "url": "",
-      "avatar": "legend",
       "order": 4,
       "card_title": "Maximum public access",
       "show_price": false,
@@ -129,7 +125,6 @@
       "description": "All BlinQ features with duration managed in Admin. Private top-tier access for selected members.",
       "cta_label": "Request invite",
       "url": "",
-      "avatar": "goat",
       "order": 5,
       "card_title": "Private all-access",
       "show_price": false,
@@ -1090,32 +1085,6 @@
     "player_fallback": {
       "atp": "/assets/missing_foto_m.webp",
       "wta": "/assets/missing_foto_w.webp"
-    },
-    "account_avatars": {
-      "rookie": {
-        "m": "/assets/rookie_m.webp",
-        "w": "/assets/rookie_w.webp",
-        "marketing": "/assets/rookie_m.webp"
-      },
-      "pro": {
-        "m": "/assets/pro_m.webp",
-        "w": "/assets/pro_w.webp",
-        "marketing": "/assets/pro_w.webp"
-      },
-      "elite": {
-        "m": "/assets/elite_m.webp",
-        "w": "/assets/elite_w.webp",
-        "marketing": "/assets/elite_w.webp"
-      },
-      "legend": {
-        "m": "/assets/legend_m.webp",
-        "w": "/assets/legend_w.webp",
-        "marketing": "/assets/legend_m.webp"
-      },
-      "goat": {
-        "default": "/assets/goat.webp",
-        "marketing": "/assets/goat.webp"
-      }
     },
     "admin_avatar_plan": "goat"
   },

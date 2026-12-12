@@ -539,8 +539,6 @@ def _profile_for(user, *, required=False):
     merged = dict(fallback)
     if stored.get("telegram_nick"):
         merged["telegram_nick"] = stored["telegram_nick"]
-    if stored.get("avatar_variant"):
-        merged["avatar_variant"] = stored["avatar_variant"]
     if stored.get("admin_metadata_updated_at") is not None:
         merged["tg_private_member"] = bool(stored.get("tg_private_member", False))
     for key in (
@@ -1151,16 +1149,17 @@ def auth_profile(req):
         except ValueError:
             return response({"error": "invalid_json"}, 400)
         normalized = normalize_profile_update(payload)
+        # Ignore the retired field from cached clients after whitelist validation.
         verified = bool(user.get("email_verified", False))
         # New accounts may store only their Telegram nickname before email
         # verification so registration can stay one-step. This grants no access.
-        if not verified and set((payload or {}).keys()) - {"telegram_nick", "legal_consent_version", "legal_consent_locale"}:
+        if not verified and set((payload or {}).keys()) - {"telegram_nick", "legal_consent_version", "legal_consent_locale", "blinq_avatar_variant"}:
             return response({"error": "email_not_verified"}, 403)
         firebase_payload = {}
         if verified and isinstance(payload, dict) and "display_name" in payload:
             firebase_payload["display_name"] = normalized["display_name"]
         updated = update_firebase_profile(settings, user.get("id"), firebase_payload)
-        # Profile/Telegram/avatar data deliberately stay out of Firebase custom
+        # Profile/Telegram data deliberately stay out of Firebase custom
         # claims. Claims are authorization-only; durable metadata failure is
         # therefore a failed profile write instead of a stale-claims fallback.
         profile = save_profile_metadata(user.get("id"), payload)
