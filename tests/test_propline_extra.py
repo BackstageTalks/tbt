@@ -39,11 +39,16 @@ class Extra(unittest.TestCase):
         self.assertEqual([s["attempts"] for s in self.simulate(answer).values()], [10, 10])
         self.assertEqual(self.simulate(answer, now=NOW.replace(hour=23, minute=55))["B"]["attempts"], 0)
 
+    def test_cached_counter(self):
+        stats = self.simulate(lambda k, i: (fixture(i), 999, RESET), True)
+        self.assertEqual(stats["M"]["remaining"], 0)
+        self.assertEqual(stats["B"]["attempts"], 1000)
+
     def test_stop(self):
         for code in (429, 502):
             stats = self.simulate(HTTPError("test", code, "", {}, None))
             self.assertEqual(stats["M"]["attempts"], 0)
-        self.assertEqual(self.simulate(lambda k, i: (fixture(i), 999, RESET))["B"]["stop"],
+        self.assertEqual(self.simulate(lambda k, i: (fixture(i), 1000-int(i), RESET))["B"]["stop"],
                          "quota_anomaly")
         self.assertEqual(self.simulate(lambda k, i: (fixture(i), 999, RESET-7200))["B"]["stop"],
                          "quota_anomaly")
