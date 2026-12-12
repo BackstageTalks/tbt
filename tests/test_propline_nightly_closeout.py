@@ -62,6 +62,17 @@ class CloseoutContractTests(unittest.TestCase):
             self.assertEqual(mod.STATE["reason"], "daily_quota_exhausted")
 
 
+    def test_provider_reset_margin_blocks_next_attempt(self):
+        utc = datetime(2026, 12, 12, 22, tzinfo=timezone.utc)
+        with mock.patch.dict(mod.STATE, reset_at=1300, remaining=900), \
+             mock.patch.object(mod, "now", return_value=utc), \
+             mock.patch.object(mod.time, "time", return_value=1000), \
+             mock.patch.object(mod.time, "sleep"), \
+             mock.patch.object(mod.urllib.request, "urlopen") as send:
+            self.assertIsNone(mod.request("/sports/tennis/events"))
+            send.assert_not_called()
+            self.assertEqual(mod.STATE["reason"], "quota_reset_cutoff")
+
     def test_separate_2300_archive_quota_is_preserved_before_request(self):
         utc = datetime(2026, 11, 17, 22, 0, tzinfo=timezone.utc)
         with mock.patch.object(mod, "now", return_value=utc), \
