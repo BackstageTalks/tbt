@@ -782,3 +782,28 @@ def test_locks_not_empty_off_season_with_only_lower_divisions():
     high = row("ch-high", .90, 1.50, 3.50, depth=1.0)
     high.update(competition="Challenger", tour="ATP", tournament="ATP Challenger 75")
     assert select_market_sections([high])["prime_picks"] == []
+
+
+@pytest.mark.parametrize("flag,expected", [(None, 3), ("false", 3), ("invalid", 3), ("true", 1)])
+def test_value_sr_opt_in_and_shadow_counts(monkeypatch, flag, expected):
+    from pathlib import Path
+    from tbt.services import offer_flags
+    monkeypatch.setenv("TBT_VALUE_LEVELS", "ATP,ITF-M")
+    key = "TBT_VALUE_SERVE_RETURN"
+    assert offer_flags.BY_KEY[key]["default"] is False
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/data.yml").read_text(encoding="utf8")
+    assert "TBT_VALUE_SERVE_RETURN: ${{ vars.TBT_VALUE_SERVE_RETURN == 'true' && 'true' || 'false' }}" in workflow
+    monkeypatch.delenv(key, raising=False)
+    if flag is not None:
+        if flag in {"false", "true"}:
+            flag = offer_flags.as_env({key: {"value": flag == "true"}})[key]
+        monkeypatch.setenv(key, flag)
+    rows = [dict(row(str(i), .70, 1.90, 2.05), serve_return_edge=edge)
+            for i, edge in enumerate([None, -.09, .07])]
+    rows.append(dict(row("w", .70, 1.90, 2.05), tour="WTA", competition="WTA"))
+    sections = select_market_sections(rows)
+    gates = sections["market_selection"]["value_audit"]["selector"]
+    assert gates["eligible_sr_off"] == 3
+    assert gates["eligible_sr_on"] == 1
+    assert gates["competition_rejected"] == gates["missing_sr"] == 1
+    assert gates["before_exclusivity"] == len(sections["value_picks"]) == expected

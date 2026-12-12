@@ -1290,8 +1290,14 @@ def value_level_ok(card: dict[str, Any]) -> bool:
 def value_serve_return_ok(card: dict[str, Any]) -> bool:
     """Owner-gated VALUE filter (default OFF): publish only the side with the
     better pre-match serve+return quality. Missing stats never pass when ON."""
-    if str(os.environ.get(ENV_VALUE_SERVE_RETURN, "")).strip().lower() not in {"1", "true", "yes", "on"}:
-        return True
+    return not _value_sr_enabled() or _value_sr_passes(card)
+
+
+def _value_sr_enabled() -> bool:
+    return os.environ.get(ENV_VALUE_SERVE_RETURN, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _value_sr_passes(card: dict[str, Any]) -> bool:
     edge = _number(card.get("serve_return_edge"))
     try:
         minimum = float(os.environ.get("TBT_VALUE_SERVE_RETURN_MIN", "0.06"))
@@ -1460,6 +1466,11 @@ def select_market_sections(
     )
 
     value_qualified: list[dict[str, Any]] = []
+    sr_enabled = _value_sr_enabled()
+    gates = {"serve_return_enabled": sr_enabled, "after_guards_and_thresholds": 0,
+             "competition_rejected": 0, "eligible_sr_off": 0, "eligible_sr_on": 0,
+             "missing_sr": 0}
+    value_audit["selector"] = gates
     prime_core: list[dict[str, Any]] = []
     prime_fallback: list[dict[str, Any]] = []
     top_core: list[dict[str, Any]] = []
@@ -1498,10 +1509,17 @@ def select_market_sections(
                 min_surface_matches=value_min_surface_matches,
             )
             and _is_close_odds_value(card)
-            and value_serve_return_ok(card)
-            and value_level_ok(card)
         ):
-            value_qualified.append(card)
+            gates["after_guards_and_thresholds"] += 1
+            if not value_level_ok(card):
+                gates["competition_rejected"] += 1
+            else:
+                gates["eligible_sr_off"] += 1
+                passes_sr = _value_sr_passes(card)
+                gates["eligible_sr_on"] += int(passes_sr)
+                gates["missing_sr"] += int(_number(card.get("serve_return_edge")) is None)
+                if not sr_enabled or passes_sr:
+                    value_qualified.append(card)
 
         # LOCKS/ACCA (legacy key: prime): restore the pre-#1753 universe.
         # #1753 limited ACCA to ATP/WTA main tour by mistake (its comment
@@ -1547,6 +1565,7 @@ def select_market_sections(
         min(_surface_samples(card)),
         min(_overall_samples(card)),
     )
+    gates["before_exclusivity"] = len(value_qualified)
     value_qualified.sort(key=rank, reverse=True)
 
     # VALUE retains exclusive priority. TOP ranks the remaining full priced slate.
