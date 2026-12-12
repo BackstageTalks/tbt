@@ -65,20 +65,9 @@ jobs:
           python -m unittest discover -s tests -p 'test_propline_nightly_closeout.py' -v
           python -m unittest discover -s tests -p 'test_propline_extra.py' -v
           python -m unittest discover -s tests -p 'test_propline_nightly_cdb.py' -v
-      - name: Read current canonical 2026 gaps (no provider requests)
-        if: inputs.board_run == ''
-        run: python scripts/propline_nightly_cdb.py plan
-      - name: Collect gap-targeted historical stats and remaining nightly odds
-        if: inputs.board_run == ''
-        run: python scripts/propline_nightly_closeout.py
-      - name: Strict exact-link additive CDB import and persisted readback
-        if: inputs.board_run == ''
-        run: python scripts/propline_nightly_cdb.py publish
-      - name: Capture independent evening ace details from the private board
-        if: vars.PROPL_EXTRA_DISABLED != 'true'
+      - name: Authorized private historical score capture only
+        if: inputs.board_run == '49031696483' && github.ref == 'refs/heads/codex/propline-score-pilot-1212'
         env:
-          BOARD_RUN: ${{ inputs.board_run }}
           PROPL_B: ${{ secrets.PROPL_B }}
           PROPL_M: ${{ secrets.PROPL_M }}
-        run: python scripts/propline_evening_extra.py
-      # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
+        run: python scripts/propline_score_pilot.py
