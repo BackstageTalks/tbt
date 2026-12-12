@@ -782,3 +782,26 @@ def test_locks_not_empty_off_season_with_only_lower_divisions():
     high = row("ch-high", .90, 1.50, 3.50, depth=1.0)
     high.update(competition="Challenger", tour="ATP", tournament="ATP Challenger 75")
     assert select_market_sections([high])["prime_picks"] == []
+
+
+def test_private_shadow_2266(monkeypatch):
+    from copy import deepcopy
+    from tbt.services.value_shadow_2266 import capture
+    monkeypatch.setenv("TBT_VALUE_SERVE_RETURN", "true")
+    monkeypatch.setenv("TBT_VALUE_LEVELS", "ATP,ITF-M")
+    cards = [dict(row(str(i), .70, 1.90, 2.05), serve_return_edge=e)
+             for i, e in enumerate([None, -.09, .07])]
+    cards.append(dict(row("w", .70, 1.90, 2.05), tour="WTA", competition="WTA"))
+    live = select_market_sections(cards)["value_picks"]
+    saved = deepcopy((cards, live))
+    args = dict(now=datetime(2026, 9, 7, 8, tzinfo=timezone.utc), day="2026-09-07")
+    batch = capture({"snapshots": []}, cards, live, **args)
+    assert [r["variant"] for r in batch["rows"]] == ["live"] + ["shadow_2266"] * 3
+    assert {r["event_id"] for r in batch["rows"]} == {"0", "1", "2"}
+    assert all(r["edge"] and r["competition"] == "ATP" for r in batch["rows"])
+    assert capture({"snapshots": [{"shadow_2266": batch}]}, cards, live, **args) is None
+    assert (cards, live) == saved
+    assert select_market_sections(cards)["value_picks"] == live
+    for hour in (6, 12):
+        args["now"] = args["now"].replace(hour=hour)
+        assert capture({"snapshots": []}, cards, live, **args) is None
