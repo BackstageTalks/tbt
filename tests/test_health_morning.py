@@ -91,10 +91,33 @@ def test_health_schedule_is_external_and_storage_fallback_is_configured():
     assert "workflow_dispatch:" in health_yml
     assert "github.ref == 'refs/heads/main'" in health_yml
     assert 'secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING' in health_yml
-    assert 'python -m pip install -r api/requirements.txt' in health_yml
+    assert 'python -m pip install -r api/requirements.txt' not in health_yml
+    assert 'api/requirements-runtime.lock azure-storage-blob' in health_yml
+    assert 'continue-on-error: true' in health_yml
     assert "azure-storage-blob" in (root / "api/requirements.txt").read_text(encoding="utf-8")
     dispatch = match_yml.split("name: Dispatch daily morning health check", 1)[1].split("      - name:", 1)[0]
     assert 'date -u +%H' in dispatch and '!= "06"' in dispatch
     assert "gh workflow run health-morning.yml" in dispatch
     assert "event=workflow_dispatch -f branch=main" in dispatch
     assert "already dispatched today" in dispatch
+
+
+def test_zero_alert_requires_complete_current_evidence_and_respects_recovery():
+    day = "2026-12-12"
+    jobs = [{"name": health.SHADOW, "conclusion": "success"}]
+    keys = ("top_daily_picks", "prime_picks", "value_picks", "ace_picks", "sg_picks", "doubles_picks")
+    counts = dict.fromkeys(keys, 0)
+    counts.update(upcoming=25, results=100)
+
+    def report(values, stale=False):
+        return _run_line("BLINQ_SERVING_READBACK " + json.dumps(dict(
+            target_offer_day=day, betting_day=day, status="verified", stale=stale, visible_counts=values)), "deploy")
+
+    empty = report(counts)
+    live = report(dict(counts, top_daily_picks=1))
+    assert any("0 tipov" in e for e in health.morning_findings(empty, jobs, day))
+    for msg in (report(counts, True), report({}), report(dict(counts, sg_picks=False)),
+                report(dict(counts, ace_picks=1))):
+        assert not any("0 tipov" in e for e in health.morning_findings(msg, jobs, day))
+    assert not health.morning_findings(empty + "\n" + live, jobs, day)
+    assert any("0 tipov" in e for e in health.morning_findings(live + "\n" + empty, jobs, day))
