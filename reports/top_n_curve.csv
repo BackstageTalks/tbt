@@ -1,0 +1,854 @@
+scope,split,category,variant,N,ci_low,ci_high,n_days,n_selected,n_picks,hit_rate,n_priced,avg_odds,roi,market,level,has_odds
+issued_winner_pool,development,all_winners,isotonic,3,0.8770491803278688,0.9624130288407585,50,150,128,0.921875,0,,,all,all,all
+issued_winner_pool,development,all_winners,isotonic,5,0.8530805687203792,0.9439252336448598,48,240,211,0.9004739336492891,0,,,all,all,all
+issued_winner_pool,development,all_winners,isotonic,10,0.8052782012195122,0.8894182546257939,47,470,416,0.8485576923076923,0,,,all,all,all
+issued_winner_pool,development,all_winners,isotonic,15,0.7999911347517731,0.8759168673010536,43,645,565,0.8389380530973451,0,,,all,all,all
+issued_winner_pool,development,all_winners,isotonic,20,0.7996842238147037,0.8792367224447273,38,760,667,0.8395802098950524,0,,,all,all,all
+issued_winner_pool,development,all_winners,raw,3,0.8740740740740741,0.9689922480620154,53,159,132,0.9242424242424242,0,,,all,all,all
+issued_winner_pool,development,all_winners,raw,5,0.869560321190756,0.9511111111111111,51,255,217,0.9124423963133641,0,,,all,all,all
+issued_winner_pool,development,all_winners,raw,10,0.8257918552036199,0.896866754948285,50,500,444,0.8626126126126126,0,,,all,all,all
+issued_winner_pool,development,all_winners,raw,15,0.8141880778805121,0.8918121182899389,46,690,606,0.8531353135313532,0,,,all,all,all
+issued_winner_pool,development,all_winners,raw,20,0.8129340225298753,0.8857969123935815,41,820,720,0.85,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,isotonic,3,0.8333333333333334,0.9787234042553191,22,66,47,0.9148936170212766,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,isotonic,5,0.8227631350788972,0.9605263157894737,22,110,76,0.8947368421052632,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,isotonic,10,0.7751937984496124,0.9394004702194357,19,190,127,0.8661417322834646,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,isotonic,15,0.8515625,0.9375,13,195,134,0.8955223880597015,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,isotonic,20,0.831459041024301,0.9202127659574468,13,260,182,0.8791208791208791,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,raw,3,0.8695652173913043,1.0,22,66,47,0.9361702127659575,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,raw,5,0.8441558441558441,0.9863013698630136,22,110,75,0.92,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,raw,10,0.7894634046052632,0.9586861536377185,19,190,129,0.8837209302325582,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,raw,15,0.8270602687821916,0.9642920466058764,13,195,135,0.9037037037037037,0,,,all,all,all
+issued_winner_pool,holdout,all_winners,raw,20,0.8342023172905526,0.9456521739130435,13,260,182,0.8901098901098901,0,,,all,all,all
+published_only,holdout,LOCKS,isotonic,3,1.0,1.0,4,12,12,1.0,12,1.0882024137806636,0.08820241378066378,all,all,all
+published_only,holdout,LOCKS,isotonic,5,1.0,1.0,4,20,19,1.0,19,1.0995365524037366,0.09953655240373661,all,all,all
+published_only,holdout,LOCKS,isotonic,10,0.8421052631578947,1.0,4,40,36,0.9166666666666666,36,1.1450368620931535,0.03014340971220138,all,all,all
+published_only,holdout,LOCKS,isotonic,15,0.9166666666666666,0.9285714285714286,3,45,40,0.925,40,1.1218019816738818,0.03400436262626263,all,all,all
+published_only,holdout,LOCKS,isotonic,20,0.8421052631578947,0.9411764705882353,2,40,36,0.8888888888888888,36,1.1433326052589385,0.007946004729838078,all,all,all
+published_only,holdout,LOCKS,production_order,3,1.0,1.0,4,12,12,1.0,12,1.0634274633838385,0.06342746338383837,all,all,all
+published_only,holdout,LOCKS,production_order,5,1.0,1.0,4,20,20,1.0,20,1.078149731998557,0.07814973199855699,all,all,all
+published_only,holdout,LOCKS,production_order,10,0.8,0.9743589743589743,4,40,39,0.8717948717948718,39,1.1212166203611205,-0.03472049807599806,all,all,all
+published_only,holdout,LOCKS,production_order,15,0.8571428571428571,1.0,3,45,42,0.9047619047619048,42,1.0977649258572115,-0.009236207929636484,all,all,all
+published_only,holdout,LOCKS,production_order,20,0.8823529411764706,0.8947368421052632,2,40,36,0.8888888888888888,36,1.1202135254930254,-0.01170085281385279,all,all,all
+published_only,holdout,LOCKS,raw,3,1.0,1.0,4,12,11,1.0,11,1.0777325574576937,0.07773255745769382,all,all,all
+published_only,holdout,LOCKS,raw,5,1.0,1.0,4,20,19,1.0,19,1.0906108290043288,0.090610829004329,all,all,all
+published_only,holdout,LOCKS,raw,10,0.8947368421052632,1.0,4,40,36,0.9444444444444444,36,1.1471152787598207,0.07251210415664583,all,all,all
+published_only,holdout,LOCKS,raw,15,0.9166666666666666,0.9285714285714286,3,45,40,0.925,40,1.118825791197691,0.03102817215007216,all,all,all
+published_only,holdout,LOCKS,raw,20,0.7894736842105263,0.9411764705882353,2,40,36,0.8611111111111112,36,1.1514113636764471,-0.02530315351932018,all,all,all
+published_only,holdout,TOP,isotonic,3,0.3333333333333333,1.0,2,6,6,0.6666666666666666,6,1.554151404151404,0.04304029304029303,all,all,all
+published_only,holdout,TOP,production_order,3,0.3333333333333333,1.0,2,6,6,0.6666666666666666,6,1.5404761904761903,0.029365079365079334,all,all,all
+published_only,holdout,TOP,raw,3,0.3333333333333333,1.0,2,6,6,0.6666666666666666,6,1.554151404151404,0.04304029304029303,all,all,all
+published_only,holdout,stat,isotonic,3,0.5,1.0,3,9,5,0.8,0,,,all,all,all
+published_only,holdout,stat,isotonic,5,0.6666666666666666,1.0,3,15,8,0.875,0,,,all,all,all
+published_only,holdout,stat,isotonic,10,,,1,10,0,,0,,,all,all,all
+published_only,holdout,stat,production_order,3,1.0,1.0,3,9,5,1.0,0,,,all,all,all
+published_only,holdout,stat,production_order,5,0.8,1.0,3,15,9,0.8888888888888888,0,,,all,all,all
+published_only,holdout,stat,production_order,10,,,1,10,0,,0,,,all,all,all
+published_only,holdout,stat,raw,3,0.0,1.0,3,9,4,0.75,0,,,all,all,all
+published_only,holdout,stat,raw,5,0.6666666666666666,1.0,3,15,8,0.875,0,,,all,all,all
+published_only,holdout,stat,raw,10,,,1,10,0,,0,,,all,all,all
+selector_snapshot,development,all_winners,blend,3,0.6666666666666666,0.9583333333333334,8,24,24,0.8333333333333334,24,1.1237418750000001,-0.08291279166666664,all,all,all
+selector_snapshot,development,all_winners,blend,5,0.6,0.95,8,40,40,0.8,40,1.162233886111111,-0.08844144999999999,all,all,all
+selector_snapshot,development,all_winners,blend,10,0.7391304347826086,0.927536231884058,7,70,69,0.8405797101449275,69,1.221857209746775,0.022732485109093797,all,all,all
+selector_snapshot,development,all_winners,blend,15,0.6588235294117647,0.8314606741573034,6,90,87,0.7471264367816092,87,1.2448824967905656,-0.10024720853858786,all,all,all
+selector_snapshot,development,all_winners,blend,20,0.7027027027027027,0.8961038961038961,4,80,75,0.7733333333333333,75,1.1857611955363154,-0.09898614560846562,all,all,all
+selector_snapshot,development,all_winners,isotonic,3,0.9013732394366197,1.0,28,84,72,0.9583333333333334,2,1.034994,0.03499399999999997,all,all,all
+selector_snapshot,development,all_winners,isotonic,5,0.8666666666666667,0.9745816123059392,27,135,121,0.9256198347107438,6,1.1215401666666667,-0.11665733333333332,all,all,all
+selector_snapshot,development,all_winners,isotonic,10,0.8577581698167652,0.943089430894309,27,270,239,0.9037656903765691,15,1.1207195333333333,-0.04789279999999999,all,all,all
+selector_snapshot,development,all_winners,isotonic,15,0.8422498146775389,0.9318847367018126,27,405,363,0.8898071625344353,22,1.155534681818182,-0.08764736363636363,all,all,all
+selector_snapshot,development,all_winners,isotonic,20,0.8369863748002027,0.9237122386182423,26,520,465,0.8838709677419355,33,1.154288696969697,-0.04510190909090909,all,all,all
+selector_snapshot,development,all_winners,raw,3,0.8888888888888888,0.987012987012987,28,84,73,0.9452054794520548,3,1.0166666666666668,0.01666666666666668,all,all,all
+selector_snapshot,development,all_winners,raw,5,0.8951506791171477,0.9831932773109243,27,135,121,0.9421487603305785,8,1.0689606249999999,-0.1096875,all,all,all
+selector_snapshot,development,all_winners,raw,10,0.8625,0.950207468879668,27,270,243,0.9094650205761317,20,1.1031206500000004,0.03166140000000002,all,all,all
+selector_snapshot,development,all_winners,raw,15,0.8614881937959555,0.9424673279798457,27,405,357,0.9047619047619048,28,1.1000060357142858,0.04896371428571431,all,all,all
+selector_snapshot,development,all_winners,raw,20,0.849670310602117,0.9279737002073947,26,520,465,0.8924731182795699,42,1.1329439285714287,-0.05705345238095236,all,all,all
+selector_snapshot,holdout,all_winners,blend,3,0.7714285714285715,1.0,18,54,38,0.8947368421052632,38,1.109576022100706,-0.02714386135794031,all,all,all
+selector_snapshot,holdout,all_winners,blend,5,0.8474250325945241,0.9838773681515617,18,90,64,0.921875,64,1.1394172879238815,0.041052357120310246,all,all,all
+selector_snapshot,holdout,all_winners,blend,10,0.8691588785046729,0.9541388657214345,15,150,105,0.9142857142857143,105,1.1386476225726654,0.03778622665429809,all,all,all
+selector_snapshot,holdout,all_winners,blend,15,0.8208767314506604,0.9142857142857143,13,195,139,0.8705035971223022,139,1.1758416853633975,-0.003899698843522577,all,all,all
+selector_snapshot,holdout,all_winners,blend,20,0.7951769812167926,0.9161676646706587,12,240,167,0.8562874251497006,167,1.17672413521874,-0.007554603438145351,all,all,all
+selector_snapshot,holdout,all_winners,isotonic,3,1.0,1.0,20,60,38,1.0,8,1.0478223787878789,0.04782237878787879,all,all,all
+selector_snapshot,holdout,all_winners,isotonic,5,1.0,1.0,20,100,62,1.0,12,1.0675900025252527,0.06759000252525253,all,all,all
+selector_snapshot,holdout,all_winners,isotonic,10,0.8818764179901241,0.9777777777777777,18,180,127,0.937007874015748,35,1.1547173636775923,0.09969090653473511,all,all,all
+selector_snapshot,holdout,all_winners,isotonic,15,0.8539157914020518,0.9627659574468085,17,255,183,0.9180327868852459,49,1.1570369097535118,0.1290561240392261,all,all,all
+selector_snapshot,holdout,all_winners,isotonic,20,0.8333333333333334,0.9234123692751532,17,340,238,0.8823529411764706,68,1.1854930671844495,0.09178200731049996,all,all,all
+selector_snapshot,holdout,all_winners,raw,3,1.0,1.0,20,60,38,1.0,7,1.1158012857142858,0.11580128571428573,all,all,all
+selector_snapshot,holdout,all_winners,raw,5,0.9482758620689655,1.0,20,100,63,0.9841269841269841,12,1.1430979166666666,0.14309791666666669,all,all,all
+selector_snapshot,holdout,all_winners,raw,10,0.8818764179901241,0.9777777777777777,18,180,127,0.937007874015748,35,1.1554224620902909,0.10039600494743353,all,all,all
+selector_snapshot,holdout,all_winners,raw,15,0.8539325842696629,0.9619565217391305,17,255,182,0.9175824175824175,50,1.1442254143867243,0.11680424438672439,all,all,all
+selector_snapshot,holdout,all_winners,raw,20,0.8361344537815126,0.9273504273504274,17,340,239,0.8870292887029289,69,1.1800291106091978,0.06738632696530523,all,all,all
+snapshot_selected,development,LOCKS,isotonic,3,0.8148148148148148,1.0,9,27,26,0.9230769230769231,26,1.145565371794872,0.05197564102564105,all,all,all
+snapshot_selected,development,LOCKS,isotonic,5,0.8233957219251337,1.0,7,35,33,0.9090909090909091,33,1.1875218518518516,0.05926965656565658,all,all,all
+snapshot_selected,development,LOCKS,isotonic,10,0.6896551724137931,1.0,4,40,34,0.8823529411764706,34,1.1433214705882353,-0.009264411764705879,all,all,all
+snapshot_selected,development,LOCKS,isotonic,15,0.7857142857142857,0.7857142857142857,1,15,14,0.7857142857142857,14,1.2164319489795918,-0.06268890816326533,all,all,all
+snapshot_selected,development,LOCKS,raw,3,0.8148148148148148,1.0,9,27,26,0.9230769230769231,26,1.1378038717948717,0.04421414102564106,all,all,all
+snapshot_selected,development,LOCKS,raw,5,0.8529411764705882,1.0,7,35,32,0.9375,32,1.1874444097222223,0.10032322222222223,all,all,all
+snapshot_selected,development,LOCKS,raw,10,0.7,1.0,4,40,34,0.9117647058823529,34,1.1460364117647062,0.031912058823529404,all,all,all
+snapshot_selected,development,LOCKS,raw,15,0.7857142857142857,0.7857142857142857,1,15,14,0.7857142857142857,14,1.2164319489795918,-0.06268890816326533,all,all,all
+snapshot_selected,development,TOP,isotonic,3,0.0,0.0,1,3,2,0.0,2,1.505102,-1.0,all,all,all
+snapshot_selected,development,TOP,raw,3,0.0,0.0,1,3,2,0.0,2,1.505102,-1.0,all,all,all
+snapshot_selected,holdout,LOCKS,isotonic,3,0.7777777777777778,1.0,6,18,18,0.8888888888888888,18,1.1021489883758215,-0.02292237670354337,all,all,all
+snapshot_selected,holdout,LOCKS,isotonic,5,0.8620689655172413,1.0,6,30,29,0.9310344827586207,29,1.1093316153903567,0.03170111292730258,all,all,all
+snapshot_selected,holdout,LOCKS,isotonic,10,0.7894736842105263,0.9629629629629629,6,60,57,0.8771929824561403,57,1.147298395724159,-0.007425584225715797,all,all,all
+snapshot_selected,holdout,LOCKS,isotonic,15,0.7945205479452054,0.9571428571428572,5,75,69,0.8840579710144928,69,1.178643822876801,0.029196668977560288,all,all,all
+snapshot_selected,holdout,LOCKS,isotonic,20,0.8421052631578947,1.0,3,60,54,0.9259259259259259,54,1.1402775649083425,0.050019831222275685,all,all,all
+snapshot_selected,holdout,LOCKS,raw,3,0.8333333333333334,1.0,6,18,18,0.9444444444444444,18,1.101619887846721,0.036072332291165625,all,all,all
+snapshot_selected,holdout,LOCKS,raw,5,0.8620689655172413,1.0,6,30,29,0.9310344827586207,29,1.1045439717121959,0.026913469249141654,all,all,all
+snapshot_selected,holdout,LOCKS,raw,10,0.8103448275862069,0.9649122807017544,6,60,57,0.8947368421052632,57,1.1458190192526774,0.016541530530872636,all,all,all
+snapshot_selected,holdout,LOCKS,raw,15,0.7945205479452054,0.9571428571428572,5,75,70,0.8857142857142857,70,1.179663196835704,0.032351002277880854,all,all,all
+snapshot_selected,holdout,LOCKS,raw,20,0.8421052631578947,1.0,3,60,54,0.9259259259259259,54,1.1422595587355031,0.04759802875313987,all,all,all
+snapshot_selected,holdout,TOP,isotonic,3,0.2,0.8333333333333334,4,12,11,0.5454545454545454,11,1.5430188784548784,-0.15531135531135531,all,all,all
+snapshot_selected,holdout,TOP,isotonic,5,0.4,0.6,3,15,14,0.5,14,1.5463855813710101,-0.22679225536368394,all,all,all
+snapshot_selected,holdout,TOP,raw,3,0.2,0.8333333333333334,4,12,11,0.5454545454545454,11,1.546482081918082,-0.15531135531135531,all,all,all
+snapshot_selected,holdout,TOP,raw,5,0.4,0.6,3,15,14,0.5,14,1.5463855813710101,-0.22679225536368394,all,all,all
+issued_winner_pool,development,all_winners,isotonic,3,,,50,150,128,0.921875,0,,,match_winner,all,all
+issued_winner_pool,development,all_winners,isotonic,5,,,48,240,211,0.9004739336492891,0,,,match_winner,all,all
+issued_winner_pool,development,all_winners,isotonic,10,,,47,470,416,0.8485576923076923,0,,,match_winner,all,all
+issued_winner_pool,development,all_winners,isotonic,15,,,43,645,565,0.8389380530973451,0,,,match_winner,all,all
+issued_winner_pool,development,all_winners,isotonic,20,,,38,760,667,0.8395802098950524,0,,,match_winner,all,all
+issued_winner_pool,development,all_winners,raw,3,,,53,159,132,0.9242424242424242,0,,,match_winner,all,all
+issued_winner_pool,development,all_winners,raw,5,,,51,255,217,0.9124423963133641,0,,,match_winner,all,all
+issued_winner_pool,development,all_winners,raw,10,,,50,500,444,0.8626126126126126,0,,,match_winner,all,all
+issued_winner_pool,development,all_winners,raw,15,,,46,690,606,0.8531353135313532,0,,,match_winner,all,all
+issued_winner_pool,development,all_winners,raw,20,,,41,820,720,0.85,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,isotonic,3,,,22,66,47,0.9148936170212766,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,isotonic,5,,,22,110,76,0.8947368421052632,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,19,190,127,0.8661417322834646,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,13,195,134,0.8955223880597015,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,13,260,182,0.8791208791208791,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,raw,3,,,22,66,47,0.9361702127659575,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,raw,5,,,22,110,75,0.92,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,raw,10,,,19,190,129,0.8837209302325582,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,raw,15,,,13,195,135,0.9037037037037037,0,,,match_winner,all,all
+issued_winner_pool,holdout,all_winners,raw,20,,,13,260,182,0.8901098901098901,0,,,match_winner,all,all
+published_only,holdout,LOCKS,isotonic,3,,,4,12,12,1.0,12,1.0882024137806636,0.08820241378066378,match_winner,all,all
+published_only,holdout,LOCKS,isotonic,5,,,4,20,19,1.0,19,1.0995365524037366,0.09953655240373661,match_winner,all,all
+published_only,holdout,LOCKS,isotonic,10,,,4,40,36,0.9166666666666666,36,1.1450368620931535,0.03014340971220138,match_winner,all,all
+published_only,holdout,LOCKS,isotonic,15,,,3,45,40,0.925,40,1.1218019816738818,0.03400436262626263,match_winner,all,all
+published_only,holdout,LOCKS,isotonic,20,,,2,40,36,0.8888888888888888,36,1.1433326052589385,0.007946004729838078,match_winner,all,all
+published_only,holdout,LOCKS,production_order,3,,,4,12,12,1.0,12,1.0634274633838385,0.06342746338383837,match_winner,all,all
+published_only,holdout,LOCKS,production_order,5,,,4,20,20,1.0,20,1.078149731998557,0.07814973199855699,match_winner,all,all
+published_only,holdout,LOCKS,production_order,10,,,4,40,39,0.8717948717948718,39,1.1212166203611205,-0.03472049807599806,match_winner,all,all
+published_only,holdout,LOCKS,production_order,15,,,3,45,42,0.9047619047619048,42,1.0977649258572115,-0.009236207929636484,match_winner,all,all
+published_only,holdout,LOCKS,production_order,20,,,2,40,36,0.8888888888888888,36,1.1202135254930254,-0.01170085281385279,match_winner,all,all
+published_only,holdout,LOCKS,raw,3,,,4,12,11,1.0,11,1.0777325574576937,0.07773255745769382,match_winner,all,all
+published_only,holdout,LOCKS,raw,5,,,4,20,19,1.0,19,1.0906108290043288,0.090610829004329,match_winner,all,all
+published_only,holdout,LOCKS,raw,10,,,4,40,36,0.9444444444444444,36,1.1471152787598207,0.07251210415664583,match_winner,all,all
+published_only,holdout,LOCKS,raw,15,,,3,45,40,0.925,40,1.118825791197691,0.03102817215007216,match_winner,all,all
+published_only,holdout,LOCKS,raw,20,,,2,40,36,0.8611111111111112,36,1.1514113636764471,-0.02530315351932018,match_winner,all,all
+published_only,holdout,TOP,isotonic,3,,,2,6,6,0.6666666666666666,6,1.554151404151404,0.04304029304029303,match_winner,all,all
+published_only,holdout,TOP,production_order,3,,,2,6,6,0.6666666666666666,6,1.5404761904761903,0.029365079365079334,match_winner,all,all
+published_only,holdout,TOP,raw,3,,,2,6,6,0.6666666666666666,6,1.554151404151404,0.04304029304029303,match_winner,all,all
+published_only,holdout,stat,isotonic,3,,,3,9,5,0.8,0,,,aces,all,all
+published_only,holdout,stat,isotonic,5,,,3,15,8,0.875,0,,,aces,all,all
+published_only,holdout,stat,isotonic,10,,,1,10,0,,0,,,aces,all,all
+published_only,holdout,stat,production_order,3,,,3,9,5,1.0,0,,,aces,all,all
+published_only,holdout,stat,production_order,5,,,3,15,9,0.8888888888888888,0,,,aces,all,all
+published_only,holdout,stat,production_order,10,,,1,10,0,,0,,,aces,all,all
+published_only,holdout,stat,raw,3,,,3,9,4,0.75,0,,,aces,all,all
+published_only,holdout,stat,raw,5,,,3,15,8,0.875,0,,,aces,all,all
+published_only,holdout,stat,raw,10,,,1,10,0,,0,,,aces,all,all
+selector_snapshot,development,all_winners,blend,3,,,8,24,24,0.8333333333333334,24,1.1237418750000001,-0.08291279166666664,match_winner,all,all
+selector_snapshot,development,all_winners,blend,5,,,8,40,40,0.8,40,1.162233886111111,-0.08844144999999999,match_winner,all,all
+selector_snapshot,development,all_winners,blend,10,,,7,70,69,0.8405797101449275,69,1.221857209746775,0.022732485109093797,match_winner,all,all
+selector_snapshot,development,all_winners,blend,15,,,6,90,87,0.7471264367816092,87,1.2448824967905656,-0.10024720853858786,match_winner,all,all
+selector_snapshot,development,all_winners,blend,20,,,4,80,75,0.7733333333333333,75,1.1857611955363154,-0.09898614560846562,match_winner,all,all
+selector_snapshot,development,all_winners,isotonic,3,,,28,84,72,0.9583333333333334,2,1.034994,0.03499399999999997,match_winner,all,all
+selector_snapshot,development,all_winners,isotonic,5,,,27,135,121,0.9256198347107438,6,1.1215401666666667,-0.11665733333333332,match_winner,all,all
+selector_snapshot,development,all_winners,isotonic,10,,,27,270,239,0.9037656903765691,15,1.1207195333333333,-0.04789279999999999,match_winner,all,all
+selector_snapshot,development,all_winners,isotonic,15,,,27,405,363,0.8898071625344353,22,1.155534681818182,-0.08764736363636363,match_winner,all,all
+selector_snapshot,development,all_winners,isotonic,20,,,26,520,465,0.8838709677419355,33,1.154288696969697,-0.04510190909090909,match_winner,all,all
+selector_snapshot,development,all_winners,raw,3,,,28,84,73,0.9452054794520548,3,1.0166666666666668,0.01666666666666668,match_winner,all,all
+selector_snapshot,development,all_winners,raw,5,,,27,135,121,0.9421487603305785,8,1.0689606249999999,-0.1096875,match_winner,all,all
+selector_snapshot,development,all_winners,raw,10,,,27,270,243,0.9094650205761317,20,1.1031206500000004,0.03166140000000002,match_winner,all,all
+selector_snapshot,development,all_winners,raw,15,,,27,405,357,0.9047619047619048,28,1.1000060357142858,0.04896371428571431,match_winner,all,all
+selector_snapshot,development,all_winners,raw,20,,,26,520,465,0.8924731182795699,42,1.1329439285714287,-0.05705345238095236,match_winner,all,all
+selector_snapshot,holdout,all_winners,blend,3,,,18,54,38,0.8947368421052632,38,1.109576022100706,-0.02714386135794031,match_winner,all,all
+selector_snapshot,holdout,all_winners,blend,5,,,18,90,64,0.921875,64,1.1394172879238815,0.041052357120310246,match_winner,all,all
+selector_snapshot,holdout,all_winners,blend,10,,,15,150,105,0.9142857142857143,105,1.1386476225726654,0.03778622665429809,match_winner,all,all
+selector_snapshot,holdout,all_winners,blend,15,,,13,195,139,0.8705035971223022,139,1.1758416853633975,-0.003899698843522577,match_winner,all,all
+selector_snapshot,holdout,all_winners,blend,20,,,12,240,167,0.8562874251497006,167,1.17672413521874,-0.007554603438145351,match_winner,all,all
+selector_snapshot,holdout,all_winners,isotonic,3,,,20,60,38,1.0,8,1.0478223787878789,0.04782237878787879,match_winner,all,all
+selector_snapshot,holdout,all_winners,isotonic,5,,,20,100,62,1.0,12,1.0675900025252527,0.06759000252525253,match_winner,all,all
+selector_snapshot,holdout,all_winners,isotonic,10,,,18,180,127,0.937007874015748,35,1.1547173636775923,0.09969090653473511,match_winner,all,all
+selector_snapshot,holdout,all_winners,isotonic,15,,,17,255,183,0.9180327868852459,49,1.1570369097535118,0.1290561240392261,match_winner,all,all
+selector_snapshot,holdout,all_winners,isotonic,20,,,17,340,238,0.8823529411764706,68,1.1854930671844495,0.09178200731049996,match_winner,all,all
+selector_snapshot,holdout,all_winners,raw,3,,,20,60,38,1.0,7,1.1158012857142858,0.11580128571428573,match_winner,all,all
+selector_snapshot,holdout,all_winners,raw,5,,,20,100,63,0.9841269841269841,12,1.1430979166666666,0.14309791666666669,match_winner,all,all
+selector_snapshot,holdout,all_winners,raw,10,,,18,180,127,0.937007874015748,35,1.1554224620902909,0.10039600494743353,match_winner,all,all
+selector_snapshot,holdout,all_winners,raw,15,,,17,255,182,0.9175824175824175,50,1.1442254143867243,0.11680424438672439,match_winner,all,all
+selector_snapshot,holdout,all_winners,raw,20,,,17,340,239,0.8870292887029289,69,1.1800291106091978,0.06738632696530523,match_winner,all,all
+snapshot_selected,development,LOCKS,isotonic,3,,,9,27,26,0.9230769230769231,26,1.145565371794872,0.05197564102564105,match_winner,all,all
+snapshot_selected,development,LOCKS,isotonic,5,,,7,35,33,0.9090909090909091,33,1.1875218518518516,0.05926965656565658,match_winner,all,all
+snapshot_selected,development,LOCKS,isotonic,10,,,4,40,34,0.8823529411764706,34,1.1433214705882353,-0.009264411764705879,match_winner,all,all
+snapshot_selected,development,LOCKS,isotonic,15,,,1,15,14,0.7857142857142857,14,1.2164319489795918,-0.06268890816326533,match_winner,all,all
+snapshot_selected,development,LOCKS,raw,3,,,9,27,26,0.9230769230769231,26,1.1378038717948717,0.04421414102564106,match_winner,all,all
+snapshot_selected,development,LOCKS,raw,5,,,7,35,32,0.9375,32,1.1874444097222223,0.10032322222222223,match_winner,all,all
+snapshot_selected,development,LOCKS,raw,10,,,4,40,34,0.9117647058823529,34,1.1460364117647062,0.031912058823529404,match_winner,all,all
+snapshot_selected,development,LOCKS,raw,15,,,1,15,14,0.7857142857142857,14,1.2164319489795918,-0.06268890816326533,match_winner,all,all
+snapshot_selected,development,TOP,isotonic,3,,,1,3,2,0.0,2,1.505102,-1.0,match_winner,all,all
+snapshot_selected,development,TOP,raw,3,,,1,3,2,0.0,2,1.505102,-1.0,match_winner,all,all
+snapshot_selected,holdout,LOCKS,isotonic,3,,,6,18,18,0.8888888888888888,18,1.1021489883758215,-0.02292237670354337,match_winner,all,all
+snapshot_selected,holdout,LOCKS,isotonic,5,,,6,30,29,0.9310344827586207,29,1.1093316153903567,0.03170111292730258,match_winner,all,all
+snapshot_selected,holdout,LOCKS,isotonic,10,,,6,60,57,0.8771929824561403,57,1.147298395724159,-0.007425584225715797,match_winner,all,all
+snapshot_selected,holdout,LOCKS,isotonic,15,,,5,75,69,0.8840579710144928,69,1.178643822876801,0.029196668977560288,match_winner,all,all
+snapshot_selected,holdout,LOCKS,isotonic,20,,,3,60,54,0.9259259259259259,54,1.1402775649083425,0.050019831222275685,match_winner,all,all
+snapshot_selected,holdout,LOCKS,raw,3,,,6,18,18,0.9444444444444444,18,1.101619887846721,0.036072332291165625,match_winner,all,all
+snapshot_selected,holdout,LOCKS,raw,5,,,6,30,29,0.9310344827586207,29,1.1045439717121959,0.026913469249141654,match_winner,all,all
+snapshot_selected,holdout,LOCKS,raw,10,,,6,60,57,0.8947368421052632,57,1.1458190192526774,0.016541530530872636,match_winner,all,all
+snapshot_selected,holdout,LOCKS,raw,15,,,5,75,70,0.8857142857142857,70,1.179663196835704,0.032351002277880854,match_winner,all,all
+snapshot_selected,holdout,LOCKS,raw,20,,,3,60,54,0.9259259259259259,54,1.1422595587355031,0.04759802875313987,match_winner,all,all
+snapshot_selected,holdout,TOP,isotonic,3,,,4,12,11,0.5454545454545454,11,1.5430188784548784,-0.15531135531135531,match_winner,all,all
+snapshot_selected,holdout,TOP,isotonic,5,,,3,15,14,0.5,14,1.5463855813710101,-0.22679225536368394,match_winner,all,all
+snapshot_selected,holdout,TOP,raw,3,,,4,12,11,0.5454545454545454,11,1.546482081918082,-0.15531135531135531,match_winner,all,all
+snapshot_selected,holdout,TOP,raw,5,,,3,15,14,0.5,14,1.5463855813710101,-0.22679225536368394,match_winner,all,all
+issued_winner_pool,development,all_winners,isotonic,3,,,8,9,8,0.625,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,isotonic,3,,,12,19,18,0.8888888888888888,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,isotonic,3,,,8,11,11,1.0,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,isotonic,3,,,8,11,10,1.0,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,isotonic,3,,,1,2,2,0.5,0,,,all,International,all
+issued_winner_pool,development,all_winners,isotonic,3,,,20,37,30,0.9333333333333333,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,isotonic,3,,,24,37,26,1.0,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,isotonic,3,,,5,9,8,0.875,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,isotonic,3,,,10,15,15,0.9333333333333333,0,,,all,WTA 125,all
+issued_winner_pool,development,all_winners,isotonic,5,,,10,17,16,0.75,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,isotonic,5,,,17,34,33,0.8181818181818182,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,isotonic,5,,,9,17,17,1.0,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,isotonic,5,,,11,18,17,0.9411764705882353,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,isotonic,5,,,1,3,3,0.6666666666666666,0,,,all,International,all
+issued_winner_pool,development,all_winners,isotonic,5,,,27,59,48,0.8958333333333334,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,isotonic,5,,,31,58,44,1.0,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,isotonic,5,,,6,11,10,0.9,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,isotonic,5,,,14,23,23,0.8695652173913043,0,,,all,WTA 125,all
+issued_winner_pool,development,all_winners,isotonic,10,,,16,39,36,0.75,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,isotonic,10,,,26,76,72,0.7222222222222222,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,isotonic,10,,,14,41,40,0.95,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,isotonic,10,,,15,39,35,0.8857142857142857,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,isotonic,10,,,1,5,5,0.8,0,,,all,International,all
+issued_winner_pool,development,all_winners,isotonic,10,,,31,108,93,0.8602150537634409,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,isotonic,10,,,33,94,70,0.9714285714285714,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,isotonic,10,,,9,20,17,0.8235294117647058,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,isotonic,10,,,23,48,48,0.8125,0,,,all,WTA 125,all
+issued_winner_pool,development,all_winners,isotonic,15,,,16,53,46,0.6956521739130435,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,isotonic,15,,,25,108,101,0.6831683168316832,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,isotonic,15,,,15,61,60,0.9333333333333333,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,isotonic,15,,,14,49,46,0.8913043478260869,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,isotonic,15,,,1,6,6,0.8333333333333334,0,,,all,International,all
+issued_winner_pool,development,all_winners,isotonic,15,,,30,148,120,0.8583333333333333,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,isotonic,15,,,32,140,109,0.9357798165137615,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,isotonic,15,,,10,24,21,0.9047619047619048,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,isotonic,15,,,21,56,56,0.8392857142857143,0,,,all,WTA 125,all
+issued_winner_pool,development,all_winners,isotonic,20,,,15,38,35,0.7428571428571429,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,isotonic,20,,,23,118,108,0.6944444444444444,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,isotonic,20,,,15,82,80,0.9125,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,isotonic,20,,,14,60,55,0.8545454545454545,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,isotonic,20,,,29,186,154,0.8701298701298701,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,isotonic,20,,,29,182,145,0.9172413793103448,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,isotonic,20,,,10,25,22,0.8181818181818182,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,isotonic,20,,,19,69,68,0.7941176470588235,0,,,all,WTA 125,all
+issued_winner_pool,development,all_winners,raw,3,,,7,8,7,0.5714285714285714,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,raw,3,,,12,18,18,0.8888888888888888,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,raw,3,,,8,11,11,1.0,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,raw,3,,,10,16,15,0.9333333333333333,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,raw,3,,,1,2,2,0.5,0,,,all,International,all
+issued_winner_pool,development,all_winners,raw,3,,,21,36,26,0.9615384615384616,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,raw,3,,,27,39,25,1.0,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,raw,3,,,5,8,7,0.8571428571428571,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,raw,3,,,14,21,21,0.9523809523809523,0,,,all,WTA 125,all
+issued_winner_pool,development,all_winners,raw,5,,,8,13,12,0.75,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,raw,5,,,22,34,32,0.84375,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,raw,5,,,11,22,22,1.0,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,raw,5,,,14,25,24,0.9166666666666666,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,raw,5,,,1,3,3,0.6666666666666666,0,,,all,International,all
+issued_winner_pool,development,all_winners,raw,5,,,28,56,45,0.9111111111111111,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,raw,5,,,33,66,44,1.0,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,raw,5,,,5,8,7,0.8571428571428571,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,raw,5,,,16,28,28,0.8928571428571429,0,,,all,WTA 125,all
+issued_winner_pool,development,all_winners,raw,10,,,15,35,33,0.7272727272727273,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,raw,10,,,31,81,75,0.7733333333333333,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,raw,10,,,14,44,43,0.9534883720930233,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,raw,10,,,16,40,38,0.8421052631578947,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,raw,10,,,1,6,6,0.8333333333333334,0,,,all,International,all
+issued_winner_pool,development,all_winners,raw,10,,,35,110,94,0.8617021276595744,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,raw,10,,,36,111,85,0.9647058823529412,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,raw,10,,,10,21,18,0.8888888888888888,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,raw,10,,,24,52,52,0.8461538461538461,0,,,all,WTA 125,all
+issued_winner_pool,development,all_winners,raw,15,,,17,53,47,0.723404255319149,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,raw,15,,,28,112,105,0.7142857142857143,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,raw,15,,,17,65,64,0.9375,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,raw,15,,,15,55,52,0.8653846153846154,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,raw,15,,,1,6,6,0.8333333333333334,0,,,all,International,all
+issued_winner_pool,development,all_winners,raw,15,,,32,148,124,0.8709677419354839,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,raw,15,,,35,163,125,0.952,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,raw,15,,,9,25,22,0.8636363636363636,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,raw,15,,,23,63,61,0.8524590163934426,0,,,all,WTA 125,all
+issued_winner_pool,development,all_winners,raw,20,,,15,37,34,0.7647058823529411,0,,,all,ATP,all
+issued_winner_pool,development,all_winners,raw,20,,,28,122,113,0.7168141592920354,0,,,all,Challenger,all
+issued_winner_pool,development,all_winners,raw,20,,,17,86,84,0.9404761904761905,0,,,all,ITF Men,all
+issued_winner_pool,development,all_winners,raw,20,,,15,67,63,0.8412698412698413,0,,,all,ITF Women,all
+issued_winner_pool,development,all_winners,raw,20,,,33,191,161,0.8695652173913043,0,,,all,UTR Men,all
+issued_winner_pool,development,all_winners,raw,20,,,32,211,165,0.9272727272727272,0,,,all,UTR Women,all
+issued_winner_pool,development,all_winners,raw,20,,,9,28,25,0.76,0,,,all,WTA,all
+issued_winner_pool,development,all_winners,raw,20,,,21,78,75,0.8133333333333334,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,isotonic,3,,,13,28,22,0.9090909090909091,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,isotonic,3,,,2,2,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,isotonic,3,,,4,7,7,0.8571428571428571,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,isotonic,3,,,4,6,6,1.0,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,isotonic,3,,,4,9,5,1.0,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,isotonic,3,,,4,9,6,0.8333333333333334,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,isotonic,3,,,3,5,1,1.0,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,isotonic,5,,,14,47,34,0.8823529411764706,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,isotonic,5,,,3,3,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,isotonic,5,,,5,15,15,0.9333333333333333,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,isotonic,5,,,4,7,7,1.0,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,isotonic,5,,,5,14,6,1.0,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,isotonic,5,,,5,15,10,0.8,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,isotonic,5,,,4,9,4,0.75,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,2,2,2,1.0,0,,,all,ATP,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,13,79,57,0.7894736842105263,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,3,3,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,5,28,28,0.9642857142857143,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,4,14,14,1.0,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,5,26,9,0.8888888888888888,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,4,22,11,0.8181818181818182,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,1,1,1,1.0,0,,,all,WTA,all
+issued_winner_pool,holdout,all_winners,isotonic,10,,,6,15,5,0.8,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,2,2,2,1.0,0,,,all,ATP,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,10,70,46,0.8260869565217391,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,1,1,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,5,38,38,0.9473684210526315,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,4,21,20,0.95,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,4,35,13,0.9230769230769231,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,3,22,10,0.9,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,1,1,1,1.0,0,,,all,WTA,all
+issued_winner_pool,holdout,all_winners,isotonic,15,,,3,5,4,0.75,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,2,3,3,1.0,0,,,all,ATP,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,10,98,64,0.84375,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,1,1,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,5,49,49,0.9387755102040817,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,4,30,29,0.9655172413793104,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,4,46,19,0.7894736842105263,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,3,26,13,0.7692307692307693,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,1,1,1,1.0,0,,,all,WTA,all
+issued_winner_pool,holdout,all_winners,isotonic,20,,,3,6,4,0.75,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,raw,3,,,11,26,20,0.9,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,raw,3,,,2,2,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,raw,3,,,5,10,10,1.0,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,raw,3,,,4,5,5,1.0,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,raw,3,,,4,8,4,1.0,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,raw,3,,,5,10,7,0.8571428571428571,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,raw,3,,,3,5,1,1.0,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,raw,5,,,14,48,35,0.8857142857142857,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,raw,5,,,3,3,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,raw,5,,,5,16,16,1.0,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,raw,5,,,4,6,6,1.0,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,raw,5,,,5,12,4,1.0,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,raw,5,,,5,17,11,0.9090909090909091,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,raw,5,,,4,8,3,0.6666666666666666,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,raw,10,,,2,2,2,1.0,0,,,all,ATP,all
+issued_winner_pool,holdout,all_winners,raw,10,,,13,78,55,0.8181818181818182,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,raw,10,,,3,3,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,raw,10,,,5,31,31,0.967741935483871,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,raw,10,,,4,12,12,1.0,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,raw,10,,,5,25,10,0.9,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,raw,10,,,5,23,13,0.8461538461538461,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,raw,10,,,1,1,1,1.0,0,,,all,WTA,all
+issued_winner_pool,holdout,all_winners,raw,10,,,6,15,5,0.8,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,raw,15,,,2,2,2,1.0,0,,,all,ATP,all
+issued_winner_pool,holdout,all_winners,raw,15,,,8,68,43,0.8604651162790697,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,raw,15,,,1,1,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,raw,15,,,5,40,40,0.975,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,raw,15,,,4,22,22,1.0,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,raw,15,,,4,32,10,0.9,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,raw,15,,,3,24,13,0.6923076923076923,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,raw,15,,,1,1,1,1.0,0,,,all,WTA,all
+issued_winner_pool,holdout,all_winners,raw,15,,,3,5,4,0.75,0,,,all,WTA 125,all
+issued_winner_pool,holdout,all_winners,raw,20,,,2,2,2,1.0,0,,,all,ATP,all
+issued_winner_pool,holdout,all_winners,raw,20,,,10,96,63,0.8412698412698413,0,,,all,Challenger,all
+issued_winner_pool,holdout,all_winners,raw,20,,,1,1,0,,0,,,all,Davis Cup,all
+issued_winner_pool,holdout,all_winners,raw,20,,,5,53,53,0.9245283018867925,0,,,all,ITF Men,all
+issued_winner_pool,holdout,all_winners,raw,20,,,4,29,28,1.0,0,,,all,ITF Women,all
+issued_winner_pool,holdout,all_winners,raw,20,,,4,44,16,0.9375,0,,,all,UTR Men,all
+issued_winner_pool,holdout,all_winners,raw,20,,,3,28,15,0.7333333333333333,0,,,all,UTR Women,all
+issued_winner_pool,holdout,all_winners,raw,20,,,1,1,1,1.0,0,,,all,WTA,all
+issued_winner_pool,holdout,all_winners,raw,20,,,3,6,4,0.75,0,,,all,WTA 125,all
+published_only,holdout,LOCKS,isotonic,3,,,2,3,3,1.0,3,1.1628787878787878,0.16287878787878785,all,Challenger,all
+published_only,holdout,LOCKS,isotonic,3,,,4,6,6,1.0,6,1.0553821002886004,0.05538210028860032,all,ITF Men,all
+published_only,holdout,LOCKS,isotonic,3,,,3,3,3,1.0,3,1.0791666666666666,0.07916666666666661,all,ITF Women,all
+published_only,holdout,LOCKS,isotonic,5,,,3,5,5,1.0,5,1.2037878787878789,0.2037878787878788,all,Challenger,all
+published_only,holdout,LOCKS,isotonic,5,,,4,7,7,1.0,7,1.0531846573902288,0.05318465739022885,all,ITF Men,all
+published_only,holdout,LOCKS,isotonic,5,,,4,8,7,1.0,7,1.0714232142857143,0.07142321428571423,all,ITF Women,all
+published_only,holdout,LOCKS,isotonic,10,,,4,13,12,0.9166666666666666,12,1.2312123436748437,0.11034151034151035,all,Challenger,all
+published_only,holdout,LOCKS,isotonic,10,,,4,12,12,0.9166666666666666,12,1.116639462842713,-2.7203823953806754e-05,all,ITF Men,all
+published_only,holdout,LOCKS,isotonic,10,,,4,15,12,0.9166666666666666,12,1.0872587797619047,-0.019884077380952398,all,ITF Women,all
+published_only,holdout,LOCKS,isotonic,15,,,3,12,11,0.9090909090909091,11,1.1712252394070577,0.06732913551095368,all,Challenger,all
+published_only,holdout,LOCKS,isotonic,15,,,3,14,14,1.0,14,1.0860849239332098,0.08608492393320967,all,ITF Men,all
+published_only,holdout,LOCKS,isotonic,15,,,3,19,15,0.8666666666666667,15,1.1188941798941798,-0.03904232804232805,all,ITF Women,all
+published_only,holdout,LOCKS,isotonic,20,,,2,12,11,0.9090909090909091,11,1.1721763085399448,0.0585399449035813,all,Challenger,all
+published_only,holdout,LOCKS,isotonic,20,,,2,10,10,1.0,10,1.1075251696969697,0.10752516969696972,all,ITF Men,all
+published_only,holdout,LOCKS,isotonic,20,,,2,18,15,0.8,15,1.1460521798941798,-0.09554232804232804,all,ITF Women,all
+published_only,holdout,LOCKS,production_order,3,,,1,1,1,1.0,1,1.0303030303030303,0.030303030303030276,all,Challenger,all
+published_only,holdout,LOCKS,production_order,3,,,4,5,5,1.0,5,1.0501728060606061,0.050172806060606104,all,ITF Men,all
+published_only,holdout,LOCKS,production_order,3,,,4,6,6,1.0,6,1.07999375,0.07999374999999993,all,ITF Women,all
+published_only,holdout,LOCKS,production_order,5,,,2,3,3,1.0,3,1.1008417508417507,0.10084175084175089,all,Challenger,all
+published_only,holdout,LOCKS,production_order,5,,,4,8,8,1.0,8,1.083813360930736,0.08381336093073594,all,ITF Men,all
+published_only,holdout,LOCKS,production_order,5,,,4,9,9,1.0,9,1.0655513888888888,0.06555138888888885,all,ITF Women,all
+published_only,holdout,LOCKS,production_order,10,,,3,8,8,0.875,8,1.1792523448773449,0.03639520202020205,all,Challenger,all
+published_only,holdout,LOCKS,production_order,10,,,4,16,16,0.875,16,1.1106832518939393,-0.048245319534632014,all,ITF Men,all
+published_only,holdout,LOCKS,production_order,10,,,4,16,15,0.8666666666666667,15,1.101499826984127,-0.05822239523809524,all,ITF Women,all
+published_only,holdout,LOCKS,production_order,15,,,3,9,9,0.8888888888888888,9,1.1374058040724706,0.010421677088343751,all,Challenger,all
+published_only,holdout,LOCKS,production_order,15,,,3,17,17,0.9411764705882353,17,1.0949831026228676,0.027756211866564837,all,ITF Men,all
+published_only,holdout,LOCKS,production_order,15,,,3,19,16,0.875,16,1.078422619047619,-0.05959821428571427,all,ITF Women,all
+published_only,holdout,LOCKS,production_order,20,,,2,10,9,1.0,9,1.142255892255892,0.14225589225589227,all,Challenger,all
+published_only,holdout,LOCKS,production_order,20,,,2,11,11,1.0,11,1.0960185785123966,0.09601857851239673,all,ITF Men,all
+published_only,holdout,LOCKS,production_order,20,,,2,19,16,0.75,16,1.124448720238095,-0.17235863095238094,all,ITF Women,all
+published_only,holdout,LOCKS,raw,3,,,1,2,2,1.0,2,1.0776515151515151,0.07765151515151514,all,Challenger,all
+published_only,holdout,LOCKS,raw,3,,,4,6,6,1.0,6,1.0553821002886004,0.05538210028860032,all,ITF Men,all
+published_only,holdout,LOCKS,raw,3,,,3,4,3,1.0,3,1.1224874999999999,0.12248749999999993,all,ITF Women,all
+published_only,holdout,LOCKS,raw,5,,,2,3,3,1.0,3,1.1628787878787878,0.16287878787878785,all,Challenger,all
+published_only,holdout,LOCKS,raw,5,,,4,9,9,1.0,9,1.078667431938432,0.07866743193843195,all,ITF Men,all
+published_only,holdout,LOCKS,raw,5,,,4,8,7,1.0,7,1.0749946428571429,0.07499464285714283,all,ITF Women,all
+published_only,holdout,LOCKS,raw,10,,,4,11,10,1.0,10,1.2274098124098125,0.22740981240981242,all,Challenger,all
+published_only,holdout,LOCKS,raw,10,,,4,12,12,0.9166666666666666,12,1.116639462842713,-2.7203823953806754e-05,all,ITF Men,all
+published_only,holdout,LOCKS,raw,10,,,4,17,14,0.9285714285714286,14,1.1158841683673466,0.02404743367346938,all,ITF Women,all
+published_only,holdout,LOCKS,raw,15,,,3,11,10,0.9,10,1.1597763347763348,0.04549062049062049,all,Challenger,all
+published_only,holdout,LOCKS,raw,15,,,3,14,14,1.0,14,1.0860849239332098,0.08608492393320967,all,ITF Men,all
+published_only,holdout,LOCKS,raw,15,,,3,20,16,0.875,16,1.1218799603174603,-0.026185515873015874,all,ITF Women,all
+published_only,holdout,LOCKS,raw,20,,,2,11,10,0.9,10,1.1696969696969697,0.0446969696969697,all,Challenger,all
+published_only,holdout,LOCKS,raw,20,,,2,10,10,1.0,10,1.1075251696969697,0.10752516969696972,all,ITF Men,all
+published_only,holdout,LOCKS,raw,20,,,2,19,16,0.75,16,1.1674117311507934,-0.15207093253968254,all,ITF Women,all
+published_only,holdout,TOP,isotonic,3,,,2,6,6,0.6666666666666666,6,1.554151404151404,0.04304029304029303,all,Challenger,all
+published_only,holdout,TOP,production_order,3,,,2,6,6,0.6666666666666666,6,1.5404761904761903,0.029365079365079334,all,Challenger,all
+published_only,holdout,TOP,raw,3,,,2,6,6,0.6666666666666666,6,1.554151404151404,0.04304029304029303,all,Challenger,all
+published_only,holdout,stat,isotonic,3,,,2,5,5,0.8,0,,,all,Challenger,all
+published_only,holdout,stat,isotonic,3,,,1,1,0,,0,,,all,ITF Men,all
+published_only,holdout,stat,isotonic,3,,,2,3,0,,0,,,all,ITF Women,all
+published_only,holdout,stat,isotonic,5,,,3,10,8,0.875,0,,,all,Challenger,all
+published_only,holdout,stat,isotonic,5,,,1,1,0,,0,,,all,ITF Men,all
+published_only,holdout,stat,isotonic,5,,,2,4,0,,0,,,all,ITF Women,all
+published_only,holdout,stat,isotonic,10,,,1,7,0,,0,,,all,Challenger,all
+published_only,holdout,stat,isotonic,10,,,1,1,0,,0,,,all,ITF Men,all
+published_only,holdout,stat,isotonic,10,,,1,2,0,,0,,,all,ITF Women,all
+published_only,holdout,stat,production_order,3,,,3,8,5,1.0,0,,,all,Challenger,all
+published_only,holdout,stat,production_order,3,,,1,1,0,,0,,,all,ITF Men,all
+published_only,holdout,stat,production_order,5,,,3,14,9,0.8888888888888888,0,,,all,Challenger,all
+published_only,holdout,stat,production_order,5,,,1,1,0,,0,,,all,ITF Men,all
+published_only,holdout,stat,production_order,10,,,1,7,0,,0,,,all,Challenger,all
+published_only,holdout,stat,production_order,10,,,1,1,0,,0,,,all,ITF Men,all
+published_only,holdout,stat,production_order,10,,,1,2,0,,0,,,all,ITF Women,all
+published_only,holdout,stat,raw,3,,,2,4,4,0.75,0,,,all,Challenger,all
+published_only,holdout,stat,raw,3,,,1,1,0,,0,,,all,ITF Men,all
+published_only,holdout,stat,raw,3,,,2,4,0,,0,,,all,ITF Women,all
+published_only,holdout,stat,raw,5,,,3,10,8,0.875,0,,,all,Challenger,all
+published_only,holdout,stat,raw,5,,,1,1,0,,0,,,all,ITF Men,all
+published_only,holdout,stat,raw,5,,,2,4,0,,0,,,all,ITF Women,all
+published_only,holdout,stat,raw,10,,,1,7,0,,0,,,all,Challenger,all
+published_only,holdout,stat,raw,10,,,1,1,0,,0,,,all,ITF Men,all
+published_only,holdout,stat,raw,10,,,1,2,0,,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,blend,3,,,1,1,1,1.0,1,1.3,0.30000000000000004,all,ATP,all
+selector_snapshot,development,all_winners,blend,3,,,3,6,6,0.8333333333333334,6,1.1320708333333334,-0.07626249999999997,all,Challenger,all
+selector_snapshot,development,all_winners,blend,3,,,1,1,1,1.0,1,1.04,0.040000000000000036,all,UTR Women,all
+selector_snapshot,development,all_winners,blend,3,,,1,1,1,0.0,1,1.25,-1.0,all,WTA 125,all
+selector_snapshot,development,all_winners,blend,3,,,5,15,15,0.8666666666666667,15,1.1058253333333332,-0.05815546666666666,all,unknown,all
+selector_snapshot,development,all_winners,blend,5,,,2,3,3,1.0,3,1.2666666666666668,0.26666666666666666,all,ATP,all
+selector_snapshot,development,all_winners,blend,5,,,3,8,8,0.75,8,1.1833443055555555,-0.15346125,all,Challenger,all
+selector_snapshot,development,all_winners,blend,5,,,1,1,1,1.0,1,1.04,0.040000000000000036,all,UTR Women,all
+selector_snapshot,development,all_winners,blend,5,,,2,2,2,0.5,2,1.2426469999999998,-0.38235300000000005,all,WTA 125,all
+selector_snapshot,development,all_winners,blend,5,,,6,26,26,0.8076923076923077,26,1.1422041153846154,-0.09174084615384616,all,unknown,all
+selector_snapshot,development,all_winners,blend,10,,,1,1,1,1.0,1,1.1,0.10000000000000009,all,ATP,all
+selector_snapshot,development,all_winners,blend,10,,,2,11,11,0.9090909090909091,11,1.17781303030303,0.06266148484848486,all,Challenger,all
+selector_snapshot,development,all_winners,blend,10,,,1,1,1,1.0,1,1.0714285714285714,0.0714285714285714,all,ITF Men,all
+selector_snapshot,development,all_winners,blend,10,,,1,3,3,1.0,3,1.1165079365079367,0.11650793650793652,all,UTR Women,all
+selector_snapshot,development,all_winners,blend,10,,,1,3,3,1.0,3,1.2252349999999999,0.22523499999999994,all,WTA 125,all
+selector_snapshot,development,all_winners,blend,10,,,6,51,50,0.8,50,1.243110935164835,-0.0063478448351648445,all,unknown,all
+selector_snapshot,development,all_winners,blend,15,,,2,3,3,0.6666666666666666,3,1.2597283333333333,-0.21666666666666665,all,ATP,all
+selector_snapshot,development,all_winners,blend,15,,,2,16,16,0.75,16,1.230912043560606,-0.08975066666666666,all,Challenger,all
+selector_snapshot,development,all_winners,blend,15,,,1,1,1,1.0,1,1.0714285714285714,0.0714285714285714,all,ITF Men,all
+selector_snapshot,development,all_winners,blend,15,,,1,4,4,1.0,4,1.1707142857142858,0.1707142857142857,all,UTR Women,all
+selector_snapshot,development,all_winners,blend,15,,,1,3,3,1.0,3,1.2252349999999999,0.22523499999999994,all,WTA 125,all
+selector_snapshot,development,all_winners,blend,15,,,5,63,60,0.7166666666666667,60,1.2566834801587303,-0.1344247865079365,all,unknown,all
+selector_snapshot,development,all_winners,blend,20,,,2,4,4,0.75,4,1.35104625,-0.006249999999999978,all,ATP,all
+selector_snapshot,development,all_winners,blend,20,,,2,20,20,0.8,20,1.2428129031024533,-0.013717265079365071,all,Challenger,all
+selector_snapshot,development,all_winners,blend,20,,,1,1,1,1.0,1,1.0714285714285714,0.0714285714285714,all,ITF Men,all
+selector_snapshot,development,all_winners,blend,20,,,1,5,5,1.0,5,1.1865714285714286,0.18657142857142855,all,UTR Women,all
+selector_snapshot,development,all_winners,blend,20,,,1,5,5,0.6,5,1.2878681999999997,-0.26485900000000007,all,WTA 125,all
+selector_snapshot,development,all_winners,blend,20,,,3,45,40,0.75,40,1.1307004972222223,-0.17011515833333335,all,unknown,all
+selector_snapshot,development,all_winners,isotonic,3,,,2,2,2,1.0,0,,,all,Challenger,all
+selector_snapshot,development,all_winners,isotonic,3,,,1,1,1,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,isotonic,3,,,2,2,2,1.0,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,isotonic,3,,,3,4,2,1.0,0,,,all,UTR Women,all
+selector_snapshot,development,all_winners,isotonic,3,,,25,75,65,0.9538461538461539,2,1.034994,0.03499399999999997,all,unknown,all
+selector_snapshot,development,all_winners,isotonic,5,,,2,2,2,1.0,0,,,all,Challenger,all
+selector_snapshot,development,all_winners,isotonic,5,,,1,3,3,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,isotonic,5,,,2,5,5,1.0,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,isotonic,5,,,3,5,3,1.0,0,,,all,UTR Women,all
+selector_snapshot,development,all_winners,isotonic,5,,,24,120,108,0.9166666666666666,6,1.1215401666666667,-0.11665733333333332,all,unknown,all
+selector_snapshot,development,all_winners,isotonic,10,,,2,2,2,1.0,0,,,all,Challenger,all
+selector_snapshot,development,all_winners,isotonic,10,,,1,2,2,1.0,0,,,all,ITF Men,all
+selector_snapshot,development,all_winners,isotonic,10,,,1,3,3,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,isotonic,10,,,3,9,8,1.0,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,isotonic,10,,,3,14,11,0.7272727272727273,1,1.04,0.040000000000000036,all,UTR Women,all
+selector_snapshot,development,all_winners,isotonic,10,,,24,240,213,0.9061032863849765,14,1.1264852142857142,-0.05417085714285714,all,unknown,all
+selector_snapshot,development,all_winners,isotonic,15,,,2,5,5,1.0,2,1.09375,0.09375,all,Challenger,all
+selector_snapshot,development,all_winners,isotonic,15,,,1,3,3,1.0,0,,,all,ITF Men,all
+selector_snapshot,development,all_winners,isotonic,15,,,1,4,4,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,isotonic,15,,,3,17,16,1.0,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,isotonic,15,,,3,16,13,0.7692307692307693,1,1.04,0.040000000000000036,all,UTR Women,all
+selector_snapshot,development,all_winners,isotonic,15,,,24,360,322,0.8850931677018633,19,1.1681191052631583,-0.1134601052631579,all,unknown,all
+selector_snapshot,development,all_winners,isotonic,20,,,2,5,5,1.0,2,1.09375,0.09375,all,Challenger,all
+selector_snapshot,development,all_winners,isotonic,20,,,1,5,5,1.0,0,,,all,ITF Men,all
+selector_snapshot,development,all_winners,isotonic,20,,,1,7,7,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,isotonic,20,,,3,24,23,0.8260869565217391,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,isotonic,20,,,3,19,16,0.8125,1,1.04,0.040000000000000036,all,UTR Women,all
+selector_snapshot,development,all_winners,isotonic,20,,,23,460,409,0.8850855745721271,30,1.162134233333333,-0.05719543333333333,all,unknown,all
+selector_snapshot,development,all_winners,raw,3,,,2,2,2,1.0,0,,,all,Challenger,all
+selector_snapshot,development,all_winners,raw,3,,,1,1,1,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,raw,3,,,2,2,2,1.0,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,raw,3,,,3,4,2,1.0,0,,,all,UTR Women,all
+selector_snapshot,development,all_winners,raw,3,,,25,75,66,0.9393939393939394,3,1.0166666666666668,0.01666666666666668,all,unknown,all
+selector_snapshot,development,all_winners,raw,5,,,2,2,2,1.0,0,,,all,Challenger,all
+selector_snapshot,development,all_winners,raw,5,,,1,3,3,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,raw,5,,,2,5,5,1.0,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,raw,5,,,3,5,3,1.0,0,,,all,UTR Women,all
+selector_snapshot,development,all_winners,raw,5,,,24,120,108,0.9351851851851852,8,1.0689606249999999,-0.1096875,all,unknown,all
+selector_snapshot,development,all_winners,raw,10,,,2,3,3,1.0,0,,,all,Challenger,all
+selector_snapshot,development,all_winners,raw,10,,,1,2,2,1.0,0,,,all,ITF Men,all
+selector_snapshot,development,all_winners,raw,10,,,1,3,3,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,raw,10,,,3,11,10,0.9,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,raw,10,,,3,11,7,1.0,0,,,all,UTR Women,all
+selector_snapshot,development,all_winners,raw,10,,,24,240,218,0.9036697247706422,20,1.1031206500000004,0.03166140000000002,all,unknown,all
+selector_snapshot,development,all_winners,raw,15,,,2,5,5,1.0,2,1.09375,0.09375,all,Challenger,all
+selector_snapshot,development,all_winners,raw,15,,,1,3,3,1.0,0,,,all,ITF Men,all
+selector_snapshot,development,all_winners,raw,15,,,1,4,4,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,raw,15,,,3,19,18,0.8888888888888888,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,raw,15,,,3,14,10,1.0,1,1.04,0.040000000000000036,all,UTR Women,all
+selector_snapshot,development,all_winners,raw,15,,,24,360,317,0.8990536277602523,25,1.10290676,0.04573936000000003,all,unknown,all
+selector_snapshot,development,all_winners,raw,20,,,2,5,5,1.0,2,1.09375,0.09375,all,Challenger,all
+selector_snapshot,development,all_winners,raw,20,,,1,5,5,1.0,0,,,all,ITF Men,all
+selector_snapshot,development,all_winners,raw,20,,,1,7,7,1.0,0,,,all,ITF Women,all
+selector_snapshot,development,all_winners,raw,20,,,3,26,24,0.8333333333333334,0,,,all,UTR Men,all
+selector_snapshot,development,all_winners,raw,20,,,3,16,12,0.9166666666666666,1,1.04,0.040000000000000036,all,UTR Women,all
+selector_snapshot,development,all_winners,raw,20,,,1,1,1,1.0,0,,,all,WTA 125,all
+selector_snapshot,development,all_winners,raw,20,,,23,460,411,0.8905109489051095,39,1.137337051282051,-0.0672755128205128,all,unknown,all
+selector_snapshot,holdout,all_winners,blend,3,,,3,3,3,1.0,3,1.094083333333333,0.0940833333333333,all,ATP,all
+selector_snapshot,holdout,all_winners,blend,3,,,16,35,22,0.8181818181818182,22,1.1544369321133414,-0.08171559386068478,all,Challenger,all
+selector_snapshot,holdout,all_winners,blend,3,,,2,2,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,blend,3,,,5,7,7,1.0,7,1.0434134761904763,0.04341347619047621,all,ITF Men,all
+selector_snapshot,holdout,all_winners,blend,3,,,3,4,4,1.0,4,1.0218749999999999,0.021874999999999978,all,ITF Women,all
+selector_snapshot,holdout,all_winners,blend,3,,,1,1,1,1.0,1,1.04,0.040000000000000036,all,UTR Women,all
+selector_snapshot,holdout,all_winners,blend,3,,,2,2,1,1.0,1,1.052632,0.05263200000000001,all,WTA 125,all
+selector_snapshot,holdout,all_winners,blend,5,,,4,7,7,1.0,7,1.1918087301587301,0.19180873015873015,all,ATP,all
+selector_snapshot,holdout,all_winners,blend,5,,,16,56,33,0.8484848484848485,33,1.186755459071232,-0.004012891578118854,all,Challenger,all
+selector_snapshot,holdout,all_winners,blend,5,,,2,2,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,blend,5,,,5,13,13,1.0,13,1.0490211794871795,0.04902117948717951,all,ITF Men,all
+selector_snapshot,holdout,all_winners,blend,5,,,4,7,7,1.0,7,1.0721375,0.07213749999999997,all,ITF Women,all
+selector_snapshot,holdout,all_winners,blend,5,,,2,2,2,1.0,2,1.0616666666666665,0.06166666666666665,all,UTR Women,all
+selector_snapshot,holdout,all_winners,blend,5,,,2,3,2,1.0,2,1.0757720000000002,0.07577200000000006,all,WTA 125,all
+selector_snapshot,holdout,all_winners,blend,10,,,3,9,9,1.0,9,1.2600693456790124,0.2600693456790124,all,ATP,all
+selector_snapshot,holdout,all_winners,blend,10,,,15,89,50,0.82,50,1.1593957540981241,-0.05241317733044733,all,Challenger,all
+selector_snapshot,holdout,all_winners,blend,10,,,2,2,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,blend,10,,,5,22,22,1.0,22,1.07929985094451,0.07929985094451004,all,ITF Men,all
+selector_snapshot,holdout,all_winners,blend,10,,,4,15,14,1.0,14,1.0589258928571428,0.05892589285714284,all,ITF Women,all
+selector_snapshot,holdout,all_winners,blend,10,,,2,5,5,1.0,5,1.1096666666666666,0.10966666666666666,all,UTR Women,all
+selector_snapshot,holdout,all_winners,blend,10,,,1,1,1,1.0,1,1.266667,0.266667,all,WTA,all
+selector_snapshot,holdout,all_winners,blend,10,,,4,7,4,1.0,4,1.21575725,0.21575725,all,WTA 125,all
+selector_snapshot,holdout,all_winners,blend,15,,,2,7,7,1.0,7,1.2501419138321999,0.2501419138321996,all,ATP,all
+selector_snapshot,holdout,all_winners,blend,15,,,13,115,64,0.78125,64,1.2366239538239538,-0.0792075941671176,all,Challenger,all
+selector_snapshot,holdout,all_winners,blend,15,,,1,1,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,blend,15,,,5,29,29,1.0,29,1.0900162125939195,0.0900162125939195,all,ITF Men,all
+selector_snapshot,holdout,all_winners,blend,15,,,4,24,22,0.8636363636363636,22,1.089810488095238,-0.0702273906926407,all,ITF Women,all
+selector_snapshot,holdout,all_winners,blend,15,,,2,9,9,0.8888888888888888,9,1.1539594356261023,0.01507054673721342,all,UTR Women,all
+selector_snapshot,holdout,all_winners,blend,15,,,1,1,1,1.0,1,1.266667,0.266667,all,WTA,all
+selector_snapshot,holdout,all_winners,blend,15,,,3,9,7,1.0,7,1.1869235714285717,0.18692357142857147,all,WTA 125,all
+selector_snapshot,holdout,all_winners,blend,20,,,2,3,3,1.0,3,1.2989417989417988,0.2989417989417989,all,ATP,all
+selector_snapshot,holdout,all_winners,blend,20,,,12,145,78,0.7948717948717948,78,1.2004370972175973,-0.05824254124579125,all,Challenger,all
+selector_snapshot,holdout,all_winners,blend,20,,,1,1,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,blend,20,,,5,34,34,0.9705882352941176,34,1.1082511225065783,0.06707465191834311,all,ITF Men,all
+selector_snapshot,holdout,all_winners,blend,20,,,4,31,29,0.896551724137931,29,1.1182291327312535,-0.0031789132457580613,all,ITF Women,all
+selector_snapshot,holdout,all_winners,blend,20,,,1,1,1,0.0,1,1.714286,-1.0,all,UTR Men,all
+selector_snapshot,holdout,all_winners,blend,20,,,2,12,12,0.8333333333333334,12,1.2186442156084654,0.012625697089947097,all,UTR Women,all
+selector_snapshot,holdout,all_winners,blend,20,,,1,1,1,1.0,1,1.266667,0.266667,all,WTA,all
+selector_snapshot,holdout,all_winners,blend,20,,,4,12,9,0.8888888888888888,9,1.2520161111111112,0.08643877777777781,all,WTA 125,all
+selector_snapshot,holdout,all_winners,isotonic,3,,,1,1,1,1.0,1,1.120048,0.12004799999999993,all,ATP,all
+selector_snapshot,holdout,all_winners,isotonic,3,,,7,16,7,1.0,3,1.0306566767676768,0.030656676767676732,all,Challenger,all
+selector_snapshot,holdout,all_winners,isotonic,3,,,2,2,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,isotonic,3,,,4,6,6,1.0,3,1.0535203333333334,0.05352033333333339,all,ITF Men,all
+selector_snapshot,holdout,all_winners,isotonic,3,,,4,5,5,1.0,1,1.01,0.010000000000000009,all,ITF Women,all
+selector_snapshot,holdout,all_winners,isotonic,3,,,7,12,8,1.0,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,isotonic,3,,,8,17,11,1.0,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,isotonic,3,,,1,1,0,,0,,,all,WTA 125,all
+selector_snapshot,holdout,all_winners,isotonic,5,,,1,1,1,1.0,1,1.120048,0.12004799999999993,all,ATP,all
+selector_snapshot,holdout,all_winners,isotonic,5,,,8,29,14,1.0,5,1.087594206060606,0.08759420606060604,all,Challenger,all
+selector_snapshot,holdout,all_winners,isotonic,5,,,2,2,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,isotonic,5,,,4,10,10,1.0,4,1.0451402500000002,0.04514025000000005,all,ITF Men,all
+selector_snapshot,holdout,all_winners,isotonic,5,,,4,6,6,1.0,2,1.03625,0.036250000000000004,all,ITF Women,all
+selector_snapshot,holdout,all_winners,isotonic,5,,,9,22,15,1.0,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,isotonic,5,,,9,27,16,1.0,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,isotonic,5,,,2,3,0,,0,,,all,WTA 125,all
+selector_snapshot,holdout,all_winners,isotonic,10,,,3,3,3,1.0,3,1.094083333333333,0.0940833333333333,all,ATP,all
+selector_snapshot,holdout,all_winners,isotonic,10,,,9,47,27,0.9629629629629629,16,1.1730512330447331,0.052680858044733034,all,Challenger,all
+selector_snapshot,holdout,all_winners,isotonic,10,,,2,2,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,isotonic,10,,,5,20,20,0.95,8,1.1273206249999999,0.12732062500000005,all,ITF Men,all
+selector_snapshot,holdout,all_winners,isotonic,10,,,4,14,14,1.0,4,1.093125,0.09312500000000001,all,ITF Women,all
+selector_snapshot,holdout,all_winners,isotonic,10,,,8,41,29,0.8620689655172413,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,isotonic,10,,,8,44,30,0.9333333333333333,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,isotonic,10,,,4,9,4,1.0,4,1.2432432500000001,0.24324325000000002,all,WTA 125,all
+selector_snapshot,holdout,all_winners,isotonic,15,,,5,6,6,1.0,5,1.1286722222222223,0.12867222222222222,all,ATP,all
+selector_snapshot,holdout,all_winners,isotonic,15,,,11,71,39,0.9487179487179487,22,1.1498065103961697,0.08748566948707857,all,Challenger,all
+selector_snapshot,holdout,all_winners,isotonic,15,,,1,1,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,isotonic,15,,,5,30,30,0.9666666666666667,14,1.2111900170068028,0.2111900170068028,all,ITF Men,all
+selector_snapshot,holdout,all_winners,isotonic,15,,,4,19,19,1.0,5,1.0795,0.07949999999999999,all,ITF Women,all
+selector_snapshot,holdout,all_winners,isotonic,15,,,8,60,42,0.8571428571428571,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,isotonic,15,,,8,61,44,0.8636363636363636,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,isotonic,15,,,3,7,3,1.0,3,1.1338480000000002,0.13384800000000005,all,WTA 125,all
+selector_snapshot,holdout,all_winners,isotonic,20,,,5,7,7,1.0,5,1.1286722222222223,0.12867222222222222,all,ATP,all
+selector_snapshot,holdout,all_winners,isotonic,20,,,13,97,54,0.9074074074074074,32,1.172985129622114,0.022956270247114018,all,Challenger,all
+selector_snapshot,holdout,all_winners,isotonic,20,,,1,1,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,isotonic,20,,,5,39,38,0.9210526315789473,20,1.2709068404761905,0.19233541190476194,all,ITF Men,all
+selector_snapshot,holdout,all_winners,isotonic,20,,,4,29,26,1.0,8,1.0768703125,0.07687031249999998,all,ITF Women,all
+selector_snapshot,holdout,all_winners,isotonic,20,,,8,83,55,0.7636363636363637,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,isotonic,20,,,8,75,55,0.8727272727272727,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,isotonic,20,,,3,9,3,1.0,3,1.1338480000000002,0.13384800000000005,all,WTA 125,all
+selector_snapshot,holdout,all_winners,raw,3,,,1,1,1,1.0,1,1.120048,0.12004799999999993,all,ATP,all
+selector_snapshot,holdout,all_winners,raw,3,,,6,13,6,1.0,1,1.02,0.020000000000000018,all,Challenger,all
+selector_snapshot,holdout,all_winners,raw,3,,,2,2,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,raw,3,,,4,7,7,1.0,4,1.1651402499999999,0.16514025000000004,all,ITF Men,all
+selector_snapshot,holdout,all_winners,raw,3,,,4,5,5,1.0,1,1.01,0.010000000000000009,all,ITF Women,all
+selector_snapshot,holdout,all_winners,raw,3,,,7,12,8,1.0,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,raw,3,,,8,17,11,1.0,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,raw,3,,,2,3,0,,0,,,all,WTA 125,all
+selector_snapshot,holdout,all_winners,raw,5,,,1,1,1,1.0,1,1.120048,0.12004799999999993,all,ATP,all
+selector_snapshot,holdout,all_winners,raw,5,,,7,26,13,1.0,4,1.08043775,0.08043774999999997,all,Challenger,all
+selector_snapshot,holdout,all_winners,raw,5,,,2,2,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,raw,5,,,4,12,12,1.0,6,1.210896,0.21089600000000006,all,ITF Men,all
+selector_snapshot,holdout,all_winners,raw,5,,,4,6,6,1.0,1,1.01,0.010000000000000009,all,ITF Women,all
+selector_snapshot,holdout,all_winners,raw,5,,,9,22,15,1.0,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,raw,5,,,9,27,16,0.9375,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,raw,5,,,2,4,0,,0,,,all,WTA 125,all
+selector_snapshot,holdout,all_winners,raw,10,,,3,3,3,1.0,3,1.094083333333333,0.0940833333333333,all,ATP,all
+selector_snapshot,holdout,all_winners,raw,10,,,9,47,26,0.9615384615384616,16,1.1524143858225107,0.03204401082251081,all,Challenger,all
+selector_snapshot,holdout,all_winners,raw,10,,,2,2,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,raw,10,,,5,24,24,0.9583333333333334,11,1.144415,0.14441500000000004,all,ITF Men,all
+selector_snapshot,holdout,all_winners,raw,10,,,4,12,12,1.0,2,1.105,0.10499999999999998,all,ITF Women,all
+selector_snapshot,holdout,all_winners,raw,10,,,8,42,30,0.8666666666666667,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,raw,10,,,8,42,29,0.9310344827586207,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,raw,10,,,4,8,3,1.0,3,1.3067803333333334,0.3067803333333334,all,WTA 125,all
+selector_snapshot,holdout,all_winners,raw,15,,,5,5,5,1.0,4,1.0983402777777778,0.09834027777777776,all,ATP,all
+selector_snapshot,holdout,all_winners,raw,15,,,10,66,34,0.9705882352941176,21,1.1463581431663576,0.08106964316635745,all,Challenger,all
+selector_snapshot,holdout,all_winners,raw,15,,,1,1,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,raw,15,,,5,37,37,0.972972972972973,18,1.1650191445406446,0.16501914454064456,all,ITF Men,all
+selector_snapshot,holdout,all_winners,raw,15,,,4,18,18,1.0,4,1.093125,0.09312500000000001,all,ITF Women,all
+selector_snapshot,holdout,all_winners,raw,15,,,8,61,41,0.8292682926829268,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,raw,15,,,8,60,44,0.8636363636363636,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,raw,15,,,3,7,3,1.0,3,1.1338480000000002,0.13384800000000005,all,WTA 125,all
+selector_snapshot,holdout,all_winners,raw,20,,,5,5,5,1.0,4,1.0983402777777778,0.09834027777777776,all,ATP,all
+selector_snapshot,holdout,all_winners,raw,20,,,14,92,49,0.9183673469387755,31,1.1616017278080346,0.006733227808034264,all,Challenger,all
+selector_snapshot,holdout,all_winners,raw,20,,,1,1,0,,0,,,all,Davis Cup,all
+selector_snapshot,holdout,all_winners,raw,20,,,5,46,46,0.9130434782608695,23,1.259890759081498,0.1306982124976473,all,ITF Men,all
+selector_snapshot,holdout,all_winners,raw,20,,,4,28,27,1.0,8,1.0799953125000001,0.0799953125,all,ITF Women,all
+selector_snapshot,holdout,all_winners,raw,20,,,8,80,51,0.7843137254901961,0,,,all,UTR Men,all
+selector_snapshot,holdout,all_winners,raw,20,,,8,79,58,0.8620689655172413,0,,,all,UTR Women,all
+selector_snapshot,holdout,all_winners,raw,20,,,3,9,3,1.0,3,1.1338480000000002,0.13384800000000005,all,WTA 125,all
+snapshot_selected,development,LOCKS,isotonic,3,,,2,4,4,1.0,4,1.1649525,0.1649525,all,Challenger,all
+snapshot_selected,development,LOCKS,isotonic,3,,,1,1,1,1.0,1,1.1666666666666667,0.16666666666666674,all,UTR Women,all
+snapshot_selected,development,LOCKS,isotonic,3,,,8,22,21,0.9047619047619048,21,1.140867761904762,0.02499476190476193,all,unknown,all
+snapshot_selected,development,LOCKS,isotonic,5,,,2,2,2,0.5,2,1.2722222222222221,-0.44999999999999996,all,ATP,all
+snapshot_selected,development,LOCKS,isotonic,5,,,2,4,4,1.0,4,1.1649525,0.1649525,all,Challenger,all
+snapshot_selected,development,LOCKS,isotonic,5,,,1,1,1,1.0,1,1.1666666666666667,0.16666666666666674,all,UTR Women,all
+snapshot_selected,development,LOCKS,isotonic,5,,,1,1,1,1.0,1,1.235294,0.2352939999999999,all,WTA 125,all
+snapshot_selected,development,LOCKS,isotonic,5,,,6,27,25,0.92,25,1.18328024,0.07176512000000002,all,unknown,all
+snapshot_selected,development,LOCKS,isotonic,10,,,1,2,2,1.0,2,1.175,0.17500000000000004,all,ATP,all
+snapshot_selected,development,LOCKS,isotonic,10,,,1,3,2,1.0,2,1.1416666666666666,0.1416666666666666,all,Challenger,all
+snapshot_selected,development,LOCKS,isotonic,10,,,1,1,1,1.0,1,1.1666666666666667,0.16666666666666674,all,UTR Women,all
+snapshot_selected,development,LOCKS,isotonic,10,,,4,34,29,0.8620689655172413,29,1.1404458620689655,-0.03844793103448277,all,unknown,all
+snapshot_selected,development,LOCKS,isotonic,15,,,1,3,3,1.0,3,1.25,0.25,all,ATP,all
+snapshot_selected,development,LOCKS,isotonic,15,,,1,5,4,0.5,4,1.2208333333333332,-0.4291666666666667,all,Challenger,all
+snapshot_selected,development,LOCKS,isotonic,15,,,1,2,2,1.0,2,1.2261904761904763,0.22619047619047616,all,UTR Women,all
+snapshot_selected,development,LOCKS,isotonic,15,,,1,5,5,0.8,5,1.1888666,-0.07267180000000004,all,unknown,all
+snapshot_selected,development,LOCKS,raw,3,,,1,1,1,1.0,1,1.1,0.10000000000000009,all,ATP,all
+snapshot_selected,development,LOCKS,raw,3,,,2,4,4,1.0,4,1.1649525,0.1649525,all,Challenger,all
+snapshot_selected,development,LOCKS,raw,3,,,1,1,1,1.0,1,1.1666666666666667,0.16666666666666674,all,UTR Women,all
+snapshot_selected,development,LOCKS,raw,3,,,7,21,20,0.9,20,1.1328212,0.01115455000000003,all,unknown,all
+snapshot_selected,development,LOCKS,raw,5,,,1,1,1,1.0,1,1.1,0.10000000000000009,all,ATP,all
+snapshot_selected,development,LOCKS,raw,5,,,2,5,5,1.0,5,1.220850888888889,0.22085088888888887,all,Challenger,all
+snapshot_selected,development,LOCKS,raw,5,,,1,1,1,1.0,1,1.1666666666666667,0.16666666666666674,all,UTR Women,all
+snapshot_selected,development,LOCKS,raw,5,,,1,1,1,1.0,1,1.235294,0.2352939999999999,all,WTA 125,all
+snapshot_selected,development,LOCKS,raw,5,,,6,27,24,0.9166666666666666,24,1.18300025,0.06683866666666669,all,unknown,all
+snapshot_selected,development,LOCKS,raw,10,,,1,3,3,1.0,3,1.25,0.25,all,ATP,all
+snapshot_selected,development,LOCKS,raw,10,,,1,3,2,1.0,2,1.1416666666666666,0.1416666666666666,all,Challenger,all
+snapshot_selected,development,LOCKS,raw,10,,,1,1,1,1.0,1,1.1666666666666667,0.16666666666666674,all,UTR Women,all
+snapshot_selected,development,LOCKS,raw,10,,,4,33,28,0.8928571428571429,28,1.1344727857142856,-0.004106785714285728,all,unknown,all
+snapshot_selected,development,LOCKS,raw,15,,,1,3,3,1.0,3,1.25,0.25,all,ATP,all
+snapshot_selected,development,LOCKS,raw,15,,,1,5,4,0.5,4,1.2208333333333332,-0.4291666666666667,all,Challenger,all
+snapshot_selected,development,LOCKS,raw,15,,,1,2,2,1.0,2,1.2261904761904763,0.22619047619047616,all,UTR Women,all
+snapshot_selected,development,LOCKS,raw,15,,,1,5,5,0.8,5,1.1888666,-0.07267180000000004,all,unknown,all
+snapshot_selected,development,TOP,isotonic,3,,,1,3,2,0.0,2,1.505102,-1.0,all,unknown,all
+snapshot_selected,development,TOP,raw,3,,,1,3,2,0.0,2,1.505102,-1.0,all,unknown,all
+snapshot_selected,holdout,LOCKS,isotonic,3,,,1,1,1,1.0,1,1.1111111111111112,0.11111111111111116,all,ATP,all
+snapshot_selected,holdout,LOCKS,isotonic,3,,,5,9,9,0.7777777777777778,9,1.1116975642135642,-0.13844516594516595,all,Challenger,all
+snapshot_selected,holdout,LOCKS,isotonic,3,,,4,6,6,1.0,6,1.0537154336219337,0.05371543362193365,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,isotonic,3,,,1,1,1,1.0,1,1.2,0.19999999999999996,all,ITF Women,all
+snapshot_selected,holdout,LOCKS,isotonic,3,,,1,1,1,1.0,1,1.2,0.19999999999999996,all,UTR Women,all
+snapshot_selected,holdout,LOCKS,isotonic,5,,,1,1,1,1.0,1,1.1111111111111112,0.11111111111111116,all,ATP,all
+snapshot_selected,holdout,LOCKS,isotonic,5,,,6,14,14,0.8571428571428571,14,1.1423036166769738,-0.01850242413935272,all,Challenger,all
+snapshot_selected,holdout,LOCKS,isotonic,5,,,4,8,8,1.0,8,1.05153657521645,0.05153657521645025,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,isotonic,5,,,4,6,5,1.0,5,1.0909925,0.09099249999999995,all,ITF Women,all
+snapshot_selected,holdout,LOCKS,isotonic,5,,,1,1,1,1.0,1,1.2,0.19999999999999996,all,UTR Women,all
+snapshot_selected,holdout,LOCKS,isotonic,10,,,1,1,1,1.0,1,1.1111111111111112,0.11111111111111116,all,ATP,all
+snapshot_selected,holdout,LOCKS,isotonic,10,,,6,32,31,0.8387096774193549,31,1.1788914227528746,-0.0189651118093376,all,Challenger,all
+snapshot_selected,holdout,LOCKS,isotonic,10,,,4,13,13,0.9230769230769231,13,1.1107441195471195,0.0030518118548118734,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,isotonic,10,,,4,12,10,0.9,10,1.0925676785714284,-0.03600375000000002,all,ITF Women,all
+snapshot_selected,holdout,LOCKS,isotonic,10,,,1,1,1,1.0,1,1.173913,0.17391299999999998,all,UTR Men,all
+snapshot_selected,holdout,LOCKS,isotonic,10,,,1,1,1,1.0,1,1.2,0.19999999999999996,all,UTR Women,all
+snapshot_selected,holdout,LOCKS,isotonic,15,,,5,37,34,0.9117647058823529,34,1.2142232229861643,0.10156716416263477,all,Challenger,all
+snapshot_selected,holdout,LOCKS,isotonic,15,,,4,17,17,0.8823529411764706,17,1.148040352856294,-0.016665529496647125,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,isotonic,15,,,4,21,18,0.8333333333333334,18,1.1403415665784833,-0.06418885670194004,all,ITF Women,all
+snapshot_selected,holdout,LOCKS,isotonic,20,,,3,24,22,0.9545454545454546,22,1.1819275547684638,0.12510937295028204,all,Challenger,all
+snapshot_selected,holdout,LOCKS,isotonic,20,,,3,14,14,1.0,14,1.0924499715522573,0.0924499715522573,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,isotonic,20,,,3,22,18,0.8333333333333334,18,1.1265712610229277,-0.07475749559082893,all,ITF Women,all
+snapshot_selected,holdout,LOCKS,raw,3,,,1,1,1,1.0,1,1.1111111111111112,0.11111111111111116,all,ATP,all
+snapshot_selected,holdout,LOCKS,raw,3,,,5,9,9,0.8888888888888888,9,1.1130203155363156,-0.018074795574795594,all,Challenger,all
+snapshot_selected,holdout,LOCKS,raw,3,,,4,6,6,1.0,6,1.050144005050505,0.05014400505050509,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,raw,3,,,1,1,1,1.0,1,1.2,0.19999999999999996,all,ITF Women,all
+snapshot_selected,holdout,LOCKS,raw,3,,,1,1,1,1.0,1,1.2,0.19999999999999996,all,UTR Women,all
+snapshot_selected,holdout,LOCKS,raw,5,,,1,1,1,1.0,1,1.1111111111111112,0.11111111111111116,all,ATP,all
+snapshot_selected,holdout,LOCKS,raw,5,,,6,14,14,0.8571428571428571,14,1.1323863547722122,-0.02841968604411463,all,Challenger,all
+snapshot_selected,holdout,LOCKS,raw,5,,,4,8,8,1.0,8,1.05153657521645,0.05153657521645025,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,raw,5,,,4,6,5,1.0,5,1.0909925,0.09099249999999995,all,ITF Women,all
+snapshot_selected,holdout,LOCKS,raw,5,,,1,1,1,1.0,1,1.2,0.19999999999999996,all,UTR Women,all
+snapshot_selected,holdout,LOCKS,raw,10,,,1,1,1,1.0,1,1.1111111111111112,0.11111111111111116,all,ATP,all
+snapshot_selected,holdout,LOCKS,raw,10,,,6,29,28,0.8571428571428571,28,1.181781466965574,0.014527803700267992,all,Challenger,all
+snapshot_selected,holdout,LOCKS,raw,10,,,4,13,13,0.9230769230769231,13,1.1107441195471195,0.0030518118548118734,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,raw,10,,,4,15,13,0.9230769230769231,13,1.099777335164835,0.0008762362637362469,all,ITF Women,all
+snapshot_selected,holdout,LOCKS,raw,10,,,1,1,1,1.0,1,1.173913,0.17391299999999998,all,UTR Men,all
+snapshot_selected,holdout,LOCKS,raw,10,,,1,1,1,1.0,1,1.2,0.19999999999999996,all,UTR Women,all
+snapshot_selected,holdout,LOCKS,raw,15,,,5,37,34,0.9117647058823529,34,1.2142232229861643,0.10156716416263475,all,Challenger,all
+snapshot_selected,holdout,LOCKS,raw,15,,,4,17,17,0.8823529411764706,17,1.148040352856294,-0.016665529496647125,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,raw,15,,,4,21,19,0.8421052631578947,19,1.1461130630743526,-0.04765260108604846,all,ITF Women,all
+snapshot_selected,holdout,LOCKS,raw,20,,,3,21,19,1.0,19,1.179951203766993,0.17995120376699325,all,Challenger,all
+snapshot_selected,holdout,LOCKS,raw,20,,,3,16,16,1.0,16,1.0935534751082252,0.09355347510822513,all,ITF Men,all
+snapshot_selected,holdout,LOCKS,raw,20,,,3,23,19,0.7894736842105263,19,1.1455835630743525,-0.1234544695071011,all,ITF Women,all
+snapshot_selected,holdout,TOP,isotonic,3,,,4,12,11,0.5454545454545454,11,1.5430188784548784,-0.15531135531135531,all,Challenger,all
+snapshot_selected,holdout,TOP,isotonic,5,,,3,15,14,0.5,14,1.5463855813710101,-0.22679225536368394,all,Challenger,all
+snapshot_selected,holdout,TOP,raw,3,,,4,12,11,0.5454545454545454,11,1.546482081918082,-0.15531135531135531,all,Challenger,all
+snapshot_selected,holdout,TOP,raw,5,,,3,15,14,0.5,14,1.5463855813710101,-0.22679225536368394,all,Challenger,all
+issued_winner_pool,development,all_winners,isotonic,3,,,50,150,128,0.921875,0,,,all,all,0.0
+issued_winner_pool,development,all_winners,isotonic,5,,,48,240,211,0.9004739336492891,0,,,all,all,0.0
+issued_winner_pool,development,all_winners,isotonic,10,,,47,470,416,0.8485576923076923,0,,,all,all,0.0
+issued_winner_pool,development,all_winners,isotonic,15,,,43,645,565,0.8389380530973451,0,,,all,all,0.0
+issued_winner_pool,development,all_winners,isotonic,20,,,38,760,667,0.8395802098950524,0,,,all,all,0.0
+issued_winner_pool,development,all_winners,raw,3,,,53,159,132,0.9242424242424242,0,,,all,all,0.0
+issued_winner_pool,development,all_winners,raw,5,,,51,255,217,0.9124423963133641,0,,,all,all,0.0
+issued_winner_pool,development,all_winners,raw,10,,,50,500,444,0.8626126126126126,0,,,all,all,0.0
+issued_winner_pool,development,all_winners,raw,15,,,46,690,606,0.8531353135313532,0,,,all,all,0.0
+issued_winner_pool,development,all_winners,raw,20,,,41,820,720,0.85,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,isotonic,3,,,22,66,47,0.9148936170212766,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,isotonic,5,,,22,110,76,0.8947368421052632,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,isotonic,10,,,19,190,127,0.8661417322834646,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,isotonic,15,,,13,195,134,0.8955223880597015,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,isotonic,20,,,13,260,182,0.8791208791208791,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,raw,3,,,22,66,47,0.9361702127659575,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,raw,5,,,22,110,75,0.92,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,raw,10,,,19,190,129,0.8837209302325582,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,raw,15,,,13,195,135,0.9037037037037037,0,,,all,all,0.0
+issued_winner_pool,holdout,all_winners,raw,20,,,13,260,182,0.8901098901098901,0,,,all,all,0.0
+published_only,holdout,LOCKS,isotonic,3,,,4,12,12,1.0,12,1.0882024137806636,0.08820241378066378,all,all,1.0
+published_only,holdout,LOCKS,isotonic,5,,,4,20,19,1.0,19,1.0995365524037366,0.09953655240373661,all,all,1.0
+published_only,holdout,LOCKS,isotonic,10,,,4,40,36,0.9166666666666666,36,1.1450368620931535,0.03014340971220138,all,all,1.0
+published_only,holdout,LOCKS,isotonic,15,,,3,45,40,0.925,40,1.1218019816738818,0.03400436262626263,all,all,1.0
+published_only,holdout,LOCKS,isotonic,20,,,2,40,36,0.8888888888888888,36,1.1433326052589385,0.007946004729838078,all,all,1.0
+published_only,holdout,LOCKS,production_order,3,,,4,12,12,1.0,12,1.0634274633838385,0.06342746338383837,all,all,1.0
+published_only,holdout,LOCKS,production_order,5,,,4,20,20,1.0,20,1.078149731998557,0.07814973199855699,all,all,1.0
+published_only,holdout,LOCKS,production_order,10,,,4,40,39,0.8717948717948718,39,1.1212166203611205,-0.03472049807599806,all,all,1.0
+published_only,holdout,LOCKS,production_order,15,,,3,45,42,0.9047619047619048,42,1.0977649258572115,-0.009236207929636484,all,all,1.0
+published_only,holdout,LOCKS,production_order,20,,,2,40,36,0.8888888888888888,36,1.1202135254930254,-0.01170085281385279,all,all,1.0
+published_only,holdout,LOCKS,raw,3,,,4,12,11,1.0,11,1.0777325574576937,0.07773255745769382,all,all,1.0
+published_only,holdout,LOCKS,raw,5,,,4,20,19,1.0,19,1.0906108290043288,0.090610829004329,all,all,1.0
+published_only,holdout,LOCKS,raw,10,,,4,40,36,0.9444444444444444,36,1.1471152787598207,0.07251210415664583,all,all,1.0
+published_only,holdout,LOCKS,raw,15,,,3,45,40,0.925,40,1.118825791197691,0.03102817215007216,all,all,1.0
+published_only,holdout,LOCKS,raw,20,,,2,40,36,0.8611111111111112,36,1.1514113636764471,-0.02530315351932018,all,all,1.0
+published_only,holdout,TOP,isotonic,3,,,2,6,6,0.6666666666666666,6,1.554151404151404,0.04304029304029303,all,all,1.0
+published_only,holdout,TOP,production_order,3,,,2,6,6,0.6666666666666666,6,1.5404761904761903,0.029365079365079334,all,all,1.0
+published_only,holdout,TOP,raw,3,,,2,6,6,0.6666666666666666,6,1.554151404151404,0.04304029304029303,all,all,1.0
+published_only,holdout,stat,isotonic,3,,,3,9,5,0.8,0,,,all,all,0.0
+published_only,holdout,stat,isotonic,5,,,3,15,8,0.875,0,,,all,all,0.0
+published_only,holdout,stat,isotonic,10,,,1,10,0,,0,,,all,all,0.0
+published_only,holdout,stat,production_order,3,,,3,9,5,1.0,0,,,all,all,0.0
+published_only,holdout,stat,production_order,5,,,3,15,9,0.8888888888888888,0,,,all,all,0.0
+published_only,holdout,stat,production_order,10,,,1,10,0,,0,,,all,all,0.0
+published_only,holdout,stat,raw,3,,,3,9,4,0.75,0,,,all,all,0.0
+published_only,holdout,stat,raw,5,,,3,15,8,0.875,0,,,all,all,0.0
+published_only,holdout,stat,raw,10,,,1,10,0,,0,,,all,all,0.0
+selector_snapshot,development,all_winners,blend,3,,,8,24,24,0.8333333333333334,24,1.1237418750000001,-0.08291279166666664,all,all,1.0
+selector_snapshot,development,all_winners,blend,5,,,8,40,40,0.8,40,1.162233886111111,-0.08844144999999999,all,all,1.0
+selector_snapshot,development,all_winners,blend,10,,,7,70,69,0.8405797101449275,69,1.221857209746775,0.022732485109093797,all,all,1.0
+selector_snapshot,development,all_winners,blend,15,,,6,90,87,0.7471264367816092,87,1.2448824967905656,-0.10024720853858786,all,all,1.0
+selector_snapshot,development,all_winners,blend,20,,,4,80,75,0.7733333333333333,75,1.1857611955363154,-0.09898614560846562,all,all,1.0
+selector_snapshot,development,all_winners,isotonic,3,,,28,82,70,0.9571428571428572,0,,,all,all,0.0
+selector_snapshot,development,all_winners,isotonic,3,,,2,2,2,1.0,2,1.034994,0.03499399999999997,all,all,1.0
+selector_snapshot,development,all_winners,isotonic,5,,,27,129,115,0.9304347826086956,0,,,all,all,0.0
+selector_snapshot,development,all_winners,isotonic,5,,,4,6,6,0.8333333333333334,6,1.1215401666666667,-0.11665733333333332,all,all,1.0
+selector_snapshot,development,all_winners,isotonic,10,,,27,254,224,0.90625,0,,,all,all,0.0
+selector_snapshot,development,all_winners,isotonic,10,,,8,16,15,0.8666666666666667,15,1.1207195333333333,-0.04789279999999999,all,all,1.0
+selector_snapshot,development,all_winners,isotonic,15,,,27,381,341,0.8944281524926686,0,,,all,all,0.0
+selector_snapshot,development,all_winners,isotonic,15,,,9,24,22,0.8181818181818182,22,1.155534681818182,-0.08764736363636363,all,all,1.0
+selector_snapshot,development,all_winners,isotonic,20,,,26,485,432,0.8865740740740741,0,,,all,all,0.0
+selector_snapshot,development,all_winners,isotonic,20,,,13,35,33,0.8484848484848485,33,1.154288696969697,-0.04510190909090909,all,all,1.0
+selector_snapshot,development,all_winners,raw,3,,,28,81,70,0.9428571428571428,0,,,all,all,0.0
+selector_snapshot,development,all_winners,raw,3,,,3,3,3,1.0,3,1.0166666666666668,0.01666666666666668,all,all,1.0
+selector_snapshot,development,all_winners,raw,5,,,27,126,113,0.9469026548672567,0,,,all,all,0.0
+selector_snapshot,development,all_winners,raw,5,,,6,9,8,0.875,8,1.0689606249999999,-0.1096875,all,all,1.0
+selector_snapshot,development,all_winners,raw,10,,,27,249,223,0.905829596412556,0,,,all,all,0.0
+selector_snapshot,development,all_winners,raw,10,,,10,21,20,0.95,20,1.1031206500000004,0.03166140000000002,all,all,1.0
+selector_snapshot,development,all_winners,raw,15,,,27,375,329,0.8996960486322189,0,,,all,all,0.0
+selector_snapshot,development,all_winners,raw,15,,,12,30,28,0.9642857142857143,28,1.1000060357142858,0.04896371428571431,all,all,1.0
+selector_snapshot,development,all_winners,raw,20,,,26,476,423,0.8959810874704491,0,,,all,all,0.0
+selector_snapshot,development,all_winners,raw,20,,,15,44,42,0.8571428571428571,42,1.1329439285714287,-0.05705345238095236,all,all,1.0
+selector_snapshot,holdout,all_winners,blend,3,,,18,54,38,0.8947368421052632,38,1.109576022100706,-0.02714386135794031,all,all,1.0
+selector_snapshot,holdout,all_winners,blend,5,,,18,90,64,0.921875,64,1.1394172879238815,0.041052357120310246,all,all,1.0
+selector_snapshot,holdout,all_winners,blend,10,,,15,150,105,0.9142857142857143,105,1.1386476225726654,0.03778622665429809,all,all,1.0
+selector_snapshot,holdout,all_winners,blend,15,,,13,195,139,0.8705035971223022,139,1.1758416853633975,-0.003899698843522577,all,all,1.0
+selector_snapshot,holdout,all_winners,blend,20,,,12,240,167,0.8562874251497006,167,1.17672413521874,-0.007554603438145351,all,all,1.0
+selector_snapshot,holdout,all_winners,isotonic,3,,,18,42,30,1.0,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,isotonic,3,,,9,18,8,1.0,8,1.0478223787878789,0.04782237878787879,all,all,1.0
+selector_snapshot,holdout,all_winners,isotonic,5,,,19,72,50,1.0,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,isotonic,5,,,10,28,12,1.0,12,1.0675900025252527,0.06759000252525253,all,all,1.0
+selector_snapshot,holdout,all_winners,isotonic,10,,,18,124,92,0.9239130434782609,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,isotonic,10,,,12,56,35,0.9714285714285714,35,1.1547173636775923,0.09969090653473511,all,all,1.0
+selector_snapshot,holdout,all_winners,isotonic,15,,,17,176,134,0.8955223880597015,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,isotonic,15,,,13,79,49,0.9795918367346939,49,1.1570369097535118,0.1290561240392261,all,all,1.0
+selector_snapshot,holdout,all_winners,isotonic,20,,,17,230,170,0.8647058823529412,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,isotonic,20,,,14,110,68,0.9264705882352942,68,1.1854930671844495,0.09178200731049996,all,all,1.0
+selector_snapshot,holdout,all_winners,raw,3,,,19,46,31,1.0,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,raw,3,,,8,14,7,1.0,7,1.1158012857142858,0.11580128571428573,all,all,1.0
+selector_snapshot,holdout,all_winners,raw,5,,,19,74,51,0.9803921568627451,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,raw,5,,,10,26,12,1.0,12,1.1430979166666666,0.14309791666666669,all,all,1.0
+selector_snapshot,holdout,all_winners,raw,10,,,18,124,92,0.9239130434782609,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,raw,10,,,13,56,35,0.9714285714285714,35,1.1554224620902909,0.10039600494743353,all,all,1.0
+selector_snapshot,holdout,all_winners,raw,15,,,17,176,132,0.8939393939393939,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,raw,15,,,14,79,50,0.98,50,1.1442254143867243,0.11680424438672439,all,all,1.0
+selector_snapshot,holdout,all_winners,raw,20,,,17,230,170,0.8764705882352941,0,,,all,all,0.0
+selector_snapshot,holdout,all_winners,raw,20,,,14,110,69,0.9130434782608695,69,1.1800291106091978,0.06738632696530523,all,all,1.0
+snapshot_selected,development,LOCKS,isotonic,3,,,9,27,26,0.9230769230769231,26,1.145565371794872,0.05197564102564105,all,all,1.0
+snapshot_selected,development,LOCKS,isotonic,5,,,7,35,33,0.9090909090909091,33,1.1875218518518516,0.05926965656565658,all,all,1.0
+snapshot_selected,development,LOCKS,isotonic,10,,,4,40,34,0.8823529411764706,34,1.1433214705882353,-0.009264411764705879,all,all,1.0
+snapshot_selected,development,LOCKS,isotonic,15,,,1,15,14,0.7857142857142857,14,1.2164319489795918,-0.06268890816326533,all,all,1.0
+snapshot_selected,development,LOCKS,raw,3,,,9,27,26,0.9230769230769231,26,1.1378038717948717,0.04421414102564106,all,all,1.0
+snapshot_selected,development,LOCKS,raw,5,,,7,35,32,0.9375,32,1.1874444097222223,0.10032322222222223,all,all,1.0
+snapshot_selected,development,LOCKS,raw,10,,,4,40,34,0.9117647058823529,34,1.1460364117647062,0.031912058823529404,all,all,1.0
+snapshot_selected,development,LOCKS,raw,15,,,1,15,14,0.7857142857142857,14,1.2164319489795918,-0.06268890816326533,all,all,1.0
+snapshot_selected,development,TOP,isotonic,3,,,1,3,2,0.0,2,1.505102,-1.0,all,all,1.0
+snapshot_selected,development,TOP,raw,3,,,1,3,2,0.0,2,1.505102,-1.0,all,all,1.0
+snapshot_selected,holdout,LOCKS,isotonic,3,,,6,18,18,0.8888888888888888,18,1.1021489883758215,-0.02292237670354337,all,all,1.0
+snapshot_selected,holdout,LOCKS,isotonic,5,,,6,30,29,0.9310344827586207,29,1.1093316153903567,0.03170111292730258,all,all,1.0
+snapshot_selected,holdout,LOCKS,isotonic,10,,,6,60,57,0.8771929824561403,57,1.147298395724159,-0.007425584225715797,all,all,1.0
+snapshot_selected,holdout,LOCKS,isotonic,15,,,5,75,69,0.8840579710144928,69,1.178643822876801,0.029196668977560288,all,all,1.0
+snapshot_selected,holdout,LOCKS,isotonic,20,,,3,60,54,0.9259259259259259,54,1.1402775649083425,0.050019831222275685,all,all,1.0
+snapshot_selected,holdout,LOCKS,raw,3,,,6,18,18,0.9444444444444444,18,1.101619887846721,0.036072332291165625,all,all,1.0
+snapshot_selected,holdout,LOCKS,raw,5,,,6,30,29,0.9310344827586207,29,1.1045439717121959,0.026913469249141654,all,all,1.0
+snapshot_selected,holdout,LOCKS,raw,10,,,6,60,57,0.8947368421052632,57,1.1458190192526774,0.016541530530872636,all,all,1.0
+snapshot_selected,holdout,LOCKS,raw,15,,,5,75,70,0.8857142857142857,70,1.179663196835704,0.032351002277880854,all,all,1.0
+snapshot_selected,holdout,LOCKS,raw,20,,,3,60,54,0.9259259259259259,54,1.1422595587355031,0.04759802875313987,all,all,1.0
+snapshot_selected,holdout,TOP,isotonic,3,,,4,12,11,0.5454545454545454,11,1.5430188784548784,-0.15531135531135531,all,all,1.0
+snapshot_selected,holdout,TOP,isotonic,5,,,3,15,14,0.5,14,1.5463855813710101,-0.22679225536368394,all,all,1.0
+snapshot_selected,holdout,TOP,raw,3,,,4,12,11,0.5454545454545454,11,1.546482081918082,-0.15531135531135531,all,all,1.0
+snapshot_selected,holdout,TOP,raw,5,,,3,15,14,0.5,14,1.5463855813710101,-0.22679225536368394,all,all,1.0
