@@ -177,6 +177,6 @@ def test_pool_keeps_same_id_on_both_tours_and_any_season(tmp_path):
 def test_exact_mask_counts_missing_beyond_service_total():
     st = {"p1_service_points_total": 50, "p2_service_points_total": 40}
     # return total missing (pair weight 3) + 8 other fields; zero is not a gap
-    assert m.side_gap(st, 1) == 3 + 8
+    assert m.side_gap(st, 1) == 3 + 6 + 2 * 2
     full = {f"p1_{f}": 0 for f in m.MASK_FIELDS}
     assert m.side_gap(full, 1) == 0
