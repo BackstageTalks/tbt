@@ -52,3 +52,5 @@ jobs:
         run: python scripts/propline_stats_harvest.py --reports reports-harvest --max-requests "$HARVEST_MAX"
       - name: Strict exact-link NULL-only CDB import with persisted readback
         run: python scripts/propline_nightly_cdb.py publish --reports reports-harvest --history-dir .cache/tbt/propline-harvest/publish/history
+      - name: Commit fetch registry only after a successful import
+        run: python scripts/propline_stats_harvest.py --commit-registry harvest-registry.json

@@ -213,7 +213,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--reports", type=Path, default=Path("reports-harvest"))
     ap.add_argument("--max-requests", type=int, default=4000)
+    ap.add_argument("--commit-registry", type=Path, default=None,
+                    help="persist a pending registry after a successful publish")
     args = ap.parse_args()
+    if args.commit_registry:
+        _store(REGISTRY, json.loads(args.commit_registry.read_text()))
+        print("registry committed", flush=True)
+        return
     keys = accounts(os.environ)
     if not keys:
         raise SystemExit("No supplemental PropLine keys (PROPL_B/M/K/D)")
@@ -263,6 +269,9 @@ def main():
                 if before:
                     params["before"] = before
                 data, k = b.get("players/" + quote(name, safe="") + "/games", params)
+                if data is None:          # 404/429/5xx/transport: keep state, retry later
+                    misses += 1
+                    continue
                 state = reg["players"].setdefault(player, {})
                 state["fetched_at"] = day
                 if not isinstance(data, dict) or not isinstance(data.get("games"), list):
@@ -276,9 +285,12 @@ def main():
                 seen |= gain
                 misses = 0 if gain else misses + 1
                 oldest = min((str(g.get("commence_time") or "") for g in games if g.get("commence_time")), default="")
-                if len(games) >= PAGE and oldest[:10] > YEAR_START and gain:
-                    state.update(done=False, before=oldest)
-                    pending.insert(0, (player, name, oldest))   # next older page now
+                if len(games) >= PAGE and oldest[:10] > YEAR_START:
+                    state.update(done=False, before=oldest)       # cursor survives early stops
+                    if gain:
+                        pending.insert(0, (player, name, oldest))   # productive: next page now
+                    else:
+                        pending.append((player, name, oldest))      # later in this run
                 else:
                     state.update(done=True, before=oldest or before)
                 if len(raw[k]) >= 25:
@@ -290,7 +302,10 @@ def main():
             for k in list(raw):
                 flush(k)
             reg["updated_at_utc"] = n.now().isoformat()
-            _store(REGISTRY, reg)
+            # Registry is committed only after a successful CDB publish
+            # (--commit-registry), so a failed import is re-fetched next run.
+            (args.reports.parent / "harvest-registry.json").write_text(json.dumps(reg))
+            _store(f"{base}/registry.pending.json.gz", reg)
             summary = {"run": run, "cdb_sha": sha, "attempts": dict(b.calls),
                        "remaining": b.left, "reported": b.reported, "reason": reason,
                        "candidate_cells": len(seen), "batches": batches,
