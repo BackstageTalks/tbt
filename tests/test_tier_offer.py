@@ -36,6 +36,8 @@ def test_tier_write_checks_value_and_preserves_flags(monkeypatch):
     monkeypatch.setenv(flags.LEVELS, "WTA 500")
     assert value_level_ok(dict(tournament_level="WTA", tournament_id="172137", tour="WTA"))
     assert not value_level_ok(dict(tournament_level="WTA", tournament_id="123", tour="WTA"))
+    assert not value_level_ok(dict(tournament_level="WTA", tournament_id="172137", tour="WTA",
+                                   tournament="Junior exhibition"))
 
 
 def test_last_removal_does_not_open_all(monkeypatch):
