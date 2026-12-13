@@ -211,6 +211,19 @@ def _allowed_result_categories(manifest: dict) -> list[str]:
     return allowed
 
 
+_BRATISLAVA = ZoneInfo("Europe/Bratislava")
+
+
+def _betting_day_window_start(now: datetime, hours: int) -> datetime:
+    """Start (UTC) of the oldest betting day in an N-day 06:00 window."""
+    days = max(1, -(-int(hours) // 24))
+    local = now.astimezone(_BRATISLAVA)
+    day = local.date() if local.hour >= 6 else local.date() - timedelta(days=1)
+    first = day - timedelta(days=days - 1)
+    start = datetime(first.year, first.month, first.day, 6, tzinfo=_BRATISLAVA)
+    return start.astimezone(timezone.utc)
+
+
 def _filter_result_history(
     rows: list, hours: int | None, now: datetime | None = None,
     allowed_categories: set[str] | None = None, *, already_detached: bool = False,
@@ -218,7 +231,10 @@ def _filter_result_history(
     if hours is not None and hours <= 0:
         return []
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    cutoff = None if hours is None else now - timedelta(hours=hours)
+    # Same window as Results UI with Betting day on: N whole Bratislava
+    # betting days (06:00-06:00, DST-safe), N = ceil(hours / 24). Previously
+    # a rolling now-hours cutoff cut history differently than Admin/UI.
+    cutoff = None if hours is None else _betting_day_window_start(now, hours)
     out = []
     for row in rows:
         if not isinstance(row, dict):
