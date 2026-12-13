@@ -97,6 +97,10 @@ def load_registry():
 
 
 COOLDOWN_DAYS = 7
+# Observed PropLine detail coverage (archive audit 2026-12-13): Aug-Nov only,
+# with a lag of a few weeks. Only gaps inside this window are queued.
+COVERAGE_START = "2026-08-01"
+LAG_DAYS = 21
 
 
 def level_weight(level):
@@ -119,8 +123,11 @@ def plan(matches, reg, now):
             index[(m.scheduled_at.date().isoformat(), tuple(sorted(
                 (n.norm_text(m.player1_name), n.norm_text(m.player2_name)))))].append(m)
     weights, names, latest = Counter(), {}, {}
+    lag_end = (now - timedelta(days=LAG_DAYS)).date().isoformat()
     for key, ms in index.items():
         m = ms[0]
+        if not (COVERAGE_START <= key[0] <= lag_end):
+            continue
         if len(ms) != 1 or len(set(key[1])) != 2 or m.scheduled_at > now:
             continue
         if not all(cdb._valid_name(p) for p in (m.player1_name, m.player2_name)):
@@ -151,8 +158,8 @@ def plan(matches, reg, now):
         # sets-only player is retried only when they played a new match.
         detail = (state or {}).get("detail")
         rank = (0 if detail else 1 if detail is None else 2)
-        queue.append(((rank, -int(latest[p].replace("-", "")), -w), (p, names[p], before)))
-    queue.sort(key=lambda x: x[0])   # known detail players, newest matches, most gaps
+        queue.append(((rank, -w, -int(latest[p].replace("-", ""))), (p, names[p], before)))
+    queue.sort(key=lambda x: x[0])   # known detail players, most weighted gaps, newest
     return [item for _, item in queue]
 
 
