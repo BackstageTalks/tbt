@@ -110,6 +110,13 @@ class PlanOrder(unittest.TestCase):
         q = [x[0] for x in h.plan([mk("2026-12-13")], reg, d("2026-12-14"))]
         self.assertIn("ann cool", q)   # new match reopens the player
 
+    def test_level_weight_order(self):
+        w = h.level_weight
+        self.assertGreater(w("ATP"), w("Challenger"))
+        self.assertGreater(w("WTA 125"), w("ITF Women"))
+        self.assertEqual(w("ITF Men"), 1)
+        self.assertEqual(w("masters 1000"), 25)
+
 
 if __name__ == "__main__":
     unittest.main()

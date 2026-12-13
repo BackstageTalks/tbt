@@ -99,6 +99,18 @@ def load_registry():
 COOLDOWN_DAYS = 7
 
 
+def level_weight(level):
+    """#2169: main tours first, Challenger/WTA125 next (BP gap), ITF last (off-season fill)."""
+    lv = str(level or "").lower()
+    if "itf" in lv or "futures" in lv:
+        return 1
+    if "challenger" in lv or "125" in lv:
+        return 10
+    if lv.startswith(("atp", "wta", "grand slam", "masters")):
+        return 25
+    return 1
+
+
 def plan(matches, reg, now):
     """Players ranked by missing cells; ATP/WTA main level weighted highest."""
     index = defaultdict(list)
@@ -116,9 +128,10 @@ def plan(matches, reg, now):
         if cdb.api_pro_gap_reason(m) is None:   # quarantined conflict
             continue
         old = m.stats or {}
-        level = 25 if str(m.tournament_level or "").lower().startswith(("atp", "wta", "grand slam")) else 1
+        level = level_weight(m.tournament_level)
         for i, name in enumerate((m.player1_name, m.player2_name), 1):
-            missing = sum(old.get(f"p{i}_{f}") is None for f in cdb.STAT_FIELDS)
+            missing = sum((2 if "break" in f else 1) * (old.get(f"p{i}_{f}") is None)
+                          for f in cdb.STAT_FIELDS)
             if not missing:
                 continue
             p = n.norm_text(name)

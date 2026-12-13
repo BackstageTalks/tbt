@@ -286,12 +286,14 @@ MASK_FIELDS = PAIR_FIELDS + (
     "service_points_won", "return_points_won", "first_serve_win", "second_serve_win",
     "aces", "double_faults", "break_point_serve_win", "break_point_return_win")
 PAIR_WEIGHT = 3
+BP_WEIGHT = 2   # #2169: BP is the main remaining ATP/WTA/Challenger gap
 
 
 def side_gap(stats, side):
     """Weighted missing cells for one player side of one match."""
     miss = [f for f in MASK_FIELDS if stats.get(f"p{side}_{f}") is None]
-    return sum(PAIR_WEIGHT if f in PAIR_FIELDS else 1 for f in miss)
+    return sum(PAIR_WEIGHT if f in PAIR_FIELDS else BP_WEIGHT if f.startswith("break_point") else 1
+               for f in miss)
 
 
 def _missing_by_name(history_path, keys_fn):
