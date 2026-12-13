@@ -45,7 +45,7 @@
   const safeUiAsset = value => { const url=String(value||'').trim(); if(!/^\/assets\/[A-Za-z0-9_.\/-]+$/.test(url)||url.split('/').includes('..'))return ''; return url; };
   const webPatch = () => String(document.querySelector('meta[name="blinq-web-patch"]')?.content||'736').trim();
   const versionedPlayerAsset = value => { const url=String(value||'').trim(); return /^\/assets\/(?:players\/|missing_foto_)/.test(url)?`${url}${url.includes('?')?'&':'?'}p=${encodeURIComponent(webPatch())}&photo-pairs=1`:url; };
-  const avatarAssetSrc = value => { const url=safeUiAsset(value); return url ? `${url}?v=20261212` : ''; };
+  const avatarAssetSrc = value => { const url=safeUiAsset(value); return url ? `${url}?v=20261213` : ''; };
   function playerFallbackUrl(tour,gender=''){
     const key=String(tour||'').trim().toLowerCase();
     const g=String(gender||'').trim().toLowerCase();
