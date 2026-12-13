@@ -32,7 +32,7 @@ ROOT = "research/propline-stats-harvest"
 REGISTRY = ROOT + "/registry.json.gz"
 SEED_DIRS = ("research/propline-serve-pilot/2026-12-12/49037517713-1",)
 RESERVE = 10            # requests left untouched on every key
-MAX_MISSES = 40         # consecutive calls without a new candidate cell
+MAX_MISSES = 400        # consecutive calls without a new candidate cell (unused quota expires at reset anyway)
 MAX_ERRORS = 3
 PAGE = 100
 YEAR_START = "2026-01-01"
@@ -288,7 +288,7 @@ def main():
             streak = []
             while pending:
                 if misses >= MAX_MISSES:
-                    reason = "no_gain_40"
+                    reason = f"no_gain_{MAX_MISSES}"
                     # #2169: no blind retries -- park the unproductive streak.
                     until = (n.now() + timedelta(days=COOLDOWN_DAYS)).isoformat()
                     for q in streak:
