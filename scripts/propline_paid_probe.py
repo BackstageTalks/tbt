@@ -24,6 +24,26 @@ def get(path, **params):
     return r.status_code, hdr, body
 
 
+def snap_summary(body):
+    """Non-price shape: redaction flag, snapshot count and time bounds."""
+    if not isinstance(body, (dict, list)):
+        return {}
+    ts, n = [], 0
+    def walk(x):
+        nonlocal n
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("timestamp", "last_update", "captured_at", "snapshot_at") and isinstance(v, str):
+                    ts.append(v); n += 1
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(body)
+    red = body.get("redacted") if isinstance(body, dict) else None
+    return {"redacted": red, "snapshots": n, "first": min(ts) if ts else None, "last": max(ts) if ts else None}
+
+
 def books(body):
     ev = body if isinstance(body, list) else [body] if isinstance(body, dict) else []
     out = {}
@@ -41,16 +61,16 @@ s, h, evs = get("/events", status="final")
 out["final_events"] = {"status": s, "n": len(evs) if isinstance(evs, list) else None}
 probe = []
 if isinstance(evs, list):
-    evs = sorted(evs, key=lambda e: str(e.get("commence_time")))
+    now = datetime.now(timezone.utc).isoformat()
+    evs = sorted((e for e in evs if str(e.get("commence_time")) < now), key=lambda e: str(e.get("commence_time")))
     picks = [evs[-1], evs[len(evs) // 2], evs[0]] if evs else []
     for e in picks:
         eid = e.get("id")
         row = {"commence": e.get("commence_time"), "tournament": e.get("sport_title") or e.get("tournament")}
         s, h, b = get(f"/events/{eid}/odds/closing", markets="h2h")
-        row["closing"] = {"status": s, "redacted": (b or {}).get("redacted") if isinstance(b, dict) else None,
-                          "books": books(b)}
+        row["closing"] = {"status": s, "books": books(b), **snap_summary(b)}
         s, h, b = get(f"/events/{eid}/odds/history", markets="h2h")
-        row["history"] = {"status": s, "books": books(b)}
+        row["history"] = {"status": s, "books": books(b), **snap_summary(b)}
         probe.append(row)
 out["events_probe"] = probe
 out["calls"] = calls
