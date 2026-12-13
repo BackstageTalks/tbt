@@ -241,7 +241,7 @@ class LockWaitTest(unittest.TestCase):
         events = []
 
         def acquire(repo, state, **kwargs):
-            self.assertEqual(kwargs, dict(wait_seconds=180, interval_seconds=10))
+            self.assertEqual(kwargs, dict(wait_seconds=600, interval_seconds=10))
             state.touch()
             events.append("owned")
 
@@ -251,3 +251,24 @@ class LockWaitTest(unittest.TestCase):
               patch.object(s, "put_new", lambda *_: events.append("create"))):
             s.locked_put(s.DATA_REPOSITORY, "data/odds-snapshot/v1/test", b"")
         self.assertEqual(events, ["owned", "verify", "create", "release"])
+
+
+    def test_reserved_slot_has_shorter_wait(self):
+        from unittest.mock import patch
+        import odds_snapshot as s
+        with patch("cdb_global_writer_lock.acquire", side_effect=RuntimeError("busy")) as acquire:
+            with self.assertRaisesRegex(RuntimeError, "busy"):
+                s.locked_put(s.DATA_REPOSITORY, "slot.reserved", b"")
+            self.assertEqual(acquire.call_args.kwargs["wait_seconds"], 180)
+
+
+class DetailDiagnosticsTest(unittest.TestCase):
+    def test_missing_and_suspended_responses(self):
+        from odds_snapshot import collect_rapid
+        client = FakeRapid(n=3)
+        responses = iter([{}, {"isLive": True}, {"error": "unavailable"}])
+        client.event_odds = lambda *_: next(responses)
+        diagnostics = collect_rapid(NOW, client, lambda: NOW)["diagnostics"]
+        for reason in ("empty_response", "suspended_or_live", "provider_error_body"):
+            self.assertEqual(diagnostics["detail_" + reason], 1)
+        self.assertEqual(diagnostics["bulk_pairs_0_6h"], 3)
