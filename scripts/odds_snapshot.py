@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 import gzip
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -265,7 +266,7 @@ def resolve_schedule(records, slot, diagnostics):
     return identities
 
 
-def collect_rapid(slot, client, clock=current_time):
+def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
     """Use only the existing guarded client; bulk winners before bounded details."""
     rows, records, blocked_prop = [], [], set()
     diagnostics = Counter()
@@ -329,7 +330,14 @@ def collect_rapid(slot, client, clock=current_time):
         room = max(0, MAX_RAPID_CALLS - client.request_count)
         requested = set()
         recovered = set()
-        for eid in detail_order(identities, winners, slot, room):
+        order = detail_order(identities, winners, slot, room)
+        if pending is not None and offer:
+            from timed_odds import targets
+            capacity = min(room, len(identities))
+            pending.extend(targets(offer, identities, slot, clock())[:capacity])
+            order = itertools.islice(order, capacity - len(pending))
+            diagnostics["timed_reserved"] = len(pending)
+        for eid in order:
             if client.request_count >= MAX_RAPID_CALLS or not slot_open(slot, clock()):
                 break
             if identities[eid][1] <= clock():
@@ -474,8 +482,8 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
     return result
 
 
-def collect(slot, client, prop_fetch=_fetch_url, clock=current_time):
-    rapid = collect_rapid(slot, client, clock)
+def collect(slot, client, prop_fetch=_fetch_url, clock=current_time, *, offer=(), pending=None):
+    rapid = collect_rapid(slot, client, clock, offer=offer, pending=pending)
     if rapid["error"]:
         # Never convert a primary failure or empty market into a fallback.
         prop = dict(rows=[], requests=0, error=None,
@@ -562,12 +570,22 @@ def main():
         if getattr(client, "_shared_reservation", None) is None:
             raise RuntimeError("Shared RapidAPI budget required")
         client.configure_runtime_fast_fail(timeout_seconds=12, attempts=1)
-        report = collect(slot, client)
+        from closing_receipts import confirmed_offer
+        from timed_odds import serve
+        pending = []
+        try:
+            offer = confirmed_offer()
+        except Exception as exc:
+            offer = []
+            print("::warning::CLV offer unavailable: " + type(exc).__name__)
+        report = collect(slot, client, offer=offer, pending=pending)
+        payload = gzip.compress(json.dumps(report, separators=(",", ":"), allow_nan=False).encode(), mtime=0)
+        if not locked_put(repo, root + ".json.gz", payload):
+            raise RuntimeError("Unexpected existing capture")
+        if pending and not report["rapidapi"]["error"]:
+            serve(slot, pending, client, root, repo)
     finally:
         client.close()
-    payload = gzip.compress(json.dumps(report, separators=(",", ":"), allow_nan=False).encode(), mtime=0)
-    if not locked_put(repo, root + ".json.gz", payload):
-        raise RuntimeError("Unexpected existing capture")
     counts = Counter(row["provider"] for row in report["rows"])
     print(json.dumps(dict(rows=dict(counts), rapidapi=report["rapidapi"],
                           propline=report["propline"]), sort_keys=True))
