@@ -68,9 +68,6 @@ FLAGS: list[dict] = [
     {"key": "TBT_ACES_REAL_LINE_STRICT", "type": "bool", "group": "Esá",
      "label": "Esá: len reálne hranice",
      "help": "Esá len s hranicou od bookmakera; bez nej sa zápas neponúkne.", "default": False},
-    {"key": "TBT_OFFER_SHADOW_DISABLED", "type": "bool", "group": "Shadow testing",
-     "label": "Shadow testing: vypnúť",
-     "help": "Zastaví zber virtuálnych (nepublikovaných) predikcií.", "default": False},
 ]
 BY_KEY = {f["key"]: f for f in FLAGS}
 
