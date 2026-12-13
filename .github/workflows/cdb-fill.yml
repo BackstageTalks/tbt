@@ -205,10 +205,6 @@ jobs:
       - name: Release owned canonical writer lock
         if: always() && steps.plan.outputs.eligible == 'true' && !inputs.dry_run
         run: python scripts/cdb_global_writer_lock.py release --if-held
-      - name: Archive usage for the existing provider-day report
-        if: always() && env.BLINQ_API_USAGE_SPOOL != ''
-        run: python scripts/api_usage_report.py
-
       - name: Save private quota observations
         if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
         continue-on-error: true
@@ -216,3 +212,6 @@ jobs:
         env:
           QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
         run: PYTHONPATH=api python -m tbt.providers.quota_sample
+      - name: Archive usage for the existing provider-day report
+        if: always() && env.BLINQ_API_USAGE_SPOOL != ''
+        run: python scripts/api_usage_report.py

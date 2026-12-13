@@ -38,14 +38,6 @@ jobs:
         run: python -m unittest discover -s tests -p test_odds_snapshot.py -v
       - name: Capture the private prematch tennis board
         run: python scripts/odds_snapshot.py
-      - name: Archive private TennisAPI usage
-        if: always() && github.ref == 'refs/heads/main'
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          PYTHONPATH: api
-        run: python scripts/api_usage_report.py
-
       - name: Save private quota observations
         if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
         continue-on-error: true
@@ -53,3 +45,10 @@ jobs:
         env:
           QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
         run: PYTHONPATH=api python -m tbt.providers.quota_sample
+      - name: Archive private TennisAPI usage
+        if: always() && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py

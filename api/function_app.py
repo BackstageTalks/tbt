@@ -2602,22 +2602,27 @@ def internal_api_budget_underuse_alert(req):
 
 @app.route(route="v1/admin/api-quotas", methods=["GET"])
 def admin_quota_report(req):
-    return _quota_request(req)
+    user, denied = _admin_user(req)
+    if denied is not None:
+        denied.headers["Cache-Control"] = "private, no-store"
+        return denied
+    return _quota_request(req, user)
 
 
 @app.route(route="v1/admin/api-quotas/{pool}/reset-config", methods=["POST", "PUT"])
 def admin_api_quotas(req):
-    return _quota_request(req)
+    user, denied = _admin_user(req)
+    if denied is not None:
+        denied.headers["Cache-Control"] = "private, no-store"
+        return denied
+    return _quota_request(req, user)
 
 
-def _quota_request(req):
+def _quota_request(req, user):
     from tbt.services import admin_quotas as quotas
 
     try:
-        user, denied = _admin_user(req)
-        if denied is not None:
-            result = denied
-        elif req.method == "GET":
+        if req.method == "GET":
             result = response(quotas.report(datetime.now(timezone.utc)))
         elif len(req.get_body()) > 1024:
             result = response({"error": "payload_too_large"}, 413)

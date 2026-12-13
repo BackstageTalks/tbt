@@ -143,14 +143,6 @@ jobs:
             || gh release create "$tag" -R "$CDB_REPO" --title "$tag" \
               --notes "Private Matchstat raw capture (#2160)" work/report.json work/state.json
           jq 'del(.shapes)' work/report.json >> "$GITHUB_STEP_SUMMARY"
-      - name: Archive private TennisAPI usage
-        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          PYTHONPATH: api
-        run: python scripts/api_usage_report.py
-
       - name: Save private quota observations
         if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
         continue-on-error: true
@@ -158,6 +150,13 @@ jobs:
         env:
           QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
         run: PYTHONPATH=api python -m tbt.providers.quota_sample
+      - name: Archive private TennisAPI usage
+        if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          PYTHONPATH: api
+        run: python scripts/api_usage_report.py
 
   build:
     if: github.ref == 'refs/heads/main' && inputs.mode == 'build'

@@ -101,7 +101,7 @@ def test_snapshots(table):
 @pytest.mark.parametrize("user,code", [(None,401), ({"email_verified":False},403)])
 def test_non_admin(method, user, code):
     with patch.object(app, "_verified_user", return_value=user), patch.object(q, "_table") as storage:
-        result = app._quota_request(Mock(method=method))
+        result = (app.admin_quota_report if method == "GET" else app.admin_api_quotas)(Mock(method=method))
         assert result.status_code == code
         assert result.headers["Cache-Control"] == "private, no-store"
         storage.assert_not_called()
@@ -142,15 +142,15 @@ def test_runner_snapshot_and_reporting(tmp_path, monkeypatch, table):
 def test_read_only_and_invalid_pool(table):
     with patch.object(app, "_admin_user", return_value=({"id":"admin"},None)):
         req = Mock(method="GET")
-        assert app._quota_request(req).status_code == 200
+        assert app.admin_quota_report(req).status_code == 200
         req.method = "POST"
         req.get_body.return_value = b"{}"
         req.route_params = {"pool":"pro"}
         req.get_json.return_value = dict(config=DAILY, version="")
-        assert app._quota_request(req).status_code == 200
+        assert app.admin_api_quotas(req).status_code == 200
         req.method = "PUT"
         req.route_params = {"pool":"other"}
-        assert app._quota_request(req).status_code == 400
+        assert app.admin_api_quotas(req).status_code == 400
         table.create_entity.assert_not_called()
         table.update_entity.assert_not_called()
 
