@@ -398,3 +398,21 @@ def test_private_value_2266_does_not_change_feed(monkeypatch, tmp_path):
     history = json.loads(gzip.decompress(assets["selection_candidates_2026-09.json.gz"]))
     batch = history["snapshots"][-1]["shadow_2266"]
     assert [r["variant"] for r in batch["rows"]] == ["shadow_2266"]
+
+
+@pytest.mark.parametrize("disabled,allowed,status", [
+    ("true", True, "disabled"), ("false", False, "memory_budget"),
+    ("false", True, "no_eligible_value"),
+])
+def test_private_shadow_reason(monkeypatch, tmp_path, disabled, allowed, status):
+    import pipeline
+    args, _, assets = _offline_publish_fixture(monkeypatch, tmp_path)
+    monkeypatch.setenv("TBT_OFFER_SHADOW_DISABLED", disabled)
+    monkeypatch.setattr(pipeline, "_optional_allowed", lambda phase: phase != "offer_shadow" and (
+        phase != "value_shadow_2266" or allowed))
+    pipeline._publish_predictions(*args)
+    history = json.loads(gzip.decompress(assets["selection_candidates_2026-09.json.gz"]))
+    snap = history["snapshots"][-1]
+    assert snap["shadow_2266_status"]["status"] == status
+    assert "shadow_2266" not in snap
+    assert b"shadow_2266" not in assets["feed.json"]
