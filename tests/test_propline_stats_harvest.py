@@ -82,6 +82,29 @@ class BudgetTests(unittest.TestCase):
 
 
 class PlanOrder(unittest.TestCase):
+    def setUp(self):
+        self._w = (h.COVERAGE_START, h.LAG_DAYS)
+        h.COVERAGE_START, h.LAG_DAYS = "2026-01-01", 0
+
+    def tearDown(self):
+        h.COVERAGE_START, h.LAG_DAYS = self._w
+
+    def test_coverage_window_and_weight_order(self):
+        from types import SimpleNamespace as N
+        d = lambda day: datetime.fromisoformat(day + "T12:00:00+00:00")
+        h.cdb._valid_name = lambda x: True
+        h.cdb.api_pro_gap_reason = lambda m: "gap"
+        h.COVERAGE_START, h.LAG_DAYS = "2026-08-01", 21
+        mk = lambda a, b, day, lvl: N(is_completed=True, scheduled_at=d(day), tour="atp", player1_name=a,
+                                     player2_name=b, stats={}, tournament_level=lvl)
+        ms = [mk("Too Early", "Early Two", "2026-07-10", "atp"),
+              mk("Too Fresh", "Fresh Two", "2026-12-05", "atp"),
+              mk("Itf Late", "Itf Two", "2026-11-10", "itf"),
+              mk("Atp Older", "Atp Two", "2026-09-10", "atp")]
+        q = [x[0] for x in h.plan(ms, {"players": {}}, d("2026-12-13"))]
+        self.assertNotIn("too early", q)
+        self.assertNotIn("too fresh", q)
+        self.assertLess(q.index("atp older"), q.index("itf late"))   # weight before recency
     def test_detail_first_then_recent(self):
         from types import SimpleNamespace as N
         d = lambda day: datetime.fromisoformat(day + "T12:00:00+00:00")
