@@ -77,15 +77,21 @@ def main():
     if not keys:
         raise SystemExit("No supplemental PropLine keys (PROPL_B/M/K/D)")
     start = n.now()
-    path = f"{ROOT}/{start.date().isoformat()}/{start.hour:02d}.json.gz"
+    run = os.getenv("GITHUB_RUN_ID", "local") + "-" + os.getenv("GITHUB_RUN_ATTEMPT", "1")
+    # One file per run: a second dispatch in the same hour can never replace samples.
+    path = f"{ROOT}/{start.date().isoformat()}/{start.hour:02d}-{run}.json.gz"
     out = {"schema": 1, "started_at_utc": start.isoformat(), "events": {},
            "base": [], "changes": [], "snapshots": [], "attempts": {}}
     last, left = {}, {}
     with httpx.Client(timeout=40, follow_redirects=False) as client:
         for i in range(max(1, min(args.snapshots, 14))):
             t = n.now()
-            if reset_window(t) or t.hour != start.hour and i:
-                break   # never cross the quota reset or the hourly file
+            if t.hour != start.hour and i:
+                break   # never cross into the next hourly file
+            if reset_window(t):
+                out["snapshots"].append({"at": t.isoformat(), "ok": False, "skipped": "reset_window"})
+                time.sleep(max(0, args.interval - (n.now() - t).total_seconds()))
+                continue   # skip the tick, keep the hourly run alive
             k = pick_key(keys, left)
             if k is None:
                 out["stop"] = "limits"
@@ -103,17 +109,22 @@ def main():
                 meta, flat = quotes(r.json()) if ok else ({}, {})
             except (httpx.HTTPError, ValueError):
                 ok, meta, flat = False, {}, {}
-            seen = t.isoformat()
-            out["snapshots"].append({"at": seen, "key": k, "ok": ok,
+            # Observation time = after the response arrived (pre-start safety).
+            seen = n.now().isoformat()
+            out["snapshots"].append({"at": seen, "requested_at": t.isoformat(), "key": k, "ok": ok,
                                      "events": len(meta), "quotes": len(flat)})
             if ok:
                 out["events"].update(meta)
+                first = not out["base"]
                 for q, price in flat.items():
-                    if q not in last:
-                        (out["base"] if i == 0 else out["changes"]).append([*q, price, seen])
-                    elif last[q] != price:
+                    if first:
+                        out["base"].append([*q, price, seen])
+                    elif last.get(q) != price:      # changed or (re)appeared
                         out["changes"].append([*q, price, seen])
-                last.update(flat)
+                if not first:
+                    for q in last.keys() - flat.keys():
+                        out["changes"].append([*q, None, seen])   # quote withdrawn
+                last = flat   # compare with the previous successful state only
             print(json.dumps(out["snapshots"][-1]), flush=True)
             if i + 1 < args.snapshots:
                 time.sleep(max(0, args.interval - (n.now() - t).total_seconds()))
@@ -124,7 +135,8 @@ def main():
     print(json.dumps({"path": path, "events": len(out["events"]), "base": len(out["base"]),
                       "changes": len(out["changes"]), "attempts": out["attempts"],
                       "remaining": left}), flush=True)
-    if not any(s["ok"] for s in out["snapshots"]):
+    if not any(s["ok"] for s in out["snapshots"]) and not all(
+            s.get("skipped") for s in out["snapshots"]):
         raise SystemExit("No successful snapshot")
 
 
