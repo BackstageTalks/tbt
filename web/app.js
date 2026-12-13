@@ -41,7 +41,7 @@
     const tourText=String(tour||'').trim().toUpperCase();
     return `${flagIconHtml(country,true)}<span class="player-rank-number">${escapeHtml(rankText)}</span>${tourText?`<span class="player-rank-tour">${escapeHtml(tourText)}</span>`:''}`;
   }
-  const safePhotoUrl = value => { const url=String(value||'').trim(); if(/^\/assets\/[A-Za-z0-9_.\/-]+(?:\?[A-Za-z0-9_=&.%-]+)?$/.test(url)&&!url.split('?')[0].split('/').includes('..'))return url; if(/^\/api\/v1\/(?:tournament-logo|player-image)\/[0-9]{1,12}$/.test(url))return url; if(/^\/api\/v1\/media\/[A-Za-z0-9._-]+(?:\?[A-Za-z0-9_=&.%-]+)?$/.test(url))return url; if(/^https:\/\//i.test(url)){try{const parsed=new URL(url);if(parsed.protocol==='https:'&&parsed.host&&!parsed.username&&!parsed.password)return parsed.href;}catch{}} return ''; };
+  const safePhotoUrl = value => { const url=String(value||'').trim(); if(/^\/assets\/[A-Za-z0-9_.\/-]+(?:\?[A-Za-z0-9_=&.%-]+)?$/.test(url)&&!url.split('?')[0].split('/').includes('..'))return url; if(/^\/api\/v1\/tournament-logo\/[0-9]{1,12}$/.test(url))return url; if(/^\/api\/v1\/media\/[A-Za-z0-9._-]+(?:\?[A-Za-z0-9_=&.%-]+)?$/.test(url))return url; if(/^https:\/\//i.test(url)){try{const parsed=new URL(url);if(parsed.protocol==='https:'&&parsed.host&&!parsed.username&&!parsed.password)return parsed.href;}catch{}} return ''; };
   const safeUiAsset = value => { const url=String(value||'').trim(); if(!/^\/assets\/[A-Za-z0-9_.\/-]+$/.test(url)||url.split('/').includes('..'))return ''; return url; };
   const webPatch = () => String(document.querySelector('meta[name="blinq-web-patch"]')?.content||'736').trim();
   const versionedPlayerAsset = value => { const url=String(value||'').trim(); return /^\/assets\/(?:players\/|missing_foto_)/.test(url)?`${url}${url.includes('?')?'&':'?'}p=${encodeURIComponent(webPatch())}&photo-pairs=1`:url; };
@@ -110,8 +110,7 @@
       const photo=playerPhotoSource(null,member,'');
       const memberName=String(member.name||'');
       return '<span class="doubles-member-slot">'+
-        (photo?playerAvatarHtml(photo,memberName,row?.tour,member?.gender||member?.sex||'','doubles-member-avatar')
-              :'<span class="doubles-member-initials">'+escapeHtml(initials(memberName))+'</span>')+
+        playerAvatarHtml(photo,memberName,[row?.tour,row?.tournament,row?.competition,row?.league].filter(Boolean).join(' '),member?.gender||member?.sex||'','doubles-member-avatar')+
         '</span>';
     }).join(''):'<span class="doubles-team-glyph" aria-hidden="true">2</span>';
     return '<span class="'+escapeHtml(wrapperClass)+' doubles-pair-avatar" role="img" aria-label="'+escapeHtml(name)+'">'+personHtml+'</span>';
@@ -3489,7 +3488,7 @@
   }
   function dailyHubEmptyCopy(tab,ent,sourceRows,rows,includedButUnavailable){
     if(sourceRows.length&&!rows.length&&(String(state.dashboardSearch||'').trim()||state.dailyHubTournament)){
-      return {text:offerUx('filterEmpty','No predictions match these filters.','Tomuto filtru nezodpovedajú žiadne predikcie.','Tomuto filtru neodpovídají žádné predikce.'),reset:true};
+      return {text:offerUx('filterEmpty','No predictions match these filters','Tomuto filtru nezodpovedajú žiadne predikcie','Tomuto filtru neodpovídají žádné predikce'),reset:true};
     }
     const preparing=morningOfferEmptyMessage();
     if(preparing)return {text:preparing};
@@ -3498,15 +3497,15 @@
     }
     if(!sourceRows.length&&ent.total!==null&&ent.total!==undefined&&Number(ent.total)===0&&state.feed?.ready===true&&state.feed?.stale===false){
       return {text:tab==='value'
-        ?offerUx('noValue','No VALUE pick today.','Dnes bez VALUE tipu.','Dnes bez VALUE tipu.')
-        :offerUx('noPicks','No picks have been published in this category today.','V tejto kategórii dnes nie sú vydané tipy.','V této kategorii dnes nejsou vydané tipy.')};
+        ?offerUx('noValue','No VALUE pick today','Dnes bez VALUE tipu','Dnes bez VALUE tipu')
+        :offerUx('noPicks','No picks have been published in this category today','V tejto kategórii dnes nie sú vydané tipy','V této kategorii dnes nejsou vydané tipy')};
     }
     if(includedButUnavailable&&Number(ent.total)>0){
       return {text:lcopy('Your included pick is temporarily unavailable in the current offer.','Tvoj zahrnutý tip momentálne nie je dostupný v aktuálnej ponuke.','Tvůj zahrnutý tip momentálně není dostupný v aktuální nabídce.')};
     }
     return {text:includedButUnavailable
-      ?offerUx('unavailable','No offer is available in this category right now.','Ponuka v tejto kategórii teraz nie je dostupná.','Nabídka v této kategorii teď není dostupná.')
-      :offerUx('noOpen','No open predictions in this category right now.','V tejto kategórii teraz nie sú otvorené predikcie.','V této kategorii teď nejsou otevřené predikce.')};
+      ?offerUx('unavailable','No offer is available in this category right now','Ponuka v tejto kategórii teraz nie je dostupná','Nabídka v této kategorii teď není dostupná')
+      :offerUx('noOpen','No open predictions in this category right now','V tejto kategórii teraz nie sú otvorené predikcie','V této kategorii teď nejsou otevřené predikce')};
   }
   // #2019: one source of truth for which daily-hub rows are actually rendered.
   // Tab badges count only the unlocked rows this layout yields, so they never

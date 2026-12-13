@@ -75,7 +75,7 @@ def main():
             assert page.evaluate("document.documentElement.scrollWidth-innerWidth") <= 1
 
             page.locator('[data-daily-hub-tab=value]').first.click()
-            assert page.locator("#dailyHubEmpty").inner_text() == "Dnes bez VALUE tipu."
+            assert page.locator("#dailyHubEmpty").inner_text() == "Dnes bez VALUE tipu"
             if capture:
                 page.screenshot(path=capture / f"after-empty-value-{width}.png", animations="disabled")
             page.evaluate("uxTest.state.morningOfferPreparing=true;uxTest.renderDailyHub()")
