@@ -198,6 +198,37 @@ class CoverageTest(unittest.TestCase):
         self.assertTrue(counts["coverage_target_met"])
 
 
+class DetailFailureTest(unittest.TestCase):
+    def test_detail_errors_are_isolated_or_fail_closed(self):
+        from unittest.mock import patch
+        from odds_snapshot import collect_rapid
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "api"), *sys.path]):
+            from tbt.errors import ProviderError
+        for code, retry, fatal in [(404, 0, False), (503, 1, False), (429, 0, True), (403, 0, True)]:
+            client = FakeRapid()
+            original = client.event_odds
+            calls = []
+
+            def detail(eid, provider):
+                calls.append(eid)
+                if len(calls) == 1:
+                    client.hit()
+                    raise ProviderError(f"RapidAPI HTTP {code} for private")
+                return original(eid, provider)
+
+            client.event_odds = detail
+            with patch("odds_snapshot.time.sleep"):
+                report = collect_rapid(NOW, client, lambda: NOW)
+            self.assertEqual(bool(report["error"]), fatal)
+            self.assertEqual(report["diagnostics"].get("detail_retries", 0), retry)
+            self.assertLessEqual(client.request_count, MAX_RAPID_CALLS)
+            self.assertNotIn("private", str(report))
+            if fatal:
+                self.assertEqual(len(calls), 1)
+            else:
+                self.assertEqual(calls[0] == calls[1], bool(retry))
+
+
 if __name__ == "__main__":
     unittest.main()
 
