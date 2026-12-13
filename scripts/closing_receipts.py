@@ -150,7 +150,7 @@ def boards(first, last, cache):
         files = get(f"{PREFIX}/contents/{folder}?ref={sha}", missing=True)
         for entry in files or []:
             name = entry["name"]
-            if not re.fullmatch(r"(?:[01]\d|2[0-3])(?:00|30)\.json\.gz", name):
+            if not re.fullmatch(r"(?:[01]\d|2[0-3])(?:00|30)(?:\.timed-\d{6})?\.json\.gz", name):
                 continue
             slot = datetime.strptime(str(day) + name[:4], "%Y-%m-%d%H%M").replace(tzinfo=UTC)
             if slot > last or slot + timedelta(minutes=30) <= first:
@@ -189,6 +189,15 @@ def capture(due, lead, batch, cache):
         ids = {str(r.get("event_id")), str(x.get("odds_provider_event_id"))}
         quotes = (q for eid in ids for q in index.get(eid, []))
         rows.append(receipt(key, r, x, lead, quotes, now))
+    # The board can arrive after the initial clock read. Reconcile both
+    # deadlines from actual receipt times without overwriting earlier evidence.
+    if lead == 0:
+        for record in rows:
+            key = record["publication_hash"]
+            r, x = batch[key]
+            ids = {str(r.get("event_id")), str(x.get("odds_provider_event_id"))}
+            quotes = [q for eid in ids for q in index.get(eid, [])]
+            record["checkpoints"] = [receipt(key, r, x, minutes, quotes, now) for minutes in (10, 2)]
     raw = gzip.compress(json.dumps(dict(schema=2, board_commit=sha, rows=rows),
                                    allow_nan=False, separators=(",", ":")).encode(), mtime=0)
     if locked_put(DATA_REPOSITORY, path, raw):
