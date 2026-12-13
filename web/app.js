@@ -165,8 +165,31 @@
       }
     }
   }
+  // #2305: providers sometimes return a valid "initials" placeholder (flat
+  // background + letters) instead of a portrait. It loads fine, so onerror never
+  // fires and it hides our local missing_foto fallback. Detect it on load.
+  function isPlaceholderPortrait(img){
+    try{
+      const n=24,c=document.createElement('canvas');c.width=n;c.height=n;
+      const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,n,n);
+      const d=ctx.getImageData(0,0,n,n).data,bins=new Map();let sat=0,px=0;
+      for(let i=0;i<d.length;i+=4){
+        if(d[i+3]<16)continue;px++;
+        const r=d[i],g=d[i+1],b=d[i+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+        if(mx-mn>40)sat++;
+        const k=(r>>5)+'_'+(g>>5)+'_'+(b>>5);bins.set(k,(bins.get(k)||0)+1);
+      }
+      if(px<n*n*0.3)return true;
+      const top=Math.max(...bins.values())/px;
+      return top>0.55&&sat/px<0.08;
+    }catch{return false;}
+  }
   function handleAssetImageLoad(event){
     const img=event?.target;
+    if(img instanceof HTMLImageElement&&img.matches('[data-player-photo]')){
+      if(isPlaceholderPortrait(img)){img.hidden=true;img.parentElement?.classList.add('using-fallback');}
+      return;
+    }
     if(!(img instanceof HTMLImageElement)||!img.matches('[data-player-fallback]'))return;
     const host=img.parentElement;
     img.hidden=false;
