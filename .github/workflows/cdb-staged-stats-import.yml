@@ -1,5 +1,5 @@
 name: BlinQ guarded staged stats import (NULL-only)
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.matchstat_batch_sha != '' && format('{0} {1} {2}{3}', startsWith(inputs.matchstat_batch_tag, 'blinq-primary-totals-pilot-') && 'TennisAPI' || 'Matchstat', inputs.matchstat_mode, inputs.matchstat_batch_sha, inputs.primary_revalidation_sha != '' && format(' against {0}', inputs.primary_revalidation_sha) || '') || 'BlinQ guarded staged stats import' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.matchstat_batch_sha != '' && format('{0} {1} {2}{3}', startsWith(inputs.matchstat_batch_tag, 'blinq-primary-totals-pilot-') && 'TennisAPI' || startsWith(inputs.matchstat_batch_tag, 'blinq-legacy-score-') && 'Legacy' || 'Matchstat', inputs.matchstat_mode, inputs.matchstat_batch_sha, inputs.primary_revalidation_sha != '' && format(' against {0}', inputs.primary_revalidation_sha) || '') || 'BlinQ guarded staged stats import' }}
 
 on:
   pull_request:
@@ -11,6 +11,8 @@ on:
       - 'tests/test_cdb_primary_point_totals_batch.py'
       - 'scripts/offline_exact_cdb_write.py'
       - 'tests/test_cdb_matchstat_batch.py'
+      - 'scripts/cdb_legacy_score_batch.py'
+      - 'tests/test_cdb_legacy_score_batch.py'
       - 'scripts/gen_dedup_restore_input.py'
       - 'scripts/cdb_dedup_restore_dry_run.py'
       - 'scripts/cdb_dedup_restore_write.py'
@@ -84,6 +86,8 @@ jobs:
             [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$ITF_MODE" == legacy ]]
             if [[ "$MATCHSTAT_TAG" =~ ^blinq-primary-totals-pilot-[1-9][0-9]{0,20}-[1-9][0-9]{0,9}$ ]]; then
               source=tennisapi_point_totals
+            elif [[ "$MATCHSTAT_TAG" =~ ^blinq-legacy-score-[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$ ]]; then
+              source=historic_score
             else
               [[ "$MATCHSTAT_TAG" =~ ^blinq-matchstat-[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$ ]]
               source=matchstat
@@ -173,7 +177,7 @@ jobs:
 
   enrich:
     needs: route
-    if: needs.route.outputs.source == 'tennisapi_point_totals' || needs.route.outputs.source == 'matchstat' || (needs.route.outputs.source == 'legacy' && (github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true'))
+    if: needs.route.outputs.source == 'tennisapi_point_totals' || needs.route.outputs.source == 'matchstat' || needs.route.outputs.source == 'historic_score' || (needs.route.outputs.source == 'legacy' && (github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -211,7 +215,7 @@ jobs:
           set -euo pipefail
           itf=false
           test "$TBT_DATA_REPOSITORY" = "BackstageTalks/tbt-data"
-          if [[ "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals ]]; then
+          if [[ "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals || "$MATCHSTAT_SOURCE" == historic_score ]]; then
             mode="$MATCHSTAT_MODE"
           elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             itf=true; mode=write
@@ -223,9 +227,13 @@ jobs:
             mode="$(jq -r '.mode // "dry-run"' .github/cdb-staged-stats-request.json)"
           fi
           [[ "$mode" == "dry-run" || "$mode" == "write" ]]
-          if [[ "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals ]]; then
+          if [[ "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals || "$MATCHSTAT_SOURCE" == historic_score ]]; then
             echo "STAGED_INPUT=.cache/tbt/cdb-staged-stats/matchstat-input.jsonl" >> "$GITHUB_ENV"
-            echo "TBT_STAGED_ALLOW_MATCHSTAT_COUNTS=1" >> "$GITHUB_ENV"
+            if [[ "$MATCHSTAT_SOURCE" == historic_score ]]; then
+              echo "TBT_STAGED_ALLOW_SCORE=1" >> "$GITHUB_ENV"
+            else
+              echo "TBT_STAGED_ALLOW_MATCHSTAT_COUNTS=1" >> "$GITHUB_ENV"
+            fi
           elif [[ "$itf" == true ]]; then
             test "$GITHUB_REF" = refs/heads/main
             if [[ "$mode" == write ]]; then
@@ -258,11 +266,11 @@ jobs:
           fi
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = PRIVATE
           python -m pip install -r api/requirements-train.txt pytest
-          python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py tests/test_itf_staging_auto.py tests/test_cdb_matchstat_batch.py tests/test_cdb_primary_point_totals_batch.py
+          python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py tests/test_itf_staging_auto.py tests/test_cdb_matchstat_batch.py tests/test_cdb_primary_point_totals_batch.py tests/test_cdb_legacy_score_batch.py
           python -m compileall -q scripts/import_cdb_staged_stats.py scripts/download_stable_cdb.py
 
       - name: Verify the reviewed private-batch dry run before acquiring the writer
-        if: (env.MATCHSTAT_SOURCE == 'matchstat' || env.MATCHSTAT_SOURCE == 'tennisapi_point_totals') && steps.request.outputs.mode == 'write'
+        if: (env.MATCHSTAT_SOURCE == 'matchstat' || env.MATCHSTAT_SOURCE == 'tennisapi_point_totals' || env.MATCHSTAT_SOURCE == 'historic_score') && steps.request.outputs.mode == 'write'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -271,6 +279,7 @@ jobs:
           set -euo pipefail
           label=Matchstat
           if [[ "$MATCHSTAT_SOURCE" == tennisapi_point_totals ]]; then label=TennisAPI; fi
+          if [[ "$MATCHSTAT_SOURCE" == historic_score ]]; then label=Legacy; fi
           title="$label dry-run $MATCHSTAT_SHA"
           if [[ -n "${PRIMARY_REVALIDATION_SHA:-}" ]]; then title+=" against $PRIMARY_REVALIDATION_SHA"; fi
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MATCHSTAT_DRY_RUN" |
@@ -319,6 +328,26 @@ jobs:
             exit 1
           fi
           python scripts/cdb_matchstat_batch.py "$root/matchstat/matchstat-batch.json" \
+            "$MATCHSTAT_SHA" "$root/history" "$STAGED_INPUT" "$root/matchstat-expected.json"
+
+      - name: Verify immutable private legacy score batch and exact canonical year pins
+        if: env.MATCHSTAT_SOURCE == 'historic_score'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=.cache/tbt/cdb-staged-stats
+          mkdir -p "$root/legacy"
+          gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$MATCHSTAT_TAG" |
+            jq -e --arg tag "$MATCHSTAT_TAG" '
+              .tag_name == $tag and .draft == false and .immutable == true and
+              ([.assets[] | select(.name == "legacy-score-batch.json")] | length == 1)
+            ' >/dev/null
+          if ! gh release download "$MATCHSTAT_TAG" -R "$TBT_DATA_REPOSITORY" \
+              -p legacy-score-batch.json -D "$root/legacy" >/dev/null 2>&1; then
+            echo "Private legacy batch download failed" >&2
+            exit 1
+          fi
+          python scripts/cdb_legacy_score_batch.py "$root/legacy/legacy-score-batch.json" \
             "$MATCHSTAT_SHA" "$root/history" "$STAGED_INPUT" "$root/matchstat-expected.json"
 
       - name: Verify immutable private TennisAPI batch and canonical year pin
@@ -388,7 +417,7 @@ jobs:
             assert report["changed_years"]==request.get("expected_changed_years"), "Year scope drift"
             assert counts.get("staged_matches",0)>0, "No positive count delta"
           assert counts.get("invalid",0)==0, "Invalid staged values"
-          if os.environ.get("MATCHSTAT_SOURCE") in {"matchstat", "tennisapi_point_totals"}:
+          if os.environ.get("MATCHSTAT_SOURCE") in {"matchstat", "tennisapi_point_totals", "historic_score"}:
             expected=json.loads((root/"matchstat-expected.json").read_text())
             assert counts["staged_matches"]==expected["staged_matches"]>0
             assert counts["new_stat_values"]==expected["new_stat_values"]>0
@@ -467,7 +496,7 @@ jobs:
             --notes "Exact original changed year partitions and both source manifests. Never overwrite. Restore before another writer if readback fails."
           gh release download "$tag" -R "$TBT_DATA_REPOSITORY" -D "$root/backup-readback"
           (cd "$root/backup-readback" && sha256sum -c SHA256SUMS)
-          if [[ "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals ]]; then
+          if [[ "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals || "$MATCHSTAT_SOURCE" == historic_score ]]; then
             gh api "repos/$TBT_DATA_REPOSITORY/releases/tags/$tag" |
               jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and .immutable == true' >/dev/null
           fi
@@ -635,7 +664,7 @@ jobs:
         run: python scripts/itf_staging_auto.py receipt
 
       - name: Retain provenance and independent readback evidence
-        if: always() && env.MATCHSTAT_SOURCE != 'matchstat' && env.MATCHSTAT_SOURCE != 'tennisapi_point_totals'
+        if: always() && env.MATCHSTAT_SOURCE != 'matchstat' && env.MATCHSTAT_SOURCE != 'tennisapi_point_totals' && env.MATCHSTAT_SOURCE != 'historic_score'
         uses: actions/upload-artifact@v4
         with:
           name: cdb-staged-stats-${{ github.run_id }}
