@@ -38,7 +38,7 @@ def main():
               const regular=t.settledPublishedEntries(t.state.feed.results,'all',filters).length;
               return {selected,limited,roi:m.roi,profit:m.profit,all,hidden,regular,controls:html.includes('resultsMembership')};
             }""")
-            assert result=={"selected":["loss","next-day","prime"],"limited":["loss"],"roi":1/3,"profit":1,"all":4,"hidden":True,"regular":4,"controls":True},result
+            assert result=={"selected":["loss","next-day","prime"],"limited":["loss"],"roi":0,"profit":0,"all":4,"hidden":True,"regular":4,"controls":True},result
             assert not errors,errors
             combined=page.evaluate("""() => {
               const t=memberTest;

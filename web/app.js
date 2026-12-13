@@ -4646,7 +4646,8 @@
     const graded=metricEntries.filter(({publication})=>['win','loss'].includes(publicationOutcome(publication).kind));
     const wins=graded.filter(({publication})=>publicationOutcome(publication).kind==='win').length;
     const voids=metricEntries.filter(({publication})=>publicationOutcome(publication).kind==='void').length;
-    const aceDfCategory=!filters?.membership&&(category==='ace'||category==='double_faults');
+    // One KPI methodology for every role/view (#2315): no membership-dependent branches.
+    const aceDfCategory=(category==='ace'||category==='double_faults');
     let stake=0,profit=0,oddsTotal=0,oddsSample=0,unitSample=0,roiOddsSum=0,roiOddCount=0,ledgerDiscrepancies=0;
     for(const {publication} of graded){
       const localAceQuote=approvedLocalAceResultOdds(publication);
@@ -4689,7 +4690,8 @@
       if(!priced||!Number.isFinite(actualOdds)||actualOdds<=1)continue;
       oddsTotal+=actualOdds;
       oddsSample++;
-      if(!filters?.membership&&String(publication?.section||'').toLowerCase()==='prime')continue;
+      // PRIME = Short Odds: W/L + avg odds only, never units/ROI (backend ledger rule), in every view.
+      if(String(publication?.section||'').toLowerCase()==='prime')continue;
       const realStake=publication?.result?.staked_units==null?NaN:Number(publication.result.staked_units);
       const realProfit=publication?.result?.profit_units==null?NaN:Number(publication.result.profit_units);
       if(!Number.isFinite(realStake)||realStake<=0||!Number.isFinite(realProfit))continue;
