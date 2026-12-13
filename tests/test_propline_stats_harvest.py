@@ -81,5 +81,21 @@ class BudgetTests(unittest.TestCase):
             b.get("x", {})
 
 
+class PlanOrder(unittest.TestCase):
+    def test_detail_first_then_recent(self):
+        from types import SimpleNamespace as N
+        d = lambda day: datetime.fromisoformat(day + "T12:00:00+00:00")
+        h.cdb._valid_name = lambda x: True
+        h.cdb.api_pro_gap_reason = lambda m: "gap"
+        mk = lambda a, b, day: N(is_completed=True, scheduled_at=d(day), tour="atp", player1_name=a,
+                                player2_name=b, stats={}, tournament_level="challenger")
+        ms = [mk("Old Detail", "Sets Only", "2026-06-01"), mk("New Guy", "Fresh Two", "2026-12-10")]
+        reg = {"players": {"old detail": {"done": True, "fetched_at": "2026-05-01", "detail": True},
+                           "sets only": {"done": True, "fetched_at": "2026-05-01", "detail": False}}}
+        q = [x[0] for x in h.plan(ms, reg, d("2026-12-13"))]
+        self.assertEqual(q[0], "old detail")
+        self.assertEqual(q[-1], "sets only")
+
+
 if __name__ == "__main__":
     unittest.main()
