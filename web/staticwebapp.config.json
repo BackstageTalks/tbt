@@ -1,6 +1,22 @@
 {
   "routes": [
     {
+      "route": "/assets/blinq-loader.gif",
+      "redirect": "/assets/blinq-loader.webp",
+      "statusCode": 302,
+      "headers": {
+        "Cache-Control": "no-store"
+      }
+    },
+    {
+      "route": "/assets/blinq_background.webp",
+      "redirect": "/assets/blinq_page_background.webp",
+      "statusCode": 302,
+      "headers": {
+        "Cache-Control": "no-store"
+      }
+    },
+    {
       "route": "/",
       "headers": {
         "Cache-Control": "no-store, max-age=0"

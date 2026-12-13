@@ -1088,7 +1088,7 @@ body#blinqPremium.bqm-unified-menu #bqm-dialog[open]{
   background-color:#051910!important;
   background-image:
     linear-gradient(180deg,rgba(2,17,14,.78),rgba(2,17,14,.87)),
-    var(--blinq-page-bg,var(--blinq-page-bg-fallback,url('/assets/blinq_background.webp')))!important;
+    var(--blinq-page-bg,var(--blinq-page-bg-fallback,url('/assets/blinq_page_background.webp')))!important;
   background-position:center,center top!important;
   background-repeat:no-repeat,no-repeat!important;
   background-size:cover,cover!important;

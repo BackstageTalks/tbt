@@ -17,7 +17,9 @@ def test_r28_release_and_cache_identity():
     assert 'content="736-r61"' in INDEX
     for asset in ("blinq-app.css", "auth.js", "responsive.js", "app.js"):
         assert f"/{asset}?v=7360&p=61" in INDEX
-    assert "/assets/blinq-loader.gif?v=7360&p=61" in INDEX
+    assert "/assets/blinq-loader.webp?v=7360&p=61" in INDEX
+    assert "/assets/blinq-loader-static.webp?v=7360&p=61" in INDEX
+    assert "/assets/blinq-loader.gif" not in INDEX
 
 
 def test_r28_final_mobile_contract_is_last_cascade_layer():

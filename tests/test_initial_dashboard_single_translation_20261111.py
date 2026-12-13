@@ -1,6 +1,6 @@
 """Startup perf regression: one full-document translation per initial dashboard render.
 
-Standalone section refreshes still translate immediately. Loader media/CSS are unchanged.
+Standalone section refreshes still translate immediately. Preserve the canonical loader media and boot shell.
 """
 from pathlib import Path
 
@@ -41,8 +41,11 @@ def test_standalone_market_refresh_still_translates_and_preserves_all_categories
     assert "renderMarketSections();" in APP
 
 
-def test_loader_artwork_and_background_are_untouched():
+def test_loader_artwork_and_boot_shell_use_canonical_webp():
     assert 'id="bootSplash"' in HTML
     assert '/assets/blinq-loader.webp' in HTML
-    assert '/assets/blinq-loader.gif' in HTML
+    assert 'src="/assets/blinq-loader.webp?' in HTML
+    assert 'srcset="/assets/blinq-loader.webp?' in HTML
+    assert 'media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?' in HTML
+    assert '/assets/blinq-loader.gif' not in HTML
     assert 'class="boot-splash boot-splash-tennis"' in HTML

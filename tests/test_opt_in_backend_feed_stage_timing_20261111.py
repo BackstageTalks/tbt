@@ -84,4 +84,7 @@ def test_trace_never_shows_payload_or_changes_tennis_loading_screen():
     html = (ROOT / "web/index.html").read_text(encoding="utf-8")
     assert 'class="boot-splash boot-splash-tennis"' in html
     assert "/assets/blinq-loader.webp" in html
-    assert "/assets/blinq-loader.gif" in html
+    assert 'src="/assets/blinq-loader.webp?' in html
+    assert 'srcset="/assets/blinq-loader.webp?' in html
+    assert 'media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?' in html
+    assert "/assets/blinq-loader.gif" not in html
