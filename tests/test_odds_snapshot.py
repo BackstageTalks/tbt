@@ -200,3 +200,23 @@ class CoverageTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LockWaitTest(unittest.TestCase):
+    def test_wait_then_verify_before_create_and_release(self):
+        from unittest.mock import patch
+        import odds_snapshot as s
+        import cdb_global_writer_lock as lock
+        events = []
+
+        def acquire(repo, state, **kwargs):
+            self.assertEqual(kwargs, dict(wait_seconds=180, interval_seconds=10))
+            state.touch()
+            events.append("owned")
+
+        with (patch.object(lock, "acquire", acquire),
+              patch.object(lock, "verify", lambda *_: events.append("verify")),
+              patch.object(lock, "release", lambda *_: events.append("release")),
+              patch.object(s, "put_new", lambda *_: events.append("create"))):
+            s.locked_put(s.DATA_REPOSITORY, "data/odds-snapshot/v1/test", b"")
+        self.assertEqual(events, ["owned", "verify", "create", "release"])

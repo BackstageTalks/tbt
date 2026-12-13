@@ -522,7 +522,9 @@ def locked_put(repo, path, data):
     with tempfile.TemporaryDirectory() as tmp:
         state = Path(tmp) / "writer.json"
         try:
-            acquire(repo, state, wait_seconds=30, interval_seconds=5)
+            # A private import may hold the shared writer across several ticks.
+            # Wait only for lock ownership, never retry a provider request.
+            acquire(repo, state, wait_seconds=180, interval_seconds=10)
             verify(repo, state)
             return put_new(repo, path, data)
         finally:
