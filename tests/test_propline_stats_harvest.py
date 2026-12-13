@@ -96,6 +96,20 @@ class PlanOrder(unittest.TestCase):
         self.assertEqual(q[0], "old detail")
         self.assertEqual(q[-1], "sets only")
 
+    def test_no_gain_cooldown_is_terminal_until_new_match(self):
+        from types import SimpleNamespace as N
+        d = lambda day: datetime.fromisoformat(day + "T12:00:00+00:00")
+        h.cdb._valid_name = lambda x: True
+        h.cdb.api_pro_gap_reason = lambda m: "gap"
+        mk = lambda day: N(is_completed=True, scheduled_at=d(day), tour="wta", player1_name="Ann Cool",
+                           player2_name="Bea Cool", stats={}, tournament_level="wta")
+        reg = {"players": {"ann cool": {"done": False, "before": "2026-09-01", "fetched_at": "2026-12-12",
+                                        "cooldown_until": "2026-12-19T00:00:00+00:00"}}}
+        q = [x[0] for x in h.plan([mk("2026-12-01")], reg, d("2026-12-13"))]
+        self.assertNotIn("ann cool", q)
+        q = [x[0] for x in h.plan([mk("2026-12-13")], reg, d("2026-12-14"))]
+        self.assertIn("ann cool", q)   # new match reopens the player
+
 
 if __name__ == "__main__":
     unittest.main()

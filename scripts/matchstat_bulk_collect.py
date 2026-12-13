@@ -279,19 +279,37 @@ def _player_pool(raw_dir, year):
     return pool
 
 
+# Exact per-side missing mask (#2169). Direct service/return pair outranks the
+# rest; absent key or NULL is a gap, zero is an observation (no imputation).
+PAIR_FIELDS = ("service_points_total", "return_points_total")
+MASK_FIELDS = PAIR_FIELDS + (
+    "service_points_won", "return_points_won", "first_serve_win", "second_serve_win",
+    "aces", "double_faults", "break_point_serve_win", "break_point_return_win")
+PAIR_WEIGHT = 3
+
+
+def side_gap(stats, side):
+    """Weighted missing cells for one player side of one match."""
+    miss = [f for f in MASK_FIELDS if stats.get(f"p{side}_{f}") is None]
+    return sum(PAIR_WEIGHT if f in PAIR_FIELDS else 1 for f in miss)
+
+
 def _missing_by_name(history_path, keys_fn):
-    """name-key -> number of finished CDB matches with no service stats (no values leave)."""
+    """name-key -> weighted missing stat cells over finished CDB matches (no values leave)."""
     import pandas as pd
     d = pd.read_parquet(history_path, columns=["tour", "player1_name", "player2_name", "stats_json", "winner_id"])
     d = d[d.winner_id.notna()]
     miss = {}
     for r in d.itertuples():
         st = json.loads(r.stats_json) if r.stats_json else {}
-        if st.get("p1_service_points_total") is not None and st.get("p2_service_points_total") is not None:
-            continue
-        for name in (r.player1_name, r.player2_name):
+        if not isinstance(st, dict):
+            st = {}
+        for side, name in ((1, r.player1_name), (2, r.player2_name)):
+            gap = side_gap(st, side)
+            if not gap:
+                continue
             for k in keys_fn(name):
-                miss[(r.tour, k)] = miss.get((r.tour, k), 0) + 1
+                miss[(r.tour, k)] = miss.get((r.tour, k), 0) + gap
     return miss
 
 
