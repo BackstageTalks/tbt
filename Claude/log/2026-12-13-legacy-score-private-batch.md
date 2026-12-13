@@ -7,3 +7,4 @@
 **Riziko:** zápis len NULL-only do 17 score polí; existujúce poistky (dry-run ID, globálny zámok, nemenná záloha, spätné čítanie, druhý beh 0).
 
 **Návrat:** obnova z releasu `blinq-cdb-staged-stats-prewrite-<run>`; kód: revert tejto PR.
+- Validátor overuje aj zlúčenie s existujúcim skóre v CDB (pripomienka Codex review).

@@ -62,6 +62,29 @@ def _check_row(values):
             raise ValueError("Legacy tiebreak count exceeds sets")
 
 
+def _check_merged(rows, history, years):
+    """Existing canonical score values plus additions must stay consistent."""
+    import pyarrow.parquet as pq
+    wanted = {r["match_id"]: r["stats"] for r in rows}
+    found = set()
+    for year in sorted(years):
+        table = pq.read_table(history / f"history-{year}.parquet", columns=["match_id", "stats_json"])
+        for mid, raw in zip(table.column("match_id").to_pylist(), table.column("stats_json").to_pylist()):
+            mid = str(mid)
+            if mid not in wanted:
+                continue
+            old = json.loads(raw) if isinstance(raw, str) else (raw or {})
+            if not isinstance(old, dict):
+                raise ValueError("Invalid canonical stats")
+            base = {k: v for k, v in old.items() if k in SCORE_FIELDS and v is not None}
+            if any(type(v) not in (int, float) or v != int(v) for v in base.values()):
+                raise ValueError("Non-integer canonical score")
+            _check_row({**{k: int(v) for k, v in base.items()}, **wanted[mid]})
+            found.add(mid)
+    if found != set(wanted):
+        raise ValueError("Legacy identity missing from pinned years")
+
+
 def preflight(source, expected_sha, history):
     if (re.fullmatch(r"[a-f0-9]{64}", expected_sha) is None
             or source.stat().st_size > MAX_BYTES or digest(source) != expected_sha):
@@ -92,6 +115,7 @@ def preflight(source, expected_sha, history):
             raise ValueError("Empty legacy score row")
         _check_row(values)
         count += len(values)
+    _check_merged(rows, history, manifest)
     return rows, {"staged_matches": len(rows), "new_stat_values": count,
                   "changed_years": sorted(map(int, manifest))}
 

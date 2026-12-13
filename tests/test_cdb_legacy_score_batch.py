@@ -15,8 +15,10 @@ class TestLegacyScoreBatch(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup)
         self.root = Path(t.name)
-        for y in ("2005", "2026"):
-            (self.root / f"history-{y}.parquet").write_bytes(b"year" + y.encode())
+        import pyarrow as pa, pyarrow.parquet as pq
+        self.pq, self.pa = pq, pa
+        for y, ids in (("2005", ["a"]), ("2026", ["b"])):
+            pq.write_table(pa.table({"match_id": ids, "stats_json": ["{}"] * len(ids)}), self.root / f"history-{y}.parquet")
         self.req = self.root / "legacy-score-batch.json"
         self.data = {"source": SCHEMA,
                      "year_digests": {y: digest(self.root / f"history-{y}.parquet") for y in ("2005", "2026")},
@@ -37,7 +39,7 @@ class TestLegacyScoreBatch(unittest.TestCase):
         self.assertEqual(r, {"staged_matches": 2, "new_stat_values": len(GOOD) + 1, "changed_years": [2005, 2026]})
 
     def test_year_drift(self):
-        sha = self.write(); (self.root / "history-2026.parquet").write_bytes(b"changed")
+        sha = self.write(); self.pq.write_table(self.pa.table({"match_id": ["b"], "stats_json": ['{"x":1}']}), self.root / "history-2026.parquet")
         with self.assertRaises(ValueError): preflight(self.req, sha, self.root)
 
     def test_wrong_digest(self):
@@ -68,6 +70,15 @@ class TestLegacyScoreBatch(unittest.TestCase):
 
     def test_straight_sets_flag(self):
         self.data["rows"][0]["stats"]["straight_sets"] = 1; self.bad()
+
+    def test_conflict_with_existing_canonical_games(self):
+        self.pq.write_table(self.pa.table({"match_id": ["a"], "stats_json": ['{"p1_set1_games":3,"p2_set1_games":6}']}),
+                            self.root / "history-2005.parquet")
+        self.data["year_digests"]["2005"] = digest(self.root / "history-2005.parquet")
+        self.data["rows"][0]["stats"] = {"p1_first_set_won": 1, "p2_first_set_won": 0}; self.bad()
+
+    def test_identity_missing_from_years(self):
+        self.data["rows"][1]["match_id"] = "zzz"; self.bad()
 
     def test_duplicate_identity(self):
         self.data["rows"][1]["match_id"] = "a"; self.bad()
