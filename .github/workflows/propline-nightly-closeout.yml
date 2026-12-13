@@ -17,26 +17,22 @@ on:
 permissions:
   contents: read
 
-  actions: read
-
 jobs:
   archive:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 40
     steps:
-      - name: Give the external archive priority before acquiring the shared lock
-        if: inputs.board_run == ''
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Never hold the archive's concurrency lock while waiting for its output.
+      - name: Require this evening's verified ace offers before quota use
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for i in {1..12}; do
-            state=$(gh run list -R "$GITHUB_REPOSITORY" -w propline-evening-odds.yml -b main -L 1 --created "$(date -u +%F)" --json status,createdAt --jq '.[0] | select(.createdAt[11:13] >= "21") | .status') || state=""
-            case "$state" in
-              completed|in_progress) exit 0 ;;
-            esac
-            sleep 30
-          done
-          echo "::warning::Archive not observed, keeping A reserve"
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: python scripts/wait_propline_archive.py
   collect:
     needs: archive
     concurrency:
@@ -63,6 +59,7 @@ jobs:
       - name: Test night-only CDB linker and closeout invariants offline
         run: |
           python -m unittest discover -s tests -p 'test_propline_nightly_closeout.py' -v
+          python -m unittest discover -s tests -p 'test_propline_archive_gate.py' -v
           python -m unittest discover -s tests -p 'test_propline_extra.py' -v
           python -m unittest discover -s tests -p 'test_propline_nightly_cdb.py' -v
       - name: Read current canonical 2026 gaps (no provider requests)
