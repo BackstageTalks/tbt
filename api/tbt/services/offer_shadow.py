@@ -278,7 +278,7 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
                                      selected_player_id=str(bet.get("selection_id")),
                                      player1_id=str(src["player1"]["id"]), player2_id=str(src["player2"]["id"]),
                                      scheduled_at=str(src["scheduled_at"]), odds=_num(bet.get("odds")),
-                                     quote_at=bet.get("captured_at"), provider_id=bet.get("provider_id")))
+                                     quote_at=str(bet.get("captured_at") or ""), provider_id=bet.get("provider_id")))
     for row in baseline:
         row["competition_tier"] = tier_of(by_event[row["event_id"]])
     variants["tier_baseline"] = baseline

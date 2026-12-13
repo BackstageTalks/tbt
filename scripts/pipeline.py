@@ -1210,6 +1210,8 @@ def _publish_predictions(
         if _optional_allowed("offer_shadow"):
             try:
                 from tbt.services.offer_shadow import build_offer_shadow, first_day_capture
+                from tbt.services.tier_results import quote_snapshot
+                candidate_snapshot["tier_quotes"] = quote_snapshot(tier_picks or [], now)
                 if first_day_capture(candidate_history, public_offer_day=public_offer_day) is None:
                     offer_shadow = build_offer_shadow(
                         predictions, observed_at=now, public_offer_day=public_offer_day,
@@ -2667,8 +2669,9 @@ def main():
         projection_pool_per_market = (
             max(30, min(200, projection_odds_cap)) if projection_odds_cap else 10
         )
+        tier_sg = []
         sg_picks, sg_report = select_sg_picks(
-            matches, predictions, now=selection_now,
+            matches, predictions, now=selection_now, tier_pool=tier_sg,
             per_market_limit=projection_pool_per_market,
             total_limit=2 * projection_pool_per_market,
             target_count=projection_pool_per_market,
@@ -2720,21 +2723,21 @@ def main():
             )
             projection_odds_report.update(attachment_report)
             projection_odds_report["discovery"] = projection_discovery_report
-            # Suspended totals are already included. Reprice the independent
-            # player pool strictly from cache, never pass a live provider.
-            tier_picks = list(sg_picks)
-            if tier_projections:
-                try:
-                    priced, _, _ = enrich_projection_odds(
-                        None, tier_projections, [], max_events=0, provider_id=1,
+            sg_shadow_only = [row for row in sg_picks if row.get("shadow_only")]
+            sg_picks = [row for row in sg_picks if not row.get("shadow_only")]
+        if (tier_projections or tier_sg) and _optional_allowed("offer_shadow"):
+            # Strictly cache-only. The public selector and its quota are untouched.
+            try:
+                from unittest.mock import patch as shadow_patch
+                with shadow_patch.dict(os.environ, {"TBT_ACES_CUSHION_RULE": "false"}):
+                    players, totals, _ = enrich_projection_odds(
+                        None, tier_projections, tier_sg, max_events=0, provider_id=1,
                         prefetched_payloads=projection_market_cache or {},
                         prefetched_at=projection_market_capture_times,
                         alternate_market_payloads=prop_market_payloads)
-                    tier_picks.extend(priced)
-                except Exception as exc:
-                    print(json.dumps({"warning": "tier_prices_failed", "type": type(exc).__name__}))
-            sg_shadow_only = [row for row in sg_picks if row.get("shadow_only")]
-            sg_picks = [row for row in sg_picks if not row.get("shadow_only")]
+                tier_picks = players + totals
+            except Exception as exc:
+                print(json.dumps({"warning": "tier_prices_failed", "type": type(exc).__name__}))
         # Nightly quote read is optional and free: it must never reselect
         # matches, overwrite live API prices or mutate frozen issued cards.
         # Its only eligible use is exact pre-start player Aces O/U at the

@@ -11,6 +11,18 @@ LOCAL = ZoneInfo("Europe/Bratislava")
 WINDOWS = (14, 30, 90, 180)
 
 
+def quote_snapshot(picks, clock):
+    """Refresh observations are for CLV only, never new stakes."""
+    rows = []
+    for p in picks:
+        at, price = _ts(p.get("captured_at")), _num(p.get("odds"))
+        start = _ts(p.get("scheduled_at"))
+        if at and start and at <= clock < start and price and price > 1 and p.get("provider_id"):
+            rows.append([str(p.get("event_id")), str(p.get("selection_id")), str(p["provider_id"]),
+                         p.get("market"), p.get("ou_side"), _num(p.get("market_line")), at.isoformat(), price])
+    return rows
+
+
 def totals(picks, sources):
     for pick in picks:
         event = str(pick.get("event_id"))
@@ -31,6 +43,8 @@ def totals(picks, sources):
             yield dict(section=market + "_" + side, event_id=event, market_line=line,
                        selected_player_id=selected, player1_id=players[0], player2_id=players[1],
                        scheduled_at=str(src["scheduled_at"]), match_id=str(src.get("id")),
+                       quote_key=[event, str(pick.get("selection_id")), str(pick.get("provider_id")),
+                                  market, pick.get("ou_side"), line],
                        odds=_num(pick.get("odds")), quote_at=str(pick.get("captured_at") or ""))
 
 
@@ -38,6 +52,10 @@ def closing_quotes(snapshots):
     quotes = defaultdict(list)
     for snap in snapshots:
         observed = _ts(snap.get("generated_at"))
+        for *key, stamp, price in snap.get("tier_quotes") or []:
+            at = _ts(stamp)
+            if observed and at and at <= observed and price > 1:
+                quotes[tuple(key)].append((at, observed, price))
         for card in snap.get("rows") or []:
             market = card.get("two_way_market") or {}
             at = _ts(market.get("captured_at"))
@@ -89,15 +107,14 @@ def observations(history, matches, now):
                 seen.add(contract)
                 tier = row.get("competition_tier") or tier_of(vars(m))
                 clv = None
+                quote_key = tuple(row.get("quote_key") or ())
                 if section in ("top", "value"):
                     if sel not in players:
                         continue
                     won = _row_won(row, m)
                     provider = str(row.get("provider_id") or "")
-                    later = quotes[row["event_id"], sel, provider]
-                    close = max((q for q in later if clock < q[0] <= q[1] < start), default=None)
-                    if provider and close:
-                        clv = odds / close[2] - 1
+                    if provider:
+                        quote_key = (row["event_id"], sel, provider)
                 else:
                     metric, side = section.rsplit("_", 1)
                     stat = "total_" + metric
@@ -110,6 +127,10 @@ def observations(history, matches, now):
                     if line is None or count == line:
                         continue
                     won = None if count is None or count < 0 else (count > line) == (side == "over")
+                later = quotes.get(quote_key, ())
+                close = max((q for q in later if clock < q[0] <= q[1] < start), default=None)
+                if close:
+                    clv = odds / close[2] - 1
                 yield [int(start.timestamp()), tier or UNKNOWN, section, odds, won, clv, str(m.match_id)]
 
 

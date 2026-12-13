@@ -229,8 +229,12 @@ def test_sets_suspension_is_owner_gated(monkeypatch):
         rows.append(historical(f"base{i}", when, f"C{i}", f"D{i}", 2, 20))
     pred = [prediction(now + timedelta(hours=5))]
     monkeypatch.delenv("TBT_GAMES_SUSPENDED", raising=False)
+    first, second = [], []
+    monkeypatch.setenv("TBT_SETS_SUSPENDED", "false")
+    select_sg_picks(rows, pred, now=now, tier_pool=first)
     monkeypatch.setenv("TBT_SETS_SUSPENDED", "true")
-    cards, report = select_sg_picks(rows, pred, now=now)
+    cards, report = select_sg_picks(rows, pred, now=now, tier_pool=second)
+    assert first == second and {r["market"] for r in first} == {"sets", "games"}
     assert {c["market"] for c in cards} == {"games"}
     assert report["sets_suspended"] is True
     # Suspended SETS stay out of the published cards but remain available,

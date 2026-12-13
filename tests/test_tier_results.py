@@ -53,10 +53,10 @@ def test_month_roundtrip(monkeypatch):
 @pytest.mark.parametrize("market,side,stat", [("games","over","total_games"), ("sets","under","total_sets"),
                                                ("aces","over","p2_aces"), ("double_faults","under","p2_double_faults")])
 def test_total_side(market, side, stat):
-    from tbt.services.tier_results import totals
+    from tbt.services.tier_results import totals, quote_snapshot
     start = "2026-12-01T10:00:00Z"
     sources = {"e": dict(player1={"id": "a"}, player2={"id": "b"}, id="m", scheduled_at=start)}
-    pick = dict(event_id="e", market=market, ou_side=side, odds=1.8, market_line=3.5,
+    pick = dict(event_id="e", provider_id=1, scheduled_at=start, market=market, ou_side=side, odds=1.8, market_line=3.5,
                 selection_id="b" if stat.startswith("p2") else f"{market}:{side}:3.5")
     rows = list(totals([pick], sources))
     cap = dict(public_offer_day="2026-12-01", captured_at="2026-12-01T09:00:00Z", schema=1,
@@ -65,5 +65,10 @@ def test_total_side(market, side, stat):
     match = SimpleNamespace(match_id="m", scheduled_at=start, player1_id="a", player2_id="b",
                             winner_id="b", is_completed=True, stats={stat: 4})
     now = datetime(2026, 12, 2, tzinfo=timezone.utc)
-    result = list(observations({"snapshots": [{"offer_shadow": cap}]}, [match], now))
+    stamp = "2026-12-01T09:30:00+00:00"
+    later = dict(pick, odds=1.5, captured_at=stamp)
+    quotes = quote_snapshot([later, dict(later, market_line=4.5, odds=2.1)], datetime.fromisoformat(stamp))
+    snaps = [{"offer_shadow": cap}, {"generated_at": stamp, "tier_quotes": quotes}]
+    result = list(observations({"snapshots": snaps}, [match], now))
+    assert result[0][5] == pytest.approx(.2)
     assert result[0][4] == (side == "over")
