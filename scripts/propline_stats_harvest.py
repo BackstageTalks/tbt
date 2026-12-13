@@ -96,6 +96,21 @@ def load_registry():
     return reg
 
 
+COOLDOWN_DAYS = 7
+
+
+def level_weight(level):
+    """#2169: main tours first, Challenger/WTA125 next (BP gap), ITF last (off-season fill)."""
+    lv = str(level or "").lower()
+    if "itf" in lv or "futures" in lv:
+        return 1
+    if "challenger" in lv or "125" in lv:
+        return 10
+    if lv.startswith(("atp", "wta", "grand slam", "masters")):
+        return 25
+    return 1
+
+
 def plan(matches, reg, now):
     """Players ranked by missing cells; ATP/WTA main level weighted highest."""
     index = defaultdict(list)
@@ -113,9 +128,10 @@ def plan(matches, reg, now):
         if cdb.api_pro_gap_reason(m) is None:   # quarantined conflict
             continue
         old = m.stats or {}
-        level = 25 if str(m.tournament_level or "").lower().startswith(("atp", "wta", "grand slam")) else 1
+        level = level_weight(m.tournament_level)
         for i, name in enumerate((m.player1_name, m.player2_name), 1):
-            missing = sum(old.get(f"p{i}_{f}") is None for f in cdb.STAT_FIELDS)
+            missing = sum((2 if "break" in f else 1) * (old.get(f"p{i}_{f}") is None)
+                          for f in cdb.STAT_FIELDS)
             if not missing:
                 continue
             p = n.norm_text(name)
@@ -127,6 +143,9 @@ def plan(matches, reg, now):
         state = reg["players"].get(p)
         if state and state.get("done") and state.get("fetched_at", "") >= latest[p]:
             continue          # nothing new since the last full fetch
+        if state and state.get("cooldown_until", "") > now.isoformat() \
+                and state.get("fetched_at", "") >= latest[p]:
+            continue          # #2169: unproductive cohort, terminal until a new match
         before = (state or {}).get("before") if state and not state.get("done") else None
         # PropLine keeps break points only for a minority of players; a known
         # sets-only player is retried only when they played a new match.
@@ -265,11 +284,17 @@ def main():
         b = Budget(keys, client, max(1, min(args.max_requests, 1000 * len(keys))))
         try:
             pending = list(queue)
+            streak = []
             while pending:
                 if misses >= MAX_MISSES:
                     reason = "no_gain_40"
+                    # #2169: no blind retries -- park the unproductive streak.
+                    until = (n.now() + timedelta(days=COOLDOWN_DAYS)).isoformat()
+                    for q in streak:
+                        reg["players"].setdefault(q, {})["cooldown_until"] = until
                     break
                 player, name, before = pending.pop(0)
+                streak.append(player)
                 params = {"limit": PAGE}
                 if before:
                     params["before"] = before
@@ -290,6 +315,9 @@ def main():
                 gain = gained(unique, player, games, seen)
                 seen |= gain
                 misses = 0 if gain else misses + 1
+                if gain:
+                    streak.clear()
+                    reg["players"][player].pop("cooldown_until", None)
                 oldest = min((str(g.get("commence_time") or "") for g in games if g.get("commence_time")), default="")
                 if len(games) >= PAGE and oldest[:10] > YEAR_START:
                     state.update(done=False, before=oldest)       # cursor survives early stops

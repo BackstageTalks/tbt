@@ -122,7 +122,7 @@ def _hist(tmp_path):
         {"match_id": "a", "tour": "wta", "player1_name": "Anna Gap", "player2_name": "Bea Gap",
          "stats_json": json.dumps({}), "winner_id": "x"},
         {"match_id": "b", "tour": "wta", "player1_name": "Anna Gap", "player2_name": "Cleo Full",
-         "stats_json": json.dumps({"p1_service_points_total": 50, "p2_service_points_total": 40}),
+         "stats_json": json.dumps({f"p{i}_{f}": 1 for i in (1, 2) for f in m.MASK_FIELDS}),
          "winner_id": "x"},
     ]
     p = tmp_path / "history-2026.parquet"
@@ -172,3 +172,11 @@ def test_pool_keeps_same_id_on_both_tours_and_any_season(tmp_path):
         {"player1": {"id": 7, "name": "Wta Woman"}, "player2": {"id": 9, "name": "Z Q"}}]}))
     pool = m._player_pool(tmp_path, 2026)
     assert pool[("atp", 7)] == "Atp Man" and pool[("wta", 7)] == "Wta Woman"
+
+
+def test_exact_mask_counts_missing_beyond_service_total():
+    st = {"p1_service_points_total": 50, "p2_service_points_total": 40}
+    # return total missing (pair weight 3) + 8 other fields; zero is not a gap
+    assert m.side_gap(st, 1) == 3 + 6 + 2 * 2
+    full = {f"p1_{f}": 0 for f in m.MASK_FIELDS}
+    assert m.side_gap(full, 1) == 0
