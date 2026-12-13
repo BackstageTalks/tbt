@@ -125,7 +125,7 @@ def _memory_checkpoint(phase: str) -> int:
 # (10,518 MiB, run 46801318871), so a peak-based gate skipped them every morning.
 # point_handoff only streams staged history to a blob; gate it on real free
 # memory like the other post-offer phases, not on the earlier process peak.
-_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536, "point_handoff": 1536}
+_HEADROOM_PHASES = {"value_shadow_2266": 1536, "selection_diagnostics": 1536, "paired_capture": 1536, "point_handoff": 1536}
 
 
 def _read_int_file(path: Path) -> int | None:
@@ -1251,15 +1251,21 @@ def _publish_predictions(
             candidate_snapshot["paired_market_shadow_status"] = {
                 "status": paired_status["status"], "counts": paired_status["counts"],
             }
-        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
-            try:
-                from tbt.services.value_shadow_2266 import capture
-                batch = capture(candidate_history, ledger_predictions, feed.get("value_picks") or [],
-                                now=datetime.now(timezone.utc), day=public_offer_day)
-                if batch:
-                    candidate_snapshot["shadow_2266"] = batch
-            except Exception:
-                print(json.dumps({"warning": "shadow_2266_capture_failed"}), flush=True)
+        info = {"status": "disabled"}
+        try:
+            if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true":
+                info["status"] = "memory_budget"
+                if _optional_allowed("value_shadow_2266"):
+                    from tbt.services.value_shadow_2266 import capture
+                    batch = capture(candidate_history, ledger_predictions, feed.get("value_picks") or [],
+                                    now=datetime.now(timezone.utc), day=public_offer_day, diagnostics=info)
+                    if batch:
+                        candidate_snapshot["shadow_2266"] = batch
+        except Exception:
+            info = {"status": "capture_failed"}
+            print(json.dumps({"warning": "shadow_2266_capture_failed"}), flush=True)
+        candidate_snapshot["shadow_2266_status"] = info
+        print(json.dumps({"shadow_2266_status": info}), flush=True)
         candidate_history["snapshots"].append(candidate_snapshot)
         with gzip.open(candidate_month_path, "wt", encoding="utf-8", compresslevel=6) as handle:
             json.dump(clean(candidate_history), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))

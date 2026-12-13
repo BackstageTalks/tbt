@@ -1,0 +1,3 @@
+Morning run 49060706133 had zero live VALUE and no private shadow rows. The historical reason is not established. Respect the admin disable switch and use the existing 1536 MiB current headroom gate for the isolated VALUE copy. Distinguish no candidates, disabled capture, memory pressure, rejected evidence, duplicate capture and failures. No changes to public selection, no provider calls.
+
+89 local tests passed. One Linux headroom-dependent upload-failure test passed separately with simulated available memory. New tests exercise private archive states and public feed isolation. Risk is temporary copy memory. Verify next scheduled archive and revert if needed.
