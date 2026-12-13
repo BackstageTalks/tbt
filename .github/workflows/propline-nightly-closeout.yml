@@ -43,7 +43,17 @@ jobs:
       - name: Read current canonical 2026 gaps (no provider requests)
         run: python scripts/propline_nightly_cdb.py plan
       - name: Collect gap-targeted historical stats and remaining nightly odds
+        env:
+          BLINQ_QUOTA_SAMPLE: "1"
         run: python scripts/propline_nightly_closeout.py
       - name: Strict exact-link additive CDB import and persisted readback
         run: python scripts/propline_nightly_cdb.py publish
       # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
+
+      - name: Save private quota observations
+        if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample

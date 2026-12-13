@@ -869,6 +869,12 @@
   async function adminDiagnostics() {
     return apiWithSession('/api/v1/admin/diagnostics');
   }
+  async function adminQuotas(signal, id, body, save) {
+    return apiWithSession('/api/v1/admin/api-quotas'+
+      (id ? '/'+encodeURIComponent(id)+'/reset-config' : ''), {
+        signal, cache:'no-store', ...(id ? {method:save?'PUT':'POST',body:JSON.stringify(body)} : {})
+      });
+  }
   async function adminApiCollection(payload) {
     return apiWithSession('/api/v1/admin/api-collection', payload ? {
       method: 'POST', body: JSON.stringify(payload),
@@ -1070,7 +1076,8 @@
     adminProjectGroups, adminCreateProjectGroup, adminUpdateProjectGroup, adminDeleteProjectGroup, adminAddProjectMember, adminRemoveProjectMember, adminSetProjectMemberPayment,
     adminInsights, adminCreateInsight, adminUpdateInsight, adminDeleteInsight, adminInfoResults, adminSettleInfoResult, adminDeleteInfoResult, adminInfoResultRetention, adminDeleteAllInfoResults,
     adminResultTestExclusions, adminSetResultTestExclusions,
-    adminDiagnostics, adminApiCollection, adminModelCalibration, adminModelLab, adminModelTraining, adminPickDiagnostics, adminOfferFlags, adminOfferShadow, adminUsers, adminAccountAudit, adminAccountTelemetry, adminSetTelemetryRetention, adminClearTelemetry, adminSetAccountActivityRetention, adminClearAccountActivity, adminConfirmTelegramCleanup, adminUpdateAccess, adminUpdateMetadata, adminUpdateUserProfile, adminDeleteUser,
+    adminDiagnostics, adminApiCollection,
+    adminQuotas, adminModelCalibration, adminModelLab, adminModelTraining, adminPickDiagnostics, adminOfferFlags, adminOfferShadow, adminUsers, adminAccountAudit, adminAccountTelemetry, adminSetTelemetryRetention, adminClearTelemetry, adminSetAccountActivityRetention, adminClearAccountActivity, adminConfirmTelegramCleanup, adminUpdateAccess, adminUpdateMetadata, adminUpdateUserProfile, adminDeleteUser,
     runtimeUiConfig, contentNews, comparatorPlayers, comparatorCompare,
     bannerEvent, adminSaveUiConfig, adminUiSnapshots, adminUiSnapshot, pushConfig, pushPreferences, pushSubscribe, pushUnsubscribe, pushReminderTest, adminUploadMedia, adminUploadInsightMedia, insightMedia, clear,
     sessionStorageKeys, sessionEpochKey,

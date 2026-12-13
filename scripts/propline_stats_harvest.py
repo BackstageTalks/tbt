@@ -184,6 +184,7 @@ class Budget:
                                 headers={"X-API-Key": self.keys[k], "Accept": "application/json"})
         except httpx.TransportError:
             return self._error(k)
+        n.observe_quota("prop" + k, r)
         if r.status_code == 429:
             self.left[k] = 0
             return None, k

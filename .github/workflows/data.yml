@@ -1182,6 +1182,13 @@ jobs:
         shell: bash
         run: python scripts/cdb_global_writer_lock.py release --if-held
 
+      - name: Save private quota observations
+        if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample
       - name: Archive private TennisAPI usage
         if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
         continue-on-error: true
@@ -1723,6 +1730,13 @@ jobs:
             -f mode=deploy-current -f max_requests=1
           echo "Queued no-provider deploy-current for refreshed player assets."
 
+      - name: Save private quota observations
+        if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample
       - name: Archive private TennisAPI usage
         if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
         continue-on-error: true

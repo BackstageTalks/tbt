@@ -43,5 +43,14 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_propline_odds_snapshot.py' -v
       - name: Snapshot whole tennis odds every 5 minutes
         env:
+          BLINQ_QUOTA_SAMPLE: "1"
           SNAPS: ${{ inputs.snapshots || 12 }}
         run: python scripts/propline_odds_snapshot.py --snapshots "$SNAPS"
+
+      - name: Save private quota observations
+        if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample

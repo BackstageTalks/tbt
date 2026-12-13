@@ -95,6 +95,8 @@ class GuardedRapidApiHttp:
                 **options,
             )
             status = response.status_code
+            from .quota_sample import observe
+            observe(self.host, response)
             remaining = response.headers.get("x-ratelimit-requests-remaining")
             if status == 204:
                 outcome = "empty"

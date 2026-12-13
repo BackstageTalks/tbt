@@ -28,6 +28,15 @@ from pathlib import Path
 
 from tbt.data.offline_odds import norm_text
 
+def observe_quota(pool, response):
+    if os.getenv("BLINQ_QUOTA_SAMPLE"):
+        try:
+            from tbt.providers.quota_sample import observe
+            observe(pool, response)
+        except ImportError:
+            pass
+
+
 API = "https://api.prop-line.com/v1"
 REPO = os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data")
 ROOT = "research/propline_closeout"
@@ -495,6 +504,7 @@ def request(path, params=None, *, allow_not_found=False, optional_stats=False):
             "User-Agent": "BlinQ-nightly-closeout/1"})
         try:
             with urllib.request.urlopen(req, timeout=25) as resp:
+                observe_quota("prop", resp)
                 remaining = resp.headers.get("X-Daily-Remaining")
                 reset = resp.headers.get("X-Daily-Reset")
                 if remaining is None or reset is None:
@@ -508,6 +518,7 @@ def request(path, params=None, *, allow_not_found=False, optional_stats=False):
                     return None
                 return json.load(resp)
         except urllib.error.HTTPError as exc:
+            observe_quota("prop", exc)
             rem = exc.headers.get("X-Daily-Remaining")
             if rem is not None:
                 STATE["remaining"] = int(rem)
