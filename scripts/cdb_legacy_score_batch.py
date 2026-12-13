@@ -47,6 +47,19 @@ def _check_row(values):
         a, b = g(f"p1_{name}_set_won"), g(f"p2_{name}_set_won")
         if a is not None and b is not None and a + b != 1:
             raise ValueError("Inconsistent legacy set winner")
+        idx = 1 if name == "first" else 2
+        x, y = g(f"p1_set{idx}_games"), g(f"p2_set{idx}_games")
+        if x is not None and y is not None:
+            if x == y:
+                raise ValueError("Tied legacy set games")
+            if (a is not None and a != int(x > y)) or (b is not None and b != int(y > x)):
+                raise ValueError("Legacy set winner contradicts games")
+    sw = (g("p1_sets_won"), g("p2_sets_won"))
+    if None not in sw:
+        if g("straight_sets") is not None and g("straight_sets") != int(min(sw) == 0):
+            raise ValueError("Legacy straight-sets flag contradicts sets")
+        if g("tiebreak_sets") is not None and g("total_sets") is not None and g("tiebreak_sets") > g("total_sets"):
+            raise ValueError("Legacy tiebreak count exceeds sets")
 
 
 def preflight(source, expected_sha, history):

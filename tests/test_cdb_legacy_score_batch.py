@@ -62,6 +62,13 @@ class TestLegacyScoreBatch(unittest.TestCase):
     def test_set_winner_pair(self):
         self.data["rows"][0]["stats"]["p2_first_set_won"] = 1; self.bad()
 
+    def test_set_winner_contradicts_games(self):
+        self.data["rows"][0]["stats"]["p1_first_set_won"] = 0
+        self.data["rows"][0]["stats"]["p2_first_set_won"] = 1; self.bad()
+
+    def test_straight_sets_flag(self):
+        self.data["rows"][0]["stats"]["straight_sets"] = 1; self.bad()
+
     def test_duplicate_identity(self):
         self.data["rows"][1]["match_id"] = "a"; self.bad()
 

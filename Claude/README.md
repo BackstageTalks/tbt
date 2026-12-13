@@ -238,9 +238,3 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 ## 2026-12-05 · CDB hourly ITF statistics deferral
 - A fully accounted daytime ITF empty-probe run can continue to provider-native extras under the same writer and unused allowance, only after independent same-run CDB readback.
 - Offline replay and focused tests passed; the change is not deployed. Caps, cutoff, shared budget and external cron are unchanged.
-
-## 2026-12-13 – Legacy skóre do CDB cez chránený importér (#2261)
-- Nový zdroj `historic_score` v `cdb-staged-stats-import.yml` (tag `blinq-legacy-score-*`, asset `legacy-score-batch.json`, schéma `legacy_score_v1`).
-- Validátor `scripts/cdb_legacy_score_batch.py`: SHA pin, pin všetkých ročných partícií, len 17 SCORE_FIELDS, celé čísla, konzistencia setov/gemov.
-- Zápis ide existujúcou cestou: dry-run → write s ID dry-runu, globálny zámok, nemenná záloha, NULL-only, spätné čítanie, druhý beh 0.
-- Návrat: obnova z releasu `blinq-cdb-staged-stats-prewrite-<run>`.
