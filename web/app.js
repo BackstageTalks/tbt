@@ -4690,7 +4690,7 @@
       if(!priced||!Number.isFinite(actualOdds)||actualOdds<=1)continue;
       oddsTotal+=actualOdds;
       oddsSample++;
-      // PRIME = Short Odds: W/L + avg odds only, never units/ROI (backend ledger rule), in every view.
+      // PRIME: W/L + avg odds only, never units/ROI (backend ledger rule), in every view.
       if(String(publication?.section||'').toLowerCase()==='prime')continue;
       const realStake=publication?.result?.staked_units==null?NaN:Number(publication.result.staked_units);
       const realProfit=publication?.result?.profit_units==null?NaN:Number(publication.result.profit_units);
