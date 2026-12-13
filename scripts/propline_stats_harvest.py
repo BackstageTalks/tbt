@@ -123,13 +123,18 @@ def plan(matches, reg, now):
             weights[p] += missing * level
             latest[p] = max(latest.get(p, ""), key[0])
     queue = []
-    for p, w in weights.most_common():
+    for p, w in weights.items():
         state = reg["players"].get(p)
         if state and state.get("done") and state.get("fetched_at", "") >= latest[p]:
             continue          # nothing new since the last full fetch
         before = (state or {}).get("before") if state and not state.get("done") else None
-        queue.append((p, names[p], before))
-    return queue
+        # PropLine keeps break points only for a minority of players; a known
+        # sets-only player is retried only when they played a new match.
+        detail = (state or {}).get("detail")
+        rank = (0 if detail else 1 if detail is None else 2)
+        queue.append(((rank, -int(latest[p].replace("-", "")), -w), (p, names[p], before)))
+    queue.sort(key=lambda x: x[0])   # known detail players, newest matches, most gaps
+    return [item for _, item in queue]
 
 
 class Budget:
@@ -279,6 +284,7 @@ def main():
                     misses += 1
                     continue
                 games = data["games"]
+                state["detail"] = any(isinstance(g.get("stats"), dict) and "breakpts_w" in g["stats"] for g in games)
                 raw[k].append({"stage": "player_game_stats_probe", "player_name": name,
                                "captured_at_utc": n.now().isoformat(), "payload": data})
                 gain = gained(unique, player, games, seen)
