@@ -245,7 +245,7 @@ def main():
             empty = page.locator("#routePanel .ux-empty-results")
             status = empty.get_by_role("status")
             assert status.is_visible()
-            assert status.inner_text() == "Pre vybrané filtre dnes nie sú vyhodnotené tipy (06:00–06:00)."
+            assert status.inner_text() == "Pre vybrané filtre dnes nie sú vyhodnotené tipy (06:00–06:00)"
             history = empty.get_by_role("button", name="Zobraziť históriu", exact=True)
             assert history.is_visible()
             history.click()
