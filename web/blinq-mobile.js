@@ -193,7 +193,7 @@
   function available(node) { return node && !node.hidden && !node.disabled && node.getAttribute('aria-disabled') !== 'true'; }
   function finish(node) {
     // Resolve and use the original control: its access checks and listeners remain authoritative.
-    if (!available(node)) { note.textContent = uiText('This item is currently unavailable.', 'Táto položka momentálne nie je dostupná.', 'Tato položka momentálně není dostupná.'); return; }
+    if (!available(node)) { note.textContent = uiText('This item is currently unavailable', 'Táto položka momentálne nie je dostupná', 'Tato položka momentálně není dostupná'); return; }
     closeMenu(); node.click();
   }
   function proxy(label, resolve) {
