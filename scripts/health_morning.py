@@ -192,7 +192,10 @@ def main():
     if existing:
         gh("issue", "comment", existing["number"], "--body-file", body)
     else:
-        labels = json.loads(gh("label", "list", "--search", "alarm", "--json", "name"))
+        # gh label list --search can succeed with zero bytes for no matches.
+        # Keep command failures and non-empty invalid JSON visible.
+        raw = gh("label", "list", "--search", "alarm", "--json", "name")
+        labels = json.loads(raw) if raw.strip() else []
         if not any(label["name"] == "alarm" for label in labels):
             gh("label", "create", "alarm", "--color", "B60205")
         gh("issue", "create", "--title", TITLE, "--label", "alarm", "--body-file", body)

@@ -121,3 +121,43 @@ def test_zero_alert_requires_complete_current_evidence_and_respects_recovery():
         assert not any("0 tipov" in e for e in health.morning_findings(msg, jobs, day))
     assert not health.morning_findings(empty + "\n" + live, jobs, day)
     assert any("0 tipov" in e for e in health.morning_findings(live + "\n" + empty, jobs, day))
+
+
+@pytest.mark.parametrize("response,create_label", [
+    ("", True), ("  \n", True), ("[]", True),
+    ('[{"name":"other-alarm"}]', True), ('[{"name":"alarm"}]', False),
+])
+def test_first_alarm_without_existing_issue(response, create_label, tmp_path, monkeypatch):
+    writes = []
+
+    def fake_gh(*args):
+        if args[:2] == ("issue", "list"):
+            return "[]"
+        if args[:2] == ("label", "list"):
+            return response
+        writes.append(args)
+
+    monkeypatch.setattr(health, "collect", lambda now: {"Komparátor"})
+    monkeypatch.setattr(health, "gh", fake_gh)
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "BackstageTalks/tbt")
+    monkeypatch.setenv("GITHUB_RUN_ID", "49074504716")
+    health.main()
+    assert [cmd[:2] for cmd in writes] == ([("label", "create")] if create_label else []) + [("issue", "create")]
+    if create_label:
+        assert writes[0][2] == "alarm"
+    assert writes[-1][2:6] == ("--title", health.TITLE, "--label", "alarm")
+    assert "Komparátor" in (tmp_path / "health-alarm.md").read_text(encoding="utf-8")
+
+
+def test_invalid_label_response_does_not_trigger_writes(tmp_path, monkeypatch):
+    def fake_gh(*args):
+        assert args[1] == "list"
+        return "[]" if args[0] == "issue" else "not JSON"
+
+    monkeypatch.setattr(health, "collect", lambda now: {"Komparátor"})
+    monkeypatch.setattr(health, "gh", fake_gh)
+    for name in ("RUNNER_TEMP", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"):
+        monkeypatch.setenv(name, str(tmp_path))
+    with pytest.raises(json.JSONDecodeError):
+        health.main()
