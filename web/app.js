@@ -4369,14 +4369,17 @@
     const tours=[...new Set(rows.map(r=>String(r?.tour||'').toUpperCase()).filter(Boolean))].sort();
     const surfaces=[...new Set(rows.map(r=>{const v=String(r?.surface||'').toLowerCase();return v==='indoor_hard'?'hard':v;}).filter(v=>v&&v!=='unknown'))].sort();
     const option=(value,label,selected)=>`<option value="${escapeHtml(value)}"${value===selected?' selected':''}>${escapeHtml(label)}</option>`;
-    const fixedDays=hours?hours/24:null;
-    const fixedLabel=hours?(hours===24?lcopy('Last 24 hours','Posledných 24 hodín','Posledních 24 hodin'):hours===48?lcopy('Last 48 hours','Posledných 48 hodín','Posledních 48 hodin'):lcopy(`Last ${fixedDays} days`,`Posledných ${fixedDays} dní`,`Posledních ${fixedDays} dní`)):'';
+    // Period presets are derived from the Admin results_history_hours limit:
+    // Today + every preset not exceeding the limit (no locked entries).
+    const allPeriodOptions=[['1',publicText('24 hours')],['2',lcopy('48 hours','48 hodín','48 hodin')],['3',lcopy('3 days','3 dni','3 dny')],['7',publicText('7 days')],['10',lcopy('10 days','10 dní','10 dní')],['14',lcopy('14 days','14 dní','14 dní')],['30',publicText('30 days')],['90',publicText('90 days')],['365',lcopy('365 days','365 dní','365 dní')]];
     const todayOption=['today',lcopy('Today','Dnes','Dnes')];
+    const limitedPresets=hours?allPeriodOptions.filter(([v])=>Number(v)*24<=hours):[];
     const periodOptions=hours
-      ?[todayOption,[String(fixedDays),fixedLabel]]
-      :[todayOption,['all',publicText('All time')],['1',publicText('24 hours')],['2',lcopy('48 hours','48 hodín','48 hodin')],['3',lcopy('3 days','3 dni','3 dny')],['7',publicText('7 days')],['10',lcopy('10 days','10 dní','10 dní')],['14',lcopy('14 days','14 dní','14 dní')],['30',publicText('30 days')],['90',publicText('90 days')],['365',lcopy('365 days','365 dní','365 dní')],['custom',lcopy('Custom range','Vlastné obdobie','Vlastní období')]];
+      ?[todayOption,...limitedPresets]
+      :[todayOption,['all',publicText('All time')],...allPeriodOptions,['custom',lcopy('Custom range','Vlastné obdobie','Vlastní období')]];
+    const maxAllowedWindow=limitedPresets.length?limitedPresets[limitedPresets.length-1][0]:'today';
     if(!periodOptions.some(([value])=>value===String(state.resultsFilters.window||''))){
-      state.resultsFilters.window=hours?String(fixedDays):'30';
+      state.resultsFilters.window=hours?maxAllowedWindow:'30';
       state.resultsFilters.dateFrom='';
       state.resultsFilters.dateTo='';
     }
