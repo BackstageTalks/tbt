@@ -11,6 +11,8 @@ import itertools
 import json
 import math
 import os
+import re
+import time
 from pathlib import Path
 import subprocess
 import sys
@@ -266,6 +268,29 @@ def resolve_schedule(records, slot, diagnostics):
     return identities
 
 
+def detail_request(request, client, eid, diagnostics, can_retry):
+    """Retry one transient failure using an existing detail allocation."""
+    for attempt in range(2):
+        try:
+            return request(client.event_odds, eid, 1)
+        except Exception as exc:
+            if type(exc).__name__ != "ProviderError":
+                raise
+            match = re.match(r"RapidAPI HTTP (\d{3}) for ", str(exc))
+            status = int(match[1]) if match else None
+            if status in (404, 410):
+                diagnostics["detail_not_found"] += 1
+                return None, None
+            transient = status in (500, 502, 503, 504) or str(exc).startswith("RapidAPI request failed:")
+            if not transient or attempt or not can_retry():
+                diagnostics["detail_failure_" + (str(status) if status else "transport")] += 1
+                raise
+            diagnostics["detail_retries"] += 1
+            time.sleep(1)
+            if not can_retry():
+                raise
+
+
 def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
     """Use only the existing guarded client; bulk winners before bounded details."""
     rows, records, blocked_prop = [], [], set()
@@ -328,6 +353,7 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
         diagnostics["bulk_unusable_pair"] = len(bulk_seen - winners)
         diagnostics["bulk_no_h2h"] = len(set(identities) - bulk_seen)
         room = max(0, MAX_RAPID_CALLS - client.request_count)
+        detail_limit = min(MAX_RAPID_CALLS, client.request_count + len(identities))
         requested = set()
         recovered = set()
         order = detail_order(identities, winners, slot, room)
@@ -335,17 +361,22 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
             from timed_odds import targets
             capacity = min(room, len(identities))
             pending.extend(targets(offer, identities, slot, clock())[:capacity])
+            detail_limit -= len(pending)
             order = itertools.islice(order, capacity - len(pending))
             diagnostics["timed_reserved"] = len(pending)
         for eid in order:
-            if client.request_count >= MAX_RAPID_CALLS or not slot_open(slot, clock()):
+            if client.request_count >= detail_limit or not slot_open(slot, clock()):
                 break
             if identities[eid][1] <= clock():
                 continue
-            payload, captured = request(client.event_odds, eid, 1)
+            payload, captured = detail_request(
+                request, client, eid, diagnostics,
+                lambda: client.request_count < detail_limit and clock() < identities[eid][1]
+                and slot_open(slot, clock()) and len(identities) > len(requested) + 1,
+            )
             requested.add(eid)
             diagnostics["detail_events"] += 1
-            if not available(payload) or not isinstance(payload.get("markets"), list):
+            if not isinstance(payload, dict) or not available(payload) or not isinstance(payload.get("markets"), list):
                 diagnostics["detail_unavailable"] += 1
                 continue
             if native_id(payload.get("eventId")) != eid:
