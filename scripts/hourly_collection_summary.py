@@ -27,6 +27,11 @@ def main():
     path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps({"hourly_collection_summary": summary}, sort_keys=True), flush=True)
     publish_run(report)
+    try:
+        from tbt.providers.quota_sample import stage_gain
+        stage_gain(report)
+    except Exception:
+        pass  # This optional projection cannot invalidate a published run.
 
 
 if __name__ == "__main__":

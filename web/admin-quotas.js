@@ -1,0 +1,213 @@
+// Loaded only when the authenticated admin opens API.
+const format = value => value == null ? '—' : value.toLocaleString('sk-SK');
+function stamp(iso, zone='UTC'){
+  return new Date(iso).toLocaleString('sk-SK',{timeZone:zone,day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
+}
+const clocks = iso => stamp(iso,'Europe/Bratislava')+' Bratislava · '+stamp(iso)+' UTC';
+const layout = `
+<style>
+blinq-quotas{display:block;min-width:0;outline:none;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+blinq-quotas .q-top,blinq-quotas .q-line{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+blinq-quotas article{margin-top:12px;padding:18px;border:1px solid #87d69338;border-radius:18px;background:#10261e40;min-width:0}
+blinq-quotas h3{margin:0;font-size:17px}
+blinq-quotas small,blinq-quotas label{font-size:12px;opacity:.82}
+blinq-quotas .q-stats{display:grid;grid-template-columns:repeat(4,1fr);margin:14px 0 6px;gap:8px}
+blinq-quotas b{display:block;font-variant-numeric:tabular-nums;font-size:17px}
+blinq-quotas .track{height:5px;border-radius:9px;background:#ffffff21;overflow:hidden;margin-bottom:10px}
+blinq-quotas .track div{height:100%;background:var(--tone)}
+blinq-quotas .q-fields{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:8px 0}
+blinq-quotas label{flex:1 1 124px;min-width:0}
+blinq-quotas :is(select,input){display:block;width:100%;height:39px;border:1px solid #ffffff30;color:inherit;background:#10251c;border-radius:9px;padding:6px;box-sizing:border-box;color-scheme:dark;font:inherit}
+blinq-quotas form{margin-top:12px;border-top:1px solid #ffffff19;padding-top:12px}
+blinq-quotas [hidden]{display:none!important}
+blinq-quotas .q-note{color:#ffd084}
+blinq-quotas time{font-weight:700;color:#9be9ac;font-variant-numeric:tabular-nums}
+@media(max-width:620px){blinq-quotas article{padding:12px}blinq-quotas .q-stats{grid-template-columns:1fr 1fr}blinq-quotas .q-fields button{width:100%}}
+</style>
+<div class="q-top"><strong>API · Čerpanie kvót</strong><button class="btn" type="button">Obnoviť údaje</button></div>
+<small>Aktualizácia každých 60 s · Nastavenie obnovy slúži iba na prehľad. Počítadlá a limity ostávajú bez zmeny.</small>
+<div role="status">Načítavam údaje…</div><div class="q-list"></div>`;
+const formHtml = `
+<div class="q-summary"></div>
+<form>
+<strong>Obnova limitu</strong>
+<div class="q-fields">
+<label>Interval<select name="kind"><option value="">Nenastavené</option><option value="daily">Denne</option><option value="monthly">Mesačne</option><option value="rolling">Kĺzavé okno</option></select></label>
+<label>Deň v mesiaci<input name="day" type="number" min="1" max="31" required></label>
+<label>Čas<input name="time" type="time" required></label>
+<label>Časové pásmo<input name="zone" placeholder="Europe/Bratislava" required maxlength="64"></label>
+<button class="btn btn-primary" type="submit">Uložiť</button>
+</div>
+<div class="q-preview"></div><div role="status" class="q-note"></div>
+</form>`;
+
+function fields(form){
+  const {kind,day,time,zone}=form.elements;
+  day.disabled=day.parentElement.hidden=kind.value!=='monthly';
+  time.disabled=time.parentElement.hidden=zone.disabled=zone.parentElement.hidden=!['daily','monthly'].includes(kind.value);
+  return {kind:kind.value,day:day.disabled?null:Number(day.value),time:time.disabled?'':time.value,zone:zone.disabled?'':zone.value.trim()};
+}
+function preview(card,period,kind){
+  const out=card.querySelector('.q-preview');
+  out.textContent=period?'Očakávaná obnova · '+clocks(period.end):kind==='rolling'?'Kĺzavé okno bez pevného času obnovy.':kind?'Doplňte platný čas a pásmo.':'Čas obnovy nie je nastavený.';
+  if(!period && card.active && !kind)period={end:card.active};
+  if(!period){
+    if(card.active && kind==='rolling')out.textContent+=' Nastavená obnova sa líši od aktívnej kvóty';
+    return;
+  }
+  const timer=document.createElement('time');
+  timer.dateTime=period.end;
+  out.append(' · ',timer);
+  if(card.active && Date.parse(card.active)!==Date.parse(period.end)){
+    const warn=document.createElement('div');
+    warn.className='q-note';
+    warn.textContent='Nastavená obnova sa líši od aktívnej kvóty';
+    out.append(warn);
+  }
+}
+function summary(card,p){
+  const expanded=card.querySelector('details')?.open;
+  const g=p.guard, percent=p.plan && p.used!=null ? p.used*100/p.plan:null;
+  const tone=percent==null?'#bbc8c3':percent>=90?'#ff8b89':percent>=75?'#ffd084':'#95eda9';
+  const values=[['Limit',format(p.plan)],['Vyčerpané',format(p.used)],['Zostáva',format(p.left)],['Čerpanie',percent==null?'—':format(+percent.toFixed(1))+' %']];
+  const box=card.querySelector('.q-summary');
+  box.innerHTML=`<div class="q-line"><h3></h3><span></span></div>
+    <div class="q-stats">${values.map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+    <div class="track" style="--tone:${tone}"><div style="width:${percent||0}%"></div></div>
+    <small></small><div class="q-period"></div><div class="q-guard"></div>`;
+  box.querySelector('h3').textContent=p.name;
+  const badge=box.querySelector('span');
+  badge.style.color=p.state==='Posledné meranie'?tone:'#ffd084';
+  badge.textContent=(percent==null?'':percent>=90?'Kritické · ':percent>=75?'Vysoké · ':'Nízke · ')+p.state;
+  box.querySelector(':scope > small').textContent=p.observed?'Hlavička providera · '+stamp(p.observed)+' UTC':'Čerpanie zatiaľ neoverené';
+  if(g){
+    box.querySelector('.q-guard').textContent='BlinQ · rezervované '+format(g.global_spent)+' z '+format(g.global_limit)+' · zostáva '+format(g.global_remaining)+' · rezerva '+format(g.reserved_provider_headroom)+' · podlimit ITF '+format(g.itf_spent)+' / '+format(g.itf_daily_limit);
+    box.querySelector('.q-period').textContent='Aktívny deň od '+stamp(Date.parse(g.next_reset_utc)-86400000)+' UTC · obnova '+clocks(g.next_reset_utc);
+  }else if(p.id==='pro')box.querySelector('.q-guard').textContent='Interný register je nedostupný.';
+  else if(p.reset)box.querySelector('.q-period').textContent='Obnova podľa hlavičky · '+clocks(p.reset);
+  else if(p.period)box.querySelector('.q-period').textContent='Nastavené obdobie · '+stamp(p.period.start)+' – '+stamp(p.period.end)+' UTC';
+  if(p.policy)box.querySelector('.q-guard').textContent=p.policy;
+  if(p.efficiency){
+    const detail=document.createElement('details'), title=document.createElement('summary');
+    title.textContent='Efektivita API';
+    detail.open=!!expanded;
+    detail.append(title,document.createTextNode(p.efficiency));
+    box.append(detail);
+  }
+}
+class QuotaPanel extends HTMLElement{
+  connectedCallback(){
+    this.innerHTML=layout;
+    this.cards=new Map();
+    this.querySelector('button').onclick=()=>this.refresh();
+    this.visibility=()=>{
+      this.stop();
+      if(document.hidden)return;
+      this.controller=new AbortController();
+      this.refresh();
+      this.poll=setInterval(()=>this.refresh(),60000);
+      this.clock=setInterval(()=>this.tick(),1000);
+    };
+    document.addEventListener('visibilitychange',this.visibility);
+    this.visibility();
+  }
+  disconnectedCallback(){
+    document.removeEventListener('visibilitychange',this.visibility);
+    this.stop();
+  }
+  stop(){
+    this.controller?.abort();
+    clearInterval(this.poll);
+    clearInterval(this.clock);
+    this.cards.forEach(card=>clearTimeout(card.delay));
+    this.pending=null;
+  }
+  tick(){
+    this.querySelectorAll('time').forEach(t=>{
+      const s=Math.ceil((Date.parse(t.dateTime)-Date.now()-this.offset)/1000);
+      t.textContent=s<=0?'Čaká sa na overenie':[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,'0')).join(':');
+    });
+  }
+  async refresh(){
+    if(this.pending || document.hidden || this.controller.signal.aborted)return;
+    const signal=this.controller.signal, note=this.querySelector('[role=status]');
+    const generation=this.generation;
+    this.pending=signal;
+    try{
+      const data=await BlinqAuth.adminQuotas(signal);
+      if(signal.aborted)return;
+      if(this.generation!==generation)return;
+      this.offset=Date.parse(data.now)-Date.now();
+      data.pools.forEach(p=>{
+        const card=this.cards.get(p.id)||this.createCard(p.id);
+        card.active=p.guard?.next_reset_utc||p.reset;
+        summary(card,p);
+        if(!card.dirty && !card.saving){
+          card.version=p.version;
+          const form=card.querySelector('form');
+          for(const [key,value] of Object.entries(p.config))form.elements[key].value=value??'';
+          fields(form);
+          preview(card,p.period,p.config.kind);
+        }
+      });
+      note.textContent='Kontrola registra · '+stamp(data.now)+' UTC';
+      this.tick();
+    }catch(error){
+      if(signal.aborted)return;
+      if([401,403].includes(error.status)){
+        this.stop();
+        this.querySelector('.q-list').replaceChildren();
+        this.cards.clear();
+      }
+      note.textContent='Údaje sa nepodarilo obnoviť. Predchádzajúce hodnoty môžu byť zastarané.';
+    }finally{
+      if(this.pending===signal){
+        this.pending=null;
+        if(generation!==this.generation)this.refresh();
+      }
+    }
+  }
+  createCard(id){
+    const card=document.createElement('article');
+    card.innerHTML=formHtml;
+    this.cards.set(id,card);
+    this.querySelector('.q-list').append(card);
+    const form=card.querySelector('form'), msg=form.querySelector('[role=status]');
+    const request=async save=>{
+      clearTimeout(card.delay);
+      const config=fields(form), signal=this.controller.signal;
+      const serial=card.serial=Symbol();
+      card.saving=save;
+      if(save)Array.from(form.elements).forEach(el=>el.disabled=true);
+      try{
+        const data=await BlinqAuth.adminQuotas(signal,id,{config,version:card.version},save);
+        if(signal.aborted||card.serial!==serial)return;
+        preview(card,data.period,config.kind);
+        this.tick();
+        if(save){
+          this.generation=Symbol();
+          card.version=data.version;
+          card.dirty=false;
+          msg.textContent='Uložené';
+          this.refresh();
+        }
+      }catch(error){
+        if(!signal.aborted && card.serial===serial)msg.textContent=error.status===409?'Nastavenie sa zmenilo inde. Znova otvorte záložku.':error.status===400?'Skontrolujte čas, deň a názov pásma.':'Požiadavka zlyhala.';
+      }finally{
+        if(save){card.saving=false;Array.from(form.elements).forEach(el=>el.disabled=false);fields(form);}
+      }
+    };
+    form.oninput=()=>{
+      card.dirty=true;
+      card.serial=null;
+      msg.textContent='';
+      clearTimeout(card.delay);
+      const config=fields(form);
+      preview(card,null,config.kind);
+      if(form.checkValidity())card.delay=setTimeout(()=>request(false),350);
+    };
+    form.onsubmit=e=>{e.preventDefault();request(true);};
+    return card;
+  }
+}
+customElements.define('blinq-quotas',QuotaPanel);

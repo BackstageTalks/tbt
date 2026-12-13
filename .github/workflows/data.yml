@@ -1191,6 +1191,14 @@ jobs:
           PYTHONPATH: api
         run: python scripts/api_usage_report.py
 
+      - name: Save private quota observations
+        if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample
+
   orphan_lock_release:
     # A lost runner never reaches the in-job release step and would block every
     # CDB writer. Fresh runner, same run/attempt identity: deletes ONLY this
@@ -1731,3 +1739,11 @@ jobs:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           PYTHONPATH: api
         run: python scripts/api_usage_report.py
+
+      - name: Save private quota observations
+        if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample

@@ -373,6 +373,8 @@ class RapidTennisClient:
 
                 received_at = time.time() if with_receipt else None
                 status = response.status_code
+                from .quota_sample import observe
+                observe(self.cfg.rapidapi_host, response)
                 result = "empty" if status in {200, 204} else "http"
                 usage_outcome = ("empty" if status == 204 else
                                  "unknown" if 200 <= status < 300 else "http")
@@ -550,6 +552,8 @@ class RapidTennisClient:
                     follow_redirects=True,
                 )
                 status = response.status_code
+                from .quota_sample import observe
+                observe(self.cfg.rapidapi_host, response)
                 result = "empty" if status in {200, 204} else "http"
                 usage_outcome = ("empty" if status == 204 else
                                  "unknown" if 200 <= status < 300 else "http")

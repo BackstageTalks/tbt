@@ -2600,6 +2600,58 @@ def internal_api_budget_underuse_alert(req):
         return response({"error": "api_budget_alert_unavailable"}, 503)
 
 
+@app.route(route="v1/admin/api-quotas", methods=["GET"])
+def admin_quota_report(req):
+    return _quota_request(req)
+
+
+@app.route(route="v1/admin/api-quotas/{pool}/reset-config", methods=["POST", "PUT"])
+def admin_api_quotas(req):
+    return _quota_request(req)
+
+
+def _quota_request(req):
+    from tbt.services import admin_quotas as quotas
+
+    try:
+        user, denied = _admin_user(req)
+        if denied is not None:
+            result = denied
+        elif req.method == "GET":
+            result = response(quotas.report(datetime.now(timezone.utc)))
+        elif len(req.get_body()) > 1024:
+            result = response({"error": "payload_too_large"}, 413)
+        else:
+            result = response(quotas.configure(req.route_params.get("pool"), req.get_json(),
+                              user["id"] if req.method == "PUT" else None, datetime.now(timezone.utc)))
+    except quotas.Conflict:
+        result = response({"error": "quota_config_changed"}, 409)
+    except ValueError:
+        result = response({"error": "invalid_quota_config"}, 400)
+    except Exception:
+        result = response({"error": "quota_storage_unavailable"}, 503)
+    result.headers["Cache-Control"] = "private, no-store"
+    return result
+
+
+@app.route(route="v1/internal/quota-samples", methods=["POST"])
+def internal_quota_samples(req):
+    from tbt.services import admin_quotas as quotas
+
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    try:
+        if len(req.get_body()) > 2048:
+            return response({"error": "payload_too_large"}, 413)
+        quotas.accept(req.get_json(), datetime.now(timezone.utc))
+        return response({"ok": True})
+    except ValueError:
+        return response({"error": "invalid_sample"}, 400)
+    except Exception:
+        return response({"error": "unavailable"}, 503)
+
+
+
 @app.route(route="v1/admin/api-budget", methods=["GET"])
 def admin_api_budget(req):
     admin,denied=_admin_user(req)
