@@ -24,7 +24,8 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("Europe/Bratislava")
 API = "https://api.prop-line.com/v1"
 ODDS_PATH = "/sports/tennis/odds"
-QUERY = {"markets": "player_aces,total_aces"}
+QUERY = {"markets": "player_aces,total_aces,player_double_faults"}
+LEGACY_QUERY = {"markets": "player_aces,total_aces"}
 SOURCE_URL = API + ODDS_PATH + "?" + urlencode(QUERY)
 DFS = frozenset(("dabble", "sleeper", "prizepicks", "underdog",
                  "parlayplay", "draftkings_pick6"))
@@ -33,6 +34,7 @@ MIN_REMAINING = 10
 EVENT_DETAIL_MIN_REMAINING = 250
 MAX_RESPONSE = 20_000_000
 MILESTONE = re.compile(r"^([1-9][0-9]*)\s*\+\s*aces$", re.I)
+DF_MILESTONE = re.compile(r"^([1-9][0-9]*)\s*\+\s*double\s*faults?$", re.I)
 MOST = re.compile(r"(?:^|[_\\s-])(most|more|higher|superiority|winner)(?:$|[_\\s-])", re.I)
 
 
@@ -132,6 +134,52 @@ def _tournament(event):
     value = (event.get("sport_title") or event.get("league") or
              event.get("tournament") or event.get("sport_key") or "")
     return str(value)[:140]
+
+
+def accepted_source_urls(event_id):
+    """Archives captured before double faults were requested stay verifiable."""
+    legacy_bulk = API + ODDS_PATH + "?" + urlencode(LEGACY_QUERY)
+    legacy_event = API + "/sports/tennis/events/" + str(event_id) + "/odds?" + urlencode(LEGACY_QUERY)
+    return {SOURCE_URL, event_odds_url(str(event_id)), legacy_bulk, legacy_event}
+
+
+def double_fault_milestones(event, book):
+    """Single-book N+ double-fault milestones (research only, kept apart from aces)."""
+    name = str(book.get("key") or book.get("title") or "").strip()
+    if not name or name.casefold() in DFS:
+        return []
+    groups = []
+    for market in book.get("markets") or []:
+        if not isinstance(market, dict) or market.get("key") != "player_double_faults":
+            continue
+        market_id = str(market.get("id") or "").strip() or (
+            str(event["id"]) + ":" + name + ":player_double_faults")
+        prices = []
+        for outcome in market.get("outcomes") or []:
+            if not isinstance(outcome, dict):
+                continue
+            player = str(outcome.get("description") or "").strip()
+            if _norm(player) not in {_norm(event.get("home_team")), _norm(event.get("away_team"))}:
+                continue
+            decimal = _price(outcome.get("price"))
+            hit = DF_MILESTONE.fullmatch(str(outcome.get("name") or "").strip())
+            if decimal is None or not hit:
+                continue
+            threshold = int(hit.group(1))
+            prices.append({
+                "market_id": market_id, "player": player, "threshold": threshold,
+                "equivalent_over_line": threshold - 0.5, "odds": decimal,
+                "source_selection": str(outcome.get("name")).strip(),
+                "raw_american": outcome.get("price"), "bookmaker": name,
+                "last_update": market.get("last_update"),
+                "settlement": "full_match_threshold_research_only",
+            })
+        if prices:
+            groups.append({"kind": "player_double_faults_milestone", "market_name": "player_double_faults",
+                           "bookmaker": name, "market_id": market_id,
+                           "verified_pairs": [], "verified_single_prices": prices,
+                           "last_update": market.get("last_update")})
+    return groups
 
 
 def _single_book_quotes(event, book):
@@ -354,12 +402,13 @@ def collect(target_day, *, max_events=0, allow_same_day=False,
                                              "error": str(exc)[:120]})
                     report["coverage_truncated"] = True
                     get_event = None
-        groups, labels = [], []
+        groups, labels, df_groups = [], [], []
         for book in event.get("bookmakers") or []:
             if isinstance(book, dict):
                 pieces, names = _single_book_quotes(event, book)
                 groups.extend(pieces)
                 labels.extend(names)
+                df_groups.extend(double_fault_milestones(event, book))
         observed = report["market_labels_observed_sample"]
         for label in labels:
             if label not in observed and len(observed) < 80:
@@ -376,6 +425,7 @@ def collect(target_day, *, max_events=0, allow_same_day=False,
             "market_groups_seen": len(labels),
             "market_group_titles_sample": list(dict.fromkeys(labels))[:80],
             "aces_markets": groups,
+            "double_faults_markets": df_groups,
             # Preserve native provider evidence for contract review and future
             # parser improvements; never convert into a canonical CDB write.
             "provider_raw_event": event,

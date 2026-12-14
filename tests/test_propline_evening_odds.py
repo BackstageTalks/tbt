@@ -249,7 +249,7 @@ class PropLineEvening(unittest.TestCase):
         self.assertEqual(result["provider_requests"], 2)
         self.assertTrue(result["coverage_truncated"])
         self.assertEqual(result["events_in_target_window"][0]["source_url"],
-                         "https://api.prop-line.com/v1/sports/tennis/odds?markets=player_aces%2Ctotal_aces")
+                         "https://api.prop-line.com/v1/sports/tennis/odds?markets=player_aces%2Ctotal_aces%2Cplayer_double_faults")
         self.assertEqual(result["errors"][0]["error"], "prop_line_http_429")
 
     def test_wrong_per_event_identity_never_replaces_raw_bulk_evidence(self):

@@ -19,7 +19,7 @@ import unicodedata
 from zoneinfo import ZoneInfo
 
 from ace_working_odds import local_player_aces_ou
-from propline_evening_odds import _single_book_quotes, SOURCE_URL, event_odds_url
+from propline_evening_odds import _single_book_quotes, SOURCE_URL, event_odds_url, accepted_source_urls, double_fault_milestones
 
 TZ = ZoneInfo("Europe/Bratislava")
 DATA_REPO = "BackstageTalks/tbt-data"
@@ -111,8 +111,7 @@ def validated_events(report, *, betting_day, now):
                 or _betting_day(scheduled) != betting_day):
             continue
         event_id = str(event.get("event_id") or "")
-        if not event_id.isdecimal() or event.get("source_url") not in {
-                SOURCE_URL, event_odds_url(event_id)}:
+        if not event_id.isdecimal() or event.get("source_url") not in accepted_source_urls(event_id):
             continue
         raw = event.get("provider_raw_event")
         players = event.get("players")
