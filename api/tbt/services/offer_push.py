@@ -144,6 +144,10 @@ def stage_intraday(table, *, day: str, keys, now: datetime) -> bool:
     })
 
 
+def morning_staged(table, day: str) -> bool:
+    return _get(table, _partition(day), EVENT_ROW) is not None
+
+
 def _pending_events(table, part):
     events = []
     morning = _get(table, part, EVENT_ROW)
@@ -191,9 +195,15 @@ def drain(table, *, now: datetime, serving_day: str, verified_visible_keys,
     statuses = []
     # Morning event first (keeps the original single-event statuses), then
     # intraday appends in creation order.
+    covered = set()
     for event in sorted(events, key=lambda e: (e.get("RowKey") != EVENT_ROW, str(e.get("created_at") or ""))):
+        # An earlier staged set (e.g. after a failed authority persist) already
+        # announces its picks; a later overlapping set notifies only the rest.
+        event_keys = set(_keys(json.loads(event["keys_json"])))
+        visible = set(verified_visible_keys) - (covered if event.get("RowKey") != EVENT_ROW else set())
+        covered |= event_keys
         result = _drain_event(table, event, part=part, day=day, now=now,
-                              verified_visible_keys=verified_visible_keys,
+                              verified_visible_keys=visible,
                               recipients=recipients, recheck=recheck, send=send,
                               clock=clock, budget=MAX_ATTEMPTS - total["attempts"])
         statuses.append(result.pop("status"))

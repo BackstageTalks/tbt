@@ -754,14 +754,16 @@ def internal_issued_offer_authority(req):
                 # Unrelated authority (e.g. the generic fixture list) is not
                 # evidence that this day's market offer already went live.
                 prior_keys = set((prior or {}).get("keys") or [])
-                if keys and not offer_keys.intersection(prior_keys):
-                    offer_push.stage(_reminder_table(offer_push.TABLE),
+                push_table = _reminder_table(offer_push.TABLE)
+                morning_done = offer_push.morning_staged(push_table, verified["betting_day"])
+                if keys and not morning_done and not offer_keys.intersection(prior_keys):
+                    offer_push.stage(push_table,
                                      day=verified["betting_day"], keys=keys, now=now,
                                      newly_confirmed=True)
-                elif keys - prior_keys and offer_push.intraday_enabled():
+                elif morning_done and keys - prior_keys and offer_push.intraday_enabled():
                     # Intraday append after the confirmed morning offer: one
                     # notice for exactly the newly issued, still-upcoming picks.
-                    offer_push.stage_intraday(_reminder_table(offer_push.TABLE),
+                    offer_push.stage_intraday(push_table,
                                               day=verified["betting_day"],
                                               keys=keys - prior_keys, now=now)
             except Exception:

@@ -1018,6 +1018,15 @@ DAILY_TELEGRAM_MARKET_KEYS = ("top_daily_picks", "value_picks", "ace_picks")
 DAILY_TELEGRAM_SECTIONS = frozenset(("top_daily", "value", "ace", "ace_winner", "double_faults"))
 
 
+def _row_intraday_cutoff(row, default):
+    """Deploy steps may not see the admin env; trust the cutoff stamped at append."""
+    try:
+        value = int(row.get("intraday_cutoff_min"))
+    except (TypeError, ValueError):
+        return default
+    return max(PUBLICATION_CUTOFF_MINUTES, min(240, value))
+
+
 def intraday_append_settings():
     """Owner switch: after the confirmed morning offer, hourly refreshes may only
     APPEND new picks (issued rows stay immutable), with a larger start cutoff."""
@@ -1082,7 +1091,7 @@ def validate_no_late_telegram_offer_rows(
             # Intraday append: a not-yet-issued row is legal only while its
             # match is still safely before the intraday cutoff.
             and not (intraday and row.get("publication_source") == "intraday"
-                     and _market_row_before_cutoff(row, now, intraday_cutoff))
+                     and _market_row_before_cutoff(row, now, _row_intraday_cutoff(row, intraday_cutoff)))
             for row in rows
         )
         if extra:
@@ -1300,6 +1309,7 @@ def carry_forward_betting_day_market_rows(
             added = deepcopy(row)
             if intraday_row:
                 added["publication_source"] = "intraday"
+                added["intraday_cutoff_min"] = intraday_cutoff
                 added.setdefault("intraday_published_at", now.isoformat())
                 intraday_new += 1
             kept.append(added)

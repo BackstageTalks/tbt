@@ -6,3 +6,8 @@ Intraday predictions (owner decision 2026-12-14): after the confirmed morning of
 - Tests: legacy lock contracts pinned with the switch off. New tests cover append and cutoff, immutability, the deploy guard and push dedup. Related subset: 999 passed.
 
 Risk: more offer rows per day; the KPI method is unchanged. Rollback: set the admin switch "Priebežné predikcie" off (instant) or revert this commit.
+
+Review fixes (Codex #2342):
+- The member TOP board caps only morning rows at 5. Intraday rows follow, so they are always visible.
+- Each appended row stores `intraday_cutoff_min`. Deploy guards without the admin env use it.
+- Push: morning versus intraday is decided by the existing morning outbox row, not by overlap with still-visible keys. Overlapping intraday sets announce each pick only once.

@@ -620,3 +620,13 @@ def test_intraday_rows_past_cutoff_still_refused_by_deploy_guard(monkeypatch):
     untagged["top_daily_picks"][1].pop("publication_source")
     with pytest.raises(RuntimeError):
         validate_no_late_telegram_offer_rows(untagged, ledger, now=now)
+
+
+def test_intraday_deploy_guard_uses_stamped_cutoff(monkeypatch):
+    monkeypatch.setenv("TBT_INTRADAY_APPEND", "true")
+    monkeypatch.setenv("TBT_INTRADAY_CUTOFF_MIN", "10")
+    now, _, candidate, prior, ledger = _intraday_case()
+    merged, _ = carry_forward_betting_day_market_rows(candidate, [prior], ledger, now=now)
+    assert [r["event_id"] for r in merged["top_daily_picks"]] == ["sent-top", "late-top", "soon-top"]
+    monkeypatch.delenv("TBT_INTRADAY_CUTOFF_MIN")   # deploy step without admin env
+    assert validate_no_late_telegram_offer_rows(merged, ledger, now=now)["locked"]

@@ -212,3 +212,15 @@ def test_intraday_notice_skipped_when_new_pick_not_visible():
     assert push.stage_intraday(table, day=DAY, keys=(B,), now=NOW)
     assert drain(table, sent, keys=(A,))["status"] == "not_confirmed_visible"
     assert not sent
+
+
+def test_overlapping_intraday_sets_do_not_notify_same_pick_twice():
+    C = "3" * 64
+    table, sent = QueryTable(), []
+    later = NOW + timedelta(hours=2)
+    assert push.stage_intraday(table, day=DAY, keys=(B,), now=later)
+    assert push.stage_intraday(table, day=DAY, keys=(B, C), now=later + timedelta(minutes=1))
+    out = drain(table, sent, keys=(B, C), now=later + timedelta(minutes=2),
+                recipients=lambda: [sub(7, age=-110)])
+    assert out["accepted"] == 2
+    assert [x[1]["body"] for x in sent] == ["Pribudla nová predikcia.", "Pribudla nová predikcia."]
