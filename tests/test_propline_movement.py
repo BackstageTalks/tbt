@@ -1,0 +1,41 @@
+from datetime import datetime, timezone
+
+from tbt.services.propline_movement import american_to_decimal, build_series, match_rows, movement_for
+
+
+def _snap():
+    t1, t2 = "2026-12-14T08:00:00+00:00", "2026-12-14T09:00:00+00:00"
+    return {"events": {"1": {"home_team": "Ana Kos", "away_team": "Eva Mala",
+                             "commence_time": "2026-12-14T12:00:00Z"}},
+            "base": [["1", "pinnacle", "h2h", "Ana Kos", None, -150, t1],
+                     ["1", "pinnacle", "h2h", "Eva Mala", None, 130, t1]],
+            "changes": [["1", "pinnacle", "h2h", "Ana Kos", None, -200, t2],
+                        ["1", "pinnacle", "h2h", "Eva Mala", None, 170, t2],
+                        ["1", "pinnacle", "h2h", "Ana Kos", None, -300, "2026-12-14T12:30:00+00:00"]]}
+
+
+def test_american_to_decimal():
+    assert american_to_decimal(150) == 2.5
+    assert american_to_decimal(-200) == 1.5
+    assert american_to_decimal(None) is None
+
+
+def test_movement_attached_before_cutoff_only():
+    events = build_series([_snap()])
+    row = {"player1": {"id": "a", "name": "Ana Kos"}, "player2": {"id": "b", "name": "Eva Mala"},
+           "winner_id": "a", "scheduled_at": "2026-12-14T12:00:00+00:00"}
+    matched = match_rows([row], events)
+    assert matched[id(row)] == "1"
+    mv = movement_for(row, events["1"])
+    assert mv["bookmaker"] == "pinnacle"
+    assert len(mv["history"]) == 2  # 12:30 quote is after the start
+    assert mv["pick_open_odds"] == round(1 + 100 / 150, 4)
+    assert mv["pick_latest_odds"] == 1.5
+    assert mv["pick_change_pct"] < 0
+
+
+def test_ambiguous_or_far_events_are_not_matched():
+    events = build_series([_snap()])
+    row = {"player1": {"id": "a", "name": "Ana Kos"}, "player2": {"id": "b", "name": "Eva Mala"},
+           "scheduled_at": "2026-12-15T12:00:00+00:00"}
+    assert match_rows([row], events) == {}

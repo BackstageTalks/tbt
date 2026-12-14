@@ -1,0 +1,7 @@
+# 2026-12-14 – Pohyb kurzu z PropLine snímok do feedu
+
+- Zmena: `api/tbt/services/propline_movement.py` (nové) + hook v `scripts/prepare_feed.py` po `_attach_player_assets`. Z privátnych 5-min snímok `research/propline-odds-snapshots/` (posledné 3 UTC dni) pripojí k nadchádzajúcim zápasom a výsledkom za 2 dni `market_movement` (1 PropLine event, 1 kniha – prednostne Pinnacle, len kurzy pred začiatkom, max 24 bodov) + `pick_open_odds/pick_latest_odds/pick_change_pct`. Web to už vykresľuje (`renderMatchMarketTrend`).
+- Prečo: všetky uložené kurzy mali open == current, pohyb sa nikde neukladal.
+- Testy: `tests/test_propline_movement.py` (3 passed); offline na produkčnom feede 2026-12-14: 26 súborov, 92 spárovaných, 89 s históriou, 55 s pohybom, +135 KB; `verify_presentation_feed.py` OK.
+- Riziko: len prezentácia; neovplyvňuje picky, pravdepodobnosti, vydané kurzy ani KPI. Akákoľvek chyba → report s `error`, deploy pokračuje.
+- Rollback: odstrániť 3 riadky hooku v `prepare_feed.py`.
