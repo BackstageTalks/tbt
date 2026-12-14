@@ -117,7 +117,7 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
     monkeypatch.setattr(package, "ROOT", tmp_path)
     monkeypatch.setattr(package, "ReleaseStore", LocalRelease)
     monkeypatch.setattr(package, "_read_confirmed_telegram_state", lambda repo: {"schema": 1, "attempts": {}})
-    monkeypatch.setattr(package, "_attach_player_assets", lambda feed, repo: feed)
+    monkeypatch.setattr(package, "_attach_player_assets", lambda feed, repo, assets_dir: feed)
     path = tmp_path / "api/data/feed.json"
     store = LocalRelease("local", "fixture", tmp_path / "morning")
     ledger = [void]

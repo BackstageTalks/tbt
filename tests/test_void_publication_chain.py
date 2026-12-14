@@ -47,7 +47,7 @@ def test_void_chain(tmp_path, monkeypatch):
     monkeypatch.setattr(package, "ROOT", tmp_path)
     monkeypatch.setattr(package, "ReleaseStore", LocalRelease)
     monkeypatch.setattr(package, "_read_confirmed_telegram_state", lambda repo: {"schema": 1, "attempts": {}})
-    monkeypatch.setattr(package, "_attach_player_assets", lambda feed, repo: feed)
+    monkeypatch.setattr(package, "_attach_player_assets", lambda feed, repo, assets_dir: feed)
     path = tmp_path / "api/data/feed.json"
     package.main()
     assert read_feed(path)["results"] == []

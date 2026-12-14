@@ -130,7 +130,7 @@ def test_prepare_and_confirm_restore_same_issued_market_snapshot(monkeypatch, tm
 
     monkeypatch.setattr(prepare_feed, 'ROOT', tmp_path)
     monkeypatch.setattr(prepare_feed, 'ReleaseStore', Store)
-    monkeypatch.setattr(prepare_feed, '_attach_player_assets', lambda payload, repository: payload)
+    monkeypatch.setattr(prepare_feed, '_attach_player_assets', lambda payload, repository, assets_dir: payload)
     monkeypatch.setenv('GH_TOKEN', 'test-token')
     prepare_feed.main()
     deployed = tmp_path / 'api/data/feed.json'
@@ -489,18 +489,73 @@ def test_deploy_only_actual_byte_boundary(monkeypatch, tmp_path, extra, enrich):
     monkeypatch.setenv("GH_TOKEN", "fixture")
     monkeypatch.setattr(prepare_feed, "ROOT", tmp_path)
     monkeypatch.setattr(prepare_feed, "ReleaseStore", StoredRelease)
-    monkeypatch.setattr(prepare_feed, "_attach_player_assets",
-                        lambda payload, repo: {**payload, "enriched": True} if enrich else payload)
+    def attach_assets(payload, repo, assets_dir):
+        for name in ("players", "tournaments"):
+            directory = assets_dir / name
+            directory.mkdir(parents=True)
+            (directory / "new.png").write_bytes(b"new image")
+        return {**payload, "enriched": True} if enrich else payload
+
+    monkeypatch.setattr(prepare_feed, "_attach_player_assets", attach_assets)
     target = tmp_path / "api/data/feed.json"
     target.parent.mkdir(parents=True)
-    previous = json.dumps(empty_feed()).encode()
-    target.write_bytes(previous)
+    target.write_text(json.dumps(empty_feed()))
+    obsolete = ("comparator.json.gz", "comparator-players.json",
+                "comparator-serving.sqlite3", "confirmed_aces_ou.json")
+    for name in (*obsolete, "bracket-presentation.json", "unmanaged.json"):
+        (target.parent / name).write_bytes(name.encode())
+    for name in ("players", "tournaments", "unmanaged"):
+        directory = tmp_path / "web/assets" / name
+        directory.mkdir(parents=True)
+        (directory / "old.png").write_bytes(name.encode())
+
+    def package_files():
+        return {path.relative_to(tmp_path).as_posix(): path.read_bytes()
+                for tree in ("api", "web") for path in (tmp_path / tree).rglob("*")
+                if path.is_file()}
+
+    previous = package_files()
     if extra or enrich:
         with pytest.raises(ValueError, match="Serving feed exceeds the 32 MB cap"):
             prepare_feed.main()
-        assert target.read_bytes() == previous
+        assert package_files() == previous
     else:
         prepare_feed.main()
         assert target.stat().st_size == MAX_FEED_BYTES
         assert read_feed(target) == feed
+        expected = {
+            "api/data/feed.json": json.dumps(feed, ensure_ascii=False, separators=(",", ":")).encode(),
+            "api/data/bracket-presentation.json": json.dumps(
+                prepare_feed.build_bracket_index({}, feed), separators=(",", ":")).encode(),
+            "api/data/unmanaged.json": previous["api/data/unmanaged.json"],
+            "web/assets/unmanaged/old.png": previous["web/assets/unmanaged/old.png"],
+            "web/assets/players/new.png": b"new image",
+            "web/assets/tournaments/new.png": b"new image",
+        }
+        assert package_files() == expected
     assert (tmp_path / ".cache/tbt/deploy-predictions/feed.json").read_bytes() == legacy
+
+
+def test_package_install_restores_previous_files_after_move_error(tmp_path, monkeypatch):
+    stage = tmp_path / "staging"
+    root = tmp_path / "package"
+    for directory in (stage, root):
+        data = directory / "api/data"
+        data.mkdir(parents=True)
+        for name in ("feed.json", "bracket-presentation.json"):
+            (data / name).write_bytes(directory.name.encode())
+    (root / "api/data/comparator.json.gz").write_bytes(b"obsolete")
+    replace = Path.replace
+
+    def fail_last_move(path, target):
+        if path == stage / "api/data/feed.json":
+            raise OSError("fixture install failure")
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", fail_last_move)
+    with pytest.raises(OSError, match="fixture install failure"):
+        prepare_feed._install_package(stage, root)
+    assert {p.name: p.read_bytes() for p in (root / "api/data").iterdir()} == {
+        "feed.json": b"package", "bracket-presentation.json": b"package",
+        "comparator.json.gz": b"obsolete",
+    }
