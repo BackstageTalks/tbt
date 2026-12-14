@@ -5,3 +5,4 @@
 - Testy: `tests/test_propline_movement.py` (3 passed); offline na produkčnom feede 2026-12-14: 26 súborov, 92 spárovaných, 89 s históriou, 55 s pohybom, +135 KB; `verify_presentation_feed.py` OK.
 - Riziko: len prezentácia; neovplyvňuje picky, pravdepodobnosti, vydané kurzy ani KPI. Akákoľvek chyba → report s `error`, deploy pokračuje.
 - Rollback: odstrániť 3 riadky hooku v `prepare_feed.py`.
+- Doplnok: `market_movement`/`market_movement_report` pridané medzi prezentačné kľúče ignorované pri porovnaní s privátnym kandidátom (`prepare_prediction_publication.py`, `confirm_prediction_publication.py`), rovnako ako `player_assets`. Bez toho by deploy odmietol feed (CI `test_dry_morning_publication`).

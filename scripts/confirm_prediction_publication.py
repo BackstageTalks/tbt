@@ -84,7 +84,8 @@ def _publication_candidate_view(value, *, player_context: bool = False):
 
     result = {}
     for key, item in value.items():
-        if key in {"player_assets", "tournament_assets", "tournament_logo_url"}:
+        if key in {"player_assets", "tournament_assets", "tournament_logo_url",
+                   "market_movement", "market_movement_report"}:
             continue
         if player_context and key in _PLAYER_PRESENTATION_KEYS:
             continue
