@@ -137,7 +137,7 @@ def _propline_native(event):
                           separators=(",", ":")).encode("utf-8")
     if (not ident.isdecimal() or str(raw.get("id") or "") != ident
             or event.get("players") != [raw.get("home_team"), raw.get("away_team")]
-            or event.get("source_url") not in {pq.SOURCE_URL, pq.event_odds_url(ident)}
+            or event.get("source_url") not in pq.accepted_source_urls(ident)
             or stamp(raw.get("commence_time") or raw.get("start_time")) != stamp(event["scheduled_at"])
             or hashlib.sha256(original).hexdigest() != event.get("source_sha256")):
         raise ValueError("changed PropLine evidence")

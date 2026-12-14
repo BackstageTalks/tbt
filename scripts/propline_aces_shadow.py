@@ -15,7 +15,7 @@ from pathlib import Path
 
 from tbt.services.ace_selection import _history_index, _projection
 from tbt.services.projection_odds import _player_ou_probability
-from propline_evening_odds import _single_book_quotes, SOURCE_URL, event_odds_url
+from propline_evening_odds import _single_book_quotes, SOURCE_URL, event_odds_url, accepted_source_urls, double_fault_milestones
 from propline_evening_quotes import (
     _valid_report, _stamp, _event_identity, _same_person, TZ, FANTASY,
 )
@@ -39,7 +39,7 @@ def _verified_event(event, *, now, target_day):
             or scheduled.astimezone(TZ).date().isoformat() != target_day):
         return False
     ident = str(event.get("event_id") or "")
-    if not ident.isdecimal() or event.get("source_url") not in {SOURCE_URL, event_odds_url(ident)}:
+    if not ident.isdecimal() or event.get("source_url") not in accepted_source_urls(ident):
         return False
     raw = event.get("provider_raw_event")
     if (not isinstance(raw, dict) or str(raw.get("id") or "") != ident
@@ -50,12 +50,14 @@ def _verified_event(event, *, now, target_day):
                           separators=(",", ":")).encode("utf-8")
     if sha256(evidence).hexdigest() != event.get("source_sha256"):
         return False
-    parsed = []
+    parsed, parsed_df = [], []
     for book in raw.get("bookmakers") or []:
         if isinstance(book, dict):
             groups, _ = _single_book_quotes(raw, book)
             parsed.extend(groups)
-    return parsed == event.get("aces_markets")
+            parsed_df.extend(double_fault_milestones(raw, book))
+    return (parsed == event.get("aces_markets")
+            and parsed_df == (event.get("double_faults_markets") or []))
 
 
 def _selection_status(probability, ev):
@@ -124,6 +126,7 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
             counts["identity_missing"] += 1
         match, mapping = fixtures[0] if fixtures else (None, None)
         projections = {}
+        df_projections = {}
         if match is not None:
             p1, p2 = match["player1"], match["player2"]
             player_ids = (str(p1["id"]), str(p2["id"]))
@@ -136,6 +139,11 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
                 projections[slot] = _projection(
                     player_ids[slot], player_ids[1-slot], "aces",
                     histories, baseline["aces"], now,
+                    surface=surface, best_of=best_of,
+                )
+                df_projections[slot] = _projection(
+                    player_ids[slot], player_ids[1-slot], "double_faults",
+                    histories, baseline["double_faults"], now,
                     surface=surface, best_of=best_of,
                 )
         for market in event["aces_markets"]:
@@ -215,13 +223,81 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
                 if status == "qualified":
                     counts["qualified_quotes"] += 1
 
+        for market in event.get("double_faults_markets") or []:
+            if market.get("kind") != "player_double_faults_milestone":
+                continue
+            for quote in market.get("verified_single_prices") or []:
+                counts["raw_quotes"] += 1
+                player = str(quote.get("player") or "")
+                threshold, price = quote.get("threshold"), quote.get("odds")
+                if (not isinstance(threshold, int) or isinstance(threshold, bool)
+                        or not 1 <= threshold <= 40
+                        or not isinstance(price, (int, float)) or isinstance(price, bool)
+                        or not math.isfinite(price) or not 1.01 <= price <= 100
+                        or quote.get("bookmaker") != market.get("bookmaker")
+                        or quote.get("market_id") != market.get("market_id")
+                        or quote.get("equivalent_over_line") != threshold - .5):
+                    continue
+                updated = _stamp(quote.get("last_update"))
+                if updated is not None and (updated > now or updated >= start):
+                    continue
+                selected_slot, projection = None, None
+                if match is not None:
+                    candidates = [
+                        slot for idx, slot in mapping.items()
+                        if _same_person(player, event["players"][idx])
+                        and _same_person(player, match["player1" if slot == 0 else "player2"]["name"])
+                    ]
+                    if len(candidates) == 1:
+                        selected_slot = candidates[0]
+                        projection = df_projections.get(selected_slot)
+                mean = float(projection["estimate"]) if projection else None
+                prob = (_player_ou_probability(mean, "double_faults", threshold - 0.5)
+                        if mean is not None else None)
+                ev = prob * float(price) - 1 if prob is not None else None
+                status = _selection_status(prob, ev)
+                if projection and (projection["samples"] < 10 or df_projections.get(1-selected_slot) is None
+                                   or df_projections[1-selected_slot]["samples"] < 10):
+                    status = "insufficient_player_history"
+                rows.append({
+                    "market": "double_faults",
+                    "event_id": ident, "match_id": str(match.get("id")) if match else None,
+                    "scheduled_at": start.isoformat(), "players": list(event["players"]),
+                    "tour": str(event.get("provider_raw_event", {}).get("tour") or ""),
+                    "tournament": str(event.get("provider_raw_event", {}).get("tournament") or ""),
+                    "bookmaker": market["bookmaker"], "market_id": quote["market_id"],
+                    "player": player, "player_id": (
+                        str(match["player1" if selected_slot == 0 else "player2"]["id"])
+                        if selected_slot is not None else None),
+                    "player_slot": selected_slot,
+                    "tennis_event_id": str(match.get("event_id") or "") if match else None,
+                    "fixture_player_ids": list(player_ids) if match else None,
+                    "threshold": threshold, "line": threshold - 0.5,
+                    "selection": str(threshold) + "+ Double Faults",
+                    "odds": round(float(price), 6),
+                    "projection_mean_double_faults": round(mean, 4) if mean is not None else None,
+                    "model_probability": round(prob, 6) if prob is not None else None,
+                    "expected_value": round(ev, 6) if ev is not None else None,
+                    "samples": int(projection["samples"]) if projection else None,
+                    "model_sha256": model_sha256,
+                    "model_method": "df_count_projection_provisional_normal_tail",
+                    "quote_captured_at": event["captured_at"],
+                    "quote_updated_at": quote.get("last_update"),
+                    "source_sha256": event["source_sha256"], "source_url": event["source_url"],
+                    "status": status, "research_only": True, "official_publication": False,
+                })
+                if prob is not None:
+                    counts["modelled_quotes"] += 1
+                if status == "qualified":
+                    counts["qualified_quotes"] += 1
+
     # Do not equate alternate bookmaker prices or nearby thresholds with
     # the same wager. ONE explicit best contract may be shadow-picked per match.
     best = {}
     for i, row in enumerate(rows):
         if row["status"] != "qualified" or row["match_id"] is None:
             continue
-        key = (row["match_id"],row["player_id"])
+        key = (row["match_id"], row["player_id"], row.get("market", "aces"))
         priority = (row["expected_value"], row["model_probability"], row["odds"],
                     -row["threshold"], row["player"], row["bookmaker"])
         if key not in best or priority > best[key][0]:
@@ -254,7 +330,7 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
 
 def _quote_identity(row):
     return (row.get("event_id") or row.get("match_id"), row.get("player"),
-            row.get("threshold"), row.get("bookmaker"))
+            row.get("threshold"), row.get("bookmaker"), row.get("market", "aces"))
 
 
 def _merge_intraday(capture, fresh):
@@ -264,7 +340,7 @@ def _merge_intraday(capture, fresh):
     qualified by the same priority as build_snapshot); earlier lines are never
     re-evaluated."""
     seen = {_quote_identity(q) for q in capture["quotes"]}
-    picked = {(q.get("match_id"), q.get("player_id")) for q in capture["quotes"]
+    picked = {(q.get("match_id"), q.get("player_id"), q.get("market", "aces")) for q in capture["quotes"]
               if q.get("status") == "shadow_pick"}
     added = []
     for q in fresh["quotes"]:
@@ -278,7 +354,7 @@ def _merge_intraday(capture, fresh):
         return capture
     best = {}
     for i, q in enumerate(added):
-        key = (q.get("match_id"), q.get("player_id"))
+        key = (q.get("match_id"), q.get("player_id"), q.get("market", "aces"))
         if q["status"] != "qualified_not_selected" or q.get("match_id") is None or key in picked:
             continue
         priority = (q.get("expected_value") or 0, q.get("model_probability") or 0, q.get("odds") or 0,
@@ -306,7 +382,8 @@ def _merge_intraday(capture, fresh):
 def _settle_research(captures, existing, matches, *, now):
     """Append-only count-based research outcomes; never grade official bets."""
     settled = list(existing)
-    known = {(r["betting_day"], r["event_id"], r["player_id"]) for r in settled}
+    known = {(r["betting_day"], r["event_id"], r["player_id"]) + ((r["market"],) if r.get("market", "aces") != "aces" else ())
+             for r in settled}
     from tbt.services.statistics_gapfill import event_id
     by_native = {}
     by_id = {}
@@ -321,7 +398,8 @@ def _settle_research(captures, existing, matches, *, now):
         for quote in capture.get("quotes", []):
             if quote.get("status") != "shadow_pick":
                 continue
-            key = (capture["betting_day"], quote["event_id"], quote["player_id"])
+            market = quote.get("market", "aces")
+            key = (capture["betting_day"], quote["event_id"], quote["player_id"]) + ((market,) if market != "aces" else ())
             if key in known:
                 continue
             linked = by_id.get(quote["match_id"], [])
@@ -350,7 +428,7 @@ def _settle_research(captures, existing, matches, *, now):
                     2 if quote["player_id"] == second else None)
             if slot is None:
                 continue
-            stat = (match.stats if isinstance(match.stats, dict) else {}).get(f"p{slot}_aces")
+            stat = (match.stats if isinstance(match.stats, dict) else {}).get(f"p{slot}_{market}")
             if isinstance(stat, bool) or not isinstance(stat, (float, int)) or not math.isfinite(stat) or stat < 0 or int(stat) != stat:
                 continue
             side = quote.get("side","over")
@@ -362,7 +440,8 @@ def _settle_research(captures, existing, matches, *, now):
             settled.append({
                 "betting_day": capture["betting_day"], "event_id": quote["event_id"],
                 "match_id": quote["match_id"], "player_id": quote["player_id"],
-                "actual_aces": int(stat), "threshold": quote["threshold"],
+                **({"actual_aces": int(stat)} if market == "aces" else {"market": market, "actual": int(stat)}),
+                "threshold": quote["threshold"],
                 "status": "push" if push else "win" if is_win else "loss",
                 "roi_per_unit": round(0 if push else quote["odds"] - 1 if is_win else -1, 6),
                 "evidence": "canonical_cdb_completed_match_count_research_proxy",
