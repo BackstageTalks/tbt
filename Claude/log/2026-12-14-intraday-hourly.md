@@ -5,3 +5,4 @@
 - Testy: YAML parse; append/cutoff logika už pokrytá testami #2342.
 - Riziko: API volania cez deň (≤800/beh); concurrency `tbt-production-deploy` radí behy za sebou.
 - Rollback: vypnúť cron alebo zmazať workflow; vrátiť riadok 175 v `data.yml`.
+- Review fix: `scripts/pipeline.py` povolí PropLine aces shadow capture aj pre `current-refresh` (bolo len morning_refresh). Pozn.: ide o read-only výskumný zber, do ponuky nejde.

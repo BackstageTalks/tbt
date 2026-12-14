@@ -2776,7 +2776,7 @@ def main():
         # Owner-approved research only. Model probability/EV is attached to
         # archived N+ bookmaker quotes in the EXISTING private shadow release;
         # production ESÁ/O-U selector, published feed and KPI never see it.
-        if (args.morning_refresh and _optional_allowed("propline_capture") and os.getenv(
+        if ((args.morning_refresh or args.mode == "current-refresh") and _optional_allowed("propline_capture") and os.getenv(
                 "BLINQ_PROPLINE_ACES_SHADOW_ENABLED", "").strip().lower() == "true"):
             if shadow_store is None:
                 propline_aces_shadow_result = {
