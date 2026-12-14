@@ -18,3 +18,21 @@ def test_intraday_merge_only_adds_new_lines_and_keeps_one_pick():
     assert [q["status"] for q in out["quotes"]] == ["shadow_pick", "qualified_not_selected", "shadow_pick"]
     assert out["counts"]["shadow_picks"] == 2 and out["intraday_updates"][0]["added_quotes"] == 2
     assert _merge_intraday(out, fresh) == out
+
+
+def test_new_player_gets_pick_from_added_lines_and_counts_consistent():
+    morning = {"betting_day": "d", "counts": {"shadow_picks": 0, "modelled_quotes": 0,
+               "qualified_quotes": 0, "raw_quotes": 0}, "quotes": []}
+    fresh = {"observed_at": "t", "source_snapshot_sha256": "x",
+             "quotes": [_q("e2", "B", 5, "qualified_not_selected", pid="p2", mid="m2"),
+                        _q("e2", "B", 6, "qualified_not_selected", pid="p2", mid="m2")]}
+    out = _merge_intraday(morning, fresh)
+    assert sum(q["status"] == "shadow_pick" for q in out["quotes"]) == 1
+    assert out["counts"] == {"shadow_picks": 1, "modelled_quotes": 2, "qualified_quotes": 2, "raw_quotes": 2}
+
+
+def test_intraday_archive_mode_skips_receipt_and_cdb():
+    from prepare_evening_aces import prepare
+    calls = []
+    assert prepare("2026-12-14", None, request=lambda *a, **k: calls.append(a), intraday=True) == "intraday"
+    assert calls == []

@@ -259,7 +259,10 @@ def _quote_identity(row):
 
 def _merge_intraday(capture, fresh):
     """Hourly runs only ADD quotes for lines not seen earlier that day; every
-    earlier quote, projection and shadow pick stays byte-for-byte immutable."""
+    earlier quote, projection and shadow pick stays byte-for-byte immutable.
+    A player without a pick yet may get one from the newly added lines (best
+    qualified by the same priority as build_snapshot); earlier lines are never
+    re-evaluated."""
     seen = {_quote_identity(q) for q in capture["quotes"]}
     picked = {(q.get("match_id"), q.get("player_id")) for q in capture["quotes"]
               if q.get("status") == "shadow_pick"}
@@ -268,17 +271,32 @@ def _merge_intraday(capture, fresh):
         if _quote_identity(q) in seen:
             continue
         q = dict(q, intraday_observed_at=fresh["observed_at"])
-        if q.get("status") == "shadow_pick" and (q.get("match_id"), q.get("player_id")) in picked:
+        if q.get("status") in ("shadow_pick", "qualified_not_selected"):
             q["status"] = "qualified_not_selected"
         added.append(q)
     if not added:
         return capture
-    merged = dict(capture, quotes=capture["quotes"] + added)
+    best = {}
+    for i, q in enumerate(added):
+        key = (q.get("match_id"), q.get("player_id"))
+        if q["status"] != "qualified_not_selected" or q.get("match_id") is None or key in picked:
+            continue
+        priority = (q.get("expected_value") or 0, q.get("model_probability") or 0, q.get("odds") or 0,
+                    -(q.get("threshold") or 0), str(q.get("player")), str(q.get("bookmaker")))
+        if key not in best or priority > best[key][0]:
+            best[key] = (priority, i)
+    for _, i in best.values():
+        added[i]["status"] = "shadow_pick"
+    quotes = capture["quotes"] + added
     counts = dict(capture["counts"])
-    for name, status in (("shadow_picks", "shadow_pick"),):
-        counts[name] = sum(q.get("status") == status for q in merged["quotes"])
-    counts["modelled_quotes"] = sum(q.get("model_probability") is not None for q in merged["quotes"])
-    merged["counts"] = counts
+    counts.update({
+        "shadow_picks": sum(q.get("status") == "shadow_pick" for q in quotes),
+        "modelled_quotes": sum(q.get("model_probability") is not None for q in quotes),
+        "qualified_quotes": sum(q.get("status") in ("shadow_pick", "qualified_not_selected") for q in quotes),
+    })
+    if "raw_quotes" in counts:
+        counts["raw_quotes"] = len(quotes)
+    merged = dict(capture, quotes=quotes, counts=counts)
     merged["intraday_updates"] = list(capture.get("intraday_updates") or []) + [
         {"observed_at": fresh["observed_at"], "added_quotes": len(added),
          "source_snapshot_sha256": fresh["source_snapshot_sha256"]}]

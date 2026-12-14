@@ -3,3 +3,5 @@ Intraday PropLine N+ aces lines (owner 2026-12-14: lines for evening matches app
 Requires a fresh PropLine archive before each hourly run: `propline-evening-odds.yml` with `allow_same_day=true`, run by an external cron.
 
 Tests: new merge test and updated gate contract, 13 passed. Rollback: revert.
+
+Review fixes (Codex #2353): a player without a pick can get one from newly added lines; all quote counters are recomputed. `propline-evening-odds.yml` with `allow_same_day=true` now always fetches and archives a fresh report (mode `intraday`). It skips the morning receipt and the CDB staging step.

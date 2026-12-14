@@ -88,7 +88,7 @@ jobs:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: python scripts/prepare_evening_aces.py
       - name: Capture existing free PropLine bookmaker markets without CDB changes
-        if: steps.daily.outputs.mode == 'fetch'
+        if: steps.daily.outputs.mode == 'fetch' || steps.daily.outputs.mode == 'intraday'
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: |
@@ -100,7 +100,7 @@ jobs:
           fi
           python scripts/propline_evening_odds.py "${args[@]}"
       - name: Validate audit and create-only store in separate private research path
-        if: steps.daily.outputs.mode == 'fetch'
+        if: steps.daily.outputs.mode == 'fetch' || steps.daily.outputs.mode == 'intraday'
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: |
@@ -220,7 +220,7 @@ jobs:
       # storage quota on a personal My Drive (HTTP 403). Quotes persist in
       # tbt-data research/propline-evening-odds with verified read-back above.
       - name: Store verified offers under the global CDB writer lock
-        if: steps.daily.outputs.mode != 'complete' && success()
+        if: steps.daily.outputs.mode != 'complete' && steps.daily.outputs.mode != 'intraday' && success()
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: python scripts/stage_aces_offer_cdb.py --day "$BETTING_DAY" --report reports/propline-evening/odds.json --out reports/cdb --apply
