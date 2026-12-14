@@ -838,6 +838,10 @@ def main() -> None:
             ), sort_keys=True,
         ))
         payload = _attach_player_assets(payload, repository)
+        # Presentation only: PropLine 5-min snapshot movement (never raises).
+        from tbt.services.propline_movement import attach_propline_movement
+        payload = attach_propline_movement(payload, repository, os.environ["GH_TOKEN"])
+        print("PropLine odds movement:", json.dumps(payload.get("market_movement_report")))
         if (payload.get("player_assets") or {}).get("available"):
             bracket_profiles, _ = _load_player_profiles(
                 ROOT / ".cache/tbt/deploy-player-assets" / PLAYER_PROFILE_ASSET

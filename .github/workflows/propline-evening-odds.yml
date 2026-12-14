@@ -88,7 +88,7 @@ jobs:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: python scripts/prepare_evening_aces.py
       - name: Capture existing free PropLine bookmaker markets without CDB changes
-        if: steps.daily.outputs.mode == 'fetch'
+        if: steps.daily.outputs.mode == 'fetch' || steps.daily.outputs.mode == 'intraday'
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: |
@@ -100,7 +100,7 @@ jobs:
           fi
           python scripts/propline_evening_odds.py "${args[@]}"
       - name: Validate audit and create-only store in separate private research path
-        if: steps.daily.outputs.mode == 'fetch'
+        if: steps.daily.outputs.mode == 'fetch' || steps.daily.outputs.mode == 'intraday'
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: |
@@ -143,10 +143,10 @@ jobs:
               assert captured.tzinfo and scheduled.tzinfo and captured < scheduled
               assert event["provider"] == "propline"
               assert str(event["event_id"]).isdigit()
-              bulk_url = "https://api.prop-line.com/v1/sports/tennis/odds?markets=player_aces%2Ctotal_aces"
-              detail_url = ("https://api.prop-line.com/v1/sports/tennis/events/"
-                            + str(event["event_id"]) + "/odds?markets=player_aces%2Ctotal_aces")
-              assert event["source_url"] in {bulk_url, detail_url}
+              import sys
+              sys.path.insert(0, "scripts")
+              from propline_evening_odds import accepted_source_urls
+              assert event["source_url"] in accepted_source_urls(event["event_id"])
               assert len(event["source_sha256"]) == 64
               raw_event = event.get("provider_raw_event")
               assert isinstance(raw_event, dict)
@@ -164,7 +164,12 @@ jobs:
                          for m in event["aces_markets"])
               singles = sum(len(m.get("verified_single_prices") or [])
                             for m in event["aces_markets"])
-              assert prices + singles > 0
+              df_markets = event.get("double_faults_markets") or []
+              assert all(m["kind"] == "player_double_faults_milestone" and m["bookmaker"]
+                         and all(q["bookmaker"] == m["bookmaker"] for q in m["verified_single_prices"])
+                         for m in df_markets)
+              df_singles = sum(len(m["verified_single_prices"]) for m in df_markets)
+              assert prices + singles + df_singles > 0
               for market in event["aces_markets"]:
                   assert market["bookmaker"]
                   assert all(q["bookmaker"] == market["bookmaker"]
@@ -220,7 +225,7 @@ jobs:
       # storage quota on a personal My Drive (HTTP 403). Quotes persist in
       # tbt-data research/propline-evening-odds with verified read-back above.
       - name: Store verified offers under the global CDB writer lock
-        if: steps.daily.outputs.mode != 'complete' && success()
+        if: steps.daily.outputs.mode != 'complete' && steps.daily.outputs.mode != 'intraday' && success()
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: python scripts/stage_aces_offer_cdb.py --day "$BETTING_DAY" --report reports/propline-evening/odds.json --out reports/cdb --apply

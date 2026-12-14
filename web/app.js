@@ -1636,7 +1636,7 @@
       const keys=new Set(values.map(normalise).filter(Boolean));
       return keys.size===1?[...keys][0]:'';
     };
-    const providerLabel=value=>value==='propline'?'PropLine':value==='tennisapi_provider_1'?'TennisAPI':value;
+    const providerLabel=value=>value==='propline'||value==='propline_snapshot'?'PropLine':value==='tennisapi_provider_1'?'TennisAPI':value;
     const describeSource=point=>[providerLabel(point.provider),point.book]
       .filter((value,i)=>value&&(i===0||providerKey(value)!==point.provider)).join(' · ');
     const stamp=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)?Date.parse(value):NaN;
