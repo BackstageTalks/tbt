@@ -892,6 +892,12 @@ def _row_odds(row: dict) -> float | None:
     return None
 
 
+def _cap_morning(rows: list[dict], limit: int) -> list[dict]:
+    """Cap the morning board only; intraday appends (owner switch) follow it."""
+    morning=[row for row in rows if row.get("publication_source")!="intraday"]
+    return morning[:limit]+[row for row in rows if row.get("publication_source")=="intraday"]
+
+
 def _daily_rows(payload: dict) -> list[dict]:
     """Build the public TOP board.
 
@@ -943,15 +949,15 @@ def _daily_rows(payload: dict) -> list[dict]:
         return out
     if rule.get("policy") == "sports_tiered_top5_60_v26":
         # Forward-only 60% TOP rule. Old v25 publications retain 65%.
-        return [row for row in out if _row_probability(row) + 1e-12 >= .60][:5]
+        return _cap_morning([row for row in out if _row_probability(row) + 1e-12 >= .60], 5)
     if rule.get("policy") == "sports_tiered_top5_65_v25":
         # The serving/member view must preserve the selector's ranked TOP
         # competition order and the owner's new >=65% floor. A legacy
         # three-core fallback would silently hide legitimate TOP picks.
-        return [row for row in out if _row_probability(row) + 1e-12 >= .65][:5]
+        return _cap_morning([row for row in out if _row_probability(row) + 1e-12 >= .65], 5)
     if rule.get("policy") in {"sports_tiered_top5_60_v23", "sports_tiered_top5_60_v24"}:
         # Historical immutable v23/v24 publications retain the original floor.
-        return [row for row in out if _row_probability(row) >= .60][:5]
+        return _cap_morning([row for row in out if _row_probability(row) >= .60], 5)
     if rule.get("policy") == "sports_top3_60_v22":
         return sorted((row for row in out if _row_probability(row) >= .60),
                       key=lambda row: (-_row_probability(row), str(row.get("event_id") or "")))[:3]

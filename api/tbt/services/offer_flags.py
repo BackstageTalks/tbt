@@ -72,6 +72,16 @@ FLAGS: list[dict] = [
      "label": "Shadow testing: vypnúť",
      "help": "Zastaví zber virtuálnych (nepublikovaných) predikcií.", "default": False},
 ]
+FLAGS += [
+    {"key": "TBT_INTRADAY_APPEND", "type": "bool", "group": "Ponuka",
+     "label": "Priebežné predikcie",
+     "help": "Po rannej ponuke hodinový beh iba pridáva nové predikcie (zverejnené sa nikdy nemenia).",
+     "default": True},
+    {"key": "TBT_INTRADAY_CUTOFF_MIN", "type": "number", "group": "Ponuka",
+     "label": "Priebežné predikcie: uzávierka (min pred zápasom)",
+     "help": "Nová predikcia len ak zápas začína neskôr ako o toľko minút.",
+     "default": 30, "min": 5, "max": 240, "step": 5},
+]
 BY_KEY = {f["key"]: f for f in FLAGS}
 
 
