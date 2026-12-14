@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 ROOT = "research/propline-odds-snapshots"
 BOOK_PREFERENCE = ("pinnacle", "betfair_ex_eu", "bet365", "williamhill", "unibet", "draftkings", "fanduel")
 MAX_POINTS = 24
+PROVIDER = "propline_snapshot"
 MATCH_TOLERANCE = timedelta(hours=2)
 
 
@@ -93,9 +94,9 @@ def build_series(snapshots: list[dict]):
             if not isinstance(row, list) or len(row) < 7 or row[2] != "h2h" or row[4] is not None:
                 continue
             eid, book, _market, player, _point, price, seen = row[:7]
-            dec = american_to_decimal(price)
+            dec = american_to_decimal(price)  # None = withdrawn quote
             stamp = _when(seen)
-            if dec is None or stamp is None or str(eid) not in events:
+            if stamp is None or str(eid) not in events:
                 continue
             events[str(eid)]["books"][str(book)][str(player)].append((stamp, dec))
     return events
@@ -105,7 +106,7 @@ def _pick_book(books: dict, names: tuple[str, str]):
     usable = {}
     for book, sides in books.items():
         keyed = {_name(p): pts for p, pts in sides.items()}
-        if all(keyed.get(n) for n in names):
+        if all(any(v for _, v in keyed.get(n) or []) for n in names):
             usable[book] = keyed
     if not usable:
         return None, None
@@ -117,10 +118,12 @@ def _pick_book(books: dict, names: tuple[str, str]):
 
 
 def _timeline(side_a, side_b, cutoff):
+    side_a = [(t, v) for t, v in side_a]
+    side_b = [(t, v) for t, v in side_b]
     """Merge both sides into points where both prices are known, before cutoff."""
     marks = sorted({t for t, _ in side_a} | {t for t, _ in side_b})
-    a = sorted(side_a)
-    b = sorted(side_b)
+    a = sorted(side_a, key=lambda x: x[0])
+    b = sorted(side_b, key=lambda x: x[0])
     out, ia, ib, pa, pb = [], 0, 0, None, None
     for t in marks:
         if t >= cutoff:
@@ -165,7 +168,10 @@ def movement_for(row: dict, item: dict):
     p1, p2 = (row.get("player1") or {}), (row.get("player2") or {})
     n1, n2 = _name(p1.get("name")), _name(p2.get("name"))
     book, sides = _pick_book(item["books"], (n1, n2))
-    start = _when(row.get("scheduled_at"))
+    starts = [_when(row.get(k)) for k in ("scheduled_at", "actual_started_at", "runtime_actual_started_at")]
+    starts.append(_when(item["meta"].get("commence_time")))
+    starts = [s for s in starts if s]
+    start = min(starts) if starts else None
     if not book or not start:
         return None
     points = _timeline(sides[n1], sides[n2], start)
@@ -175,9 +181,11 @@ def movement_for(row: dict, item: dict):
     history = []
     for t, o1, o2 in points:
         stamp = t.isoformat()
-        history.append({"captured_at": stamp, "observed_at": stamp, "source_updated_at": stamp,
+        # Snapshot receipt time only; PropLine's own update clock is not stored,
+        # so this is labelled as a snapshot series, never a verified source time.
+        history.append({"captured_at": stamp, "observed_at": stamp,
                         "scheduled_cutoff_at": cutoff, "odds1": o1, "odds2": o2,
-                        "market": "h2h", "provider": "propline", "bookmaker": book})
+                        "market": "h2h", "provider": PROVIDER, "bookmaker": book})
     pick = str(row.get("winner_id") or "")
     side = 1 if pick and pick == str(p1.get("id")) else 2 if pick and pick == str(p2.get("id")) else 0
     first, last = points[0], points[-1]
@@ -186,7 +194,7 @@ def movement_for(row: dict, item: dict):
         o_first, o_last = first[side], last[side]
         summary = {"pick_open_odds": o_first, "pick_latest_odds": o_last,
                    "pick_change_pct": round((o_last / o_first - 1) * 100, 1)}
-    return {"provider": "propline", "bookmaker": book, "market": "h2h",
+    return {"provider": PROVIDER, "timestamp_basis": "snapshot_receipt", "bookmaker": book, "market": "h2h",
             "exact_event_id_used": True, "source_event_id": None,
             "history": history, **summary}
 
@@ -208,6 +216,7 @@ def attach_propline_movement(payload: dict, repo: str, token: str, now=None) -> 
         report["rows"] = len(rows)
         matched = match_rows(rows, events)
         report["matched"] = len(matched)
+        by_event = {}
         for row in rows:
             eid = matched.get(id(row))
             if not eid:
@@ -217,6 +226,29 @@ def attach_propline_movement(payload: dict, repo: str, token: str, now=None) -> 
                 movement["source_event_id"] = eid
                 row["market_movement"] = movement
                 report["attached"] += 1
+                if row.get("event_id"):
+                    by_event[str(row["event_id"])] = (row, movement)
+        # Published section rows are separate objects (TOP/VALUE/PRIME/...);
+        # give them the same series by canonical event identity and pick side.
+        sections = 0
+        for key, value in payload.items():
+            if key in ("upcoming", "results") or not isinstance(value, list):
+                continue
+            for card in value:
+                if not isinstance(card, dict) or card.get("market_movement"):
+                    continue
+                hit = by_event.get(str(card.get("event_id") or ""))
+                if not hit:
+                    continue
+                base, movement = hit
+                card_movement = dict(movement)
+                pick = str(card.get("winner_id") or "")
+                if pick != str(base.get("winner_id") or ""):
+                    for k in ("pick_open_odds", "pick_latest_odds", "pick_change_pct"):
+                        card_movement.pop(k, None)
+                card["market_movement"] = card_movement
+                sections += 1
+        report["section_rows"] = sections
     except Exception as exc:  # presentation only: never block a deploy
         report["error"] = type(exc).__name__
     payload.setdefault("market_movement_report", report)

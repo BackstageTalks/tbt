@@ -39,3 +39,16 @@ def test_ambiguous_or_far_events_are_not_matched():
     row = {"player1": {"id": "a", "name": "Ana Kos"}, "player2": {"id": "b", "name": "Eva Mala"},
            "scheduled_at": "2026-12-15T12:00:00+00:00"}
     assert match_rows([row], events) == {}
+
+
+def test_withdrawn_quote_clears_side_and_provider_start_tightens_cutoff():
+    snap = _snap()
+    snap["events"]["1"]["commence_time"] = "2026-12-14T08:30:00Z"  # provider starts earlier
+    snap["changes"].insert(0, ["1", "pinnacle", "h2h", "Eva Mala", None, None, "2026-12-14T08:10:00+00:00"])
+    events = build_series([snap])
+    row = {"player1": {"id": "a", "name": "Ana Kos"}, "player2": {"id": "b", "name": "Eva Mala"},
+           "winner_id": "a", "scheduled_at": "2026-12-14T09:30:00+00:00", "event_id": "e1"}
+    mv = movement_for(row, events["1"])
+    # 08:00 point only: Eva withdrawn at 08:10, 09:00 change is after provider start 08:30
+    assert [h["captured_at"] for h in mv["history"]] == ["2026-12-14T08:00:00+00:00"]
+    assert mv["provider"] == "propline_snapshot" and "source_updated_at" not in mv["history"][0]
