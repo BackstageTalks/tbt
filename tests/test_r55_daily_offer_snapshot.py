@@ -13,8 +13,17 @@ from tbt.services.publication import (
     validate_no_late_telegram_offer_rows,
 )
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
+
+
+@pytest.fixture(autouse=True)
+def _legacy_morning_lock(monkeypatch, request):
+    """These contracts pin the pre-intraday lock; intraday tests opt in."""
+    if "intraday" not in request.node.name:
+        monkeypatch.setenv("TBT_INTRADAY_APPEND", "false")
 
 
 def winner_row(event: str, when: str, *, selection: str, odds: float, day: str = "2026-09-21") -> dict:
@@ -561,3 +570,53 @@ def test_empty_confirmed_premium_offer_does_not_lock_first_safe_picks():
     assert [row["event_id"] for row in merged["top_daily_picks"]] == ["first"]
     assert report["skipped_post_confirmation"]["top_daily_picks"] == 0
     assert report["skipped_cutoff"]["top_daily_picks"] == 1
+
+
+def _intraday_case():
+    now = datetime(2026, 11, 17, 8, 0, tzinfo=timezone.utc)
+    issued = winner_row("sent-top", "2026-11-17T11:00:00+00:00", selection="Alpha", odds=1.70, day="2026-11-17")
+    late = winner_row("late-top", "2026-11-17T18:00:00+00:00", selection="Alpha", odds=1.70, day="2026-11-17")
+    soon = winner_row("soon-top", "2026-11-17T08:20:00+00:00", selection="Alpha", odds=1.70, day="2026-11-17")
+    changed = deepcopy(issued)
+    changed["odds"] = 2.50
+    changed["betting"]["odds"] = 2.50
+    prior = {"schema": 1, "confirmed_only": True, "betting_day": "2026-11-17", "top_daily_picks": [issued]}
+    candidate = {"top_daily_picks": [changed, late, soon],
+                 "market_selection": {"top_daily_rule": {"policy": "sports_tiered_top5_60_v23"}}}
+    ledger = [{"event_id": issued["event_id"],
+               "market_publications": [publication_for(issued, "top_daily", issued=True)]}]
+    return now, issued, candidate, prior, ledger
+
+
+def test_intraday_append_adds_only_new_rows_before_cutoff(monkeypatch):
+    monkeypatch.setenv("TBT_INTRADAY_APPEND", "true")
+    monkeypatch.setenv("TBT_INTRADAY_CUTOFF_MIN", "30")
+    now, issued, candidate, prior, ledger = _intraday_case()
+    merged, report = carry_forward_betting_day_market_rows(candidate, [prior], ledger, now=now)
+    ids = [row["event_id"] for row in merged["top_daily_picks"]]
+    assert ids == ["sent-top", "late-top"]          # soon-top is inside the 30 min cutoff
+    assert merged["top_daily_picks"][0]["odds"] == issued["odds"]   # issued row never changes
+    assert "publication_source" not in merged["top_daily_picks"][0]
+    assert merged["top_daily_picks"][1]["publication_source"] == "intraday"
+    assert report["intraday_new"]["top_daily_picks"] == 1
+    assert validate_no_late_telegram_offer_rows(merged, ledger, now=now)["locked"]
+
+
+def test_intraday_append_off_keeps_morning_lock(monkeypatch):
+    monkeypatch.setenv("TBT_INTRADAY_APPEND", "false")
+    now, _, candidate, prior, ledger = _intraday_case()
+    merged, report = carry_forward_betting_day_market_rows(candidate, [prior], ledger, now=now)
+    assert [row["event_id"] for row in merged["top_daily_picks"]] == ["sent-top"]
+
+
+def test_intraday_rows_past_cutoff_still_refused_by_deploy_guard(monkeypatch):
+    monkeypatch.setenv("TBT_INTRADAY_APPEND", "true")
+    now, _, candidate, prior, ledger = _intraday_case()
+    merged, _ = carry_forward_betting_day_market_rows(candidate, [prior], ledger, now=now)
+    later = datetime(2026, 11, 17, 17, 45, tzinfo=timezone.utc)   # late-top now 15 min to start
+    with pytest.raises(RuntimeError):
+        validate_no_late_telegram_offer_rows(merged, ledger, now=later)
+    untagged = deepcopy(merged)
+    untagged["top_daily_picks"][1].pop("publication_source")
+    with pytest.raises(RuntimeError):
+        validate_no_late_telegram_offer_rows(untagged, ledger, now=now)

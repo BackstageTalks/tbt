@@ -5,6 +5,8 @@ post-deploy confirmation step does not require the training/scientific stack.
 """
 from __future__ import annotations
 
+import os
+
 from datetime import datetime, timedelta, timezone
 from copy import deepcopy
 import hashlib
@@ -1016,6 +1018,18 @@ DAILY_TELEGRAM_MARKET_KEYS = ("top_daily_picks", "value_picks", "ace_picks")
 DAILY_TELEGRAM_SECTIONS = frozenset(("top_daily", "value", "ace", "ace_winner", "double_faults"))
 
 
+def intraday_append_settings():
+    """Owner switch: after the confirmed morning offer, hourly refreshes may only
+    APPEND new picks (issued rows stay immutable), with a larger start cutoff."""
+    raw = str(os.environ.get("TBT_INTRADAY_APPEND", "true")).strip().lower()
+    enabled = raw not in ("0", "false", "no", "off")
+    try:
+        cutoff = int(float(os.environ.get("TBT_INTRADAY_CUTOFF_MIN") or 30))
+    except ValueError:
+        cutoff = 30
+    return enabled, max(PUBLICATION_CUTOFF_MINUTES, min(240, cutoff))
+
+
 def daily_telegram_offer_locked(
     ledger, *, now=None, timezone_name="Europe/Bratislava", start_hour=6,
 ):
@@ -1055,6 +1069,7 @@ def validate_no_late_telegram_offer_rows(
     if not locked:
         return {"locked": False, "betting_day": day, "new": 0}
     index = _market_ledger_index(ledger)
+    intraday, intraday_cutoff = intraday_append_settings()
     new = {}
     for key in DAILY_TELEGRAM_MARKET_KEYS:
         rows = feed.get(key) or []
@@ -1064,6 +1079,10 @@ def validate_no_late_telegram_offer_rows(
             isinstance(row, dict)
             and _row_betting_day(row, timezone_name=timezone_name, start_hour=start_hour) == day
             and not _issued_exact_market_row(row, key, index)
+            # Intraday append: a not-yet-issued row is legal only while its
+            # match is still safely before the intraday cutoff.
+            and not (intraday and row.get("publication_source") == "intraday"
+                     and _market_row_before_cutoff(row, now, intraday_cutoff))
             for row in rows
         )
         if extra:
@@ -1073,7 +1092,7 @@ def validate_no_late_telegram_offer_rows(
             "Already-issued morning offer cannot acquire new Telegram-category picks: "
             + ", ".join(f"{key}={count}" for key, count in sorted(new.items()))
         )
-    return {"locked": True, "betting_day": day, "new": 0}
+    return {"locked": True, "betting_day": day, "new": 0, "intraday_append": intraday}
 
 
 def _top_display_probability(row):
@@ -1137,6 +1156,7 @@ def carry_forward_betting_day_market_rows(
         for source in prior_sources
     )
 
+    intraday_enabled, intraday_cutoff = intraday_append_settings()
     occupied = _issued_offer_keys(ledger, day)
     supplement = bool(occupied) or frozen_after_confirmation
     for source in prior_sources:
@@ -1153,6 +1173,7 @@ def carry_forward_betting_day_market_rows(
         "skipped_cutoff": {},
         "skipped_top_fallback": {},
         "skipped_post_confirmation": {},
+        "intraday_new": {},
         "top_core_available": {},
         "total": {},
     }
@@ -1228,6 +1249,7 @@ def carry_forward_betting_day_market_rows(
         skipped_cutoff = 0
         skipped_top_fallback = 0
         skipped_post_confirmation = 0
+        intraday_new = 0
         for row in current_rows:
             if not isinstance(row, dict):
                 continue
@@ -1247,10 +1269,16 @@ def carry_forward_betting_day_market_rows(
                 continue
 
             already_published = _issued_exact_market_row(row, key, ledger_index)
+            intraday_row = False
             if (frozen_after_confirmation and key in DAILY_TELEGRAM_MARKET_KEYS
                     and not already_published):
-                skipped_post_confirmation += 1
-                continue
+                if not intraday_enabled:
+                    skipped_post_confirmation += 1
+                    continue
+                if not _market_row_before_cutoff(row, now, intraday_cutoff):
+                    skipped_cutoff += 1
+                    continue
+                intraday_row = True
             market_key = _offer_match_market(row)
             if supplement and not already_published and (not market_key or market_key in occupied):
                 continue
@@ -1269,7 +1297,12 @@ def carry_forward_betting_day_market_rows(
                 skipped_top_fallback += 1
                 continue
 
-            kept.append(deepcopy(row))
+            added = deepcopy(row)
+            if intraday_row:
+                added["publication_source"] = "intraday"
+                added.setdefault("intraday_published_at", now.isoformat())
+                intraday_new += 1
+            kept.append(added)
             seen.add(ident)
             occupied.add(market_key)
             new_count += 1
@@ -1280,6 +1313,7 @@ def carry_forward_betting_day_market_rows(
         report["skipped_cutoff"][key] = skipped_cutoff
         report["skipped_top_fallback"][key] = skipped_top_fallback
         report["skipped_post_confirmation"][key] = skipped_post_confirmation
+        report["intraday_new"][key] = intraday_new
         if key == "top_daily_picks":
             report["top_core_available"][key] = len(core_ids)
         report["total"][key] = len(kept)

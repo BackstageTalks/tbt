@@ -753,10 +753,17 @@ def internal_issued_offer_authority(req):
                 keys = offer_keys.intersection(verified["keys"])
                 # Unrelated authority (e.g. the generic fixture list) is not
                 # evidence that this day's market offer already went live.
-                if keys and not offer_keys.intersection((prior or {}).get("keys") or []):
+                prior_keys = set((prior or {}).get("keys") or [])
+                if keys and not offer_keys.intersection(prior_keys):
                     offer_push.stage(_reminder_table(offer_push.TABLE),
                                      day=verified["betting_day"], keys=keys, now=now,
                                      newly_confirmed=True)
+                elif keys - prior_keys and offer_push.intraday_enabled():
+                    # Intraday append after the confirmed morning offer: one
+                    # notice for exactly the newly issued, still-upcoming picks.
+                    offer_push.stage_intraday(_reminder_table(offer_push.TABLE),
+                                              day=verified["betting_day"],
+                                              keys=keys - prior_keys, now=now)
             except Exception:
                 # Loss of push staging must never block normal offer issuance.
                 logging.warning("Daily offer notification staging unavailable", exc_info=False)

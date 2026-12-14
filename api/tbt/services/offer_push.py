@@ -118,6 +118,48 @@ def stage(table, *, day: str, keys, now: datetime, newly_confirmed: bool) -> boo
     })
 
 
+INTRADAY_PREFIX = "intraday-"
+
+
+def intraday_enabled() -> bool:
+    raw = str(os.getenv("TBT_INTRADAY_APPEND", "true")).strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def stage_intraday(table, *, day: str, keys, now: datetime) -> bool:
+    """Stage one notice for picks APPENDED after the confirmed morning offer.
+
+    The event row key is derived from the exact new key set, so a replayed sync
+    of the same generation cannot create a second notice.
+    """
+    part = _partition(day)
+    proof = _keys(keys)
+    if not proof:
+        return False
+    digest = sha256("\0".join(proof).encode()).hexdigest()[:40]
+    return _try_create(table, {
+        "PartitionKey": part, "RowKey": INTRADAY_PREFIX + digest,
+        "created_at": now.astimezone(timezone.utc).isoformat(),
+        "keys_json": json.dumps(proof, separators=(",", ":")),
+    })
+
+
+def _pending_events(table, part):
+    events = []
+    morning = _get(table, part, EVENT_ROW)
+    if morning is not None:
+        events.append(morning)
+    try:
+        rows = table.query_entities(query_filter=f"PartitionKey eq '{part}'")
+    except Exception:
+        rows = []
+    for row in rows or []:
+        key = str(row.get("RowKey") or "")
+        if key.startswith(INTRADAY_PREFIX) and "keys_json" in row:
+            events.append(row)
+    return events
+
+
 def _record_result(table, row, state):
     try:
         table.update_entity({**row, "state": state}, mode="merge")
@@ -142,9 +184,38 @@ def drain(table, *, now: datetime, serving_day: str, verified_visible_keys,
         return {"status": "not_current", "attempts": 0}
     clock = clock or (lambda: now)
     part = _partition(day)
-    event = _get(table, part, EVENT_ROW)
-    if event is None:
+    events = _pending_events(table, part)
+    if not events:
         return {"status": "no_pending_offer", "attempts": 0}
+    total = Counter(attempts=0, accepted=0, ambiguous=0, ineligible=0, duplicates=0)
+    statuses = []
+    # Morning event first (keeps the original single-event statuses), then
+    # intraday appends in creation order.
+    for event in sorted(events, key=lambda e: (e.get("RowKey") != EVENT_ROW, str(e.get("created_at") or ""))):
+        result = _drain_event(table, event, part=part, day=day, now=now,
+                              verified_visible_keys=verified_visible_keys,
+                              recipients=recipients, recheck=recheck, send=send,
+                              clock=clock, budget=MAX_ATTEMPTS - total["attempts"])
+        statuses.append(result.pop("status"))
+        total.update({k: v for k, v in result.items() if isinstance(v, int)})
+        if total["attempts"] >= MAX_ATTEMPTS:
+            break
+    if "ok" not in statuses:
+        return {"status": statuses[0], "attempts": 0}
+    return {"status": "ok", **total}
+
+
+def _payload(event, day, count):
+    if event.get("RowKey") == EVENT_ROW:
+        return {"type": "offer", "title": "BlinQ", "body": "Nová ponuka je dostupná.",
+                "url": "/#predictions", "tag": "blinq-offer-" + day}
+    body = "Pribudla nová predikcia." if count == 1 else f"Pribudli nové predikcie ({count})."
+    return {"type": "offer", "title": "BlinQ", "body": body,
+            "url": "/#predictions", "tag": "blinq-" + str(event.get("RowKey"))[:32]}
+
+
+def _drain_event(table, event, *, part, day, now, verified_visible_keys,
+                 recipients, recheck, send, clock, budget):
     created = _utc(event.get("created_at"))
     if created is None or now < created or now - created > MAX_AGE:
         return {"status": "expired_or_invalid", "attempts": 0}
@@ -157,7 +228,7 @@ def drain(table, *, now: datetime, serving_day: str, verified_visible_keys,
     counts = Counter(attempts=0, accepted=0, ambiguous=0, ineligible=0, duplicates=0)
     deadline = time.monotonic() + MAX_TICK_SECONDS
     for row in recipients():
-        if counts["attempts"] >= MAX_ATTEMPTS or time.monotonic() >= deadline:
+        if counts["attempts"] >= budget or time.monotonic() >= deadline:
             break
         checked = clock()
         remaining = int((created + MAX_AGE - checked).total_seconds())
@@ -170,6 +241,9 @@ def drain(table, *, now: datetime, serving_day: str, verified_visible_keys,
         if not isinstance(endpoint_id, str) or not HEX_DIGEST.fullmatch(endpoint_id) or not consented or consented > created:
             continue
         delivery_key = "recipient-" + sha256((day + "\0" + endpoint_id).encode()).hexdigest()
+        if event.get("RowKey") != EVENT_ROW:
+            delivery_key = "recipient-" + sha256(
+                (day + "\0" + str(event["RowKey"]) + "\0" + endpoint_id).encode()).hexdigest()
         if _get(table, part, delivery_key) is not None:
             counts["duplicates"] += 1
             continue
@@ -192,8 +266,7 @@ def drain(table, *, now: datetime, serving_day: str, verified_visible_keys,
             continue
         counts["attempts"] += 1
         try:
-            send(token, {"type": "offer", "title": "BlinQ", "body": "Nová ponuka je dostupná.",
-                         "url": "/#predictions", "tag": "blinq-offer-" + day}, min(600, remaining - 1))
+            send(token, _payload(event, day, len(active)), min(600, remaining - 1))
         except Exception:
             counts["ambiguous"] += 1
             _record_result(table, claim, "ambiguous")

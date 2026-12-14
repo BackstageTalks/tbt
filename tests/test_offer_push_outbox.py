@@ -181,3 +181,34 @@ def test_visible_proof_ignores_locked_started_or_upcoming_rows(monkeypatch):
                               [live, started, {"id": "3" * 64, "locked": True, "scheduled_at": live["scheduled_at"]}],
                               "upcoming": [{"id": "4" * 64, "scheduled_at": live["scheduled_at"]}]}, now=NOW) == {A}
     assert not push.visible_keys({"daily_offer_day": DAY, "stale": True, "top_daily_picks": [live]}, now=NOW)
+
+
+class QueryTable(FakeTable):
+    def query_entities(self, *, query_filter):
+        part = query_filter.split("'")[1]
+        return [dict(v) for (p, _), v in self.rows.items() if p == part]
+
+
+def test_intraday_append_notice_is_separate_once_per_new_set():
+    table, sent = QueryTable(), []
+    assert stage(table)
+    assert drain(table, sent)["accepted"] == 2
+    later = NOW + timedelta(hours=2)
+    assert push.stage_intraday(table, day=DAY, keys=(B,), now=later)
+    assert not push.stage_intraday(table, day=DAY, keys=(B,), now=later)   # replayed sync
+    out = drain(table, sent, keys=(A, B), now=later,
+                recipients=lambda: [sub(7, age=-110), sub(8, age=-110)])
+    assert out["accepted"] == 2 and out["duplicates"] == 0
+    bodies = [x[1]["body"] for x in sent]
+    assert bodies[:2] == ["Nová ponuka je dostupná."] * 2
+    assert bodies[2:] == ["Pribudla nová predikcia."] * 2
+    again = drain(table, sent, keys=(A, B), now=later,
+                  recipients=lambda: [sub(7, age=-110), sub(8, age=-110)])
+    assert again["attempts"] == 0 and len(sent) == 4
+
+
+def test_intraday_notice_skipped_when_new_pick_not_visible():
+    table, sent = QueryTable(), []
+    assert push.stage_intraday(table, day=DAY, keys=(B,), now=NOW)
+    assert drain(table, sent, keys=(A,))["status"] == "not_confirmed_visible"
+    assert not sent
