@@ -432,7 +432,8 @@ def collect(target_day, *, max_events=0, allow_same_day=False,
         }
         exact = sum(len(m["verified_pairs"]) for m in groups)
         singles = sum(len(m.get("verified_single_prices") or []) for m in groups)
-        if exact or singles:
+        df_singles = sum(len(m.get("verified_single_prices") or []) for m in df_groups)
+        if exact or singles or df_singles:
             local = scheduled.astimezone(TZ)
             betting = (local - timedelta(days=1) if local.hour < 6
                        else local).date().isoformat()

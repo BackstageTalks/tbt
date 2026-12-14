@@ -143,10 +143,10 @@ jobs:
               assert captured.tzinfo and scheduled.tzinfo and captured < scheduled
               assert event["provider"] == "propline"
               assert str(event["event_id"]).isdigit()
-              bulk_url = "https://api.prop-line.com/v1/sports/tennis/odds?markets=player_aces%2Ctotal_aces"
-              detail_url = ("https://api.prop-line.com/v1/sports/tennis/events/"
-                            + str(event["event_id"]) + "/odds?markets=player_aces%2Ctotal_aces")
-              assert event["source_url"] in {bulk_url, detail_url}
+              import sys
+              sys.path.insert(0, "scripts")
+              from propline_evening_odds import accepted_source_urls
+              assert event["source_url"] in accepted_source_urls(event["event_id"])
               assert len(event["source_sha256"]) == 64
               raw_event = event.get("provider_raw_event")
               assert isinstance(raw_event, dict)

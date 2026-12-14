@@ -18,3 +18,16 @@ def test_legacy_archive_urls_still_accepted():
     urls = accepted_source_urls("42")
     assert SOURCE_URL in urls
     assert "https://api.prop-line.com/v1/sports/tennis/odds?markets=player_aces%2Ctotal_aces" in urls
+
+
+def test_df_only_event_reaches_shadow_input():
+    from copy import deepcopy
+    from test_propline_evening_odds import example, collect, DAY, NOW
+    bulk = example()
+    ev = bulk["events"][0] if isinstance(bulk, dict) else bulk[0]
+    for book in ev["bookmakers"]:
+        book["markets"] = [{"key": "player_double_faults", "id": "df1", "outcomes": [
+            {"name": "2+ Double Faults", "description": ev["home_team"], "price": -120}]}]
+    result = collect(DAY, now=NOW, get=lambda: (bulk, 450))
+    events = result["observed_prematch_priced_events"]
+    assert events and events[0]["double_faults_markets"] and not events[0]["aces_markets"]
