@@ -2776,7 +2776,11 @@ def main():
         # Owner-approved research only. Model probability/EV is attached to
         # archived N+ bookmaker quotes in the EXISTING private shadow release;
         # production ESÁ/O-U selector, published feed and KPI never see it.
-        if (args.morning_refresh and _optional_allowed("propline_capture") and os.getenv(
+        # Intraday (owner 2026-12-14): hourly current-refresh runs also attach
+        # fresh model projections to newly appeared PropLine N+ lines.
+        if ((args.morning_refresh or (current_only and os.getenv(
+                "TBT_INTRADAY_APPEND", "true").strip().lower() not in ("0", "false", "no", "off")))
+                and _optional_allowed("propline_capture") and os.getenv(
                 "BLINQ_PROPLINE_ACES_SHADOW_ENABLED", "").strip().lower() == "true"):
             if shadow_store is None:
                 propline_aces_shadow_result = {

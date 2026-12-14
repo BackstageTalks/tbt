@@ -252,6 +252,39 @@ def build_snapshot(history, predictions, report, *, now, model_sha256):
     }
 
 
+def _quote_identity(row):
+    return (row.get("event_id") or row.get("match_id"), row.get("player"),
+            row.get("threshold"), row.get("bookmaker"))
+
+
+def _merge_intraday(capture, fresh):
+    """Hourly runs only ADD quotes for lines not seen earlier that day; every
+    earlier quote, projection and shadow pick stays byte-for-byte immutable."""
+    seen = {_quote_identity(q) for q in capture["quotes"]}
+    picked = {(q.get("match_id"), q.get("player_id")) for q in capture["quotes"]
+              if q.get("status") == "shadow_pick"}
+    added = []
+    for q in fresh["quotes"]:
+        if _quote_identity(q) in seen:
+            continue
+        q = dict(q, intraday_observed_at=fresh["observed_at"])
+        if q.get("status") == "shadow_pick" and (q.get("match_id"), q.get("player_id")) in picked:
+            q["status"] = "qualified_not_selected"
+        added.append(q)
+    if not added:
+        return capture
+    merged = dict(capture, quotes=capture["quotes"] + added)
+    counts = dict(capture["counts"])
+    for name, status in (("shadow_picks", "shadow_pick"),):
+        counts[name] = sum(q.get("status") == status for q in merged["quotes"])
+    counts["modelled_quotes"] = sum(q.get("model_probability") is not None for q in merged["quotes"])
+    merged["counts"] = counts
+    merged["intraday_updates"] = list(capture.get("intraday_updates") or []) + [
+        {"observed_at": fresh["observed_at"], "added_quotes": len(added),
+         "source_snapshot_sha256": fresh["source_snapshot_sha256"]}]
+    return merged
+
+
 def _settle_research(captures, existing, matches, *, now):
     """Append-only count-based research outcomes; never grade official bets."""
     settled = list(existing)
@@ -348,6 +381,9 @@ def capture_in_existing_store(
     captures = list(previous["captures"])
     if snapshot is not None and snapshot["betting_day"] not in {c["betting_day"] for c in captures}:
         captures.append(snapshot)
+    elif snapshot is not None:
+        captures = [_merge_intraday(c, snapshot) if c["betting_day"] == snapshot["betting_day"] else c
+                    for c in captures]
     settled = _settle_research(captures, previous["settlements"], history,
                                now=observed_at.astimezone(timezone.utc))
     updated = {**previous, "captures": captures, "settlements": settled}
