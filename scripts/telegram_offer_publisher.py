@@ -276,6 +276,10 @@ def select_groups(x,c,now):
         for r in source:
             if not isinstance(r,dict) or not r.get("event_id") or (k=="aces" and r.get("market")!="aces"):
                 continue
+            # Intraday appends are app-only (owner decision 2026-12-14): never
+            # posted to Telegram and never part of the frozen morning contract.
+            if r.get("publication_source")=="intraday":
+                continue
             # New Telegram ESÁ: main-tour ATP/WTA only; historical receipts
             # remain immutable and are evaluated by the Results workflow.
             if k=="aces" and not main_tour_aces(r):
