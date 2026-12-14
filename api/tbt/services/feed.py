@@ -11,7 +11,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
-MAX_FEED_BYTES = 32 * 1024 * 1024  # Guarded headroom for verified 21,728,761-byte 2026-10-25 release
+MAX_FEED_BYTES = 48 * 1024 * 1024  # 2026-12-14: feed reached 33.9 MB (1000 results rows); 32 MB cap blocked morning deploy
 MAX_ACES_PLAYER_RANK = 1000  # Both players, ATP/WTA active Aces / Most Aces only
 # Forward-only cutoff. Preserve the finalized, previously published 17 Nov
 # daily offer across a same-day deployment. 18 Nov 06:00 local (CET) starts
