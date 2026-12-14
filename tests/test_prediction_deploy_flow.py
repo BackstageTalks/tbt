@@ -69,17 +69,8 @@ def test_prepare_feed_with_no_candidate_overwrites_stale_checked_in_feed(monkeyp
     target.parent.mkdir(parents=True)
     target.write_text(json.dumps(_valid_feed("stale")))
 
-    class Store:
-        def __init__(self, *args):
-            pass
-        def _asset_names(self):
-            return set()
-        def download(self, *args, **kwargs):
-            raise AssertionError("download must not run without a candidate")
-
     monkeypatch.setattr(prepare_feed, "ROOT", tmp_path)
-    monkeypatch.setattr(prepare_feed, "ReleaseStore", Store)
-    monkeypatch.setenv("GH_TOKEN", "token")
+    monkeypatch.delenv("GH_TOKEN", raising=False)
     monkeypatch.setenv("BLINQ_ALLOW_EMPTY_PREDICTION_BOOTSTRAP", "true")
     prepare_feed.main()
     assert json.loads(target.read_text()) == empty_feed()
@@ -93,7 +84,7 @@ def test_prepare_feed_fails_closed_on_absent_private_candidate_in_production(mon
     target.write_text(json.dumps(previous))
 
     class Store:
-        def __init__(self, *args):
+        def __init__(self, *args, **kwargs):
             pass
 
         def _asset_names(self):
@@ -126,7 +117,7 @@ def test_prepare_and_confirm_restore_same_issued_market_snapshot(monkeypatch, tm
     uploaded = []
 
     class Store:
-        def __init__(self, repository, tag, directory):
+        def __init__(self, repository, tag, directory, **kwargs):
             self.directory = Path(directory)
         def _asset_names(self):
             return {'feed.json', 'ledger.json', '_tbt_bundle_manifest.json'}
@@ -168,7 +159,7 @@ def test_prepare_and_confirm_restore_same_issued_market_snapshot(monkeypatch, tm
 
 def test_prepare_feed_requires_prediction_asset_pair_and_keeps_ledger_out_of_api(monkeypatch, tmp_path):
     class Store:
-        def __init__(self, repository, tag, directory):
+        def __init__(self, repository, tag, directory, **kwargs):
             self.directory = Path(directory)
         def _asset_names(self):
             return {"feed.json", "ledger.json", "_tbt_bundle_manifest.json"}
@@ -189,7 +180,7 @@ def test_prepare_feed_requires_prediction_asset_pair_and_keeps_ledger_out_of_api
 
 def test_prepare_feed_fails_closed_on_half_prediction_release(monkeypatch, tmp_path):
     class Store:
-        def __init__(self, *args):
+        def __init__(self, *args, **kwargs):
             pass
         def _asset_names(self):
             return {"feed.json"}
@@ -361,7 +352,7 @@ def test_prepare_feed_rejects_same_event_with_different_pick(monkeypatch, tmp_pa
     ledger[0]["player2"] = {**ledger[0]["player2"], "probability": 0.8}
 
     class Store:
-        def __init__(self, repository, tag, directory):
+        def __init__(self, repository, tag, directory, **kwargs):
             self.directory = Path(directory)
         def _asset_names(self):
             return {"feed.json", "ledger.json", "_tbt_bundle_manifest.json"}
@@ -484,14 +475,14 @@ def test_deploy_only_actual_byte_boundary(monkeypatch, tmp_path, extra, enrich):
     assert len(legacy) > MAX_FEED_BYTES
 
     class StoredRelease:
-        def __init__(self, repository, tag, directory):
+        def __init__(self, repository, tag, directory, **kwargs):
             self.directory = directory
 
         def _asset_names(self):
             return {"feed.json", "ledger.json", "_tbt_bundle_manifest.json"}
 
         def download(self, **kwargs):
-            self.directory.mkdir(parents=True)
+            self.directory.mkdir(parents=True, exist_ok=True)
             (self.directory / "feed.json").write_bytes(legacy)
             (self.directory / "ledger.json").write_text(json.dumps(_ledger_for_feed(feed)))
 

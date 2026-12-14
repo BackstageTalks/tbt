@@ -26,7 +26,7 @@ def test_void_chain(tmp_path, monkeypatch):
     assets = {"ledger.json": json.dumps([void]), "feed.json": json.dumps(feed)}
 
     class LocalRelease:
-        def __init__(self, repo, tag, directory):
+        def __init__(self, repo, tag, directory, **kwargs):
             self.repository = repo
             self.directory = directory
             directory.mkdir(parents=True, exist_ok=True)

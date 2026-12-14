@@ -189,7 +189,7 @@ def assert_history_identities_conserved(previous_file, candidate_file, *, year, 
 
 
 class ReleaseStore:
-    def __init__(self, repository, tag, directory, *, require_existing=False):
+    def __init__(self, repository, tag, directory, *, require_existing=False, create_directory=True):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
             raise ValueError("Expected owner/repository")
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", tag):
@@ -231,7 +231,8 @@ class ReleaseStore:
                     "GitHub release lookup failed: "
                     + stderr[:500]
                 )
-        self.directory.mkdir(parents=True, exist_ok=True)
+        if create_directory:
+            self.directory.mkdir(parents=True, exist_ok=True)
 
     BUNDLE_MANIFEST = "_tbt_bundle_manifest.json"
 

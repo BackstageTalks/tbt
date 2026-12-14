@@ -96,7 +96,7 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
     assets = {}
 
     class LocalRelease:
-        def __init__(self, repo, tag, directory):
+        def __init__(self, repo, tag, directory, **kwargs):
             self.repository = repo
             self.directory = directory
             directory.mkdir(parents=True, exist_ok=True)
