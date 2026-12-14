@@ -201,7 +201,9 @@ def drain(table, *, now: datetime, serving_day: str, verified_visible_keys,
         # announces its picks; a later overlapping set notifies only the rest.
         event_keys = set(_keys(json.loads(event["keys_json"])))
         visible = set(verified_visible_keys) - (covered if event.get("RowKey") != EVENT_ROW else set())
-        covered |= event_keys
+        created_at = _utc(event.get("created_at"))
+        if created_at is not None and created_at <= now and now - created_at <= MAX_AGE:
+            covered |= event_keys   # only a still-deliverable event announces its picks
         result = _drain_event(table, event, part=part, day=day, now=now,
                               verified_visible_keys=visible,
                               recipients=recipients, recheck=recheck, send=send,

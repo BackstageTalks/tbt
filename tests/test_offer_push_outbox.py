@@ -224,3 +224,17 @@ def test_overlapping_intraday_sets_do_not_notify_same_pick_twice():
                 recipients=lambda: [sub(7, age=-110)])
     assert out["accepted"] == 2
     assert [x[1]["body"] for x in sent] == ["Pribudla nová predikcia.", "Pribudla nová predikcia."]
+
+
+def test_expired_intraday_set_does_not_suppress_recovery_notice():
+    C = "3" * 64
+    table, sent = QueryTable(), []
+    assert push.stage_intraday(table, day=DAY, keys=(B,), now=NOW)
+    later = NOW + timedelta(hours=5)
+    assert push.stage_intraday(table, day=DAY, keys=(B, C), now=later)
+    seen = []
+    out = drain(table, sent, keys=(B, C), now=later + timedelta(minutes=1),
+                recipients=lambda: [sub(7, age=-310)],
+                recheck=lambda row, active: seen.append(set(active)) or row["RowKey"])
+    assert out["accepted"] == 1 and seen == [{B, C}]
+    assert sent[0][1]["body"] == "Pribudli nové predikcie (2)."
