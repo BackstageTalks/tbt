@@ -238,3 +238,6 @@ Návrat: revert PR; samostatný alarm sa dá vypnúť v Actions. Manuálne overi
 ## 2026-12-05 · CDB hourly ITF statistics deferral
 - A fully accounted daytime ITF empty-probe run can continue to provider-native extras under the same writer and unused allowance, only after independent same-run CDB readback.
 - Offline replay and focused tests passed; the change is not deployed. Caps, cutoff, shared budget and external cron are unchanged.
+
+## 2026-12-14 – feed cap 32→48 MB
+Ranný deploy zlyhal: feed.json 33,9 MB > 32 MB cap (api/tbt/services/feed.py). Cap zvýšený na 48 MB. Revert: vrátiť riadok MAX_FEED_BYTES. TODO: zmenšiť riadky results (~17 KB/riadok).
