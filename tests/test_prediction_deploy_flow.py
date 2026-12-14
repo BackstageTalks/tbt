@@ -470,3 +470,46 @@ def test_confirm_retry_after_authority_sync_failure_is_idempotent(monkeypatch, t
     assert state['ledger'] == first_ledger
     assert state['uploads'] == 2
     assert len(attempts) == 2
+
+
+@pytest.mark.parametrize("extra,enrich", [(0, False), (1, False), (0, True)])
+def test_deploy_only_actual_byte_boundary(monkeypatch, tmp_path, extra, enrich):
+    from tbt.services.feed import MAX_FEED_BYTES, read_feed
+
+    feed = _valid_feed()
+    feed["padding"] = "Ž"
+    size = len(json.dumps(feed, ensure_ascii=False, separators=(",", ":")).encode())
+    feed["padding"] += "x" * (MAX_FEED_BYTES - size + extra)
+    legacy = json.dumps(feed, indent=2).encode()
+    assert len(legacy) > MAX_FEED_BYTES
+
+    class StoredRelease:
+        def __init__(self, repository, tag, directory):
+            self.directory = directory
+
+        def _asset_names(self):
+            return {"feed.json", "ledger.json", "_tbt_bundle_manifest.json"}
+
+        def download(self, **kwargs):
+            self.directory.mkdir(parents=True)
+            (self.directory / "feed.json").write_bytes(legacy)
+            (self.directory / "ledger.json").write_text(json.dumps(_ledger_for_feed(feed)))
+
+    monkeypatch.setenv("GH_TOKEN", "fixture")
+    monkeypatch.setattr(prepare_feed, "ROOT", tmp_path)
+    monkeypatch.setattr(prepare_feed, "ReleaseStore", StoredRelease)
+    monkeypatch.setattr(prepare_feed, "_attach_player_assets",
+                        lambda payload, repo: {**payload, "enriched": True} if enrich else payload)
+    target = tmp_path / "api/data/feed.json"
+    target.parent.mkdir(parents=True)
+    previous = json.dumps(empty_feed()).encode()
+    target.write_bytes(previous)
+    if extra or enrich:
+        with pytest.raises(ValueError, match="Serving feed exceeds the 32 MB cap"):
+            prepare_feed.main()
+        assert target.read_bytes() == previous
+    else:
+        prepare_feed.main()
+        assert target.stat().st_size == MAX_FEED_BYTES
+        assert read_feed(target) == feed
+    assert (tmp_path / ".cache/tbt/deploy-predictions/feed.json").read_bytes() == legacy

@@ -8,6 +8,7 @@ from functools import lru_cache
 from hashlib import sha256
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 
 
@@ -205,12 +206,29 @@ def _validate_prediction_row(row, *, require_result=False):
             raise ValueError("Invalid serving result row: winner_id")
 
 
+def _check_feed_size(size):
+    if size > MAX_FEED_BYTES:
+        raise ValueError(f"Serving feed exceeds the {MAX_FEED_BYTES // (1024 * 1024)} MB cap")
+
+
+def write_serving_feed(path, payload, *, validate=False):
+    encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    _check_feed_size(len(encoded))
+    with TemporaryDirectory(dir=path.parent) as directory:
+        temporary = Path(directory) / path.name
+        temporary.write_bytes(encoded)
+        del encoded
+        if validate:
+            payload = read_feed(temporary)
+        temporary.replace(path)
+    return payload
+
+
 def read_feed(path):
     target = Path(path)
     if not target.is_file():
         return empty_feed()
-    if target.stat().st_size > MAX_FEED_BYTES:
-        raise ValueError(f"Serving feed exceeds the {MAX_FEED_BYTES // (1024 * 1024)} MB cap")
+    _check_feed_size(target.stat().st_size)
 
     try:
         payload = json.loads(target.read_text(encoding="utf-8"))

@@ -11,11 +11,12 @@ import subprocess
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from _bootstrap import ROOT
 from release_store import ReleaseStore
 from tbt.services.bracket_presentation import build_index as build_bracket_index
-from tbt.services.feed import empty_feed, read_feed, sanitize_public_results
+from tbt.services.feed import empty_feed, sanitize_public_results, write_serving_feed
 from tbt.services.comparator_index import INDEX_ASSET, verify_serving_index
 from tbt.services.countries import normalize_country_code
 from tbt.services.publication import (
@@ -703,12 +704,14 @@ def _read_confirmed_telegram_state(repository: str) -> dict | None:
         return None
 
 
-def _drop_void_only_rows_without_result(path) -> None:
+def _read_candidate(path):
     data = json.loads(path.read_text(encoding="utf-8"))
     removed = sanitize_public_results(data)
     if removed:
         print(json.dumps({"deploy_quarantined_result_rows": removed}), flush=True)
-        path.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    # Verify the compact serving representation while preserving the checksum-verified bundle bytes.
+    with TemporaryDirectory(dir=path.parent) as directory:
+        return write_serving_feed(Path(directory) / "feed.json", data, validate=True)
 
 
 def _validate_serving_morning_offer(payload, ledger, *, now, offer_now):
@@ -802,8 +805,7 @@ def main() -> None:
             )
             comparator_status = _optional_comparator(store, cache)
             print("Comparator serving artifact:", json.dumps(comparator_status, ensure_ascii=False))
-            _drop_void_only_rows_without_result(cache / "feed.json")
-            payload = read_feed(cache / "feed.json")
+            payload = _read_candidate(cache / "feed.json")
             ledger = json.loads((cache / "ledger.json").read_text(encoding="utf-8"))
             validate_publication_candidate(payload, ledger)
             if (payload.get("market_selection") or {}).get("publication_schema") == 1:
@@ -874,13 +876,7 @@ def main() -> None:
         json.dumps(build_bracket_index(bracket_profiles, payload), separators=(",", ":"), allow_nan=False),
         encoding="utf-8",
     )
-    target.write_text(
-        json.dumps(payload, ensure_ascii=False, allow_nan=False),
-        encoding="utf-8",
-    )
-    # Validate the actual packaged snapshot after optional presentation enrichment.
-    # Prevent a deploy that would later exceed the API reader cap.
-    read_feed(target)
+    write_serving_feed(target, payload, validate=True)
     print("Packaged serving feed bytes:", target.stat().st_size)
     print(
         "Serving snapshot ready:",

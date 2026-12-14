@@ -20,6 +20,7 @@ from morning_clock import (
     morning_selection_delay, morning_selection_now,
 )
 from download_tennis_history import read_json, write_json
+from tbt.services.feed import write_serving_feed
 from history_download_budget import LocalRequestBudget
 from release_store import ReleaseStore
 from rank_feature_inputs import load_rank_feature_inputs
@@ -1122,8 +1123,8 @@ def _publish_predictions(
     # Historical ledger, snapshots and REAL betting ROI stay untouched.
     feed, indicative_audit = annotate_feed_indicative_odds(feed)
     feed["indicative_odds_audit"] = indicative_audit
+    write_serving_feed(store.directory / "feed.json", feed)
     write_json(store.directory / "ledger.json", records)
-    write_json(store.directory / "feed.json", feed)
     write_json(store.directory / "daily_offer_snapshot.json", snapshot)
 
     # Persist the complete pre-match singles selector universe for chronological
@@ -3064,7 +3065,7 @@ def main():
         print(json.dumps({"match_winner_market_guard_shadow": public_shadow_counts(rows)}), flush=True)
     target = ROOT / "api/data/feed.json"
     target.parent.mkdir(parents=True, exist_ok=True)
-    write_json(target, feed)
+    write_serving_feed(target, feed)
     if args.morning_refresh:
         weather = {}
         if os.getenv("BLINQ_WEATHER_SHADOW", "").lower()=="true" and _optional_allowed("weather"):
