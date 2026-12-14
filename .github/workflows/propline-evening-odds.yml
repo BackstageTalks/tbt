@@ -164,7 +164,12 @@ jobs:
                          for m in event["aces_markets"])
               singles = sum(len(m.get("verified_single_prices") or [])
                             for m in event["aces_markets"])
-              assert prices + singles > 0
+              df_markets = event.get("double_faults_markets") or []
+              assert all(m["kind"] == "player_double_faults_milestone" and m["bookmaker"]
+                         and all(q["bookmaker"] == m["bookmaker"] for q in m["verified_single_prices"])
+                         for m in df_markets)
+              df_singles = sum(len(m["verified_single_prices"]) for m in df_markets)
+              assert prices + singles + df_singles > 0
               for market in event["aces_markets"]:
                   assert market["bookmaker"]
                   assert all(q["bookmaker"] == market["bookmaker"]
