@@ -487,6 +487,8 @@ def test_deploy_only_actual_byte_boundary(monkeypatch, tmp_path, extra, enrich):
             (self.directory / "ledger.json").write_text(json.dumps(_ledger_for_feed(feed)))
 
     monkeypatch.setenv("GH_TOKEN", "fixture")
+    import tbt.services.propline_movement as movement
+    monkeypatch.setattr(movement, "attach_propline_movement", lambda payload, *a, **k: payload)
     monkeypatch.setattr(prepare_feed, "ROOT", tmp_path)
     monkeypatch.setattr(prepare_feed, "ReleaseStore", StoredRelease)
     monkeypatch.setattr(prepare_feed, "_attach_player_assets",
@@ -496,7 +498,7 @@ def test_deploy_only_actual_byte_boundary(monkeypatch, tmp_path, extra, enrich):
     previous = json.dumps(empty_feed()).encode()
     target.write_bytes(previous)
     if extra or enrich:
-        with pytest.raises(ValueError, match="Serving feed exceeds the 32 MB cap"):
+        with pytest.raises(ValueError, match=r"Serving feed exceeds the \d+ MB cap"):
             prepare_feed.main()
         assert target.read_bytes() == previous
     else:

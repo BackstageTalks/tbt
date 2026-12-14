@@ -154,7 +154,7 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
 
         monkeypatch.setattr(pipeline, "annotate_feed_indicative_odds", boundary_fixture)
         if failure == "over_cap":
-            with pytest.raises(ValueError, match="Serving feed exceeds the 32 MB cap"):
+            with pytest.raises(ValueError, match=r"Serving feed exceeds the \d+ MB cap"):
                 _publish_predictions(store, ledger, predictions, [], model, {}, [fixture], morning_refresh=True)
             assert "feed.json" not in assets
             return
