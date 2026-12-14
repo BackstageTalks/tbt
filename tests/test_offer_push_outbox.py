@@ -234,7 +234,7 @@ def test_expired_intraday_set_does_not_suppress_recovery_notice():
     assert push.stage_intraday(table, day=DAY, keys=(B, C), now=later)
     seen = []
     out = drain(table, sent, keys=(B, C), now=later + timedelta(minutes=1),
-                recipients=lambda: [sub(7, age=-310)],
+                recipients=lambda: [sub(7, age=-290)],
                 recheck=lambda row, active: seen.append(set(active)) or row["RowKey"])
     assert out["accepted"] == 1 and seen == [{B, C}]
     assert sent[0][1]["body"] == "Pribudli nové predikcie (2)."
