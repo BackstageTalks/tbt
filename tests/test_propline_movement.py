@@ -52,3 +52,27 @@ def test_withdrawn_quote_clears_side_and_provider_start_tightens_cutoff():
     # 08:00 point only: Eva withdrawn at 08:10, 09:00 change is after provider start 08:30
     assert [h["captured_at"] for h in mv["history"]] == ["2026-12-14T08:00:00+00:00"]
     assert mv["provider"] == "propline_snapshot" and "source_updated_at" not in mv["history"][0]
+
+
+def test_baseline_absence_withdraws_and_book_choice_uses_prestart_points():
+    first = _snap()
+    first["started_at_utc"] = "2026-12-14T08:00:00+00:00"
+    first["changes"] = []
+    second = {"started_at_utc": "2026-12-14T09:00:00+00:00", "events": first["events"],
+              "base": [["1", "pinnacle", "h2h", "Ana Kos", None, -200, "2026-12-14T09:00:00+00:00"]],
+              "changes": []}
+    events = build_series([second, first])
+    eva = events["1"]["books"]["pinnacle"]["Eva Mala"]
+    assert eva[-1][1] is None  # absent from the 09:00 full state
+    late = {"started_at_utc": "2026-12-14T13:00:00+00:00", "events": first["events"],
+            "base": [["1", "bet365", "h2h", "Ana Kos", None, -150, "2026-12-14T10:00:00+00:00"],
+                     ["1", "bet365", "h2h", "Eva Mala", None, 120, "2026-12-14T10:00:00+00:00"]],
+            "changes": []}
+    only_late_pinnacle = {"started_at_utc": "2026-12-14T07:00:00+00:00", "events": first["events"],
+                          "base": [["1", "pinnacle", "h2h", "Ana Kos", None, -150, "2026-12-14T12:30:00+00:00"],
+                                   ["1", "pinnacle", "h2h", "Eva Mala", None, 120, "2026-12-14T12:30:00+00:00"]],
+                          "changes": []}
+    ev = build_series([only_late_pinnacle, late])
+    row = {"player1": {"id": "a", "name": "Ana Kos"}, "player2": {"id": "b", "name": "Eva Mala"},
+           "winner_id": "a", "scheduled_at": "2026-12-14T12:00:00+00:00"}
+    assert movement_for(row, ev["1"])["bookmaker"] == "bet365"

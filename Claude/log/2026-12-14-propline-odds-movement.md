@@ -7,3 +7,4 @@
 - Rollback: odstrániť 3 riadky hooku v `prepare_feed.py`.
 - Doplnok: `market_movement`/`market_movement_report` pridané medzi prezentačné kľúče ignorované pri porovnaní s privátnym kandidátom (`prepare_prediction_publication.py`, `confirm_prediction_publication.py`), rovnako ako `player_assets`. Bez toho by deploy odmietol feed (CI `test_dry_morning_publication`).
 - Review fixy (Codex #2349): stiahnuté kurzy (price=None) zrušia stranu; cutoff = najskorší z feed/PropLine/aktuálneho štartu; časy sú len prijatie snímky (`provider=propline_snapshot`, bez `source_updated_at`); séria aj pre sekčné riadky (TOP/VALUE/PRIME…) podľa event_id. Offline: 89 zápasov + 25 sekčných riadkov; testy 4 passed.
+- Review fixy 2: plný `base` každej snímky ruší kurzy, ktoré v ňom chýbajú; kniha sa vyberá len z tých, čo majú body pred štartom. Testy 5 passed; offline 96 zápasov.

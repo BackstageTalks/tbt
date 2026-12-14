@@ -85,12 +85,28 @@ def load_snapshots(repo: str, token: str, days) -> list[dict]:
 
 
 def build_series(snapshots: list[dict]):
-    """{event_id: {"meta": {...}, "books": {book: {player_name: [(t, dec)]}}}}"""
+    """{event_id: {"meta": {...}, "books": {book: {player_name: [(t, dec|None)]}}}}
+
+    Each file's ``base`` is a full state: a quote active before but absent
+    from the next base is treated as withdrawn at that base time.
+    """
     events: dict[str, dict] = {}
-    for snap in snapshots:
+    active: set = set()
+    def _start(snap):
+        return _when(snap.get("started_at_utc")) or datetime.min.replace(tzinfo=timezone.utc)
+    for snap in sorted(snapshots, key=_start):
         for eid, meta in (snap.get("events") or {}).items():
             events.setdefault(str(eid), {"meta": meta, "books": defaultdict(lambda: defaultdict(list))})
-        for row in list(snap.get("base") or []) + list(snap.get("changes") or []):
+        base = [r for r in snap.get("base") or [] if isinstance(r, list) and len(r) >= 7
+                and r[2] == "h2h" and r[4] is None]
+        base_keys = {(str(r[0]), str(r[1]), str(r[3])) for r in base if r[5] is not None}
+        base_time = min((_when(r[6]) for r in base if _when(r[6])), default=None)
+        if base_time:
+            for eid, book, player in active - base_keys:
+                if eid in events:
+                    events[eid]["books"][book][player].append((base_time, None))
+            active = set()
+        for row in base + list(snap.get("changes") or []):
             if not isinstance(row, list) or len(row) < 7 or row[2] != "h2h" or row[4] is not None:
                 continue
             eid, book, _market, player, _point, price, seen = row[:7]
@@ -98,23 +114,10 @@ def build_series(snapshots: list[dict]):
             stamp = _when(seen)
             if stamp is None or str(eid) not in events:
                 continue
+            key = (str(eid), str(book), str(player))
+            (active.add if dec else active.discard)(key)
             events[str(eid)]["books"][str(book)][str(player)].append((stamp, dec))
     return events
-
-
-def _pick_book(books: dict, names: tuple[str, str]):
-    usable = {}
-    for book, sides in books.items():
-        keyed = {_name(p): pts for p, pts in sides.items()}
-        if all(any(v for _, v in keyed.get(n) or []) for n in names):
-            usable[book] = keyed
-    if not usable:
-        return None, None
-    for preferred in BOOK_PREFERENCE:
-        if preferred in usable:
-            return preferred, usable[preferred]
-    book = max(usable, key=lambda b: sum(len(v) for v in usable[b].values()))
-    return book, usable[book]
 
 
 def _timeline(side_a, side_b, cutoff):
@@ -167,16 +170,23 @@ def match_rows(rows: list[dict], events: dict):
 def movement_for(row: dict, item: dict):
     p1, p2 = (row.get("player1") or {}), (row.get("player2") or {})
     n1, n2 = _name(p1.get("name")), _name(p2.get("name"))
-    book, sides = _pick_book(item["books"], (n1, n2))
     starts = [_when(row.get(k)) for k in ("scheduled_at", "actual_started_at", "runtime_actual_started_at")]
     starts.append(_when(item["meta"].get("commence_time")))
     starts = [s for s in starts if s]
     start = min(starts) if starts else None
-    if not book or not start:
+    if not start:
         return None
-    points = _timeline(sides[n1], sides[n2], start)
-    if not points:
+    usable = {}
+    for name, sides in item["books"].items():
+        keyed = {_name(p): pts for p, pts in sides.items()}
+        if keyed.get(n1) and keyed.get(n2):
+            pts = _timeline(keyed[n1], keyed[n2], start)
+            if pts:
+                usable[name] = pts
+    if not usable:
         return None
+    book = next((b for b in BOOK_PREFERENCE if b in usable), None) or max(usable, key=lambda b: len(usable[b]))
+    points = usable[book]
     cutoff = start.isoformat()
     history = []
     for t, o1, o2 in points:
