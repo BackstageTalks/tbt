@@ -471,8 +471,15 @@ def prop_rows(event, captured, markets):
     return rows
 
 
+# Owner 2026-12-15: RapidAPI prices only ~60 % of scheduled matches with a
+# complete H2H pair (lower tiers absent even in detail calls). PropLine H2H is
+# captured as a separately-tagged secondary source (provider="propline"); it
+# never overwrites or relabels a RapidAPI row.
+SECONDARY_MARKETS = frozenset(("h2h",))
+
+
 def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
-    markets = PROP_MARKETS.difference(blocked)
+    markets = PROP_MARKETS.difference(blocked) | SECONDARY_MARKETS
     result = dict(rows=[], requests=0, error=None, diagnostics={},
                   markets=sorted(markets), remaining=None)
     if not markets or not prop_slot(slot, clock()):
@@ -535,12 +542,12 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
 
 def collect(slot, client, prop_fetch=_fetch_url, clock=current_time, *, offer=(), pending=None):
     rapid = collect_rapid(slot, client, clock, offer=offer, pending=pending)
+    # A RapidAPI failure no longer discards the PropLine capture: rows stay
+    # provider-tagged, so nothing is relabelled as primary evidence.
+    prop = collect_prop(slot, rapid["blocked_prop"] if not rapid["error"] else (),
+                        prop_fetch, clock)
     if rapid["error"]:
-        # Never convert a primary failure or empty market into a fallback.
-        prop = dict(rows=[], requests=0, error=None,
-                    diagnostics={"skipped": "primary_error"}, markets=[], remaining=None)
-    else:
-        prop = collect_prop(slot, rapid["blocked_prop"], prop_fetch, clock)
+        prop["diagnostics"]["primary_error"] = rapid["error"]
     rows = {json.dumps(row, sort_keys=True, allow_nan=False)
             for report in (rapid, prop) for row in report.pop("rows")}
     return dict(schema=1, slot=slot.isoformat(), rapidapi=rapid, propline=prop,
@@ -659,7 +666,12 @@ def main():
     print(json.dumps(dict(rows=dict(counts), rapidapi=report["rapidapi"],
                           propline=report["propline"]), sort_keys=True))
     if report["rapidapi"]["error"] or report["propline"]["error"]:
-        raise RuntimeError("Partial capture persisted; inspect provider diagnostics")
+        if not sum(counts.values()):
+            raise RuntimeError("No capture persisted; inspect provider diagnostics")
+        # Partial capture is already persisted and provider-tagged: surface it
+        # without turning every transient RapidAPI error into a red run.
+        print("::warning::Partial capture persisted (rapidapi=%s, propline=%s)"
+              % (report["rapidapi"]["error"], report["propline"]["error"]))
 
 
 if __name__ == "__main__":
