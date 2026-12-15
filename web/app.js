@@ -7888,12 +7888,114 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return '<section class="admin-ux-section">'+renderMonthlyPerformance()+'</section>';
   }
 
+  function tierPanel(d){
+    const settings=Object.fromEntries(d.items.map(it=>[it.key,it.value]));
+    const all=d.items.find(it=>it.key==='OFFER_PINS')?.options;
+    if(!all)return '';
+    const pinned=String(settings.OFFER_PINS||'').split(',').filter(Boolean);
+    const order=[...pinned,...all.filter(k=>!pinned.includes(k))];
+    const label=t=>({doubles:'Štvorhra',unclassified:'Nezaradené'}[t]||t);
+    const tier=state.offerTier||order[0], days=state.offerDays||90;
+    const markets={value:'Value',top:'TOP',aces_over:'Esá nad',aces_under:'Esá pod',
+      double_faults_over:'Dvojchyby nad',double_faults_under:'Dvojchyby pod',
+      games_over:'Gemy nad',games_under:'Gemy pod',sets_over:'Sety nad',sets_under:'Sety pod'};
+    const market=state.offerMarket||'value';
+    const rows=(state.adminShadow?.tiers||[]).filter(r=>r.market===market);
+    const selected=rows.find(r=>r.tier===tier), m=selected?.windows[days];
+    const pct=v=>v==null?'—':(100*v).toFixed(1).replace('.',',')+' %';
+    const num=v=>v==null?'—':v.toFixed(2).replace('.',',');
+    const active=t=>d.active.includes(t);
+    const passes=x=>x?.n>=settings.OFFER_MIN_N && x.lower!=null && 100*x.lower>settings.OFFER_MIN_ROI;
+    const decline=r=>market==='value'&&active(r.tier)&&r.windows[days].n>0&&!passes(r.windows[days]);
+    const stable=r=>[30,90,180].every(k=>r.windows[k].roi>0);
+    const badge=r=>[stable(r)?'Stabilné':'',decline(r)?'Pokles':''].filter(Boolean).join(' · ');
+    const btn=(key,value,text,on=false,off=false)=>'<button type="button" class="tier-btn" data-admin-action="tier-'+key+
+      '" data-choice="'+escapeHtml(String(value))+'" aria-pressed="'+on+'" '+(off||state.tierBusy?'disabled':'')+'>'+escapeHtml(text)+'</button>';
+    const chips=order.map(t=>btn('select',t,(pinned.includes(t)?'★ ':'')+label(t),tier===t)).join('');
+    const windows=[14,30,90,180].map(k=>btn('days',k,k+' dní',days===k)).join('');
+    const tabs=Object.entries(markets).map(([k,v])=>btn('market',k,v,k===market)).join('');
+    const points=[0,...(m?.series||[]).map(p=>p[1])], lo=Math.min(...points), hi=Math.max(...points);
+    const y=v=>105-95*(v-lo)/(hi-lo||1);
+    const path=points.map((v,i)=>[i*600/(points.length-1||1),y(v)].join(',')).join(' ');
+    const chart=m?.n?`<figure><figcaption>Kumulatívny zisk · <b>${num(points.at(-1))} j.</b></figcaption>
+      <svg viewBox="0 0 600 115" role="img" aria-label="Vývoj zisku v jednotkách">
+      <path d="M0 ${y(0)} H600" stroke="currentColor" opacity=".3" stroke-dasharray="4 4"/>
+      <polyline points="${path}" fill="none" stroke="currentColor" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>
+      <figcaption>${escapeHtml(m.series[0][0])} · ${escapeHtml(m.series.at(-1)[0])}</figcaption></figure>`:'';
+    const tiles=[['Tipy',m?.n||0],['Úspešnosť',pct(m?.hit_rate)],['ROI',pct(m?.roi)],['Ø kurz',num(m?.avg_odds)],
+      ['CLV',pct(m?.clv)],['Dolná hranica 95 %',pct(m?.lower)]].map(([k,v])=>'<div>'+k+'<strong>'+v+'</strong></div>').join('');
+    const ranking=rows.filter(r=>r.windows[days].lower!=null).sort((a,b)=>b.windows[days].lower-a.windows[days].lower).slice(0,10);
+    const alert=rows.filter(decline).map(r=>label(r.tier)).join(', ');
+    const held=d.held.includes(tier);
+    const pin=pinned.includes(tier);
+    const live=active(tier);
+    const error=state.adminShadowError;
+    return `<div class="tier-panel">
+      <div class="tier-bar"><h2>Výsledky kategórií</h2>${btn('pin',tier,pin?'★ Odopnúť':'☆ Pripnúť',pin)}</div>
+      <div class="tier-options">${chips}</div><div class="tier-options">${tabs}</div>
+      <div class="tier-bar"><h3>${escapeHtml(label(tier))} · ${markets[market]}</h3><div class="tier-options">${windows}</div></div>
+      ${error?'<p role="alert">Výsledky sa nepodarilo načítať.</p>'+btn('retry','','Skúsiť znova'):!state.adminShadow?'<p role="status">Načítavam výsledky…</p>':
+        `<div class="tier-tiles">${tiles}</div>
+        ${m?.n?chart:'<p role="status">Zatiaľ bez vyhodnotených tipov s kurzom.</p>'}
+        <div class="tier-tags">${selected&&badge(selected)?'<span>'+badge(selected)+'</span>':''}
+        <span>Max. pokles ${num(m?.drawdown)} j.</span><span>${m?.coverage<.8?'Nízke pokrytie':'Pokrytie'} ${pct(m?.coverage)}</span>
+        <span>${num(m?.tips_day)} tipov denne</span></div>`}
+      ${market==='value'?`<div class="tier-bar"><small>${held?'Len sledovanie':live?'V ponuke Value':'Min. '+settings.OFFER_MIN_N+' tipov · dolná hranica ROI nad '+settings.OFFER_MIN_ROI+' %'}</small>
+      ${btn('change',tier,live?'Odobrať z ponuky':'Pridať do ponuky',live,held||(!live&&(!passes(m)||!!error)))}</div>`:'<small>Zaradenie do ponuky sa riadi výsledkami trhu Value.</small>'}
+      ${alert?'<p role="alert">Pod hranicou · zvážte odobratie z ponuky — '+escapeHtml(alert)+'</p>':''}
+      <h3>Top 10 · dolná hranica ROI</h3>
+      ${ranking.map((r,i)=>'<div class="tier-bar">'+btn('select',r.tier,(i+1)+'. '+label(r.tier),r.tier===tier)+'<small>'+badge(r)+'</small><b>'+pct(r.windows[days].lower)+'</b></div>').join('')||'<small>Zatiaľ bez odhadov intervalu.</small>'}
+    </div>`;
+  }
+
+  async function loadTierResults(){
+    state.adminShadowLoading=true;
+    try{state.adminShadow=await BlinqAuth.adminOfferShadow();state.adminShadowError='';}
+    catch(e){state.adminShadowError='Výsledky nie sú dostupné.';}
+    finally{state.adminShadowLoading=false;refreshTierPanel();}
+  }
+
+  function refreshTierPanel(){
+    const root=document.getElementById('offer-tiers');
+    if(root&&state.adminOffer)root.innerHTML=tierPanel(state.adminOffer);
+  }
+
+  async function tierAction(action,choice){
+    if(state.tierBusy||state.adminOfferSaving)return;
+    if(action==='select')state.offerTier=choice;
+    if(action==='market')state.offerMarket=choice;
+    if(action==='days')state.offerDays=Number(choice);
+    if(action==='retry'){state.adminShadowError='';state.adminShadow=null;loadTierResults();}
+    if(action==='change'||action==='pin'){
+      const d=state.adminOffer, active=d.active.includes(choice);
+      const pins=new Set(d.items.find(i=>i.key==='OFFER_PINS').value.split(',').filter(Boolean));
+      if(pins.has(choice))pins.delete(choice);else pins.add(choice);
+      const umbrella=d.umbrella[choice];
+      const raw=d.items.find(i=>i.key==='TBT_VALUE_LEVELS').value.split(',');
+      if(action==='change'&&active&&umbrella&&raw.includes(umbrella)&&
+        !window.confirm('Rozdeliť '+umbrella+' na jednotlivé úrovne? Nezaradené turnaje tohto okruhu sa tiež prestanú ponúkať.'))return;
+      state.tierBusy=true;
+      refreshTierPanel();
+      try{
+        const update=action==='pin'?{OFFER_PINS:[...pins].join(',')}:
+          {tier_action:{tier:choice,days:state.offerDays||90,add:!active}};
+        state.adminOffer=await BlinqAuth.adminOfferFlags(update);
+        state.offerTier=choice;
+        showStatus(action==='pin'?'Obľúbené uložené.':'Ponuka uložená · platí od najbližšieho behu.');
+      }catch(e){showStatus('Zmenu sa nepodarilo uložiť. Obnovte výsledky a skontrolujte podmienky.');}
+      finally{state.tierBusy=false;}
+    }
+    refreshTierPanel();
+  }
+
+
   function renderAdminOffer(){
     const d=state.adminOffer;
     if(!d&&!state.adminOfferLoading){state.adminOfferLoading=true;BlinqAuth.adminOfferFlags().then(r=>{state.adminOffer=r;state.adminOfferError='';}).catch(e=>{state.adminOfferError=e?.message||'Nepodarilo sa načítať Ponuku.';}).finally(()=>{state.adminOfferLoading=false;setTimeout(rerenderAdmin,0);});}
     if(state.adminOfferError)return '<section class="admin-ux-section"><p role="alert">'+escapeHtml(state.adminOfferError)+'</p><button class="btn" type="button" data-admin-action="offer-reload">Skúsiť znova</button></section>';
     if(!d)return '<section class="admin-ux-section"><p role="status">Načítava sa…</p></section>';
-    const groups={};(d.items||[]).forEach(it=>{(groups[it.group]=groups[it.group]||[]).push(it);});
+    if(!state.adminShadow&&!state.adminShadowLoading&&!state.adminShadowError)loadTierResults();
+    const groups={};(d.items||[]).filter(it=>!['TBT_VALUE_LEVELS','OFFER_PINS'].includes(it.key)).forEach(it=>{(groups[it.group]=groups[it.group]||[]).push(it);});
     const field=it=>{const id='offer-'+it.key;let input='';
       if(it.type==='bool')input='<input type="checkbox" id="'+id+'" data-offer-key="'+it.key+'" data-offer-type="bool" '+(it.value?'checked':'')+'>';
       else if(it.type==='number')input='<input type="number" id="'+id+'" data-offer-key="'+it.key+'" data-offer-type="number" min="'+it.min+'" max="'+it.max+'" step="'+it.step+'" value="'+escapeHtml(String(it.value))+'">';
@@ -7901,7 +8003,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const meta=it.saved?('Uložené '+escapeHtml(fmtDate(it.updated_at)+' · '+fmtTime(it.updated_at))):'Neuložené · platí GitHub Variable';
       return '<div class="admin-form-row admin-offer-row admin-offer-type-'+it.type+'"><label for="'+id+'"><strong>'+escapeHtml(it.label)+'</strong><small class="admin-offer-help">'+escapeHtml(it.help||'')+'</small><small class="admin-offer-meta'+(it.saved?' is-saved':'')+'">'+meta+'</small></label><div class="admin-offer-control">'+input+'</div></div>';};
     const body=Object.keys(groups).map(g=>'<div class="admin-form-section"><div class="admin-form-section-title"><strong>'+escapeHtml(g)+'</strong></div>'+groups[g].map(field).join('')+'</div>').join('');
-    return '<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>PONUKA</small><h2>Pravidlá výberu predikcií</h2><p>Zmena platí od najbližšieho ranného/obnovovacieho behu. Neuložené položky sa riadia GitHub Variables.</p></div></div>'+body+'</section>';
+    return '<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>PONUKA</small><h2>Pravidlá výberu predikcií</h2><p>Zmena platí od najbližšieho ranného/obnovovacieho behu. Neuložené položky sa riadia GitHub Variables.</p></div></div><div id="offer-tiers">'+tierPanel(d)+'</div>'+body+'</section>';
   }
   function renderAdminShadow(){
     const d=state.adminShadow;
@@ -8976,10 +9078,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         if(!await confirmAdminModelOperation('Natrénovať kandidáta '+label+'? '+(profile==='standard'?'Model sa uloží bez aktivácie.':'Po úspešných nezávislých kontrolách sa aktivuje iba v shadow.')+' Produkčný champion sa nemení.'))return;
         loadAdminTraining(true,profile);return;
       }
-      if(action==='offer-save'){saveAdminOffer();return;}
+      if(action.startsWith('tier-')){await tierAction(action.slice(5),actionNode.dataset.choice);return;}
+      if(action==='offer-save'){if(!state.tierBusy)saveAdminOffer();return;}
       if(action==='shadow-reload'){state.adminShadow=null;state.adminShadowError='';rerenderAdmin();return;}
       if(action==='pick-diagnostics-reload'){state.adminPickDiagnostics=null;rerenderAdmin();return;}
-      if(action==='offer-reload'){state.adminOffer=null;state.adminOfferError='';rerenderAdmin();return;}
+      if(action==='offer-reload'){state.adminShadow=null;state.adminShadowError='';state.adminOffer=null;state.adminOfferError='';rerenderAdmin();return;}
       if(action==='collection-refresh'){void loadAdminApiCollection();return;}
       if(action==='diagnostics'){loadAdminDiagnostics(true);return;}
       if(action==='copy-diagnostics'){

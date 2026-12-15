@@ -134,3 +134,20 @@ html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel .tg-group-card .
 html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel .tg-group-card .tg-group-icon svg{
   display:block!important;margin:0!important;fill:#8ff0c8!important;filter:none!important;
 }
+
+/* Ponuka – súťaže a virtuálne výsledky */
+#offer-tiers{min-width:0}
+#offer-tiers .tier-panel{display:grid;gap:16px;padding:clamp(12px,2vw,24px);background:rgba(120,220,180,.045);border:1px solid rgba(120,220,180,.2);border-radius:18px}
+#offer-tiers :is(h2,h3,p,figure){margin:0}
+#offer-tiers :is(.tier-bar,.tier-options,.tier-tags){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#offer-tiers .tier-bar{justify-content:space-between}
+#offer-tiers .tier-btn,#offer-tiers .tier-tags span{background:transparent;color:inherit;font:inherit;font-size:13px;border:1px solid rgba(120,220,180,.26);border-radius:12px;padding:8px 11px;line-height:1.35}
+#offer-tiers .tier-btn{cursor:pointer;min-height:40px}
+#offer-tiers .tier-btn:is([aria-pressed=true],:hover:not(:disabled)),#offer-tiers [data-admin-action=tier-change]:enabled{background:rgba(94,230,168,.14);border-color:#5ee6a8;color:#5ee6a8}
+#offer-tiers .tier-btn:disabled{opacity:.55;cursor:default}
+#offer-tiers .tier-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:8px}
+#offer-tiers .tier-tiles div{padding:12px;background:rgba(120,220,180,.07);font-size:12px;border-radius:12px}
+#offer-tiers .tier-tiles strong{display:block;font-size:20px;margin-top:6px;font-variant-numeric:tabular-nums}
+#offer-tiers figure svg{display:block;width:100%;max-height:180px;color:#5ee6a8}
+#offer-tiers figcaption{font-size:13px}
+#offer-tiers [role=alert]{border-left:3px solid currentColor;padding-left:12px}
