@@ -4,3 +4,4 @@
 - Prečo: 14.–15.12. výpadok prihlásenia (cryptography wheel vs glibc 2.31) bol odhalený až používateľom.
 - Test: lokálne `_auth_runtime_health()`; YAML parse; app.js syntax.
 - Riziko: nízke. Rollback: revert.
+- Review fix: `tests/test_admin_diagnostics_view.js` – fixture s `auth_runtime`, počty 14/12, nový test stavu sdk_import → PASS.
