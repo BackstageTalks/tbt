@@ -25,7 +25,31 @@ def test_web_links_favicon_background_and_fallback_logic():
     css = (ROOT / "web" / "blinq-app.css").read_text(encoding="utf-8")
     js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     assert '/assets/blinq_favi.png' in html
-    assert "/assets/blinq_background.webp" in css
+    assert "/assets/blinq_page_background.webp" in css
+    assert "/assets/blinq_background.webp" not in css
     assert "playerFallbackUrl" in js
     assert "accountAvatarUrl" in js
     assert "tooltipAccountRemaining" in js
+
+
+def test_legacy_loader_and_background_paths_redirect_to_existing_webp():
+    web = ROOT / "web"
+    config = json.loads((web / "staticwebapp.config.json").read_text(encoding="utf-8"))
+    redirects = {row["route"]: row for row in config["routes"] if "redirect" in row}
+    expected = {
+        "/assets/blinq-loader.gif": "/assets/blinq-loader.webp",
+        "/assets/blinq_background.webp": "/assets/blinq_page_background.webp",
+    }
+    for old, new in expected.items():
+        assert redirects[old]["redirect"] == new
+        assert redirects[old]["statusCode"] == 302
+        assert redirects[old]["headers"]["Cache-Control"] == "no-store"
+        image = (web / new.lstrip("/")).read_bytes()
+        assert image[:4] == b"RIFF" and image[8:12] == b"WEBP"
+    for path in web.rglob("*.css"):
+        css = path.read_text(encoding="utf-8")
+        assert not any(old in css for old in expected), path
+    for path in web.rglob("*.html"):
+        html = path.read_text(encoding="utf-8")
+        assert not any(old in html for old in expected), path
+    assert (web / "assets/blinq-loader-static.webp").is_file()

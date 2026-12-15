@@ -9,11 +9,12 @@ const tiers = JSON.parse(fs.readFileSync('web/config/membership-tiers.json','utf
 const ui = JSON.parse(fs.readFileSync('web/ui-config.json','utf8'));
 const loader = fs.readFileSync('web/assets/blinq-loader.webp');
 const reduced = fs.readFileSync('web/assets/blinq-loader-static.webp');
-const gif = fs.readFileSync('web/assets/blinq-loader.gif');
+const background = fs.readFileSync('web/assets/blinq_page_background.webp');
+const config = JSON.parse(fs.readFileSync('web/staticwebapp.config.json','utf8'));
 
-// Loading: original dark animated WebP, GIF fallback and reduced-motion WebP.
+// Loading: canonical animated WebP and static reduced-motion WebP.
 const patchNum = ui.ui_patch.split('r').pop();
-for (const file of ['blinq-loader.webp','blinq-loader-static.webp','blinq-loader.gif']) {
+for (const file of ['blinq-loader.webp','blinq-loader-static.webp']) {
   assert.ok(html.includes('/assets/' + file + '?v=' + ui.asset_revision + '&p=' + patchNum), file);
 }
 assert.match(html,/prefers-reduced-motion: reduce/);
@@ -22,8 +23,24 @@ assert.equal(loader.toString('ascii',8,12),'WEBP');
 assert.ok(loader.subarray(0,4096).includes(Buffer.from('ANIM')));
 assert.equal(reduced.toString('ascii',0,4),'RIFF');
 assert.equal(reduced.toString('ascii',8,12),'WEBP');
-assert.ok(['GIF87a','GIF89a'].includes(gif.toString('ascii',0,6)));
-assert.ok(fs.existsSync('web/assets/blinq_background.webp'));
+assert.ok(!reduced.subarray(0,4096).includes(Buffer.from('ANIM')));
+assert.equal(background.toString('ascii',0,4),'RIFF');
+assert.equal(background.toString('ascii',8,12),'WEBP');
+assert.ok(html.includes('src="/assets/blinq-loader.webp?'));
+assert.ok(html.includes('srcset="/assets/blinq-loader.webp?'));
+assert.ok(html.includes('media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?'));
+for (const [oldPath, target] of [
+  ['/assets/blinq-loader.gif','/assets/blinq-loader.webp'],
+  ['/assets/blinq_background.webp','/assets/blinq_page_background.webp']
+]) {
+  const routes = config.routes.filter(r => r.route === oldPath);
+  assert.equal(routes.length, 1, oldPath);
+  assert.equal(routes[0].redirect, target);
+  assert.equal(routes[0].statusCode, 302);
+  assert.equal(routes[0].headers['Cache-Control'], 'no-store');
+  assert.ok(fs.existsSync('web' + target), target);
+  assert.ok(!html.includes(oldPath) && !css.includes(oldPath), oldPath);
+}
 assert.match(css,/background:#031314!important/);
 assert.ok(css.includes('.anti-share-watermarks{display:none!important}'));
 assert.ok(css.includes('#dashboardHero::after'));

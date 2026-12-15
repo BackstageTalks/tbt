@@ -753,10 +753,19 @@ def internal_issued_offer_authority(req):
                 keys = offer_keys.intersection(verified["keys"])
                 # Unrelated authority (e.g. the generic fixture list) is not
                 # evidence that this day's market offer already went live.
-                if keys and not offer_keys.intersection((prior or {}).get("keys") or []):
-                    offer_push.stage(_reminder_table(offer_push.TABLE),
+                prior_keys = set((prior or {}).get("keys") or [])
+                push_table = _reminder_table(offer_push.TABLE)
+                morning_done = offer_push.morning_staged(push_table, verified["betting_day"])
+                if keys and not morning_done and not offer_keys.intersection(prior_keys):
+                    offer_push.stage(push_table,
                                      day=verified["betting_day"], keys=keys, now=now,
                                      newly_confirmed=True)
+                elif morning_done and keys - prior_keys and offer_push.intraday_enabled():
+                    # Intraday append after the confirmed morning offer: one
+                    # notice for exactly the newly issued, still-upcoming picks.
+                    offer_push.stage_intraday(push_table,
+                                              day=verified["betting_day"],
+                                              keys=keys - prior_keys, now=now)
             except Exception:
                 # Loss of push staging must never block normal offer issuance.
                 logging.warning("Daily offer notification staging unavailable", exc_info=False)
@@ -979,6 +988,60 @@ def private_insight_media(req):
         return response({"error": "unauthorized"}, 401)
     except (AdminStorageUnavailable, MediaStorageUnavailable):
         return response({"error": "media_unavailable"}, 503)
+
+
+def _auth_runtime_health() -> dict:
+    """Allowlisted Firebase SDK readiness for admin diagnostics (no key data)."""
+    from tbt.services import auth as _auth
+    _auth.LAST_INIT_STAGE.clear()
+    try:
+        firebase_app(settings)
+        return {"ready": True, "stage": "ready"}
+    except AuthUnavailable:
+        return {"ready": False, "stage": _auth.LAST_INIT_STAGE.get("stage", "not_configured")}
+    except Exception:  # never break diagnostics
+        return {"ready": False, "stage": "unknown"}
+
+
+@app.route(route="v1/internal/auth-init-stage", methods=["GET"])
+def internal_auth_init_stage(req):
+    """Worker-token only: allowlisted Firebase init failure category, no key data."""
+    if not _live_worker_token_ok(req):
+        return response({"error": "unauthorized"}, 401)
+    from tbt.services import auth as _auth
+    _auth.LAST_INIT_STAGE.clear()
+    try:
+        firebase_app(settings)
+        return response({"ready": True})
+    except AuthUnavailable:
+        body = {"ready": False, "stage": _auth.LAST_INIT_STAGE.get("stage", "not_configured")}
+        if body["stage"] == "sdk_import":
+            import importlib, platform, sys
+            failed = []
+            for name in ("cffi", "cryptography.hazmat.bindings._rust", "google.auth", "grpc",
+                         "google.cloud.firestore", "google.cloud.storage", "firebase_admin"):
+                try:
+                    importlib.import_module(name)
+                except Exception as exc:  # import errors name libraries/paths only, no secrets
+                    failed.append({"module": name, "error": type(exc).__name__,
+                                   "detail": str(exc).replace(os.getcwd(), ".")[:200]})
+            files = {}
+            try:
+                import glob
+                for pattern in ("**/cryptography/hazmat/bindings/_rust*.so", "**/grpc/_cython/*.so"):
+                    for path in glob.glob(os.path.join(os.path.dirname(__file__), pattern), recursive=True)[:3]:
+                        files[os.path.relpath(path, os.path.dirname(__file__))] = os.path.getsize(path)
+                for path in sys.path:
+                    for found in glob.glob(os.path.join(path, "cryptography/hazmat/bindings/_rust*.so"))[:2]:
+                        files[found.replace(os.getcwd(), ".")] = os.path.getsize(found)
+                api_bytes = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(os.path.dirname(__file__)) for f in fs)
+                body["api_dir_mb"] = round(api_bytes / 1048576, 1)
+            except Exception as exc:
+                files["error"] = type(exc).__name__
+            body["native_files"] = files
+            body.update({"python": platform.python_version(), "libc": "-".join(platform.libc_ver()),
+                         "abi": sys.implementation.cache_tag, "failed_imports": failed})
+        return response(body)
 
 
 @app.route(route="v1/auth/config", methods=["GET"])
@@ -2598,6 +2661,63 @@ def internal_api_budget_underuse_alert(req):
     except Exception:
         logging.exception("Unexpected 16:50 API budget alert failure")
         return response({"error": "api_budget_alert_unavailable"}, 503)
+
+
+@app.route(route="v1/admin/api-quotas", methods=["GET"])
+def admin_quota_report(req):
+    user, denied = _admin_user(req)
+    if denied is not None:
+        denied.headers["Cache-Control"] = "private, no-store"
+        return denied
+    return _quota_request(req, user)
+
+
+@app.route(route="v1/admin/api-quotas/{pool}/reset-config", methods=["POST", "PUT"])
+def admin_api_quotas(req):
+    user, denied = _admin_user(req)
+    if denied is not None:
+        denied.headers["Cache-Control"] = "private, no-store"
+        return denied
+    return _quota_request(req, user)
+
+
+def _quota_request(req, user):
+    from tbt.services import admin_quotas as quotas
+
+    try:
+        if req.method == "GET":
+            result = response(quotas.report(datetime.now(timezone.utc)))
+        elif len(req.get_body()) > 1024:
+            result = response({"error": "payload_too_large"}, 413)
+        else:
+            result = response(quotas.configure(req.route_params.get("pool"), req.get_json(),
+                              user["id"] if req.method == "PUT" else None, datetime.now(timezone.utc)))
+    except quotas.Conflict:
+        result = response({"error": "quota_config_changed"}, 409)
+    except ValueError:
+        result = response({"error": "invalid_quota_config"}, 400)
+    except Exception:
+        result = response({"error": "quota_storage_unavailable"}, 503)
+    result.headers["Cache-Control"] = "private, no-store"
+    return result
+
+
+@app.route(route="v1/internal/quota-samples", methods=["POST"])
+def internal_quota_samples(req):
+    from tbt.services import admin_quotas as quotas
+
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    try:
+        if len(req.get_body()) > 2048:
+            return response({"error": "payload_too_large"}, 413)
+        quotas.accept(req.get_json(), datetime.now(timezone.utc))
+        return response({"ok": True})
+    except ValueError:
+        return response({"error": "invalid_sample"}, 400)
+    except Exception:
+        return response({"error": "unavailable"}, 503)
+
 
 
 @app.route(route="v1/admin/api-budget", methods=["GET"])
@@ -4650,6 +4770,7 @@ def admin_diagnostics(req):
             "storage": storage,
             "firebase_server_configured": firebase_server_configured,
             "firebase_admin_users": users_ok,
+            "auth_runtime": _auth_runtime_health(),
             "feed": feed_health,
             "assets": asset_health,
             "services": service_health,

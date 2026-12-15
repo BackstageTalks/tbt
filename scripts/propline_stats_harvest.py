@@ -32,7 +32,7 @@ ROOT = "research/propline-stats-harvest"
 REGISTRY = ROOT + "/registry.json.gz"
 SEED_DIRS = ("research/propline-serve-pilot/2026-12-12/49037517713-1",)
 RESERVE = 10            # requests left untouched on every key
-MAX_MISSES = 40         # consecutive calls without a new candidate cell
+MAX_MISSES = 400        # consecutive calls without a new candidate cell (unused quota expires at reset anyway)
 MAX_ERRORS = 3
 PAGE = 100
 YEAR_START = "2026-01-01"
@@ -97,6 +97,22 @@ def load_registry():
 
 
 COOLDOWN_DAYS = 7
+# Observed PropLine detail coverage (archive audit 2026-12-13): Aug-Nov only,
+# with a lag of a few weeks. Only gaps inside this window are queued.
+COVERAGE_START = "2026-08-01"
+LAG_DAYS = 21
+
+
+def level_weight(level):
+    """#2169: main tours first, Challenger/WTA125 next (BP gap), ITF last (off-season fill)."""
+    lv = str(level or "").lower()
+    if "itf" in lv or "futures" in lv:
+        return 1
+    if "challenger" in lv or "125" in lv:
+        return 10
+    if lv.startswith(("atp", "wta", "grand slam", "masters")):
+        return 25
+    return 1
 
 
 def plan(matches, reg, now):
@@ -107,8 +123,11 @@ def plan(matches, reg, now):
             index[(m.scheduled_at.date().isoformat(), tuple(sorted(
                 (n.norm_text(m.player1_name), n.norm_text(m.player2_name)))))].append(m)
     weights, names, latest = Counter(), {}, {}
+    lag_end = (now - timedelta(days=LAG_DAYS)).date().isoformat()
     for key, ms in index.items():
         m = ms[0]
+        if not (COVERAGE_START <= key[0] <= lag_end):
+            continue
         if len(ms) != 1 or len(set(key[1])) != 2 or m.scheduled_at > now:
             continue
         if not all(cdb._valid_name(p) for p in (m.player1_name, m.player2_name)):
@@ -116,9 +135,10 @@ def plan(matches, reg, now):
         if cdb.api_pro_gap_reason(m) is None:   # quarantined conflict
             continue
         old = m.stats or {}
-        level = 25 if str(m.tournament_level or "").lower().startswith(("atp", "wta", "grand slam")) else 1
+        level = level_weight(m.tournament_level)
         for i, name in enumerate((m.player1_name, m.player2_name), 1):
-            missing = sum(old.get(f"p{i}_{f}") is None for f in cdb.STAT_FIELDS)
+            missing = sum((2 if "break" in f else 1) * (old.get(f"p{i}_{f}") is None)
+                          for f in cdb.STAT_FIELDS)
             if not missing:
                 continue
             p = n.norm_text(name)
@@ -138,8 +158,8 @@ def plan(matches, reg, now):
         # sets-only player is retried only when they played a new match.
         detail = (state or {}).get("detail")
         rank = (0 if detail else 1 if detail is None else 2)
-        queue.append(((rank, -int(latest[p].replace("-", "")), -w), (p, names[p], before)))
-    queue.sort(key=lambda x: x[0])   # known detail players, newest matches, most gaps
+        queue.append(((rank, -w, -int(latest[p].replace("-", ""))), (p, names[p], before)))
+    queue.sort(key=lambda x: x[0])   # known detail players, most weighted gaps, newest
     return [item for _, item in queue]
 
 
@@ -171,6 +191,7 @@ class Budget:
                                 headers={"X-API-Key": self.keys[k], "Accept": "application/json"})
         except httpx.TransportError:
             return self._error(k)
+        n.observe_quota("prop" + k, r)
         if r.status_code == 429:
             self.left[k] = 0
             return None, k
@@ -274,7 +295,7 @@ def main():
             streak = []
             while pending:
                 if misses >= MAX_MISSES:
-                    reason = "no_gain_40"
+                    reason = f"no_gain_{MAX_MISSES}"
                     # #2169: no blind retries -- park the unproductive streak.
                     until = (n.now() + timedelta(days=COOLDOWN_DAYS)).isoformat()
                     for q in streak:

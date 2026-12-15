@@ -14,7 +14,7 @@ def test_rebuild_keeps_v65_dashboard_contract_and_complete_assets():
     assert tuple(map(int, cfg["ui_revision"].split("."))) >= (6, 5, 4)
     for name in (
         "blinq_logo.svg",
-        "blinq_background.webp",
+        "blinq_page_background.webp",
         "blinq_favi.png",
         "missing_foto_m.webp",
         "missing_foto_w.webp",

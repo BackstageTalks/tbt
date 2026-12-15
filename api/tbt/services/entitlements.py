@@ -211,6 +211,19 @@ def _allowed_result_categories(manifest: dict) -> list[str]:
     return allowed
 
 
+_BRATISLAVA = ZoneInfo("Europe/Bratislava")
+
+
+def _betting_day_window_start(now: datetime, hours: int) -> datetime:
+    """Start (UTC) of the oldest betting day in an N-day 06:00 window."""
+    days = max(1, -(-int(hours) // 24))
+    local = now.astimezone(_BRATISLAVA)
+    day = local.date() if local.hour >= 6 else local.date() - timedelta(days=1)
+    first = day - timedelta(days=days - 1)
+    start = datetime(first.year, first.month, first.day, 6, tzinfo=_BRATISLAVA)
+    return start.astimezone(timezone.utc)
+
+
 def _filter_result_history(
     rows: list, hours: int | None, now: datetime | None = None,
     allowed_categories: set[str] | None = None, *, already_detached: bool = False,
@@ -218,7 +231,10 @@ def _filter_result_history(
     if hours is not None and hours <= 0:
         return []
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    cutoff = None if hours is None else now - timedelta(hours=hours)
+    # Same window as Results UI with Betting day on: N whole Bratislava
+    # betting days (06:00-06:00, DST-safe), N = ceil(hours / 24). Previously
+    # a rolling now-hours cutoff cut history differently than Admin/UI.
+    cutoff = None if hours is None else _betting_day_window_start(now, hours)
     out = []
     for row in rows:
         if not isinstance(row, dict):
@@ -876,6 +892,12 @@ def _row_odds(row: dict) -> float | None:
     return None
 
 
+def _cap_morning(rows: list[dict], limit: int) -> list[dict]:
+    """Cap the morning board only; intraday appends (owner switch) follow it."""
+    morning=[row for row in rows if row.get("publication_source")!="intraday"]
+    return morning[:limit]+[row for row in rows if row.get("publication_source")=="intraday"]
+
+
 def _daily_rows(payload: dict) -> list[dict]:
     """Build the public TOP board.
 
@@ -927,15 +949,15 @@ def _daily_rows(payload: dict) -> list[dict]:
         return out
     if rule.get("policy") == "sports_tiered_top5_60_v26":
         # Forward-only 60% TOP rule. Old v25 publications retain 65%.
-        return [row for row in out if _row_probability(row) + 1e-12 >= .60][:5]
+        return _cap_morning([row for row in out if _row_probability(row) + 1e-12 >= .60], 5)
     if rule.get("policy") == "sports_tiered_top5_65_v25":
         # The serving/member view must preserve the selector's ranked TOP
         # competition order and the owner's new >=65% floor. A legacy
         # three-core fallback would silently hide legitimate TOP picks.
-        return [row for row in out if _row_probability(row) + 1e-12 >= .65][:5]
+        return _cap_morning([row for row in out if _row_probability(row) + 1e-12 >= .65], 5)
     if rule.get("policy") in {"sports_tiered_top5_60_v23", "sports_tiered_top5_60_v24"}:
         # Historical immutable v23/v24 publications retain the original floor.
-        return [row for row in out if _row_probability(row) >= .60][:5]
+        return _cap_morning([row for row in out if _row_probability(row) >= .60], 5)
     if rule.get("policy") == "sports_top3_60_v22":
         return sorted((row for row in out if _row_probability(row) >= .60),
                       key=lambda row: (-_row_probability(row), str(row.get("event_id") or "")))[:3]

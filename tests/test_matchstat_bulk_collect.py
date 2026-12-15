@@ -177,6 +177,100 @@ def test_pool_keeps_same_id_on_both_tours_and_any_season(tmp_path):
 def test_exact_mask_counts_missing_beyond_service_total():
     st = {"p1_service_points_total": 50, "p2_service_points_total": 40}
     # return total missing (pair weight 3) + 8 other fields; zero is not a gap
-    assert m.side_gap(st, 1) == 3 + 8
+    assert m.side_gap(st, 1) == 3 + 6 + 2 * 2
     full = {f"p1_{f}": 0 for f in m.MASK_FIELDS}
     assert m.side_gap(full, 1) == 0
+
+
+def _pool(*seqs, cap=10):
+    return m.KeyPool((str(i), client(s, cap)) for i, s in enumerate(seqs))
+
+
+def test_keys_rotate_and_retry_same_request_once_per_key():
+    c = _pool([R(200, {"n": 1}, "5"), R(429, {}, "0")], [R(403, {})], [R(200, {"n": 2}, "49")])
+    assert c.get("x", "/a") == {"n": 1}
+    assert c.get("x", "/b") == {"n": 2}
+    assert c.attempts == 4 and c.by_endpoint == {"x": 4}
+    rep = c.key_report()
+    assert rep["0"]["stop_reason"] == "http_429" and rep["1"]["stop_reason"] == "http_403"
+    assert rep["2"] == {"requests": 1, "remaining": 49, "stop_reason": None}
+
+
+def test_cap_is_per_key_and_run_ends_when_all_keys_stop():
+    import pytest
+    c = _pool([R(200, {}), R(200, {})], [R(200, {}), R(200, {})], cap=2)
+    for _ in range(4):
+        c.get("x", "/a")
+    with pytest.raises(m.Stop, match="all_keys_stopped"):
+        c.get("x", "/a")
+    assert c.attempts == 4
+
+
+def test_transport_error_moves_to_next_key():
+    import httpx
+
+    class Down:
+        def get(self, *a, **k):
+            raise httpx.ReadTimeout("secret-url")
+
+    c = m.KeyPool([("0", m.Client("k", 5, 1, http=Down(), sleep=lambda s: None)),
+                   ("1", client([R(200, {"n": 1})]))])
+    assert c.get("x", "/a") == {"n": 1}
+    assert c.key_report()["0"]["stop_reason"] == "transport_ReadTimeout"
+
+
+def test_accounts_skip_blank_and_duplicate_keys():
+    env = {"MATCHSTAT_RAPIDAPI_KEY": "a", "RAPIDAPI_KEY_B": "a", "RAPIDAPI_KEY_D": " ",
+           "RAPIDAPI_KEY_K": "k", "RAPIDAPI_KEY_M": "m"}
+    assert m.accounts(env) == [("primary", "a"), ("K", "k"), ("M", "m")]
+
+
+def test_workflow_passes_every_key():
+    text = pathlib.Path(".github/workflows/matchstat-bulk-collect.yml").read_text()
+    for name in m.KEY_ENVS[1:]:
+        assert f"{name}: ${{{{ secrets.{name} }}}}" in text
+
+
+def test_matchstat_daily_cap_is_50_per_key():
+    daily = pathlib.Path(".github/workflows/matchstat-daily.yml").read_text()
+    bulk = pathlib.Path(".github/workflows/matchstat-bulk-collect.yml").read_text()
+    assert "-f max_requests=50 " in daily
+    assert "default: '50'" in bulk
+    assert '--max-requests "$IN_MAX" --keep 0 ' in bulk
+
+
+def test_fifty_call_cap_and_zero_reserve():
+    import pytest
+    # The per-key ceiling cannot be exceeded, even if the quota header is high.
+    clients = [client([R(200, {}, "99")] * 50, cap=50) for _ in range(5)]
+    pool = m.KeyPool((str(i), c) for i, c in enumerate(clients))
+    for _ in range(250):
+        pool.get("x", "/a")
+    with pytest.raises(m.Stop, match="all_keys_stopped"):
+        pool.get("x", "/a")
+    assert pool.attempts == 250
+    assert all(c.attempts == 50 for c in clients)
+
+    # Full free quota: the 50th response with remaining=0 is retained.
+    guarded = m.Client("k", 50, 0, http=H([R(200, {"ok": True}, str(n))
+                                          for n in range(49, -1, -1)]), sleep=lambda s: None)
+    for _ in range(50):
+        assert guarded.get("x", "/a") == {"ok": True}
+    with pytest.raises(m.Stop, match="run_cap_reached"):
+        guarded.get("x", "/a")
+    assert guarded.attempts == guarded.http.calls == 50 and guarded.remaining == 0
+
+    # When the provider quota runs out earlier, stop before another HTTP call.
+    partial = m.Client("k", 50, 0, http=H([R(200, {}, "0")]), sleep=lambda s: None)
+    assert partial.get("x", "/a") == {}
+    with pytest.raises(m.Stop, match="provider_remaining_reached"):
+        partial.get("x", "/a")
+    assert partial.http.calls == 1
+
+    # An already exhausted subscription must stop at the provider hard stop.
+    exhausted = m.Client("k", 50, 0, http=H([R(429, {}, "0")]), sleep=lambda s: None)
+    with pytest.raises(m.Stop, match="http_429"):
+        exhausted.get("x", "/a")
+    with pytest.raises(m.Stop, match="provider_remaining_reached"):
+        exhausted.get("x", "/a")
+    assert exhausted.http.calls == 1

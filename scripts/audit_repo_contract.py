@@ -93,7 +93,6 @@ else:
         f'/responsive.js?v={asset}&p={patch_n}',
         f'/app.js?v={asset}&p={patch_n}',
         f'/assets/blinq-loader.webp?v={asset}&p={patch_n}',
-        f'/assets/blinq-loader.gif?v={asset}&p={patch_n}',
         f'/assets/blinq-loader-static.webp?v={asset}&p={patch_n}',
     ]
     for ref in required_refs:
@@ -219,7 +218,7 @@ ok('r23 legacy visual/header/promo/banner-tier systems removed')
 # 5. Critical local assets and fallbacks.
 critical_assets = [
     WEB / 'assets' / 'blinq-loader.webp',
-    WEB / 'assets' / 'blinq-loader.gif',
+    WEB / 'assets' / 'blinq_page_background.webp',
     WEB / 'assets' / 'blinq-loader-static.webp',
     WEB / 'assets' / 'blinq_logo.svg',
     WEB / 'assets' / 'missing_foto_m.webp',
@@ -231,17 +230,39 @@ for path in critical_assets:
         fail(f'critical asset missing/empty: {path.relative_to(ROOT)}')
 animated = WEB / 'assets' / 'blinq-loader.webp'
 static = WEB / 'assets' / 'blinq-loader-static.webp'
-gif = WEB / 'assets' / 'blinq-loader.gif'
+background = WEB / 'assets' / 'blinq_page_background.webp'
 if animated.is_file():
     payload = animated.read_bytes()
     if not payload.startswith(b'RIFF') or payload[8:12] != b'WEBP' or b'ANIM' not in payload[:4096]:
         fail('loader must be an animated WebP')
 if static.is_file():
     payload = static.read_bytes()
+    if not payload.startswith(b'RIFF') or payload[8:12] != b'WEBP' or b'ANIM' in payload[:4096]:
+        fail('reduced-motion loader must be a static WebP')
+if background.is_file():
+    payload = background.read_bytes()
     if not payload.startswith(b'RIFF') or payload[8:12] != b'WEBP':
-        fail('reduced-motion loader must be WebP')
-if gif.is_file() and not gif.read_bytes().startswith((b'GIF87a', b'GIF89a')):
-    fail('loader GIF fallback invalid')
+        fail('page background must be WebP')
+# Legacy asset URLs may remain in cached clients or saved Admin settings.
+# Require working route definitions, not the superseded source binaries.
+legacy_assets = {
+    '/assets/blinq-loader.gif': '/assets/blinq-loader.webp',
+    '/assets/blinq_background.webp': '/assets/blinq_page_background.webp',
+}
+for old, new in legacy_assets.items():
+    rules = [r for r in route_rules if isinstance(r, dict) and r.get('route') == old]
+    if (len(rules) != 1 or rules[0].get('redirect') != new
+            or rules[0].get('statusCode') != 302
+            or rules[0].get('headers', {}).get('Cache-Control') != 'no-store'):
+        fail(f'legacy asset redirect missing or incorrect: {old} -> {new}')
+    if not (WEB / new.lstrip('/')).is_file():
+        fail(f'legacy asset redirect target missing: {new}')
+    if old in index or old in css or old in read(WEB / 'blinq-mobile.css'):
+        fail(f'legacy asset still used directly by shipped HTML/CSS: {old}')
+if ('src="/assets/blinq-loader.webp?' not in index
+        or 'srcset="/assets/blinq-loader.webp?' not in index
+        or 'media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?' not in index):
+    fail('loader picture must use canonical animated/static WebP with reduced-motion source')
 for path in re.findall(r"url\(['\"]?(/assets/[^)'\"?#]+)", css):
     candidate = WEB / path.lstrip('/')
     if not candidate.is_file():

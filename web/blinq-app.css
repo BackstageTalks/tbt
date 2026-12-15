@@ -1372,7 +1372,7 @@ body#blinqPremium#blinqPremium.blinq-route .results-table td strong{font-size:14
 body#blinqPremium#blinqPremium.blinq-route .results-table td small{font-size:10.5px!important;}
 body#blinqPremium#blinqPremium .result-tag{font-size:10px!important;padding:5px 8px!important;}
 
-/* Page background image is directly replaceable in web/assets/blinq_background.webp. */
+/* Page background image is directly replaceable in web/assets/blinq_page_background.webp. */
 body#blinqPremium{background-image:var(--blinq-page-bg-overlay),var(--blinq-page-bg),var(--blinq-page-bg-fallback)!important;background-position:center,var(--blinq-page-bg-position,center top),center top!important;background-size:cover,var(--blinq-page-bg-size,cover),cover!important;background-attachment:fixed!important;background-repeat:no-repeat!important;}
 
 /* ========================================================================
@@ -5477,7 +5477,7 @@ body#blinqPremium .web-release-stamp{display:inline-flex!important;align-items:c
 :root{--bq735-green:#48eea5;--bq735-teal:#17b98b;--bq735-purple:#8b5cf6;--bq735-muted:#8ca098;--bq735-panel:rgba(4,22,20,.94)}
 
 /* Make the artwork actually visible; previous overlays were so opaque that the background looked blank. */
-body#blinqPremium .boot-splash.boot-splash-tennis{background-image:linear-gradient(90deg,rgba(1,11,12,.80),rgba(2,23,20,.58),rgba(1,10,12,.82)),url("/assets/blinq_background.webp")!important;background-size:cover!important;background-position:center!important}
+body#blinqPremium .boot-splash.boot-splash-tennis{background-image:linear-gradient(90deg,rgba(1,11,12,.80),rgba(2,23,20,.58),rgba(1,10,12,.82)),url("/assets/blinq_page_background.webp")!important;background-size:cover!important;background-position:center!important}
 body#blinqPremium .boot-splash.boot-splash-tennis:before{background:radial-gradient(740px 500px at 50% 48%,rgba(55,238,168,.13),transparent 68%)!important}
 body#blinqPremium .boot-splash.boot-splash-tennis:after{background-image:url("/assets/blinq_logo.svg")!important;background-position:center!important;background-size:contain!important;background-repeat:no-repeat!important;right:38px!important;bottom:30px!important;width:170px!important;height:66px!important;opacity:.075!important;filter:grayscale(1) brightness(1.35)!important}
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source{width:min(500px,84vw)!important;background:linear-gradient(155deg,rgba(4,31,28,.78),rgba(2,16,18,.70))!important;border:1px solid rgba(72,238,165,.22)!important;box-shadow:0 34px 110px rgba(0,0,0,.44),0 0 95px rgba(72,238,165,.06)!important}
@@ -5584,7 +5584,7 @@ body#blinqPremium .boot-splash.boot-splash-tennis{
   background:
     radial-gradient(760px 430px at 50% 46%,rgba(49,226,156,.10),transparent 68%),
     linear-gradient(180deg,rgba(0,9,11,.82),rgba(0,16,16,.62) 48%,rgba(0,9,11,.88)),
-    #020d0e url("/assets/blinq_background.webp") center center/cover no-repeat!important;
+    #020d0e url("/assets/blinq_page_background.webp") center center/cover no-repeat!important;
 }
 body#blinqPremium .boot-splash.boot-splash-tennis::before{
   content:""!important;
@@ -6003,7 +6003,7 @@ body#blinqPremium .admin-tg-check input{width:auto!important}
 body#blinqPremium .boot-splash.boot-splash-tennis{
   position:fixed!important;inset:0!important;display:grid!important;place-items:center!important;
   padding:0!important;overflow:hidden!important;
-  background:linear-gradient(90deg,rgba(1,11,12,.90),rgba(2,22,20,.74),rgba(1,10,12,.90)),url("/assets/blinq_background.webp") center/cover no-repeat!important;
+  background:linear-gradient(90deg,rgba(1,11,12,.90),rgba(2,22,20,.74),rgba(1,10,12,.90)),url("/assets/blinq_page_background.webp") center/cover no-repeat!important;
 }
 body#blinqPremium .boot-splash.boot-splash-tennis::before{
   content:""!important;position:absolute!important;inset:0!important;pointer-events:none!important;
@@ -6034,7 +6034,7 @@ body#blinqPremium .site-footer-minimal .footer-watermark-logo{display:block!impo
 
 
 /* BlinQ runtime patch 7.3.6-r21: clean results, loader scene, diagnostics, membership CTA */
-body#blinqPremium .boot-splash.boot-splash-tennis{display:grid!important;place-items:center!important;padding:20px!important;background:url("/assets/blinq_background.webp") center/cover no-repeat fixed!important;overflow:hidden!important;}
+body#blinqPremium .boot-splash.boot-splash-tennis{display:grid!important;place-items:center!important;padding:20px!important;background:url("/assets/blinq_page_background.webp") center/cover no-repeat fixed!important;overflow:hidden!important;}
 body#blinqPremium .boot-splash.boot-splash-tennis::before{content:""!important;position:absolute!important;inset:0!important;background:rgba(1,10,11,.38)!important;pointer-events:none!important;}
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source{position:relative!important;z-index:1!important;width:min(420px,78vw)!important;aspect-ratio:1/1!important;height:auto!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;backdrop-filter:none!important;overflow:visible!important;}
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source::before,body#blinqPremium .boot-tennis-card.boot-tennis-card-source::after{display:none!important;content:none!important;}
@@ -6697,7 +6697,7 @@ body#blinqPremium .hub-avatar.player-fallback-wta img{
 body#blinqPremium:not(.blinq-admin){
   background:
     linear-gradient(90deg,rgba(1,11,12,.86),rgba(2,22,20,.70),rgba(1,10,12,.88)),
-    url("/assets/blinq_background.webp") center top/cover fixed no-repeat!important;
+    url("/assets/blinq_page_background.webp") center top/cover fixed no-repeat!important;
 }
 body#blinqPremium .boot-splash.boot-splash-tennis{
   background:

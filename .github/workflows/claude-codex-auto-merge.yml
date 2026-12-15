@@ -2,9 +2,9 @@ name: Claude/Codex merge readiness
 # Owner decision (2. 12. 2026): every merge needs explicit owner/tech-lead
 # confirmation. This workflow NEVER enables GitHub auto-merge. It only disables
 # auto-merge if it was somehow enabled and writes a readiness summary.
-# Uses pull_request_target ONLY to call the API; PR code is never checked out or run.
+# Use the standard PR event on this public repo. Never check out or execute PR code.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled]
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
     steps:
       - name: Disable auto-merge and summarize readiness
         env:
-          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || github.token }}
+          GH_TOKEN: ${{ (github.event.pull_request.auto_merge != null && secrets.AUTOMERGE_TOKEN) || github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           DRAFT: ${{ github.event.pull_request.draft }}

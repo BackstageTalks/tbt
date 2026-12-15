@@ -1284,7 +1284,14 @@ def value_level_ok(card: dict[str, Any]) -> bool:
         group = "ITF-M"
     if not raw:
         return True
-    return group in {x.strip() for x in raw.split(",") if x.strip()}
+    from .tiers import TIERS, tier_of
+    allowed = {x.strip() for x in raw.split(",") if x.strip()}
+    if group in allowed:
+        return True
+    if group not in ("ATP", "WTA"):
+        return False
+    tier = tier_of(card)
+    return tier in TIERS and tier not in ("ITF-W", "doubles") and tier in allowed
 
 
 def value_serve_return_ok(card: dict[str, Any]) -> bool:

@@ -172,7 +172,7 @@ jobs:
       BLINQ_FROZEN_721_SHADOW_ENABLED: ${{ ((github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-now]')) || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh'))) && 'true' || 'false' }}
       # Owner-approved PropLine N+ Aces pilot: only the existing authorized
       # morning refresh, no new provider queries, scheduler, feed or CDB writer.
-      BLINQ_PROPLINE_ACES_SHADOW_ENABLED: ${{ vars.BLINQ_PROPLINE_ACES_SHADOW_DISABLED != 'true' && github.event_name == 'workflow_dispatch' && inputs.morning_refresh == true && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh') && 'true' || 'false' }}
+      BLINQ_PROPLINE_ACES_SHADOW_ENABLED: ${{ vars.BLINQ_PROPLINE_ACES_SHADOW_DISABLED != 'true' && github.event_name == 'workflow_dispatch' && (inputs.morning_refresh == true && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh') || inputs.mode == 'current-refresh') && 'true' || 'false' }}
       # A0 is OFF by default. A separate explicit owner-approved repository variable
       # BLINQ_MARKET_A0_OWNER_APPROVED=true is required before guarded refreshes.
       # Do NOT activate merely by merging this research branch.
@@ -196,7 +196,7 @@ jobs:
       TBT_ACES_LINE_FIRST_CANDIDATE: ${{ vars.TBT_ACES_LINE_FIRST_CANDIDATE_OWNER_APPROVED == 'true' && vars.TBT_ACES_LINE_FIRST_CANDIDATE == 'true' && 'true' || 'false' }}
       TBT_ACES_CUSHION_RULE: ${{ vars.TBT_ACES_CUSHION_RULE_OWNER_APPROVED == 'true' && vars.TBT_ACES_CUSHION_RULE == 'true' && 'true' || 'false' }}
       BLINQ_SELECTION_V2_SHADOW: ${{ vars.BLINQ_SELECTION_V2_SHADOW || 'false' }}
-      TBT_VALUE_SERVE_RETURN: ${{ vars.TBT_VALUE_SERVE_RETURN == 'false' && 'false' || 'true' }}
+      TBT_VALUE_SERVE_RETURN: ${{ vars.TBT_VALUE_SERVE_RETURN == 'true' && 'true' || 'false' }}
       TBT_VALUE_LEVELS: ${{ vars.TBT_VALUE_LEVELS || 'ATP,ITF-M' }}
       TBT_TOP_LOW_ODDS_FLOOR: ${{ vars.TBT_TOP_LOW_ODDS_FLOOR || '1.40' }}
       TBT_TOP_MIN_PICKS: ${{ vars.TBT_TOP_MIN_PICKS_OWNER_APPROVED == 'true' && vars.TBT_TOP_MIN_PICKS || '' }}
@@ -1182,6 +1182,13 @@ jobs:
         shell: bash
         run: python scripts/cdb_global_writer_lock.py release --if-held
 
+      - name: Save private quota observations
+        if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample
       - name: Archive private TennisAPI usage
         if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
         continue-on-error: true
@@ -1723,6 +1730,13 @@ jobs:
             -f mode=deploy-current -f max_requests=1
           echo "Queued no-provider deploy-current for refreshed player assets."
 
+      - name: Save private quota observations
+        if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample
       - name: Archive private TennisAPI usage
         if: ${{ always() && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' }}
         continue-on-error: true

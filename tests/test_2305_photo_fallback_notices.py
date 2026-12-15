@@ -27,3 +27,8 @@ def test_offer_fallback_notices_have_no_trailing_period():
     for line in APP.splitlines():
         if "offerUx('no" in line or "offerUx('unavailable'" in line:
             assert ".'" not in line.split("offerUx(", 1)[1], line
+
+
+def test_provider_placeholder_detected_on_load():
+    body = APP.split("function handleAssetImageLoad", 1)[1][:600]
+    assert "isPlaceholderPortrait(img)" in body and "using-fallback" in body

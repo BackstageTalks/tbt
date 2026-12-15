@@ -101,6 +101,7 @@ def main():
                 r = client.get(n.API + "/sports/tennis/odds",
                                headers={"X-API-Key": keys[k], "Accept": "application/json",
                                         "Accept-Encoding": "gzip"})
+                n.observe_quota("prop" + k, r)
                 ok = r.status_code == 200
                 if "X-Daily-Remaining" in r.headers:
                     left[k] = int(r.headers["X-Daily-Remaining"])

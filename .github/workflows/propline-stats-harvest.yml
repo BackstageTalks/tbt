@@ -48,9 +48,18 @@ jobs:
           python -m unittest discover -s tests -p 'test_propline_nightly_cdb.py' -v
       - name: Harvest player logs on supplemental keys
         env:
+          BLINQ_QUOTA_SAMPLE: "1"
           HARVEST_MAX: ${{ inputs.max_requests || 4000 }}
         run: python scripts/propline_stats_harvest.py --reports reports-harvest --max-requests "$HARVEST_MAX"
       - name: Strict exact-link NULL-only CDB import with persisted readback
         run: python scripts/propline_nightly_cdb.py publish --reports reports-harvest --history-dir .cache/tbt/propline-harvest/publish/history
       - name: Commit fetch registry only after a successful import
         run: python scripts/propline_stats_harvest.py --commit-registry harvest-registry.json
+
+      - name: Save private quota observations
+        if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample

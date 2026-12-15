@@ -11,19 +11,18 @@ CSS = (ROOT / "web" / "blinq-app.css").read_text(encoding="utf-8")
 ASSETS = ROOT / "web" / "assets"
 LOADER = (ASSETS / "blinq-loader.webp").read_bytes()
 STATIC = (ASSETS / "blinq-loader-static.webp").read_bytes()
-GIF = (ASSETS / "blinq-loader.gif").read_bytes()
 
 
 def test_loader_is_dark_animated_webp_with_fallbacks_and_no_progress_track():
     assert '/assets/blinq-loader.webp' in INDEX
     assert '/assets/blinq-loader-static.webp' in INDEX
-    assert '/assets/blinq-loader.gif' in INDEX
+    assert '/assets/blinq-loader.gif' not in INDEX
     assert 'prefers-reduced-motion: reduce' in INDEX
     assert 'boot-tennis-track' not in INDEX
     assert LOADER[:4] == b'RIFF' and LOADER[8:12] == b'WEBP'
     assert b'ANIM' in LOADER[:4096]
     assert STATIC[:4] == b'RIFF' and STATIC[8:12] == b'WEBP'
-    assert GIF.startswith((b'GIF87a', b'GIF89a'))
+    assert b'ANIM' not in STATIC[:4096]
 
 def test_auth_login_hides_signup_only_telegram_field():
     assert 'id="nameLabel" hidden' in INDEX
@@ -46,7 +45,7 @@ def test_frontend_cache_bust_for_final_ui_pass():
     cache = str(cfg['asset_revision'])
     for asset in ('blinq-app.css','app.js'):
         assert f'/{asset}?v={cache}' in INDEX
-    for asset in ('blinq-loader.webp', 'blinq-loader-static.webp', 'blinq-loader.gif'):
+    for asset in ('blinq-loader.webp', 'blinq-loader-static.webp'):
         assert f'/assets/{asset}?v={cache}&p={PATCH_NUM}' in INDEX
 
 
@@ -55,7 +54,7 @@ def test_loader_current_is_compact_centered_and_without_duplicate_logo():
     assert 'aspect-ratio:704/410!important' in CSS
     assert 'background:#031314!important' in CSS
     assert 'class="blinq-loader-media"' in INDEX
-    assert 'src="/assets/blinq-loader.gif' in INDEX
+    assert 'src="/assets/blinq-loader.webp' in INDEX
     assert 'srcset="/assets/blinq-loader.webp' in INDEX
     assert 'srcset="/assets/blinq-loader-static.webp' in INDEX
     assert 'filter:none!important' in CSS
