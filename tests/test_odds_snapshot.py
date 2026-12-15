@@ -73,7 +73,7 @@ class SnapshotTest(unittest.TestCase):
         def fetch(url):
             urls.append(url)
             markets = set(parse_qs(urlsplit(url).query)["markets"][0].split(","))
-            self.assertEqual(markets, PROP_MARKETS)
+            self.assertEqual(markets, PROP_MARKETS | {"h2h"})
             if "/events/" in url:
                 return prop_event(int(url.split("/events/")[1].split("/")[0])), 900
             return [prop_event(i) for i in range(1, 81)], 900
@@ -91,8 +91,9 @@ class SnapshotTest(unittest.TestCase):
         self.assertTrue(any(r["market"] == "first_set_winner" for r in rapid))
         self.assertTrue(any(r["market"] == "total_games" and r["line"] == 22.5 for r in rapid))
         self.assertTrue(all(r["bookmaker"] is None for r in rapid))
-        self.assertTrue(all(r["market"] in PROP_MARKETS for r in prop))
-        self.assertEqual(len(prop), 160)  # bulk/detail duplicates, fixed clock
+        self.assertTrue(all(r["market"] in PROP_MARKETS | {"h2h"} for r in prop))
+        self.assertEqual(len([r for r in prop if r["market"] != "h2h"]), 160)  # bulk/detail duplicates, fixed clock
+        self.assertEqual(len([r for r in prop if r["market"] == "h2h"]), 80)   # secondary, provider-tagged
         self.assertTrue(all(r["odds"] == 1.666667 for r in prop))
 
     def test_positive_primary_market_evidence_removes_prop_market(self):
@@ -105,13 +106,16 @@ class SnapshotTest(unittest.TestCase):
         self.assertNotIn("total_sets", [r["market"] for r in report["rows"]])
         self.assertIn("total_sets", report["rapidapi"]["blocked_prop"])
 
-    def test_primary_error_does_not_trigger_prop_fallback(self):
-        def forbidden(url):
-            self.fail("must not request PropLine")
-        report = collect(slot_start(NOW), FakeRapid(failure=True), forbidden, lambda: NOW)
+    def test_primary_error_still_captures_tagged_propline(self):
+        # Owner 2026-12-15: a RapidAPI failure keeps the PropLine capture;
+        # every such row stays provider="propline", never primary evidence.
+        def fetch(url):
+            return [prop_event()], 900
+        report = collect(slot_start(NOW), FakeRapid(failure=True), fetch, lambda: NOW)
         self.assertEqual(report["rapidapi"]["requests"], 1)
-        self.assertEqual(report["propline"]["requests"], 0)
-        self.assertEqual(report["propline"]["diagnostics"]["skipped"], "primary_error")
+        self.assertGreaterEqual(report["propline"]["requests"], 1)
+        self.assertEqual(report["propline"]["diagnostics"]["primary_error"], report["rapidapi"]["error"])
+        self.assertTrue(all(r["provider"] == "propline" for r in report["rows"]))
 
     def test_propline_reserve_and_hour_and_no_retry_on_failure(self):
         calls = []
