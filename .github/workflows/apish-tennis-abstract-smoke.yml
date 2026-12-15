@@ -1,0 +1,166 @@
+name: API.SH Tennis Abstract smoke
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Auth (zero credits) or sample (up to 3 free credits)
+        type: choice
+        default: auth
+        options: [auth, sample]
+      free_only_confirmed:
+        description: Confirm 3+ free credits, no paid balance or auto top-up, no concurrent spending
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: apish-tennis-abstract-smoke
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check authentication and optionally sample bilateral stats
+        shell: bash
+        env:
+          APISH_KEY: ${{ secrets.ASH }}
+          PROBE_MODE: ${{ inputs.mode }}
+          FREE_ONLY_CONFIRMED: ${{ inputs.free_only_confirmed }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from collections import Counter
+          from urllib.error import HTTPError, URLError
+          from urllib.parse import urlencode
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+          
+          BASE = "https://api.api.sh"
+          FIELDS = (
+              "aces", "double_faults", "serve_points", "first_serves_in",
+              "first_serve_points_won", "second_serve_points_won", "service_games",
+              "break_points_saved", "break_points_faced",
+          )
+          SAMPLES = (
+              ("challenger_atp", "ViliusGaubas", "atp", "challenger"),
+              ("itf_atp", "MikaBrunold", "atp", "itf"),
+              ("itf_wta", "KatieSwan", "wta", "itf"),
+          )
+          
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          
+          class ProbeError(Exception):
+              pass
+          
+          def fetch(key, path, params=None):
+              if path not in ("/v1/account", "/tennisabstract/v1/matches"):
+                  raise ProbeError("unexpected_route")
+              url = BASE + path + ("?" + urlencode(params) if params else "")
+              request = Request(url, headers={"x-api-key": key, "Accept": "application/json"})
+              try:
+                  with build_opener(NoRedirect()).open(request, timeout=40) as response:
+                      data = response.read(2_000_001)
+                  if len(data) > 2_000_000:
+                      raise ProbeError("response_too_large")
+                  payload = json.loads(data)
+              except HTTPError as exc:
+                  raise ProbeError("HTTP_%d" % exc.code) from None
+              except (URLError, OSError, UnicodeError, ValueError):
+                  raise ProbeError("network_or_json_error") from None
+              if not isinstance(payload, dict) or payload.get("success") is False:
+                  raise ProbeError("unexpected_response")
+              return payload
+          
+          def count(value):
+              return type(value) is int and value >= 0
+          
+          def valid(side):
+              if not isinstance(side, dict):
+                  return False
+              if not all(count(side.get(f)) for f in FIELDS):
+                  return False
+              s, f = side["serve_points"], side["first_serves_in"]
+              return (
+                  s > 0 and f <= s and side["aces"] <= s
+                  and side["double_faults"] <= s - f
+                  and side["first_serve_points_won"] <= f
+                  and side["second_serve_points_won"] <= s - f
+                  and side["break_points_saved"] <= side["break_points_faced"] <= s
+              )
+          
+          def summarize(payload, slug, tour, level):
+              player = payload.get("player")
+              if not isinstance(player, dict) or player.get("slug") != slug or player.get("tour") != tour:
+                  raise ProbeError("unexpected_player")
+              filters = payload.get("applied_filters")
+              matches = payload.get("matches")
+              if not isinstance(filters, dict) or filters.get("level") != level:
+                  raise ProbeError("unexpected_level_filter")
+              if not isinstance(matches, list) or len(matches) > 500:
+                  raise ProbeError("unexpected_matches_list")
+              if type(payload.get("credits_used")) is not int or payload["credits_used"] not in (0, 1):
+                  raise ProbeError("unexpected_credit_receipt")
+              seen, pair, full, stats = set(), 0, 0, Counter()
+              year_rows, year_full = Counter(), Counter()
+              for row in matches:
+                  if not isinstance(row, dict):
+                      continue
+                  item = row.get("match_id")
+                  if not isinstance(item, str) or not item or item in seen:
+                      continue
+                  seen.add(item)
+                  year = str(row.get("date") or "")[:4]
+                  year = year if year.isascii() and year.isdigit() and len(year) == 4 else "unknown"
+                  year_rows[year] += 1
+                  a, b = row.get("stats"), row.get("opponent_stats")
+                  if not isinstance(a, dict) or not isinstance(b, dict):
+                      continue
+                  pair += 1
+                  complete = valid(a) and valid(b)
+                  full += int(complete)
+                  year_full[year] += int(complete)
+                  for f in FIELDS:
+                      stats[f] += int(count(a.get(f)) and count(b.get(f)))
+              return {
+                  "rows_on_page": len(matches), "unique_ids": len(seen),
+                  "both_stats_objects": pair, "both_complete_and_valid": full,
+                  "both_counts_by_field": {f: stats[f] for f in FIELDS},
+                  "complete_of_rows_by_year": {
+                      y: "%d/%d" % (year_full[y], year_rows[y]) for y in sorted(year_rows)
+                  },
+                  "has_next_page": payload.get("next_offset") is not None,
+                  "credits_used": payload["credits_used"],
+              }
+          
+          def main():
+              key = os.environ.get("APISH_KEY", "")
+              if not key:
+                  raise ProbeError("ASH_missing")
+              mode = os.environ.get("PROBE_MODE", "auth")
+              if mode not in ("auth", "sample"):
+                  raise ProbeError("invalid_mode")
+              fetch(key, "/v1/account")
+              print("account_auth=ok; credit_cost=0", flush=True)
+              if mode == "auth":
+                  return
+              if os.environ.get("FREE_ONLY_CONFIRMED") != "true":
+                  raise ProbeError("free_only_confirmation_required")
+              for label, slug, tour, level in SAMPLES:
+                  try:
+                      params = {"player": slug, "tour": tour, "level": level, "limit": 500, "raw": 0}
+                      if tour == "wta":
+                          params["career"] = "true"
+                      payload = fetch(key, "/tennisabstract/v1/matches", params)
+                      print(label + " " + json.dumps(summarize(payload, slug, tour, level)), flush=True)
+                  except ProbeError as exc:
+                      raise ProbeError(label + ": " + str(exc)) from None
+          
+          if __name__ == "__main__":
+              try:
+                  main()
+              except ProbeError as exc:
+                  raise SystemExit("APISH smoke: " + str(exc)) from None
+          PY
