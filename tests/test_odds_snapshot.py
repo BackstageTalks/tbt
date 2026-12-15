@@ -176,12 +176,34 @@ class CoverageTest(unittest.TestCase):
             self.assertEqual(bool(result), reason == "name_only")
             self.assertEqual(diagnostics[reason], 1)
 
-    def test_missing_first_across_rotation_boundaries(self):
-        from odds_snapshot import detail_order
+    def test_bounded_missing_probes_then_covered_events(self):
+        from odds_snapshot import detail_order, MISSING_PROBES
+        ids = {str(i) for i in range(1, 41)}
+        covered = {str(i) for i in range(1, 21)}
+        probed, detailed = set(), set()
         for offset in range(50):
-            order = list(detail_order({"1", "2", "3", "4"}, {"1", "3"},
-                                      NOW + timedelta(minutes=30 * offset), 1))
-            self.assertEqual(set(order[:2]), {"2", "4"})
+            order = list(detail_order(ids, covered, NOW + timedelta(minutes=30 * offset)))
+            self.assertEqual(set(order), ids)
+            self.assertEqual(len(order), len(ids))
+            self.assertFalse(set(order[:MISSING_PROBES]) & covered)
+            self.assertLessEqual(set(order[MISSING_PROBES:16]), covered)
+            probed.update(order[:MISSING_PROBES])
+            detailed.update(order[MISSING_PROBES:16])
+        self.assertEqual(probed, ids - covered)
+        self.assertEqual(detailed, covered)
+        self.assertEqual(len(list(detail_order({"1"}, set(), NOW))), 1)
+        self.assertEqual(list(detail_order(set(), set(), NOW)), [])
+
+    def test_tier_coverage_is_aggregate_only(self):
+        from odds_snapshot import collect_rapid, tier_label
+        self.assertEqual(tier_label(785, {"tournament": {"name": "ITF M15 Singapore 5 Men"}}), "M15")
+        self.assertEqual(tier_label(3, {}), "category_3")
+        client = FakeRapid(n=2)
+        client.events[0]["tournament"] = {"name": "ITF W15 X"}
+        client.events_with_odds_for_status_day = lambda day: {"odds": {"1": market()}}
+        tiers = collect_rapid(NOW, client, lambda: NOW)["diagnostics"]["coverage_by_tier"]
+        self.assertEqual(tiers["W15"], [1, 1])
+        self.assertEqual(sum(t[0] for t in tiers.values()), 2)
 
     def test_recovery_and_bulk_errors(self):
         from odds_snapshot import collect_rapid
@@ -229,37 +251,80 @@ class DetailFailureTest(unittest.TestCase):
                 self.assertEqual(calls[0] == calls[1], bool(retry))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-class LockWaitTest(unittest.TestCase):
-    def test_wait_then_verify_before_create_and_release(self):
+class CreateOnlyArchiveTest(unittest.TestCase):
+    def run_put(self, replies, existing):
+        """replies: PUT results, existing: path lookups after each PUT."""
         from unittest.mock import patch
         import odds_snapshot as s
-        import cdb_global_writer_lock as lock
-        events = []
+        calls = []
 
-        def acquire(repo, state, **kwargs):
-            self.assertEqual(kwargs, dict(wait_seconds=600, interval_seconds=10))
-            state.touch()
-            events.append("owned")
+        def run(command, **kwargs):
+            calls.append(kwargs["input"])
+            return replies.pop(0)
 
-        with (patch.object(lock, "acquire", acquire),
-              patch.object(lock, "verify", lambda *_: events.append("verify")),
-              patch.object(lock, "release", lambda *_: events.append("release")),
-              patch.object(s, "put_new", lambda *_: events.append("create"))):
-            s.locked_put(s.DATA_REPOSITORY, "data/odds-snapshot/v1/test", b"")
-        self.assertEqual(events, ["owned", "verify", "create", "release"])
+        with (patch.object(s.subprocess, "run", run), patch.object(s.time, "sleep"),
+              patch.object(s, "remote_sha", lambda *_: existing.pop(0))):
+            try:
+                return s.put_new(s.DATA_REPOSITORY, "data/odds-snapshot/v1/test", b"x"), calls
+            except RuntimeError as exc:
+                return str(exc), calls
+
+    @staticmethod
+    def reply(code=0, out="", err=""):
+        from types import SimpleNamespace
+        return SimpleNamespace(returncode=code, stdout=out, stderr=err)
+
+    def test_conflict_retries_then_reads_back(self):
+        import hashlib
+        import json
+        sha = hashlib.sha1(b"blob 1\0x").hexdigest()
+        good = self.reply(out=json.dumps({"content": {"sha": sha}}))
+        result, calls = self.run_put(
+            [self.reply(1, err="gh: (HTTP 409)"), good], [self.reply(1), self.reply(out=sha)])
+        self.assertIs(result, True)
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn('"sha"', calls[0])
+
+    def test_existing_path_is_never_replaced(self):
+        result, calls = self.run_put([self.reply(1, err="gh: (HTTP 422)")], [self.reply(out="old")])
+        self.assertIs(result, False)
+        self.assertEqual(len(calls), 1)
+
+    def test_authorization_failure_is_not_retried(self):
+        result, calls = self.run_put([self.reply(1, err="gh: (HTTP 403)")], [self.reply(1)])
+        self.assertEqual(result, "Private archive create failed")
+        self.assertEqual(len(calls), 1)
+
+    def test_persistent_conflict_is_bounded(self):
+        from odds_snapshot import PUT_ATTEMPTS
+        result, calls = self.run_put([self.reply(1, err="(HTTP 409)")] * PUT_ATTEMPTS,
+                                     [self.reply(1)] * PUT_ATTEMPTS)
+        self.assertEqual(result, "Private archive create failed")
+        self.assertEqual(len(calls), PUT_ATTEMPTS)
 
 
-    def test_reserved_slot_has_shorter_wait(self):
+class ScheduleRetryTest(unittest.TestCase):
+    def test_one_transient_failure_keeps_the_capture(self):
         from unittest.mock import patch
-        import odds_snapshot as s
-        with patch("cdb_global_writer_lock.acquire", side_effect=RuntimeError("busy")) as acquire:
-            with self.assertRaisesRegex(RuntimeError, "busy"):
-                s.locked_put(s.DATA_REPOSITORY, "slot.reserved", b"")
-            self.assertEqual(acquire.call_args.kwargs["wait_seconds"], 180)
+        from odds_snapshot import collect_rapid
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "api"), *sys.path]):
+            from tbt.errors import ProviderError
+        for code, failures, fatal in [(503, 1, False), (503, 2, True), (429, 1, True)]:
+            client = FakeRapid(n=3)
+            original, left = client.category_events, [failures]
+
+            def events(category, day):
+                if left[0]:
+                    left[0] -= 1
+                    client.hit()
+                    raise ProviderError(f"RapidAPI HTTP {code} for private")
+                return original(category, day)
+
+            client.category_events = events
+            with patch("odds_snapshot.time.sleep"):
+                report = collect_rapid(NOW, client, lambda: NOW)
+            self.assertEqual(bool(report["error"]), fatal, (code, failures))
+            self.assertLessEqual(client.request_count, MAX_RAPID_CALLS)
 
 
 class DetailDiagnosticsTest(unittest.TestCase):
@@ -272,3 +337,7 @@ class DetailDiagnosticsTest(unittest.TestCase):
         for reason in ("empty_response", "suspended_or_live", "provider_error_body"):
             self.assertEqual(diagnostics["detail_" + reason], 1)
         self.assertEqual(diagnostics["bulk_pairs_0_6h"], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

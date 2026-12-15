@@ -35,6 +35,8 @@ PROP_MARKETS = frozenset(("player_aces", "total_aces", "total_sets",
                           "player_double_faults", "spreads"))
 MAX_RAPID_CALLS = 40  # <= 1,960 per any rolling 24h, <= 2,000 cap
 MAX_PROP_CALLS = 16   # <= 400 per any rolling 24h (even 25 hourly buckets)
+MISSING_PROBES = 2    # details for events absent from the bulk board (see detail_order)
+PUT_ATTEMPTS = 6
 DATA_REPOSITORY = "BackstageTalks/tbt-data"
 
 
@@ -99,6 +101,14 @@ def rapid_identity(raw):
     if not hid or not aid or hid == aid or not home or not away:
         return None
     return (eid, start, hid, aid, home, away)
+
+
+def tier_label(category, event):
+    """Aggregate label only: ITF prize tier from the event name, else category."""
+    tournament = event.get("tournament")
+    name = str(tournament.get("name") or "") if isinstance(tournament, dict) else ""
+    match = re.search(r"\b([MW])(15|25|35|50|75|100)\b", name)
+    return match[0] if match else "category_" + str(category)
 
 
 def days_in_window(slot):
@@ -215,13 +225,22 @@ def rapid_rows(market, identity, captured, route):
     return rows
 
 
-def detail_order(identities, winners, slot, room):
-    """Rotate independently so covered events never displace missing pairs."""
-    for group in (set(identities) - winners, winners):
-        if group:
-            ids = sorted(group, key=int)
-            offset = int(slot.timestamp() // 1800) * max(1, room) % len(ids)
-            yield from ids[offset:] + ids[:offset]
+def detail_order(identities, winners, slot, probes=MISSING_PROBES):
+    """Covered events first (rotating), after a few probes of missing ones.
+
+    On 13-15 Dec 2026 about 1,300 details for events absent from the bulk board
+    recovered one winner pair: the provider simply had no market yet. Covered
+    events are where first-set, total-games and tie-break prices exist.
+    """
+    def rotated(group, step):
+        ids = sorted(group, key=int)
+        offset = int(slot.timestamp() // 1800) * max(1, step) % len(ids) if ids else 0
+        return ids[offset:] + ids[:offset]
+
+    missing = rotated(set(identities) - winners, probes)
+    yield from missing[:probes]
+    yield from rotated(winners, MAX_RAPID_CALLS // 3)
+    yield from missing[probes:]
 
 
 def resolve_schedule(records, slot, diagnostics):
@@ -291,9 +310,25 @@ def detail_request(request, client, eid, diagnostics, can_retry):
                 raise
 
 
+def schedule_request(request, client, category, day, diagnostics):
+    """One retry: a single transient failure must not discard the whole capture."""
+    for attempt in range(2):
+        try:
+            return request(client.category_events, category, day)
+        except Exception as exc:
+            text = str(exc)
+            if (attempt or type(exc).__name__ != "ProviderError"
+                    or not (re.match(r"RapidAPI HTTP (500|502|503|504) for ", text)
+                            or text.startswith("RapidAPI request failed:"))):
+                raise
+            diagnostics["schedule_retries"] += 1
+            time.sleep(1)
+
+
 def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
     """Use only the existing guarded client; bulk winners before bounded details."""
     rows, records, blocked_prop = [], [], set()
+    tiers = {}
     diagnostics = Counter()
     client.request_limit = MAX_RAPID_CALLS
     client.retry_attempts = 1
@@ -313,7 +348,7 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
         # start time/players. Enumerate the documented stable categories.
         for day in days:
             for category in CATEGORIES:
-                events, observed = request(client.category_events, category, day)
+                events, observed = schedule_request(request, client, category, day, diagnostics)
                 for raw in events:
                     if not isinstance(raw, dict):
                         continue
@@ -321,6 +356,9 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
                     if not isinstance(event, dict):
                         continue
                     records.append(event)
+                    eid = native_id(event.get("id"))
+                    if eid:
+                        tiers[eid] = tier_label(category, event)
         identities = resolve_schedule(records, slot, diagnostics)
         bulk_seen = set()
         bulk_down = set()
@@ -348,11 +386,16 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
                 if found:
                     rows.extend(found)
                     winners.add(eid)
+        coverage = {}
         for eid, identity in identities.items():
             hours = (identity[1] - slot).total_seconds() / 3600
             band = "0_6h" if hours <= 6 else "6_24h" if hours <= 24 else "24_48h"
             diagnostics["scheduled_" + band] += 1
             diagnostics["bulk_pairs_" + band] += int(eid in winners)
+            tier = coverage.setdefault(tiers.get(eid, "other"), [0, 0])
+            tier[0] += 1
+            tier[1] += int(eid in winners)
+        diagnostics["coverage_by_tier"] = coverage  # [scheduled, with winner pair]
         diagnostics["bulk_winner_events"] = len(winners)
         diagnostics["bulk_unavailable_dates"] = sorted(bulk_down)
         diagnostics["bulk_unusable_pair"] = len(bulk_seen - winners)
@@ -361,7 +404,7 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
         detail_limit = min(MAX_RAPID_CALLS, client.request_count + len(identities))
         requested = set()
         recovered = set()
-        order = detail_order(identities, winners, slot, room)
+        order = detail_order(identities, winners, slot)
         if pending is not None and offer:
             from timed_odds import targets
             capacity = min(room, len(identities))
@@ -557,43 +600,28 @@ def put_new(repo, path, data):
     if repo != DATA_REPOSITORY or not path.startswith("data/odds-snapshot/v1/"):
         raise ValueError("Private append-only archive target required")
     endpoint = "repos/" + repo + "/contents/" + path
-    payload = dict(message="Append odds snapshot " + path,
-                   content=base64.b64encode(data).decode())
-    result = subprocess.run(["gh", "api", "--method", "PUT", endpoint, "--input", "-"],
-                            input=json.dumps(payload), text=True, capture_output=True, timeout=40)
+    body = json.dumps(dict(message="Append odds snapshot " + path,
+                           content=base64.b64encode(data).decode()))
     expected = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
-    existing = remote_sha(repo, path)
-    if result.returncode:
+    for attempt in range(PUT_ATTEMPTS):
+        # No "sha" in the body: GitHub itself refuses to replace an existing path.
+        result = subprocess.run(["gh", "api", "--method", "PUT", endpoint, "--input", "-"],
+                                input=body, text=True, capture_output=True, timeout=40)
+        existing = remote_sha(repo, path)
+        if not result.returncode:
+            if (json.loads(result.stdout)["content"]["sha"] != expected
+                    or existing.returncode or existing.stdout.strip() != expected):
+                raise RuntimeError("Private archive independent readback mismatch")
+            return True
         # A confirmed immutable existing file prevents another paid attempt.
         if existing.returncode == 0 and existing.stdout.strip():
             return False
-        raise RuntimeError("Private archive create failed")
-    if (json.loads(result.stdout)["content"]["sha"] != expected
-            or existing.returncode or existing.stdout.strip() != expected):
-        raise RuntimeError("Private archive independent readback mismatch")
-    return True
-
-
-def locked_put(repo, path, data):
-    # Use the existing cross-repo lock for the short archive transaction only;
-    # never hold it while waiting for provider responses.
-    from cdb_global_writer_lock import acquire, verify, release
-    with tempfile.TemporaryDirectory() as tmp:
-        state = Path(tmp) / "writer.json"
-        try:
-            # A private import may hold the shared writer across several ticks.
-            # Wait only for lock ownership, never retry a provider request.
-            wait = 180 if path.endswith(".reserved") else 600
-            started = time.monotonic()
-            acquire(repo, state, wait_seconds=wait, interval_seconds=10)
-            elapsed = time.monotonic() - started
-            if elapsed >= 10:
-                print(f"CDB writer acquired after {elapsed:.0f}s")
-            verify(repo, state)
-            return put_new(repo, path, data)
-        finally:
-            if state.exists():
-                release(repo, state)
+        # Another commit moved main, or a transient GitHub failure. Nothing was
+        # stored, so repeating the create-only request is safe.
+        if (not re.search(r"HTTP (409|500|502|503|504)\b", result.stderr or "")
+                or attempt == PUT_ATTEMPTS - 1):
+            raise RuntimeError("Private archive create failed")
+        time.sleep(2 ** attempt)
 
 
 def main():
@@ -614,7 +642,7 @@ def main():
             print("Already captured")
             return
         raise RuntimeError("Previously reserved slot is incomplete; no paid retry")
-    if not locked_put(repo, root + ".reserved", slot.isoformat().encode()):
+    if not put_new(repo, root + ".reserved", slot.isoformat().encode()):
         raise RuntimeError("Slot already reserved; no paid retry")
     if not slot_open(slot, current_time()):
         raise RuntimeError("Slot closed after reservation; no provider requests")
@@ -649,7 +677,7 @@ def main():
             except Exception as exc:
                 print("::warning::Incomplete HTTP diagnostics: " + type(exc).__name__)
         payload = gzip.compress(json.dumps(report, separators=(",", ":"), allow_nan=False).encode(), mtime=0)
-        if not locked_put(repo, root + ".json.gz", payload):
+        if not put_new(repo, root + ".json.gz", payload):
             raise RuntimeError("Unexpected existing capture")
         if pending and not report["rapidapi"]["error"]:
             serve(slot, pending, client, root, repo)

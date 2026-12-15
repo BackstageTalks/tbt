@@ -174,7 +174,7 @@ def boards(first, last, cache):
 
 
 def capture(due, lead, batch, cache):
-    from odds_snapshot import DATA_REPOSITORY, remote_sha, locked_put
+    from odds_snapshot import DATA_REPOSITORY, remote_sha, put_new
     start = due + timedelta(minutes=lead) if lead else due - timedelta(minutes=35)
     target = start - timedelta(minutes=lead)
     fingerprint = hashlib.sha256("".join(sorted(batch)).encode()).hexdigest()[:20]
@@ -200,7 +200,7 @@ def capture(due, lead, batch, cache):
             record["checkpoints"] = [receipt(key, r, x, minutes, quotes, now) for minutes in (10, 2)]
     raw = gzip.compress(json.dumps(dict(schema=2, board_commit=sha, rows=rows),
                                    allow_nan=False, separators=(",", ":")).encode(), mtime=0)
-    if locked_put(DATA_REPOSITORY, path, raw):
+    if put_new(DATA_REPOSITORY, path, raw):
         print(json.dumps({"clv_rows": len(rows), "lead_minutes": lead,
                           "observed": sum(r["clv_pct"] is not None for r in rows)}))
 
