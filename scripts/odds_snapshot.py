@@ -34,7 +34,7 @@ CATEGORIES = (3, 6, 72, 785, 213, 871, -100)
 PROP_MARKETS = frozenset(("player_aces", "total_aces", "total_sets",
                           "player_double_faults", "spreads"))
 MAX_RAPID_CALLS = 40  # <= 1,960 per any rolling 24h, <= 2,000 cap
-MAX_PROP_CALLS = 1    # one board per hour carries every market, see collect_prop
+MAX_PROP_CALLS = 1    # boards per hour; failover may try up to 7 accounts for it
 MISSING_PROBES = 2    # details for events absent from the bulk board (see detail_order)
 PUT_ATTEMPTS = 6
 DATA_REPOSITORY = "BackstageTalks/tbt-data"
@@ -540,6 +540,7 @@ def pooled_fetch(env=None, fetch=_fetch_url, clock=current_time):
         for suffix, key in pool:
             if not key:
                 continue
+            call.attempts += 1
             try:
                 return fetch(url, key=key, observe=lambda r, s=suffix: observe("prop" + s, r))
             except RuntimeError as exc:
@@ -547,6 +548,7 @@ def pooled_fetch(env=None, fetch=_fetch_url, clock=current_time):
                     raise
                 stop = exc
         raise stop
+    call.attempts = 0
     return call
 
 
@@ -564,7 +566,11 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
         if result["requests"] >= MAX_PROP_CALLS or not prop_slot(slot, clock()):
             raise RuntimeError("prop_slot_or_budget_closed")
         result["requests"] += 1  # includes all failed billable attempts
-        payload, left = fetch(url)
+        try:
+            payload, left = fetch(url)
+        finally:
+            # One board may need several accounts; report every real request.
+            result["requests"] = max(result["requests"], getattr(fetch, "attempts", 0))
         if type(left) is not int or left < 0:
             raise RuntimeError("prop_invalid_quota")
         result["remaining"] = left

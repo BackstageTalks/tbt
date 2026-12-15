@@ -339,6 +339,17 @@ class PropPoolTest(unittest.TestCase):
         stop["main"] = RuntimeError("prop_line_daily_reserve_reached")
         self.assertEqual(self.call(stop)[0], "prop_line_daily_reserve_reached")
 
+    def test_report_counts_every_account_attempt(self):
+        from odds_snapshot import pooled_fetch
+
+        def fetch(url, *, key, observe):
+            if key != "main":
+                raise RuntimeError("prop_line_http_429")
+            return [prop_event()], 900
+        r = collect_prop(slot_start(NOW), fetch=pooled_fetch(self.ENV, fetch, lambda: NOW), clock=lambda: NOW)
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["requests"], 4)
+
     def test_outage_does_not_burn_other_keys(self):
         down = {k: RuntimeError("prop_line_http_503") for k in "bml"}
         result, used = self.call(down)
