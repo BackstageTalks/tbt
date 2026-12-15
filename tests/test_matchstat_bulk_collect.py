@@ -229,3 +229,31 @@ def test_workflow_passes_every_key():
     text = pathlib.Path(".github/workflows/matchstat-bulk-collect.yml").read_text()
     for name in m.KEY_ENVS[1:]:
         assert f"{name}: ${{{{ secrets.{name} }}}}" in text
+
+
+def test_matchstat_daily_cap_is_50_per_key():
+    daily = pathlib.Path(".github/workflows/matchstat-daily.yml").read_text()
+    bulk = pathlib.Path(".github/workflows/matchstat-bulk-collect.yml").read_text()
+    assert "-f max_requests=50 " in daily
+    assert "default: '50'" in bulk
+
+
+def test_fifty_call_cap_and_existing_reserve():
+    import pytest
+    # The per-key ceiling cannot be exceeded, even if the quota header is high.
+    clients = [client([R(200, {}, "99")] * 50, cap=50) for _ in range(5)]
+    pool = m.KeyPool((str(i), c) for i, c in enumerate(clients))
+    for _ in range(250):
+        pool.get("x", "/a")
+    with pytest.raises(m.Stop, match="all_keys_stopped"):
+        pool.get("x", "/a")
+    assert pool.attempts == 250
+    assert all(c.attempts == 50 for c in clients)
+
+    # A full 50-call subscription with the existing one-call reserve stops at 49.
+    guarded = client([R(200, {}, str(n)) for n in range(49, 0, -1)], cap=50)
+    for _ in range(49):
+        guarded.get("x", "/a")
+    with pytest.raises(m.Stop, match="provider_remaining_reached"):
+        guarded.get("x", "/a")
+    assert guarded.attempts == 49 and guarded.remaining == 1
