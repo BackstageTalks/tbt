@@ -21,8 +21,8 @@ class Flatten(unittest.TestCase):
     def test_quotes(self):
         meta, flat = s.quotes(PAYLOAD)
         self.assertEqual(meta["e1"]["tour"], "ATP")
-        self.assertEqual(flat[("e1", "dk", "h2h", "A", None)], -150)
-        self.assertEqual(flat[("e1", "dk", "totals", "Over", "2.5")], 110)
+        self.assertEqual(flat[("e1", "dk", "h2h", "A", None, None)], -150)
+        self.assertEqual(flat[("e1", "dk", "totals", "Over", "2.5", None)], 110)
         self.assertEqual(len(flat), 3)
 
     def test_wrapped_and_bad(self):
@@ -46,8 +46,9 @@ class Hourly(unittest.TestCase):
         def sleep(seconds):
             clock[0] += timedelta(seconds=seconds)
 
-        def get(url, headers):
+        def get(url, headers, params):
             self.assertEqual(url, s.n.API + "/sports/tennis/odds")
+            self.assertEqual(params["markets"].split(","), list(s.MARKETS))
             self.assertFalse(s.reset_window(clock[0]))
             self.assertNotEqual(headers["X-API-Key"], "primary")
             i = len(calls)
@@ -81,6 +82,23 @@ class Hourly(unittest.TestCase):
             self.assertEqual(len(data["base"]), 3)
             self.assertEqual(data["changes"], [])
             self.assertEqual(data["base"][0][-1], (self.START + timedelta(seconds=1)).isoformat())
+
+    def test_both_players_props_are_kept_and_winner_reader_is_unchanged(self):
+        from tbt.services.propline_movement import build_series
+        props = copy.deepcopy(PAYLOAD)
+        props[0]["bookmakers"][0]["markets"].append({"key": "player_aces", "outcomes": [
+            {"name": "4+ Aces", "description": "A", "price": 1.5},
+            {"name": "4+ Aces", "description": "B", "price": 2.5}]})
+        moved = copy.deepcopy(props)
+        moved[0]["bookmakers"][0]["markets"][-1]["outcomes"][1]["price"] = 2.7
+        _, data = self.simulate("--snapshots", "2", replies=[(200, 800, props), (200, 800, moved)])
+        aces = [r for r in data["base"] if r[2] == "player_aces"]
+        self.assertEqual([(r[3], r[5], r[7]) for r in aces], [("4+ Aces", 1.5, "A"), ("4+ Aces", 2.5, "B")])
+        self.assertEqual([(r[2], r[5], r[7]) for r in data["changes"]], [("player_aces", 2.7, "B")])
+        self.assertTrue(all(len(r) == 7 for r in data["base"] if r[2] == "h2h"))
+        _, plain = self.simulate("--snapshots", "2")
+        books = lambda d: build_series([d])["e1"]["books"]
+        self.assertEqual(books(data), books(plain))
 
     def test_reset_skip_resume_and_no_cross_day(self):
         before, _ = self.simulate(start=self.START.replace(hour=23))

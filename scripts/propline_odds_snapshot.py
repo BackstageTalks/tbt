@@ -1,6 +1,6 @@
 """Whole-tennis PropLine odds snapshots on the supplemental keys (B/M/K/D/L/BT).
 
-One ``GET /sports/tennis/odds`` returns game lines for every tennis event, so a
+One ``GET /sports/tennis/odds`` returns the MARKETS of every tennis event, so a
 snapshot every 2 minutes costs up to 720 requests/day before reset skips.
 One workflow run loops for about an hour and writes ONE gzip file to tbt-data:
 
@@ -19,6 +19,7 @@ import gzip
 import json
 import os
 import time
+from collections import Counter
 from datetime import timedelta
 
 import httpx
@@ -28,13 +29,21 @@ from odds_snapshot import ACCOUNT_STOPS, hourly_supplemental_keys
 from propline_stats_harvest import reset_window
 
 ROOT = "research/propline-odds-snapshots"
+# Without "markets" the provider returns match winner only. All of these together
+# are still one request. Handicaps are left out: large and not predicted.
+MARKETS = ("h2h", "player_aces", "player_double_faults", "total_aces",
+           "total_games", "total_sets", "totals")
 INTERVAL = 120
 MAX_SNAPSHOTS = 3600 // INTERVAL
 RESERVE = 50      # leave room for the night harvest on every key
 
 
 def quotes(payload):
-    """Flatten an /odds response into {(event, book, market, outcome, point): price}."""
+    """Flatten an /odds response into {(event, book, market, outcome, point, subject): price}.
+
+    ``subject`` is the player of a player market, otherwise None. Without it the
+    "4+ Aces" quotes of both opponents would overwrite each other.
+    """
     events = payload if isinstance(payload, list) else (
         payload.get("data") or payload.get("events") or payload.get("results") or [])
     meta, flat = {}, {}
@@ -51,9 +60,15 @@ def quotes(payload):
                     if o.get("price") is None:
                         continue
                     key = (eid, book, str(m.get("key")), str(o.get("name")),
-                           None if o.get("point") is None else str(o.get("point")))
+                           None if o.get("point") is None else str(o.get("point")),
+                           str(o["description"]) if o.get("description") and m.get("key") != "h2h" else None)
                     flat[key] = o.get("price")
     return meta, flat
+
+
+def row(quote, price, seen):
+    """Schema-1 row; readers use the first seven fields, a player is appended."""
+    return [*quote[:5], price, seen, *quote[5:]] if quote[5] else [*quote[:5], price, seen]
 
 
 def pick_key(keys, left):
@@ -112,7 +127,7 @@ def main():
                 break
             out["attempts"][k] = out["attempts"].get(k, 0) + 1
             try:
-                r = client.get(n.API + "/sports/tennis/odds",
+                r = client.get(n.API + "/sports/tennis/odds", params={"markets": ",".join(MARKETS)},
                                headers={"X-API-Key": keys[k], "Accept": "application/json",
                                         "Accept-Encoding": "gzip"})
                 n.observe_quota("prop" + k, r)
@@ -133,12 +148,12 @@ def main():
                 first = not out["base"]
                 for q, price in flat.items():
                     if first:
-                        out["base"].append([*q, price, seen])
+                        out["base"].append(row(q, price, seen))
                     elif last.get(q) != price:      # changed or (re)appeared
-                        out["changes"].append([*q, price, seen])
+                        out["changes"].append(row(q, price, seen))
                 if not first:
                     for q in last.keys() - flat.keys():
-                        out["changes"].append([*q, None, seen])   # quote withdrawn
+                        out["changes"].append(row(q, None, seen))   # quote withdrawn
                 last = flat   # compare with the previous successful state only
             print(json.dumps(out["snapshots"][-1]), flush=True)
     out["remaining"] = left
@@ -146,6 +161,7 @@ def main():
     archive_bytes = store(path, out) if any(s["ok"] for s in out["snapshots"]) else 0
     print(json.dumps({"path": path, "events": len(out["events"]), "base": len(out["base"]),
                       "changes": len(out["changes"]), "attempts": out["attempts"],
+                      "base_by_market": dict(Counter(q[2] for q in out["base"])),
                       "remaining": left, "archive_bytes": archive_bytes}), flush=True)
     if not any(s["ok"] for s in out["snapshots"]) and not all(
             s.get("skipped") for s in out["snapshots"]):

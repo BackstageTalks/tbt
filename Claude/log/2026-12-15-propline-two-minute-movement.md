@@ -28,3 +28,11 @@ Risk and rollback. Faster markets can produce more changes. Compare a full
 scheduled day with the baseline before accepting the size gate. If above 3x,
 pause via PROPL_SNAPSHOTS_DISABLED and review dictionary-coded quote IDs.
 Revert this PR to restore the previous cadence. No archive migration needed.
+
+Review addition (Claude, 16 Dec). The movement archive held match winner only,
+because the board call sent no `markets`: 937 of 937 events on 14-16 Dec had h2h
+and nothing else. The same single request now also asks for aces, double faults,
+sets and games. In the 20:00 UTC snapshot of 15 Dec the non-winner markets
+without handicaps added about 6 KB gzip to a 55 KB winner base. Player quotes
+carry the player as an eighth field so opponents no longer collide; the winner
+rows and their reader are unchanged. Totals/total_games volume is unmeasured.
