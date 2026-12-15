@@ -259,9 +259,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--previous-day", action="store_true")
     args = parser.parse_args()
+    snapshot_dispatch = (
+        os.getenv("GITHUB_EVENT_NAME") == "repository_dispatch"
+        and os.getenv("GITHUB_WORKFLOW_REF") ==
+        "BackstageTalks/tbt/.github/workflows/odds-snapshot.yml@refs/heads/main"
+        and os.getenv("GITHUB_JOB") == "capture"
+        and not args.previous_day
+    )
     if (os.getenv("GITHUB_REPOSITORY") != "BackstageTalks/tbt"
             or os.getenv("GITHUB_REF") != "refs/heads/main"
-            or os.getenv("GITHUB_EVENT_NAME") not in {"push", "workflow_dispatch", "workflow_run", "schedule"}):
+            or (not snapshot_dispatch and os.getenv("GITHUB_EVENT_NAME") not in
+                {"push", "workflow_dispatch", "workflow_run", "schedule"})):
         raise SystemExit("API usage: trusted main runs only")
     try:
         archive = PrivateArchive()
