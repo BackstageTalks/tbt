@@ -990,6 +990,20 @@ def private_insight_media(req):
         return response({"error": "media_unavailable"}, 503)
 
 
+@app.route(route="v1/internal/auth-init-stage", methods=["GET"])
+def internal_auth_init_stage(req):
+    """Worker-token only: allowlisted Firebase init failure category, no key data."""
+    if not _live_worker_token_ok(req):
+        return response({"error": "unauthorized"}, 401)
+    from tbt.services import auth as _auth
+    _auth.LAST_INIT_STAGE.clear()
+    try:
+        firebase_app(settings)
+        return response({"ready": True})
+    except AuthUnavailable:
+        return response({"ready": False, "stage": _auth.LAST_INIT_STAGE.get("stage", "not_configured")})
+
+
 @app.route(route="v1/auth/config", methods=["GET"])
 def auth_config(req):
     """Return public client auth metadata after validating Firebase Admin locally.
