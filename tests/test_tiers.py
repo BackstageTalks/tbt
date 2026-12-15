@@ -8,3 +8,13 @@ def test_tiers():
     assert tier_of({"tour": "atp", "tournament_id": 172137}) == "unclassified"
     assert tier_of({"tournament_level": "ATP", "tournament": "Paris"}) == "unclassified"
     assert tier_of({"is_doubles": True, "tournament_level": "WTA 125"}) == "doubles"
+
+
+def test_future_edition_uses_stable_unique_tournament():
+    from tbt.services.tiers import UNIQUE
+    uid = UNIQUE["ATP 500"][0]
+    row = {"tour": "atp", "tournament_level": "ATP",
+           "provider_context_json": {"tournament": {"id": 999999, "uniqueTournament": {"id": uid}}}}
+    assert tier_of(row) == "ATP 500"
+    row["provider_context_json"]["tournament"]["uniqueTournament"]["id"] = 1
+    assert tier_of(row) == "unclassified"
