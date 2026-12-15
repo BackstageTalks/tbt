@@ -1,0 +1,6 @@
+# 2026-12-15 — API.SH Tennis Abstract smoke probe
+
+- Change: manual-only, main-only Actions probe. Default auth mode sends one zero-credit account request using ASH. The optional fixed 2025 Challenger/ITF-M/ITF-W sample requires explicit free-only confirmation and makes at most three data calls without retries or pagination. Logs contain only fixed status codes and aggregated source-side coverage; no raw payload, key, account details, provider IDs, artifacts, or CDB access.
+- Before/after: no prior API.SH receipt and no live requests during preparation. Offline synthetic replay verifies missing-secret stop, free zero-credit path, explicit sample gate, three-call bound, per-cohort coverage, strict counts, deduplication and blocked redirects. This does not establish key validity, billing status, provider coverage or marginal CDB yield.
+- Risk: operator must verify three available free credits, no usable paid balance or auto top-up, and no competing usage before the optional sample. Leave auth mode selected if uncertain. No deployment, scheduler, model or CDB changes.
+- Rollback: revert this PR or disable the workflow in Actions. The auth and sample modes require an explicit manual dispatch.
