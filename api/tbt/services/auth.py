@@ -5,10 +5,22 @@ the identity layer.
 """
 from __future__ import annotations
 
+import logging
+
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 import time
 
+
+
+_LOG = logging.getLogger("blinq.auth")
+_INIT_STAGES = {"sdk_import", "certificate_parse", "sdk_initialize"}
+
+
+def _log_init_failure(stage: str) -> None:
+    """Server-side log of an allowlisted category only: no key data or exception text."""
+    if stage in _INIT_STAGES:
+        _LOG.warning("BLINQ_AUTH_INIT_FAILURE stage=%s", stage)
 
 
 class AuthUnavailable(RuntimeError):
@@ -60,6 +72,7 @@ def _firebase_modules():
         from firebase_admin import auth as firebase_auth
         from firebase_admin import credentials
     except ImportError as exc:  # pragma: no cover - production dependency guard
+        _log_init_failure("sdk_import")
         raise AuthUnavailable("Firebase Admin SDK is not installed") from exc
     return firebase_admin, firebase_auth, credentials
 
@@ -101,12 +114,17 @@ def firebase_app(cfg):
         }
         try:
             credential = credentials.Certificate(info)
+        except Exception as exc:  # key/config errors must not leak details
+            _log_init_failure("certificate_parse")
+            raise AuthUnavailable("Firebase authentication is not configured correctly") from exc
+        try:
             _FIREBASE_APP = firebase_admin.initialize_app(
                 credential,
                 {"projectId": str(cfg.firebase_project_id).strip()},
                 name="blinq",
             )
-        except Exception as exc:  # key/config errors must not leak details
+        except Exception as exc:
+            _log_init_failure("sdk_initialize")
             raise AuthUnavailable("Firebase authentication is not configured correctly") from exc
     return _FIREBASE_APP
 
