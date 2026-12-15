@@ -1,6 +1,6 @@
-# 2026-12-15 – Diagnostika Firebase init v /api/v1/auth/config
+# 2026-12-15 – Diagnostika Firebase init (len serverový log)
 
-- Zmena: pri `firebase_server_config_invalid` vráti `init_failure` (fáza import/credential + trieda výnimky) a `key_shape` (dĺžka, úvodzovky, typ nových riadkov, BEGIN/END, tvar e-mailu). Žiadny materiál kľúča.
-- Prečo: 2026-12-15 prihlásenie nefunguje; nový kľúč nepomohol, treba vidieť skutočnú príčinu.
-- Test: lokálne s neplatným kľúčom → 503 + ValueError/credential, key_shape bez obsahu.
-- Riziko: nízke (len metadata). Rollback: revert.
+- Zmena: `api/tbt/services/auth.py` zapíše pri zlyhaní inicializácie do serverového logu len kategóriu `BLINQ_AUTH_INIT_FAILURE stage=sdk_import|certificate_parse|sdk_initialize` (bez textu výnimky a bez údajov z kľúča). Verejná odpoveď `/api/v1/auth/config` sa nemení.
+- Prečo: 2026-12-15 prihlásenie nefunguje (`firebase_server_config_invalid`), nový kľúč nepomohol.
+- Test: `tests/test_auth_init_diagnostics.py` (syntetická konfigurácia; log má kategóriu bez kľúča; verejná odpoveď bez diagnostiky) – 2 passed.
+- Riziko: nízke. Rollback: revert.
