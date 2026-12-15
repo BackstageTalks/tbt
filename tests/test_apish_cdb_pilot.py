@@ -7,7 +7,7 @@ A = dict(aces=5, double_faults=2, serve_points=60, first_serves_in=40, first_ser
 B = dict(A, aces=1, first_serve_points_won=20, break_points_saved=3, break_points_faced=6)
 
 
-def cdb(i, stats, winner="1", level="ITF Men", p1=("1", "John Smith"), p2=("2", "Adam Brown")):
+def cdb(i, stats, winner="1", level="ATP 500", p1=("1", "John Smith"), p2=("2", "Adam Brown")):
     return pilot.slim({"match_id": i, "tour": "atp", "scheduled_at": "2025-03-05T10:00:00Z", "winner_id": winner,
                        "player1_id": p1[0], "player2_id": p2[0], "player1_name": p1[1], "player2_name": p2[1],
                        "tournament_level": level, "stats_json": json.dumps(stats)})
@@ -29,7 +29,7 @@ def test_fills_only_nulls_in_right_orientation():
     assert full["break_point_return_win"] == 0.5
     r = go([cdb("m", {"p1_aces": 5, "p2_aces": 1})], [src(), src()])
     assert r["counts"]["new_values"] == 14 and r["counts"]["matches_filled"] == 1 and r["counts"]["duplicate"] == 1
-    assert r["filled_by_group"] == {"ITF": 1} and r["credits"] == 1
+    assert r["filled_by_group"] == {"main tour": 1} and r["credits"] == 1
 
 
 def test_rejects_conflicts():
@@ -53,3 +53,21 @@ def test_call_cap_and_stop():
     def refuse(*_):
         raise pilot.Stop("HTTP_402")
     assert pilot.run(rows, "k", 5, refuse)["stopped"] == "HTTP_402"
+
+
+def test_invalid_reasons():
+    nulls = {k: None for k in A}
+    cases = {"all_null": nulls, "some_null": dict(A, aces=None), "not_integer": dict(A, aces="5"),
+             "all_zero": {k: 0 for k in A}, "serve_split": dict(A, first_serves_in=70),
+             "aces_or_double_faults": dict(A, double_faults=30), "break_points": dict(A, break_points_saved=9)}
+    for reason, stats in cases.items():
+        r = go([cdb("m", {})], [src(stats=stats)])
+        assert r["invalid_by_reason"] == {reason: 1} and r["invalid_by_level_reason"] == {"itf:" + reason: 1}
+
+
+def test_main_tour_only_selection_and_gap_table():
+    rows = [cdb("i", {}, level="ITF Men", p1=("9", "Itf Player")), cdb("c", {}, level="Challenger", p1=("8", "Chall Player")),
+            cdb("m", {"p1_aces": 1, "p2_aces": 0})]
+    assert {p for p, _, _ in pilot.choose(rows, 30)} == {"1", "2"}
+    g = pilot.main_tour_gaps(rows)["atp 2025"]
+    assert g["n"] == g["incomplete"] == 1 and g["aces"] == 0 and g["double_faults"] == 1
