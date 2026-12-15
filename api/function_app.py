@@ -1009,8 +1009,23 @@ def internal_auth_init_stage(req):
                          "google.cloud.firestore", "google.cloud.storage", "firebase_admin"):
                 try:
                     importlib.import_module(name)
-                except Exception as exc:  # category only: module + exception class
-                    failed.append({"module": name, "error": type(exc).__name__})
+                except Exception as exc:  # import errors name libraries/paths only, no secrets
+                    failed.append({"module": name, "error": type(exc).__name__,
+                                   "detail": str(exc).replace(os.getcwd(), ".")[:200]})
+            files = {}
+            try:
+                import glob
+                for pattern in ("**/cryptography/hazmat/bindings/_rust*.so", "**/grpc/_cython/*.so"):
+                    for path in glob.glob(os.path.join(os.path.dirname(__file__), pattern), recursive=True)[:3]:
+                        files[os.path.relpath(path, os.path.dirname(__file__))] = os.path.getsize(path)
+                for path in sys.path:
+                    for found in glob.glob(os.path.join(path, "cryptography/hazmat/bindings/_rust*.so"))[:2]:
+                        files[found.replace(os.getcwd(), ".")] = os.path.getsize(found)
+                api_bytes = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(os.path.dirname(__file__)) for f in fs)
+                body["api_dir_mb"] = round(api_bytes / 1048576, 1)
+            except Exception as exc:
+                files["error"] = type(exc).__name__
+            body["native_files"] = files
             body.update({"python": platform.python_version(), "libc": "-".join(platform.libc_ver()),
                          "abi": sys.implementation.cache_tag, "failed_imports": failed})
         return response(body)
