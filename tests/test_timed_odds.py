@@ -35,7 +35,7 @@ def test_confirmed_targets_use_real_receipts_inside_original_cap():
         files[name] = json.loads(gzip.decompress(data))
         return True
 
-    with patch.object(osnap, "locked_put", write):
+    with patch.object(osnap, "put_new", write):
         serve(NOW, pending, client, "test", "private", clock=lambda: tick[0],
               sleep=lambda sec: tick.__setitem__(0, tick[0] + timedelta(seconds=sec)))
     assert client.request_count == osnap.MAX_RAPID_CALLS
@@ -58,6 +58,6 @@ def test_late_or_cached_observation_cannot_be_fresh():
     for offset in (-1, 46):
         client.event_odds_observed = lambda *a, **k: (
             dict(eventId="1", markets=[market()]), NOW + timedelta(seconds=offset))
-        with patch.object(osnap, "locked_put") as put:
+        with patch.object(osnap, "put_new") as put:
             serve(NOW, [(NOW, ident)], client, "test", "private", clock=lambda: NOW, sleep=lambda _: None)
             put.assert_not_called()
