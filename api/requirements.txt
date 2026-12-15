@@ -6,3 +6,5 @@ azure-data-tables>=12.5,<13
 firebase-admin>=6.5,<8
 azure-storage-blob>=12.30.2,<13
 pywebpush>=2.4,<3
+# 2026-12-15: Oryx builder now picks the manylinux_2_34 wheel (needs GLIBC 2.33+), but the SWA Functions runtime has glibc 2.31 -> ImportError, Firebase/auth down. Force the manylinux2014 wheel of the locked version.
+cryptography @ https://files.pythonhosted.org/packages/21/69/64cef1f702bf6657e0cc186ed1a2891d50d29fb41586b254e1c07adea261/cryptography-50.0.2-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl#sha256=630ebfea3bf689d075f82316324ff7433dc447fe6bc1bfc76524b74b4a9567d2
