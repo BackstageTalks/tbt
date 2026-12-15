@@ -1,4 +1,4 @@
-name: PropLine stats harvest (B/M/K/D)
+name: PropLine stats harvest (nightly probe)
 
 # Historical player logs (aces, double faults, converted break points) on the
 # supplemental PropLine keys only. Production key PROPL is never used.
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       max_requests:
-        description: "Maximum PropLine attempts across all supplemental keys (1-4000)"
+        description: "Total attempts (1-4000). Beyond 40 only after strict nightly probe gain."
         required: false
         type: number
         default: 4000
@@ -48,14 +48,17 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_propline_stats_harvest.py' -v
           python -m unittest discover -s tests -p 'test_propline_nightly_cdb.py' -v
-      - name: Harvest player logs on supplemental keys
+      - name: Probe once per UTC day and expand only after strict CDB staging
+        id: harvest
         env:
           BLINQ_QUOTA_SAMPLE: "1"
           HARVEST_MAX: ${{ inputs.max_requests || 4000 }}
         run: python scripts/propline_stats_harvest.py --reports reports-harvest --max-requests "$HARVEST_MAX"
       - name: Strict exact-link NULL-only CDB import with persisted readback
+        if: steps.harvest.outputs.harvested == 'true'
         run: python scripts/propline_nightly_cdb.py publish --reports reports-harvest --history-dir .cache/tbt/propline-harvest/publish/history
       - name: Commit fetch registry only after a successful import
+        if: steps.harvest.outputs.harvested == 'true'
         run: python scripts/propline_stats_harvest.py --commit-registry harvest-registry.json
 
       - name: Save private quota observations
