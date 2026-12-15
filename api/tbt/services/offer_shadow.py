@@ -281,7 +281,7 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
                                      quote_at=str(bet.get("captured_at") or ""), provider_id=bet.get("provider_id")))
     for row in baseline:
         src = by_event[row["event_id"]]
-        row["competition_tier"] = tier_of(src if src.get("tournament_level") or not src.get("competition")
+        row["competition_tier"] = tier_of(src if src.get("tournament_level") or str(src.get("competition") or "").strip().lower() in {"", "unknown"}
                                           else {**src, "tournament_level": src["competition"]})
     variants["tier_baseline"] = baseline
     capture = {"schema": SCHEMA, "public_offer_day": public_offer_day,
