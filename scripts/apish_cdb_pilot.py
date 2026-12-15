@@ -139,18 +139,18 @@ def slim(row):
 
 
 def choose(rows, limit):
-    """Even split over tour x (ITF / non-ITF), ITF queues and most incomplete matches first."""
+    """Even ATP/WTA split over main-tour singles, most incomplete matches first (no ITF, owner 2026-12-15)."""
     gaps, names = defaultdict(Counter), {}
     for r in rows:
-        if not r["gap"]:
+        if not r["gap"] or r["group"] != "main tour":
             continue
         for pid, name in r["p"]:
             tokens = norm(name)
             if len(tokens) < 2 or any(len(t) == 1 for t in tokens):
                 continue  # initials cannot be looked up safely
             names[pid] = name
-            gaps[(r["tour"], r["group"] == "ITF")][pid] += 1
-    queues = [(k[0], [p for p, _ in sorted(c.items(), key=lambda x: (-x[1], x[0]))]) for k, c in sorted(gaps.items(), key=lambda x: (not x[0][1], x[0][0]))]
+            gaps[r["tour"]][pid] += 1
+    queues = [(k, [p for p, _ in sorted(c.items(), key=lambda x: (-x[1], x[0]))]) for k, c in sorted(gaps.items())]
     out, used = [], set()
     while len(out) < limit and any(q for _, q in queues):
         for tour, q in queues:
@@ -234,6 +234,20 @@ def pair(payload, pid, name, index, used, c, fills):
             fills["values_by_field"].update(new)
 
 
+def main_tour_gaps(rows):
+    """Main-tour CDB matches per tour and year: total, incomplete, and missing by field (either side)."""
+    out = defaultdict(Counter)
+    for r in rows:
+        if r["group"] != "main tour":
+            continue
+        a = out[f"{r['tour']} {r['day'].year}"]
+        a["n"] += 1
+        a["incomplete"] += r["gap"]
+        for f in CORE:
+            a[f] += any(r["st"].get(f"p{i}_{f}") is None for i in (1, 2))
+    return {k: dict(v) for k, v in sorted(out.items())}
+
+
 def run(rows, key, limit, get=fetch):
     index = defaultdict(list)
     for r in rows:
@@ -256,6 +270,7 @@ def run(rows, key, limit, get=fetch):
     return {"calls": dict(calls), "credits": credits, "stopped": stop, "counts": dict(c),
             "new_values_per_call": round(c["new_values"] / total, 1) if total else 0,
             "filled_matches_per_call": round(c["matches_filled"] / total, 1) if total else 0,
+            "main_tour_gaps": main_tour_gaps(rows),
             "cdb_gap_matches": dict(Counter(r["group"] for r in rows if r["gap"])),
             **{k: dict(v) for k, v in sorted(fills.items())}}
 
