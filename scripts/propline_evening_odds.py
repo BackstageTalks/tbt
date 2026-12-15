@@ -72,8 +72,8 @@ def _price(value):
         return None
 
 
-def _fetch_url(url):
-    key = os.environ.get("PROPL")
+def _fetch_url(url, *, key=None, observe=None):
+    key = key or os.environ.get("PROPL")
     if not key:
         raise RuntimeError("existing_prop_line_secret_unavailable")
     req = Request(url, headers={
@@ -82,6 +82,8 @@ def _fetch_url(url):
     try:
         with urlopen(req, timeout=30) as response:
             remaining = response.headers.get("X-Daily-Remaining")
+            if observe:
+                observe(response)
             raw = response.read(MAX_RESPONSE + 1)
     except HTTPError as exc:
         raise RuntimeError("prop_line_http_" + str(exc.code)) from None

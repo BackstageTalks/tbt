@@ -537,3 +537,55 @@ def test_surname_first_initial_collision_fails_closed_before_any_quote_call():
     found, diag = _match_board_with_diagnostics([first, second], [prop], NOW)
     assert found == []
     assert diag["ambiguous_rejected"] == 1
+
+
+def _accounts(monkeypatch, left):
+    """Fake provider: key -> remaining after the call, or an HTTP status >= 400 as string."""
+    import io
+    import urllib.error
+    from tbt.services import propline_live
+    used = []
+
+    class Response(io.BytesIO):
+        headers = {}
+
+    def urlopen(request, timeout):
+        key = request.get_header("X-api-key")
+        used.append(key)
+        if isinstance(left[key], str):
+            raise urllib.error.HTTPError("u", int(left[key]), "x", {}, None)
+        response = Response(b'{"ok": true}')
+        response.headers = {"X-Daily-Remaining": str(left[key])}
+        return response
+
+    monkeypatch.setattr(propline_live.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    return used
+
+
+def test_exhausted_account_fails_over_and_is_not_reused(monkeypatch):
+    used = _accounts(monkeypatch, {"a": 10, "b": "429", "c": 900})
+    client = PropLineClient("a", max_calls=10, fallback_keys=["b", "a", "", "c"])
+    assert client.get("/x") == {"ok": True}
+    assert client.get("/x") == {"ok": True}
+    assert used == ["a", "b", "c", "c"] and client.calls == 4
+
+
+def test_failover_respects_total_cap_and_last_account_reserve(monkeypatch):
+    import pytest
+    used = _accounts(monkeypatch, {"a": "429", "b": "429", "c": 900})
+    with pytest.raises(RuntimeError, match="local request cap"):
+        PropLineClient("a", max_calls=2, fallback_keys=["b", "c"]).get("/x")
+    assert used == ["a", "b"]
+    used = _accounts(monkeypatch, {"a": 10, "b": 10})
+    with pytest.raises(RuntimeError, match="quota reserve"):
+        PropLineClient("a", max_calls=9, fallback_keys=["b"]).get("/x")
+    assert used == ["a", "b"]
+
+
+def test_outage_never_switches_account(monkeypatch):
+    import pytest
+    used = _accounts(monkeypatch, {"a": "503", "b": 900})
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        PropLineClient("a", max_calls=9, fallback_keys=["b"]).get("/x")
+    assert set(used) == {"a"}

@@ -134,6 +134,12 @@ jobs:
       BLINQ_TENNIS_RAW_CACHE_URL: ${{ vars.BLINQ_TENNIS_RAW_CACHE_URL || '' }}
       BLINQ_SHARED_API_BUDGET_PURPOSE: ${{ (github.event_name == 'push' || inputs.mode == 'refresh') && 'refresh' || 'history' }}
       PROPL: ${{ secrets.PROPL }}
+      PROPL_B: ${{ secrets.PROPL_B }}
+      PROPL_M: ${{ secrets.PROPL_M }}
+      PROPL_K: ${{ secrets.PROPL_K }}
+      PROPL_D: ${{ secrets.PROPL_D }}
+      PROPL_L: ${{ secrets.PROPL_L }}
+      PROPL_BT: ${{ secrets.PROPL_BT }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       MODE: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[current-refresh]') && 'current-refresh') || inputs.mode || (github.event_name == 'push' && 'refresh') }}
       START_DATE: ${{ inputs.start }}
