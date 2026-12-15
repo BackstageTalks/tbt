@@ -11,7 +11,7 @@ on:
         default: collect
       max_requests:
         description: Max provider calls per key this run (1-50, free plan, up to 5 keys; collect only)
-        default: '48'
+        default: '50'
       year:
         description: Season
         default: '2026'
