@@ -1,7 +1,10 @@
+import copy
 import os
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / p) for p in ("api", "scripts")]
 os.environ.setdefault("GH_TOKEN", "x")
@@ -28,9 +31,114 @@ class Flatten(unittest.TestCase):
 
 
 class Keys(unittest.TestCase):
-    def test_pick_most_remaining_with_reserve(self):
-        self.assertEqual(s.pick_key({"B": 1, "K": 1}, {"B": 900, "K": 950}), "K")
+    def test_keep_hourly_key_until_reserve(self):
+        self.assertEqual(s.pick_key({"B": 1, "K": 1}, {"B": 900, "K": 950}), "B")
+        self.assertEqual(s.pick_key({"B": 1, "K": 1}, {"B": 50}), "K")
         self.assertIsNone(s.pick_key({"B": 1}, {"B": s.RESERVE}))
+
+
+class Hourly(unittest.TestCase):
+    START = datetime(2026, 12, 14, 8, 6, 30, tzinfo=timezone.utc)
+
+    def simulate(self, *args, start=START, replies=(), env=None):
+        clock = [start]
+        calls = []
+        def sleep(seconds):
+            clock[0] += timedelta(seconds=seconds)
+
+        def get(url, headers):
+            self.assertEqual(url, s.n.API + "/sports/tennis/odds")
+            self.assertFalse(s.reset_window(clock[0]))
+            self.assertNotEqual(headers["X-API-Key"], "primary")
+            i = len(calls)
+            calls.append((clock[0], headers["X-API-Key"]))
+            sleep(1)
+            status, left, payload = replies[i] if i < len(replies) else (200, 800, PAYLOAD)
+            resp = Mock(status_code=status, headers={"X-Daily-Remaining": str(left)})
+            resp.json.return_value = payload
+            return resp
+
+        environment = dict(PROPL="primary", PROPL_M="primary", PROPL_L="first", PROPL_BT="second",
+                           GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2")
+        with (patch.dict(os.environ, environment if env is None else env, clear=True),
+              patch.object(sys, "argv", ["snapshot", *args]),
+              patch.object(s.n, "now", lambda: clock[0]),
+              patch.object(s.time, "sleep", sleep),
+              patch.object(s.httpx, "Client") as client,
+              patch.object(s, "store", return_value=123) as save, patch("builtins.print")):
+            client.return_value.__enter__.return_value.get.side_effect = get
+            s.main()
+            save.assert_called_once()
+            path, data = save.call_args.args
+            self.assertTrue(path.endswith(start.strftime("/%Y-%m-%d/%H-123-2.json.gz")))
+        return calls, data
+
+    def test_hour_from_actual_dispatch_and_one_base(self):
+        for args in ((), ("--snapshots", "80")):
+            calls, data = self.simulate(*args)
+            self.assertEqual([t for t, _ in calls], [self.START + timedelta(seconds=i*120) for i in range(30)])
+            self.assertEqual(data["attempts"], {"L": 30})
+            self.assertEqual(len(data["base"]), 3)
+            self.assertEqual(data["changes"], [])
+            self.assertEqual(data["base"][0][-1], (self.START + timedelta(seconds=1)).isoformat())
+
+    def test_reset_skip_resume_and_no_cross_day(self):
+        before, _ = self.simulate(start=self.START.replace(hour=23))
+        after, _ = self.simulate(start=self.START.replace(hour=0, minute=0))
+        self.assertEqual((len(before), len(after)), (25, 27))
+        self.assertEqual((before[-1][0].minute, after[0][0].minute), (54, 6))
+        with self.assertRaises(SystemExit):
+            self.simulate(env=dict(PROPL="primary", PROPL_B="primary"))
+
+    def test_supplemental_admin_cards_are_in_report(self):
+        from tbt.services import admin_quotas
+        with (patch.object(admin_quotas, "_table") as table,
+              patch.object(admin_quotas, "status", return_value=None)):
+            table.return_value.query_entities.return_value = []
+            pools = {p["id"]: p["name"] for p in admin_quotas.report(self.START)["pools"]}
+            self.assertEqual((pools["propL"], pools["propBT"]), ("PropLine L", "PropLine BT"))
+
+    def test_only_account_stops_rotate_on_next_tick(self):
+        for status in (401, 403, 429, 200):
+            calls, _ = self.simulate("--snapshots", "2", replies=[(status, 50, PAYLOAD)])
+            self.assertEqual([k for _, k in calls], ["first", "second"])
+        calls, data = self.simulate("--snapshots", "3",
+                                    replies=[(200, 600, PAYLOAD), (503, 0, [])])
+        self.assertEqual([k for _, k in calls], ["first"] * 3)
+        self.assertEqual(data["changes"], [])
+
+    def test_dense_replay_preserves_movement_and_withdrawals(self):
+        from tbt.services.propline_movement import build_series, movement_for
+        gone = copy.deepcopy(PAYLOAD)
+        gone[0]["bookmakers"][0]["markets"][0]["outcomes"].pop()
+        changed = copy.deepcopy(PAYLOAD)
+        changed[0]["bookmakers"][0]["markets"][0]["outcomes"][0]["price"] = -180
+        def replay(interval, count):
+            payloads = [PAYLOAD if i*interval < 600 else gone if i*interval < 1200 else changed
+                        for i in range(count)]
+            _, data = self.simulate("--interval", str(interval), "--snapshots", str(count),
+                                    replies=[(200, 800, p) for p in payloads])
+            self.assertEqual(len(data["changes"]), 3)
+            row = {"player1": {"name": "A", "id": "a"}, "player2": {"name": "B", "id": "b"},
+                   "winner_id": "a", "scheduled_at": PAYLOAD[0]["commence_time"]}
+            return movement_for(row, build_series([data])["e1"])
+        dense = replay(120, 30)
+        self.assertEqual(len(dense["history"]), 2)
+        self.assertEqual(dense, replay(300, 12))
+
+    def test_thirty_price_changes_keep_endpoints_and_prematch_cutoff(self):
+        from tbt.services.propline_movement import build_series, movement_for, MAX_POINTS
+        replies = []
+        for i in range(30):
+            payload = copy.deepcopy(PAYLOAD)
+            payload[0]["bookmakers"][0]["markets"][0]["outcomes"][0]["price"] = 120 + i
+            replies.append((200, 800, payload))
+        _, data = self.simulate(replies=replies)
+        row = {"player1": {"name": "A", "id": "a"}, "player2": {"name": "B", "id": "b"},
+               "winner_id": "a", "scheduled_at": (self.START + timedelta(minutes=56)).isoformat()}
+        mv = movement_for(row, build_series([data])["e1"])
+        self.assertEqual(len(mv["history"]), MAX_POINTS)
+        self.assertEqual((mv["pick_open_odds"], mv["pick_latest_odds"]), (2.20, 2.47))
 
 
 if __name__ == "__main__":
