@@ -59,6 +59,30 @@ def fetch(key, name, tour):
     return payload, "ok"
 
 
+def invalid_reason(a, b):
+    """Why derive() refuses a row: absent counts versus present but inconsistent ones."""
+    for s in (a, b):
+        nulls = [k for k in RAW if s.get(k) is None]
+        if len(nulls) == len(RAW):
+            return "all_null"
+        if nulls:
+            return "some_null"
+        if any(type(s[k]) is not int for k in RAW):
+            return "not_integer"
+        if any(s[k] < 0 for k in RAW):
+            return "negative"
+        n, f = s["serve_points"], s["first_serves_in"]
+        if n == 0:
+            return "all_zero" if not any(s[k] for k in RAW) else "zero_serve_points"
+        if f > n or s["first_serve_points_won"] > f or s["second_serve_points_won"] > n - f:
+            return "serve_split"
+        if s["aces"] > n or s["double_faults"] > n - f:
+            return "aces_or_double_faults"
+        if not s["break_points_saved"] <= s["break_points_faced"] <= n:
+            return "break_points"
+    return "other"
+
+
 def derive(a, b):
     """Canonical values for player a (b = opponent); None unless all counts are consistent."""
     for s in (a, b):
@@ -115,7 +139,7 @@ def slim(row):
 
 
 def choose(rows, limit):
-    """Even split over tour x (ITF / non-ITF), most incomplete matches first."""
+    """Even split over tour x (ITF / non-ITF), ITF queues and most incomplete matches first."""
     gaps, names = defaultdict(Counter), {}
     for r in rows:
         if not r["gap"]:
@@ -126,7 +150,7 @@ def choose(rows, limit):
                 continue  # initials cannot be looked up safely
             names[pid] = name
             gaps[(r["tour"], r["group"] == "ITF")][pid] += 1
-    queues = [(k[0], [p for p, _ in sorted(c.items(), key=lambda x: (-x[1], x[0]))]) for k, c in sorted(gaps.items())]
+    queues = [(k[0], [p for p, _ in sorted(c.items(), key=lambda x: (-x[1], x[0]))]) for k, c in sorted(gaps.items(), key=lambda x: (not x[0][1], x[0][0]))]
     out, used = [], set()
     while len(out) < limit and any(q for _, q in queues):
         for tour, q in queues:
@@ -160,6 +184,9 @@ def pair(payload, pid, name, index, used, c, fills):
         mine, theirs = derive(m["stats"], m["opponent_stats"]), derive(m["opponent_stats"], m["stats"])
         if not mine or not theirs:
             c["invalid_stats"] += 1
+            reason = invalid_reason(m["stats"], m["opponent_stats"])
+            fills["invalid_by_reason"][reason] += 1
+            fills["invalid_by_level_reason"][level + ":" + reason] += 1
             continue
         try:
             day = dt.date.fromisoformat(str(m.get("date"))[:10])

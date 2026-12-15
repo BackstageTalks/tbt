@@ -53,3 +53,13 @@ def test_call_cap_and_stop():
     def refuse(*_):
         raise pilot.Stop("HTTP_402")
     assert pilot.run(rows, "k", 5, refuse)["stopped"] == "HTTP_402"
+
+
+def test_invalid_reasons():
+    nulls = {k: None for k in A}
+    cases = {"all_null": nulls, "some_null": dict(A, aces=None), "not_integer": dict(A, aces="5"),
+             "all_zero": {k: 0 for k in A}, "serve_split": dict(A, first_serves_in=70),
+             "aces_or_double_faults": dict(A, double_faults=30), "break_points": dict(A, break_points_saved=9)}
+    for reason, stats in cases.items():
+        r = go([cdb("m", {})], [src(stats=stats)])
+        assert r["invalid_by_reason"] == {reason: 1} and r["invalid_by_level_reason"] == {"itf:" + reason: 1}
