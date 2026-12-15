@@ -18,7 +18,7 @@ def observe(source, response):
         if source in HOSTS and "network_stream" not in response.extensions:
             return
         pool = HOSTS.get(source, source)
-        if pool not in (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD"):
+        if pool not in (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT"):
             return
         prefix = "X-Daily-" if pool.startswith("prop") else "x-ratelimit-requests-"
 
@@ -74,7 +74,7 @@ def stage_gain(report):
 def publish():
     import httpx
     data = {}
-    for pool in (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD"):
+    for pool in (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT"):
         path = Path(os.environ["RUNNER_TEMP"]) / ("quota-" + pool + ".json")
         if path.exists():
             data[pool] = json.loads(path.read_text())

@@ -1,6 +1,6 @@
 name: PropLine tennis odds snapshots (hourly, 5-min ticks)
 
-# One /sports/tennis/odds call per tick on supplemental keys B/M/K/D (never PROPL).
+# One /sports/tennis/odds call per tick on supplemental keys B/M/K/D/L/BT (never PROPL).
 # External cron triggers this hourly at :00; one run writes one hourly file to tbt-data.
 on:
   workflow_dispatch:
@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 70
     env:
       PROPL: ${{ secrets.PROPL }}
+      PROPL_L: ${{ secrets.PROPL_L }}
+      PROPL_BT: ${{ secrets.PROPL_BT }}
       PROPL_B: ${{ secrets.PROPL_B }}
       PROPL_M: ${{ secrets.PROPL_M }}
       PROPL_K: ${{ secrets.PROPL_K }}

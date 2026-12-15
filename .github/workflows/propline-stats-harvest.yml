@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 90
     env:
       PROPL: ${{ secrets.PROPL }}
+      PROPL_L: ${{ secrets.PROPL_L }}
+      PROPL_BT: ${{ secrets.PROPL_BT }}
       PROPL_B: ${{ secrets.PROPL_B }}
       PROPL_M: ${{ secrets.PROPL_M }}
       PROPL_K: ${{ secrets.PROPL_K }}

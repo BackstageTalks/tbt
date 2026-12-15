@@ -14,6 +14,16 @@ class Accounts(unittest.TestCase):
         env = dict(PROPL="a", PROPL_B="b", PROPL_M="m", PROPL_K="k", PROPL_D="d")
         self.assertEqual(h.accounts(env), {"B": "b", "M": "m", "K": "k", "D": "d"})
 
+    def test_same_suffixes_as_shared_pool(self):
+        from tbt.services.propline_live import SUPPLEMENTAL_SUFFIXES, supplemental_keys
+        self.assertEqual(h.SUFFIXES, SUPPLEMENTAL_SUFFIXES)
+        self.assertEqual(supplemental_keys(dict(PROPL="a", PROPL_B="a", PROPL_M=" ", PROPL_L="l", PROPL_BT="l")),
+                         [("L", "l")])
+        for name in ("data", "match-status", "odds-snapshot", "propline-odds-snapshots", "propline-stats-harvest"):
+            text = (Path(__file__).resolve().parents[1] / f".github/workflows/{name}.yml").read_text()
+            for suffix in h.SUFFIXES:
+                self.assertIn(f"PROPL_{suffix}: ${{{{ secrets.PROPL_{suffix} }}}}", text)
+
     def test_never_production_key(self):
         self.assertEqual(h.accounts(dict(PROPL="a", PROPL_K="a", PROPL_D="d")), {"D": "d"})
 

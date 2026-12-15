@@ -20,7 +20,7 @@ import tempfile
 from urllib.parse import urlencode
 
 from propline_evening_odds import (
-    API, DFS, EVENT_DETAIL_MIN_REMAINING, TZ, _events, _fetch_url, _price, _stamp,
+    API, DFS, TZ, _events, _fetch_url, _price, _stamp,
 )
 
 # Contract: docs/TENNISAPI_PROVIDER_CONTRACT_2026-08-24.md, 2026-10-14
@@ -34,7 +34,7 @@ CATEGORIES = (3, 6, 72, 785, 213, 871, -100)
 PROP_MARKETS = frozenset(("player_aces", "total_aces", "total_sets",
                           "player_double_faults", "spreads"))
 MAX_RAPID_CALLS = 40  # <= 1,960 per any rolling 24h, <= 2,000 cap
-MAX_PROP_CALLS = 16   # <= 400 per any rolling 24h (even 25 hourly buckets)
+MAX_PROP_CALLS = 1    # boards per hour; failover may try up to 7 accounts for it
 MISSING_PROBES = 2    # details for events absent from the bulk board (see detail_order)
 PUT_ATTEMPTS = 6
 DATA_REPOSITORY = "BackstageTalks/tbt-data"
@@ -521,6 +521,37 @@ def prop_rows(event, captured, markets):
 SECONDARY_MARKETS = frozenset(("h2h",))
 
 
+ACCOUNT_STOPS = re.compile(
+    r"prop_line_(http_(401|403|429)|daily_reserve_reached)")
+
+
+def pooled_fetch(env=None, fetch=_fetch_url, clock=current_time):
+    """Spread hourly boards over the supplemental accounts; PROPL only as last resort."""
+    env = os.environ if env is None else env
+
+    def call(url):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
+        from tbt.providers.quota_sample import observe
+        from tbt.services.propline_live import supplemental_keys
+        pool = supplemental_keys(env)
+        turn = int(clock().timestamp() // 3600) % len(pool) if pool else 0
+        pool = pool[turn:] + pool[:turn] + [("", (env.get("PROPL") or "").strip())]
+        stop = RuntimeError("existing_prop_line_secret_unavailable")
+        for suffix, key in pool:
+            if not key:
+                continue
+            call.attempts += 1
+            try:
+                return fetch(url, key=key, observe=lambda r, s=suffix: observe("prop" + s, r))
+            except RuntimeError as exc:
+                if not ACCOUNT_STOPS.fullmatch(str(exc)):
+                    raise
+                stop = exc
+        raise stop
+    call.attempts = 0
+    return call
+
+
 def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
     markets = PROP_MARKETS.difference(blocked) | SECONDARY_MARKETS
     result = dict(rows=[], requests=0, error=None, diagnostics={},
@@ -535,7 +566,11 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
         if result["requests"] >= MAX_PROP_CALLS or not prop_slot(slot, clock()):
             raise RuntimeError("prop_slot_or_budget_closed")
         result["requests"] += 1  # includes all failed billable attempts
-        payload, left = fetch(url)
+        try:
+            payload, left = fetch(url)
+        finally:
+            # One board may need several accounts; report every real request.
+            result["requests"] = max(result["requests"], getattr(fetch, "attempts", 0))
         if type(left) is not int or left < 0:
             raise RuntimeError("prop_invalid_quota")
         result["remaining"] = left
@@ -545,8 +580,8 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
 
     try:
         board, captured = request(API + "/sports/tennis/odds" + query)
-        # Header is only available after the first request. No detail calls
-        # once the existing 250-request closeout reserve is reached.
+        # No event details: in 8 compared captures of 13-15 Dec 2026 they added
+        # 0 quotes to what this single board call already contained.
         unique, conflicts = {}, set()
         for event in _events(board):
             identity = prop_identity(event)
@@ -564,20 +599,6 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
         result["diagnostics"]["identity_conflicts"] = len(conflicts)
         for event in unique.values():
             rows.extend(prop_rows(event, captured, markets))
-        ids = sorted(unique, key=int)
-        offset = int(slot.timestamp() // 3600) * (MAX_PROP_CALLS - 1) % max(len(ids), 1)
-        for eid in ids[offset:] + ids[:offset]:
-            if (result["requests"] >= MAX_PROP_CALLS
-                    or result["remaining"] <= EVENT_DETAIL_MIN_REMAINING
-                    or not prop_slot(slot, clock())):
-                break
-            if prop_identity(unique[eid])[1] <= clock():
-                continue
-            detail, observed = request(API + "/sports/tennis/events/" + eid + "/odds" + query)
-            detail = detail.get("data", detail) if isinstance(detail, dict) else None
-            if prop_identity(detail) != prop_identity(unique[eid]):
-                raise ValueError("prop_event_identity_mismatch")
-            rows.extend(prop_rows(detail, observed, markets))
     except Exception as exc:
         result["error"] = type(exc).__name__
     return result
@@ -671,7 +692,7 @@ def main():
         except Exception as exc:
             offer = []
             print("::warning::CLV offer unavailable: " + type(exc).__name__)
-        report = collect(slot, client, offer=offer, pending=pending)
+        report = collect(slot, client, pooled_fetch(), offer=offer, pending=pending)
         spool = os.environ.get("BLINQ_API_USAGE_SPOOL")
         if spool and Path(spool).is_file():
             from tbt.providers.api_usage_ledger import read_usage

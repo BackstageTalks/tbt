@@ -27,7 +27,7 @@ import httpx
 import propline_nightly_cdb as cdb
 import propline_nightly_closeout as n
 
-SUFFIXES = ("B", "M", "K", "D")
+SUFFIXES = ("B", "M", "K", "D", "L", "BT")
 ROOT = "research/propline-stats-harvest"
 REGISTRY = ROOT + "/registry.json.gz"
 SEED_DIRS = ("research/propline-serve-pilot/2026-12-12/49037517713-1",)

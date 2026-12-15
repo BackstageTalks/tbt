@@ -13,7 +13,7 @@ from ..providers.shared_budget import status, SharedBudgetUnavailable
 POOLS = {
     "pro": "TennisAPI PRO",
     "prop": "PropLine · PROPL",
-    **{"prop" + k: "PropLine " + k for k in "BMKD"},
+    **{"prop" + k: "PropLine " + k for k in ("B", "M", "K", "D", "L", "BT")},
     "matchstat": "Matchstat · Tennis API ATP/WTA/ITF",
     "allsports": "AllSportsAPI2",
     "live": "Tennis Live API",

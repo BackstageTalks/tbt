@@ -24,6 +24,12 @@ jobs:
       BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
       BLINQ_SHARED_API_BUDGET_PURPOSE: refresh
       PROPL: ${{ secrets.PROPL }}
+      PROPL_B: ${{ secrets.PROPL_B }}
+      PROPL_M: ${{ secrets.PROPL_M }}
+      PROPL_K: ${{ secrets.PROPL_K }}
+      PROPL_D: ${{ secrets.PROPL_D }}
+      PROPL_L: ${{ secrets.PROPL_L }}
+      PROPL_BT: ${{ secrets.PROPL_BT }}
     steps:
       - uses: actions/checkout@v4
         with:

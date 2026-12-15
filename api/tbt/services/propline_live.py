@@ -98,11 +98,39 @@ def _price(value: Any) -> float | None:
     return round(result, 6) if 1.01 <= result <= 30 else None
 
 
+# Only these mean "this account is done"; anything else keeps its old handling.
+ACCOUNT_STOPS = frozenset((
+    "PropLine daily quota reserve reached", "PropLine quota reserve reached",
+    "PropLine HTTP 401", "PropLine HTTP 403", "PropLine HTTP 429",
+))
+SUPPLEMENTAL_SUFFIXES = ("B", "M", "K", "D", "L", "BT")
+
+
+def supplemental_keys(env) -> list[tuple[str, str]]:
+    """Distinct configured (suffix, key) pairs; blanks and copies of PROPL dropped."""
+    used = {(env.get("PROPL") or "").strip(), ""}
+    out = []
+    for suffix in SUPPLEMENTAL_SUFFIXES:
+        key = (env.get("PROPL_" + suffix) or "").strip()
+        if key not in used:
+            used.add(key)
+            out.append((suffix, key))
+    return out
+
+
 class PropLineClient:
-    def __init__(self, key: str, *, max_calls: int, min_remaining: int = MIN_PROVIDER_REMAINING):
+    """One account at a time; moves to the next only when the current one stops.
+
+    ``max_calls`` bounds all accounts together. A dropped account is never reused
+    by this client, so an exhausted quota cannot be retried in a loop.
+    """
+
+    def __init__(self, key: str, *, max_calls: int, min_remaining: int = MIN_PROVIDER_REMAINING,
+                 fallback_keys: tuple[str, ...] | list[str] = ()):
         if not key:
             raise ValueError("PROPL secret is absent")
         self.key = key
+        self.fallback_keys = [k for k in dict.fromkeys(fallback_keys) if k and k != key]
         self.max_calls = max(0, int(max_calls))
         self.min_remaining = min_remaining
         self.calls = 0
@@ -112,11 +140,20 @@ class PropLineClient:
         import time
         for attempt in range(3):
             try:
-                return self._get_once(path, params)
+                return self._get_any(path, params)
             except RuntimeError as exc:
                 if attempt == 2 or not re.fullmatch(r"PropLine HTTP 5[0-9]{2}", str(exc)):
                     raise
                 time.sleep(2 ** attempt)
+
+    def _get_any(self, path: str, params: dict | None = None) -> Any:
+        while True:
+            try:
+                return self._get_once(path, params)
+            except RuntimeError as exc:
+                if not self.fallback_keys or str(exc) not in ACCOUNT_STOPS:
+                    raise
+                self.key, self.remaining = self.fallback_keys.pop(0), None
 
     def _get_once(self, path: str, params: dict | None = None) -> Any:
         if self.calls >= self.max_calls:
@@ -564,7 +601,8 @@ def discover_propline_fallback(
                     break
             else:
                 consecutive_transport_errors = 0
-        if client.remaining is not None and client.remaining <= client.min_remaining:
+        if (client.remaining is not None and client.remaining <= client.min_remaining
+                and not getattr(client, "fallback_keys", None)):
             winner_skips.update((str(r["event_id"]), "budget") for r, _ in candidates[index + 1:])
             report["stopped_on_quota_reserve"] = True
             break

@@ -75,7 +75,7 @@ from tbt.services.projection_odds import (
 from tbt.services.indicative_odds import annotate_feed_indicative_odds
 from tbt.services.propline_live import (
     PropLineClient, discover_propline_fallback,
-    PROVIDER_DAILY_PLAN_LIMIT, MIN_PROVIDER_REMAINING,
+    PROVIDER_DAILY_PLAN_LIMIT, MIN_PROVIDER_REMAINING, supplemental_keys,
 )
 from tbt.services.doubles_selection import (
     build_predictions as build_doubles_predictions,
@@ -2533,6 +2533,7 @@ def main():
                     prop_key,
                     max_calls=(150 if os.getenv("BLINQ_ODDS_RECOVERY") == "true" else PROVIDER_DAILY_PLAN_LIMIT - MIN_PROVIDER_REMAINING),
                     min_remaining=MIN_PROVIDER_REMAINING,
+                    fallback_keys=[key for _, key in supplemental_keys(os.environ)],
                 )
                 prop_market_payloads, prop_report = discover_propline_fallback(
                     prop_client, predictions + doubles_predictions, propline_existing,

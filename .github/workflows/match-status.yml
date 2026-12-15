@@ -285,6 +285,12 @@ jobs:
       - name: Retry prematch bracket prices and verify coverage
         env:
           PROPL: ${{ secrets.PROPL }}
+          PROPL_B: ${{ secrets.PROPL_B }}
+          PROPL_M: ${{ secrets.PROPL_M }}
+          PROPL_K: ${{ secrets.PROPL_K }}
+          PROPL_D: ${{ secrets.PROPL_D }}
+          PROPL_L: ${{ secrets.PROPL_L }}
+          PROPL_BT: ${{ secrets.PROPL_BT }}
           BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
           PYTHONPATH: api
         run: python scripts/retry_bracket_prices.py

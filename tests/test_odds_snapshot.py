@@ -75,7 +75,7 @@ class SnapshotTest(unittest.TestCase):
             markets = set(parse_qs(urlsplit(url).query)["markets"][0].split(","))
             self.assertEqual(markets, PROP_MARKETS | {"h2h"})
             if "/events/" in url:
-                return prop_event(int(url.split("/events/")[1].split("/")[0])), 900
+                self.fail("the board already carries every market")
             return [prop_event(i) for i in range(1, 81)], 900
         fake = FakeRapid()
         report = collect(slot_start(NOW), fake, fetch, lambda: NOW)
@@ -84,7 +84,7 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(fake.request_count, MAX_RAPID_CALLS)
         self.assertEqual(len(urls), MAX_PROP_CALLS)
         self.assertLessEqual(MAX_RAPID_CALLS * 49, 2000)
-        self.assertLessEqual(MAX_PROP_CALLS * 25, 400)
+        self.assertEqual(MAX_PROP_CALLS, 1)
         rapid = [r for r in report["rows"] if r["provider"] == "rapidapi"]
         prop = [r for r in report["rows"] if r["provider"] == "propline"]
         self.assertEqual(len([r for r in rapid if r["market"] == "h2h"]), 160)
@@ -92,7 +92,7 @@ class SnapshotTest(unittest.TestCase):
         self.assertTrue(any(r["market"] == "total_games" and r["line"] == 22.5 for r in rapid))
         self.assertTrue(all(r["bookmaker"] is None for r in rapid))
         self.assertTrue(all(r["market"] in PROP_MARKETS | {"h2h"} for r in prop))
-        self.assertEqual(len([r for r in prop if r["market"] != "h2h"]), 160)  # bulk/detail duplicates, fixed clock
+        self.assertEqual(len([r for r in prop if r["market"] != "h2h"]), 160)  # from the single board
         self.assertEqual(len([r for r in prop if r["market"] == "h2h"]), 80)   # secondary, provider-tagged
         self.assertTrue(all(r["odds"] == 1.666667 for r in prop))
 
@@ -122,7 +122,7 @@ class SnapshotTest(unittest.TestCase):
         def fetch(url):
             calls.append(url)
             if len(calls) > 1:
-                self.fail("250 reserve prevents detail")
+                self.fail("one board call only")
             return [prop_event()], 250
         r = collect_prop(slot_start(NOW), fetch=fetch, clock=lambda: NOW)
         self.assertEqual(r["requests"], 1)
@@ -305,6 +305,55 @@ class CreateOnlyArchiveTest(unittest.TestCase):
                                      [self.reply(1)] * PUT_ATTEMPTS)
         self.assertEqual(result, "Private archive create failed")
         self.assertEqual(len(calls), PUT_ATTEMPTS)
+
+
+class PropPoolTest(unittest.TestCase):
+    ENV = dict(PROPL="main", PROPL_B="b", PROPL_M="m", PROPL_L="l", PROPL_BT="b")
+
+    def call(self, replies, now=NOW):
+        from odds_snapshot import pooled_fetch
+        used = []
+
+        def fetch(url, *, key, observe):
+            used.append(key)
+            reply = replies.get(key, ("ok", 900))
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        try:
+            return pooled_fetch(self.ENV, fetch, lambda: now)("u"), used
+        except RuntimeError as exc:
+            return str(exc), used
+
+    def test_hours_spread_over_supplemental_keys_never_primary(self):
+        used = [self.call({}, NOW + timedelta(hours=i))[1] for i in range(6)]
+        self.assertTrue(all(len(u) == 1 for u in used))
+        self.assertEqual({u[0] for u in used}, {"b", "m", "l"})
+
+    def test_stopped_keys_fail_over_once_and_primary_is_last(self):
+        stop = {k: RuntimeError("prop_line_http_429") for k in "bml"}
+        result, used = self.call(stop)
+        self.assertEqual(result, ("ok", 900))
+        self.assertEqual(used[-1], "main")
+        self.assertEqual(sorted(used[:-1]), ["b", "l", "m"])
+        stop["main"] = RuntimeError("prop_line_daily_reserve_reached")
+        self.assertEqual(self.call(stop)[0], "prop_line_daily_reserve_reached")
+
+    def test_report_counts_every_account_attempt(self):
+        from odds_snapshot import pooled_fetch
+
+        def fetch(url, *, key, observe):
+            if key != "main":
+                raise RuntimeError("prop_line_http_429")
+            return [prop_event()], 900
+        r = collect_prop(slot_start(NOW), fetch=pooled_fetch(self.ENV, fetch, lambda: NOW), clock=lambda: NOW)
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["requests"], 4)
+
+    def test_outage_does_not_burn_other_keys(self):
+        down = {k: RuntimeError("prop_line_http_503") for k in "bml"}
+        result, used = self.call(down)
+        self.assertEqual((result, len(used)), ("prop_line_http_503", 1))
 
 
 class ScheduleRetryTest(unittest.TestCase):
