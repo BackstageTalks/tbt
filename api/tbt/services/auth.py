@@ -14,12 +14,14 @@ import time
 
 
 _LOG = logging.getLogger("blinq.auth")
+LAST_INIT_STAGE: dict = {}
 _INIT_STAGES = {"sdk_import", "certificate_parse", "sdk_initialize"}
 
 
 def _log_init_failure(stage: str) -> None:
     """Server-side log of an allowlisted category only: no key data or exception text."""
     if stage in _INIT_STAGES:
+        LAST_INIT_STAGE["stage"] = stage
         _LOG.warning("BLINQ_AUTH_INIT_FAILURE stage=%s", stage)
 
 

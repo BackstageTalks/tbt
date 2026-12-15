@@ -1,0 +1,22 @@
+name: BlinQ auth init stage (read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read allowlisted Firebase init category
+        env:
+          TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o out.json -w '%{http_code}' -H "X-Blinq-Worker-Token: $TOKEN" \
+            https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/auth-init-stage)
+          echo "HTTP $code"
+          python3 -c "import json;d=json.load(open('out.json'));print({k:d.get(k) for k in ('ready','stage','error')})"
