@@ -1,10 +1,10 @@
-"""Whole-tennis PropLine odds snapshots on the supplemental keys (B/M/K/D).
+"""Whole-tennis PropLine odds snapshots on the supplemental keys (B/M/K/D/L/BT).
 
-One ``GET /sports/tennis/odds`` returns game lines for every tennis event, so a
-snapshot every 5 minutes costs ~288 requests/day. One workflow run loops for
-about an hour and writes ONE gzip file to tbt-data:
+One ``GET /sports/tennis/odds`` returns the MARKETS of every tennis event, so a
+snapshot every 2 minutes costs up to 720 requests/day before reset skips.
+One workflow run loops for about an hour and writes ONE gzip file to tbt-data:
 
-    research/propline-odds-snapshots/<UTC day>/<HH>.json.gz
+    research/propline-odds-snapshots/<UTC day>/<HH>-<run>.json.gz
 
 The file holds event metadata, the first full state of the hour and then only
 changed quotes (event, book, market, outcome, point -> price, seen_at). From
@@ -19,19 +19,31 @@ import gzip
 import json
 import os
 import time
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import timedelta
 
 import httpx
 
 import propline_nightly_closeout as n
-from propline_stats_harvest import accounts, reset_window
+from odds_snapshot import ACCOUNT_STOPS, hourly_supplemental_keys
+from propline_stats_harvest import reset_window
 
 ROOT = "research/propline-odds-snapshots"
+# Without "markets" the provider returns match winner only. All of these together
+# are still one request. Handicaps are left out: large and not predicted.
+MARKETS = ("h2h", "player_aces", "player_double_faults", "total_aces",
+           "total_games", "total_sets", "totals")
+INTERVAL = 120
+MAX_SNAPSHOTS = 3600 // INTERVAL
 RESERVE = 50      # leave room for the night harvest on every key
 
 
 def quotes(payload):
-    """Flatten an /odds response into {(event, book, market, outcome, point): price}."""
+    """Flatten an /odds response into {(event, book, market, outcome, point, subject): price}.
+
+    ``subject`` is the player of a player market, otherwise None. Without it the
+    "4+ Aces" quotes of both opponents would overwrite each other.
+    """
     events = payload if isinstance(payload, list) else (
         payload.get("data") or payload.get("events") or payload.get("results") or [])
     meta, flat = {}, {}
@@ -48,14 +60,20 @@ def quotes(payload):
                     if o.get("price") is None:
                         continue
                     key = (eid, book, str(m.get("key")), str(o.get("name")),
-                           None if o.get("point") is None else str(o.get("point")))
+                           None if o.get("point") is None else str(o.get("point")),
+                           str(o["description"]) if o.get("description") and m.get("key") != "h2h" else None)
                     flat[key] = o.get("price")
     return meta, flat
 
 
+def row(quote, price, seen):
+    """Schema-1 row; readers use the first seven fields, a player is appended."""
+    return [*quote[:5], price, seen, *quote[5:]] if quote[5] else [*quote[:5], price, seen]
+
+
 def pick_key(keys, left):
-    usable = [k for k in keys if left.get(k, 1000) > RESERVE]
-    return max(usable, key=lambda k: left.get(k, 1000)) if usable else None
+    # Keep the hourly account until a reserve or an explicit account stop.
+    return next((k for k in keys if left.get(k, 1000) > RESERVE), None)
 
 
 def store(path, obj):
@@ -66,17 +84,20 @@ def store(path, obj):
     if old:
         body["sha"] = old["sha"]
     n.github(path, "PUT", json.dumps(body).encode())
+    return len(raw)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--snapshots", type=int, default=12)
-    ap.add_argument("--interval", type=int, default=300)
+    ap.add_argument("--snapshots", type=int, default=MAX_SNAPSHOTS)
+    ap.add_argument("--interval", type=int, default=INTERVAL)
     args = ap.parse_args()
-    keys = accounts(os.environ)
-    if not keys:
-        raise SystemExit("No supplemental PropLine keys (PROPL_B/M/K/D)")
+    if args.interval < INTERVAL:
+        ap.error("minimum interval is 120 seconds")
     start = n.now()
+    keys = dict(hourly_supplemental_keys(os.environ, start))
+    if not keys:
+        raise SystemExit("No supplemental PropLine keys (B/M/K/D/L/BT)")
     run = os.getenv("GITHUB_RUN_ID", "local") + "-" + os.getenv("GITHUB_RUN_ATTEMPT", "1")
     # One file per run: a second dispatch in the same hour can never replace samples.
     path = f"{ROOT}/{start.date().isoformat()}/{start.hour:02d}-{run}.json.gz"
@@ -84,29 +105,37 @@ def main():
            "base": [], "changes": [], "snapshots": [], "attempts": {}}
     last, left = {}, {}
     with httpx.Client(timeout=40, follow_redirects=False) as client:
-        for i in range(max(1, min(args.snapshots, 14))):
+        # Dispatch actually arrives around :06. Anchor a single hour to this
+        # run, not the wall-clock hour. Workflow concurrency serializes runs.
+        deadline = start + timedelta(hours=1)
+        for i in range(max(1, min(args.snapshots, MAX_SNAPSHOTS))):
+            due = start + timedelta(seconds=i * args.interval)
+            if due >= deadline:
+                break
+            delay = (due - n.now()).total_seconds()
+            if delay > 0:
+                time.sleep(delay)
             t = n.now()
-            if t.hour != start.hour and i:
-                break   # never cross into the next hourly file
+            if t >= deadline or t.date() != start.date():
+                break  # reset covers midnight, never file a new day under yesterday
             if reset_window(t):
                 out["snapshots"].append({"at": t.isoformat(), "ok": False, "skipped": "reset_window"})
-                time.sleep(max(0, args.interval - (n.now() - t).total_seconds()))
-                continue   # skip the tick, keep the hourly run alive
+                continue
             k = pick_key(keys, left)
             if k is None:
                 out["stop"] = "limits"
                 break
             out["attempts"][k] = out["attempts"].get(k, 0) + 1
             try:
-                r = client.get(n.API + "/sports/tennis/odds",
+                r = client.get(n.API + "/sports/tennis/odds", params={"markets": ",".join(MARKETS)},
                                headers={"X-API-Key": keys[k], "Accept": "application/json",
                                         "Accept-Encoding": "gzip"})
                 n.observe_quota("prop" + k, r)
                 ok = r.status_code == 200
-                if "X-Daily-Remaining" in r.headers:
-                    left[k] = int(r.headers["X-Daily-Remaining"])
-                if r.status_code == 429:
+                if ACCOUNT_STOPS.fullmatch(f"prop_line_http_{r.status_code}"):
                     left[k] = 0
+                elif ok and "X-Daily-Remaining" in r.headers:
+                    left[k] = int(r.headers["X-Daily-Remaining"])
                 meta, flat = quotes(r.json()) if ok else ({}, {})
             except (httpx.HTTPError, ValueError):
                 ok, meta, flat = False, {}, {}
@@ -119,23 +148,21 @@ def main():
                 first = not out["base"]
                 for q, price in flat.items():
                     if first:
-                        out["base"].append([*q, price, seen])
+                        out["base"].append(row(q, price, seen))
                     elif last.get(q) != price:      # changed or (re)appeared
-                        out["changes"].append([*q, price, seen])
+                        out["changes"].append(row(q, price, seen))
                 if not first:
                     for q in last.keys() - flat.keys():
-                        out["changes"].append([*q, None, seen])   # quote withdrawn
+                        out["changes"].append(row(q, None, seen))   # quote withdrawn
                 last = flat   # compare with the previous successful state only
             print(json.dumps(out["snapshots"][-1]), flush=True)
-            if i + 1 < args.snapshots:
-                time.sleep(max(0, args.interval - (n.now() - t).total_seconds()))
     out["remaining"] = left
     out["finished_at_utc"] = n.now().isoformat()
-    if any(s["ok"] for s in out["snapshots"]):
-        store(path, out)
+    archive_bytes = store(path, out) if any(s["ok"] for s in out["snapshots"]) else 0
     print(json.dumps({"path": path, "events": len(out["events"]), "base": len(out["base"]),
                       "changes": len(out["changes"]), "attempts": out["attempts"],
-                      "remaining": left}), flush=True)
+                      "base_by_market": dict(Counter(q[2] for q in out["base"])),
+                      "remaining": left, "archive_bytes": archive_bytes}), flush=True)
     if not any(s["ok"] for s in out["snapshots"]) and not all(
             s.get("skipped") for s in out["snapshots"]):
         raise SystemExit("No successful snapshot")

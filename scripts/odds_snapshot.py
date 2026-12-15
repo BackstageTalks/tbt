@@ -525,17 +525,24 @@ ACCOUNT_STOPS = re.compile(
     r"prop_line_(http_(401|403|429)|daily_reserve_reached)")
 
 
+def hourly_supplemental_keys(env, now):
+    """Same hourly starting account for both board collectors. Never includes PROPL."""
+    api = str(Path(__file__).resolve().parents[1] / "api")
+    if api not in sys.path:
+        sys.path.insert(0, api)
+    from tbt.services.propline_live import supplemental_keys
+    pool = supplemental_keys(env)
+    turn = int(now.timestamp() // 3600) % len(pool) if pool else 0
+    return pool[turn:] + pool[:turn]
+
+
 def pooled_fetch(env=None, fetch=_fetch_url, clock=current_time):
     """Spread hourly boards over the supplemental accounts; PROPL only as last resort."""
     env = os.environ if env is None else env
 
     def call(url):
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
+        pool = hourly_supplemental_keys(env, clock()) + [("", (env.get("PROPL") or "").strip())]
         from tbt.providers.quota_sample import observe
-        from tbt.services.propline_live import supplemental_keys
-        pool = supplemental_keys(env)
-        turn = int(clock().timestamp() // 3600) % len(pool) if pool else 0
-        pool = pool[turn:] + pool[:turn] + [("", (env.get("PROPL") or "").strip())]
         stop = RuntimeError("existing_prop_line_secret_unavailable")
         for suffix, key in pool:
             if not key:

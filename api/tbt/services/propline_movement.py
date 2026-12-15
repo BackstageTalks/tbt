@@ -1,4 +1,4 @@
-"""Match-winner odds movement from the private PropLine 5-minute snapshots.
+"""Match-winner odds movement from the private PropLine odds snapshots.
 
 Read-only presentation enrichment for the serving feed. It never changes a
 pick, a probability, an issued price or the KPI inputs: it only attaches a
