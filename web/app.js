@@ -6505,7 +6505,7 @@ function adminActivityRows(){
       'ADMIN STORAGE':'Over pripojenie a dostupnosť spoločného Azure úložiska pre admin, INFO a LIVE históriu.',
       'INFO STORAGE':'INFO potrebuje funkčné trvalé úložisko. Skontroluj Admin Storage.',
       'PLAYER IMAGES':'Zobrazujú sa náhradné fotografie. Neovplyvňuje to výpočet tipov.',
-      'PRIHLÁSENIE · FIREBASE SDK':'Server nevie spustiť Firebase: prihlásenie aj ponuka vracajú 503. SDK IMPORT = knižnica nesedí s runtime (glibc), KĽÚČ = FIREBASE_PRIVATE_KEY v Azure.',
+      'PRIHLÁSENIE · FIREBASE SDK':'Server nevie spustiť Firebase: prihlásenie aj ponuka vracajú 503. SDK IMPORT = knižnica nesedí s runtime (glibc), KĽÚČ = servisný kľúč Firebase v nastaveniach Azure.',
       'TOURNAMENT LOGOS':'Chýbajúce logá majú náhradný obrázok; predikcie fungujú ďalej.',
       'BETTING ODDS':'Niektorý publikovaný TOP / LOCKS / Value / Doubles bet nemá reálny bookmaker kurz. Over posledný market refresh; diagnostika cenu nevymýšľa.',
       'LIVE DATA':'Over dátový feed a posledný úspešný deploy. Obnovenie diagnostiky nič nespúšťa.',
