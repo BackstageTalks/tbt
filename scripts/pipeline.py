@@ -933,7 +933,7 @@ def _publish_predictions(
     doubles_matches=None, doubles_upcoming=None, prior_feed=None, prior_snapshot=None,
     settlement_matches=None, comparator_artifact=None,
     betting_day_start_hour=6, morning_refresh=False,
-    champion_sha256=None, ace_shadow_rows=None, line_first_shadow_rows=None,
+    champion_sha256=None, tier_picks=None, ace_shadow_rows=None, line_first_shadow_rows=None,
     paired_candidate_predictions=(), paired_candidate_path=None, paired_status_out=None,
     settlement_backfill_attempts=None,
 ):
@@ -1207,13 +1207,15 @@ def _publish_predictions(
                 print(json.dumps({"selection_v2_shadow_failed": type(exc).__name__}), flush=True)
         # Offer SHADOW testing: virtual, never-published picks in categories the
         # admin 'Ponuka' excludes. Frozen once per betting day; research only.
-        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
+        if _optional_allowed("offer_shadow"):
             try:
                 from tbt.services.offer_shadow import build_offer_shadow, first_day_capture
+                from tbt.services.tier_results import quote_snapshot
+                candidate_snapshot["tier_quotes"] = quote_snapshot(tier_picks or [], now)
                 if first_day_capture(candidate_history, public_offer_day=public_offer_day) is None:
                     offer_shadow = build_offer_shadow(
                         predictions, observed_at=now, public_offer_day=public_offer_day,
-                        extra_variants={"aces_all_levels": ace_shadow_rows or [],
+                        tier_picks=tier_picks, extra_variants={"aces_all_levels": ace_shadow_rows or [],
                                         "df_main_draw_paused": [r for r in ace_shadow_rows or [] if r.get("paused_main_draw")],
                                         "aces_line_first": line_first_shadow_rows or []})
                     if offer_shadow is not None:
@@ -1251,16 +1253,14 @@ def _publish_predictions(
             candidate_snapshot["paired_market_shadow_status"] = {
                 "status": paired_status["status"], "counts": paired_status["counts"],
             }
-        info = {"status": "disabled"}
+        info = {"status": "memory_budget"}
         try:
-            if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true":
-                info["status"] = "memory_budget"
-                if _optional_allowed("value_shadow_2266"):
-                    from tbt.services.value_shadow_2266 import capture
-                    batch = capture(candidate_history, ledger_predictions, feed.get("value_picks") or [],
-                                    now=datetime.now(timezone.utc), day=public_offer_day, diagnostics=info)
-                    if batch:
-                        candidate_snapshot["shadow_2266"] = batch
+            if _optional_allowed("value_shadow_2266"):
+                from tbt.services.value_shadow_2266 import capture
+                batch = capture(candidate_history, ledger_predictions, feed.get("value_picks") or [],
+                                now=datetime.now(timezone.utc), day=public_offer_day, diagnostics=info)
+                if batch:
+                    candidate_snapshot["shadow_2266"] = batch
         except Exception:
             info = {"status": "capture_failed"}
             print(json.dumps({"warning": "shadow_2266_capture_failed"}), flush=True)
@@ -1378,7 +1378,7 @@ def _publish_predictions(
             if paired_status["readback_status"] == "NOT_ATTEMPTED":
                 paired_status["readback_status"] = "FAILED"
             print(json.dumps({"warning": "paired_market_readback_or_evaluation_failed"}), flush=True)
-    if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
+    if _optional_allowed("offer_shadow"):
         try:
             _publish_offer_shadow(candidate_history, settlement_source, now)
         except Exception as exc:
@@ -1448,6 +1448,8 @@ def _publish_offer_shadow(candidate_history, settlement_source, now) -> None:
     if not base.endswith("/api-budget/reserve") or not token or not report["days"]:
         return
     url = base[: -len("/api-budget/reserve")] + "/offer-shadow"
+    from tbt.services.tier_results import observations
+    report["tier_rows"] = list(observations(candidate_history, settlement_source, now))
     body = json.dumps({"month": candidate_history.get("month") or f"{now:%Y-%m}",
                        "report": report}).encode()
     request = Request(url, data=body, method="POST", headers={
@@ -2045,6 +2047,8 @@ def main():
     ace_winner_report = None
     fortuna_attachment_report = None
     sg_picks = []
+    tier_picks = []
+    tier_projections = []
     sg_shadow_only = []
     sg_report = None
     doubles_picks = []
@@ -2411,14 +2415,14 @@ def main():
         ace_winner_picks, ace_winner_report = select_ace_winner_picks(
             matches, ace_predictions, now=selection_now,
         )
-        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
+        if _optional_allowed("offer_shadow"):
             try:
                 from tbt.services.offer_shadow import build_ace_shadow
                 _memory_checkpoint("before_ace_shadow")
                 ace_shadow_rows = build_ace_shadow(
                     matches, _today_offer_predictions(ace_predictions, selection_now),
                     now=selection_now,
-                    live_picks=list(ace_picks) + list(ace_winner_picks))
+                    projection_pool=tier_projections, live_picks=list(ace_picks) + list(ace_winner_picks))
             except Exception as exc:
                 print(json.dumps({"warning": "ace_shadow_failed",
                                   "error_type": type(exc).__name__,
@@ -2665,8 +2669,9 @@ def main():
         projection_pool_per_market = (
             max(30, min(200, projection_odds_cap)) if projection_odds_cap else 10
         )
+        tier_sg = []
         sg_picks, sg_report = select_sg_picks(
-            matches, predictions, now=selection_now,
+            matches, predictions, now=selection_now, tier_pool=tier_sg,
             per_market_limit=projection_pool_per_market,
             total_limit=2 * projection_pool_per_market,
             target_count=projection_pool_per_market,
@@ -2684,7 +2689,7 @@ def main():
         # Aces line-first candidate (PR #1798): virtual Shadow-testing rows only.
         # Reuses already captured Prop-Line offers and the RapidAPI cache
         # (0 new provider requests); never feeds the champion or TOP/Value.
-        if os.getenv("TBT_OFFER_SHADOW_DISABLED", "").lower() != "true" and _optional_allowed("offer_shadow"):
+        if _optional_allowed("offer_shadow"):
             try:
                 _memory_checkpoint("before_line_first_shadow")
                 from aces_line_first import project_candidates, select_candidate
@@ -2720,6 +2725,19 @@ def main():
             projection_odds_report["discovery"] = projection_discovery_report
             sg_shadow_only = [row for row in sg_picks if row.get("shadow_only")]
             sg_picks = [row for row in sg_picks if not row.get("shadow_only")]
+        if (tier_projections or tier_sg) and _optional_allowed("offer_shadow"):
+            # Strictly cache-only. The public selector and its quota are untouched.
+            try:
+                from unittest.mock import patch as shadow_patch
+                with shadow_patch.dict(os.environ, {"TBT_ACES_CUSHION_RULE": "false"}):
+                    players, totals, _ = enrich_projection_odds(
+                        None, tier_projections, tier_sg, max_events=0, provider_id=1,
+                        prefetched_payloads=projection_market_cache or {},
+                        prefetched_at=projection_market_capture_times,
+                        alternate_market_payloads=prop_market_payloads)
+                tier_picks = players + totals
+            except Exception as exc:
+                print(json.dumps({"warning": "tier_prices_failed", "type": type(exc).__name__}))
         # Nightly quote read is optional and free: it must never reselect
         # matches, overwrite live API prices or mutate frozen issued cards.
         # Its only eligible use is exact pre-start player Aces O/U at the
@@ -3032,7 +3050,7 @@ def main():
         settlement_backfill_attempts=settlement_backfill_attempts,
         comparator_artifact=comparator_artifact,
         ace_shadow_rows=ace_shadow_rows,
-        line_first_shadow_rows=line_first_shadow_rows,
+        line_first_shadow_rows=line_first_shadow_rows, tier_picks=tier_picks,
         paired_candidate_predictions=challenger_predictions,
         paired_candidate_path=candidate_dir / "model.joblib",
         paired_status_out=paired_market_shadow_status,

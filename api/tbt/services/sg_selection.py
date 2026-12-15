@@ -442,6 +442,7 @@ def select_sg_picks(
     target_count: int = 10,
     available_markets_by_event: dict[str, set[str]] | None = None,
     bookmaker_lines_by_event: dict[str, dict[str, list[float]]] | None = None,
+    tier_pool: list | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if now.tzinfo is None:
         raise ValueError("select_sg_picks requires timezone-aware now")
@@ -593,6 +594,11 @@ def select_sg_picks(
         selected_by_market[market] = selected[: max(0, int(per_market_limit))]
         applied_floors[market] = None if floor is None else float(floor)
         tier_counts_by_market[market] = counts
+
+    if tier_pool is not None:
+        # Fixed selection regardless of which markets are live or suspended.
+        for market in ("sets", "games"):
+            tier_pool.extend(dict(row) for row in selected_by_market[market])
 
     # Suspended markets: shadow sees the whole priced pool, not only cards that
     # passed the legacy confidence floor, so the point model selects on its own.

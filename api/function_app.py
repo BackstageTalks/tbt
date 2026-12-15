@@ -3591,11 +3591,11 @@ def internal_offer_flags(req):
 
 @app.route(route="v1/internal/offer-shadow", methods=["POST"])
 def internal_offer_shadow(req):
-    """Pipeline sends monthly aggregates of virtual (unpublished) picks."""
+    """Monthly aggregates and private tier settlement observations."""
     from tbt.services.offer_shadow import save_month
     if not _live_worker_token_ok(req):
         return response({"error": "forbidden"}, 403)
-    if len(req.get_body()) > 32_000:
+    if len(req.get_body()) > 2_000_000:
         return response({"error": "payload_too_large"}, 413)
     try:
         body = req.get_json()
@@ -3638,7 +3638,9 @@ def admin_offer_shadow(req):
         _, denied = _admin_user(req)
         if denied:
             return denied
-        payload = {"ok": True, **summarize(load_months())}
+        from tbt.services.tier_results import rolling
+        months = load_months()
+        payload = {"ok": True, **summarize(months), "tiers": rolling(months)}
         from tbt.services import point_model_shadow
         if point_model_shadow.enabled():
             try:
