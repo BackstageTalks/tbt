@@ -1,6 +1,6 @@
 # Odds snapshot: lost captures, wasted details, coverage by tier
 
-Builds on and supersedes #2325 (its diagnostics are included; its longer lock wait is replaced).
+Builds on #2325 (merged): its diagnostics stay, its longer lock wait is replaced.
 
 **Measured (captures 13-15 Dec, CDB finished matches 14 Dec 00:00 to 15 Dec 01:42 Bratislava-day window, 284 matches):**
 116 had a RapidAPI winner pair before start (41 %). Challenger 36/37, WTA 6/6, W35 8/8, W50 16/17, M25 15/37, M15 19/98, W15 16/81. First observed price: median 12.5 h before start. The 48 h board share is therefore not a quality measure on its own (12 % on 13 Dec, up to 80 % on 15 Dec).

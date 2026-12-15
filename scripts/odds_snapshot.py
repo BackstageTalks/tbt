@@ -386,16 +386,22 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
                 if found:
                     rows.extend(found)
                     winners.add(eid)
+<<<<<<< HEAD
         coverage = {}
+=======
+>>>>>>> origin/main
         for eid, identity in identities.items():
             hours = (identity[1] - slot).total_seconds() / 3600
             band = "0_6h" if hours <= 6 else "6_24h" if hours <= 24 else "24_48h"
             diagnostics["scheduled_" + band] += 1
             diagnostics["bulk_pairs_" + band] += int(eid in winners)
+<<<<<<< HEAD
             tier = coverage.setdefault(tiers.get(eid, "other"), [0, 0])
             tier[0] += 1
             tier[1] += int(eid in winners)
         diagnostics["coverage_by_tier"] = coverage  # [scheduled, with winner pair]
+=======
+>>>>>>> origin/main
         diagnostics["bulk_winner_events"] = len(winners)
         diagnostics["bulk_unavailable_dates"] = sorted(bulk_down)
         diagnostics["bulk_unusable_pair"] = len(bulk_seen - winners)
@@ -616,12 +622,42 @@ def put_new(repo, path, data):
         # A confirmed immutable existing file prevents another paid attempt.
         if existing.returncode == 0 and existing.stdout.strip():
             return False
+<<<<<<< HEAD
         # Another commit moved main, or a transient GitHub failure. Nothing was
         # stored, so repeating the create-only request is safe.
         if (not re.search(r"HTTP (409|500|502|503|504)\b", result.stderr or "")
                 or attempt == PUT_ATTEMPTS - 1):
             raise RuntimeError("Private archive create failed")
         time.sleep(2 ** attempt)
+=======
+        raise RuntimeError("Private archive create failed")
+    if (json.loads(result.stdout)["content"]["sha"] != expected
+            or existing.returncode or existing.stdout.strip() != expected):
+        raise RuntimeError("Private archive independent readback mismatch")
+    return True
+
+
+def locked_put(repo, path, data):
+    # Use the existing cross-repo lock for the short archive transaction only;
+    # never hold it while waiting for provider responses.
+    from cdb_global_writer_lock import acquire, verify, release
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp) / "writer.json"
+        try:
+            # A private import may hold the shared writer across several ticks.
+            # Wait only for lock ownership, never retry a provider request.
+            wait = 180 if path.endswith(".reserved") else 600
+            started = time.monotonic()
+            acquire(repo, state, wait_seconds=wait, interval_seconds=10)
+            elapsed = time.monotonic() - started
+            if elapsed >= 10:
+                print(f"CDB writer acquired after {elapsed:.0f}s")
+            verify(repo, state)
+            return put_new(repo, path, data)
+        finally:
+            if state.exists():
+                release(repo, state)
+>>>>>>> origin/main
 
 
 def main():
