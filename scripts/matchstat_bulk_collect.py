@@ -451,7 +451,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--year", type=int, default=dt.date.today().year)
     ap.add_argument("--tours", default="atp,wta")
-    ap.add_argument("--max-requests", type=int, default=48)
+    ap.add_argument("--max-requests", type=int, default=50)
     ap.add_argument("--keep", type=int, default=1)
     ap.add_argument("--fallback-years", type=int, default=1)
     ap.add_argument("--probe-path", default="")
