@@ -1001,7 +1001,19 @@ def internal_auth_init_stage(req):
         firebase_app(settings)
         return response({"ready": True})
     except AuthUnavailable:
-        return response({"ready": False, "stage": _auth.LAST_INIT_STAGE.get("stage", "not_configured")})
+        body = {"ready": False, "stage": _auth.LAST_INIT_STAGE.get("stage", "not_configured")}
+        if body["stage"] == "sdk_import":
+            import importlib, platform, sys
+            failed = []
+            for name in ("cffi", "cryptography.hazmat.bindings._rust", "google.auth", "grpc",
+                         "google.cloud.firestore", "google.cloud.storage", "firebase_admin"):
+                try:
+                    importlib.import_module(name)
+                except Exception as exc:  # category only: module + exception class
+                    failed.append({"module": name, "error": type(exc).__name__})
+            body.update({"python": platform.python_version(), "libc": "-".join(platform.libc_ver()),
+                         "abi": sys.implementation.cache_tag, "failed_imports": failed})
+        return response(body)
 
 
 @app.route(route="v1/auth/config", methods=["GET"])
