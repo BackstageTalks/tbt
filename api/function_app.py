@@ -29,6 +29,8 @@ from tbt.services.bracket_discovery import discover_bracket_events
 from tbt.errors import ConfigurationError, ProviderError
 from tbt.services.auth import (
     AuthUnavailable,
+    LAST_INIT_FAILURE,
+    _normalized_private_key,
     auth_provider,
     is_admin,
     is_suspended,
@@ -990,6 +992,17 @@ def private_insight_media(req):
         return response({"error": "media_unavailable"}, 503)
 
 
+def _firebase_key_shape() -> dict:
+    """Non-secret structure of the configured key (no key material)."""
+    raw = str(getattr(settings, "firebase_private_key", "") or "")
+    norm = _normalized_private_key(settings)
+    return {"raw_len": len(raw), "quoted": raw[:1] in {'"', "'"},
+            "escaped_newlines": "\\n" in raw, "real_newlines": raw.count("\n"),
+            "has_begin": "-----BEGIN PRIVATE KEY-----" in norm,
+            "has_end": "-----END PRIVATE KEY-----" in norm,
+            "email_ok": str(getattr(settings, "firebase_client_email", "")).strip().endswith(".iam.gserviceaccount.com")}
+
+
 @app.route(route="v1/auth/config", methods=["GET"])
 def auth_config(req):
     """Return public client auth metadata after validating Firebase Admin locally.
@@ -1021,6 +1034,8 @@ def auth_config(req):
             "enabled": False,
             "server_ready": False,
             "error": "firebase_server_config_invalid",
+            "init_failure": dict(LAST_INIT_FAILURE),
+            "key_shape": _firebase_key_shape(),
         })
         return response(payload, 503)
 

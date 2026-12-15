@@ -11,6 +11,16 @@ import time
 
 
 
+LAST_INIT_FAILURE: dict = {}
+
+
+def _remember_init_failure(stage: str, exc: Exception) -> None:
+    """Keep only a non-secret category (stage + exception class) for diagnostics."""
+    LAST_INIT_FAILURE.clear()
+    LAST_INIT_FAILURE.update({"stage": stage, "type": type(exc).__name__,
+                              "module": type(exc).__module__.split(".")[0]})
+
+
 class AuthUnavailable(RuntimeError):
     pass
 
@@ -60,6 +70,7 @@ def _firebase_modules():
         from firebase_admin import auth as firebase_auth
         from firebase_admin import credentials
     except ImportError as exc:  # pragma: no cover - production dependency guard
+        _remember_init_failure("import", exc)
         raise AuthUnavailable("Firebase Admin SDK is not installed") from exc
     return firebase_admin, firebase_auth, credentials
 
@@ -107,6 +118,7 @@ def firebase_app(cfg):
                 name="blinq",
             )
         except Exception as exc:  # key/config errors must not leak details
+            _remember_init_failure("credential", exc)
             raise AuthUnavailable("Firebase authentication is not configured correctly") from exc
     return _FIREBASE_APP
 
