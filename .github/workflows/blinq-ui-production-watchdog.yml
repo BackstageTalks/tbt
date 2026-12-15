@@ -109,3 +109,15 @@ jobs:
           if [[ -n "$issue" ]]; then
             gh issue close "$issue" --comment "Verified restored: current Azure frontend HTML, assets and stamped SHA match the repository. Watchdog run: https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
           fi
+      - name: Verify sign-in backend (Firebase SDK readiness)
+        env:
+          TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: |
+          set -euo pipefail
+          base=https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$base/auth/config")
+          stage=$(curl -s -H "X-Blinq-Worker-Token: $TOKEN" "$base/internal/auth-init-stage" | python3 -c "import json,sys;d=json.load(sys.stdin);print('ready' if d.get('ready') else d.get('stage','unknown'))" || echo unknown)
+          echo "auth/config HTTP $code · firebase stage: $stage"
+          if [ "$code" != "200" ] || [ "$stage" != "ready" ]; then
+            echo "::error::Sign-in backend down (auth/config $code, firebase stage $stage)"; exit 1
+          fi

@@ -990,6 +990,19 @@ def private_insight_media(req):
         return response({"error": "media_unavailable"}, 503)
 
 
+def _auth_runtime_health() -> dict:
+    """Allowlisted Firebase SDK readiness for admin diagnostics (no key data)."""
+    from tbt.services import auth as _auth
+    _auth.LAST_INIT_STAGE.clear()
+    try:
+        firebase_app(settings)
+        return {"ready": True, "stage": "ready"}
+    except AuthUnavailable:
+        return {"ready": False, "stage": _auth.LAST_INIT_STAGE.get("stage", "not_configured")}
+    except Exception:  # never break diagnostics
+        return {"ready": False, "stage": "unknown"}
+
+
 @app.route(route="v1/internal/auth-init-stage", methods=["GET"])
 def internal_auth_init_stage(req):
     """Worker-token only: allowlisted Firebase init failure category, no key data."""
@@ -4755,6 +4768,7 @@ def admin_diagnostics(req):
             "storage": storage,
             "firebase_server_configured": firebase_server_configured,
             "firebase_admin_users": users_ok,
+            "auth_runtime": _auth_runtime_health(),
             "feed": feed_health,
             "assets": asset_health,
             "services": service_health,

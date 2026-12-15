@@ -6505,6 +6505,7 @@ function adminActivityRows(){
       'ADMIN STORAGE':'Over pripojenie a dostupnosť spoločného Azure úložiska pre admin, INFO a LIVE históriu.',
       'INFO STORAGE':'INFO potrebuje funkčné trvalé úložisko. Skontroluj Admin Storage.',
       'PLAYER IMAGES':'Zobrazujú sa náhradné fotografie. Neovplyvňuje to výpočet tipov.',
+      'PRIHLÁSENIE · FIREBASE SDK':'Server nevie spustiť Firebase: prihlásenie aj ponuka vracajú 503. SDK IMPORT = knižnica nesedí s runtime (glibc), KĽÚČ = servisný kľúč Firebase v nastaveniach Azure.',
       'TOURNAMENT LOGOS':'Chýbajúce logá majú náhradný obrázok; predikcie fungujú ďalej.',
       'BETTING ODDS':'Niektorý publikovaný TOP / LOCKS / Value / Doubles bet nemá reálny bookmaker kurz. Over posledný market refresh; diagnostika cenu nevymýšľa.',
       'LIVE DATA':'Over dátový feed a posledný úspešný deploy. Obnovenie diagnostiky nič nespúšťa.',
@@ -6608,6 +6609,7 @@ function adminActivityRows(){
     const oddsDetail=item=>`${Number(item.priced||0)}/${Number(item.total||0)} priced · ${Number(item.missing||0)} missing`;
     const cards=[
       ['API / AUTH',Boolean(d.accounts_ready),d.auth_provider||'—'],
+      ['PRIHLÁSENIE · FIREBASE SDK',d.auth_runtime?.ready===true,d.auth_runtime?({ready:'READY',sdk_import:'SDK IMPORT FAIL (build/glibc)',certificate_parse:'KĽÚČ NEČITATEĽNÝ',sdk_initialize:'INIT FAIL',not_configured:'NENASTAVENÉ'}[d.auth_runtime.stage]||String(d.auth_runtime.stage||'?').toUpperCase()):'NEDOSTUPNÉ'],
       ['ADMIN STORAGE',Boolean(d.content_storage_ready),storageDetail],
       ['PLAYER IMAGES',Boolean(playerImages.ok),mediaDetail(playerImages)],
       ['BETTING ODDS',Boolean(requiredOdds.ok),oddsDetail(requiredOdds)],
