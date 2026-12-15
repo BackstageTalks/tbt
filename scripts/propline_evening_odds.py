@@ -469,6 +469,23 @@ def collect(target_day, *, max_events=0, allow_same_day=False,
     return report
 
 
+def collect_bulk(target_day, *, max_events=0, allow_same_day=False, now=None):
+    """One accepted board, supplemental accounts first, no event details."""
+    from odds_snapshot import pooled_fetch
+
+    board = pooled_fetch(fetch=_fetch_url)
+    try:
+        report = collect(target_day, max_events=max_events, allow_same_day=allow_same_day,
+                         now=now, get=lambda: board(SOURCE_URL))
+    except Exception:
+        print(json.dumps({"provider_http_attempts": board.attempts}), flush=True)
+        raise
+    # Schema 1 readers require one board + detail requests. Separately count
+    # every physical HTTP attempt, including rejected accounts, for quota audit.
+    report["provider_http_attempts"] = board.attempts
+    return report
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--target-day", type=date.fromisoformat, required=True)
@@ -479,9 +496,12 @@ def main():
                    help="One board request, no per-match requests (reuse paid event observations)")
     p.add_argument("--out", default="reports/propline-evening/odds.json")
     args = p.parse_args()
-    report = collect(args.target_day, max_events=args.max_events,
-                     allow_same_day=args.allow_same_day,
-                     get_event=None if args.bulk_only else fetch_event)
+    if args.bulk_only:
+        report = collect_bulk(args.target_day, max_events=args.max_events,
+                              allow_same_day=args.allow_same_day)
+    else:
+        report = collect(args.target_day, max_events=args.max_events,
+                         allow_same_day=args.allow_same_day, get_event=fetch_event)
     destination = Path(args.out)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(
@@ -494,6 +514,7 @@ def main():
         "provider_event_requests", "coverage_truncated", "cdb_writes") if k !=
         "events_in_target_window"} | {
             "eligible_events": len(report["events_in_target_window"]),
+            "provider_http_attempts": report.get("provider_http_attempts", report["provider_requests"]),
         }, sort_keys=True))
 
 
