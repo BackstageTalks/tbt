@@ -11,7 +11,7 @@ on:
         default: collect
       max_requests:
         description: Max provider calls per key this run (1-50, free plan, up to 5 keys; collect only)
-        default: '48'
+        default: '50'
       year:
         description: Season
         default: '2026'
@@ -125,7 +125,7 @@ jobs:
             extra=(--strategy players --raw-dir work/pool --history "work/history/history-$IN_YEAR.parquet")
           fi
           python scripts/matchstat_bulk_collect.py --year "$IN_YEAR" \
-            --max-requests "$IN_MAX" --state work/state.json \
+            --max-requests "$IN_MAX" --keep 0 --state work/state.json \
             --out-dir work/raw --report work/report.json "${extra[@]}"
       - name: Store raw + state privately
         if: always()
