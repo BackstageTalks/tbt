@@ -1,0 +1,38 @@
+name: Tennis bulk counts 2026-12-16
+on:
+  push:
+    branches: [codex/bulk-counts-20261216]
+    paths: ['.github/workflows/tennis-bulk-counts.yml']
+permissions:
+  contents: read
+concurrency: apish-tennis-abstract-smoke
+jobs:
+  counts:
+    if: github.repository == 'BackstageTalks/tbt' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: api:scripts:.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python scripts/check_claude_change_log.py 4e3868f79969d40080f52166f65d5f8169e36079 HEAD
+          python -m pip install -q -r api/requirements.txt
+          python scripts/tennis_bulk_counts.py --test
+      - name: Measure four pages
+        env:
+          APISH_KEY: ${{ secrets.ASH }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
+          BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+          BLINQ_SHARED_API_BUDGET_PURPOSE: history
+          BLINQ_PROVIDER_REQUEST_RESERVE: '500'
+          BLINQ_REQUIRE_PROVIDER_RATE_LIMIT_HEADER: 'true'
+          BLINQ_RAPIDAPI_MAX_RPS: '0.8'
+        run: python scripts/tennis_bulk_counts.py
