@@ -19,6 +19,8 @@ import pandas as pd
 
 SEASONS = (2023, 2024, 2025, 2026)
 SCALE = math.log(10) / 400
+# Champion inputs newer than the persisted training table: left out of both arms and reported.
+TABLE_GAPS = {"atp_surface_opponent_form_diff"}
 
 
 def year_end(payload):
@@ -142,6 +144,10 @@ def main():
     ReleaseStore(REPO, "tbt-model-production-v1", a.work / "champion").download(
         extra_names=("model.joblib", "training_report.json"), required_names=("model.joblib", "training_report.json"))
     champion = load_model(str(a.work / "champion/model.joblib"))
+    absent = set(champion.feature_names) - set(table.columns)
+    if absent - TABLE_GAPS:
+        raise SystemExit(f"training table misses champion inputs: {sorted(absent - TABLE_GAPS)}")
+    features = [f for f in champion.feature_names if f not in absent]
     parts, coverage = [], {}
     for s in SEASONS:
         cut = [pd.Timestamp(x, tz="UTC") for x in (f"{s-1}-10-01", f"{s}-01-01", f"{s}-04-01")]
@@ -159,14 +165,16 @@ def main():
         if keep.sum() < 50:
             continue
         model, p = _fit_arm(champion, table[when < cut[0]], table[(when >= cut[0]) & (when < cut[1])], test,
-                            list(champion.feature_names))
+                            features)
         f = pd.DataFrame({"season": s, "tour": test.tour.to_numpy(), "target": test.target.to_numpy(), "p0": p,
                           "day": [g[0] for g in got], "group": [g[1] for g in got], "gap": [g[2] for g in got]})
         parts.append(f[keep])
         print("SEASON_FITTED", s, coverage[str(s)], flush=True)
         del model
         gc.collect()
-    result = {"players_with_year_end_elo": sum(bool(v) for v in elo.values()), "coverage": coverage}
+    result = {"players_with_year_end_elo": sum(bool(v) for v in elo.values()), "coverage": coverage,
+              "champion": champion.version, "inputs_left_out_of_both_arms": sorted(absent),
+              "table_last_match": str(when.max())}
     result.update(evaluate(pd.concat(parts, ignore_index=True)) if parts else {"verdict": "INSUFFICIENT_DATA"})
     print("TA_YEAR_END_ELO_BACKTEST")
     print(json.dumps(result, indent=1))
