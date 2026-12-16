@@ -1,0 +1,6 @@
+# TennisRaptor ACE / double-fault read-only pilot
+
+- Isolated one-shot branch, no production deployment or CDB/model changes. Existing RAPIDAPI_KEY, owner's confirmed FREE BASIC subscription. At most 30 requests; existing shared budget/reserve and host-specific rate limit; no retries; fail closed on budget/auth errors. Scope: documented paginated /matches (100/page), one exploratory include=stats attempt, then per-match /stats where has_stats=true; measure ACE/DF separately, distinguish 0 from null. Use scoped read-only hash-verified CDB where available; strict exact date/full names/winner/game totals, NULL-only estimates, conflicting or ambiguous rows rejected. No raw payloads, private CDB data or secrets in public logs/artifacts.
+- BEFORE: no authenticated requests or CDB deltas verified. AFTER target: aggregated observed request/response counts and candidate NULL fills per request, not production writes. Exact date rule may undercount historical Sackmann records dated to tournament start.
+- Offline self-test passed locally (zero vs null, invalid counts, identity orientation, duplicates and conflicts, mocked bounded probe). Live result pending the one-shot run; no live claim before read-back.
+- Rollback: do not merge. No scheduled job, write, model or frontend change.
