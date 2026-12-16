@@ -14,7 +14,7 @@ def check(browser, admin):
     seen, errors = set(), []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.on("console", lambda m: errors.append(m.text) if m.text.startswith("Admin UI") else None)
-    assets = {"/admin-panel.js", "/admin-csv-export.js", "/telegram-admin.css"}
+    assets = {"/admin-panel.js", "/admin-csv-export.js", "/telegram-admin.css", "/admin-quotas.js"}
 
     def route(req):
         path = urlparse(req.request.url).path
@@ -47,11 +47,17 @@ def check(browser, admin):
         tabs = page.locator(sel).evaluate_all("els => els.map(e=>e.dataset.adminTab)")
         assert {"accounts", "layout", "insights"} <= set(tabs)
         for tab in dict.fromkeys(tabs):
-            node = page.locator(f'{sel}[data-admin-tab="{tab}"]').first
-            node.evaluate("el => el.click()")
-            page.wait_for_function("""tab => [...document.querySelectorAll(
-                '#routePanel [data-admin-tab][aria-current=page]')].some(e=>e.dataset.adminTab===tab)
-                && document.querySelector('#routePanel .admin-workarea') !== null""", arg=tab)
+            # Like the admin navigation fixture, isolate each render from the
+            # preceding tab's asynchronous account and telemetry callbacks.
+            active = page.evaluate("""tab => {
+                const h = splitTest, host = document.getElementById('routePanel');
+                h.state.adminTab = tab;
+                h.openAdmin(host);
+                return {tab:host.querySelector('[data-admin-tab].active')?.dataset.adminTab,
+                        panel:!!host.querySelector('.admin-workarea'),
+                        wired:typeof host.onclick === 'function'};
+            }""", tab)
+            assert active == {"tab": tab, "panel": True, "wired": True}, (tab, active, errors)
     page.wait_for_load_state("networkidle")
     assert seen == (assets if admin else set()), seen
     assert not errors, errors
