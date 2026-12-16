@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
 
-from .collection_yield import verified_ids, verified_stat_ids, TARGETS, IMPORTANCE, STATS, MARKETS, PBP
+from .collection_yield import verified_ids, verified_stat_ids, TARGETS, IMPORTANCE, STATS, MARKETS, PBP, PRIVATE_EXTRAS_EXPECTED
 from azure.core.exceptions import ResourceExistsError
 from tbt.services.media_storage import _blob_service, _container_name
 
@@ -39,7 +39,7 @@ def build_run(root, run_id, attempt, ended_at, fallback_expected, primary_mode="
         if not extras:
             ids = verified_stat_ids(read("statistics_expected.json"), readback)
         else:
-            ids = verified_ids(read("extras_expected.json").get("markers"), readback.get("persisted_matches"))
+            ids = verified_ids(read(PRIVATE_EXTRAS_EXPECTED).get("markers"), readback.get("persisted_matches"))
         phases[phase] = {
             "match_keys": ids,
             **observed,

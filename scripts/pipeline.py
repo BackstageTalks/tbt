@@ -1488,6 +1488,10 @@ def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, cha
         with champion.open("rb") as source:
             champion_sha = file_digest(source, "sha256").hexdigest()
         if champion_sha != MODEL_SHA:
+            if not challenger_predictions:
+                print(json.dumps({"warning": "point_model_shadow_failed",
+                                  "error_type": "MissingCandidatePredictions"}), flush=True)
+                return
             with candidate_path.open("rb") as source:
                 if file_digest(source, "sha256").hexdigest() != MODEL_SHA:
                     raise ValueError("Frozen candidate unavailable")

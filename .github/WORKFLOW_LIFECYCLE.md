@@ -112,3 +112,11 @@ branches. The three original manifests remain available in Git history.
 A second batch removes 20 markers whose dedicated workflow definitions had been
 retired in 53fb39fd and 925b6df7. Each marker was checked against the exact
 historical workflow and for current references on tbt and tbt-data main.
+
+## Retired exact one-shot Actions entrypoints (2026-12-14)
+
+- `aces-mayo-original-shape-audit.yml`: PR-only, job restricted to the exact historical branch of merged PR #1465 (2026-11-08). The independent ongoing `ace-results-mayo-readback.yml` is unchanged.
+- `cdb-2026-four-identity-triage.yml`: PR-only, job restricted to the exact historical branch of merged PR #1484 (2026-11-08). Preserve its exact YAML as an inert test fixture under `docs/retired-workflows/`; keep the offline safety test and script.
+- `cdb-orphan-lock-recovery.yml`: manual-only, exact abandoned run 47691501983 attempt 1; the run is terminal and the current lock reference no longer matches the pinned SHA. The existing recovery script and its tests remain. Never restore an old pin for a new incident.
+
+No recurring scheduler, reusable CDB writer, model or serving code changes. Historical workflow definitions remain available at bbbf6e6b6994dcada4d23849d1673dc6f415f965. Review full local dependency search on both repositories, external scheduler inventory and CI before merge; connector search alone is not exhaustive. Restore via revert if required.

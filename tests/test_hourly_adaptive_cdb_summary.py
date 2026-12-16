@@ -189,3 +189,23 @@ def test_malformed_paid_gain_is_not_misreported_from_readback():
     with pytest.raises(ValueError, match="Paid and non-paid"):
         # 31 alleged paid values but only 30 persisted.
         build(download, verified)
+
+
+def test_current_queue_empty_responses_are_verified_without_gain():
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from adaptive_statistics_queue import AdaptiveStatisticsQueue
+
+    queue = AdaptiveStatisticsQueue([
+        SimpleNamespace(tour="wta", scheduled_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
+                        stats={}, match_id=str(i)) for i in range(21)
+    ])
+    for match in queue:
+        queue.record(match, 1, {})
+    download = {"requests_including_retries": 21, "statistics_data_value": {},
+                "statistics_adaptive_priority": queue.summary()}
+    verified = {"status": "VERIFIED_NO_NEW_FIELDS", "persisted_new_statistic_values": 0}
+    assert build(download, verified)["status"] == "VERIFIED_NO_GAIN"
+    download["statistics_adaptive_priority"]["policy"] = "unknown"
+    with pytest.raises(ValueError, match="Unknown adaptive"):
+        build(download, verified)

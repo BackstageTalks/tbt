@@ -46,6 +46,11 @@ def morning_findings(log, jobs, day):
             row = json.loads(msg)
             if row.get("warning") == "morning_memory_budget" and row.get("skipped") == "point_handoff":
                 errors.add("point_handoff preskočený")
+        if job == "pipeline" and msg.startswith("{") and "point_model_shadow_failed" in msg:
+            row = json.loads(msg)
+            if (row.get("warning") == "point_model_shadow_failed"
+                    and row.get("error_type") == "MissingCandidatePredictions"):
+                errors.add("SG shadow: chýbajú predikcie zmrazeného kandidáta")
         if any(s in msg for s in ("Admin offer flags unavailable", "Admin offer flags stale", "Admin offer flags cache write failed")):
             errors.add("Admin prepínače")
         if "COMPARATOR_DEGRADED" in msg or "no_verified_comparator" in msg or "comparator index / directory mismatch" in msg:
