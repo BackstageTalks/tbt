@@ -1065,8 +1065,9 @@ def test_itf_9000_is_paced_in_daytime_and_open_at_night():
         shared_budget.calculate(ledger, "itf", now=day)
     # The cdb-fill job may use more, but only below the cumulative hourly ceiling.
     ceiling = quota_clock.daytime_collection_ceiling(day)
-    staged, _ = shared_budget.calculate(ledger, "itf", 3000, now=day, staged=True)
-    staged, _ = shared_budget.calculate(staged, "itf", ceiling - 4000, now=day, staged=True)
+    staged = ledger
+    for amount in (3000, ceiling - 4000 - 1000, 1000):
+        staged, _ = shared_budget.calculate(staged, "itf", amount, now=day, staged=True)
     with pytest.raises(shared_budget.SharedBudgetExhausted, match="hourly allocation"):
         shared_budget.calculate(staged, "itf", now=day, staged=True)
     shared_budget.calculate(staged, "refresh", 3000, now=day)
