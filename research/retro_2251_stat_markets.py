@@ -37,6 +37,8 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "api"))
 from tbt.services.ace_selection import _history_index, _projection  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+from propline_evening_odds import _price  # noqa: E402  # noqa: E402
 
 BTS = ZoneInfo("Europe/Bratislava")
 MARKETS = {"player_aces": "aces", "player_double_faults": "double_faults"}
@@ -56,10 +58,6 @@ def betting_day(ts: datetime):
 
 def cutoff_for(day) -> datetime:
     return datetime(day.year, day.month, day.day, 6, 1, tzinfo=BTS).astimezone(timezone.utc)
-
-
-def american(price: float) -> float:
-    return 1 + (price / 100.0 if price > 0 else 100.0 / -price)
 
 
 def load_history(paths):
@@ -130,10 +128,9 @@ def load_lines(root):
                         rec = out.setdefault(key, {"event_id": ev["event_id"], "player": who, "players": players,
                                                    "ambiguous": ambiguous, "market": market, "threshold": thr,
                                                    "scheduled_at": sched, "obs": []})
-                        try:
-                            rec["obs"].append((cap, american(float(oc["price"]))))
-                        except (ValueError, ZeroDivisionError):
-                            continue
+                        dec = _price(oc["price"])
+                        if dec is not None:
+                            rec["obs"].append((cap, dec))
     return list(out.values())
 
 
@@ -164,8 +161,13 @@ def main():
     days = sorted({betting_day(l["scheduled_at"]) for l in lines})
     for day in days:
         cut = cutoff_for(day)
-        idx, base, _ = _history_index(history, cut)
+        # Results of matches that may still be running at the cutoff must not leak into
+        # projections: history is limited to matches scheduled at least 12 h before it.
+        idx, base, _ = _history_index(history, cut - timedelta(hours=12))
         for l in (x for x in lines if betting_day(x["scheduled_at"]) == day):
+            if l["scheduled_at"] <= cut:
+                late += 1
+                continue
             pre = [o for t, o in l["obs"] if t <= cut]
             if not pre:
                 late += 1
