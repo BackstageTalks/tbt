@@ -114,7 +114,7 @@ def _external_slot(instant: datetime) -> str:
     if window is None:
         return ""
     if window.phase == "night":
-        # Midnight is not a new provider day or a second 5,000-call grant.
+        # Midnight is not a new provider day or a second night grant.
         return f"{window.provider_start.date().isoformat()}:night"
     return instant.astimezone(timezone.utc).strftime("%Y-%m-%dT%H") + ":day"
 

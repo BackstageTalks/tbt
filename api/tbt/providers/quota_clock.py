@@ -10,7 +10,9 @@ PROVIDER_BUDGET_WINDOW = f"provider_day_{PROVIDER_RESET_UTC:%H_%M}_utc"
 PROVIDER_DAY_WINDOW = PROVIDER_BUDGET_WINDOW
 ROLLOVER_STOP_BEFORE = timedelta(minutes=2)
 ROLLOVER_RESUME_AFTER = timedelta(minutes=1)
-NIGHT_HISTORY_CAP = 5_000
+NIGHT_HISTORY_CAP = 10_000
+# Shared capacity night history must leave for morning and daytime predictions.
+DAYTIME_PROTECTED_REQUESTS = 4_500  # 14,500 shared ceiling minus the night cap
 NIGHT_START_DELAY = timedelta(minutes=21)  # 22:30 UTC
 HISTORY_DAY_STOP_BEFORE = ROLLOVER_STOP_BEFORE  # 22:07 UTC
 MORNING_OFFER_SK = time(5, 15)
