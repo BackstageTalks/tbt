@@ -277,3 +277,38 @@ for(const [label,iso] of [['CET','2026-12-02T04:59:30Z'],['CEST','2026-07-02T03:
     assert.equal(timeouts.length,2,label+': boundary refresh re-arms for the next day');
   }
 }
+
+
+// A delayed analytics response must never replace a different dialog.
+(async function assertMatchDetailsDoNotAcceptStaleResponses() {
+const envFor=(src)=>{
+ const dialog={open:false,querySelector:()=>null,querySelectorAll:()=>[],classList:{remove(){}},showModal(){this.open=true}};
+ const content={firstElementChild:null,set innerHTML(t){this.firstElementChild={id:t}}};const note={textContent:''};
+ const deferred=[];const shown=[];
+ const env={console,$:id=>({matchDialog:dialog,dialogContent:content,matchIntelligenceStatus:note})[id],
+   BlinqAuth:{matchIntelligence:()=>new Promise((resolve,reject)=>deferred.push({resolve,reject}))},
+   matchDetailPlanAllowed:()=>true,lcopy:(_en,sk)=>sk,
+   matchDetailHtml:(m)=>{shown.push(m.event_id);return m.event_id},
+   normalize:r=>r,openMatchPopout(){}};
+ const i=src.includes('  let matchIntelligenceView=null;')?src.indexOf('  let matchIntelligenceView=null;'):src.indexOf('  function requestLiveMatchIntelligence(');
+ const end=src.indexOf('  function matchDetailHtml(',i);
+ const oi=src.indexOf('  function openMatch(m,'),oe=src.indexOf('  const routeMetaEn',oi);
+ vm.runInNewContext(src.slice(i,end)+src.slice(oi,oe)+';this.open=openMatch;this.mergeLiveMatchIntelligence=(r)=>{r.__liveIntelligenceLoaded=true};',env);
+ return {dialog, content,note,deferred,shown,open:env.open};
+};
+const row=n=>({event_id:n,player1:{id:'1'},player2:{id:'2'}});
+const advance=async()=>{for(let i=0;i<8;i++)await Promise.resolve()};
+async function replay(src){
+ let t=envFor(src);t.open(row('A'));t.dialog.open=false;t.open(row('B'));t.deferred[1].resolve({});await advance();t.deferred[0].resolve({});await advance();const winner=t.content.firstElementChild.id;
+ t=envFor(src);t.open(row('C'));t.dialog.open=false;t.open(row('D'));t.deferred[0].reject(new Error());await advance();const foreignError=Boolean(t.note.textContent);
+ t=envFor(src);const x=row('E');t.open(x);t.dialog.open=false;t.open(x);t.deferred[0].resolve({});await advance();const reopen=t.shown.length===3&&t.deferred.length===1;
+ t=envFor(src);t.open(row('F'));t.content.innerHTML='PROJECTION';t.deferred[0].resolve({});await advance();const projection=t.content.firstElementChild.id;
+ t=envFor(src);t.open(row('G'));t.dialog.open=false;t.deferred[0].resolve({});await advance();const stayedClosed=!t.dialog.open&&t.shown.length===1;
+ return {winner,foreignError,reopen,projection,stayedClosed};
+}
+
+  assert.deepEqual(await replay(app), {
+    winner:'B', foreignError:false, reopen:true,
+    projection:'PROJECTION', stayedClosed:true,
+  });
+})().catch(error=>{console.error(error);process.exitCode=1;});

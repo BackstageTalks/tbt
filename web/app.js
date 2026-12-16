@@ -1742,9 +1742,11 @@
       // bookmaker or provider label for an unrelated history series.
       const quote=currentQuote||series[0];
       if(!quote)return '<section class="market-trend-panel">'+heading+'<div class="market-trend-empty">'+noData+'</div>'+caveat+'</section>';
-      const when=new Date(quote.timestamp).toLocaleString(contentLocale()==='en'?'en-GB':contentLocale()==='cs'?'cs-CZ':'sk-SK',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+      const quoteDate=new Date(quote.timestamp);
+      const when=quoteDate.toLocaleString(contentLocale()==='en'?'en-GB':contentLocale()==='cs'?'cs-CZ':'sk-SK',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+      const quoteLabel='<span>'+label('Verified quote','Overený kurz','Ověřený kurz')+'</span> · <time datetime="'+quoteDate.toISOString()+'">'+escapeHtml(when)+'</time>';
       const sourceText=escapeHtml(describeSource(quote));
-      return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status neutral">'+label('Verified current quote','Overený aktuálny kurz','Ověřený aktuální kurz')+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+quote.pick.toFixed(2)+'</strong></span><span>'+label('Opponent','Súper','Soupeř')+': <strong>'+quote.opponent.toFixed(2)+'</strong></span></div><div class="market-trend-source">'+sourceText+' · '+escapeHtml(when)+'</div><div class="market-trend-empty">'+label('A second verified observation is needed to draw the market trend.','Na vykreslenie trendu potrebujeme druhý overený záznam.','Pro vykreslení trendu potřebujeme druhý ověřený záznam.')+'</div>'+caveat+'</section>';
+      return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status neutral">'+quoteLabel+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+quote.pick.toFixed(2)+'</strong></span><span>'+label('Opponent','Súper','Soupeř')+': <strong>'+quote.opponent.toFixed(2)+'</strong></span></div><div class="market-trend-source">'+sourceText+'</div><div class="market-trend-empty">'+label('A second verified observation is needed to draw the market trend.','Na vykreslenie trendu potrebujeme druhý overený záznam.','Pro vykreslení trendu potřebujeme druhý ověřený záznam.')+'</div>'+caveat+'</section>';
     }
     const first=series[0],last=series[series.length-1];
     const pctMove=(last.pick/first.pick-1)*100;
@@ -3839,6 +3841,12 @@
     row.__liveIntelligenceSource=payload.source||'tennisapi';
     return row;
   }
+  let matchIntelligenceView=null;
+  function activeMatchIntelligenceView(row){
+    const view=matchIntelligenceView;
+    return view?.row===row&&view.root&&$('matchDialog')?.open
+      &&$('dialogContent')?.firstElementChild===view.root?view:null;
+  }
   function requestLiveMatchIntelligence(row,tab){
     if(!row||row.__liveIntelligenceLoaded||typeof BlinqAuth?.matchIntelligence!=='function')return;
     const p1=String(row?.player1?.id||''),p2=String(row?.player2?.id||'');
@@ -3847,12 +3855,12 @@
     BlinqAuth.matchIntelligence(p1,p2,row?.surface||'',row?.custom_id||row?.customId||'',row?.event_id||row?.id||'').then(payload=>{
       mergeLiveMatchIntelligence(row,payload);
       row.__liveIntelligenceLoading=false;
-      const dialog=$('matchDialog');
-      if(dialog?.open)openMatch(normalize(row),tab,row,true);
+      const view=activeMatchIntelligenceView(row);
+      if(view)openMatch(normalize(row),view.tab,row,true);
     }).catch(()=>{
       row.__liveIntelligenceLoading=false;
       row.__liveIntelligenceFailed=true;
-      const note=$('matchIntelligenceStatus');
+      const note=activeMatchIntelligenceView(row)?$('matchIntelligenceStatus'):null;
       if(note)note.textContent=lcopy('Extra live analytics are temporarily unavailable.','Doplnkové analytické dáta sú dočasne nedostupné.','Doplňková analytická data jsou dočasně nedostupná.');
     });
   }
@@ -3921,6 +3929,7 @@
     if(shouldHydrate)row.__liveIntelligenceLoading=true;
     const preservedTab=skipLiveHydration?$('matchDialog')?.querySelector('[data-match-tab].active')?.dataset.matchTab:null;
     $('dialogContent').innerHTML=matchDetailHtml(m,tab,rowOverride);
+    matchIntelligenceView={row,tab,root:$('dialogContent')?.firstElementChild};
     const dialog=$('matchDialog');
     dialog.classList.remove('ace-projection-dialog','sg-projection-dialog');
     dialog.querySelectorAll('[data-match-tab]').forEach(button=>button.addEventListener('click',()=>{
@@ -4357,7 +4366,7 @@
   }
   function shortRangeDate(value){const parts=String(value||'').split('-');return parts.length===3?`${Number(parts[2])}. ${Number(parts[1])}. ${parts[0].slice(-2)}`:'—';}
   function resultsMobileScopeLabel(filters,periodLabel=''){
-    const member=({rookie:'FREE',pro:'PRO',elite:'ELITE',legend:'LEGEND',goat:'GOAT'})[String(filters?.membership||'')]||'';
+    const member=Object.hasOwn(memberTiers,filters?.membership)?memberTiers[filters.membership]:'';
     const category=filters?.category==='all'?'':resultCategoryLabel(filters?.category||'all');
     return [member,category,periodLabel].filter(Boolean).join(' · ')
       ||resultCategoryLabel(filters?.category||'all');
@@ -4408,7 +4417,7 @@
       <label class="results-filter-field"><span>${escapeHtml(publicText('Surface'))}</span><span class="select-shell"><select id="resultsSurface">${option('',publicText('All Surfaces'),filters.surface||'')}${surfaces.map(v=>option(v,resultsSurfaceLabel(v),filters.surface||'')).join('')}</select><i aria-hidden="true"></i></span></label>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Period'))}</span><span class="select-shell"><select id="resultsWindow">${periodOptions.map(([v,l])=>option(v,l,filters.window||periodOptions[0][0])).join('')}</select><i aria-hidden="true"></i></span></label>
       ${hours?'':`<div class="results-filter-field results-range-field"><span>Od – do</span><button id="resultsDateRange" type="button" aria-haspopup="dialog">${filters.dateFrom?escapeHtml(shortRangeDate(filters.dateFrom)+' – '+shortRangeDate(filters.dateTo||filters.dateFrom)):'Vybrať obdobie'} <span aria-hidden="true">▦</span></button><input id="resultsDateFrom" type="hidden" value="${escapeHtml(filters.dateFrom||'')}"><input id="resultsDateTo" type="hidden" value="${escapeHtml(filters.dateTo||'')}"></div><label class="results-betting-day-toggle" title="${escapeHtml(lcopy('Selected dates run from 06:00 to 06:00 Europe/Bratislava','Vybrané dátumy sa počítajú od 06:00 do 06:00 Europe/Bratislava','Vybraná data se počítají od 06:00 do 06:00 Europe/Bratislava'))}"><input id="resultsBettingDay" type="checkbox" ${filters.bettingDay!==false?'checked':''}><span><strong>Betting day</strong><small>06:00–06:00</small></span></label>`}
-      ${isAdminAccount()?`<fieldset class="results-member-levels"><legend>Výkon podľa členstva</legend>${[['','Všetky'],['rookie','FREE'],['pro','PRO'],['elite','ELITE'],['legend','LEGEND'],['goat','GOAT']].map(([value,label])=>`<label><input type="radio" name="resultsMembership" value="${value}" ${String(filters.membership||'')===value?'checked':''}>${label}</label>`).join('')}</fieldset>`:''}
+      ${isAdminAccount()?`<fieldset class="results-member-levels"><legend>Výkon podľa členstva</legend>${[['','Všetky'],...Object.entries(memberTiers)].map(([value,label])=>`<label><input type="radio" name="resultsMembership" value="${value}" ${String(filters.membership||'')===value?'checked':''}>${label}</label>`).join('')}</fieldset>`:''}
       </div>
     </section>`;
   }
@@ -10561,6 +10570,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function accessHintDetails(planId='elite',sectionLabel=''){
     const levelName=String(upgradePlanLabel(planId)||planId).replace(/^BlinQ\s+/i,'').toUpperCase();
     const section=String(sectionLabel||'').trim();
+    if(locale==='sk'&&section==='Výsledky')return {levelName,title:`Výsledky sú dostupné od úrovne ${levelName}.`,text:''};
     return {levelName,title:lcopy(`Available from ${levelName}`,`Dostupné od úrovne ${levelName}`,`Dostupné od úrovně ${levelName}`),text:section?lcopy(`Upgrade for full access to ${section}.`,`Upgrade pre plný prístup k ${section}.`,`Upgrade pro plný přístup k ${section}.`):lcopy('Upgrade for full access.','Upgrade pre plný prístup.','Upgrade pro plný přístup.')};
   }
   function hideAccessHint(delay=0){
@@ -10589,7 +10599,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const wasPinned=accessHintPinnedByClick&&accessHintTarget===target&&!hint.hidden;
     const pinned=autoHide||wasPinned;
     const d=accessHintDetails(planId,sectionLabel);accessHintTarget=target;accessHintPinnedByClick=pinned;
-    if(title)title.textContent=d.title;if(text)text.textContent=d.text;
+    if(title)title.textContent=d.title;if(text){text.textContent=d.text;text.hidden=!d.text;}
     if(button){button.textContent=`Upgrade na ${d.levelName}`;button.dataset.upgradePlan=planId;button.dataset.upgradeSection=sectionLabel||d.levelName;}
     hint.hidden=false;positionAccessHint(target);
     // Keep the original click timeout if another focus/hover event follows.
