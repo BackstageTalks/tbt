@@ -51,3 +51,27 @@ def test_read_errors_reach_existing_feed_policy_boundaries(monkeypatch):
     assert api._feed_support_value(snapshot, "archive") == {"source": "archive"}
     assert api._feed_support_value(snapshot, "statuses") == {"source": "statuses"}
     assert api._feed_support_value(snapshot, "ui") == {"source": "ui"}
+
+
+def test_trace_uses_worker_elapsed_time_even_on_failure(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    clock = threading.local()
+    monkeypatch.setattr(api, "time", SimpleNamespace(perf_counter=lambda: getattr(clock, "now", 0)))
+
+    def reader(ms):
+        def read():
+            clock.now = getattr(clock, "now", 0) + ms / 1000
+            if ms == 2:
+                raise ValueError("synthetic failure")
+            return ms
+        return read
+
+    for ms, name in enumerate(("load_settled_results_archive", "load_match_status_snapshot",
+                               "load_result_exclusions", "load_effective_ui_config"), start=1):
+        monkeypatch.setattr(api, name, reader(ms))
+    spans = {}
+    snapshot = api._feed_support_reads_parallel(spans)
+    assert spans == {"archive": 1, "statuses": 2, "exclusions": 3, "ui": 4}
+    assert isinstance(snapshot["statuses"][1], ValueError)
