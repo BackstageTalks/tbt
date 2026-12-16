@@ -275,3 +275,31 @@ def test_full_elite_preserves_entire_confirmed_cohort_even_with_flat_ace_source(
     )
     assert len(got) == 9
     assert _identity(got) == _identity(_all_offered_results())
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_empty_elite_returns_independent_list_without_receipt(monkeypatch, detached):
+    import tbt.services.entitlements as ent
+
+    def unexpected():
+        pytest.fail("empty Results consulted receipt")
+
+    monkeypatch.setattr(ent, "_nov2_issued_contracts", unexpected)
+    source = []
+    result = filter_results_for_issued_day(source, _manifest("elite"), already_detached=detached)
+    assert result == []
+    result.append({})
+    assert source == []
+
+
+def test_nonempty_elite_consults_real_receipt_and_checks_price(monkeypatch):
+    from unittest.mock import Mock
+    import tbt.services.entitlements as ent
+
+    lookup = Mock(wraps=ent._nov2_issued_contracts)
+    monkeypatch.setattr(ent, "_nov2_issued_contracts", lookup)
+    row = _result(next(offer for offer in OFFERS if offer["market"] == "match_winner"))
+    assert _identity(filter_results_for_issued_day([row], _manifest("elite"))) == _identity([row])
+    row["market_publications"][0]["odds"] += 1
+    assert filter_results_for_issued_day([row], _manifest("elite")) == []
+    assert lookup.call_count == 2

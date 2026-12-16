@@ -73,8 +73,6 @@ def test_cli_and_open_inventory(bundle, tmp_path):
     # in an isolated interpreter, after imports and through the full reader.
     check = """
 import sys
-from pathlib import Path
-import tbt.services.entitlements as entitlements
 from offline_offer_core import read_offer
 events = []
 def audit(event, args):
@@ -82,13 +80,8 @@ def audit(event, args):
         events.append((event, args[0]))
 sys.addaudithook(audit)
 read_offer(sys.argv[1], sys.argv[2], {'status':'active','plan':'elite'})
-opened = [p for _, p in events if not isinstance(p, int)]
-expected = [sys.argv[1], 'manifest.json', 'offer-core.json']
-# The unchanged full filter also loads this one frozen Results receipt on a
-# cold elite read. Record the dependency explicitly until an offer-only
-# entitlement entry point exists.
-receipt = Path(entitlements.__file__).resolve().parents[2] / 'data/confirmed_daily_offer_20261102.json'
-assert opened == expected + [str(receipt)], events
+assert [p for _, p in events if not isinstance(p, int)] == [
+    sys.argv[1], 'manifest.json', 'offer-core.json'], events
 """
     subprocess.run([sys.executable, "-c", check, directory, pin], check=True)
 
