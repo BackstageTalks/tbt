@@ -79,7 +79,7 @@ def test_diagnostic_has_no_writer_or_paid_provider_requests():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
     script = (root / "scripts/cdb_2026_four_identity_triage.py").read_text()
-    flow = (root / ".github/workflows/cdb-2026-four-identity-triage.yml").read_text()
+    flow = (root / "docs/retired-workflows/cdb-2026-four-identity-triage.yml").read_text()
     assert "download_stable(REPO, TAG" in script
     assert "stamp(initial) != stamp(release(TAG))" in script
     assert "CDB_FOUR_NATIVE_TRIAGE" in script
