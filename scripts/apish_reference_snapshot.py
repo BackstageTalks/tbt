@@ -13,6 +13,7 @@ import datetime as dt
 import gzip
 import json
 import os
+from time import sleep
 from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -150,10 +151,15 @@ def store(path, obj):
     raw = gzip.compress(json.dumps(obj, separators=(",", ":"), sort_keys=True).encode(), mtime=0)
     n.github(path, "PUT", json.dumps({"message": "research: API.SH reference snapshot",
                                       "content": base64.b64encode(raw).decode()}).encode())
-    back = n.github(path)
-    if back.get("size") != len(raw):
-        raise RuntimeError("archive read-back mismatch")
-    return "stored"
+    # GitHub may answer 404 for a few seconds after a successful PUT (run 49726719337).
+    for wait in (0, 2, 4, 8, 16, 30):
+        sleep(wait)
+        back = n.github(path, optional=True)
+        if back:
+            if back.get("sha") != n.blob_sha(raw):
+                raise RuntimeError("archive read-back mismatch")
+            return "stored"
+    raise RuntimeError("archive not readable after write")
 
 
 def run(mode, key, get=fetch, put=store, now=None, history=None):
