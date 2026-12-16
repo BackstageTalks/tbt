@@ -184,7 +184,7 @@ def deploy(monkeypatch, tmp_path):
     monkeypatch.setattr(prepare_feed, "ROOT", tmp_path)
     monkeypatch.setattr(prepare_feed, "_read_confirmed_telegram_state",
                         lambda _repo: {"schema": 1, "attempts": {}})
-    monkeypatch.setattr(prepare_feed, "_attach_player_assets", lambda payload, repository: payload)
+    monkeypatch.setattr(prepare_feed, "_attach_player_assets", lambda payload, repository, assets_dir: payload)
     monkeypatch.setattr(prepare_feed, "verify_serving_index", lambda payload, path: {"rows": 1})
     monkeypatch.setenv("GH_TOKEN", "token")
     monkeypatch.delenv("COMPARATOR_VERIFIED_SHA256", raising=False)

@@ -24,7 +24,7 @@ def test_comparator_directory_is_derived_from_verified_serving_artifact(tmp_path
     with gzip.open(path, "wt", encoding="utf-8") as stream:
         json.dump(source, stream)
 
-    report = prepare_feed._deploy_comparator_artifact(path)
+    report = prepare_feed._deploy_comparator_artifact(path, tmp_path / "api/data")
     directory_path = tmp_path / "api/data/comparator-players.json"
     full_model_path = tmp_path / "api/data/comparator.json.gz"
     assert report["available"] is True
@@ -42,7 +42,7 @@ def test_comparator_directory_is_derived_from_verified_serving_artifact(tmp_path
         assert json.load(stream) == source
 
     path.unlink()
-    assert prepare_feed._deploy_comparator_artifact(path)["available"] is False
+    assert prepare_feed._deploy_comparator_artifact(path, tmp_path / "api/data")["available"] is False
     assert not directory_path.exists() and not full_model_path.exists()
 
 

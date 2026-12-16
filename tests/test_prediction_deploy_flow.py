@@ -139,7 +139,7 @@ def test_prepare_and_confirm_restore_same_issued_market_snapshot(monkeypatch, tm
 
     monkeypatch.setattr(prepare_feed, 'ROOT', tmp_path)
     monkeypatch.setattr(prepare_feed, 'ReleaseStore', Store)
-    monkeypatch.setattr(prepare_feed, '_attach_player_assets', lambda payload, repository: payload)
+    monkeypatch.setattr(prepare_feed, '_attach_player_assets', lambda payload, repository, assets_dir: payload)
     monkeypatch.setenv('GH_TOKEN', 'test-token')
     prepare_feed.main()
     deployed = tmp_path / 'api/data/feed.json'

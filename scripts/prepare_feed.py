@@ -11,6 +11,7 @@ import subprocess
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from _bootstrap import ROOT
 from release_store import ReleaseStore
@@ -201,8 +202,7 @@ def _load_tournament_profiles(path: Path) -> tuple[dict[str, dict], dict]:
     }, payload
 
 
-def _extract_current_tournament_logos(zip_path: Path, tournament_ids: set[str]) -> set[str]:
-    target_dir = ROOT / "web" / "assets" / "tournaments"
+def _extract_current_tournament_logos(zip_path: Path, tournament_ids: set[str], target_dir: Path) -> set[str]:
     if target_dir.exists():
         shutil.rmtree(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -228,8 +228,7 @@ def _extract_current_tournament_logos(zip_path: Path, tournament_ids: set[str]) 
     return extracted
 
 
-def _extract_current_photos(zip_path: Path, player_ids: set[str]) -> set[str]:
-    target_dir = ROOT / "web" / "assets" / "players"
+def _extract_current_photos(zip_path: Path, player_ids: set[str], target_dir: Path) -> set[str]:
     if target_dir.exists():
         shutil.rmtree(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -348,7 +347,7 @@ def _merge_tournament_profiles(payload: dict, profiles: dict[str, dict], logos: 
             enrich_rows(rows)
 
 
-def _attach_player_assets(payload: dict, repository: str) -> dict:
+def _attach_player_assets(payload: dict, repository: str, assets_dir: Path) -> dict:
     # Presentation metadata is optional. The prediction release remains the sole
     # source of prediction commitments and is validated before this merge. A
     # temporary player/tournament asset release race or download failure must
@@ -386,7 +385,7 @@ def _attach_player_assets(payload: dict, repository: str) -> dict:
         )
         profiles, profile_payload = _load_player_profiles(cache / PLAYER_PROFILE_ASSET)
         player_ids = _feed_player_ids(payload)
-        photos = _extract_current_photos(cache / PLAYER_PHOTO_ASSET, player_ids)
+        photos = _extract_current_photos(cache / PLAYER_PHOTO_ASSET, player_ids, assets_dir / "players")
         _merge_player_profiles(payload, profiles, photos)
         payload["player_assets"] = {
             "schema": 1,
@@ -403,7 +402,7 @@ def _attach_player_assets(payload: dict, repository: str) -> dict:
         if {TOURNAMENT_PROFILE_ASSET, TOURNAMENT_LOGO_ASSET} <= assets:
             tournament_profiles, tournament_payload = _load_tournament_profiles(cache / TOURNAMENT_PROFILE_ASSET)
             tournament_ids = _feed_tournament_ids(payload)
-            logos = _extract_current_tournament_logos(cache / TOURNAMENT_LOGO_ASSET, tournament_ids)
+            logos = _extract_current_tournament_logos(cache / TOURNAMENT_LOGO_ASSET, tournament_ids, assets_dir / "tournaments")
             _merge_tournament_profiles(payload, tournament_profiles, logos)
             payload["tournament_assets"] = {
                 "schema": 1,
@@ -425,10 +424,10 @@ def _attach_player_assets(payload: dict, repository: str) -> dict:
 
 
 
-def _deploy_comparator_artifact(source: Path) -> dict:
-    target = ROOT / "api/data/comparator.json.gz"
-    directory = ROOT / "api/data/comparator-players.json"
-    index_path = ROOT / "api/data/comparator-serving.sqlite3"
+def _deploy_comparator_artifact(source: Path, data_dir: Path) -> dict:
+    target = data_dir / "comparator.json.gz"
+    directory = data_dir / "comparator-players.json"
+    index_path = data_dir / "comparator-serving.sqlite3"
     if not source.is_file():
         target.unlink(missing_ok=True)
         directory.unlink(missing_ok=True)
@@ -494,9 +493,9 @@ def _deploy_comparator_artifact(source: Path) -> dict:
         "cutoff_utc": payload.get("cutoff_utc"),
     }
 
-def _comparator_degraded(reason: str, detail: str = "") -> dict:
+def _comparator_degraded(data_dir: Path, reason: str, detail: str = "") -> dict:
     for name in ("comparator.json.gz", "comparator-players.json", "comparator-serving.sqlite3"):
-        (ROOT / "api/data" / name).unlink(missing_ok=True)
+        (data_dir / name).unlink(missing_ok=True)
     status = {"available": False, "reason": reason}
     if detail:
         status["detail"] = detail[:200]
@@ -505,7 +504,7 @@ def _comparator_degraded(reason: str, detail: str = "") -> dict:
     return status
 
 
-def _optional_comparator(store: ReleaseStore, cache: Path) -> dict:
+def _optional_comparator(store: ReleaseStore, cache: Path, data_dir: Path) -> dict:
     """Fetch, verify and deploy the optional comparator in isolation (#1974).
 
     Runs after the mandatory feed/ledger download, so the bundle manifest in
@@ -520,33 +519,33 @@ def _optional_comparator(store: ReleaseStore, cache: Path) -> dict:
     """
     verified = os.getenv("COMPARATOR_VERIFIED_SHA256")
     if verified is not None and verified.strip().lower() in {"", "none"}:
-        return _comparator_degraded("no_verified_comparator")
+        return _comparator_degraded(data_dir, "no_verified_comparator")
     try:
         if COMPARATOR_ASSET not in store._asset_names():
-            return _comparator_degraded("release_asset_missing")
+            return _comparator_degraded(data_dir, "release_asset_missing")
         manifest = json.loads((cache / store.BUNDLE_MANIFEST).read_text(encoding="utf-8"))
         expected = str(((manifest.get("files") or {}).get(COMPARATOR_ASSET) or {}).get("sha256") or "")
         if len(expected) != 64:
-            return _comparator_degraded("no_checksum_coverage")
+            return _comparator_degraded(data_dir, "no_checksum_coverage")
         (cache / COMPARATOR_ASSET).unlink(missing_ok=True)
         store._download_asset(COMPARATOR_ASSET)
         actual = store._sha256(cache / COMPARATOR_ASSET)
         if actual != expected:
-            return _comparator_degraded("checksum_mismatch")
+            return _comparator_degraded(data_dir, "checksum_mismatch")
         if verified is not None and actual != verified.strip().lower():
-            return _comparator_degraded("digest_changed_since_readback")
+            return _comparator_degraded(data_dir, "digest_changed_since_readback")
         index_digest = (manifest["files"].get(INDEX_ASSET) or {}).get("sha256")
         if not index_digest:
-            return _comparator_degraded("cached_index_missing")
+            return _comparator_degraded(data_dir, "cached_index_missing")
         (cache / INDEX_ASSET).unlink(missing_ok=True)
         store._download_asset(INDEX_ASSET)
         if store._sha256(cache / INDEX_ASSET) != index_digest:
-            return _comparator_degraded("cached_index_checksum_mismatch")
-        status = _deploy_comparator_artifact(cache / COMPARATOR_ASSET)
+            return _comparator_degraded(data_dir, "cached_index_checksum_mismatch")
+        status = _deploy_comparator_artifact(cache / COMPARATOR_ASSET, data_dir)
         status["sha256"] = actual
         return status
     except Exception as exc:  # noqa: BLE001 - optional surface, isolated by design
-        return _comparator_degraded("invalid_artifact", f"{type(exc).__name__}: {exc}")
+        return _comparator_degraded(data_dir, "invalid_artifact", f"{type(exc).__name__}: {exc}")
 
 
 def _utc(value: object) -> datetime | None:
@@ -765,14 +764,62 @@ def _validate_serving_morning_offer(payload, ledger, *, now, offer_now):
 
 
 def main() -> None:
-    target = ROOT / "api/data/feed.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    comparator_target = ROOT / "api/data/comparator.json.gz"
-    ace_ou_sidecar = ROOT / "api/data/confirmed_aces_ou.json"
-    ace_ou_sidecar.unlink(missing_ok=True)
-    comparator_target.unlink(missing_ok=True)
-    (ROOT / "api/data/comparator-players.json").unlink(missing_ok=True)
-    (ROOT / "api/data/comparator-serving.sqlite3").unlink(missing_ok=True)
+    with TemporaryDirectory(dir=ROOT) as directory:
+        stage = Path(directory)
+        _prepare_package(stage)
+        _install_package(stage, ROOT)
+
+
+def _install_package(stage: Path, destination: Path) -> None:
+    # A missing optional data file retires its old copy. Web asset directories
+    # are refreshed only when their optional input was available.
+    data = Path("api/data")
+    paths = [data / name for name in (
+        "comparator.json.gz", "comparator-players.json", "comparator-serving.sqlite3",
+        "confirmed_aces_ou.json", "bracket-presentation.json",
+    )]
+    paths.extend(path for path in (Path("web/assets/players"), Path("web/assets/tournaments"))
+                 if (stage / path).is_dir())
+    paths.append(data / "feed.json")
+    # Keep rollback material outside the auto-cleaned stage and both Azure roots.
+    backups = destination / ".serving-package-recovery"
+    try:
+        backups.mkdir(mode=0o700)
+    except FileExistsError:
+        raise RuntimeError("Serving package installation blocked: active or unresolved recovery directory") from None
+    saved = []
+    installed = []
+    try:
+        for path in paths:
+            target = destination / path
+            if target.exists() or target.is_symlink():
+                backup = backups / path
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                target.replace(backup)
+                saved.append(path)
+            source = stage / path
+            if source.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                source.replace(target)
+                installed.append(path)
+    except OSError:
+        try:
+            for path in reversed(installed):
+                (destination / path).replace(stage / path)
+            for path in reversed(saved):
+                (backups / path).replace(destination / path)
+        except OSError:
+            raise RuntimeError("Serving package rollback incomplete; retained local recovery directory") from None
+        shutil.rmtree(backups)
+        raise
+    shutil.rmtree(backups)
+
+
+def _prepare_package(stage: Path) -> None:
+    data_dir = stage / "api/data"
+    data_dir.mkdir(parents=True)
+    target = data_dir / "feed.json"
+    ace_ou_sidecar = data_dir / "confirmed_aces_ou.json"
     repository = os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data")
 
     bracket_profiles = {}
@@ -800,7 +847,7 @@ def main() -> None:
                 extra_names=("feed.json", "ledger.json"),
                 required_names=("feed.json", "ledger.json"),
             )
-            comparator_status = _optional_comparator(store, cache)
+            comparator_status = _optional_comparator(store, cache, data_dir)
             print("Comparator serving artifact:", json.dumps(comparator_status, ensure_ascii=False))
             _drop_void_only_rows_without_result(cache / "feed.json")
             payload = read_feed(cache / "feed.json")
@@ -839,7 +886,7 @@ def main() -> None:
                     telegram_state, offer_now,
                 ), sort_keys=True,
             ))
-            payload = _attach_player_assets(payload, repository)
+            payload = _attach_player_assets(payload, repository, stage / "web/assets")
             # Presentation only: PropLine 5-min snapshot movement (never raises).
             from tbt.services.propline_movement import attach_propline_movement
             payload = attach_propline_movement(payload, repository, os.environ["GH_TOKEN"])
