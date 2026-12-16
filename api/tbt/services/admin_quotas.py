@@ -19,6 +19,7 @@ POOLS = {
     "raptor": "TennisRaptor · RapidAPI",
     **{"raptor" + k: "TennisRaptor " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "ash": "API.SH · Tennis Abstract",
+    **{"ash" + k: "API.SH " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "allsports": "AllSportsAPI2",
     "live": "Tennis Live API",
     "odds": "The Odds API",
@@ -27,7 +28,7 @@ POOLS = {
     "predictions": "Tennis Predictions API",
 }
 TENNIS_BATCH = {key: 100 for key in POOLS if key.startswith("raptor")}
-TENNIS_BATCH["ash"] = 500
+TENNIS_BATCH.update({key: 500 for key in POOLS if key.startswith("ash")})
 GROUPS = {"prop": ("PropLine", "PROPL"), "tdb": ("Tennis Database API", "Hlavný"),
           "matchstat": ("Matchstat", "Hlavný"), "raptor": ("TennisRaptor", "Hlavný"),
           "ash": ("API.SH", "ASH")}
@@ -305,7 +306,7 @@ def report(now):
                           f"{gain['fields']/gain['calls']:.3f} hodnôt na pokus")
         policy = None
         if pool in TENNIS_BATCH:
-            unit = "bezplatných kreditov" if pool == "ash" else "požiadaviek Basic"
+            unit = "bezplatných kreditov" if pool.startswith("ash") else "požiadaviek Basic"
             policy = (f"Mesačný plán · {unit} · zoznam do {TENNIS_BATCH[pool]} zápasov na volanie")
             if reset and now >= reset:
                 left = used = None

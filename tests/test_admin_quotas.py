@@ -234,11 +234,15 @@ def test_quota_accounts(table, tmp_path, monkeypatch):
     samples["matchstat"] = dict(samples["matchstatMain"], left=0)
     samples["raptorBT"] = dict(samples["matchstatMain"], limit=1000, left=800,
                                reset=int(NOW.timestamp())+172800)
+    samples["ashK"] = dict(samples["raptorBT"], left=793)
     q.accept(samples, NOW)
     pools = {p["id"]: p for p in q.report(NOW)["pools"]}
     assert pools["matchstat"]["used"] == 10
     assert pools["matchstatK"]["used"] == 13
     assert pools["raptorBT"]["used"] == 200 and pools["raptor"]["used"] is None
-    assert pools["ash"]["account"] == "ASH"
+    assert pools["ash"]["account"] == "ASH" and pools["ash"]["used"] is None
+    assert pools["ashK"]["used"] == 207 and "kreditov" in pools["ashK"]["policy"]
+    assert [p["account"] for p in pools.values() if p.get("provider") == "API.SH"] == [
+        "ASH", "B", "BT", "D", "K", "L", "M"]
     assert pools["propK"]["provider"] == "PropLine"
     assert pools["tdbBT"]["account"] == "BT"
