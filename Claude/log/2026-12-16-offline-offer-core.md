@@ -1,0 +1,7 @@
+# Offline offer-core experiment (#2422)
+
+The local build and read commands in scripts/offline_offer_core.py take a synthetic feed and trusted synthetic account context. A caller pins the SHA-256 of the manifest returned by build. The source generation is the SHA-256 of the exact source bytes. Build requires a new directory. Keep the bundle private. Only read accepts an access context and uses the existing server filter.
+
+The fixture was 78,476 bytes including synthetic history, its core was 12,902 bytes, and its manifest was 224 bytes. Rows are retained in full for the upcoming and offer arrays. This does not establish production or browser transfer savings. Offline parity covers five membership tiers, trial, expiry, admin, downgrade, missing context, suspension, admin configuration, multiple markets per match and board. The isolated reader open audit observed only the directory, manifest and core. Empty results now skip an unnecessary historical receipt read while preserving the original empty result and copy semantics.
+
+Local tests: 65 passed across test_offline_offer_core.py, test_server_entitlements.py, test_nov2_issued_results_tiers.py and test_results_detached_fastpath_20261112.py. Both CLI commands executed. No HTTP authentication, publication, private serving data, provider, or browser performance was exercised. Real serving schema drift, upstream identity verification and snapshot approval remain integration concerns. Revert this change to remove the harness and empty-results fast path.

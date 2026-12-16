@@ -599,6 +599,9 @@ def filter_results_for_issued_day(
         # Full-history tiers do not undergo this date-specific narrowing.
         # Only trusted callers with independently copied rows may opt out.
         return rows if already_detached else deepcopy(rows)
+    if not rows:
+        # No result can require the historical receipt.
+        return rows if already_detached else deepcopy(rows)
     issued = _nov2_issued_contracts()
     categories = set((manifest or {}).get("result_categories") or [])
     sections = (manifest or {}).get("sections") or {}
