@@ -60,6 +60,10 @@ def same_contract(r, x, q):
             and x.get("ou_side") == side)
 
 
+class UnconfirmedOffer(ValueError):
+    """Coherent release awaiting publication confirmation."""
+
+
 def confirmed_offer():
     from issued_replay_aggregate import assets, command, digest, FINAL_OFFER, MANIFEST, REPO, TAG
     before = assets()
@@ -76,7 +80,7 @@ def confirmed_offer():
         if assets() != before or meta["sha256"] != sha or meta["bytes"] != size:
             raise ValueError("Offer generation mismatch")
         if docs[FINAL_OFFER].get("confirmed_only") is not True:
-            raise ValueError("Unconfirmed offer")
+            raise UnconfirmedOffer("Unconfirmed offer")
         return [r for key, rows in docs[FINAL_OFFER].items() if key.endswith("_picks") for r in rows]
 
 
@@ -205,10 +209,28 @@ def capture(due, lead, batch, cache):
                           "observed": sum(r["clv_pct"] is not None for r in rows)}))
 
 
+def wait_for_offer():
+    for attempt in range(5):
+        try:
+            return confirmed_offer()
+        except UnconfirmedOffer:
+            if attempt < 4:
+                time.sleep(60)
+    reason = "Skipped closing capture: offer still unconfirmed after 5 checks."
+    print(reason)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print(reason, file=summary)
+    return None
+
+
 def main():
     if os.getenv("GITHUB_REF") != "refs/heads/main" or os.getenv("GITHUB_REPOSITORY") != "BackstageTalks/tbt":
         raise RuntimeError("Main branch only")
-    batches = plan(confirmed_offer(), datetime.now(UTC))
+    offer = wait_for_offer()
+    if offer is None:
+        return
+    batches = plan(offer, datetime.now(UTC))
     cache = {}
     failed = 0
     for (due, lead), batch in sorted(batches.items()):
