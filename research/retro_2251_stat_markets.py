@@ -13,8 +13,8 @@ Method
   * p_raw = P(count >= N) with normal approximation using production predictive variance
     (max(floor, var, estimate * poisson_scale)), continuity corrected.
   * outcome from CDB stats p{1,2}_aces / p{1,2}_double_faults; missing -> missing_stats (dropped).
-  * walk-forward isotonic (production _pav_points) per market on strictly earlier days
-    (min 200 samples, else raw); one ranking per day; top N.
+  * no calibration (raw p for every market, see comment in main); one ranking per day; top N.
+  * only sportsbook quotes captured <= cutoff are pooled (DFS pick'em excluded); half lines only.
 Outputs CSV rows appended with source=retro.
 """
 from __future__ import annotations
@@ -36,11 +36,12 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "api"))
-from tbt.services.ace_selection import _history_index, _projection, _pav_points, _mapped_probability  # noqa: E402
+from tbt.services.ace_selection import _history_index, _projection  # noqa: E402
 
 BTS = ZoneInfo("Europe/Bratislava")
 MARKETS = {"player_aces": "aces", "player_double_faults": "double_faults"}
 NS = (3, 5, 10, 15, 20)
+DFS = frozenset(("dabble", "sleeper", "prizepicks", "underdog", "parlayplay", "draftkings_pick6"))
 
 
 def norm(name: str) -> str:
@@ -90,7 +91,8 @@ def parse_threshold(outcome):
         return int(m.group(1))
     if str(outcome.get("name") or "").lower() == "over" and outcome.get("point") is not None:
         pt = float(outcome["point"])
-        return int(math.floor(pt)) + 1
+        if pt != int(pt):  # integer Over lines can push; skipped (no push grading here)
+            return int(math.floor(pt)) + 1
     return None
 
 
@@ -111,12 +113,12 @@ def load_lines(root):
             players = [full(raw.get("home_team")), full(raw.get("away_team"))]
             ambiguous = norm(players[0]) == norm(players[1])
             for bm in raw.get("bookmakers", []):
+                if str(bm.get("key") or "").casefold() in DFS:
+                    continue
                 for mk in bm.get("markets", []):
                     market = MARKETS.get(mk.get("key"))
                     if not market:
                         continue
-                    when = mk.get("last_update") or bm.get("last_update")
-                    when = datetime.fromisoformat(when.replace("Z", "+00:00")) if when else cap
                     for oc in mk.get("outcomes", []):
                         thr = parse_threshold(oc)
                         if thr is None or oc.get("price") is None:
@@ -129,7 +131,7 @@ def load_lines(root):
                                                    "ambiguous": ambiguous, "market": market, "threshold": thr,
                                                    "scheduled_at": sched, "obs": []})
                         try:
-                            rec["obs"].append((min(when, cap), american(float(oc["price"]))))
+                            rec["obs"].append((cap, american(float(oc["price"]))))
                         except (ValueError, ZeroDivisionError):
                             continue
     return list(out.values())
@@ -198,12 +200,11 @@ def main():
 
     df = pd.DataFrame(cands)
     hold_from = max(days) - timedelta(days=a.holdout_days - 1)
-    cal_rows, p_cal = [], []
-    for r in df.itertuples():
-        past = df[(df.market == r.market) & (df.day < r.day)]
-        pts = _pav_points(list(zip(past.p_raw, past.hit))) if len(past) >= 200 else []
-        p_cal.append(min(r.p_raw, _mapped_probability(r.p_raw, pts)) if pts and r.p_raw >= 0.5 else r.p_raw)
-    df["p"] = p_cal
+    # No calibration: the production calibrator is one-sided (p >= 0.5) and history before the
+    # holdout is too short (< 200 per market on most days); mixing calibrated and raw p in one
+    # ranking would be inconsistent, so every market is ranked on the raw projection p.
+    cal_rows = []
+    df["p"] = df["p_raw"]
     df["split"] = ["holdout" if d >= hold_from else "train" for d in df.day]
 
     curve = []
@@ -228,7 +229,7 @@ def main():
     for m, g in df.groupby("market"):
         g = g.assign(dec=pd.qcut(g.p, 10, labels=False, duplicates="drop"))
         for d, h in g.groupby("dec"):
-            cal_rows.append({"source": "retro", "variant": "walkforward_isotonic", "market": m, "decile": int(d),
+            cal_rows.append({"source": "retro", "variant": "raw_uncalibrated", "market": m, "decile": int(d),
                              "n": len(h), "mean_p": round(h.p.mean(), 4), "hit_rate": round(h.hit.mean(), 4)})
 
     for name, rows in (("top_n_curve.csv", curve), ("calibration_deciles.csv", cal_rows)):
