@@ -339,6 +339,7 @@ for(const [label,iso] of [['CET','2026-12-02T04:59:30Z'],['CEST','2026-07-02T03:
   assert.equal(context.recentResultsSnapshot,'');
   await loader();
   assert.equal(fetchCalls.length,1,'already loaded Today must not download again');
+})().catch(error=>{console.error(error);process.exitCode=1;});
 
 
 // A delayed analytics response must never replace a different dialog.
