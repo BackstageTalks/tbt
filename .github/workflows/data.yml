@@ -1401,6 +1401,8 @@ jobs:
             echo "BLINQ_SKIP_STALE_DEPLOY=true" >> "$GITHUB_ENV"
             echo "stale=true" >> "$GITHUB_OUTPUT"
           else
+            python scripts/split_admin.py
+            node --check web/admin-panel.js
             python scripts/stamp_web_deployment.py --web web --sha "$GITHUB_SHA"
           fi
 

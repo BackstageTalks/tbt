@@ -66,6 +66,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python scripts/split_admin.py
+          node --check web/admin-panel.js
           python scripts/optimize_web_assets.py --web web --output-dir /tmp/blinq-hotfix-optimized --apply
           node --check web/app.js
           node tests/live_aces_price_verification.cjs web/app.js
