@@ -166,3 +166,27 @@ def test_verified_cdb_gain(table, monkeypatch):
     q.accept({"gain":runner.verified_gain({"totals":totals})}, NOW)
     result = q.report(NOW)["pools"][0]["efficiency"]
     assert "1.500" in result and "neprázdne odpovede 3" in result and "private-path" not in result
+
+
+def test_tennis_cards(table):
+    def cards(at):
+        return {p["id"]: p for p in q.report(at)["pools"]}
+
+    initial = cards(NOW)
+    for pool in ("ash", "raptor"):
+        assert initial[pool]["plan"] == 1000 and initial[pool]["used"] is None
+        assert initial[pool]["left"] is None
+        policy = initial[pool]["policy"]
+        assert ("kreditov" if pool == "ash" else "Basic") in policy
+        assert "250" not in policy and "300" not in policy
+        assert q.configure(pool, dict(config=dict(DAILY, kind="monthly", day=1),
+                                     version=""), None, NOW)["period"]
+    at = int(NOW.timestamp())
+    samples = dict(ash=dict(at=at, status=200, limit=None, left=870),
+                   raptor=dict(at=at, status=200, limit=1000, left=799, reset=at+172800))
+    q.accept(samples, NOW)
+    current = cards(NOW)
+    assert current["ash"]["used"] == 130 and current["raptor"]["used"] == 201
+    assert cards(NOW + timedelta(days=2))["raptor"]["used"] is None
+    with pytest.raises(ValueError):
+        q.check_sample(samples["raptor"], "prop")

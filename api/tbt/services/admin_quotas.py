@@ -15,10 +15,13 @@ POOLS = {
     "prop": "PropLine · PROPL",
     **{"prop" + k: "PropLine " + k for k in ("B", "M", "K", "D", "L", "BT")},
     "matchstat": "Matchstat · Tennis API ATP/WTA/ITF",
+    "raptor": "TennisRaptor · RapidAPI",
+    "ash": "API.SH · Tennis Abstract",
     "allsports": "AllSportsAPI2",
     "live": "Tennis Live API",
     "predictions": "Tennis Predictions API",
 }
+TENNIS_BATCH = {"raptor": 100, "ash": 500}
 UTC = timezone.utc
 PART = "quotaReport"
 EMPTY = dict(kind="", time="", zone="", day=None)
@@ -128,7 +131,7 @@ def accept(samples, now):
                     (type(sample["nonempty"]) is not int or not 0 <= sample["nonempty"] <= sample["calls"]))):
                 raise ValueError
         else:
-            check_sample(sample)
+            check_sample(sample, pool)
         if not now.timestamp()-86400 <= sample["at"] <= now.timestamp()+30:
             raise ValueError
         key = "last-" + pool
@@ -144,12 +147,13 @@ def accept(samples, now):
                     raise
 
 
-def check_sample(s):
+def check_sample(s, pool=None):
+    max_window = 32 * 86400 if pool in TENNIS_BATCH else 86400
     if not isinstance(s, dict) or set(s) - {"quality", "reset"} != {"at", "limit", "left", "status"}:
         raise ValueError
     if type(s["at"]) is not int or type(s["status"]) is not int or not 100 <= s["status"] <= 599:
         raise ValueError
-    if "reset" in s and (type(s["reset"]) is not int or not s["at"] < s["reset"] <= s["at"]+86400):
+    if "reset" in s and (type(s["reset"]) is not int or not s["at"] < s["reset"] <= s["at"]+max_window):
         raise ValueError
     quality = s.get("quality")
     if quality is not None and not (isinstance(quality, list) and len(quality) == 2
@@ -171,6 +175,8 @@ def report(now):
         row = rows.get(pool, {})
         guard = None
         plan = PROVIDER_DAILY_PLAN_LIMIT if pool.startswith("prop") else None
+        if pool in TENNIS_BATCH:
+            plan = 1000
         default = EMPTY
         if pool == "pro" and budget:
             plan = budget["provider_plan_limit"]
@@ -185,9 +191,9 @@ def report(now):
         left = used = observed = None
         reset = None
         if sample:
-            check_sample(sample)
+            check_sample(sample, pool)
             observed = datetime.fromtimestamp(sample["at"], UTC)
-            if pool.startswith("prop") and sample.get("reset"):
+            if (pool.startswith("prop") or pool in TENNIS_BATCH) and sample.get("reset"):
                 reset = datetime.fromtimestamp(sample["reset"], UTC)
             limit = sample["limit"]
             left = sample["left"]
@@ -220,7 +226,12 @@ def report(now):
                           f"neprázdne odpovede {nonempty} · nové hodnoty v CDB {gain['fields']} · "
                           f"{gain['fields']/gain['calls']:.3f} hodnôt na pokus")
         policy = None
-        if pool == "prop":
+        if pool in TENNIS_BATCH:
+            unit = "bezplatných kreditov" if pool == "ash" else "požiadaviek Basic"
+            policy = (f"Mesačný plán · {unit} · zoznam do {TENNIS_BATCH[pool]} zápasov na volanie")
+            if reset and now >= reset:
+                left = used = None
+        elif pool == "prop":
             policy = f"Predvolená rezerva LIVE · {MIN_PROVIDER_REMAINING}"
         elif pool.startswith("prop"):
             policy = "Rezerva pri zbere kurzov · 50 · pri zbere štatistík · 10"
