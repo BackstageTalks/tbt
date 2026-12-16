@@ -781,7 +781,12 @@ def _install_package(stage: Path, destination: Path) -> None:
     paths.extend(path for path in (Path("web/assets/players"), Path("web/assets/tournaments"))
                  if (stage / path).is_dir())
     paths.append(data / "feed.json")
-    backups = stage / "previous"
+    # Keep rollback material outside the auto-cleaned stage and both Azure roots.
+    backups = destination / ".serving-package-recovery"
+    try:
+        backups.mkdir(mode=0o700)
+    except FileExistsError:
+        raise RuntimeError("Serving package installation blocked: active or unresolved recovery directory") from None
     saved = []
     installed = []
     try:
@@ -798,11 +803,16 @@ def _install_package(stage: Path, destination: Path) -> None:
                 source.replace(target)
                 installed.append(path)
     except OSError:
-        for path in reversed(installed):
-            (destination / path).replace(stage / path)
-        for path in reversed(saved):
-            (backups / path).replace(destination / path)
+        try:
+            for path in reversed(installed):
+                (destination / path).replace(stage / path)
+            for path in reversed(saved):
+                (backups / path).replace(destination / path)
+        except OSError:
+            raise RuntimeError("Serving package rollback incomplete; retained local recovery directory") from None
+        shutil.rmtree(backups)
         raise
+    shutil.rmtree(backups)
 
 
 def _prepare_package(stage: Path) -> None:

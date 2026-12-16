@@ -23,6 +23,7 @@ node_modules/
 *.key
 
 # Generated runtime feed and private model/data outputs
+/.serving-package-recovery/
 /api/data/feed.json
 /api/data/feed.json.tmp
 /api/data/*.parquet
