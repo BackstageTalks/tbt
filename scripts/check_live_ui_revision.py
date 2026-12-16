@@ -38,6 +38,8 @@ FRONTEND_FILES = (
     "blinq-detail.css",
     "release.json",
 )
+# Loaded on demand by app.js after scripts/split_admin.py, so absent from index.html.
+LAZY_ADMIN_FILES = ("admin-panel.js", "admin-csv-export.js", "telegram-admin.css")
 STAMPED_FILES = ("app.js", "auth.js", "responsive.js", "blinq-app.css")
 DEFAULT_URL = "https://agreeable-sky-011a7fe10.7.azurestaticapps.net"
 
@@ -69,6 +71,52 @@ def http_get(url: str, timeout: int = 15) -> bytes:
 
 
 
+def apply_admin_split(files: dict[str, bytes], script: bytes) -> dict[str, bytes]:
+    """Replay the deployed commit's own admin split on its immutable sources.
+
+    Use that revision's script, not HEAD's: a later change to the transform must
+    not make an older but intact release look modified.
+    """
+    with tempfile.TemporaryDirectory(prefix="blinq-admin-split-") as tmp:
+        root = Path(tmp)
+        web = root / "web"
+        web.mkdir()
+        (root / "split_admin.py").write_bytes(script)
+        inputs = ("app.js", "index.html", "admin-csv-export.js", "telegram-admin.css")
+        for name in inputs:
+            (web / name).write_bytes(files[name])
+        try:
+            # The revision comes from the live site: never hand it our tokens.
+            subprocess.run([sys.executable, "-I", "split_admin.py"], cwd=root, env={},
+                           check=True, capture_output=True, timeout=60)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("Cannot independently rebuild the admin split") from exc
+        result = dict(files)
+        for name in (*inputs, "admin-panel.js"):
+            if (web / name).is_file():
+                result[name] = (web / name).read_bytes()
+        return result
+
+
+def require_main_release(root: Path, sha: str) -> None:
+    """Only execute a transform from a commit reachable from main.
+
+    The SHA is read from the live site, so a well-formed marker is not proof of
+    origin: GitHub also serves unmerged and fork commits by SHA.
+    """
+    def git(*command, timeout=20):
+        return subprocess.run(["git", "-C", str(root), *command],
+                              capture_output=True, timeout=timeout).returncode == 0
+
+    # Never trust the checkout's HEAD: a dispatch may run on another branch.
+    # CI checkouts are also shallow, so read main's own history every time.
+    if (git("fetch", "--no-tags", "--filter=blob:none", "--depth=500", "origin",
+            "refs/heads/main", timeout=120)
+            and git("merge-base", "--is-ancestor", sha, "FETCH_HEAD")):
+        return
+    raise ValueError("Deployed revision is not a verified main release")
+
+
 def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
     """Resolve expected files from the immutable deployed commit, not HEAD.
 
@@ -78,7 +126,7 @@ def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
     """
     root = web.resolve().parent
 
-    def collect(read, exists, contract=b""):
+    def collect(read, exists, contract=b"", split=b""):
         names = set(FRONTEND_FILES)
         pages = {name: read(name) for name in ENTRYPOINTS if exists(name)}
         if "index.html" not in pages:
@@ -86,6 +134,8 @@ def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
         for name, html in pages.items():
             names.update(ref[2] for ref in asset_references(html.decode("utf-8"), name))
         files = {**{name: read(name) for name in sorted(names)}, **pages}
+        if split and b"admin-csv-export.js?" in pages["index.html"]:
+            files = apply_admin_split(files, split)
         # Pin required manifest coverage to immutable source, not the live
         # manifest's self-reported version (which could omit newer assets).
         version = 1
@@ -100,9 +150,11 @@ def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
     if not (root / ".git").exists():
         # Explicit offline fixtures (tests) have no repository metadata.
         contract = root / "scripts" / "web_deploy_contract.py"
+        split = root / "scripts" / "split_admin.py"
         return collect(lambda name: (web / name).read_bytes(),
                        lambda name: (web / name).is_file(),
-                       contract.read_bytes() if contract.is_file() else b"")
+                       contract.read_bytes() if contract.is_file() else b"",
+                       split.read_bytes() if split.is_file() else b"")
     try:
         present = subprocess.run(
             ["git", "-C", str(root), "cat-file", "-e", deployed_sha + "^{commit}"],
@@ -116,7 +168,7 @@ def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
             )
         tracked = set(subprocess.run(
             ["git", "-C", str(root), "ls-tree", "-r", "--name-only", deployed_sha,
-             "--", "web", "scripts/web_deploy_contract.py"],
+             "--", "web", "scripts/web_deploy_contract.py", "scripts/split_admin.py"],
             check=True, capture_output=True, timeout=20,
         ).stdout.decode().splitlines())
 
@@ -127,11 +179,15 @@ def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
             ).stdout
 
         contract = "scripts/web_deploy_contract.py"
+        split = "scripts/split_admin.py"
+        if split in tracked:
+            require_main_release(root, deployed_sha)
         # Even when HEAD matches, use committed bytes; a dirty checkout is not
         # independent evidence of what was deployed.
         return collect(lambda name: read("web/" + name),
                        lambda name: "web/" + name in tracked,
-                       read(contract) if contract in tracked else b"")
+                       read(contract) if contract in tracked else b"",
+                       read(split) if split in tracked else b"")
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise ValueError("Cannot verify exact deployed revision from Git history") from exc
 
@@ -203,6 +259,8 @@ def verify_once(
         if set(deployed.get("entrypoints_sha256") or {}) != set(entrypoints):
             raise ValueError("deployment entrypoint manifest differs from source")
         checked_files.update(stamped_files)
+    if "admin-panel.js" in expected_files:
+        checked_files.update(LAZY_ADMIN_FILES)
     actual_files = {name: get("/" + name) for name in sorted(checked_files)}
     asset_names = ("app.js", "blinq-app.css")
     mismatch = any(sha256(actual_files[name]) != sha256(expected_files[name])
