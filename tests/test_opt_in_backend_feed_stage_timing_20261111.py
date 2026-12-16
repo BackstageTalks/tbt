@@ -68,7 +68,7 @@ def test_browser_only_requests_and_displays_trace_when_explicitly_enabled():
     assert "bootTimingProbe?.addBackendStages(feed?.__blinq_feed_stage_ms)" in APP
     assert "if(!enabled)return null;" in APP
     assert "SERVER FEED:" in APP
-    assert "sort((a,b)=>b.delta-a.delta).slice(0,6)" in APP
+    assert "sort((a,b)=>b.delta-a.delta).slice(0,6)" not in APP
 
 
 def test_trace_never_shows_payload_or_changes_tennis_loading_screen():

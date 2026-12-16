@@ -1770,7 +1770,24 @@ def _member_result_rules_cached(runtime_ui):
     return copy.deepcopy(cached)
 
 
-def _feed_support_reads_parallel():
+# Counts all verified feed-builder entries, including untraced requests.
+_FEED_ENTRY_LOCK = Lock()
+_feed_seen = False
+def _source_trace_allowed(user):
+    approved = os.environ.get("BLINQ_FEED_DIAGNOSTIC_UIDS", "")
+    return bool(user.get("id")) and user["id"] in {uid.strip() for uid in approved.split(",") if uid.strip()}
+
+
+
+def _first_verified_feed_entry():
+    global _feed_seen
+    with _FEED_ENTRY_LOCK:
+        first = not _feed_seen
+        _feed_seen = True
+        return first
+
+
+def _feed_support_reads_parallel(spans=None):
     """Read independent member-feed overlays concurrently, without writes or caching.
 
     Preserve each source's existing fail-open/fail-closed policy by returning
@@ -1783,14 +1800,18 @@ def _feed_support_reads_parallel():
         "ui": load_effective_ui_config,
     }
 
-    def read(source):
+    def read(name, source):
+        started = time.perf_counter() if spans is not None else None
         try:
             return source(), None
         except Exception as exc:
             return None, exc
+        finally:
+            if started is not None:
+                spans[name] = round((time.perf_counter() - started) * 1000, 2)
 
     with ThreadPoolExecutor(max_workers=4, thread_name_prefix="blinq-feed-read") as pool:
-        futures = {name: pool.submit(read, source) for name, source in sources.items()}
+        futures = {name: pool.submit(read, name, source) for name, source in sources.items()}
         return {name: future.result() for name, future in futures.items()}
 
 
@@ -1801,14 +1822,14 @@ def _feed_support_value(snapshot, name):
     return value
 
 
-def _prefetch_independent_feed_reads(pool):
+def _prefetch_independent_feed_reads(pool, spans=None):
     """Run existing independent read-only serving sources after verified auth.
 
     Await the original source futures before applying publication, exclusion,
     result-access or KPI gates; no new cache, fallback or authorization shortcut.
     """
     issued = pool.submit(lambda: _visible_issued_feed(_read_feed_with_confirmed_aces_ou(reuse_source=True)))
-    overlays = pool.submit(_feed_support_reads_parallel)
+    overlays = pool.submit(_feed_support_reads_parallel) if spans is None else pool.submit(_feed_support_reads_parallel, spans)
     return issued, overlays
 
 
@@ -1931,12 +1952,17 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             return response({"error": "unauthorized"}, 401)
         if not bool(user.get("email_verified", False)):
             return response({"error": "email_not_verified"}, 403)
+        first_feed = _first_verified_feed_entry()
+        source_spans = {} if trace_requested and _source_trace_allowed(user) else None
         trace_stage("auth_verified")
         # Only verified members start these independent read-only Azure reads.
         # Profile/account work overlaps publication authority and support I/O.
         # Each result is still consumed before its original security boundary.
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="blinq-feed-overlap") as pool:
-            issued_future, overlays_future = _prefetch_independent_feed_reads(pool)
+            if source_spans is None:
+                issued_future, overlays_future = _prefetch_independent_feed_reads(pool)
+            else:
+                issued_future, overlays_future = _prefetch_independent_feed_reads(pool, source_spans)
             profile = _profile_for(user)
             trace_stage("account_profile")
             account_data = public_account(user, cfg=settings, profile=profile)
@@ -1953,11 +1979,19 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             trace_stage("aces_projection")
             support_reads = overlays_future.result()
             trace_stage("support_reads")
+        merge_failed = False
         try:
             # Metadata is read-only until the entitlement gate detaches the
             # authorized rows. Archive publications/outcomes remain detached.
-            source_feed = merge_settled_results(source_feed, _feed_support_value(support_reads, "archive"), borrow_metadata=True)
+            archive = _feed_support_value(support_reads, "archive")
+            merge_started = time.perf_counter() if source_spans is not None else None
+            try:
+                source_feed = merge_settled_results(source_feed, archive, borrow_metadata=True)
+            finally:
+                if merge_started is not None:
+                    source_spans["merge_settled_results"] = round((time.perf_counter() - merge_started) * 1000, 2)
         except AdminStorageUnavailable:
+            merge_failed = source_spans is not None and "merge_settled_results" in source_spans
             # An archive outage cannot grant access or invent outcomes. The
             # immutable issued feed remains available, but health is explicit.
             logging.exception("Durable Results archive read unavailable")
@@ -2113,6 +2147,14 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
                 data["clv_history_unavailable"] = True
             trace_stage("clv_complete")
         if trace_started is not None:
+            if source_spans is not None:
+                data["__blinq_feed_source_ms"] = source_spans
+                failed = [name for name in ("archive", "statuses", "exclusions", "ui")
+                          if name in support_reads and support_reads[name][1] is not None]
+                if merge_failed:
+                    failed.append("merge_settled_results")
+                data["__blinq_feed_source_errors"] = failed
+                data["__blinq_first_verified_feed"] = first_feed
             data["__blinq_feed_stage_ms"] = trace_marks
             # Traced requests only: largest top-level feed keys (kB), no values.
             try:

@@ -22,7 +22,7 @@ def _stub_authenticated_feed(monkeypatch, *, fail_at=None):
     monkeypatch.setattr(api, "_visible_issued_feed", lambda feed: feed)
     monkeypatch.setattr(api, "with_issued_ace_leader_signals", lambda feed: feed)
     monkeypatch.setattr(api, "annotate_most_aces_offer", lambda feed: feed)
-    monkeypatch.setattr(api, "_feed_support_reads_parallel", lambda: {
+    monkeypatch.setattr(api, "_feed_support_reads_parallel", lambda spans=None: {
         "archive": ([], None),
         "statuses": ({}, None),
         "exclusions": (set(), None),
@@ -87,3 +87,47 @@ def test_failure_after_final_kpi_does_not_overwrite_final_value(monkeypatch):
     assert calls == [("settled",)]
     assert served["dashboard_kpi_cards"] == [{"source_event_ids": ("settled",)}]
     assert served["match_statuses"] == {}
+
+
+def test_source_trace_is_private_and_observes_ordinary_entries(monkeypatch):
+    import json
+    _stub_authenticated_feed(monkeypatch)
+    monkeypatch.setattr(api, "_feed_seen", False)
+    traced = SimpleNamespace(params={"blinq_feed_trace": "1"})
+    with monkeypatch.context() as denied:
+        denied.setattr(api, "_verified_user", lambda req: None)
+        assert api.feed(traced) == {"error": "unauthorized"}
+        assert not api._feed_seen
+    monkeypatch.setenv("BLINQ_FEED_DIAGNOSTIC_UIDS", "user-1")
+    first = api.feed(traced)
+    assert first["__blinq_first_verified_feed"] is True
+    assert first["__blinq_feed_source_ms"]["merge_settled_results"] >= 0
+    monkeypatch.setattr(api, "_feed_seen", False)
+    ordinary = api.feed(SimpleNamespace(params={}))
+    assert "__blinq_feed_source_ms" not in ordinary
+    later = api.feed(traced)
+    assert later["__blinq_first_verified_feed"] is False
+    assert "__blinq_feed_module_age_ms" not in later
+    assert json.dumps(ordinary) == json.dumps({
+        k: v for k, v in later.items() if not k.startswith("__blinq_")
+    })
+
+
+@pytest.mark.parametrize("admin", [False, True])
+@pytest.mark.parametrize("approved", [False, True])
+def test_extended_trace_requires_server_designation(monkeypatch, admin, approved):
+    _stub_authenticated_feed(monkeypatch)
+    monkeypatch.setattr(api, "is_admin", lambda *_: admin)
+    monkeypatch.setenv("BLINQ_FEED_DIAGNOSTIC_UIDS", "user-1" if approved else "")
+    def support(spans=None):
+        if spans is not None:
+            spans["archive"] = 3
+        return {"archive": (None, api.AdminStorageUnavailable("synthetic detail")),
+                "statuses": ({}, None), "exclusions": (set(), None), "ui": (({}, None, None), None)}
+    monkeypatch.setattr(api, "_feed_support_reads_parallel", support)
+    result = api.feed(SimpleNamespace(params={"blinq_feed_trace": "1"}))
+    assert "__blinq_feed_stage_ms" in result
+    assert ("__blinq_feed_source_ms" in result) == approved
+    if approved:
+        assert result["__blinq_feed_source_errors"] == ["archive"]
+        assert "merge_settled_results" not in result["__blinq_feed_source_ms"]
