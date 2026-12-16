@@ -1,0 +1,46 @@
+name: TDA pilot
+on:
+  push:
+    branches: [codex/tda-pilot-20261216]
+    paths: [.github/workflows/tda-pilot.yml]
+permissions: {}
+jobs:
+  sample:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Offline checks and read-only sample
+        env:
+          TDA: ${{ secrets.TDA }}
+        run: |
+          node --input-type=module <<'JS'
+          function count(m) {
+            const s=m.stats?.match||{}
+            return ['aces','double_faults','first_serve_points_won','first_return_points_won','break_points_saved'].map(k=>['winner','loser'].filter(p=>Number.isInteger(s[k]?.[p]?.won??s[k]?.[p])).length)
+          }
+          if(count({stats:{match:{aces:{winner:0,loser:2},double_faults:{winner:null}}}}).join()!= '2,0,0,0,0'||count({}).some(Boolean))throw Error('offline')
+          if(!process.env.TDA)throw Error('missing TDA')
+          let calls=0
+          async function get(path){
+           if(calls>=12)throw Error('cap')
+           if(calls++)await new Promise(r=>setTimeout(r,6300))
+           const r=await fetch('https://api.tennisdatabaseapi.com/v1/'+path,{headers:{Authorization:'Bearer '+process.env.TDA},redirect:'error',signal:AbortSignal.timeout(15000)})
+           console.log('TDA',calls,path.split('/').at(-1),r.status)
+           if([403,404].includes(r.status)&&path.startsWith('matches/'))return {}
+           if(!r.ok)throw Error('HTTP '+r.status)
+           return (await r.json()).data||{}
+          }
+          for(const [tier,tour] of [['challenger','men'],['itf','women'],['itf','men'],['tour','women'],['tour','men']]){
+           if(calls>=11)break
+           const rows=await get('results/yesterday?tier='+tier+'&tour='+tour)
+           console.log('TDA rows',tier,tour,rows.length)
+           for(const row of rows.filter(x=>/^mt_[a-z0-9]+$/i.test(x.id)&&x.winner&&x.loser).slice(0,tier==='tour'?1:2)){
+            if(calls>=12)break
+            const path='matches/'+row.id
+            let m=await get(path)
+            console.log('TDA detail',tier,tour,count(m),!!m.odds?.closing?.winner)
+            if(!m.stats?.match&&calls<12)console.log('TDA statistics',tier,tour,count(await get(path+'/statistics')))
+           }
+          }
+          JS
