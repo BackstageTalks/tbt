@@ -118,6 +118,7 @@ jobs:
       BLINQ_RAPIDAPI_MAX_RPS: '6'
       BLINQ_REQUIRE_PROVIDER_RATE_LIMIT_HEADER: 'true'
       BLINQ_PROVIDER_REQUEST_RESERVE: '500'
+      BLINQ_ITF_ENRICH_MAX: '3000'  # Same as the per-run cap; the shared ITF limit governs the day
       BLINQ_TENNIS_RAW_CACHE_URL: ${{ vars.BLINQ_TENNIS_RAW_CACHE_URL }}
       MAX_REQUESTS: ${{ inputs.max_requests }}
     steps:
@@ -186,7 +187,7 @@ jobs:
             exit 0
           fi
           curl --silent --show-error --fail --max-time 15 -H "X-Blinq-Worker-Token: $BLINQ_SHARED_API_BUDGET_TOKEN" "$BLINQ_SHARED_API_BUDGET_URL" > "$RUNNER_TEMP/auto-budget.json"
-          jq -e '.ok == true and .budget.itf_daily_limit == 1000 and .budget.global_limit == 14500' "$RUNNER_TEMP/auto-budget.json" > /dev/null
+          jq -e '.ok == true and (.budget.itf_daily_limit == 1000 or .budget.itf_daily_limit == 9000) and .budget.global_limit == 14500' "$RUNNER_TEMP/auto-budget.json" > /dev/null
           CDB_FILL_OPENING_REMAINING=$(jq -er '.budget.global_remaining | select(type == "number" and . >= 0 and . <= 14500)' "$RUNNER_TEMP/auto-budget.json")
           export CDB_FILL_OPENING_REMAINING
           gh release download tbt-predictions-v1 -R "$TBT_DATA_REPOSITORY" -p feed.json -D "$RUNNER_TEMP"

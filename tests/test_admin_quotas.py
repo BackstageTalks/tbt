@@ -70,7 +70,7 @@ def test_private_save(table):
         pro = report["pools"][0]
         assert pro["config"] == body["config"]
         assert pro["guard"]["global_limit"] == 14500 and pro["guard"]["reserved_provider_headroom"] == 500
-        assert pro["guard"]["itf_daily_limit"] == 1000 and pro["plan"] == 15000
+        assert pro["guard"]["itf_daily_limit"] == 9000 and pro["plan"] == 15000
         assert "22:09" in pro["guard"]["next_reset_utc"]
         assert "private-user" not in json.dumps(report)
         q.configure("pro", dict(body, version=saved["version"]), "second", NOW)

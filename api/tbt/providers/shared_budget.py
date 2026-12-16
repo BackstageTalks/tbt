@@ -51,7 +51,9 @@ TABLE = "BlinQApiBudget"
 PARTITION = "rapidapi"
 ROW = "rolling24h-v1"
 MAX_RETRIES = 12
-ITF_DAILY_LIMIT = 1000
+ITF_DAILY_LIMIT = 9000
+# Daytime callers without the hourly spending ceiling keep the former ITF allowance.
+ITF_UNSTAGED_DAYTIME_LIMIT = 1000
 ITF_CANDIDATE = ContextVar("itf_candidate", default=False)
 
 
@@ -177,7 +179,7 @@ def _itf_spent(ledger, day, historical_spend):
             raise SharedBudgetUnavailable("Missing daily ITF counter", reason="missing_itf_counter")
         if (type(ledger["itf_day"]) is not int or type(ledger["itf_spent"]) is not int
                 or not 0 <= ledger["itf_day"] <= day
-                or not 0 <= ledger["itf_spent"] <= ITF_DAILY_LIMIT):
+                or not 0 <= ledger["itf_spent"] <= GLOBAL_CEILING):
             raise SharedBudgetUnavailable("Invalid daily ITF counter", reason="invalid_itf_counter")
         itf_spent = ledger["itf_spent"] if ledger["itf_day"] == day else 0
     return itf_spent
@@ -214,6 +216,9 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
     if purpose == "itf":
         if itf_spent + requested > ITF_DAILY_LIMIT:
             raise SharedBudgetExhausted("ITF daily allocation exhausted")
+        if (not staged and history_window(instant) == "day"
+                and itf_spent + requested > ITF_UNSTAGED_DAYTIME_LIMIT):
+            raise SharedBudgetExhausted("ITF daytime allocation exhausted")
         itf_spent += requested
         purpose = "history"
     if purpose == "history":

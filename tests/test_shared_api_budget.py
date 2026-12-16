@@ -286,7 +286,7 @@ def test_budget_get_legacy_and_current_ledger_is_read_only(monkeypatch, schema, 
     code, body = _budget_get(monkeypatch, table)
     assert code == 200 and body["ok"] is True
     budget = body["budget"]
-    assert budget["global_limit"] == 14500 and budget["itf_daily_limit"] == 1000
+    assert budget["global_limit"] == 14500 and budget["itf_daily_limit"] == 9000
     assert budget["global_spent"] == 31 and budget["global_remaining"] == 14469
     assert budget["spent"]["history"] == 20 and budget["itf_spent"] == expected_itf
     assert table.row == original and table.version == 1
@@ -356,7 +356,7 @@ def test_migration_retries_etag_race_without_resetting_concurrent_itf_counter(mo
     ({"schema": 3, "buckets": [], "itf_day": -1, "itf_spent": 0}, "invalid_itf_counter"),
     ({"schema": 3, "buckets": [], "itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW)) + 288, "itf_spent": 0}, "invalid_itf_counter"),
     ({"schema": 3, "buckets": [], "itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW)), "itf_spent": -1}, "invalid_itf_counter"),
-    ({"schema": 3, "buckets": [], "itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW)), "itf_spent": 1001}, "invalid_itf_counter"),
+    ({"schema": 3, "buckets": [], "itf_day": shared_budget._provider_day_start_slot(shared_budget._now_slot(NOW)), "itf_spent": 14501}, "invalid_itf_counter"),
 ])
 def test_budget_get_corrupt_ledger_has_safe_reason_and_post_stays_closed(monkeypatch, caplog, ledger, reason):
     table = _seed_budget_table(ledger)
@@ -1055,6 +1055,31 @@ def test_itf_limit_preserves_headroom_for_atp_wta_and_refresh():
     with pytest.raises(shared_budget.SharedBudgetExhausted, match="Night"):
         shared_budget.calculate(ledger, "history", now=night)
     assert shared_budget.calculate(ledger, "refresh", now=night)[1]["global_remaining"] == 4499
+
+
+def test_itf_9000_is_paced_in_daytime_and_open_at_night():
+    night = datetime(2026, 12, 6, 0, tzinfo=timezone.utc)
+    day = datetime(2026, 12, 6, 12, tzinfo=timezone.utc)
+    ledger, _ = shared_budget.calculate(None, "itf", 1000, now=night)
+    with pytest.raises(shared_budget.SharedBudgetExhausted, match="ITF daytime"):
+        shared_budget.calculate(ledger, "itf", now=day)
+    # The cdb-fill job may use more, but only below the cumulative hourly ceiling.
+    ceiling = quota_clock.daytime_collection_ceiling(day)
+    staged = ledger
+    for amount in (3000, ceiling - 4000 - 1000, 1000):
+        staged, _ = shared_budget.calculate(staged, "itf", amount, now=day, staged=True)
+    with pytest.raises(shared_budget.SharedBudgetExhausted, match="hourly allocation"):
+        shared_budget.calculate(staged, "itf", now=day, staged=True)
+    shared_budget.calculate(staged, "refresh", 3000, now=day)
+    for amount in (3000, 3000, 2000):
+        ledger, status = shared_budget.calculate(ledger, "itf", amount, now=night)
+    assert status["itf_spent"] == status["spent"]["history"] == 9000
+    with pytest.raises(shared_budget.SharedBudgetExhausted, match="ITF daily"):
+        shared_budget.calculate(ledger, "itf", now=night)
+    # ATP/WTA history and predictions keep working after a full ITF night.
+    shared_budget.calculate(ledger, "history", 1000, now=night)
+    for purpose in ("history", "refresh"):
+        assert shared_budget.calculate(ledger, purpose, now=day)[1]["itf_spent"] == 9000
 
 
 def test_auto_provider_429_stops_with_one_paid_attempt(monkeypatch):
