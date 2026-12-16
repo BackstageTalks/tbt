@@ -17,13 +17,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 6
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: |
           python scripts/check_claude_change_log.py 4e3868f79969d40080f52166f65d5f8169e36079 HEAD
-          python -m pip install -q -r api/requirements.txt
+          python -m pip install -q -r api/requirements-train.txt
           python scripts/tennis_bulk_counts.py --test
       - name: Measure four pages
         env:
