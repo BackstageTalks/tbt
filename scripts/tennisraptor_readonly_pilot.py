@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from datetime import date
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -210,6 +211,149 @@ def run(client, idx, cdb_available):
     return report
 
 
+def focused_index(history, receipt_path, since, load_history):
+    """Gate the only read path with the downloader receipt and file digests."""
+    if history is None or receipt_path is None:
+        raise ValueError("focused mode requires --history and --snapshot-report")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    manifest_path = history / "_tbt_bundle_manifest.json"
+    manifest_bytes = manifest_path.read_bytes()
+    manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+    if (obj(receipt).get("schema") != 1
+            or receipt.get("status") != "verified"
+            or receipt.get("provider_api_requests") != 0
+            or receipt.get("manifest_sha256") != manifest_sha):
+        raise ValueError("focused mode requires a verified matching snapshot")
+    files = obj(obj(json.loads(manifest_bytes)).get("files"))
+    def require_integrity(path):
+        expected = obj(files.get(path.name)).get("sha256")
+        if not path.is_file() or not re.fullmatch(r"[a-f0-9]{64}", str(expected or "")):
+            raise ValueError("focused CDB file is missing or not pinned")
+        with path.open("rb") as fp:
+            if hashlib.file_digest(fp, "sha256").hexdigest() != expected:
+                raise ValueError("focused CDB digest mismatch")
+    require_integrity(history / "history_manifest.json")
+    inventory = obj(obj(json.loads((history / "history_manifest.json").read_text(
+        encoding="utf-8"))).get("years"))
+    eligible = {}
+    for year, entry in inventory.items():
+        if not re.fullmatch(r"[0-9]{4}", str(year)):
+            raise ValueError("focused CDB year is invalid")
+        if int(year) >= since:
+            asset = obj(entry).get("asset") or f"history-{int(year):04d}.parquet"
+            if asset != f"history-{int(year):04d}.parquet":
+                raise ValueError("focused CDB partition name is invalid")
+            eligible[asset] = history / asset
+    candidates = {p.name for p in history.glob("history-*.parquet")
+                  if re.fullmatch(r"history-[0-9]{4}\.parquet", p.name)
+                  and int(p.name[8:12]) >= since}
+    if not eligible or candidates != set(eligible):
+        raise ValueError("focused CDB inventory and local partitions disagree")
+    for path in eligible.values():
+        require_integrity(path)
+    rows = load_history(history, since)
+    if not rows:
+        raise ValueError("focused CDB has no usable rows")
+    return cdbindex(rows), manifest_sha
+
+
+def focused_run(client, idx, manifest_sha, segment, detail_cap):
+    """One bounded list page; only matched, demonstrable NULL gaps get details."""
+    if type(detail_cap) is not int or not 1 <= detail_cap <= 6:
+        raise ValueError("focused detail cap out of range")
+    if not idx or not re.fullmatch(r"[a-f0-9]{64}", manifest_sha):
+        raise ValueError("focused CDB index and snapshot digest required")
+    label, circuit, level, start, end = segment
+    start_day, end_day = date.fromisoformat(start), date.fromisoformat(end)
+    group = "ITF" if level == "itf" else "Challenger/WTA125"
+    c = Counter()
+    rep = {"mode": "focused", "cohort": label, "manifest_sha256": manifest_sha,
+           "max_requests": 1 + detail_cap, "cdb_writes": 0, "totals": c,
+           "stopped": None}
+
+    def request(path, params=None):
+        return obj(client._get(path, params=params, optional_not_found=True)).get("data")
+
+    try:
+        # Don't spend even a discovery call if this snapshot has no eligible gaps.
+        if not any(tour == circuit and start_day <= day <= end_day
+                   and any(row["group"] == group and gap((row, 1)) for row in rows)
+                   for (tour, day, *_), rows in idx.items()):
+            c["no_cohort_gaps"] += 1
+            return rep
+        raw = request("/matches", {"circuit": circuit, "level": level, "from": start,
+                                   "to": end, "limit": 30})
+        if not isinstance(raw, list) or len(raw) > 30:
+            rep["stopped"] = "UnexpectedDiscoveryPayload"
+            return rep
+        c["listed"] = len(raw)
+        by_cdb = defaultdict(list)
+        references = Counter()
+        for row in map(obj, raw):
+            source_id = row.get("id")
+            if type(source_id) is not int or source_id <= 0:
+                c["bad_listing_id"] += 1
+                continue
+            references[source_id] += 1
+            try:
+                listed_day = date.fromisoformat(str(row.get("date"))[:10])
+            except ValueError:
+                c["excluded_date"] += 1
+                continue
+            if not start_day <= listed_day <= end_day:
+                c["excluded_date"] += 1
+                continue
+            paired = pair(row, circuit, level, idx)
+            if not paired:
+                c["unpaired_listing"] += 1
+                continue
+            if not gap(paired):
+                c["matched_without_gaps"] += 1
+                continue
+            if row.get("has_stats") is False:
+                c["explicitly_no_stats"] += 1
+                continue
+            by_cdb[paired[0]["id"]].append((source_id, paired, row.get("has_stats") is True))
+        work = []
+        for same_match in by_cdb.values():
+            if len(same_match) != 1 or references[same_match[0][0]] != 1:
+                c["ambiguous_listing"] += 1
+                continue
+            work.append(same_match[0])
+        c["cdb_gap_candidates"] = len(work)
+        used = set()
+        for source_id, paired, stats_flag in sorted(
+                work, key=lambda x: (-x[2], -gap(x[1]), x[0]))[:detail_cap]:
+            if client.request_count >= 1 + detail_cap:
+                break
+            c["detail_requests"] += 1
+            if not stats_flag:
+                c["detail_unknown_has_stats"] += 1
+            data = obj(request(f"/matches/{source_id}/stats"))
+            if type(data.get("match_id")) is not int or data["match_id"] != source_id:
+                c["stats_empty_or_wrong_id"] += 1
+                continue
+            values = counts(data)
+            if len(values) != 4:
+                c["incomplete_bilateral_counts"] += 1
+                continue
+            c["complete_four"] += 1
+            compare(paired, values, used, c)
+    except Exception as exc:
+        # Preserve the existing aggregate-only failure classification.
+        rep["stopped"] = type(exc).__name__
+        match = re.search(r"HTTP (\d{3})", str(exc))
+        if match:
+            rep["stop_http_status"] = int(match.group(1))
+    finally:
+        rep["requests"] = client.request_count
+        rep["remaining_header"] = client.rate_limit_remaining
+        rep["new_values_per_request"] = round(
+            (c["new_aces"] + c["new_double_faults"]) / client.request_count, 3
+        ) if client.request_count else None
+    return rep
+
+
 def selftest():
     assert counts({'winner': {'aces': 0, 'double_faults': 2}, 'loser': {'aces': None, 'double_faults': True}}) == {('winner','aces'): 0, ('winner','double_faults'): 2}
     assert not counts({'winner': {'serve_points': 0, 'aces': 0, 'double_faults': 0}})
@@ -234,22 +378,44 @@ def selftest():
 
 
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('--selftest',action='store_true'); ap.add_argument('--history',type=Path); a=ap.parse_args()
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--selftest', action='store_true')
+    ap.add_argument('--history', type=Path)
+    focused_segments = {s[0]: s for s in SEGMENTS
+                        if s[0] in ('Challenger-2026', 'ITF-M-2026', 'ITF-W-2026')}
+    ap.add_argument('--focused', choices=focused_segments)
+    ap.add_argument('--snapshot-report', type=Path)
+    ap.add_argument('--focused-details', type=int, default=4, choices=range(1, 7))
+    a = ap.parse_args()
     if a.selftest:
         selftest(); return
+    idx = {}; available = False; manifest_sha = None
+    if a.focused:
+        try:
+            from apish_cdb_pilot import load
+            # Run before creating the provider client; false receipts or corrupt
+            # partitions must never turn a yield run into an unpaired API probe.
+            idx, manifest_sha = focused_index(a.history, a.snapshot_report, 2026, load)
+        except (ImportError, ValueError, OSError, TypeError):
+            raise SystemExit('Focused CDB snapshot unavailable or unverified; 0 provider calls') from None
+    elif a.history and a.history.exists():
+        from apish_cdb_pilot import load
+        rows = load(a.history, 2025); idx = cdbindex(rows); available = bool(idx)
     from dataclasses import replace
     from tbt.config import settings
     from tbt.providers.rapidapi import RapidTennisClient
-    idx={}; available=False
-    if a.history and a.history.exists():
-        from apish_cdb_pilot import load
-        rows=load(a.history,2025); idx=cdbindex(rows); available=bool(idx)
-    cfg=replace(settings,rapidapi_host=HOST,rapidapi_base_url='https://'+HOST)
-    client=RapidTennisClient(cfg); client.request_limit=LIMIT; client.retry_attempts=1
+    cfg = replace(settings, rapidapi_host=HOST, rapidapi_base_url='https://' + HOST)
+    client = RapidTennisClient(cfg)
+    if a.focused and client.request_budget is None:
+        client.close()
+        raise SystemExit("Focused run requires shared reservation; 0 provider calls")
+    client.request_limit = 1 + a.focused_details if a.focused else LIMIT
+    client.retry_attempts = 1
     try:
-        rep=run(client,idx,available)
-        print('TENNISRAPTOR_PILOT_AGGREGATE',json.dumps(rep,sort_keys=True))
-        if not rep['requests'] or rep['stopped']:
+        rep = (focused_run(client, idx, manifest_sha, focused_segments[a.focused], a.focused_details)
+               if a.focused else run(client, idx, available))
+        print('TENNISRAPTOR_PILOT_AGGREGATE', json.dumps(rep, sort_keys=True))
+        if rep['stopped'] or (not a.focused and not rep['requests']):
             raise SystemExit(1)
     finally:
         client.close()

@@ -12,3 +12,9 @@
 - 12 strictly paired CDB matches (48 values), 9 unpaired; 30 duplicate values, 10 new ACE and 8 new DF NULL-fill candidates across 5 matches; 0.6 candidate values/request overall. 0 CDB writes.
 - Challenger 2026: 36 strictly paired gap candidates on 100-row page, 4 detail matches yielded 16 new values (8 ACE, 8 DF). WTA main 2026: 2 new ACE values. ITF-M 2025: 16 duplicate values, no gain on the sampled matches. ITF-W 2025 and WTA125 2026 had unpaired samples and real gain is unknown; recent ITF 2026 pages lacked has_stats flags. Exact-day and name pairing are conservative, not proof of no other coverage. No conflict/ambiguous row admitted.
 - Recommendation: targeted Challenger gap harvesting first, no blanket ITF spending. Test date/tournament/native identity alignment for unpaired rows offline before another live run; stay within free plan and shared budget. Pilot only, no merge/deploy. No additional provider requests authorized by this log-only update.
+
+## Focused follow-up (offline fixture only)
+- Optional `--focused {Challenger-2026,ITF-M-2026,ITF-W-2026}` requires `--history` and `--snapshot-report`. Verify stable-download receipt, bundle SHA-256, canonical history inventory and all read partition digests before client creation. No calls if no cohort gaps; one capped 30-row discovery page, at most six matched-gap details, no retry. Ignore explicitly unavailable stats, deduplicate/quarantine source and canonical identity collisions, require correct response ID and four bilateral ACE/DF values.
+- Offline fixtures: verified vs missing/tampered/extra partitions, zero calls on empty cohort, one bounded page and exact missing pairs, series targeting unknown availability, duplicate ambiguity, wrong response identity, original self-test and CLI gate. No workflow trigger change; no live calls, deployment, or CDB write.
+
+The focused mode additionally refuses provider calls when the shared RapidAPI reservation is not available.
