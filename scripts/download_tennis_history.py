@@ -420,6 +420,17 @@ def _balanced_targeted_gap_order(candidates, bucket_total, bucket_ready, *, veri
     return result
 
 
+def _finished_pair_matches(match):
+    identity = (getattr(match, "provider_payload", None) or {}).get("_tbt_event_identity")
+    if not isinstance(identity, dict) or identity.get("status") != "finished":
+        return False
+    home, away = identity.get("home"), identity.get("away")
+    return bool(home and away and home != away
+                and (home, away) in ((match.player1_id, match.player2_id),
+                                     (match.player2_id, match.player1_id))
+                and identity.get("event_id") and identity["event_id"] == event_id(match))
+
+
 def _statistics_candidates(matches, start, end, *, targeted=False, historical_high_yield=False, target_tour=None, break_points_focus=False, verified_prior=None):
     """Prioritize verified gaps; optional high-yield historical cohort first."""
     if historical_high_yield and not targeted:
@@ -463,7 +474,8 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
                 eligibility_by_cohort[cohort]["missing_or_conflicting_event_id"] += 1
                 continue
             if recent_score_identity_conflict(match) or (
-                    os.getenv("BLINQ_HOURLY_COLLECTION_PHASE") in {"primary", "historical"}
+                    (os.getenv("BLINQ_HOURLY_COLLECTION_PHASE") in {"primary", "historical"}
+                     or os.getenv("BLINQ_CDB_FILL_AUTO") == "1")
                     and identity_quarantined(match)):
                 skipped["recent_identity_conflict"] += 1
                 eligibility_by_cohort[cohort]["recent_identity_conflict"] += 1
@@ -482,15 +494,7 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
         # Within a recent year, complete missing serve/return quality before
         # spending the same budget on ace/DF-only gaps in already-ready rows.
         # Existing complete, verified identity also saves an event-detail call.
-        identity = (getattr(match, "provider_payload", None) or {}).get("_tbt_event_identity") if targeted else None
-        verified_identity = (
-            isinstance(identity, dict)
-            and identity.get("event_id") == event_id(match)
-            and identity.get("status") == "finished"
-            and {identity.get("home"), identity.get("away")}
-                == {match.player1_id, match.player2_id}
-            and identity.get("home") != identity.get("away")
-        ) if targeted else False
+        verified_identity = targeted and _finished_pair_matches(match)
         # Opt-in hourly only: use currently evidenced productive cohorts,
         # not the historic ATP-2025 preference after repeated zero-yield calls.
         # Prefer incomplete serve/return quality; ace/DF-only rows are explored
@@ -599,6 +603,11 @@ def _extras_candidates(matches, start, end):
 
 def auto_statistics_order(candidates, prediction_players, now, request_count=None):
     from collections import deque
+    def within_day(match):
+        # Keep newest UTC day first. Reusable identity avoids a detail lookup.
+        timestamp = match.scheduled_at.timestamp()
+        return (-(timestamp // 86400), not _finished_pair_matches(match), -timestamp)
+
     regular, itf = split_enrichment_priority(candidates)
     groups = {}
     recent = now - timedelta(days=7)
@@ -608,7 +617,7 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
         group = groups.setdefault((tier, -match.scheduled_at.year), {})
         group.setdefault(str(match.tour).lower(), []).append(match)
     for key in sorted(groups):
-        tours = {tour: deque(sorted(rows, key=lambda m: m.scheduled_at, reverse=True))
+        tours = {tour: deque(sorted(rows, key=within_day))
                  for tour, rows in groups[key].items()}
         # Balance paid attempts inside each priority/year. With one queue empty,
         # the other immediately receives the rest of the run allowance.
@@ -625,7 +634,7 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
             served[tour] += 1
             if not tours[tour]:
                 del tours[tour]
-    yield from sorted(itf, key=lambda m: m.scheduled_at, reverse=True)
+    yield from sorted(itf, key=within_day)
 
 
 def paid_statistics_scope(hourly_phase, include_itf="false", *, mode="statistics"):
