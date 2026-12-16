@@ -18,7 +18,10 @@ def build(download: dict, readback: dict, *, run_id: str = "") -> dict:
     value = download.get("statistics_data_value")
     if not isinstance(adaptive, dict) or not isinstance(value, dict):
         raise ValueError("Scheduled statistics run lacks adaptive or CDB gain evidence")
-    if adaptive.get("policy") != "bounded_online_observed_cdb_yield_v1":
+    if adaptive.get("policy") not in (
+        "bounded_online_observed_cdb_yield_v1",
+        "bounded_online_observed_cdb_yield_v2_quality_ready_first",
+    ):
         raise ValueError("Unknown adaptive selection implementation")
     status = readback.get("status")
     if status not in ("VERIFIED", "VERIFIED_NO_NEW_FIELDS"):
