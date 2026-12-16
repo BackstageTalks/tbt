@@ -1,0 +1,2 @@
+# Bulk response counts
+One-shot on isolated branch. Two direct ASH history calls and two shared-budget Raptor Challenger list calls. Offline duplicate and missing-stat checks before live test. Counts only, no CDB or production change. Before: separate earlier pilots. After: inspect BULK_RESULT. Rollback: leave unmerged.
