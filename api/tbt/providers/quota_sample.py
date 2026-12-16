@@ -11,6 +11,12 @@ HOSTS = {"tennisapi1.p.rapidapi.com": "pro",
          "tennis-predictions-api.p.rapidapi.com": "predictions"}
 
 
+MATCHSTAT = {"Main": "MATCHSTAT_RAPIDAPI_KEY",
+             **{k: "RAPIDAPI_KEY_" + k for k in ("B", "D", "K", "M")}}
+POOLS = (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
+         *("matchstat" + k for k in MATCHSTAT))
+
+
 def observe(source, response):
     try:
         if not os.getenv("RUNNER_TEMP") or not (os.getenv("BLINQ_QUOTA_SAMPLE") or os.getenv("BLINQ_API_USAGE_SPOOL")):
@@ -18,7 +24,14 @@ def observe(source, response):
         if source in HOSTS and "network_stream" not in response.extensions:
             return
         pool = HOSTS.get(source, source)
-        if pool not in (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT"):
+        if pool == "matchstat":
+            # Same priority as matchstat_bulk_collect.accounts for duplicate credentials.
+            key = response.request.headers.get("X-RapidAPI-Key")
+            if not key:
+                return
+            pool = next(("matchstat" + slot for slot, env in MATCHSTAT.items()
+                         if key == os.getenv(env, "").strip()), None)
+        if pool not in POOLS:
             return
         prefix = "X-Daily-" if pool.startswith("prop") else "x-ratelimit-requests-"
 
@@ -74,7 +87,7 @@ def stage_gain(report):
 def publish():
     import httpx
     data = {}
-    for pool in (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT"):
+    for pool in POOLS:
         path = Path(os.environ["RUNNER_TEMP"]) / ("quota-" + pool + ".json")
         if path.exists():
             data[pool] = json.loads(path.read_text())

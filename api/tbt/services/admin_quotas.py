@@ -15,7 +15,9 @@ POOLS = {
     "prop": "PropLine · PROPL",
     **{"prop" + k: "PropLine " + k for k in ("B", "M", "K", "D", "L", "BT")},
     "matchstat": "Matchstat · Tennis API ATP/WTA/ITF",
+    **{"matchstat" + k: "Matchstat " + k for k in ("B", "D", "K", "M")},
     "raptor": "TennisRaptor · RapidAPI",
+    **{"raptor" + k: "TennisRaptor " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "ash": "API.SH · Tennis Abstract",
     "allsports": "AllSportsAPI2",
     "live": "Tennis Live API",
@@ -24,7 +26,19 @@ POOLS = {
        for k in ("", "B", "BT", "D", "K", "L", "M")},
     "predictions": "Tennis Predictions API",
 }
-TENNIS_BATCH = {"raptor": 100, "ash": 500}
+TENNIS_BATCH = {key: 100 for key in POOLS if key.startswith("raptor")}
+TENNIS_BATCH["ash"] = 500
+GROUPS = {"prop": ("PropLine", "PROPL"), "tdb": ("Tennis Database API", "Hlavný"),
+          "matchstat": ("Matchstat", "Hlavný"), "raptor": ("TennisRaptor", "Hlavný"),
+          "ash": ("API.SH", "ASH")}
+
+
+def account_meta(pool):
+    for prefix, (provider, primary) in GROUPS.items():
+        if pool.startswith(prefix):
+            return dict(provider=provider, account=pool[len(prefix):] or primary)
+    return {}
+
 UTC = timezone.utc
 PART = "quotaReport"
 EMPTY = dict(kind="", time="", zone="", day=None)
@@ -182,7 +196,7 @@ def _audit(rows, pool, now):
 
 
 def accept(samples, now):
-    if not isinstance(samples, dict) or not samples.keys() <= POOLS.keys() | {"gain"}:
+    if not isinstance(samples, dict) or not samples.keys() <= POOLS.keys() | {"gain", "matchstatMain"}:
         raise ValueError
     table = _table(UI_TABLE)
     for pool, sample in samples.items():
@@ -248,7 +262,9 @@ def report(now):
             default = dict(EMPTY, kind="daily", zone="UTC", time=end.strftime("%H:%M"))
         c = json.loads(row["config"]) if row else default
         period = window(c, now)
-        sample = json.loads(rows.get("last-"+pool, {}).get("sample", "null"))
+        # Historical matchstat samples mixed accounts. Keep settings, isolate new readings.
+        reading = "matchstatMain" if pool == "matchstat" else pool
+        sample = json.loads(rows.get("last-"+reading, {}).get("sample", "null"))
         state = "Bez merania"
         left = used = observed = None
         reset = None
@@ -297,7 +313,7 @@ def report(now):
             policy = f"Predvolená rezerva LIVE · {MIN_PROVIDER_REMAINING}"
         elif pool.startswith("prop"):
             policy = "Rezerva pri zbere kurzov · 50 · pri zbere štatistík · 10"
-        results.append(dict(audit=_audit(rows, pool, now), policy=policy, efficiency=efficiency, reset=reset.isoformat() if reset else None, id=pool, name=name, guard=guard, plan=plan, left=left, used=used,
+        results.append(dict(**account_meta(pool), audit=_audit(rows, reading, now), policy=policy, efficiency=efficiency, reset=reset.isoformat() if reset else None, id=pool, name=name, guard=guard, plan=plan, left=left, used=used,
                             state=state, observed=observed.isoformat() if observed else None,
                             config=c, version=row.get("version", ""), period=period))
     return dict(pools=results, now=now.isoformat())
