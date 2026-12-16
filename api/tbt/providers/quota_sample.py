@@ -11,13 +11,12 @@ HOSTS = {"tennisapi1.p.rapidapi.com": "pro",
          "tennis-predictions-api.p.rapidapi.com": "predictions"}
 
 
-MATCHSTAT = {"Main": "MATCHSTAT_RAPIDAPI_KEY",
-             **{k: "RAPIDAPI_KEY_" + k for k in ("B", "D", "K", "M")}}
+MATCHSTAT = ("Main", "B", "D", "K", "M")
 POOLS = (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
          *("matchstat" + k for k in MATCHSTAT))
 
 
-def observe(source, response):
+def observe(source, response, *, account=None):
     try:
         if not os.getenv("RUNNER_TEMP") or not (os.getenv("BLINQ_QUOTA_SAMPLE") or os.getenv("BLINQ_API_USAGE_SPOOL")):
             return
@@ -25,12 +24,9 @@ def observe(source, response):
             return
         pool = HOSTS.get(source, source)
         if pool == "matchstat":
-            # Same priority as matchstat_bulk_collect.accounts for duplicate credentials.
-            key = response.request.headers.get("X-RapidAPI-Key")
-            if not key:
+            if account not in MATCHSTAT:
                 return
-            pool = next(("matchstat" + slot for slot, env in MATCHSTAT.items()
-                         if key == os.getenv(env, "").strip()), None)
+            pool += account
         if pool not in POOLS:
             return
         prefix = "X-Daily-" if pool.startswith("prop") else "x-ratelimit-requests-"

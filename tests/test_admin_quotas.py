@@ -220,16 +220,13 @@ def test_quota_accounts(table, tmp_path, monkeypatch):
     monkeypatch.setenv("BLINQ_QUOTA_SAMPLE", "1")
     monkeypatch.setattr(runner.time, "time", lambda: NOW.timestamp())
     samples = {}
-    for slot, env in runner.MATCHSTAT.items():
-        key = "test-" + slot
-        monkeypatch.setenv(env, key)
+    for slot in runner.MATCHSTAT:
         response = Mock(extensions={"network_stream": True}, status_code=200,
                         headers={"x-ratelimit-requests-limit": "50",
                                  "x-ratelimit-requests-remaining": str(40-len(samples))})
-        response.request.headers = {"X-RapidAPI-Key": key}
-        runner.observe("tennis-api-atp-wta-itf.p.rapidapi.com", response)
+        runner.observe("tennis-api-atp-wta-itf.p.rapidapi.com", response, account=slot)
         raw = (tmp_path / f"quota-matchstat{slot}.json").read_text()
-        assert key not in raw
+        assert set(json.loads(raw)) == {"at", "status", "limit", "left"}
         samples["matchstat" + slot] = json.loads(raw)
     samples["matchstat"] = dict(samples["matchstatMain"], left=0)
     samples["raptorBT"] = dict(samples["matchstatMain"], limit=1000, left=800,
