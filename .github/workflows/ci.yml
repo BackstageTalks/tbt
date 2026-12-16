@@ -617,6 +617,7 @@ jobs:
           python tests/browser_admin_account_activity_tabs.py
           python tests/browser_admin_unified_visibility.py
           python tests/browser_admin_ux_audit_navigation.py
+          PYTHONPATH=api:scripts python tests/browser_admin_split.py
           python tests/browser_admin_pick_diagnostics.py
           python tests/browser_all_market_stats_exclusion.py
           python tests/browser_admin_dashboard_setting.py
@@ -624,6 +625,7 @@ jobs:
           python tests/browser_admin_live_delete.py
           python tests/browser_results_financial_audit.py
           python tests/browser_results_multiselect.py
+          python tests/browser_results_surface_pager.py
           python tests/browser_admin_test_results.py
           python tests/browser_admin_csv_export.py
           python tests/browser_admin_training.py
@@ -786,6 +788,8 @@ jobs:
       - name: Build safe whitespace-only optimized production JS/CSS
         run: |
           set -euo pipefail
+          python scripts/split_admin.py
+          node --check web/admin-panel.js
           python scripts/optimize_web_assets.py --web web --output-dir /tmp/blinq-optimized-web --apply
 
       # A run that passed tests hours ago may be queued behind a newer deploy.
@@ -842,7 +846,7 @@ jobs:
           assert budget.get("window") == PROVIDER_BUDGET_WINDOW
           assert budget.get("provider_plan_limit") == 15000
           assert budget.get("global_limit") == 14500
-          assert budget.get("itf_daily_limit") == 1000
+          assert budget.get("itf_daily_limit") == 9000
           assert budget.get("reserved_provider_headroom") == 500
           spent = budget.get("global_spent")
           remaining = budget.get("global_remaining")
@@ -859,7 +863,7 @@ jobs:
           expected_clock = reset.astimezone(bratislava).strftime("%H:%M")
           assert budget.get("next_reset_bratislava_time") == expected_clock
           assert budget.get("next_reset_bratislava_zone") == reset.astimezone(bratislava).tzname()
-          print(f"Deployed TennisAPI readback PASS: ok=true, global_limit=14500, itf_daily_limit=1000, spent={spent}, remaining={remaining}, "
+          print(f"Deployed TennisAPI readback PASS: ok=true, global_limit=14500, itf_daily_limit=9000, spent={spent}, remaining={remaining}, "
                 f"reset_utc={reset.isoformat()}, reset_bratislava={local_reset.isoformat()}")
           PYBUDGET
             then

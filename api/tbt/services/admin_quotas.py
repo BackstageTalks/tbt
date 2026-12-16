@@ -13,12 +13,18 @@ from ..providers.shared_budget import status, SharedBudgetUnavailable
 POOLS = {
     "pro": "TennisAPI PRO",
     "prop": "PropLine · PROPL",
-    **{"prop" + k: "PropLine " + k for k in "BMKD"},
+    **{"prop" + k: "PropLine " + k for k in ("B", "M", "K", "D", "L", "BT")},
     "matchstat": "Matchstat · Tennis API ATP/WTA/ITF",
+    "raptor": "TennisRaptor · RapidAPI",
+    "ash": "API.SH · Tennis Abstract",
     "allsports": "AllSportsAPI2",
     "live": "Tennis Live API",
+    "odds": "The Odds API",
+    **{"tdb" + k: "Tennis Database API · " + (k or "Hlavný")
+       for k in ("", "B", "BT", "D", "K", "L", "M")},
     "predictions": "Tennis Predictions API",
 }
+TENNIS_BATCH = {"raptor": 100, "ash": 500}
 UTC = timezone.utc
 PART = "quotaReport"
 EMPTY = dict(kind="", time="", zone="", day=None)
@@ -116,6 +122,65 @@ def configure(pool, body, actor, now):
     return dict(version=version, period=preview)
 
 
+AUDIT_SECONDS = 72 * 3600
+
+
+def _accumulate(old, sample):
+    """Update bounded UTC buckets atomically with the existing sample/ETag."""
+    buckets = json.loads((old or {}).get("buckets", "{}"))
+    slot = sample["at"] // AUDIT_SECONDS
+    bucket = buckets.setdefault(str(slot), dict(samples=0, success=0, calls=0,
+                                                nonempty=0, fields=0, measured=0))
+    bucket["samples"] += 1
+    bucket["success"] += int(200 <= sample.get("status", 0) < 300)
+    if "fields" in sample:
+        bucket["fields"] += sample["fields"]
+        bucket["calls"] += sample["calls"]
+        if sample["nonempty"] is None:
+            bucket["unknown"] = True
+        else:
+            bucket["nonempty"] += sample["nonempty"]
+        bucket["measured"] += 1
+    elif sample.get("quality") and sample["quality"][0]:
+        calls, nonempty = sample["quality"]
+        bucket["calls"] += calls
+        bucket["nonempty"] += nonempty
+        bucket["measured"] += 1
+    return json.dumps({k: v for k, v in buckets.items() if int(k) >= slot - 2})
+
+
+def _audit(rows, pool, now):
+    # Closed intervals only. Never count the hourly gain and its requests twice.
+    slot = int(now.timestamp()) // AUDIT_SECONDS - 1
+    def bucket(key):
+        return json.loads(rows.get("last-" + key, {}).get("buckets", "{}")).get(str(slot))
+
+    gain = bucket("gain") if pool == "pro" else None
+    data = gain or bucket(pool) or {}
+    calls = data.get("calls") or None
+    result = dict(start=datetime.fromtimestamp(slot * AUDIT_SECONDS, UTC).isoformat(),
+                  end=datetime.fromtimestamp((slot + 1) * AUDIT_SECONDS, UTC).isoformat(),
+                  basis=None, grade=None, calls=calls, fields=(gain or {}).get("fields"),
+                  samples=data.get("samples", 0), success=None, nonempty=None)
+    if not data:
+        return result
+    if calls:
+        result["samples"] = data["measured"]
+        result["nonempty"] = None if data.get("unknown") else data["nonempty"]
+        result["basis"] = "cdb" if gain else "responses"
+        numerator = data["fields"] if gain else data["nonempty"]
+        denominator = calls
+    else:
+        result.update(basis="http", success=data["success"])
+        numerator, denominator = data["success"], data["samples"]
+    if denominator >= 3:
+        a, b, c = (1, .5, .1) if gain else (.9, .75, .5)
+        ratio = numerator / denominator
+        result["grade"] = ("A" if ratio >= a else "B" if ratio >= b else "C"
+                           if ratio >= c else "D" if numerator else "F")
+    return result
+
+
 def accept(samples, now):
     if not isinstance(samples, dict) or not samples.keys() <= POOLS.keys() | {"gain"}:
         raise ValueError
@@ -128,7 +193,7 @@ def accept(samples, now):
                     (type(sample["nonempty"]) is not int or not 0 <= sample["nonempty"] <= sample["calls"]))):
                 raise ValueError
         else:
-            check_sample(sample)
+            check_sample(sample, pool)
         if not now.timestamp()-86400 <= sample["at"] <= now.timestamp()+30:
             raise ValueError
         key = "last-" + pool
@@ -137,19 +202,20 @@ def accept(samples, now):
             if old and json.loads(old["sample"])["at"] >= sample["at"]:
                 break
             try:
-                write(table, key, old, sample=json.dumps(sample))
+                write(table, key, old, sample=json.dumps(sample), buckets=_accumulate(old, sample))
                 break
             except Conflict:
                 if retry == 2:
                     raise
 
 
-def check_sample(s):
+def check_sample(s, pool=None):
+    max_window = 32 * 86400 if pool in TENNIS_BATCH else 86400
     if not isinstance(s, dict) or set(s) - {"quality", "reset"} != {"at", "limit", "left", "status"}:
         raise ValueError
     if type(s["at"]) is not int or type(s["status"]) is not int or not 100 <= s["status"] <= 599:
         raise ValueError
-    if "reset" in s and (type(s["reset"]) is not int or not s["at"] < s["reset"] <= s["at"]+86400):
+    if "reset" in s and (type(s["reset"]) is not int or not s["at"] < s["reset"] <= s["at"]+max_window):
         raise ValueError
     quality = s.get("quality")
     if quality is not None and not (isinstance(quality, list) and len(quality) == 2
@@ -171,6 +237,8 @@ def report(now):
         row = rows.get(pool, {})
         guard = None
         plan = PROVIDER_DAILY_PLAN_LIMIT if pool.startswith("prop") else None
+        if pool in TENNIS_BATCH:
+            plan = 1000
         default = EMPTY
         if pool == "pro" and budget:
             plan = budget["provider_plan_limit"]
@@ -185,9 +253,9 @@ def report(now):
         left = used = observed = None
         reset = None
         if sample:
-            check_sample(sample)
+            check_sample(sample, pool)
             observed = datetime.fromtimestamp(sample["at"], UTC)
-            if pool.startswith("prop") and sample.get("reset"):
+            if (pool.startswith("prop") or pool in TENNIS_BATCH) and sample.get("reset"):
                 reset = datetime.fromtimestamp(sample["reset"], UTC)
             limit = sample["limit"]
             left = sample["left"]
@@ -220,11 +288,16 @@ def report(now):
                           f"neprázdne odpovede {nonempty} · nové hodnoty v CDB {gain['fields']} · "
                           f"{gain['fields']/gain['calls']:.3f} hodnôt na pokus")
         policy = None
-        if pool == "prop":
+        if pool in TENNIS_BATCH:
+            unit = "bezplatných kreditov" if pool == "ash" else "požiadaviek Basic"
+            policy = (f"Mesačný plán · {unit} · zoznam do {TENNIS_BATCH[pool]} zápasov na volanie")
+            if reset and now >= reset:
+                left = used = None
+        elif pool == "prop":
             policy = f"Predvolená rezerva LIVE · {MIN_PROVIDER_REMAINING}"
         elif pool.startswith("prop"):
             policy = "Rezerva pri zbere kurzov · 50 · pri zbere štatistík · 10"
-        results.append(dict(policy=policy, efficiency=efficiency, reset=reset.isoformat() if reset else None, id=pool, name=name, guard=guard, plan=plan, left=left, used=used,
+        results.append(dict(audit=_audit(rows, pool, now), policy=policy, efficiency=efficiency, reset=reset.isoformat() if reset else None, id=pool, name=name, guard=guard, plan=plan, left=left, used=used,
                             state=state, observed=observed.isoformat() if observed else None,
                             config=c, version=row.get("version", ""), period=period))
     return dict(pools=results, now=now.isoformat())

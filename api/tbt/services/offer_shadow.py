@@ -145,7 +145,7 @@ def line_first_rows(picks, predictions) -> list[dict]:
     return rows
 
 
-def build_ace_shadow(history, predictions, *, now, live_picks) -> list[dict]:
+def build_ace_shadow(history, predictions, *, now, live_picks, projection_pool=None) -> list[dict]:
     """Most Aces + Double Faults candidates with the tour gate opened.
 
     Graded as player superiority (selected player more aces / DFs than the
@@ -156,13 +156,15 @@ def build_ace_shadow(history, predictions, *, now, live_picks) -> list[dict]:
             for c in live_picks or [] if isinstance(c, dict)}
     live |= {(e, "most_aces" if m == "aces" else m, sid) for e, m, sid in live}
     universe = max(1, len(predictions))
-    with patch.object(ace_selection, "ace_eligibility_reason", lambda _row: "eligible"):
+    with patch.dict(os.environ, {"TBT_ACE_MIN_STAT_MATCHES": "10", "TBT_ACES_MIN_GAP": ""}), patch.object(ace_selection, "ace_eligibility_reason", lambda _row: "eligible"):
         winners, _ = ace_selection.select_ace_winner_picks(history, predictions, now=now)
         others, _ = ace_selection.select_ace_picks(
             history, predictions, now=now, per_market_limit=universe,
             total_limit=2 * universe, target_count=universe,
             available_markets_by_event=None, allow_local_aces_fallback=False, shadow=True)
     rows = []
+    if projection_pool is not None:
+        projection_pool.extend(others)
     for card in list(winners) + [c for c in others if c.get("market") == "double_faults"]:
         p1 = str((card.get("player1") or {}).get("id") or "")
         p2 = str((card.get("player2") or {}).get("id") or "")
@@ -186,7 +188,7 @@ def build_ace_shadow(history, predictions, *, now, live_picks) -> list[dict]:
     return rows
 
 
-def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_variants=None):
+def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_variants=None, tier_picks=None):
     from .market_selection import (select_market_sections, value_level_ok,
                                    _belongs_to_public_offer_day)
     clock = _ts(observed_at)
@@ -257,6 +259,31 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
             # AUD-19: only fixtures of today's prepared pre-start slate.
             variants[name] = [r for r in rows if isinstance(r, dict)
                               and str(r.get("event_id") or "") in by_event]
+    from .tiers import tier_of
+    from .tier_results import totals
+    baseline = list(totals(tier_picks or [], by_event))
+    # Keep all public and legacy experimental selections untouched.
+    defaults = {k: "" for k in os.environ if k.startswith(("TBT_VALUE_", "TBT_TOP_"))}
+    defaults["TBT_RANK_SOURCE"] = ""
+    with patch.dict(os.environ, defaults), patch(
+            "tbt.services.market_selection.value_level_ok", return_value=True):
+        shadow = select_market_sections(deepcopy(prepared), public_offer_day=public_offer_day)
+    for section, key in SECTIONS.items():
+        for card in shadow.get(key, []):
+            event = str(card.get("event_id"))
+            src = by_event.get(event)
+            bet = card.get("betting") or {}
+            if src:
+                baseline.append(dict(section=section, event_id=event, match_id=str(src.get("id")),
+                                     selected_player_id=str(bet.get("selection_id")),
+                                     player1_id=str(src["player1"]["id"]), player2_id=str(src["player2"]["id"]),
+                                     scheduled_at=str(src["scheduled_at"]), odds=_num(bet.get("odds")),
+                                     quote_at=str(bet.get("captured_at") or ""), provider_id=bet.get("provider_id")))
+    for row in baseline:
+        src = by_event[row["event_id"]]
+        row["competition_tier"] = tier_of(src if src.get("tournament_level") or str(src.get("competition") or "").strip().lower() in {"", "unknown"}
+                                          else {**src, "tournament_level": src["competition"]})
+    variants["tier_baseline"] = baseline
     capture = {"schema": SCHEMA, "public_offer_day": public_offer_day,
                "captured_at": clock.isoformat(), "variants": variants}
     capture["sha256"] = _digest(capture)
@@ -400,12 +427,18 @@ def save_month(month: str, report: dict) -> None:
         raise ValueError("invalid_month")
     if not isinstance(report, dict) or report.get("schema") != SCHEMA:
         raise ValueError("invalid_report")
+    import zlib
+    report = dict(report)
+    packed = zlib.compress(json.dumps(report.pop("tier_rows", [])).encode())
+    if len(packed) > 800_000:
+        raise ValueError("tier_report_too_large")
+    chunks = {f"tiers{i//60000}": packed[i:i+60000] for i in range(0, len(packed), 60000)}
     body = json.dumps(report, separators=(",", ":"))
     if len(body) > 30_000:
         raise ValueError("report_too_large")
     try:
         _table(UI_TABLE).upsert_entity({"PartitionKey": PARTITION, "RowKey": month,
-                                        "payload": body}, mode="replace")
+                                        "payload": body, **chunks}, mode="replace")
     except Exception as exc:
         raise AdminStorageUnavailable("Unable to save offer shadow") from exc
 
@@ -413,7 +446,14 @@ def save_month(month: str, report: dict) -> None:
 def load_months() -> dict[str, dict]:
     from .admin_storage import _table, UI_TABLE, AdminStorageUnavailable
     try:
-        return {str(e["RowKey"]): json.loads(e["payload"])
+        import zlib
+        def unpack(e):
+            report = json.loads(e["payload"])
+            if "tiers0" in e:
+                data = b"".join(e[f"tiers{i}"] for i in range(len(e)) if f"tiers{i}" in e)
+                report["tier_rows"] = json.loads(zlib.decompress(data))
+            return report
+        return {str(e["RowKey"]): unpack(e)
                 for e in _table(UI_TABLE).query_entities(f"PartitionKey eq '{PARTITION}'")}
     except Exception as exc:
         raise AdminStorageUnavailable("Unable to read offer shadow") from exc

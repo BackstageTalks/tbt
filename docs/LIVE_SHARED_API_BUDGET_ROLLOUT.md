@@ -26,7 +26,8 @@ night dispatch is from 22:30 UTC.
   eligible tick to the existing guarded orchestrator, with one night slot per
   provider day and no competing native GitHub scheduler. Keep Auto API 21:30 SK
   as the final scheduled closeout, not a second night collector.
-- The night history sub-ceiling is 5,000 cumulative in the shared ledger. It
+- The night history sub-ceiling is 10,000 cumulative in the shared ledger, and
+  it must leave 4,500 shared requests for morning and daytime. It
   stops by 04:00 Bratislava, never after 03:00 UTC. In summer it stops by 02:00
   UTC. This cap is within the shared allowance, not an additional allocation.
 - Opportunistic history waits through morning. After 05:15 Bratislava, daytime

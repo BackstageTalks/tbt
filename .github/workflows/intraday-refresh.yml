@@ -1,0 +1,55 @@
+name: BlinQ intraday prediction refresh (hourly)
+
+# Called hourly by the external cron (cron-job.org), ~08:00–21:00 Bratislava.
+# Runs data.yml mode=current-refresh: append-only intraday picks after the
+# confirmed morning offer (TBT_INTRADAY_APPEND), PropLine lines incl. aces.
+on:
+  workflow_dispatch:
+    inputs:
+      max_requests:
+        description: RapidAPI cap for this run (shared budget still applies)
+        type: number
+        default: 800
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: blinq-intraday-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MAX_REQUESTS: ${{ inputs.max_requests || 800 }}
+    steps:
+      - name: Guard window and running refreshes
+        id: guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          hour=$(TZ=Europe/Bratislava date +%H)
+          ok=true
+          if (( 10#$hour < 7 || 10#$hour > 21 )); then
+            echo "::notice::Outside intraday window (07–21 Bratislava): $hour"; ok=false
+          fi
+          if ! [[ "$MAX_REQUESTS" =~ ^[0-9]+$ ]] || (( MAX_REQUESTS < 1 || MAX_REQUESTS > 2000 )); then
+            echo "::error::max_requests must be 1..2000"; exit 1
+          fi
+          active=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/data.yml/runs?per_page=20" \
+            --jq '[.workflow_runs[]|select(.status!="completed")]|length')
+          if (( active > 0 )); then
+            echo "::notice::A data.yml run is already active/queued ($active); skipping this tick."; ok=false
+          fi
+          echo "dispatch=$ok" >> "$GITHUB_OUTPUT"
+      - name: Dispatch current-refresh
+        if: steps.guard.outputs.dispatch == 'true'
+        run: |
+          gh workflow run data.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f mode=current-refresh -f max_requests="$MAX_REQUESTS" \
+            -f market_odds_max_events=-1 -f propline_max_events=-1 \
+            -f doubles_odds_max_events=-1 -f betting_day_start_hour=6

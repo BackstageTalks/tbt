@@ -753,10 +753,19 @@ def internal_issued_offer_authority(req):
                 keys = offer_keys.intersection(verified["keys"])
                 # Unrelated authority (e.g. the generic fixture list) is not
                 # evidence that this day's market offer already went live.
-                if keys and not offer_keys.intersection((prior or {}).get("keys") or []):
-                    offer_push.stage(_reminder_table(offer_push.TABLE),
+                prior_keys = set((prior or {}).get("keys") or [])
+                push_table = _reminder_table(offer_push.TABLE)
+                morning_done = offer_push.morning_staged(push_table, verified["betting_day"])
+                if keys and not morning_done and not offer_keys.intersection(prior_keys):
+                    offer_push.stage(push_table,
                                      day=verified["betting_day"], keys=keys, now=now,
                                      newly_confirmed=True)
+                elif morning_done and keys - prior_keys and offer_push.intraday_enabled():
+                    # Intraday append after the confirmed morning offer: one
+                    # notice for exactly the newly issued, still-upcoming picks.
+                    offer_push.stage_intraday(push_table,
+                                              day=verified["betting_day"],
+                                              keys=keys - prior_keys, now=now)
             except Exception:
                 # Loss of push staging must never block normal offer issuance.
                 logging.warning("Daily offer notification staging unavailable", exc_info=False)
@@ -979,6 +988,60 @@ def private_insight_media(req):
         return response({"error": "unauthorized"}, 401)
     except (AdminStorageUnavailable, MediaStorageUnavailable):
         return response({"error": "media_unavailable"}, 503)
+
+
+def _auth_runtime_health() -> dict:
+    """Allowlisted Firebase SDK readiness for admin diagnostics (no key data)."""
+    from tbt.services import auth as _auth
+    _auth.LAST_INIT_STAGE.clear()
+    try:
+        firebase_app(settings)
+        return {"ready": True, "stage": "ready"}
+    except AuthUnavailable:
+        return {"ready": False, "stage": _auth.LAST_INIT_STAGE.get("stage", "not_configured")}
+    except Exception:  # never break diagnostics
+        return {"ready": False, "stage": "unknown"}
+
+
+@app.route(route="v1/internal/auth-init-stage", methods=["GET"])
+def internal_auth_init_stage(req):
+    """Worker-token only: allowlisted Firebase init failure category, no key data."""
+    if not _live_worker_token_ok(req):
+        return response({"error": "unauthorized"}, 401)
+    from tbt.services import auth as _auth
+    _auth.LAST_INIT_STAGE.clear()
+    try:
+        firebase_app(settings)
+        return response({"ready": True})
+    except AuthUnavailable:
+        body = {"ready": False, "stage": _auth.LAST_INIT_STAGE.get("stage", "not_configured")}
+        if body["stage"] == "sdk_import":
+            import importlib, platform, sys
+            failed = []
+            for name in ("cffi", "cryptography.hazmat.bindings._rust", "google.auth", "grpc",
+                         "google.cloud.firestore", "google.cloud.storage", "firebase_admin"):
+                try:
+                    importlib.import_module(name)
+                except Exception as exc:  # import errors name libraries/paths only, no secrets
+                    failed.append({"module": name, "error": type(exc).__name__,
+                                   "detail": str(exc).replace(os.getcwd(), ".")[:200]})
+            files = {}
+            try:
+                import glob
+                for pattern in ("**/cryptography/hazmat/bindings/_rust*.so", "**/grpc/_cython/*.so"):
+                    for path in glob.glob(os.path.join(os.path.dirname(__file__), pattern), recursive=True)[:3]:
+                        files[os.path.relpath(path, os.path.dirname(__file__))] = os.path.getsize(path)
+                for path in sys.path:
+                    for found in glob.glob(os.path.join(path, "cryptography/hazmat/bindings/_rust*.so"))[:2]:
+                        files[found.replace(os.getcwd(), ".")] = os.path.getsize(found)
+                api_bytes = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(os.path.dirname(__file__)) for f in fs)
+                body["api_dir_mb"] = round(api_bytes / 1048576, 1)
+            except Exception as exc:
+                files["error"] = type(exc).__name__
+            body["native_files"] = files
+            body.update({"python": platform.python_version(), "libc": "-".join(platform.libc_ver()),
+                         "abi": sys.implementation.cache_tag, "failed_imports": failed})
+        return response(body)
 
 
 @app.route(route="v1/auth/config", methods=["GET"])
@@ -3648,11 +3711,11 @@ def internal_offer_flags(req):
 
 @app.route(route="v1/internal/offer-shadow", methods=["POST"])
 def internal_offer_shadow(req):
-    """Pipeline sends monthly aggregates of virtual (unpublished) picks."""
+    """Monthly aggregates and private tier settlement observations."""
     from tbt.services.offer_shadow import save_month
     if not _live_worker_token_ok(req):
         return response({"error": "forbidden"}, 403)
-    if len(req.get_body()) > 32_000:
+    if len(req.get_body()) > 2_000_000:
         return response({"error": "payload_too_large"}, 413)
     try:
         body = req.get_json()
@@ -3695,7 +3758,9 @@ def admin_offer_shadow(req):
         _, denied = _admin_user(req)
         if denied:
             return denied
-        payload = {"ok": True, **summarize(load_months())}
+        from tbt.services.tier_results import rolling
+        months = load_months()
+        payload = {"ok": True, **summarize(months), "tiers": rolling(months)}
         from tbt.services import point_model_shadow
         if point_model_shadow.enabled():
             try:
@@ -4705,6 +4770,7 @@ def admin_diagnostics(req):
             "storage": storage,
             "firebase_server_configured": firebase_server_configured,
             "firebase_admin_users": users_ok,
+            "auth_runtime": _auth_runtime_health(),
             "feed": feed_health,
             "assets": asset_health,
             "services": service_health,

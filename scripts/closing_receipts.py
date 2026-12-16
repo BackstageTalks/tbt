@@ -60,6 +60,10 @@ def same_contract(r, x, q):
             and x.get("ou_side") == side)
 
 
+class UnconfirmedOffer(ValueError):
+    """Coherent release awaiting publication confirmation."""
+
+
 def confirmed_offer():
     from issued_replay_aggregate import assets, command, digest, FINAL_OFFER, MANIFEST, REPO, TAG
     before = assets()
@@ -76,7 +80,7 @@ def confirmed_offer():
         if assets() != before or meta["sha256"] != sha or meta["bytes"] != size:
             raise ValueError("Offer generation mismatch")
         if docs[FINAL_OFFER].get("confirmed_only") is not True:
-            raise ValueError("Unconfirmed offer")
+            raise UnconfirmedOffer("Unconfirmed offer")
         return [r for key, rows in docs[FINAL_OFFER].items() if key.endswith("_picks") for r in rows]
 
 
@@ -174,7 +178,7 @@ def boards(first, last, cache):
 
 
 def capture(due, lead, batch, cache):
-    from odds_snapshot import DATA_REPOSITORY, remote_sha, locked_put
+    from odds_snapshot import DATA_REPOSITORY, remote_sha, put_new
     start = due + timedelta(minutes=lead) if lead else due - timedelta(minutes=35)
     target = start - timedelta(minutes=lead)
     fingerprint = hashlib.sha256("".join(sorted(batch)).encode()).hexdigest()[:20]
@@ -200,15 +204,33 @@ def capture(due, lead, batch, cache):
             record["checkpoints"] = [receipt(key, r, x, minutes, quotes, now) for minutes in (10, 2)]
     raw = gzip.compress(json.dumps(dict(schema=2, board_commit=sha, rows=rows),
                                    allow_nan=False, separators=(",", ":")).encode(), mtime=0)
-    if locked_put(DATA_REPOSITORY, path, raw):
+    if put_new(DATA_REPOSITORY, path, raw):
         print(json.dumps({"clv_rows": len(rows), "lead_minutes": lead,
                           "observed": sum(r["clv_pct"] is not None for r in rows)}))
+
+
+def wait_for_offer():
+    for attempt in range(5):
+        try:
+            return confirmed_offer()
+        except UnconfirmedOffer:
+            if attempt < 4:
+                time.sleep(60)
+    reason = "Skipped closing capture: offer still unconfirmed after 5 checks."
+    print(reason)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print(reason, file=summary)
+    return None
 
 
 def main():
     if os.getenv("GITHUB_REF") != "refs/heads/main" or os.getenv("GITHUB_REPOSITORY") != "BackstageTalks/tbt":
         raise RuntimeError("Main branch only")
-    batches = plan(confirmed_offer(), datetime.now(UTC))
+    offer = wait_for_offer()
+    if offer is None:
+        return
+    batches = plan(offer, datetime.now(UTC))
     cache = {}
     failed = 0
     for (due, lead), batch in sorted(batches.items()):

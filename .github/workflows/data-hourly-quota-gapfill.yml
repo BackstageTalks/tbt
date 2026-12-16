@@ -46,7 +46,7 @@ jobs:
           )
           from scripts.c046_morning_evidence import read_morning_publication
           from tbt.providers.quota_clock import (
-              NIGHT_HISTORY_CAP, PROVIDER_BUDGET_WINDOW, next_provider_reset,
+              DAYTIME_PROTECTED_REQUESTS, NIGHT_HISTORY_CAP, PROVIDER_BUDGET_WINDOW, next_provider_reset,
           )
           from tbt.providers.shared_budget import GLOBAL_CEILING, PROVIDER_PLAN_LIMIT, PROVIDER_RESERVE
 
@@ -167,7 +167,8 @@ jobs:
               # the shared ETag budget per billable attempt, including retries.
               proposed = min(5000, remaining, history_remaining)
               if window.phase == "night":
-                  proposed = min(proposed, max(0, NIGHT_HISTORY_CAP - history_spent))
+                  proposed = min(proposed, max(0, NIGHT_HISTORY_CAP - history_spent),
+                                 max(0, remaining - DAYTIME_PROTECTED_REQUESTS))
               tick_cap = operator_smoke_request_cap(
                   ".github/hourly-api-gapfill-tick.json",
                   enabled=os.getenv("TICK_500_SMOKE") == "true", now=now)

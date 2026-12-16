@@ -6,7 +6,7 @@ import os
 
 from tbt.services import bracket as b
 from tbt.services.match_winner_quote import representative_h2h
-from tbt.services.propline_live import PropLineClient, _events, _match_board_with_diagnostics
+from tbt.services.propline_live import PropLineClient, _events, _match_board_with_diagnostics, supplemental_keys
 
 
 def upcoming(snapshot, now):
@@ -70,7 +70,12 @@ def retry(snapshot, client, clock):
 def main():
     clock = lambda: datetime.now(timezone.utc)
     snapshot, revision = b.load_bracket_snapshot(with_revision=True)
-    client = PropLineClient(os.environ["PROPL"], max_calls=1, min_remaining=250)
+    # PROPL serves the predictions, so it is only the last resort here.
+    keys = [key for _, key in supplemental_keys(os.environ)] + [os.environ.get("PROPL", "").strip()]
+    keys = [key for key in keys if key]
+    if not keys:
+        raise SystemExit("No PropLine key")
+    client = PropLineClient(keys[0], max_calls=len(keys), min_remaining=250, fallback_keys=keys[1:])
     report = retry(snapshot, client, clock)
     if report["added"]:
         b.save_bracket_snapshot(snapshot, revision=revision)

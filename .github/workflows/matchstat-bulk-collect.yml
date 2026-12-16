@@ -1,4 +1,4 @@
-name: BlinQ Matchstat bulk collect (free 50/day, read-only)
+name: BlinQ Matchstat bulk collect (free 50/day per key, read-only)
 run-name: ${{ format('Matchstat {0} {1}', inputs.mode, inputs.corr) }}
 
 on:
@@ -10,8 +10,8 @@ on:
         options: [collect, build, probe]
         default: collect
       max_requests:
-        description: Max provider calls this run (1-50, free plan; collect only)
-        default: '48'
+        description: Max provider calls per key this run (1-50, free plan, up to 5 keys; collect only)
+        default: '50'
       year:
         description: Season
         default: '2026'
@@ -41,9 +41,13 @@ jobs:
   collect:
     if: github.ref == 'refs/heads/main' && (inputs.mode == 'collect' || inputs.mode == 'probe')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     env:
       MATCHSTAT_RAPIDAPI_KEY: ${{ secrets.MATCHSTAT_RAPIDAPI_KEY || secrets.RAPIDAPI_KEY }}
+      RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
+      RAPIDAPI_KEY_D: ${{ secrets.RAPIDAPI_KEY_D }}
+      RAPIDAPI_KEY_K: ${{ secrets.RAPIDAPI_KEY_K }}
+      RAPIDAPI_KEY_M: ${{ secrets.RAPIDAPI_KEY_M }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
       BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
       BLINQ_SHARED_API_BUDGET_PURPOSE: history
@@ -121,7 +125,7 @@ jobs:
             extra=(--strategy players --raw-dir work/pool --history "work/history/history-$IN_YEAR.parquet")
           fi
           python scripts/matchstat_bulk_collect.py --year "$IN_YEAR" \
-            --max-requests "$IN_MAX" --state work/state.json \
+            --max-requests "$IN_MAX" --keep 0 --state work/state.json \
             --out-dir work/raw --report work/report.json "${extra[@]}"
       - name: Store raw + state privately
         if: always()

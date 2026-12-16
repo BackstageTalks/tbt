@@ -73,9 +73,9 @@ class SnapshotTest(unittest.TestCase):
         def fetch(url):
             urls.append(url)
             markets = set(parse_qs(urlsplit(url).query)["markets"][0].split(","))
-            self.assertEqual(markets, PROP_MARKETS)
+            self.assertEqual(markets, PROP_MARKETS | {"h2h"})
             if "/events/" in url:
-                return prop_event(int(url.split("/events/")[1].split("/")[0])), 900
+                self.fail("the board already carries every market")
             return [prop_event(i) for i in range(1, 81)], 900
         fake = FakeRapid()
         report = collect(slot_start(NOW), fake, fetch, lambda: NOW)
@@ -84,15 +84,16 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(fake.request_count, MAX_RAPID_CALLS)
         self.assertEqual(len(urls), MAX_PROP_CALLS)
         self.assertLessEqual(MAX_RAPID_CALLS * 49, 2000)
-        self.assertLessEqual(MAX_PROP_CALLS * 25, 400)
+        self.assertEqual(MAX_PROP_CALLS, 1)
         rapid = [r for r in report["rows"] if r["provider"] == "rapidapi"]
         prop = [r for r in report["rows"] if r["provider"] == "propline"]
         self.assertEqual(len([r for r in rapid if r["market"] == "h2h"]), 160)
         self.assertTrue(any(r["market"] == "first_set_winner" for r in rapid))
         self.assertTrue(any(r["market"] == "total_games" and r["line"] == 22.5 for r in rapid))
         self.assertTrue(all(r["bookmaker"] is None for r in rapid))
-        self.assertTrue(all(r["market"] in PROP_MARKETS for r in prop))
-        self.assertEqual(len(prop), 160)  # bulk/detail duplicates, fixed clock
+        self.assertTrue(all(r["market"] in PROP_MARKETS | {"h2h"} for r in prop))
+        self.assertEqual(len([r for r in prop if r["market"] != "h2h"]), 160)  # from the single board
+        self.assertEqual(len([r for r in prop if r["market"] == "h2h"]), 80)   # secondary, provider-tagged
         self.assertTrue(all(r["odds"] == 1.666667 for r in prop))
 
     def test_positive_primary_market_evidence_removes_prop_market(self):
@@ -105,20 +106,23 @@ class SnapshotTest(unittest.TestCase):
         self.assertNotIn("total_sets", [r["market"] for r in report["rows"]])
         self.assertIn("total_sets", report["rapidapi"]["blocked_prop"])
 
-    def test_primary_error_does_not_trigger_prop_fallback(self):
-        def forbidden(url):
-            self.fail("must not request PropLine")
-        report = collect(slot_start(NOW), FakeRapid(failure=True), forbidden, lambda: NOW)
+    def test_primary_error_still_captures_tagged_propline(self):
+        # Owner 2026-12-15: a RapidAPI failure keeps the PropLine capture;
+        # every such row stays provider="propline", never primary evidence.
+        def fetch(url):
+            return [prop_event()], 900
+        report = collect(slot_start(NOW), FakeRapid(failure=True), fetch, lambda: NOW)
         self.assertEqual(report["rapidapi"]["requests"], 1)
-        self.assertEqual(report["propline"]["requests"], 0)
-        self.assertEqual(report["propline"]["diagnostics"]["skipped"], "primary_error")
+        self.assertGreaterEqual(report["propline"]["requests"], 1)
+        self.assertEqual(report["propline"]["diagnostics"]["primary_error"], report["rapidapi"]["error"])
+        self.assertTrue(all(r["provider"] == "propline" for r in report["rows"]))
 
     def test_propline_reserve_and_hour_and_no_retry_on_failure(self):
         calls = []
         def fetch(url):
             calls.append(url)
             if len(calls) > 1:
-                self.fail("250 reserve prevents detail")
+                self.fail("one board call only")
             return [prop_event()], 250
         r = collect_prop(slot_start(NOW), fetch=fetch, clock=lambda: NOW)
         self.assertEqual(r["requests"], 1)
@@ -176,12 +180,34 @@ class CoverageTest(unittest.TestCase):
             self.assertEqual(bool(result), reason == "name_only")
             self.assertEqual(diagnostics[reason], 1)
 
-    def test_missing_first_across_rotation_boundaries(self):
-        from odds_snapshot import detail_order
+    def test_bounded_missing_probes_then_covered_events(self):
+        from odds_snapshot import detail_order, MISSING_PROBES
+        ids = {str(i) for i in range(1, 41)}
+        covered = {str(i) for i in range(1, 21)}
+        probed, detailed = set(), set()
         for offset in range(50):
-            order = list(detail_order({"1", "2", "3", "4"}, {"1", "3"},
-                                      NOW + timedelta(minutes=30 * offset), 1))
-            self.assertEqual(set(order[:2]), {"2", "4"})
+            order = list(detail_order(ids, covered, NOW + timedelta(minutes=30 * offset)))
+            self.assertEqual(set(order), ids)
+            self.assertEqual(len(order), len(ids))
+            self.assertFalse(set(order[:MISSING_PROBES]) & covered)
+            self.assertLessEqual(set(order[MISSING_PROBES:16]), covered)
+            probed.update(order[:MISSING_PROBES])
+            detailed.update(order[MISSING_PROBES:16])
+        self.assertEqual(probed, ids - covered)
+        self.assertEqual(detailed, covered)
+        self.assertEqual(len(list(detail_order({"1"}, set(), NOW))), 1)
+        self.assertEqual(list(detail_order(set(), set(), NOW)), [])
+
+    def test_tier_coverage_is_aggregate_only(self):
+        from odds_snapshot import collect_rapid, tier_label
+        self.assertEqual(tier_label(785, {"tournament": {"name": "ITF M15 Singapore 5 Men"}}), "M15")
+        self.assertEqual(tier_label(3, {}), "category_3")
+        client = FakeRapid(n=2)
+        client.events[0]["tournament"] = {"name": "ITF W15 X"}
+        client.events_with_odds_for_status_day = lambda day: {"odds": {"1": market()}}
+        tiers = collect_rapid(NOW, client, lambda: NOW)["diagnostics"]["coverage_by_tier"]
+        self.assertEqual(tiers["W15"], [1, 1])
+        self.assertEqual(sum(t[0] for t in tiers.values()), 2)
 
     def test_recovery_and_bulk_errors(self):
         from odds_snapshot import collect_rapid
@@ -229,25 +255,142 @@ class DetailFailureTest(unittest.TestCase):
                 self.assertEqual(calls[0] == calls[1], bool(retry))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-class LockWaitTest(unittest.TestCase):
-    def test_wait_then_verify_before_create_and_release(self):
+class CreateOnlyArchiveTest(unittest.TestCase):
+    def run_put(self, replies, existing):
+        """replies: PUT results, existing: path lookups after each PUT."""
         from unittest.mock import patch
         import odds_snapshot as s
-        import cdb_global_writer_lock as lock
-        events = []
+        calls = []
 
-        def acquire(repo, state, **kwargs):
-            self.assertEqual(kwargs, dict(wait_seconds=180, interval_seconds=10))
-            state.touch()
-            events.append("owned")
+        def run(command, **kwargs):
+            calls.append(kwargs["input"])
+            return replies.pop(0)
 
-        with (patch.object(lock, "acquire", acquire),
-              patch.object(lock, "verify", lambda *_: events.append("verify")),
-              patch.object(lock, "release", lambda *_: events.append("release")),
-              patch.object(s, "put_new", lambda *_: events.append("create"))):
-            s.locked_put(s.DATA_REPOSITORY, "data/odds-snapshot/v1/test", b"")
-        self.assertEqual(events, ["owned", "verify", "create", "release"])
+        with (patch.object(s.subprocess, "run", run), patch.object(s.time, "sleep"),
+              patch.object(s, "remote_sha", lambda *_: existing.pop(0))):
+            try:
+                return s.put_new(s.DATA_REPOSITORY, "data/odds-snapshot/v1/test", b"x"), calls
+            except RuntimeError as exc:
+                return str(exc), calls
+
+    @staticmethod
+    def reply(code=0, out="", err=""):
+        from types import SimpleNamespace
+        return SimpleNamespace(returncode=code, stdout=out, stderr=err)
+
+    def test_conflict_retries_then_reads_back(self):
+        import hashlib
+        import json
+        sha = hashlib.sha1(b"blob 1\0x").hexdigest()
+        good = self.reply(out=json.dumps({"content": {"sha": sha}}))
+        result, calls = self.run_put(
+            [self.reply(1, err="gh: (HTTP 409)"), good], [self.reply(1), self.reply(out=sha)])
+        self.assertIs(result, True)
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn('"sha"', calls[0])
+
+    def test_existing_path_is_never_replaced(self):
+        result, calls = self.run_put([self.reply(1, err="gh: (HTTP 422)")], [self.reply(out="old")])
+        self.assertIs(result, False)
+        self.assertEqual(len(calls), 1)
+
+    def test_authorization_failure_is_not_retried(self):
+        result, calls = self.run_put([self.reply(1, err="gh: (HTTP 403)")], [self.reply(1)])
+        self.assertEqual(result, "Private archive create failed")
+        self.assertEqual(len(calls), 1)
+
+    def test_persistent_conflict_is_bounded(self):
+        from odds_snapshot import PUT_ATTEMPTS
+        result, calls = self.run_put([self.reply(1, err="(HTTP 409)")] * PUT_ATTEMPTS,
+                                     [self.reply(1)] * PUT_ATTEMPTS)
+        self.assertEqual(result, "Private archive create failed")
+        self.assertEqual(len(calls), PUT_ATTEMPTS)
+
+
+class PropPoolTest(unittest.TestCase):
+    ENV = dict(PROPL="main", PROPL_B="b", PROPL_M="m", PROPL_L="l", PROPL_BT="b")
+
+    def call(self, replies, now=NOW):
+        from odds_snapshot import pooled_fetch
+        used = []
+
+        def fetch(url, *, key, observe):
+            used.append(key)
+            reply = replies.get(key, ("ok", 900))
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        try:
+            return pooled_fetch(self.ENV, fetch, lambda: now)("u"), used
+        except RuntimeError as exc:
+            return str(exc), used
+
+    def test_hours_spread_over_supplemental_keys_never_primary(self):
+        used = [self.call({}, NOW + timedelta(hours=i))[1] for i in range(6)]
+        self.assertTrue(all(len(u) == 1 for u in used))
+        self.assertEqual({u[0] for u in used}, {"b", "m", "l"})
+
+    def test_stopped_keys_fail_over_once_and_primary_is_last(self):
+        stop = {k: RuntimeError("prop_line_http_429") for k in "bml"}
+        result, used = self.call(stop)
+        self.assertEqual(result, ("ok", 900))
+        self.assertEqual(used[-1], "main")
+        self.assertEqual(sorted(used[:-1]), ["b", "l", "m"])
+        stop["main"] = RuntimeError("prop_line_daily_reserve_reached")
+        self.assertEqual(self.call(stop)[0], "prop_line_daily_reserve_reached")
+
+    def test_report_counts_every_account_attempt(self):
+        from odds_snapshot import pooled_fetch
+
+        def fetch(url, *, key, observe):
+            if key != "main":
+                raise RuntimeError("prop_line_http_429")
+            return [prop_event()], 900
+        r = collect_prop(slot_start(NOW), fetch=pooled_fetch(self.ENV, fetch, lambda: NOW), clock=lambda: NOW)
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["requests"], 4)
+
+    def test_outage_does_not_burn_other_keys(self):
+        down = {k: RuntimeError("prop_line_http_503") for k in "bml"}
+        result, used = self.call(down)
+        self.assertEqual((result, len(used)), ("prop_line_http_503", 1))
+
+
+class ScheduleRetryTest(unittest.TestCase):
+    def test_one_transient_failure_keeps_the_capture(self):
+        from unittest.mock import patch
+        from odds_snapshot import collect_rapid
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "api"), *sys.path]):
+            from tbt.errors import ProviderError
+        for code, failures, fatal in [(503, 1, False), (503, 2, True), (429, 1, True)]:
+            client = FakeRapid(n=3)
+            original, left = client.category_events, [failures]
+
+            def events(category, day):
+                if left[0]:
+                    left[0] -= 1
+                    client.hit()
+                    raise ProviderError(f"RapidAPI HTTP {code} for private")
+                return original(category, day)
+
+            client.category_events = events
+            with patch("odds_snapshot.time.sleep"):
+                report = collect_rapid(NOW, client, lambda: NOW)
+            self.assertEqual(bool(report["error"]), fatal, (code, failures))
+            self.assertLessEqual(client.request_count, MAX_RAPID_CALLS)
+
+
+class DetailDiagnosticsTest(unittest.TestCase):
+    def test_missing_and_suspended_responses(self):
+        from odds_snapshot import collect_rapid
+        client = FakeRapid(n=3)
+        responses = iter([{}, {"isLive": True}, {"error": "unavailable"}])
+        client.event_odds = lambda *_: next(responses)
+        diagnostics = collect_rapid(NOW, client, lambda: NOW)["diagnostics"]
+        for reason in ("empty_response", "suspended_or_live", "provider_error_body"):
+            self.assertEqual(diagnostics["detail_" + reason], 1)
+        self.assertEqual(diagnostics["bulk_pairs_0_6h"], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

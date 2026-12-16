@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from _bootstrap import ROOT
 from release_store import ReleaseStore
 from tbt.services.bracket_presentation import build_index as build_bracket_index
-from tbt.services.feed import empty_feed, sanitize_public_results, write_serving_feed
+from tbt.services.feed import empty_feed, read_feed, sanitize_public_results
 from tbt.services.comparator_index import INDEX_ASSET, verify_serving_index
 from tbt.services.countries import normalize_country_code
 from tbt.services.publication import (
@@ -702,14 +702,12 @@ def _read_confirmed_telegram_state(repository: str) -> dict | None:
         return None
 
 
-def _read_candidate(path):
+def _drop_void_only_rows_without_result(path) -> None:
     data = json.loads(path.read_text(encoding="utf-8"))
     removed = sanitize_public_results(data)
     if removed:
         print(json.dumps({"deploy_quarantined_result_rows": removed}), flush=True)
-    # Verify the compact serving representation while preserving the checksum-verified bundle bytes.
-    with TemporaryDirectory(dir=path.parent) as directory:
-        return write_serving_feed(Path(directory) / "feed.json", data, validate=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
 
 
 def _validate_serving_morning_offer(payload, ledger, *, now, offer_now):
@@ -766,29 +764,9 @@ def _validate_serving_morning_offer(payload, ledger, *, now, offer_now):
 
 
 def main() -> None:
-    repository = os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data")
-
-    store = None
-    cache = ROOT / ".cache/tbt/deploy-predictions"
-    if os.getenv("GH_TOKEN"):
-        store = ReleaseStore(repository, "tbt-predictions-v1", cache,
-                             require_existing=True, create_directory=False)
-        if _prediction_asset_state(store) != "complete":
-            raise RuntimeError("No private prediction candidate: refusing an empty production feed deployment")
-        cache.mkdir(parents=True, exist_ok=True)
-        # Mandatory feed/ledger: full manifest/checksum verification, fail
-        # closed. The optional comparator is NOT part of this download
-        # (#1974 review): its failure must never stop the offer.
-        store.download(
-            extra_names=("feed.json", "ledger.json"),
-            required_names=("feed.json", "ledger.json"),
-        )
-    elif os.getenv("BLINQ_ALLOW_EMPTY_PREDICTION_BOOTSTRAP") != "true":
-        raise RuntimeError("Missing GH_TOKEN: refusing an empty production feed deployment")
-
     with TemporaryDirectory(dir=ROOT) as directory:
         stage = Path(directory)
-        _prepare_package(stage, store, cache, repository)
+        _prepare_package(stage)
         _install_package(stage, ROOT)
 
 
@@ -827,79 +805,108 @@ def _install_package(stage: Path, destination: Path) -> None:
         raise
 
 
-def _prepare_package(stage, store, cache, repository):
-    bracket_profiles = {}
-    payload = empty_feed()
+def _prepare_package(stage: Path) -> None:
     data_dir = stage / "api/data"
     data_dir.mkdir(parents=True)
     target = data_dir / "feed.json"
     ace_ou_sidecar = data_dir / "confirmed_aces_ou.json"
-    if store is not None:
-        comparator_status = _optional_comparator(store, cache, data_dir)
-        print("Comparator serving artifact:", json.dumps(comparator_status, ensure_ascii=False))
-        payload = _read_candidate(cache / "feed.json")
-        ledger = json.loads((cache / "ledger.json").read_text(encoding="utf-8"))
-        validate_publication_candidate(payload, ledger)
-        if (payload.get("market_selection") or {}).get("publication_schema") == 1:
-            ace_before = len(payload.get("ace_picks") or []) if isinstance(payload.get("ace_picks"), list) else 0
-            payload = restore_published_market_snapshots(payload, ledger)
-            validate_market_publication_candidate(payload, ledger)
-            ace_after = len(payload.get("ace_picks") or []) if isinstance(payload.get("ace_picks"), list) else 0
-            if ace_after < ace_before:
-                print(
-                    "Projection publication quarantine:",
-                    ace_before - ace_after,
-                    "legacy ESA card(s) omitted because no unique issued snapshot exists; "
-                    "odds-backed sections remain strict.",
-                )
-        # Every UI and prediction deployment packages this exact feed.
-        # Prevent an unconfirmed concurrent refresh from adding paid picks
-        # after the first issued morning offer (before any Azure upload).
-        fence_now = datetime.now(timezone.utc)
-        # C-011: a pre-06:00 prepared offer is fenced against its own day.
-        offer_now = (prepared_offer_clock(payload, fence_now)
-                     if early_publication_enabled() else fence_now)
-        print("Morning offer freeze preflight:", json.dumps(
-            _validate_serving_morning_offer(payload, ledger, now=fence_now, offer_now=offer_now),
-            sort_keys=True,
-        ))
-        telegram_state = _read_confirmed_telegram_state(repository)
-        print("Exact Telegram sent/reserved offer fence:", json.dumps(
-            verify_frozen_daily_offer(
-                build_confirmed_daily_offer_snapshot(
-                    payload, ledger,
-                    **({"now": fence_now, "offer_day_now": offer_now}
-                       if offer_now is not fence_now else {})),
-                telegram_state, offer_now,
-            ), sort_keys=True,
-        ))
-        payload = _attach_player_assets(payload, repository, stage / "web/assets")
-        if (payload.get("player_assets") or {}).get("available"):
-            bracket_profiles, _ = _load_player_profiles(
-                ROOT / ".cache/tbt/deploy-player-assets" / PLAYER_PROFILE_ASSET
+    repository = os.getenv("TBT_DATA_REPOSITORY", "BackstageTalks/tbt-data")
+
+    bracket_profiles = {}
+    payload = empty_feed()
+    if os.getenv("GH_TOKEN"):
+        # Verify/download the complete private prediction candidate in cache.
+        # Never download ledger.json into api/data, where it could be packaged
+        # with the public serving API.
+        cache = ROOT / ".cache/tbt/deploy-predictions"
+        store = ReleaseStore(repository, "tbt-predictions-v1", cache)
+        state = _prediction_asset_state(store)
+        if state == "absent" and os.getenv("BLINQ_ALLOW_EMPTY_PREDICTION_BOOTSTRAP") != "true":
+            # A production release can temporarily lose its private asset
+            # listing. Never replace the last valid serving generation with
+            # an all-empty feed or mark that empty deployment as a success.
+            # A deliberate first-ever bootstrap must opt in explicitly.
+            raise RuntimeError(
+                "No private prediction candidate: refusing an empty production feed deployment"
             )
-        if telegram_state is not None:
-            bridged = overlay_confirmed_telegram_aces_ou(payload, telegram_state)
-            links = []
-            for ace_row in bridged.get("ace_picks") or []:
-                if not isinstance(ace_row, dict):
-                    continue
-                for pub in ace_row.get("market_publications") or []:
-                    if isinstance(pub, dict) and pub.get("source") == "confirmed_telegram_ou_reissue":
-                        links.append({
-                            "event_id": ace_row.get("event_id"),
-                            "selection_id": str((ace_row.get("betting") or {}).get("selection_id") or ace_row.get("selection_id") or ace_row.get("winner_id") or ""),
-                            "scheduled_at": ace_row.get("scheduled_at"),
-                            "projection": pub.get("projection"),
-                            "publication": pub,
-                        })
-            if links:
-                ace_ou_sidecar.write_text(
-                    json.dumps({"schema": 1, "issued_aces_ou": links},
-                               ensure_ascii=False, allow_nan=False),
-                    encoding="utf-8",
+        if state == "complete":
+            # Mandatory feed/ledger: full manifest/checksum verification, fail
+            # closed. The optional comparator is NOT part of this download
+            # (#1974 review): its failure must never stop the offer.
+            store.download(
+                extra_names=("feed.json", "ledger.json"),
+                required_names=("feed.json", "ledger.json"),
+            )
+            comparator_status = _optional_comparator(store, cache, data_dir)
+            print("Comparator serving artifact:", json.dumps(comparator_status, ensure_ascii=False))
+            _drop_void_only_rows_without_result(cache / "feed.json")
+            payload = read_feed(cache / "feed.json")
+            ledger = json.loads((cache / "ledger.json").read_text(encoding="utf-8"))
+            validate_publication_candidate(payload, ledger)
+            if (payload.get("market_selection") or {}).get("publication_schema") == 1:
+                ace_before = len(payload.get("ace_picks") or []) if isinstance(payload.get("ace_picks"), list) else 0
+                payload = restore_published_market_snapshots(payload, ledger)
+                validate_market_publication_candidate(payload, ledger)
+                ace_after = len(payload.get("ace_picks") or []) if isinstance(payload.get("ace_picks"), list) else 0
+                if ace_after < ace_before:
+                    print(
+                        "Projection publication quarantine:",
+                        ace_before - ace_after,
+                        "legacy ESA card(s) omitted because no unique issued snapshot exists; "
+                        "odds-backed sections remain strict.",
+                    )
+            # Every UI and prediction deployment packages this exact feed.
+            # Prevent an unconfirmed concurrent refresh from adding paid picks
+            # after the first issued morning offer (before any Azure upload).
+            fence_now = datetime.now(timezone.utc)
+            # C-011: a pre-06:00 prepared offer is fenced against its own day.
+            offer_now = (prepared_offer_clock(payload, fence_now)
+                         if early_publication_enabled() else fence_now)
+            print("Morning offer freeze preflight:", json.dumps(
+                _validate_serving_morning_offer(payload, ledger, now=fence_now, offer_now=offer_now),
+                sort_keys=True,
+            ))
+            telegram_state = _read_confirmed_telegram_state(repository)
+            print("Exact Telegram sent/reserved offer fence:", json.dumps(
+                verify_frozen_daily_offer(
+                    build_confirmed_daily_offer_snapshot(
+                        payload, ledger,
+                        **({"now": fence_now, "offer_day_now": offer_now}
+                           if offer_now is not fence_now else {})),
+                    telegram_state, offer_now,
+                ), sort_keys=True,
+            ))
+            payload = _attach_player_assets(payload, repository, stage / "web/assets")
+            # Presentation only: PropLine 5-min snapshot movement (never raises).
+            from tbt.services.propline_movement import attach_propline_movement
+            payload = attach_propline_movement(payload, repository, os.environ["GH_TOKEN"])
+            print("PropLine odds movement:", json.dumps(payload.get("market_movement_report")))
+            if (payload.get("player_assets") or {}).get("available"):
+                bracket_profiles, _ = _load_player_profiles(
+                    ROOT / ".cache/tbt/deploy-player-assets" / PLAYER_PROFILE_ASSET
                 )
-                print("Confirmed Aces O/U read-only sidecar:", len(links))
+            if telegram_state is not None:
+                bridged = overlay_confirmed_telegram_aces_ou(payload, telegram_state)
+                links = []
+                for ace_row in bridged.get("ace_picks") or []:
+                    if not isinstance(ace_row, dict):
+                        continue
+                    for pub in ace_row.get("market_publications") or []:
+                        if isinstance(pub, dict) and pub.get("source") == "confirmed_telegram_ou_reissue":
+                            links.append({
+                                "event_id": ace_row.get("event_id"),
+                                "selection_id": str((ace_row.get("betting") or {}).get("selection_id") or ace_row.get("selection_id") or ace_row.get("winner_id") or ""),
+                                "scheduled_at": ace_row.get("scheduled_at"),
+                                "projection": pub.get("projection"),
+                                "publication": pub,
+                            })
+                if links:
+                    ace_ou_sidecar.write_text(
+                        json.dumps({"schema": 1, "issued_aces_ou": links},
+                                   ensure_ascii=False, allow_nan=False),
+                        encoding="utf-8",
+                    )
+                    print("Confirmed Aces O/U read-only sidecar:", len(links))
 
 
     # If no private prediction candidate exists, overwrite any checked-in stale
@@ -908,7 +915,13 @@ def _prepare_package(stage, store, cache, repository):
         json.dumps(build_bracket_index(bracket_profiles, payload), separators=(",", ":"), allow_nan=False),
         encoding="utf-8",
     )
-    write_serving_feed(target, payload, validate=True)
+    target.write_text(
+        json.dumps(payload, ensure_ascii=False, allow_nan=False),
+        encoding="utf-8",
+    )
+    # Validate the actual packaged snapshot after optional presentation enrichment.
+    # Prevent a deploy that would later exceed the API reader cap.
+    read_feed(target)
     print("Packaged serving feed bytes:", target.stat().st_size)
     print(
         "Serving snapshot ready:",

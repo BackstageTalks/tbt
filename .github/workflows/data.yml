@@ -134,6 +134,12 @@ jobs:
       BLINQ_TENNIS_RAW_CACHE_URL: ${{ vars.BLINQ_TENNIS_RAW_CACHE_URL || '' }}
       BLINQ_SHARED_API_BUDGET_PURPOSE: ${{ (github.event_name == 'push' || inputs.mode == 'refresh') && 'refresh' || 'history' }}
       PROPL: ${{ secrets.PROPL }}
+      PROPL_B: ${{ secrets.PROPL_B }}
+      PROPL_M: ${{ secrets.PROPL_M }}
+      PROPL_K: ${{ secrets.PROPL_K }}
+      PROPL_D: ${{ secrets.PROPL_D }}
+      PROPL_L: ${{ secrets.PROPL_L }}
+      PROPL_BT: ${{ secrets.PROPL_BT }}
       TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       MODE: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[current-refresh]') && 'current-refresh') || inputs.mode || (github.event_name == 'push' && 'refresh') }}
       START_DATE: ${{ inputs.start }}
@@ -172,7 +178,7 @@ jobs:
       BLINQ_FROZEN_721_SHADOW_ENABLED: ${{ ((github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-now]')) || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh'))) && 'true' || 'false' }}
       # Owner-approved PropLine N+ Aces pilot: only the existing authorized
       # morning refresh, no new provider queries, scheduler, feed or CDB writer.
-      BLINQ_PROPLINE_ACES_SHADOW_ENABLED: ${{ vars.BLINQ_PROPLINE_ACES_SHADOW_DISABLED != 'true' && github.event_name == 'workflow_dispatch' && inputs.morning_refresh == true && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh') && 'true' || 'false' }}
+      BLINQ_PROPLINE_ACES_SHADOW_ENABLED: ${{ vars.BLINQ_PROPLINE_ACES_SHADOW_DISABLED != 'true' && github.event_name == 'workflow_dispatch' && (inputs.morning_refresh == true && (inputs.mode == 'refresh' || inputs.mode == 'current-refresh') || inputs.mode == 'current-refresh') && 'true' || 'false' }}
       # A0 is OFF by default. A separate explicit owner-approved repository variable
       # BLINQ_MARKET_A0_OWNER_APPROVED=true is required before guarded refreshes.
       # Do NOT activate merely by merging this research branch.
@@ -1395,6 +1401,8 @@ jobs:
             echo "BLINQ_SKIP_STALE_DEPLOY=true" >> "$GITHUB_ENV"
             echo "stale=true" >> "$GITHUB_OUTPUT"
           else
+            python scripts/split_admin.py
+            node --check web/admin-panel.js
             python scripts/stamp_web_deployment.py --web web --sha "$GITHUB_SHA"
           fi
 

@@ -16,8 +16,12 @@ def api(path, *args, optional=False):
     return json.loads(result.stdout)
 
 
-def prepare(day, destination, *, request=api):
+def prepare(day, destination, *, request=api, intraday=False):
     date.fromisoformat(day)
+    if intraday:
+        # Hourly same-day capture (owner 2026-12-14): a fresh archive per run,
+        # never staged into CDB and never blocked by the morning board receipt.
+        return "intraday"
     repo = "repos/BackstageTalks/tbt-data"
     name = f"aces-offers-{day}.json"
     release = request(repo + "/releases/tags/tbt-data-v1")
@@ -49,6 +53,7 @@ def prepare(day, destination, *, request=api):
 
 
 if __name__ == "__main__":
-    mode = prepare(os.environ["BETTING_DAY"], Path("reports/propline-evening/odds.json"))
+    mode = prepare(os.environ["BETTING_DAY"], Path("reports/propline-evening/odds.json"),
+                   intraday=os.environ.get("INPUT_ALLOW_SAME_DAY", "").lower() == "true")
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
         print("mode=" + mode, file=out)

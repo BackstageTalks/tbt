@@ -1,0 +1,47 @@
+name: Tennis Abstract year-end Elo backtest (research)
+# Manual. Archives up to N player profiles once (1 free ASH credit each), then a read-only backtest.
+on:
+  workflow_dispatch:
+    inputs:
+      calls:
+        description: Max new profile calls (0-300); archived players are never requested again
+        default: '300'
+permissions:
+  contents: read
+concurrency:
+  group: apish-tennis-abstract-smoke
+  cancel-in-progress: false
+jobs:
+  backtest:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      PYTHONPATH: api:scripts:.
+      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      TBT_DATA_REPOSITORY: BackstageTalks/tbt-data
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test
+        run: |
+          python -m pip install --quiet -r api/requirements-train.txt pytest 'httpx>=0.27,<1'
+          python -m pytest -q tests/test_apish_elo_backtest.py
+          test "$(gh api "repos/$TBT_DATA_REPOSITORY" --jq .private)" = true
+      - name: Download hash-verified CDB
+        run: python scripts/download_stable_cdb.py --repository "$TBT_DATA_REPOSITORY" --out .cache/ta/cdb --report .cache/ta/source.json
+      - name: Archive player profiles
+        env:
+          APISH_KEY: ${{ secrets.ASH }}
+          TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          CALLS: ${{ inputs.calls }}
+        run: python scripts/apish_player_profiles.py --history .cache/ta/cdb --calls "$CALLS"
+      - name: Backtest
+        run: |
+          set -euo pipefail
+          python scripts/backtest_ta_year_end_elo.py --history .cache/ta/cdb --work .cache/ta/work | tee .cache/ta/report.txt
+          { echo '```'; sed -n '/^TA_YEAR_END/,$p' .cache/ta/report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

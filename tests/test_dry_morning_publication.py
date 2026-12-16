@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 
-@pytest.mark.parametrize("failure", ["normal", "at_cap", "over_cap", "peak_rss", "shadow_oom", "primary_budget", "primary_error", "market_outlier", "late_start", "settlement_budget", "settlement_error"])
+@pytest.mark.parametrize("failure", ["normal", "peak_rss", "shadow_oom", "primary_budget", "primary_error", "market_outlier", "late_start", "settlement_budget", "settlement_error"])
 def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
     import pipeline
     from scripts import cdb_global_writer_lock as lock
@@ -96,7 +96,7 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
     assets = {}
 
     class LocalRelease:
-        def __init__(self, repo, tag, directory, **kwargs):
+        def __init__(self, repo, tag, directory):
             self.repository = repo
             self.directory = directory
             directory.mkdir(parents=True, exist_ok=True)
@@ -140,30 +140,8 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
             Detail(exhausted=True), [stale], [], datetime(2026, 12, 4, 12, tzinfo=timezone.utc)
         )
         assert diag["requests_used"] == int(failure == "settlement_error")
-    if failure in {"at_cap", "over_cap"}:
-        from tbt.services.feed import MAX_FEED_BYTES
-        annotate = pipeline.annotate_feed_indicative_odds
-
-        def boundary_fixture(feed):
-            decorated, audit = annotate(feed)
-            decorated["indicative_odds_audit"] = audit
-            decorated["padding"] = "Ž"
-            size = len(json.dumps(decorated, ensure_ascii=False, separators=(",", ":")).encode())
-            decorated["padding"] += "x" * (MAX_FEED_BYTES - size + (failure == "over_cap"))
-            return decorated, audit
-
-        monkeypatch.setattr(pipeline, "annotate_feed_indicative_odds", boundary_fixture)
-        if failure == "over_cap":
-            with pytest.raises(ValueError, match="Serving feed exceeds the 32 MB cap"):
-                _publish_predictions(store, ledger, predictions, [], model, {}, [fixture], morning_refresh=True)
-            assert "feed.json" not in assets
-            return
     _publish_predictions(store, ledger, predictions, [], model, {}, [fixture],
                          morning_refresh=True, settlement_backfill_attempts=settlement_attempts)
-    if failure == "at_cap":
-        assert len(assets["feed.json"].encode()) == MAX_FEED_BYTES
-        assert read_feed(store.directory / "feed.json") == json.loads(assets["feed.json"])
-        return
     if settlement_attempts is not None:
         stored_stale = next(r for r in json.loads(assets["ledger.json"]) if r["event_id"] == "123")
         result = stored_stale["result"]

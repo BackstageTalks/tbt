@@ -1,0 +1,2 @@
+# Odds snapshot writer and RapidAPI diagnostics
+Run 49147250029 yielded 76/250 pairs. Extend the snapshot lock wait to 600s, preserve the short reservation window and report time bands and provider outcomes. Permit the private usage archive only for this main dispatch job in addition to existing trusted triggers. Risk: delayed persistence under contention. Roll back by reverting this commit. All 14 snapshot tests passed locally. Windows cannot exercise POSIX archive permissions.

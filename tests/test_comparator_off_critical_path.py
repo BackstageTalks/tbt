@@ -148,7 +148,7 @@ def _store(comparator, *, manifest_sha=None, download_error=None, listed=True,
         _sha256 = staticmethod(lambda path: hashlib.sha256(Path(path).read_bytes()).hexdigest())
         calls = []
 
-        def __init__(self, repository, tag, directory, **kwargs):
+        def __init__(self, repository, tag, directory):
             self.directory = Path(directory)
 
         def _asset_names(self):

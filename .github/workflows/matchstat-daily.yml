@@ -60,7 +60,7 @@ jobs:
 
           echo "### Matchstat daily" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$SKIP_COLLECT" != true ]]; then
-            dispatch_and_wait matchstat-bulk-collect.yml "Matchstat collect c$GITHUB_RUN_ID" -f corr="c$GITHUB_RUN_ID" -f mode=collect -f max_requests=48 -f year="$(date -u +%Y)" >/dev/null
+            dispatch_and_wait matchstat-bulk-collect.yml "Matchstat collect c$GITHUB_RUN_ID" -f corr="c$GITHUB_RUN_ID" -f mode=collect -f max_requests=50 -f year="$(date -u +%Y)" >/dev/null
           fi
           build_id="$(dispatch_and_wait matchstat-bulk-collect.yml "Matchstat build b$GITHUB_RUN_ID" -f corr="b$GITHUB_RUN_ID" -f mode=build -f year="$(date -u +%Y)")"
           tag="blinq-matchstat-draws-$build_id"

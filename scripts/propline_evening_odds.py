@@ -24,7 +24,8 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("Europe/Bratislava")
 API = "https://api.prop-line.com/v1"
 ODDS_PATH = "/sports/tennis/odds"
-QUERY = {"markets": "player_aces,total_aces"}
+QUERY = {"markets": "player_aces,total_aces,player_double_faults"}
+LEGACY_QUERY = {"markets": "player_aces,total_aces"}
 SOURCE_URL = API + ODDS_PATH + "?" + urlencode(QUERY)
 DFS = frozenset(("dabble", "sleeper", "prizepicks", "underdog",
                  "parlayplay", "draftkings_pick6"))
@@ -33,6 +34,7 @@ MIN_REMAINING = 10
 EVENT_DETAIL_MIN_REMAINING = 250
 MAX_RESPONSE = 20_000_000
 MILESTONE = re.compile(r"^([1-9][0-9]*)\s*\+\s*aces$", re.I)
+DF_MILESTONE = re.compile(r"^([1-9][0-9]*)\s*\+\s*double\s*faults?$", re.I)
 MOST = re.compile(r"(?:^|[_\\s-])(most|more|higher|superiority|winner)(?:$|[_\\s-])", re.I)
 
 
@@ -70,8 +72,8 @@ def _price(value):
         return None
 
 
-def _fetch_url(url):
-    key = os.environ.get("PROPL")
+def _fetch_url(url, *, key=None, observe=None):
+    key = key or os.environ.get("PROPL")
     if not key:
         raise RuntimeError("existing_prop_line_secret_unavailable")
     req = Request(url, headers={
@@ -80,6 +82,8 @@ def _fetch_url(url):
     try:
         with urlopen(req, timeout=30) as response:
             remaining = response.headers.get("X-Daily-Remaining")
+            if observe:
+                observe(response)
             raw = response.read(MAX_RESPONSE + 1)
     except HTTPError as exc:
         raise RuntimeError("prop_line_http_" + str(exc.code)) from None
@@ -132,6 +136,52 @@ def _tournament(event):
     value = (event.get("sport_title") or event.get("league") or
              event.get("tournament") or event.get("sport_key") or "")
     return str(value)[:140]
+
+
+def accepted_source_urls(event_id):
+    """Archives captured before double faults were requested stay verifiable."""
+    legacy_bulk = API + ODDS_PATH + "?" + urlencode(LEGACY_QUERY)
+    legacy_event = API + "/sports/tennis/events/" + str(event_id) + "/odds?" + urlencode(LEGACY_QUERY)
+    return {SOURCE_URL, event_odds_url(str(event_id)), legacy_bulk, legacy_event}
+
+
+def double_fault_milestones(event, book):
+    """Single-book N+ double-fault milestones (research only, kept apart from aces)."""
+    name = str(book.get("key") or book.get("title") or "").strip()
+    if not name or name.casefold() in DFS:
+        return []
+    groups = []
+    for market in book.get("markets") or []:
+        if not isinstance(market, dict) or market.get("key") != "player_double_faults":
+            continue
+        market_id = str(market.get("id") or "").strip() or (
+            str(event["id"]) + ":" + name + ":player_double_faults")
+        prices = []
+        for outcome in market.get("outcomes") or []:
+            if not isinstance(outcome, dict):
+                continue
+            player = str(outcome.get("description") or "").strip()
+            if _norm(player) not in {_norm(event.get("home_team")), _norm(event.get("away_team"))}:
+                continue
+            decimal = _price(outcome.get("price"))
+            hit = DF_MILESTONE.fullmatch(str(outcome.get("name") or "").strip())
+            if decimal is None or not hit:
+                continue
+            threshold = int(hit.group(1))
+            prices.append({
+                "market_id": market_id, "player": player, "threshold": threshold,
+                "equivalent_over_line": threshold - 0.5, "odds": decimal,
+                "source_selection": str(outcome.get("name")).strip(),
+                "raw_american": outcome.get("price"), "bookmaker": name,
+                "last_update": market.get("last_update"),
+                "settlement": "full_match_threshold_research_only",
+            })
+        if prices:
+            groups.append({"kind": "player_double_faults_milestone", "market_name": "player_double_faults",
+                           "bookmaker": name, "market_id": market_id,
+                           "verified_pairs": [], "verified_single_prices": prices,
+                           "last_update": market.get("last_update")})
+    return groups
 
 
 def _single_book_quotes(event, book):
@@ -354,12 +404,13 @@ def collect(target_day, *, max_events=0, allow_same_day=False,
                                              "error": str(exc)[:120]})
                     report["coverage_truncated"] = True
                     get_event = None
-        groups, labels = [], []
+        groups, labels, df_groups = [], [], []
         for book in event.get("bookmakers") or []:
             if isinstance(book, dict):
                 pieces, names = _single_book_quotes(event, book)
                 groups.extend(pieces)
                 labels.extend(names)
+                df_groups.extend(double_fault_milestones(event, book))
         observed = report["market_labels_observed_sample"]
         for label in labels:
             if label not in observed and len(observed) < 80:
@@ -376,13 +427,15 @@ def collect(target_day, *, max_events=0, allow_same_day=False,
             "market_groups_seen": len(labels),
             "market_group_titles_sample": list(dict.fromkeys(labels))[:80],
             "aces_markets": groups,
+            "double_faults_markets": df_groups,
             # Preserve native provider evidence for contract review and future
             # parser improvements; never convert into a canonical CDB write.
             "provider_raw_event": event,
         }
         exact = sum(len(m["verified_pairs"]) for m in groups)
         singles = sum(len(m.get("verified_single_prices") or []) for m in groups)
-        if exact or singles:
+        df_singles = sum(len(m.get("verified_single_prices") or []) for m in df_groups)
+        if exact or singles or df_singles:
             local = scheduled.astimezone(TZ)
             betting = (local - timedelta(days=1) if local.hour < 6
                        else local).date().isoformat()
@@ -416,6 +469,23 @@ def collect(target_day, *, max_events=0, allow_same_day=False,
     return report
 
 
+def collect_bulk(target_day, *, max_events=0, allow_same_day=False, now=None):
+    """One accepted board, supplemental accounts first, no event details."""
+    from odds_snapshot import pooled_fetch
+
+    board = pooled_fetch(fetch=_fetch_url)
+    try:
+        report = collect(target_day, max_events=max_events, allow_same_day=allow_same_day,
+                         now=now, get=lambda: board(SOURCE_URL))
+    except Exception:
+        print(json.dumps({"provider_http_attempts": board.attempts}), flush=True)
+        raise
+    # Schema 1 readers require one board + detail requests. Separately count
+    # every physical HTTP attempt, including rejected accounts, for quota audit.
+    report["provider_http_attempts"] = board.attempts
+    return report
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--target-day", type=date.fromisoformat, required=True)
@@ -426,9 +496,12 @@ def main():
                    help="One board request, no per-match requests (reuse paid event observations)")
     p.add_argument("--out", default="reports/propline-evening/odds.json")
     args = p.parse_args()
-    report = collect(args.target_day, max_events=args.max_events,
-                     allow_same_day=args.allow_same_day,
-                     get_event=None if args.bulk_only else fetch_event)
+    if args.bulk_only:
+        report = collect_bulk(args.target_day, max_events=args.max_events,
+                              allow_same_day=args.allow_same_day)
+    else:
+        report = collect(args.target_day, max_events=args.max_events,
+                         allow_same_day=args.allow_same_day, get_event=fetch_event)
     destination = Path(args.out)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(
@@ -441,6 +514,7 @@ def main():
         "provider_event_requests", "coverage_truncated", "cdb_writes") if k !=
         "events_in_target_window"} | {
             "eligible_events": len(report["events_in_target_window"]),
+            "provider_http_attempts": report.get("provider_http_attempts", report["provider_requests"]),
         }, sort_keys=True))
 
 

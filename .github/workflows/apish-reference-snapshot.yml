@@ -1,0 +1,55 @@
+name: API.SH Tennis Abstract Elo snapshot (weekly, research)
+# One ASH account. elo = 2 free credits/week; probe = 6, manual. No CDB/model writes.
+on:
+  schedule:
+    - cron: '37 10 * * 2'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        default: elo
+        options: [elo, probe]
+permissions:
+  contents: read
+concurrency:
+  group: apish-tennis-abstract-smoke
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/main' && vars.APISH_SNAPSHOT_DISABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: api:scripts:.
+      MODE: ${{ inputs.mode || 'elo' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test
+        run: |
+          python -m pip install --quiet pandas pyarrow pytest 'httpx>=0.27,<1'
+          python -m pytest -q tests/test_apish_reference_snapshot.py
+      - name: Verify private destination
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: test "$(gh api repos/BackstageTalks/tbt-data --jq .private)" = true
+      - name: Download CDB for player coverage
+        if: env.MODE == 'probe'
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/apish/cdb --report .cache/apish/source.json
+      - name: Capture, validate and archive
+        env:
+          APISH_KEY: ${{ secrets.ASH }}
+          TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          TBT_DATA_REPOSITORY: BackstageTalks/tbt-data
+        run: |
+          set -euo pipefail
+          args=(--mode "$MODE")
+          [[ "$MODE" == probe ]] && args+=(--history .cache/apish/cdb)
+          python scripts/apish_reference_snapshot.py "${args[@]}"

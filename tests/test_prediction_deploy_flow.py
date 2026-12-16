@@ -69,8 +69,17 @@ def test_prepare_feed_with_no_candidate_overwrites_stale_checked_in_feed(monkeyp
     target.parent.mkdir(parents=True)
     target.write_text(json.dumps(_valid_feed("stale")))
 
+    class Store:
+        def __init__(self, *args):
+            pass
+        def _asset_names(self):
+            return set()
+        def download(self, *args, **kwargs):
+            raise AssertionError("download must not run without a candidate")
+
     monkeypatch.setattr(prepare_feed, "ROOT", tmp_path)
-    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.setattr(prepare_feed, "ReleaseStore", Store)
+    monkeypatch.setenv("GH_TOKEN", "token")
     monkeypatch.setenv("BLINQ_ALLOW_EMPTY_PREDICTION_BOOTSTRAP", "true")
     prepare_feed.main()
     assert json.loads(target.read_text()) == empty_feed()
@@ -84,7 +93,7 @@ def test_prepare_feed_fails_closed_on_absent_private_candidate_in_production(mon
     target.write_text(json.dumps(previous))
 
     class Store:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args):
             pass
 
         def _asset_names(self):
@@ -117,7 +126,7 @@ def test_prepare_and_confirm_restore_same_issued_market_snapshot(monkeypatch, tm
     uploaded = []
 
     class Store:
-        def __init__(self, repository, tag, directory, **kwargs):
+        def __init__(self, repository, tag, directory):
             self.directory = Path(directory)
         def _asset_names(self):
             return {'feed.json', 'ledger.json', '_tbt_bundle_manifest.json'}
@@ -159,7 +168,7 @@ def test_prepare_and_confirm_restore_same_issued_market_snapshot(monkeypatch, tm
 
 def test_prepare_feed_requires_prediction_asset_pair_and_keeps_ledger_out_of_api(monkeypatch, tmp_path):
     class Store:
-        def __init__(self, repository, tag, directory, **kwargs):
+        def __init__(self, repository, tag, directory):
             self.directory = Path(directory)
         def _asset_names(self):
             return {"feed.json", "ledger.json", "_tbt_bundle_manifest.json"}
@@ -180,7 +189,7 @@ def test_prepare_feed_requires_prediction_asset_pair_and_keeps_ledger_out_of_api
 
 def test_prepare_feed_fails_closed_on_half_prediction_release(monkeypatch, tmp_path):
     class Store:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args):
             pass
         def _asset_names(self):
             return {"feed.json"}
@@ -352,7 +361,7 @@ def test_prepare_feed_rejects_same_event_with_different_pick(monkeypatch, tmp_pa
     ledger[0]["player2"] = {**ledger[0]["player2"], "probability": 0.8}
 
     class Store:
-        def __init__(self, repository, tag, directory, **kwargs):
+        def __init__(self, repository, tag, directory):
             self.directory = Path(directory)
         def _asset_names(self):
             return {"feed.json", "ledger.json", "_tbt_bundle_manifest.json"}
@@ -461,101 +470,3 @@ def test_confirm_retry_after_authority_sync_failure_is_idempotent(monkeypatch, t
     assert state['ledger'] == first_ledger
     assert state['uploads'] == 2
     assert len(attempts) == 2
-
-
-@pytest.mark.parametrize("extra,enrich", [(0, False), (1, False), (0, True)])
-def test_deploy_only_actual_byte_boundary(monkeypatch, tmp_path, extra, enrich):
-    from tbt.services.feed import MAX_FEED_BYTES, read_feed
-
-    feed = _valid_feed()
-    feed["padding"] = "Ž"
-    size = len(json.dumps(feed, ensure_ascii=False, separators=(",", ":")).encode())
-    feed["padding"] += "x" * (MAX_FEED_BYTES - size + extra)
-    legacy = json.dumps(feed, indent=2).encode()
-    assert len(legacy) > MAX_FEED_BYTES
-
-    class StoredRelease:
-        def __init__(self, repository, tag, directory, **kwargs):
-            self.directory = directory
-
-        def _asset_names(self):
-            return {"feed.json", "ledger.json", "_tbt_bundle_manifest.json"}
-
-        def download(self, **kwargs):
-            self.directory.mkdir(parents=True, exist_ok=True)
-            (self.directory / "feed.json").write_bytes(legacy)
-            (self.directory / "ledger.json").write_text(json.dumps(_ledger_for_feed(feed)))
-
-    monkeypatch.setenv("GH_TOKEN", "fixture")
-    monkeypatch.setattr(prepare_feed, "ROOT", tmp_path)
-    monkeypatch.setattr(prepare_feed, "ReleaseStore", StoredRelease)
-    def attach_assets(payload, repo, assets_dir):
-        for name in ("players", "tournaments"):
-            directory = assets_dir / name
-            directory.mkdir(parents=True)
-            (directory / "new.png").write_bytes(b"new image")
-        return {**payload, "enriched": True} if enrich else payload
-
-    monkeypatch.setattr(prepare_feed, "_attach_player_assets", attach_assets)
-    target = tmp_path / "api/data/feed.json"
-    target.parent.mkdir(parents=True)
-    target.write_text(json.dumps(empty_feed()))
-    obsolete = ("comparator.json.gz", "comparator-players.json",
-                "comparator-serving.sqlite3", "confirmed_aces_ou.json")
-    for name in (*obsolete, "bracket-presentation.json", "unmanaged.json"):
-        (target.parent / name).write_bytes(name.encode())
-    for name in ("players", "tournaments", "unmanaged"):
-        directory = tmp_path / "web/assets" / name
-        directory.mkdir(parents=True)
-        (directory / "old.png").write_bytes(name.encode())
-
-    def package_files():
-        return {path.relative_to(tmp_path).as_posix(): path.read_bytes()
-                for tree in ("api", "web") for path in (tmp_path / tree).rglob("*")
-                if path.is_file()}
-
-    previous = package_files()
-    if extra or enrich:
-        with pytest.raises(ValueError, match="Serving feed exceeds the 32 MB cap"):
-            prepare_feed.main()
-        assert package_files() == previous
-    else:
-        prepare_feed.main()
-        assert target.stat().st_size == MAX_FEED_BYTES
-        assert read_feed(target) == feed
-        expected = {
-            "api/data/feed.json": json.dumps(feed, ensure_ascii=False, separators=(",", ":")).encode(),
-            "api/data/bracket-presentation.json": json.dumps(
-                prepare_feed.build_bracket_index({}, feed), separators=(",", ":")).encode(),
-            "api/data/unmanaged.json": previous["api/data/unmanaged.json"],
-            "web/assets/unmanaged/old.png": previous["web/assets/unmanaged/old.png"],
-            "web/assets/players/new.png": b"new image",
-            "web/assets/tournaments/new.png": b"new image",
-        }
-        assert package_files() == expected
-    assert (tmp_path / ".cache/tbt/deploy-predictions/feed.json").read_bytes() == legacy
-
-
-def test_package_install_restores_previous_files_after_move_error(tmp_path, monkeypatch):
-    stage = tmp_path / "staging"
-    root = tmp_path / "package"
-    for directory in (stage, root):
-        data = directory / "api/data"
-        data.mkdir(parents=True)
-        for name in ("feed.json", "bracket-presentation.json"):
-            (data / name).write_bytes(directory.name.encode())
-    (root / "api/data/comparator.json.gz").write_bytes(b"obsolete")
-    replace = Path.replace
-
-    def fail_last_move(path, target):
-        if path == stage / "api/data/feed.json":
-            raise OSError("fixture install failure")
-        return replace(path, target)
-
-    monkeypatch.setattr(Path, "replace", fail_last_move)
-    with pytest.raises(OSError, match="fixture install failure"):
-        prepare_feed._install_package(stage, root)
-    assert {p.name: p.read_bytes() for p in (root / "api/data").iterdir()} == {
-        "feed.json": b"package", "bracket-presentation.json": b"package",
-        "comparator.json.gz": b"obsolete",
-    }

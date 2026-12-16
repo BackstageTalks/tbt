@@ -37,7 +37,7 @@ def targets(offer, identities, slot, now):
 
 
 def serve(slot, pending, client, root, repo, *, clock=lambda: datetime.now(timezone.utc), sleep=time.sleep):
-    from odds_snapshot import MAX_RAPID_CALLS, available, native_id, rapid_rows, slot_open, locked_put
+    from odds_snapshot import MAX_RAPID_CALLS, available, native_id, rapid_rows, slot_open, put_new
     used = recorded = 0
     for due, group in groupby(pending, key=lambda item: item[0]):
         sleep(max(0, (due - clock()).total_seconds()))
@@ -60,6 +60,6 @@ def serve(slot, pending, client, root, repo, *, clock=lambda: datetime.now(timez
         if rows:
             data = dict(schema=1, slot=slot.isoformat(), rows=rows)
             raw = gzip.compress(json.dumps(data, allow_nan=False).encode(), mtime=0)
-            if locked_put(repo, root + due.strftime(".timed-%H%M%S.json.gz"), raw):
+            if put_new(repo, root + due.strftime(".timed-%H%M%S.json.gz"), raw):
                 recorded += len(rows)
     print(json.dumps(dict(timed_planned=len(pending), timed_calls=used, timed_rows=recorded)))

@@ -70,7 +70,7 @@ def test_private_save(table):
         pro = report["pools"][0]
         assert pro["config"] == body["config"]
         assert pro["guard"]["global_limit"] == 14500 and pro["guard"]["reserved_provider_headroom"] == 500
-        assert pro["guard"]["itf_daily_limit"] == 1000 and pro["plan"] == 15000
+        assert pro["guard"]["itf_daily_limit"] == 9000 and pro["plan"] == 15000
         assert "22:09" in pro["guard"]["next_reset_utc"]
         assert "private-user" not in json.dumps(report)
         q.configure("pro", dict(body, version=saved["version"]), "second", NOW)
@@ -166,3 +166,49 @@ def test_verified_cdb_gain(table, monkeypatch):
     q.accept({"gain":runner.verified_gain({"totals":totals})}, NOW)
     result = q.report(NOW)["pools"][0]["efficiency"]
     assert "1.500" in result and "neprázdne odpovede 3" in result and "private-path" not in result
+
+
+def test_tennis_cards(table):
+    def cards(at):
+        return {p["id"]: p for p in q.report(at)["pools"]}
+
+    initial = cards(NOW)
+    for pool in ("ash", "raptor"):
+        assert initial[pool]["plan"] == 1000 and initial[pool]["used"] is None
+        assert initial[pool]["left"] is None
+        policy = initial[pool]["policy"]
+        assert ("kreditov" if pool == "ash" else "Basic") in policy
+        assert "250" not in policy and "300" not in policy
+        assert q.configure(pool, dict(config=dict(DAILY, kind="monthly", day=1),
+                                     version=""), None, NOW)["period"]
+    at = int(NOW.timestamp())
+    samples = dict(ash=dict(at=at, status=200, limit=None, left=870),
+                   raptor=dict(at=at, status=200, limit=1000, left=799, reset=at+172800))
+    q.accept(samples, NOW)
+    current = cards(NOW)
+    assert current["ash"]["used"] == 130 and current["raptor"]["used"] == 201
+    assert cards(NOW + timedelta(days=2))["raptor"]["used"] is None
+    with pytest.raises(ValueError):
+        q.check_sample(samples["raptor"], "prop")
+
+def test_quality_closed_windows(table):
+    close = datetime.fromtimestamp((int(NOW.timestamp()) // q.AUDIT_SECONDS + 1) * q.AUDIT_SECONDS, timezone.utc)
+    def audit(at, pool):
+        return next(p["audit"] for p in q.report(at)["pools"] if p["id"] == pool)
+
+    for i in range(3):
+        at = NOW + timedelta(seconds=i)
+        sample = dict(at=int(at.timestamp()), status=200, limit=None, left=None)
+        samples = dict(prop=sample, pro=dict(sample, quality=[10, 10]),
+                       ash=dict(sample, quality=[4, 3]),
+                       gain=dict(at=sample["at"], calls=4, nonempty=None, fields=0))
+        q.accept(samples, at)
+        q.accept(samples, at)
+    assert audit(NOW, "pro")["grade"] is None
+    pro = audit(close, "pro")
+    assert (pro["grade"], pro["calls"], pro["nonempty"], pro["fields"]) == ("F", 12, None, 0)
+    assert audit(close, "ash")["grade"] == "B"
+    assert audit(close, "prop")["basis"] == "http"
+    assert audit(close, "prop")["samples"] == 3
+    assert audit(close, "tdbBT")["grade"] is None
+    assert audit(close + timedelta(hours=72), "pro")["grade"] is None

@@ -346,6 +346,7 @@ def test_archive_upload_failure_observed_without_failing_public_bundle(monkeypat
     monkeypatch.setenv("MORNING_REFRESH", "true")
     monkeypatch.setenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "true")
     monkeypatch.setattr(pipeline, "_memory_checkpoint", lambda phase, **_: 4_000)
+    monkeypatch.setattr(pipeline, "_available_mib", lambda: 4096)
     store = args[0]
     real_upload = store.upload_bundle
 
@@ -396,12 +397,14 @@ def test_private_value_2266_does_not_change_feed(monkeypatch, tmp_path):
     for name in ("feed.json", "ledger.json", "daily_offer_snapshot.json"):
         assert b"shadow_2266" not in assets[name]
     history = json.loads(gzip.decompress(assets["selection_candidates_2026-09.json.gz"]))
-    batch = history["snapshots"][-1]["shadow_2266"]
+    assert history["snapshots"][-1]["shadow_2266_status"]["status"] == "already_recorded"
+    assert "tier_baseline" in history["snapshots"][0]["offer_shadow"]["variants"]
+    batch = history["snapshots"][0]["shadow_2266"]
     assert [r["variant"] for r in batch["rows"]] == ["shadow_2266"]
 
 
 @pytest.mark.parametrize("disabled,allowed,status", [
-    ("true", True, "disabled"), ("false", False, "memory_budget"),
+    ("true", True, "no_eligible_value"), ("false", False, "memory_budget"),
     ("false", True, "no_eligible_value"),
 ])
 def test_private_shadow_reason(monkeypatch, tmp_path, disabled, allowed, status):

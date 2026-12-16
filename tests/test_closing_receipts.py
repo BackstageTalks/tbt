@@ -72,7 +72,7 @@ def test_plan_and_private_clock(monkeypatch):
         assert json.loads(gzip.decompress(raw))["rows"][0]["issued_odds"] == 2.
         paths.append(path)
         return True
-    monkeypatch.setattr(odds_snapshot, "locked_put", put)
+    monkeypatch.setattr(odds_snapshot, "put_new", put)
     for (due, lead), batch in batches.items():
         cr.capture(due, lead, batch, {})
     assert len(set(paths)) == 2

@@ -13,7 +13,6 @@ MISSING = "Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY"
 
 MIGRATED = (
     "721-identity-probe-readonly.yml",
-    "aces-mayo-original-shape-audit.yml",
     "alimoh89-preparation.yml",
     "atp-2021-2023-weekly-rank-guarded-import.yml",
     "atp-weekly-rank-guarded-import.yml",
@@ -39,7 +38,6 @@ MIGRATED = (
     "blinq-wta2025-verified-rank-gaps.yml",
     "blinq-wta2026-drive-cdb-readonly.yml",
     "blinq-wta2026-verified-rank-gaps.yml",
-    "cdb-2026-four-identity-triage.yml",
     "cdb-2026-loss-audit.yml",
     "cdb-canonical-gap-audit.yml",
     "cdb-global-writer-validation.yml",
@@ -117,3 +115,8 @@ def test_lock_parity_is_not_weakened():
     source = (WORKFLOWS / "cdb-global-writer-validation.yml").read_text(encoding="utf-8")
     assert "cmp scripts/cdb_global_writer_lock.py private-data/scripts/cdb_global_writer_lock.py" in source
     assert "tests/test_cdb_global_writer_lock.py" in source
+
+
+def test_retired_audits_are_not_runnable():
+    for name in ("aces-mayo-original-shape-audit.yml", "cdb-2026-four-identity-triage.yml"):
+        assert not (WORKFLOWS / name).exists()

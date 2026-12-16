@@ -1,4 +1,4 @@
-"""PropLine historical player-log harvest on the supplemental keys (B/M/K/D).
+"""PropLine historical player-log harvest on the supplemental keys.
 
 Collects ``players/{name}/games`` logs (aces, double faults, converted break
 points) for 2026 ATP/WTA CDB matches with missing cells. Raw batches go to the
@@ -18,7 +18,7 @@ import json
 import os
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -26,13 +26,17 @@ import httpx
 
 import propline_nightly_cdb as cdb
 import propline_nightly_closeout as n
+from tbt.data.offline_odds import norm_text
+from tbt.services.propline_live import (
+    ACCOUNT_STOPS, SUPPLEMENTAL_SUFFIXES as SUFFIXES, PropLineClient, supplemental_keys,
+)
 
-SUFFIXES = ("B", "M", "K", "D")
+PROBE_CALLS = 40
 ROOT = "research/propline-stats-harvest"
 REGISTRY = ROOT + "/registry.json.gz"
 SEED_DIRS = ("research/propline-serve-pilot/2026-12-12/49037517713-1",)
 RESERVE = 10            # requests left untouched on every key
-MAX_MISSES = 400        # consecutive calls without a new candidate cell (unused quota expires at reset anyway)
+MAX_MISSES = 400        # full harvest only, after the strict probe succeeds
 MAX_ERRORS = 3
 PAGE = 100
 YEAR_START = "2026-01-01"
@@ -40,11 +44,25 @@ YEAR_START = "2026-01-01"
 
 def accounts(env):
     """Distinct supplemental keys; never the production key PROPL."""
-    prod = env.get("PROPL", "").strip()
-    keys = {s: env.get("PROPL_" + s, "").strip() for s in SUFFIXES}
-    values = [v for v in keys.values() if v]
-    return {s: v for s, v in keys.items()
-            if v and v != prod and values.count(v) == 1}
+    return dict(supplemental_keys(env))
+
+
+def claim_probe(path, day, run):
+    """First tick owns this UTC day, even if the runner dies after a request.
+
+    A create-only Contents PUT (no sha) prevents a second owner on races.
+    Never retry a claim by overwriting it or resuming a previous attempt.
+    """
+    raw = json.dumps({"day": day, "run": run, "max_probe_attempts": PROBE_CALLS}).encode()
+    body = {"message": "research: reserve nightly PropLine probe",
+            "content": base64.b64encode(raw).decode()}
+    n.github(path, "PUT", json.dumps(body).encode())
+    for delay in (1, 2, 4, 8):
+        saved = n.github(path, optional=True)
+        if saved and saved.get("sha") == n.blob_sha(raw):
+            return
+        time.sleep(delay)
+    raise RuntimeError("Nightly probe claim could not be verified")
 
 
 def reset_window(t):
@@ -90,7 +108,7 @@ def load_registry():
                 continue
             bundle = _read(item["path"]) or {}
             for rec in bundle.get("records") or []:
-                name = n.norm_text(rec.get("player_name") or "")
+                name = norm_text(rec.get("player_name") or "")
                 if name:
                     reg["players"][name] = {"before": "2026-12-01T00:00:00Z", "done": True}
     return reg
@@ -121,7 +139,7 @@ def plan(matches, reg, now):
     for m in matches:
         if m.is_completed and m.scheduled_at.year == 2026 and str(m.tour or "").lower() in {"atp", "wta"}:
             index[(m.scheduled_at.date().isoformat(), tuple(sorted(
-                (n.norm_text(m.player1_name), n.norm_text(m.player2_name)))))].append(m)
+                (norm_text(m.player1_name), norm_text(m.player2_name)))))].append(m)
     weights, names, latest = Counter(), {}, {}
     lag_end = (now - timedelta(days=LAG_DAYS)).date().isoformat()
     for key, ms in index.items():
@@ -141,7 +159,7 @@ def plan(matches, reg, now):
                           for f in cdb.STAT_FIELDS)
             if not missing:
                 continue
-            p = n.norm_text(name)
+            p = norm_text(name)
             names[p] = name
             weights[p] += missing * level
             latest[p] = max(latest.get(p, ""), key[0])
@@ -163,39 +181,57 @@ def plan(matches, reg, now):
     return [item for _, item in queue]
 
 
-class Budget:
-    def __init__(self, keys, client, cap):
-        self.keys, self.client, self.cap = keys, client, cap
+class Budget(PropLineClient):
+    """Keep the harvest transport and telemetry under the shared account policy."""
+
+    def __init__(self, keys, client, cap, *, day=None, probe=None):
+        first, *fallback = keys.values()
+        super().__init__(first, max_calls=cap, min_remaining=RESERVE, fallback_keys=fallback)
+        self.client, self.day, self.probe = client, day, probe
+        self.labels = {key: suffix for suffix, key in keys.items()}
         self.left = {k: 1000 for k in keys}
-        self.calls, self.reported = Counter(), {}
+        self.attempts, self.reported = Counter(), {}
         self.errors = 0
 
-    def active(self):
-        return [k for k in self.keys if self.left[k] > RESERVE]
-
     def get(self, path, params):
-        keys = self.active()
-        if not keys:
-            raise StopIteration("limits")
-        if sum(self.calls.values()) >= self.cap:
+        try:
+            return super().get(path, params)
+        except RuntimeError as exc:
+            if str(exc) not in ACCOUNT_STOPS:
+                raise
+            raise StopIteration("limits") from None
+
+    def _get_once(self, path, params):
+        k = self.labels[self.key]
+        if self.calls >= self.max_calls:
             raise StopIteration("run_cap")
-        now = n.now()
-        if reset_window(now):
-            raise StopIteration("reset_window")
-        k = min(keys, key=lambda x: self.calls[x])
+        if self.left[k] <= RESERVE:
+            raise RuntimeError("PropLine daily quota reserve reached")
+        # This is inside account failover: attempt 41 always needs proof, even
+        # when attempt 40 was a rejected HTTP request for the same player.
+        if self.calls >= PROBE_CALLS and (self.probe is None or not self.probe()):
+            raise StopIteration("probe_no_gain")
         time.sleep(0.3)
-        self.calls[k] += 1
+        now = n.now()
+        if reset_window(now) or (self.day and now.date().isoformat() != self.day):
+            raise StopIteration("reset_window")
+        self.calls += 1
+        self.attempts[k] += 1
         self.left[k] -= 1
         try:
             r = self.client.get(n.API + "/sports/tennis/" + path, params=params,
-                                headers={"X-API-Key": self.keys[k], "Accept": "application/json"})
+                                headers={"X-API-Key": self.key, "Accept": "application/json"})
         except httpx.TransportError:
             return self._error(k)
         n.observe_quota("prop" + k, r)
-        if r.status_code == 429:
+        if r.status_code in (401, 403, 429):
             self.left[k] = 0
-            return None, k
+            raise RuntimeError(f"PropLine HTTP {r.status_code}")
         if r.status_code == 404:
+            remaining = r.headers.get("X-Daily-Remaining", "")
+            if remaining.isdecimal():
+                self.left[k] = min(self.left[k], int(remaining))
+                self.reported[k] = int(remaining)
             self.errors = 0
             return None, k
         if r.status_code >= 500:
@@ -228,11 +264,11 @@ def gained(matches_by_key, player, games, seen):
             day = datetime.fromisoformat(str(g["commence_time"]).replace("Z", "+00:00")).date().isoformat()
         except (KeyError, ValueError):
             continue
-        pair = tuple(sorted((n.norm_text(g.get("home_team") or ""), n.norm_text(g.get("away_team") or ""))))
+        pair = tuple(sorted((norm_text(g.get("home_team") or ""), norm_text(g.get("away_team") or ""))))
         m = matches_by_key.get((day, pair))
         if m is None or player not in pair:
             continue
-        side = 1 if player == n.norm_text(m.player1_name) else 2
+        side = 1 if player == norm_text(m.player1_name) else 2
         old = m.stats or {}
         for prefix, i in (("", side), ("opp_", 3 - side)):
             for f, field in zip(cdb.PROVIDER_COUNT_FIELDS, cdb.STAT_FIELDS):
@@ -254,7 +290,7 @@ def main():
         return
     keys = accounts(os.environ)
     if not keys:
-        raise SystemExit("No supplemental PropLine keys (PROPL_B/M/K/D)")
+        raise SystemExit("No supplemental PropLine keys")
     if n.REPO != "BackstageTalks/tbt-data":
         raise SystemExit("Private BlinQ archive required")
     args.reports.mkdir(parents=True, exist_ok=True)
@@ -263,17 +299,27 @@ def main():
     day = now.date().isoformat()
     base = f"{ROOT}/{day}/{run}"
 
+    claim = f"{ROOT}/{day}/probe.json"
+    if reset_window(now) or n.github(claim, optional=True) is not None:
+        print(json.dumps({"run": run, "reason": "reset_window" if reset_window(now)
+                          else "night_already_claimed", "attempts": {}}), flush=True)
+        return
+    if any(args.reports.glob("*.json.gz")):
+        raise RuntimeError("Nightly probe requires an empty report directory")
     matches, sha = cdb.fetch_current(Path(".cache/tbt/propline-harvest/history"))
     by_key = defaultdict(list)
     for m in matches:
         if m.is_completed and m.scheduled_at.year == 2026 and str(m.tour or "").lower() in {"atp", "wta"}:
             by_key[(m.scheduled_at.date().isoformat(), tuple(sorted(
-                (n.norm_text(m.player1_name), n.norm_text(m.player2_name)))))].append(m)
+                (norm_text(m.player1_name), norm_text(m.player2_name)))))].append(m)
     unique = {k: v[0] for k, v in by_key.items() if len(v) == 1 and cdb.api_pro_gap_reason(v[0]) is not None}
     reg = load_registry()
     queue = plan(matches, reg, now)
     print(json.dumps({"keys": sorted(keys), "queue_players": len(queue), "cdb_sha": sha}), flush=True)
 
+    # A failed CDB/registry preflight must not consume the next scheduled
+    # tick. From this create-only claim onward, all retries skip the day.
+    claim_probe(claim, day, run)
     raw, seen = defaultdict(list), set()
     misses, reason, batches = 0, "queue_exhausted", 0
 
@@ -288,8 +334,22 @@ def main():
         _store(f"{base}/{name}", bundle)
         raw[k] = []
 
+    probe_cells = None
+
+    def validate_probe():
+        # Use the actual importer's same-day unique identity, conflict and
+        # NULL-only checks, never the cheaper per-page gain heuristic.
+        nonlocal probe_cells
+        if probe_cells is None:
+            for k in list(raw):
+                flush(k)
+            staged, _ = cdb.stage_additions(matches, args.reports, n.now())
+            probe_cells = sum(len(row["incoming_stats"]) for row in staged)
+        return probe_cells
+
     with httpx.Client(timeout=25, follow_redirects=False) as client:
-        b = Budget(keys, client, max(1, min(args.max_requests, 1000 * len(keys))))
+        cap = max(1, min(args.max_requests, 4000, 1000 * len(keys)))
+        b = Budget(keys, client, cap, day=day, probe=validate_probe)
         try:
             pending = list(queue)
             streak = []
@@ -307,7 +367,7 @@ def main():
                 if before:
                     params["before"] = before
                 data, k = b.get("players/" + quote(name, safe="") + "/games", params)
-                if data is None:          # 404/429/5xx/transport: keep state, retry later
+                if data is None:          # 404/5xx/transport: keep state, retry later
                     misses += 1
                     continue
                 state = reg["players"].setdefault(player, {})
@@ -337,23 +397,29 @@ def main():
                     state.update(done=True, before=oldest or before)
                 if len(raw[k]) >= 25:
                     flush(k)
-                    print(json.dumps({"calls": b.calls, "candidate_cells": len(seen)}), flush=True)
+                    print(json.dumps({"calls": b.attempts, "candidate_cells": len(seen)}), flush=True)
         except StopIteration as exc:
             reason = str(exc)
         finally:
             for k in list(raw):
                 flush(k)
+            validate_probe()
             reg["updated_at_utc"] = n.now().isoformat()
             # Registry is committed only after a successful CDB publish
             # (--commit-registry), so a failed import is re-fetched next run.
             (args.reports.parent / "harvest-registry.json").write_text(json.dumps(reg))
             _store(f"{base}/registry.pending.json.gz", reg)
-            summary = {"run": run, "cdb_sha": sha, "attempts": dict(b.calls),
+            summary = {"run": run, "cdb_sha": sha, "attempts": dict(b.attempts),
+                       "probe_calls": min(PROBE_CALLS, b.calls), "probe_staged_cells": probe_cells,
+                       "full_harvest_calls": max(0, b.calls - PROBE_CALLS),
                        "remaining": b.left, "reported": b.reported, "reason": reason,
                        "candidate_cells": len(seen), "batches": batches,
                        "cdb_writes": 0, "next_step": "propline_nightly_cdb.py publish"}
             _store(f"{base}/summary.json.gz", summary)
             print(json.dumps(summary), flush=True)
+    if os.getenv("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("harvested=true", file=output)
 
 
 if __name__ == "__main__":

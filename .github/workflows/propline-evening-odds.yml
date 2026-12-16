@@ -44,7 +44,6 @@ jobs:
     timeout-minutes: 20
     env:
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
-      PROPL: ${{ secrets.PROPL }}
       DATA_REPO: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
       MAX_EVENTS: ${{ inputs.max_events || 0 }}
       INPUT_TARGET_DAY: ${{ github.event.client_payload.target_day || inputs.target_day || '' }}
@@ -88,9 +87,16 @@ jobs:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: python scripts/prepare_evening_aces.py
       - name: Capture existing free PropLine bookmaker markets without CDB changes
-        if: steps.daily.outputs.mode == 'fetch'
+        if: steps.daily.outputs.mode == 'fetch' || steps.daily.outputs.mode == 'intraday'
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
+          PROPL: ${{ secrets.PROPL }}
+          PROPL_B: ${{ secrets.PROPL_B }}
+          PROPL_M: ${{ secrets.PROPL_M }}
+          PROPL_K: ${{ secrets.PROPL_K }}
+          PROPL_D: ${{ secrets.PROPL_D }}
+          PROPL_L: ${{ secrets.PROPL_L }}
+          PROPL_BT: ${{ secrets.PROPL_BT }}
         run: |
           set -euo pipefail
           args=(--bulk-only --target-day "$BETTING_DAY" --max-events "$MAX_EVENTS"
@@ -100,7 +106,7 @@ jobs:
           fi
           python scripts/propline_evening_odds.py "${args[@]}"
       - name: Validate audit and create-only store in separate private research path
-        if: steps.daily.outputs.mode == 'fetch'
+        if: steps.daily.outputs.mode == 'fetch' || steps.daily.outputs.mode == 'intraday'
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: |
@@ -116,6 +122,8 @@ jobs:
           assert report["provider_paid_calls"] == 0
           assert report["source"] == "propline_free"
           assert report["provider_requests"] == 1 + report["provider_event_requests"]
+          assert report["provider_event_requests"] == 0  # bulk only
+          assert type(report["provider_http_attempts"]) is int and 1 <= report["provider_http_attempts"] <= 7
           assert 0 <= report["provider_event_requests"] <= len(report["events_in_target_window"])
           assert isinstance(report["provider_remaining"], int) and report["provider_remaining"] >= 10
           assert report["probed_events"] == report["probed_urls"] and report["probed_events"] <= report["candidate_events"]
@@ -143,10 +151,10 @@ jobs:
               assert captured.tzinfo and scheduled.tzinfo and captured < scheduled
               assert event["provider"] == "propline"
               assert str(event["event_id"]).isdigit()
-              bulk_url = "https://api.prop-line.com/v1/sports/tennis/odds?markets=player_aces%2Ctotal_aces"
-              detail_url = ("https://api.prop-line.com/v1/sports/tennis/events/"
-                            + str(event["event_id"]) + "/odds?markets=player_aces%2Ctotal_aces")
-              assert event["source_url"] in {bulk_url, detail_url}
+              import sys
+              sys.path.insert(0, "scripts")
+              from propline_evening_odds import accepted_source_urls
+              assert event["source_url"] in accepted_source_urls(event["event_id"])
               assert len(event["source_sha256"]) == 64
               raw_event = event.get("provider_raw_event")
               assert isinstance(raw_event, dict)
@@ -164,7 +172,12 @@ jobs:
                          for m in event["aces_markets"])
               singles = sum(len(m.get("verified_single_prices") or [])
                             for m in event["aces_markets"])
-              assert prices + singles > 0
+              df_markets = event.get("double_faults_markets") or []
+              assert all(m["kind"] == "player_double_faults_milestone" and m["bookmaker"]
+                         and all(q["bookmaker"] == m["bookmaker"] for q in m["verified_single_prices"])
+                         for m in df_markets)
+              df_singles = sum(len(m["verified_single_prices"]) for m in df_markets)
+              assert prices + singles + df_singles > 0
               for market in event["aces_markets"]:
                   assert market["bookmaker"]
                   assert all(q["bookmaker"] == market["bookmaker"]
@@ -196,17 +209,21 @@ jobs:
           body.write_text(json.dumps(payload), encoding="utf-8")
           subprocess.run(["gh", "api", "-X", "PUT", api, "--input", str(body)],
                          check=True, capture_output=True)
-          saved = json.loads(subprocess.check_output(["gh", "api", api], text=True))
-          actual = base64.b64decode(saved["content"])
-          assert hashlib.sha256(actual).digest() == hashlib.sha256(data).digest(), (
-              "Independent persisted research read-back mismatch")
+          # Contents omits inline base64 above 1 MiB. Read the stored bytes via
+          # a fresh GET for this exact path, independent of the PUT response.
+          actual = subprocess.check_output([
+              "gh", "api", "-H", "Accept: application/vnd.github.raw+json", api], timeout=60)
+          if len(actual) != len(data) or hashlib.sha256(actual).digest() != hashlib.sha256(data).digest():
+              raise RuntimeError("Independent persisted research read-back mismatch")
           print(json.dumps({"status": "PERSISTED_VERIFIED_READBACK",
+                            "archive_bytes": len(actual),
                             "private_path": path,
                             "source": report["source"],
                             "milestone_quotes": report["milestone_quotes"],
                             "dfs_pairs": report["dfs_pairs"],
                             "provider_remaining": report["provider_remaining"],
                             "provider_requests": report["provider_requests"],
+                            "provider_http_attempts": report["provider_http_attempts"],
                             "provider_event_requests": report["provider_event_requests"],
                             "coverage_truncated": report["coverage_truncated"],
                             "exact_aces_pairs": report["exact_aces_pairs"],
@@ -220,7 +237,7 @@ jobs:
       # storage quota on a personal My Drive (HTTP 403). Quotes persist in
       # tbt-data research/propline-evening-odds with verified read-back above.
       - name: Store verified offers under the global CDB writer lock
-        if: steps.daily.outputs.mode != 'complete' && success()
+        if: steps.daily.outputs.mode != 'complete' && steps.daily.outputs.mode != 'intraday' && success()
         env:
           BETTING_DAY: ${{ steps.day.outputs.date }}
         run: python scripts/stage_aces_offer_cdb.py --day "$BETTING_DAY" --report reports/propline-evening/odds.json --out reports/cdb --apply

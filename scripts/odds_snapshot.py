@@ -20,7 +20,7 @@ import tempfile
 from urllib.parse import urlencode
 
 from propline_evening_odds import (
-    API, DFS, EVENT_DETAIL_MIN_REMAINING, TZ, _events, _fetch_url, _price, _stamp,
+    API, DFS, TZ, _events, _fetch_url, _price, _stamp,
 )
 
 # Contract: docs/TENNISAPI_PROVIDER_CONTRACT_2026-08-24.md, 2026-10-14
@@ -34,7 +34,9 @@ CATEGORIES = (3, 6, 72, 785, 213, 871, -100)
 PROP_MARKETS = frozenset(("player_aces", "total_aces", "total_sets",
                           "player_double_faults", "spreads"))
 MAX_RAPID_CALLS = 40  # <= 1,960 per any rolling 24h, <= 2,000 cap
-MAX_PROP_CALLS = 16   # <= 400 per any rolling 24h (even 25 hourly buckets)
+MAX_PROP_CALLS = 1    # boards per hour; failover may try up to 7 accounts for it
+MISSING_PROBES = 2    # details for events absent from the bulk board (see detail_order)
+PUT_ATTEMPTS = 6
 DATA_REPOSITORY = "BackstageTalks/tbt-data"
 
 
@@ -99,6 +101,14 @@ def rapid_identity(raw):
     if not hid or not aid or hid == aid or not home or not away:
         return None
     return (eid, start, hid, aid, home, away)
+
+
+def tier_label(category, event):
+    """Aggregate label only: ITF prize tier from the event name, else category."""
+    tournament = event.get("tournament")
+    name = str(tournament.get("name") or "") if isinstance(tournament, dict) else ""
+    match = re.search(r"\b([MW])(15|25|35|50|75|100)\b", name)
+    return match[0] if match else "category_" + str(category)
 
 
 def days_in_window(slot):
@@ -215,13 +225,22 @@ def rapid_rows(market, identity, captured, route):
     return rows
 
 
-def detail_order(identities, winners, slot, room):
-    """Rotate independently so covered events never displace missing pairs."""
-    for group in (set(identities) - winners, winners):
-        if group:
-            ids = sorted(group, key=int)
-            offset = int(slot.timestamp() // 1800) * max(1, room) % len(ids)
-            yield from ids[offset:] + ids[:offset]
+def detail_order(identities, winners, slot, probes=MISSING_PROBES):
+    """Covered events first (rotating), after a few probes of missing ones.
+
+    On 13-15 Dec 2026 about 1,300 details for events absent from the bulk board
+    recovered one winner pair: the provider simply had no market yet. Covered
+    events are where first-set, total-games and tie-break prices exist.
+    """
+    def rotated(group, step):
+        ids = sorted(group, key=int)
+        offset = int(slot.timestamp() // 1800) * max(1, step) % len(ids) if ids else 0
+        return ids[offset:] + ids[:offset]
+
+    missing = rotated(set(identities) - winners, probes)
+    yield from missing[:probes]
+    yield from rotated(winners, MAX_RAPID_CALLS // 3)
+    yield from missing[probes:]
 
 
 def resolve_schedule(records, slot, diagnostics):
@@ -291,9 +310,25 @@ def detail_request(request, client, eid, diagnostics, can_retry):
                 raise
 
 
+def schedule_request(request, client, category, day, diagnostics):
+    """One retry: a single transient failure must not discard the whole capture."""
+    for attempt in range(2):
+        try:
+            return request(client.category_events, category, day)
+        except Exception as exc:
+            text = str(exc)
+            if (attempt or type(exc).__name__ != "ProviderError"
+                    or not (re.match(r"RapidAPI HTTP (500|502|503|504) for ", text)
+                            or text.startswith("RapidAPI request failed:"))):
+                raise
+            diagnostics["schedule_retries"] += 1
+            time.sleep(1)
+
+
 def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
     """Use only the existing guarded client; bulk winners before bounded details."""
     rows, records, blocked_prop = [], [], set()
+    tiers = {}
     diagnostics = Counter()
     client.request_limit = MAX_RAPID_CALLS
     client.retry_attempts = 1
@@ -313,7 +348,7 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
         # start time/players. Enumerate the documented stable categories.
         for day in days:
             for category in CATEGORIES:
-                events, observed = request(client.category_events, category, day)
+                events, observed = schedule_request(request, client, category, day, diagnostics)
                 for raw in events:
                     if not isinstance(raw, dict):
                         continue
@@ -321,6 +356,9 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
                     if not isinstance(event, dict):
                         continue
                     records.append(event)
+                    eid = native_id(event.get("id"))
+                    if eid:
+                        tiers[eid] = tier_label(category, event)
         identities = resolve_schedule(records, slot, diagnostics)
         bulk_seen = set()
         bulk_down = set()
@@ -348,6 +386,16 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
                 if found:
                     rows.extend(found)
                     winners.add(eid)
+        coverage = {}
+        for eid, identity in identities.items():
+            hours = (identity[1] - slot).total_seconds() / 3600
+            band = "0_6h" if hours <= 6 else "6_24h" if hours <= 24 else "24_48h"
+            diagnostics["scheduled_" + band] += 1
+            diagnostics["bulk_pairs_" + band] += int(eid in winners)
+            tier = coverage.setdefault(tiers.get(eid, "other"), [0, 0])
+            tier[0] += 1
+            tier[1] += int(eid in winners)
+        diagnostics["coverage_by_tier"] = coverage  # [scheduled, with winner pair]
         diagnostics["bulk_winner_events"] = len(winners)
         diagnostics["bulk_unavailable_dates"] = sorted(bulk_down)
         diagnostics["bulk_unusable_pair"] = len(bulk_seen - winners)
@@ -356,7 +404,7 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
         detail_limit = min(MAX_RAPID_CALLS, client.request_count + len(identities))
         requested = set()
         recovered = set()
-        order = detail_order(identities, winners, slot, room)
+        order = detail_order(identities, winners, slot)
         if pending is not None and offer:
             from timed_odds import targets
             capacity = min(room, len(identities))
@@ -377,11 +425,24 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
             requested.add(eid)
             diagnostics["detail_events"] += 1
             if not isinstance(payload, dict) or not available(payload) or not isinstance(payload.get("markets"), list):
+                if not payload:
+                    diagnostics["detail_empty_response"] += 1
+                elif not isinstance(payload, dict):
+                    diagnostics["detail_unexpected_shape"] += 1
+                elif not available(payload):
+                    diagnostics["detail_suspended_or_live"] += 1
+                elif payload.get("error") or payload.get("success") is False:
+                    diagnostics["detail_provider_error_body"] += 1
+                else:
+                    diagnostics["detail_missing_markets"] += 1
                 diagnostics["detail_unavailable"] += 1
                 continue
             if native_id(payload.get("eventId")) != eid:
                 diagnostics["detail_identity_mismatch"] += 1
                 continue
+            if not any(isinstance(m, dict) and str(m.get("marketId")) == "1"
+                       for m in payload["markets"]):
+                diagnostics["detail_no_winner_market"] += 1
             for market in payload["markets"]:
                 if not isinstance(market, dict):
                     continue
@@ -389,6 +450,8 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
                 if str(market.get("marketId")) == "1" and eid in winners:
                     continue
                 found = rapid_rows(market, identities[eid], captured, "event_detail")
+                if not found and str(market.get("marketId")) == "1":
+                    diagnostics["detail_invalid_winner_market"] += 1
                 if found and found[0]["market"] == "h2h":
                     recovered.add(eid)
                 rows.extend(found)
@@ -451,8 +514,53 @@ def prop_rows(event, captured, markets):
     return rows
 
 
+# Owner 2026-12-15: RapidAPI prices only ~60 % of scheduled matches with a
+# complete H2H pair (lower tiers absent even in detail calls). PropLine H2H is
+# captured as a separately-tagged secondary source (provider="propline"); it
+# never overwrites or relabels a RapidAPI row.
+SECONDARY_MARKETS = frozenset(("h2h",))
+
+
+ACCOUNT_STOPS = re.compile(
+    r"prop_line_(http_(401|403|429)|daily_reserve_reached)")
+
+
+def hourly_supplemental_keys(env, now):
+    """Same hourly starting account for both board collectors. Never includes PROPL."""
+    api = str(Path(__file__).resolve().parents[1] / "api")
+    if api not in sys.path:
+        sys.path.insert(0, api)
+    from tbt.services.propline_live import supplemental_keys
+    pool = supplemental_keys(env)
+    turn = int(now.timestamp() // 3600) % len(pool) if pool else 0
+    return pool[turn:] + pool[:turn]
+
+
+def pooled_fetch(env=None, fetch=_fetch_url, clock=current_time):
+    """Spread hourly boards over the supplemental accounts; PROPL only as last resort."""
+    env = os.environ if env is None else env
+
+    def call(url):
+        pool = hourly_supplemental_keys(env, clock()) + [("", (env.get("PROPL") or "").strip())]
+        from tbt.providers.quota_sample import observe
+        stop = RuntimeError("existing_prop_line_secret_unavailable")
+        for suffix, key in pool:
+            if not key:
+                continue
+            call.attempts += 1
+            try:
+                return fetch(url, key=key, observe=lambda r, s=suffix: observe("prop" + s, r))
+            except RuntimeError as exc:
+                if not ACCOUNT_STOPS.fullmatch(str(exc)):
+                    raise
+                stop = exc
+        raise stop
+    call.attempts = 0
+    return call
+
+
 def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
-    markets = PROP_MARKETS.difference(blocked)
+    markets = PROP_MARKETS.difference(blocked) | SECONDARY_MARKETS
     result = dict(rows=[], requests=0, error=None, diagnostics={},
                   markets=sorted(markets), remaining=None)
     if not markets or not prop_slot(slot, clock()):
@@ -465,7 +573,11 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
         if result["requests"] >= MAX_PROP_CALLS or not prop_slot(slot, clock()):
             raise RuntimeError("prop_slot_or_budget_closed")
         result["requests"] += 1  # includes all failed billable attempts
-        payload, left = fetch(url)
+        try:
+            payload, left = fetch(url)
+        finally:
+            # One board may need several accounts; report every real request.
+            result["requests"] = max(result["requests"], getattr(fetch, "attempts", 0))
         if type(left) is not int or left < 0:
             raise RuntimeError("prop_invalid_quota")
         result["remaining"] = left
@@ -475,8 +587,8 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
 
     try:
         board, captured = request(API + "/sports/tennis/odds" + query)
-        # Header is only available after the first request. No detail calls
-        # once the existing 250-request closeout reserve is reached.
+        # No event details: in 8 compared captures of 13-15 Dec 2026 they added
+        # 0 quotes to what this single board call already contained.
         unique, conflicts = {}, set()
         for event in _events(board):
             identity = prop_identity(event)
@@ -494,20 +606,6 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
         result["diagnostics"]["identity_conflicts"] = len(conflicts)
         for event in unique.values():
             rows.extend(prop_rows(event, captured, markets))
-        ids = sorted(unique, key=int)
-        offset = int(slot.timestamp() // 3600) * (MAX_PROP_CALLS - 1) % max(len(ids), 1)
-        for eid in ids[offset:] + ids[:offset]:
-            if (result["requests"] >= MAX_PROP_CALLS
-                    or result["remaining"] <= EVENT_DETAIL_MIN_REMAINING
-                    or not prop_slot(slot, clock())):
-                break
-            if prop_identity(unique[eid])[1] <= clock():
-                continue
-            detail, observed = request(API + "/sports/tennis/events/" + eid + "/odds" + query)
-            detail = detail.get("data", detail) if isinstance(detail, dict) else None
-            if prop_identity(detail) != prop_identity(unique[eid]):
-                raise ValueError("prop_event_identity_mismatch")
-            rows.extend(prop_rows(detail, observed, markets))
     except Exception as exc:
         result["error"] = type(exc).__name__
     return result
@@ -515,12 +613,12 @@ def collect_prop(slot, blocked=(), fetch=_fetch_url, clock=current_time):
 
 def collect(slot, client, prop_fetch=_fetch_url, clock=current_time, *, offer=(), pending=None):
     rapid = collect_rapid(slot, client, clock, offer=offer, pending=pending)
+    # A RapidAPI failure no longer discards the PropLine capture: rows stay
+    # provider-tagged, so nothing is relabelled as primary evidence.
+    prop = collect_prop(slot, rapid["blocked_prop"] if not rapid["error"] else (),
+                        prop_fetch, clock)
     if rapid["error"]:
-        # Never convert a primary failure or empty market into a fallback.
-        prop = dict(rows=[], requests=0, error=None,
-                    diagnostics={"skipped": "primary_error"}, markets=[], remaining=None)
-    else:
-        prop = collect_prop(slot, rapid["blocked_prop"], prop_fetch, clock)
+        prop["diagnostics"]["primary_error"] = rapid["error"]
     rows = {json.dumps(row, sort_keys=True, allow_nan=False)
             for report in (rapid, prop) for row in report.pop("rows")}
     return dict(schema=1, slot=slot.isoformat(), rapidapi=rapid, propline=prop,
@@ -537,38 +635,28 @@ def put_new(repo, path, data):
     if repo != DATA_REPOSITORY or not path.startswith("data/odds-snapshot/v1/"):
         raise ValueError("Private append-only archive target required")
     endpoint = "repos/" + repo + "/contents/" + path
-    payload = dict(message="Append odds snapshot " + path,
-                   content=base64.b64encode(data).decode())
-    result = subprocess.run(["gh", "api", "--method", "PUT", endpoint, "--input", "-"],
-                            input=json.dumps(payload), text=True, capture_output=True, timeout=40)
+    body = json.dumps(dict(message="Append odds snapshot " + path,
+                           content=base64.b64encode(data).decode()))
     expected = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
-    existing = remote_sha(repo, path)
-    if result.returncode:
+    for attempt in range(PUT_ATTEMPTS):
+        # No "sha" in the body: GitHub itself refuses to replace an existing path.
+        result = subprocess.run(["gh", "api", "--method", "PUT", endpoint, "--input", "-"],
+                                input=body, text=True, capture_output=True, timeout=40)
+        existing = remote_sha(repo, path)
+        if not result.returncode:
+            if (json.loads(result.stdout)["content"]["sha"] != expected
+                    or existing.returncode or existing.stdout.strip() != expected):
+                raise RuntimeError("Private archive independent readback mismatch")
+            return True
         # A confirmed immutable existing file prevents another paid attempt.
         if existing.returncode == 0 and existing.stdout.strip():
             return False
-        raise RuntimeError("Private archive create failed")
-    if (json.loads(result.stdout)["content"]["sha"] != expected
-            or existing.returncode or existing.stdout.strip() != expected):
-        raise RuntimeError("Private archive independent readback mismatch")
-    return True
-
-
-def locked_put(repo, path, data):
-    # Use the existing cross-repo lock for the short archive transaction only;
-    # never hold it while waiting for provider responses.
-    from cdb_global_writer_lock import acquire, verify, release
-    with tempfile.TemporaryDirectory() as tmp:
-        state = Path(tmp) / "writer.json"
-        try:
-            # A private import may hold the shared writer across several ticks.
-            # Wait only for lock ownership, never retry a provider request.
-            acquire(repo, state, wait_seconds=180, interval_seconds=10)
-            verify(repo, state)
-            return put_new(repo, path, data)
-        finally:
-            if state.exists():
-                release(repo, state)
+        # Another commit moved main, or a transient GitHub failure. Nothing was
+        # stored, so repeating the create-only request is safe.
+        if (not re.search(r"HTTP (409|500|502|503|504)\b", result.stderr or "")
+                or attempt == PUT_ATTEMPTS - 1):
+            raise RuntimeError("Private archive create failed")
+        time.sleep(2 ** attempt)
 
 
 def main():
@@ -589,7 +677,7 @@ def main():
             print("Already captured")
             return
         raise RuntimeError("Previously reserved slot is incomplete; no paid retry")
-    if not locked_put(repo, root + ".reserved", slot.isoformat().encode()):
+    if not put_new(repo, root + ".reserved", slot.isoformat().encode()):
         raise RuntimeError("Slot already reserved; no paid retry")
     if not slot_open(slot, current_time()):
         raise RuntimeError("Slot closed after reservation; no provider requests")
@@ -611,9 +699,20 @@ def main():
         except Exception as exc:
             offer = []
             print("::warning::CLV offer unavailable: " + type(exc).__name__)
-        report = collect(slot, client, offer=offer, pending=pending)
+        report = collect(slot, client, pooled_fetch(), offer=offer, pending=pending)
+        spool = os.environ.get("BLINQ_API_USAGE_SPOOL")
+        if spool and Path(spool).is_file():
+            from tbt.providers.api_usage_ledger import read_usage
+            try:
+                outcomes = Counter(
+                    f"{row['status']}_{row['outcome']}" for row in read_usage(spool)
+                    if row["endpoint"] == "/api/tennis/event/{event}/odds/{id}/all"
+                )
+                report["rapidapi"]["diagnostics"]["detail_http"] = dict(outcomes)
+            except Exception as exc:
+                print("::warning::Incomplete HTTP diagnostics: " + type(exc).__name__)
         payload = gzip.compress(json.dumps(report, separators=(",", ":"), allow_nan=False).encode(), mtime=0)
-        if not locked_put(repo, root + ".json.gz", payload):
+        if not put_new(repo, root + ".json.gz", payload):
             raise RuntimeError("Unexpected existing capture")
         if pending and not report["rapidapi"]["error"]:
             serve(slot, pending, client, root, repo)
@@ -623,7 +722,12 @@ def main():
     print(json.dumps(dict(rows=dict(counts), rapidapi=report["rapidapi"],
                           propline=report["propline"]), sort_keys=True))
     if report["rapidapi"]["error"] or report["propline"]["error"]:
-        raise RuntimeError("Partial capture persisted; inspect provider diagnostics")
+        if not sum(counts.values()):
+            raise RuntimeError("No capture persisted; inspect provider diagnostics")
+        # Partial capture is already persisted and provider-tagged: surface it
+        # without turning every transient RapidAPI error into a red run.
+        print("::warning::Partial capture persisted (rapidapi=%s, propline=%s)"
+              % (report["rapidapi"]["error"], report["propline"]["error"]))
 
 
 if __name__ == "__main__":
