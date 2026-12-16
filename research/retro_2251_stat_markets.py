@@ -184,6 +184,9 @@ def main():
                                surface=str(match.surface or "unknown").lower(), best_of=match.best_of)
             if not proj:
                 continue
+            if str(match.status or "").strip().lower() not in {"finished", "completed"}:
+                stats_missing += 1
+                continue
             field = f"p{1 if p1 else 2}_{l['market']}"
             val = match.stats.get(field)
             if val is None or (isinstance(val, float) and math.isnan(val)):

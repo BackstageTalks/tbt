@@ -7,3 +7,4 @@
 - Obmedzenia: hranice gemov/setov v archíve PropLine nie sú (len h2h od 12.12.) → nevyhodnotené; víťazní kandidáti z #2251 sú len agregované, preto spoločný rebríček víťaz+stat nie je možný; P(over) je normálna aproximácia nad produkčnou projekciou (produkcia počíta superioritu, nie hranicu).
 - Riziko: žiadne (výskum). Rollback: revert commitu.
 - Review fix: kurzy poolované len z pozorovaní ≤ cutoff; kľúč podľa celého mena, zápasy s rovnakým priezviskom oboch hráčov a nejednoznačné párovanie zahodené; milestone sa parsuje z názvu outcome bez ohľadu na line_type (+ Over s point); bootstrap sum(hits)/sum(picks). Fixture z tests/test_propline_evening_odds.py: 2 milestone záznamy (Zverev 10+, 11+) + 1 Over (Shelton 10.5).
+- Len zápasy so statusom finished/completed sa vyhodnocujú (retired/interrupted → vynechané); výsledky nezmenené (CDB snapshot obsahuje len finished).
