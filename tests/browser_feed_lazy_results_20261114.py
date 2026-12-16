@@ -67,7 +67,7 @@ def main():
       key:resultsRouteMemo.key,account:resultsRouteMemo.feed?.account?.id||''}:null,
     resultKey:()=>resultsRouteKey(),
     setResultDay:()=>{lastFeedBettingDay=bratislavaBettingDayKey(Date.now(),6);},
-    hasStagedFlight:()=>Boolean(resultsPreloadFlight)};
+    };
   boot();""")
                 route.fulfill(content_type="application/javascript", body=source)
                 return
@@ -143,62 +143,35 @@ def main():
                   if(dialog.open)dialog.close();
                   t.setRoute('predictions',false);
                   const kpis=document.getElementById('dashboardKpis').textContent;
-                  // Mobile: let the background timer hydrate without opening
-                  // Results. Desktop: navigate immediately to cover the race.
-                  if(window.innerWidth===390){
-                    // Exercise the real page-load gate even though goto()
-                    // already waited for networkidle in the test harness.
-                    Object.defineProperty(document,'readyState',{configurable:true,get:()=> 'loading'});
-                    t.scheduleResultsPreload();
-                    delete document.readyState;
-                  }else t.setRoute('results',false);
+                  // Both viewports start on Predictions; only Today can preload.
+                  Object.defineProperty(document,'readyState',{configurable:true,get:()=> 'loading'});
+                  t.scheduleResultsPreload();
+                  delete document.readyState;
                   return {kpis,partial:t.state.feed.results_boot_partial};
                 }""", full[0])
                 assert before["partial"] is True, before
                 assert before["kpis"].strip(), (width, before)
-                if width == 390:
-                    page.wait_for_timeout(350)
-                    assert len(requests) == 0, "Background history started before the page load event"
-                    page.evaluate("window.dispatchEvent(new Event('load'))")
+                page.wait_for_timeout(350)
+                assert len(requests) == 0, "Background Today started before page load"
+                page.evaluate("window.dispatchEvent(new Event('load'))")
                 page.wait_for_function(
                     "window.lazyResultsTest.state.feed.results_today_ready === true",
                     timeout=15000,
                 )
                 assert len(requests) == 1 and requests[0][2] == "1", (width, requests)
                 assert page.evaluate("window.lazyResultsTest.state.feed.results_boot_partial") is True
-                if width == 390:
-                    elapsed = requests[0][1] - scheduled_at
-                    assert elapsed >= 4.8, ("Today Results preloaded before page-load delay", elapsed)
-                if width == 390:
-                    page.evaluate("window.lazyResultsTest.setRoute('results',false)")
-                    assert len(requests) == 1, "Opening preloaded Results fetched history again"
+                assert requests[0][1] - scheduled_at >= 4.8
+                # Wait past the old 30-day and full-history background stages.
+                page.wait_for_timeout(4200)
+                assert [entry[2] for entry in requests] == ["1"], (width, requests)
+                page.evaluate("window.lazyResultsTest.setRoute('results',false)")
+                assert len(requests) == 1, "Opening preloaded Today fetched again"
                 hydrated = page.evaluate("""() => ({
                   rows: window.lazyResultsTest.state.feed.results.map(x=>x.event_id),
                   rendered: document.getElementById('routePanel').textContent,
                   overflow: document.documentElement.scrollWidth-window.innerWidth
                 })""")
                 assert hydrated["rows"] == ["today"], (width, hydrated)
-                # Exercise the live refresh before the synthetic revoked-feed
-                # probe below clears stored snapshot identities.
-                if width == 390:
-                    # A prediction-only live refresh must preserve the running
-                    # Today -> 30d -> Full archive stage, not restart at 5s.
-                    resumed = page.evaluate("""async () => {
-                      const t=window.lazyResultsTest, auth=window.BlinqAuth;
-                      t.setResultDay();
-                      const activeBefore=t.hasStagedFlight();
-                      const source=t.state.feed;
-                      const next={...source,upcoming:[{event_id:'fresh-prediction'}],
-                        results:[],results_boot_partial:true,results_snapshot:'fixture-snapshot',
-                        results_today_ready:false,results_recent_ready:false};
-                      const original=auth.feed;
-                      auth.feed=async()=>next;
-                      try{await t.loadFeed(false,{skipUnchanged:true});}
-                      finally{auth.feed=original;}
-                      return {activeBefore,activeAfter:t.hasStagedFlight(),
-                        todayReady:t.state.feed.results_today_ready};
-                    }""")
-                    assert resumed == {"activeBefore": True, "activeAfter": True, "todayReady": True}, resumed
                 # A fresh authorized bootstrap with the same ledger reuses
                 # hydrated rows; revocation or changed revision fails closed.
                 reuse = page.evaluate("""() => {
@@ -219,52 +192,27 @@ def main():
                 }""")
                 assert reuse == {"retained": True, "reused": True,
                                  "refused": False, "deniedEmpty": True}, (width, reuse)
-                # Mobile: verify the staged background progression without
-                # touching the period filter. Desktop: verify immediate
-                # on-demand wider navigation and in-flight deduplication.
-                if width == 390:
-                    page.wait_for_function(
-                        "window.lazyResultsTest.state.feed.results_recent_ready === true",
-                        timeout=15000,
-                    )
-                    assert len(requests) == 2 and requests[1][2] == "30", (width, requests)
-                    page.wait_for_function(
-                        "window.lazyResultsTest.state.feed.results_boot_partial === false",
-                        timeout=15000,
-                    )
-                    assert len(requests) == 3 and requests[2][2] == "", (width, requests)
-                    page.evaluate("""() => {
-                      const t=window.lazyResultsTest;
-                      t.state.resultsFilters.window='30';
-                      t.setRoute('results',false);
-                      t.state.resultsFilters.window='all';
-                      t.setRoute('results',false);
-                    }""")
-                    assert len(requests) == 3, "Hydrated history fetched again"
-                else:
-                    page.evaluate("""() => {
-                      const t=window.lazyResultsTest;
-                      t.state.resultsFilters.window='30';
-                      t.setRoute('results',false);
-                    }""")
-                    page.wait_for_function(
-                        "window.lazyResultsTest.state.feed.results_recent_ready === true",
-                        timeout=15000,
-                    )
-                    assert len(requests) == 2 and requests[1][2] == "30", (width, requests)
-                    assert page.evaluate(
-                        "window.lazyResultsTest.state.feed.results.map(r=>r.event_id)"
-                    ) == ["today", "recent"], width
-                    page.evaluate("""() => {
-                      const t=window.lazyResultsTest;
-                      t.state.resultsFilters.window='all';
-                      t.setRoute('results',false);
-                    }""")
-                    page.wait_for_function(
-                        "window.lazyResultsTest.state.feed.results_boot_partial === false",
-                        timeout=15000,
-                    )
-                    assert len(requests) == 3 and requests[2][2] == "", (width, requests)
+                page.evaluate("""() => {
+                  const t=window.lazyResultsTest;
+                  t.state.resultsFilters.window='30';
+                  t.setRoute('results',false);
+                }""")
+                page.wait_for_function(
+                    "window.lazyResultsTest.state.feed.results_recent_ready === true", timeout=15000,
+                )
+                assert [entry[2] for entry in requests] == ["1", "30"]
+                assert page.evaluate(
+                    "window.lazyResultsTest.state.feed.results.map(r=>r.event_id)"
+                ) == ["today", "recent"], width
+                page.evaluate("""() => {
+                  const t=window.lazyResultsTest;
+                  t.state.resultsFilters.window='all';
+                  t.setRoute('results',false);
+                }""")
+                page.wait_for_function(
+                    "window.lazyResultsTest.state.feed.results_boot_partial === false", timeout=15000,
+                )
+                assert [entry[2] for entry in requests] == ["1", "30", ""]
                 assert page.evaluate(
                     "window.lazyResultsTest.state.feed.results.map(r=>r.event_id)"
                 ) == ["today", "recent", "history"], width
@@ -304,10 +252,11 @@ def main():
                       total:savedRows.length+1,has_more:false,snapshot:'fixture-snapshot-v2'
                     });
                   });};
+                  t.setRoute('predictions',false);
                   auth.feed=async()=>changed;
                   try{await t.loadFeed(false,{skipUnchanged:true});}
                   finally{auth.feed=originalFeed;}
-                  t.setRoute('predictions',false);
+                  const coldRefreshCalls=window.staleRefreshCalls;
                   t.setRoute('results',false);
                   const text=document.getElementById('routePanel').textContent;
                   const safeOldRows=t.state.feed.results===savedRows
@@ -324,12 +273,12 @@ def main():
                   // The negative probes clear the internal snapshot markers,
                   // but must not revoke the existing verified in-flight refresh.
                   auth.resultsPage=originalResultsPage;
-                  return {sameRevisionNoReload,safeOldRows,noLoading,bootWork,
+                  return {sameRevisionNoReload,safeOldRows,noLoading,bootWork,coldRefreshCalls,
                     revoked,deniedEmpty:denied.results.length===0,
                     scopeReused,scopeEmpty:changedScope.results.length===0};
                 }""")
                 assert stale_view == {
-                    "sameRevisionNoReload": True, "safeOldRows": True, "noLoading": True,
+                    "sameRevisionNoReload": True, "safeOldRows": True, "noLoading": True, "coldRefreshCalls": 0,
                     "bootWork": {"navigation": 1, "markets": 1, "preview": 1},
                     "revoked": False, "deniedEmpty": True,
                     "scopeReused": False, "scopeEmpty": True,
@@ -386,7 +335,7 @@ def main():
                 context.close()
             finally:
                 browser.close()
-    print("BlinQ today-first 5s preload, on-demand 30/full, and session-safe reuse: PASS")
+    print("BlinQ Today-only background, on-demand 30/full, and session-safe reuse: PASS")
 
 
 if __name__ == "__main__":
