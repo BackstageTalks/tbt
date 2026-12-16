@@ -24,6 +24,8 @@ concurrency:
 
 jobs:
   watch:
+    # Dispatch can select any ref; only main is trusted release evidence.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

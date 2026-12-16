@@ -108,9 +108,8 @@ def require_main_release(root: Path, sha: str) -> None:
         return subprocess.run(["git", "-C", str(root), *command],
                               capture_output=True, timeout=timeout).returncode == 0
 
-    if git("merge-base", "--is-ancestor", sha, "HEAD"):
-        return
-    # CI checkouts are shallow, and main may have moved since this checkout.
+    # Never trust the checkout's HEAD: a dispatch may run on another branch.
+    # CI checkouts are also shallow, so read main's own history every time.
     if (git("fetch", "--no-tags", "--filter=blob:none", "--depth=500", "origin",
             "refs/heads/main", timeout=120)
             and git("merge-base", "--is-ancestor", sha, "FETCH_HEAD")):

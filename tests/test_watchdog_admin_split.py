@@ -68,7 +68,8 @@ def test_git_history_uses_the_split_of_the_deployed_commit(release):
         return subprocess.run(["git", "-C", str(root), "-c", "user.name=CI", "-c", "user.email=ci@example.test", *args],
                               check=True, capture_output=True, text=True).stdout.strip()
 
-    git("init", "-q")
+    git("init", "-q", "-b", "main")
+    git("remote", "add", "origin", str(root))
     git("add", ".")
     git("commit", "-qm", "deployed")
     sha = git("rev-parse", "HEAD")
@@ -79,7 +80,8 @@ def test_git_history_uses_the_split_of_the_deployed_commit(release):
         assert files[name] == (served / name).read_bytes()
 
 
-def test_unmerged_revision_never_executes_its_split(release, monkeypatch):
+@pytest.mark.parametrize("checkout", ["main", "unmerged"])
+def test_unmerged_revision_never_executes_its_split(release, monkeypatch, checkout):
     import check_live_ui_revision as watchdog
 
     web, _, _ = release
@@ -97,7 +99,7 @@ def test_unmerged_revision_never_executes_its_split(release, monkeypatch):
     (root / "scripts" / "split_admin.py").write_text("raise SystemExit(1)\n")
     git("commit", "-qam", "untrusted transform")
     untrusted = git("rev-parse", "HEAD")
-    git("checkout", "-q", "main")
+    git("checkout", "-q", checkout)
     executed = []
     monkeypatch.setattr(watchdog, "apply_admin_split", lambda *args: executed.append(args))
     with pytest.raises(ValueError, match="not a verified main release"):
@@ -114,3 +116,12 @@ def test_split_runs_without_our_environment(release, monkeypatch):
              ("app.js", "index.html", "admin-csv-export.js", "telegram-admin.css")}
     probe = b"import os, pathlib\npathlib.Path('web/app.js').write_text(str('BLINQ_WATCHDOG_GITHUB_TOKEN' in os.environ))\n"
     assert watchdog.apply_admin_split(files, probe)["app.js"] == b"False"
+
+
+def test_watchdog_job_only_runs_on_main():
+    import yaml
+
+    path = ROOT / ".github/workflows/blinq-ui-production-watchdog.yml"
+    job = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["watch"]
+    assert job["if"] == "github.ref == 'refs/heads/main'"
+    assert job["steps"][0]["with"]["persist-credentials"] is False
