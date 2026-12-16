@@ -378,7 +378,7 @@ published_only,holdout,LOCKS,isotonic,5,,,3,5.0,5,1.0,5.0,1.2037878787878789,0.2
 published_only,holdout,LOCKS,isotonic,5,,,4,7.0,7,1.0,7.0,1.0531846573902288,0.0531846573902288,all,ITF Men,all,live_2251,,,
 published_only,holdout,LOCKS,isotonic,5,,,4,8.0,7,1.0,7.0,1.0714232142857143,0.0714232142857142,all,ITF Women,all,live_2251,,,
 published_only,holdout,LOCKS,isotonic,10,,,4,13.0,12,0.9166666666666666,12.0,1.2312123436748437,0.1103415103415103,all,Challenger,all,live_2251,,,
-published_only,holdout,LOCKS,isotonic,10,,,4,12.0,12,0.9166666666666666,12.0,1.116639462842713,-2.7203823953806758e-05,all,ITF Men,all,live_2251,,,
+published_only,holdout,LOCKS,isotonic,10,,,4,12.0,12,0.9166666666666666,12.0,1.116639462842713,-2.720382395380676e-05,all,ITF Men,all,live_2251,,,
 published_only,holdout,LOCKS,isotonic,10,,,4,15.0,12,0.9166666666666666,12.0,1.0872587797619049,-0.0198840773809523,all,ITF Women,all,live_2251,,,
 published_only,holdout,LOCKS,isotonic,15,,,3,12.0,11,0.9090909090909092,11.0,1.1712252394070577,0.0673291355109536,all,Challenger,all,live_2251,,,
 published_only,holdout,LOCKS,isotonic,15,,,3,14.0,14,1.0,14.0,1.0860849239332098,0.0860849239332096,all,ITF Men,all,live_2251,,,
@@ -408,7 +408,7 @@ published_only,holdout,LOCKS,raw,5,,,2,3.0,3,1.0,3.0,1.1628787878787878,0.162878
 published_only,holdout,LOCKS,raw,5,,,4,9.0,9,1.0,9.0,1.078667431938432,0.0786674319384319,all,ITF Men,all,live_2251,,,
 published_only,holdout,LOCKS,raw,5,,,4,8.0,7,1.0,7.0,1.0749946428571429,0.0749946428571428,all,ITF Women,all,live_2251,,,
 published_only,holdout,LOCKS,raw,10,,,4,11.0,10,1.0,10.0,1.2274098124098125,0.2274098124098124,all,Challenger,all,live_2251,,,
-published_only,holdout,LOCKS,raw,10,,,4,12.0,12,0.9166666666666666,12.0,1.116639462842713,-2.7203823953806758e-05,all,ITF Men,all,live_2251,,,
+published_only,holdout,LOCKS,raw,10,,,4,12.0,12,0.9166666666666666,12.0,1.116639462842713,-2.720382395380676e-05,all,ITF Men,all,live_2251,,,
 published_only,holdout,LOCKS,raw,10,,,4,17.0,14,0.9285714285714286,14.0,1.1158841683673466,0.0240474336734693,all,ITF Women,all,live_2251,,,
 published_only,holdout,LOCKS,raw,15,,,3,11.0,10,0.9,10.0,1.1597763347763348,0.0454906204906204,all,Challenger,all,live_2251,,,
 published_only,holdout,LOCKS,raw,15,,,3,14.0,14,1.0,14.0,1.0860849239332098,0.0860849239332096,all,ITF Men,all,live_2251,,,
@@ -852,28 +852,28 @@ snapshot_selected,holdout,TOP,isotonic,3,,,4,12.0,11,0.5454545454545454,11.0,1.5
 snapshot_selected,holdout,TOP,isotonic,5,,,3,15.0,14,0.5,14.0,1.54638558137101,-0.2267922553636839,all,all,1.0,live_2251,,,
 snapshot_selected,holdout,TOP,raw,3,,,4,12.0,11,0.5454545454545454,11.0,1.546482081918082,-0.1553113553113553,all,all,1.0,live_2251,,,
 snapshot_selected,holdout,TOP,raw,5,,,3,15.0,14,0.5,14.0,1.54638558137101,-0.2267922553636839,all,all,1.0,live_2251,,,
-,holdout,aces,,3,0.3846,0.6923,13,,39,0.5385,,1.143,-0.4076,aces,,,retro,13.0,0.6296,0.8851
-,holdout,aces,,5,0.6,0.7692,13,,65,0.6923,,1.14,-0.2306,aces,,,retro,13.0,0.6274,0.8872
-,holdout,aces,,10,0.6,0.7308,13,,130,0.6692,,1.165,-0.242,aces,,,retro,13.0,0.6123,0.8705
-,holdout,aces,,15,0.5795,0.6923,13,,195,0.641,,1.196,-0.2677,aces,,,retro,13.0,0.6009,0.8567
-,holdout,aces,,20,0.5654,0.6731,13,,260,0.6269,,1.242,-0.2761,aces,,,retro,13.0,0.5841,0.8369
+,holdout,aces,,3,0.4615,0.7436,13,,39,0.6154,,1.128,-0.317,aces,,,retro,13.0,0.6302,0.8989
+,holdout,aces,,5,0.4769,0.7231,13,,65,0.6,,1.142,-0.3337,aces,,,retro,13.0,0.6241,0.8872
+,holdout,aces,,10,0.5615,0.6846,13,,130,0.6231,,1.169,-0.2952,aces,,,retro,13.0,0.6115,0.8688
+,holdout,aces,,15,0.5846,0.7077,13,,195,0.6513,,1.195,-0.2543,aces,,,retro,13.0,0.5983,0.8568
+,holdout,aces,,20,0.5538,0.6654,13,,260,0.6154,,1.26,-0.2826,aces,,,retro,13.0,0.5797,0.8267
 ,holdout,double_faults,,3,0.3333,0.3333,1,,3,0.3333,,1.078,-0.6657,double_faults,,,retro,1.0,0.8354,0.9356
 ,holdout,double_faults,,5,0.4,0.4,1,,5,0.4,,1.079,-0.5954,double_faults,,,retro,1.0,0.8159,0.9329
 ,holdout,double_faults,,10,0.4,0.4,1,,10,0.4,,1.066,-0.5817,double_faults,,,retro,1.0,0.7851,0.9411
 ,holdout,double_faults,,15,0.4,0.4,1,,15,0.4,,1.097,-0.5578,double_faults,,,retro,1.0,0.7634,0.9166
 ,holdout,double_faults,,20,0.5,0.5,1,,20,0.5,,1.103,-0.4439,double_faults,,,retro,1.0,0.7464,0.9111
-,train,aces,,3,0.4815,0.8889,9,,27,0.7037,,1.216,-0.141,aces,,,retro,9.0,0.7183,0.8438
-,train,aces,,5,0.4444,0.8667,9,,45,0.6667,,1.31,-0.128,aces,,,retro,9.0,0.6761,0.8039
-,train,aces,,10,0.464,0.7799,7,,83,0.6265,,1.464,-0.1613,aces,,,retro,9.0,0.6163,0.7619
-,train,aces,,15,0.4296,0.6947,7,,118,0.5678,,1.495,-0.2406,aces,,,retro,9.0,0.5686,0.7363
-,train,aces,,20,0.4246,0.6611,7,,153,0.5425,,1.555,-0.2495,aces,,,retro,9.0,0.5159,0.7072
-,holdout,aces+double_faults,,3,0.4872,0.7949,13,,39,0.641,,1.161,-0.2845,aces+double_faults,,,retro,13.0,0.6442,0.8747
-,holdout,aces+double_faults,,5,0.5231,0.7538,13,,65,0.6462,,1.144,-0.283,aces+double_faults,,,retro,13.0,0.6404,0.8844
-,holdout,aces+double_faults,,10,0.5692,0.7,13,,130,0.6385,,1.166,-0.2796,aces+double_faults,,,retro,13.0,0.6231,0.8749
-,holdout,aces+double_faults,,15,0.5641,0.7026,13,,195,0.6359,,1.19,-0.2735,aces+double_faults,,,retro,13.0,0.61,0.8608
-,holdout,aces+double_faults,,20,0.5538,0.6731,13,,260,0.6192,,1.235,-0.2855,aces+double_faults,,,retro,13.0,0.5937,0.8412
-,train,aces+double_faults,,3,0.4815,0.8889,9,,27,0.7037,,1.216,-0.141,aces+double_faults,,,retro,9.0,0.7183,0.8438
-,train,aces+double_faults,,5,0.4444,0.8667,9,,45,0.6667,,1.31,-0.128,aces+double_faults,,,retro,9.0,0.6761,0.8039
-,train,aces+double_faults,,10,0.464,0.7799,7,,83,0.6265,,1.464,-0.1613,aces+double_faults,,,retro,9.0,0.6163,0.7619
-,train,aces+double_faults,,15,0.4296,0.6947,7,,118,0.5678,,1.495,-0.2406,aces+double_faults,,,retro,9.0,0.5686,0.7363
-,train,aces+double_faults,,20,0.4246,0.6611,7,,153,0.5425,,1.555,-0.2495,aces+double_faults,,,retro,9.0,0.5159,0.7072
+,train,aces,,3,0.3704,0.8519,9,,27,0.6296,,1.454,-0.0462,aces,,,retro,9.0,0.7353,0.7468
+,train,aces,,5,0.4,0.8444,9,,45,0.6222,,1.424,-0.0895,aces,,,retro,9.0,0.6969,0.7544
+,train,aces,,10,0.4045,0.7528,7,,88,0.5795,,1.566,-0.1329,aces,,,retro,9.0,0.6098,0.7218
+,train,aces,,15,0.4188,0.7132,7,,123,0.5691,,1.58,-0.1545,aces,,,retro,9.0,0.573,0.7028
+,train,aces,,20,0.4082,0.6272,7,,158,0.5253,,1.621,-0.2121,aces,,,retro,9.0,0.5265,0.6818
+,holdout,aces+double_faults,,3,0.3846,0.7179,13,,39,0.5641,,1.132,-0.3937,aces+double_faults,,,retro,13.0,0.6448,0.8923
+,holdout,aces+double_faults,,5,0.4923,0.7077,13,,65,0.6,,1.13,-0.3475,aces+double_faults,,,retro,13.0,0.6372,0.8923
+,holdout,aces+double_faults,,10,0.5308,0.6692,13,,130,0.6,,1.163,-0.3262,aces+double_faults,,,retro,13.0,0.6223,0.8755
+,holdout,aces+double_faults,,15,0.5487,0.6821,13,,195,0.6205,,1.195,-0.2916,aces+double_faults,,,retro,13.0,0.6075,0.8585
+,holdout,aces+double_faults,,20,0.5423,0.6538,13,,260,0.6038,,1.25,-0.2969,aces+double_faults,,,retro,13.0,0.5893,0.8332
+,train,aces+double_faults,,3,0.3704,0.8519,9,,27,0.6296,,1.454,-0.0462,aces+double_faults,,,retro,9.0,0.7353,0.7468
+,train,aces+double_faults,,5,0.4,0.8444,9,,45,0.6222,,1.424,-0.0895,aces+double_faults,,,retro,9.0,0.6969,0.7544
+,train,aces+double_faults,,10,0.4045,0.7528,7,,88,0.5795,,1.566,-0.1329,aces+double_faults,,,retro,9.0,0.6098,0.7218
+,train,aces+double_faults,,15,0.4188,0.7132,7,,123,0.5691,,1.58,-0.1545,aces+double_faults,,,retro,9.0,0.573,0.7028
+,train,aces+double_faults,,20,0.4082,0.6272,7,,158,0.5253,,1.621,-0.2121,aces+double_faults,,,retro,9.0,0.5265,0.6818

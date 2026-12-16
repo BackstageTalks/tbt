@@ -78,31 +78,60 @@ def load_history(paths):
     return rows
 
 
+def full(name: str) -> str:
+    s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z ]", " ", s).split())
+
+
+def parse_threshold(outcome):
+    """Milestone 'N+ Aces' / 'N+ Double Faults', or 'Over' with point X.5 -> N = X + 0.5."""
+    m = re.match(r"\s*(\d+)\+", str(outcome.get("name") or ""))
+    if m:
+        return int(m.group(1))
+    if str(outcome.get("name") or "").lower() == "over" and outcome.get("point") is not None:
+        pt = float(outcome["point"])
+        return int(math.floor(pt)) + 1
+    return None
+
+
 def load_lines(root):
+    """One record per (event, full player name, market, threshold); each price observation keeps
+    its own timestamp so pooling can be restricted to quotes captured before the cutoff."""
     out = {}
     for path in sorted(glob.glob(os.path.join(root, "*", "propline-*.json"))):
         doc = json.load(open(path))
+        seen = set()
         for ev in doc.get("observed_prematch_priced_events", []) + doc.get("events_in_target_window", []):
+            if ev["event_id"] in seen:
+                continue
+            seen.add(ev["event_id"])
             cap = datetime.fromisoformat(ev["captured_at"])
             sched = datetime.fromisoformat(ev["scheduled_at"])
             raw = ev.get("provider_raw_event") or {}
+            players = [full(raw.get("home_team")), full(raw.get("away_team"))]
+            ambiguous = norm(players[0]) == norm(players[1])
             for bm in raw.get("bookmakers", []):
                 for mk in bm.get("markets", []):
                     market = MARKETS.get(mk.get("key"))
-                    if not market or mk.get("line_type") != "milestone":
+                    if not market:
                         continue
+                    when = mk.get("last_update") or bm.get("last_update")
+                    when = datetime.fromisoformat(when.replace("Z", "+00:00")) if when else cap
                     for oc in mk.get("outcomes", []):
-                        m = re.match(r"(\d+)\+", str(oc.get("name")))
-                        if not m or oc.get("price") is None:
+                        thr = parse_threshold(oc)
+                        if thr is None or oc.get("price") is None:
                             continue
-                        key = (ev["event_id"], norm(oc.get("description")), market, int(m.group(1)))
-                        rec = out.setdefault(key, {"event_id": ev["event_id"], "player": norm(oc.get("description")),
-                                                   "players": [norm(p) for p in ev.get("players", [])] or
-                                                   [norm(raw.get("home_team")), norm(raw.get("away_team"))],
-                                                   "market": market, "threshold": int(m.group(1)),
-                                                   "scheduled_at": sched, "odds": [], "captured_at": cap})
-                        rec["odds"].append(american(float(oc["price"])))
-                        rec["captured_at"] = min(rec["captured_at"], cap)
+                        who = full(oc.get("description"))
+                        if who not in players:
+                            continue
+                        key = (ev["event_id"], who, market, thr)
+                        rec = out.setdefault(key, {"event_id": ev["event_id"], "player": who, "players": players,
+                                                   "ambiguous": ambiguous, "market": market, "threshold": thr,
+                                                   "scheduled_at": sched, "obs": []})
+                        try:
+                            rec["obs"].append((min(when, cap), american(float(oc["price"]))))
+                        except (ValueError, ZeroDivisionError):
+                            continue
     return list(out.values())
 
 
@@ -135,16 +164,21 @@ def main():
         cut = cutoff_for(day)
         idx, base, _ = _history_index(history, cut)
         for l in (x for x in lines if betting_day(x["scheduled_at"]) == day):
-            if l["captured_at"] > cut:
+            pre = [o for t, o in l["obs"] if t <= cut]
+            if not pre:
                 late += 1
                 continue
-            pair = set(l["players"])
-            match = next((m for d in (day, day - timedelta(days=1), day + timedelta(days=1))
-                          for m in by_day_names.get(d, []) if {m.n1, m.n2} == pair), None)
-            if not match or l["player"] not in pair:
+            if l["ambiguous"]:
                 unmatched += 1
                 continue
-            p1 = l["player"] == match.n1
+            pair = {norm(x) for x in l["players"]}
+            hits = [m for d in (day, day - timedelta(days=1), day + timedelta(days=1))
+                    for m in by_day_names.get(d, []) if {m.n1, m.n2} == pair]
+            if len(hits) != 1:
+                unmatched += 1
+                continue
+            match = hits[0]
+            p1 = norm(l["player"]) == match.n1
             pid, oid = (match.player1_id, match.player2_id) if p1 else (match.player2_id, match.player1_id)
             proj = _projection(pid, oid, l["market"], idx, base[l["market"]], cut,
                                surface=str(match.surface or "unknown").lower(), best_of=match.best_of)
@@ -155,7 +189,7 @@ def main():
             if val is None or (isinstance(val, float) and math.isnan(val)):
                 stats_missing += 1
                 continue
-            odds = sorted(l["odds"])[len(l["odds"]) // 2]
+            odds = sorted(pre)[len(pre) // 2]
             cands.append({"day": day, "market": l["market"], "p_raw": p_over(proj, l["market"], l["threshold"]),
                           "odds": odds, "hit": int(float(val) >= l["threshold"]), "has_odds": 1})
 
@@ -174,9 +208,13 @@ def main():
         for n in NS:
             picks = g0.sort_values("p", ascending=False).groupby("day").head(n)
             full = picks.groupby("day").size()
-            daily = picks.groupby("day").hit.mean()
+            per_day = list(picks.groupby("day").hit.agg(["sum", "count"]).itertuples(index=False))
             rng = random.Random(7)
-            boots = sorted(sum(rng.choice(list(daily)) for _ in daily) / len(daily) for _ in range(500)) if len(daily) else [float("nan")]
+            boots = []
+            for _ in range(500):
+                draw = [rng.choice(per_day) for _ in per_day]
+                boots.append(sum(d[0] for d in draw) / sum(d[1] for d in draw))
+            boots = sorted(boots) if per_day else [float("nan")] * 500
             curve.append({"source": "retro", "split": split, "category": cat, "market": cat, "N": n,
                           "n_days": int((full >= n).sum()), "days_total": int(len(full)), "n_picks": len(picks),
                           "hit_rate": round(picks.hit.mean(), 4) if len(picks) else None,
