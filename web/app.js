@@ -11086,7 +11086,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     try{
       // Consume the one-shot boot prefetch; later refreshes request fresh data.
       const pendingFeed=bootPrefetchedFeed;bootPrefetchedFeed=null;
-      const feed=(await (pendingFeed||BlinqAuth.feed()))||{};markBootTiming('Feed prevzatý');bootTimingProbe?.addBackendStages(feed?.__blinq_feed_stage_ms);bootTimingProbe?.addSizes?.(feed?.__blinq_feed_size_kb);if(generation!==feedGeneration)return;
+      const feed=(await (pendingFeed||BlinqAuth.feed()))||{};markBootTiming('Feed prevzatý');if(generation!==feedGeneration)return;bootTimingProbe?.addBackendStages(feed?.__blinq_feed_stage_ms);bootTimingProbe?.addSizes?.(feed?.__blinq_feed_size_kb);bootTimingProbe?.addSources(feed);
       const feedSignature=feedVisualSignature(feed),day=bratislavaBettingDayKey(Date.now(),6);
       const preparing=feed.morning_offer_preparing===true,statusChanged=Boolean(state.morningOfferPreparing)!==preparing;
       state.morningOfferPreparing=preparing;
@@ -11365,21 +11365,32 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       mark(label){marks.push([label,Math.round(performance.now())]);},
       addSizes(rows){
         if(!Array.isArray(rows))return;
-        this.sizes=rows.slice(0,10).filter(r=>Array.isArray(r)&&typeof r[0]==='string'&&/^[A-Za-z0-9_]{1,40}$/.test(r[0])&&Number.isFinite(r[1])).map(([k,v])=>k+': '+v+' kB');
+        this.sizes=rows.slice(0,10).filter(r=>Array.isArray(r)&&['results','upcoming','board_results','board_upcoming','daily_picks','prime_picks','top200_picks','top_daily_picks','value_picks','ace_picks','sg_picks','doubles_picks','performance','performance_windows','performance_subgroups','match_statuses','entitlements','betting_performance','performance_window_summary'].includes(r[0])&&Number.isFinite(r[1])).map(([k,v])=>k+': '+v+' kB');
+      },
+      addSources(feed){
+        const spans=feed?.__blinq_feed_source_ms;
+        this.sources=spans && typeof spans==='object' ? ['archive','statuses','exclusions','ui','merge_settled_results'].map(name=>{
+          const ms=spans[name];
+          const duration=Number.isFinite(ms)&&ms>=0 ? ms+' ms' : 'nedostupné';
+          const failed=Array.isArray(feed.__blinq_feed_source_errors)&&feed.__blinq_feed_source_errors.includes(name);
+          return name+': '+duration+(failed?' (chyba)':'');
+        }).join('\n') : 'nedostupné';
+        if(spans && typeof feed.__blinq_first_verified_feed==='boolean')this.sources+='\nPrvý overený feed v procese: '+(feed.__blinq_first_verified_feed?'áno':'nie');
       },
       addBackendStages(stages){
+        backend.length=0;
         if(!Array.isArray(stages))return;
         stages.slice(0,16).forEach(item=>{
           if(!Array.isArray(item)||item.length!==2)return;
           const [name,value]=item;
-          if(typeof name==='string'&&/^[a-z_]{2,32}$/.test(name)&&Number.isFinite(value)&&value>=0){
+          if(['auth_verified','account_profile','account_public','issued_feed','aces_projection','support_reads','access_filter','project_groups','results_categories','results_member','results_issued','kpi_cards','results_kpis','clv_complete'].includes(name)&&Number.isFinite(value)&&value>=0){
             backend.push([name,Math.round(value)]);
           }
         });
       },
       report(){
         const navigation=performance.getEntriesByType('navigation')[0];
-        const phases=marks.map(([label,ms])=>`${label}: ${ms} ms`);
+        const phases=['Zdrojové časy: '+(this.sources||'nedostupné')].concat(marks.map(([label,ms])=>`${label}: ${ms} ms`));
         if(Array.isArray(this.sizes)&&this.sizes.length)phases.push('Najväčšie časti feedu: '+this.sizes.join(', '));
         if(navigation)phases.unshift(`DOM pripravený: ${Math.round(navigation.domContentLoadedEventEnd)} ms`);
         // Resource Timing is same-origin, read-only, and omits tokens/account
@@ -11427,7 +11438,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         }
         const steps=backend.map(([name,total],index)=>({
           name,total,delta:total-(index?backend[index-1][1]:0)
-        })).sort((a,b)=>b.delta-a.delta).slice(0,6);
+        }));
         const server=backend.length?'SERVER FEED: '+backend[backend.length-1][1]+' ms\n'+
           steps.map(x=>x.name+': +'+x.delta+' ms').join('\n')+'\n\n':'';
         const message='BlinQ – diagnostika načítania\n\n'+server+phases.join('\n')+'\n\nPošli snímku tejto diagnostiky.';

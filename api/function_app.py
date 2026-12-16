@@ -1773,7 +1773,10 @@ def _member_result_rules_cached(runtime_ui):
 # Counts all verified feed-builder entries, including untraced requests.
 _FEED_ENTRY_LOCK = Lock()
 _feed_seen = False
-_FEED_MODULE_STARTED = time.monotonic()
+def _source_trace_allowed(user):
+    approved = os.environ.get("BLINQ_FEED_DIAGNOSTIC_UIDS", "")
+    return bool(user.get("id")) and user["id"] in {uid.strip() for uid in approved.split(",") if uid.strip()}
+
 
 
 def _first_verified_feed_entry():
@@ -1950,7 +1953,7 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
         if not bool(user.get("email_verified", False)):
             return response({"error": "email_not_verified"}, 403)
         first_feed = _first_verified_feed_entry()
-        source_spans = {} if trace_requested else None
+        source_spans = {} if trace_requested and _source_trace_allowed(user) else None
         trace_stage("auth_verified")
         # Only verified members start these independent read-only Azure reads.
         # Profile/account work overlaps publication authority and support I/O.
@@ -1976,17 +1979,19 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             trace_stage("aces_projection")
             support_reads = overlays_future.result()
             trace_stage("support_reads")
+        merge_failed = False
         try:
             # Metadata is read-only until the entitlement gate detaches the
             # authorized rows. Archive publications/outcomes remain detached.
             archive = _feed_support_value(support_reads, "archive")
-            merge_started = time.perf_counter() if trace_requested else None
+            merge_started = time.perf_counter() if source_spans is not None else None
             try:
                 source_feed = merge_settled_results(source_feed, archive, borrow_metadata=True)
             finally:
                 if merge_started is not None:
                     source_spans["merge_settled_results"] = round((time.perf_counter() - merge_started) * 1000, 2)
         except AdminStorageUnavailable:
+            merge_failed = source_spans is not None and "merge_settled_results" in source_spans
             # An archive outage cannot grant access or invent outcomes. The
             # immutable issued feed remains available, but health is explicit.
             logging.exception("Durable Results archive read unavailable")
@@ -2142,9 +2147,14 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
                 data["clv_history_unavailable"] = True
             trace_stage("clv_complete")
         if trace_started is not None:
-            data["__blinq_feed_source_ms"] = source_spans
-            data["__blinq_first_verified_feed"] = first_feed
-            data["__blinq_feed_module_age_ms"] = round((time.monotonic() - _FEED_MODULE_STARTED) * 1000)
+            if source_spans is not None:
+                data["__blinq_feed_source_ms"] = source_spans
+                failed = [name for name in ("archive", "statuses", "exclusions", "ui")
+                          if name in support_reads and support_reads[name][1] is not None]
+                if merge_failed:
+                    failed.append("merge_settled_results")
+                data["__blinq_feed_source_errors"] = failed
+                data["__blinq_first_verified_feed"] = first_feed
             data["__blinq_feed_stage_ms"] = trace_marks
             # Traced requests only: largest top-level feed keys (kB), no values.
             try:
