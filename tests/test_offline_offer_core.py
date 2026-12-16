@@ -126,3 +126,48 @@ def test_runtime_tab_override(bundle):
     assert actual["prime_picks"] == expected["prime_picks"]
     assert len(actual["prime_picks"]) == 2
     assert received == permissions
+
+
+@pytest.mark.parametrize("plan,random_pro", [("rookie", False), ("pro", False), ("pro", True)])
+def test_independent_daily_allocations(tmp_path, plan, random_pro):
+    from test_server_entitlements import _stable_random_cfg
+    from tbt.services.entitlements import _row_access_key
+
+    now = datetime(2026, 12, 16, 10, tzinfo=timezone.utc)
+    account = {"status": "active", "plan": plan, "id": "synthetic-member"}
+    cfg = _stable_random_cfg("pro", 3) if random_pro else None
+
+    def allocate(payload, prior):
+        return build_daily_access_state(
+            account, payload, cfg, now=now, existing_day=prior.get("day", ""),
+            existing_allocations=prior.get("sections"),
+        )[0]
+
+    full_state, core_state = {}, {}
+    for count in (1, 8):
+        full = feed(count)
+        full["results"] = [{"synthetic_history": True}]
+        source = tmp_path / "source.json"
+        source.write_bytes(tool.encode(full))
+        directory = tmp_path / str(count)
+        pin = tool.build(source, directory)
+        core = json.loads((directory / tool.CORE).read_bytes())
+        assert "results" not in core
+        prior_keys = core_state.get("sections", {}).get("prime", [])
+        full_state = allocate(full, full_state)
+        core_state = allocate(core, core_state)
+        assert core_state == full_state
+        actual, _ = tool.read_offer(directory, pin, account | {
+            "_daily_allocations": core_state["sections"]}, cfg)
+        expected, _ = filter_feed_for_access(full, account | {
+            "_daily_allocations": full_state["sections"]}, cfg)
+        assert actual == {key: expected[key] for key in tool.CARD_FIELDS}
+        if plan == "rookie" or random_pro:
+            keys = core_state["sections"]["prime"]
+            assert keys[:len(prior_keys)] == prior_keys
+            assert len(keys) == (min(count, 3) if random_pro else 1)
+            assert set(keys) == {_row_access_key(row) for row in actual["prime_picks"]}
+            # An independently allocated disjoint pool must award different IDs.
+            alternative = dict(core, prime_picks=[dict(r, event_id="alt-" + r["event_id"])
+                                                  for r in core["prime_picks"]])
+            assert set(allocate(alternative, {})["sections"]["prime"]).isdisjoint(keys)
