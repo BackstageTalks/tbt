@@ -50,6 +50,23 @@ def main():
               return {count:multi.length,expected:top.length+prime.length,checkboxes:html.includes('data-result-category')};
             }""")
             assert combined['count']==combined['expected'] and combined['checkboxes'],combined
+            options=page.evaluate('''() => {
+              const t=memberTest;
+              t.state.feed.account={is_admin:true,role:'admin',plan:'admin',status:'active'};
+              const host=document.createElement('div');
+              host.innerHTML=t.renderResultsFilters();
+              return [...host.querySelectorAll('input[name=resultsMembership]')].map(input=>{
+                t.state.resultsFilters.membership=input.value;
+                host.innerHTML=t.renderResultsFilters();
+                const current=host.querySelector('input[name=resultsMembership]:checked');
+                const caption=host.querySelector('.results-mobile-filter-current').textContent;
+                return [current.value,current.parentElement.textContent.trim(),caption.split(' · ')[0]];
+              });
+            }''')
+            assert options[0][:2]==['','Všetky']
+            assert options[1:]==[[key,name,name] for key,name in [
+                ('rookie','Bronze'),('pro','Silver'),('elite','Gold'),
+                ('legend','Platinum'),('goat','Diamond')]]
             # Regression: "All published" is a category, not ALL membership.
             # A missing ELITE rules payload must never masquerade as 0-0.
             diagnostics=page.evaluate("""() => {
@@ -76,7 +93,7 @@ def main():
               const unavailable=t.renderResults();
               return {label,baseline,missing,record,ruledOut,unsettled,unavailable};
             }""")
-            assert 'ELITE' in diagnostics['label'],diagnostics
+            assert 'Gold' in diagnostics['label'],diagnostics
             assert diagnostics['baseline']==4,diagnostics
             assert 'Pravidlá' in diagnostics['missing'],diagnostics
             assert '>—<' in diagnostics['record'],diagnostics
