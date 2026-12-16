@@ -210,11 +210,34 @@ const feedRead=app.slice(app.indexOf('  async function loadFeed('),
 assert.ok(feedRead.includes('const keepResultsWork=skipUnchanged&&canKeepResultsPreloadOnFeedUpdate(feed,day)'),
   'automatic feed updates must use authorized snapshot matching');
 assert.ok(feedRead.includes('if(!keepResultsWork)cancelResultsPreload();'),
-  'do not cancel matching background archive stages');
-assert.ok(feedRead.includes('if(!keepResultsWork&&state.feed?.results_stale_ready)'),
-  'only changed Results revisions start the background revalidation');
-assert.ok(feedRead.includes('}else if(!keepResultsWork)scheduleResultsPreload(generation);'),
-  'do not reschedule the same staged background pipeline');
+  'do not cancel a matching authorized read');
+assert.ok(feedRead.includes('if(!keepResultsWork)scheduleResultsPreload(generation);'));
+assert.ok(!feedRead.includes('loadCompleteResults('),
+  'a changed feed on Predictions cannot schedule full archive hydration');
+
+function runPreload({stale=false, allow=true, switchRoute=false}={}){
+  const calls=[],timers=[];
+  const shell={hidden:false};
+  const context={state:{route:'predictions',feed:{results_boot_partial:true,results_stale_ready:stale}},
+    resultsAccessAllowed:()=>allow,$:()=>shell,document:{readyState:'complete'},window:{},
+    feedGeneration:4,resultsPreloadEpoch:0,resultsPreloadTimer:null,
+    resultsPreloadAfterLoad:null,resultsPreloadFlight:null,
+    setTimeout:(run,ms)=>{timers.push({run,ms});return timers.length;},
+    clearTimeout:()=>{},console,loadTodayResults:async()=>{calls.push('today');},
+    loadRecentResults:async()=>{calls.push('30');},
+    loadCompleteResults:async()=>{calls.push('all');}};
+  vm.createContext(context);
+  vm.runInContext(frontendHelper('cancelResultsPreload')+'\n'
+    +frontendHelper('scheduleResultsPreload')+'\nscheduleResultsPreload(4);',context);
+  assert.deepEqual(timers.map(t=>t.ms),allow?[5000]:[]);
+  if(switchRoute)context.state.route='bracket';
+  for(const timer of timers)timer.run();
+  return calls;
+}
+assert.deepEqual(runPreload(),['today']);
+assert.deepEqual(runPreload({stale:true}),['today']);
+assert.deepEqual(runPreload({allow:false}),[]);
+assert.deepEqual(runPreload({switchRoute:true}),[]);
 
 // Execute the real refresh function: UI configuration refresh must not render
 // before the refreshed feed is known, even if the configuration changed.
@@ -277,3 +300,43 @@ for(const [label,iso] of [['CET','2026-12-02T04:59:30Z'],['CEST','2026-07-02T03:
     assert.equal(timeouts.length,2,label+': boundary refresh re-arms for the next day');
   }
 }
+
+// A newer one-day response replaces a stale archive atomically. It must not
+// leave an old wide scope marked ready, or bless previous-day rows as today.
+(async()=>{
+  const start=app.indexOf('  async function loadTodayResults(');
+  const end=app.indexOf('\n  }\n',start);
+  assert.ok(start>=0&&end>start,'Today loader missing');
+  const staleRows=[{event_id:'old-today'},{event_id:'old-history'}];
+  const freshRows=[{event_id:'new-today'}];
+  const fetchCalls=[];
+  let finish;
+  const context={state:{route:'predictions',feed:{results:staleRows,results_boot_partial:true,
+    results_today_ready:true,results_recent_ready:true,results_stale_ready:true,
+    results_stale_full_ready:true}},resultsAccessAllowed:()=>true,
+    fullResultsFlight:null,recentResultsFlight:null,todayResultsFlight:null,
+    resultsLoadVersion:1,feedGeneration:2,todayResultsNonce:0,todayResultsError:'',
+    completeResultsSnapshot:'old',recentResultsSnapshot:'old',recentResultsDay:'old-day',
+    todayResultsSnapshot:'old',todayResultsDay:'old-day',
+    BlinqAuth:{resultsPage:(...args)=>{fetchCalls.push(args);return new Promise(r=>{finish=r;});}},
+    normalizeFeedAceOdds:()=>{},renderDashboardResultsPreview:()=>{},
+    bratislavaBettingDayKey:()=>{throw new Error('fixture must supply a server day');},
+  };
+  vm.createContext(context);
+  const loader=vm.runInContext(app.slice(start,end+5)+'\nloadTodayResults;',context);
+  const requests=[loader(),loader()];
+  assert.equal(context.state.feed.results,staleRows,'keep previous authorized rows until receipt');
+  assert.deepEqual(fetchCalls,[[0,500,'',1,'']]);
+  finish({scope_days:1,scope_day:'2026-12-05',page:0,limit:500,total:1,snapshot:'new',
+    results:freshRows,has_more:false});
+  await Promise.all(requests);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.state.feed)),{results:freshRows,results_boot_partial:true,
+    results_today_ready:true,results_recent_ready:false,results_stale_ready:false,
+    results_stale_full_ready:false});
+  assert.equal(context.todayResultsSnapshot,'new');
+  assert.equal(context.todayResultsDay,'2026-12-05');
+  assert.equal(context.completeResultsSnapshot,'');
+  assert.equal(context.recentResultsSnapshot,'');
+  await loader();
+  assert.equal(fetchCalls.length,1,'already loaded Today must not download again');
+})().catch(error=>{console.error(error);process.exitCode=1;});
