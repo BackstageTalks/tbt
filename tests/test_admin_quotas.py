@@ -190,3 +190,25 @@ def test_tennis_cards(table):
     assert cards(NOW + timedelta(days=2))["raptor"]["used"] is None
     with pytest.raises(ValueError):
         q.check_sample(samples["raptor"], "prop")
+
+def test_quality_closed_windows(table):
+    close = datetime.fromtimestamp((int(NOW.timestamp()) // q.AUDIT_SECONDS + 1) * q.AUDIT_SECONDS, timezone.utc)
+    def audit(at, pool):
+        return next(p["audit"] for p in q.report(at)["pools"] if p["id"] == pool)
+
+    for i in range(3):
+        at = NOW + timedelta(seconds=i)
+        sample = dict(at=int(at.timestamp()), status=200, limit=None, left=None)
+        samples = dict(prop=sample, pro=dict(sample, quality=[10, 10]),
+                       ash=dict(sample, quality=[4, 3]),
+                       gain=dict(at=sample["at"], calls=4, nonempty=None, fields=0))
+        q.accept(samples, at)
+        q.accept(samples, at)
+    assert audit(NOW, "pro")["grade"] is None
+    pro = audit(close, "pro")
+    assert (pro["grade"], pro["calls"], pro["nonempty"], pro["fields"]) == ("F", 12, None, 0)
+    assert audit(close, "ash")["grade"] == "B"
+    assert audit(close, "prop")["basis"] == "http"
+    assert audit(close, "prop")["samples"] == 3
+    assert audit(close, "tdbBT")["grade"] is None
+    assert audit(close + timedelta(hours=72), "pro")["grade"] is None
