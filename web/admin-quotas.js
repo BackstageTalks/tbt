@@ -20,12 +20,14 @@ blinq-quotas label{flex:1 1 124px;min-width:0}
 blinq-quotas :is(select,input){display:block;width:100%;height:39px;border:1px solid #ffffff30;color:inherit;background:#10251c;border-radius:9px;padding:6px;box-sizing:border-box;color-scheme:dark;font:inherit}
 blinq-quotas form{margin-top:12px;border-top:1px solid #ffffff19;padding-top:12px}
 blinq-quotas [hidden]{display:none!important}
+blinq-quotas .q-audit{margin:12px 0;padding:10px 12px;border-radius:12px;background:#80e7a00d;border-left:3px solid #87d69360}
 blinq-quotas .q-note{color:#ffd084}
 blinq-quotas time{font-weight:700;color:#9be9ac;font-variant-numeric:tabular-nums}
 @media(max-width:620px){blinq-quotas article{padding:12px}blinq-quotas .q-stats{grid-template-columns:1fr 1fr}blinq-quotas .q-fields button{width:100%}}
 </style>
 <div class="q-top"><strong>API · Čerpanie kvót</strong><button class="btn" type="button">Obnoviť údaje</button></div>
 <small>Aktualizácia každých 60 s · Nastavenie obnovy slúži iba na prehľad. Počítadlá a limity ostávajú bez zmeny.</small>
+<details><summary>Ako čítať známky za 72 hodín</summary>Prínos pre CDB meriame počtom nových hodnôt na volanie. A od 1, B od 0,5, C od 0,1, D nad 0, F pri nule. Pri odpovediach a HTTP vzorkách sú hranice 90 %, 75 %, 50 %, nad 0 % a 0 %. Tieto známky nepreukazujú zápis do CDB. Na známku treba aspoň tri volania alebo vzorky.</details>
 <div role="status">Načítavam údaje…</div><div class="q-list"></div>`;
 const formHtml = `
 <div class="q-summary"></div>
@@ -65,6 +67,35 @@ function preview(card,period,kind){
     out.append(warn);
   }
 }
+
+function renderAudit(box,a){
+  const area=document.createElement('section');
+  area.className='q-audit';
+  const heading=document.createElement('strong');
+  const line=document.createElement('div');
+  const period=document.createElement('small');
+  area.append(heading,line,period);
+  box.append(area);
+  heading.textContent='Kvalita zberu · bez hodnotenia';
+  if(!a || !Number.isFinite(Date.parse(a.end))){
+    line.textContent='Čakáme na prvý audit.';
+    return;
+  }
+  const cdb=a.basis==='cdb', http=a.basis==='http';
+  const label=cdb?'Prínos pre CDB':http?'Úspešnosť HTTP':'Neprázdne odpovede';
+  if(a.grade){
+    heading.textContent=label+' · '+a.grade;
+    heading.style.color=['A','B'].includes(a.grade)?'#9be9ac':'#ffd084';
+  }
+  const parts=[];
+  if(a.calls!=null)parts.push(format(a.calls)+' volaní');
+  if(a.fields!=null)parts.push(format(a.fields)+' nových hodnôt v CDB');
+  if(a.nonempty!=null)parts.push(format(a.nonempty)+' neprázdnych odpovedí');
+  if(http)parts.push('Úspešné vzorky HTTP '+format(a.success)+' z '+format(a.samples));
+  if(!cdb && parts.length)parts.push('prínos pre CDB neoverený');
+  line.textContent=parts.join(' · ') || 'Za toto obdobie chýbajú merania.';
+  period.textContent=stamp(a.start,'Europe/Bratislava')+' – '+stamp(a.end,'Europe/Bratislava')+' · Bratislava';
+}
 function summary(card,p){
   const expanded=card.querySelector('details')?.open;
   const g=p.guard, percent=p.plan && p.used!=null ? p.used*100/p.plan:null;
@@ -87,6 +118,7 @@ function summary(card,p){
   else if(p.reset)box.querySelector('.q-period').textContent='Obnova podľa hlavičky · '+clocks(p.reset);
   else if(p.period)box.querySelector('.q-period').textContent='Nastavené obdobie · '+stamp(p.period.start)+' – '+stamp(p.period.end)+' UTC';
   if(p.policy)box.querySelector('.q-guard').textContent=p.policy;
+  renderAudit(box,p.audit);
   if(p.efficiency){
     const detail=document.createElement('details'), title=document.createElement('summary');
     title.textContent='Efektivita API';
