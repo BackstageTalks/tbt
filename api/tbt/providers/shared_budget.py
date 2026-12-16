@@ -17,7 +17,7 @@ import time
 from typing import Any
 from .budget import RequestBudgetExceeded
 from .quota_clock import (
-    BRATISLAVA, NIGHT_HISTORY_CAP, PROVIDER_BUDGET_WINDOW, PROVIDER_RESET_UTC,
+    BRATISLAVA, DAYTIME_PROTECTED_REQUESTS, NIGHT_HISTORY_CAP, PROVIDER_BUDGET_WINDOW, PROVIDER_RESET_UTC,
     ROLLOVER_STOP_BEFORE, daytime_collection_ceiling, history_window, next_provider_reset, provider_day_start,
     rollover_pause, rollover_pause_message,
 )
@@ -226,6 +226,9 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
             # The same ETag transaction guards every history caller, including
             # ITF, retries and separate workflow invocations in this provider day.
             raise SharedBudgetExhausted("Night history allocation exhausted")
+        if phase == "night" and before["global_remaining"] - requested < DAYTIME_PROTECTED_REQUESTS:
+            # Other purposes may already have spent tonight; still leave the day its share.
+            raise SharedBudgetExhausted("Night history must leave the daytime allocation")
     if (before["global_remaining"] < requested
             or before["remaining"][purpose] < requested):
         raise SharedBudgetExhausted("Shared Tennis API budget exhausted")

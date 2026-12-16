@@ -177,15 +177,29 @@ def test_night_history_same_provider_day_cap_including_after_midnight():
     first = datetime(2026, 12, 5, 22, 30, tzinfo=utc)
     midnight = datetime(2026, 12, 6, 0, 0, tzinfo=utc)
     ledger, _ = shared_budget.calculate(None, "history", 3000, now=first)
-    ledger, usage = shared_budget.calculate(ledger, "history", 2000, now=midnight)
-    assert usage["spent"]["history"] == 5000
-    assert usage["global_remaining"] == 9500
+    for amount in (3000, 3000, 1000):
+        ledger, usage = shared_budget.calculate(ledger, "history", amount, now=midnight)
+    assert usage["spent"]["history"] == 10000
+    assert usage["global_remaining"] == 4500
     with pytest.raises(shared_budget.SharedBudgetExhausted, match="Night history allocation"):
         shared_budget.calculate(ledger, "history", 1, now=midnight)
     _, daytime = shared_budget.calculate(
         ledger, "history", 1, now=midnight.replace(hour=5),
     )
-    assert daytime["spent"]["history"] == 5001
+    assert daytime["spent"]["history"] == 10001
+
+
+def test_night_history_leaves_daytime_share_after_other_spending():
+    night = datetime(2026, 12, 6, 0, 0, tzinfo=timezone.utc)
+    ledger, _ = shared_budget.calculate(None, "refresh", 700, now=night)
+    for amount in (3000, 3000, 3000, 300):
+        ledger, usage = shared_budget.calculate(ledger, "history", amount, now=night)
+    assert usage["global_remaining"] == 4500
+    for purpose in ("history", "itf"):
+        with pytest.raises(shared_budget.SharedBudgetExhausted, match="daytime allocation"):
+            shared_budget.calculate(ledger, purpose, 1, now=night)
+    # Predictions are never limited by the night history floor.
+    shared_budget.calculate(ledger, "refresh", 1, now=night)
 
 
 def test_corrupt_ledger_and_bad_request_fail_closed():
@@ -1036,10 +1050,11 @@ def test_itf_limit_preserves_headroom_for_atp_wta_and_refresh():
     assert shared_budget.calculate(ledger, "history", now=NOW)[1]["itf_spent"] == 1000
     night = datetime(2026, 12, 6, 23, tzinfo=timezone.utc)
     ledger, _ = shared_budget.calculate(None, "history", 3000, now=night)
-    ledger, _ = shared_budget.calculate(ledger, "history", 2000, now=night)
+    for amount in (3000, 3000, 1000):
+        ledger, _ = shared_budget.calculate(ledger, "history", amount, now=night)
     with pytest.raises(shared_budget.SharedBudgetExhausted, match="Night"):
         shared_budget.calculate(ledger, "history", now=night)
-    assert shared_budget.calculate(ledger, "refresh", now=night)[1]["global_remaining"] == 9499
+    assert shared_budget.calculate(ledger, "refresh", now=night)[1]["global_remaining"] == 4499
 
 
 def test_auto_provider_429_stops_with_one_paid_attempt(monkeypatch):

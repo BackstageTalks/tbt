@@ -148,7 +148,9 @@ def test_real_guard_expires_a_busy_writer_before_the_next_day(monkeypatch, capsy
     ("12:01", "12:02", 4500, 1000, "extras", "450", "2026-11-30T22:07:00+00:00"),
     ("14:01", "14:02", 4600, 2000, "statistics", "5000", "2026-11-30T22:07:00+00:00"),
     ("14:01", "14:02", 14250, 4000, "statistics", "250", "2026-11-30T22:07:00+00:00"),
-    ("22:31", "22:32", 130, 100, "statistics", "4900", "2026-12-01T03:00:00+00:00"),
+    ("22:31", "22:32", 130, 100, "statistics", "5000", "2026-12-01T03:00:00+00:00"),
+    ("22:31", "22:32", 8130, 8100, "statistics", "1870", "2026-12-01T03:00:00+00:00"),
+    ("22:31", "22:32", 9000, 8100, "statistics", "1000", "2026-12-01T03:00:00+00:00"),
 ])
 def test_real_guard_dispatches_only_with_phase_limits(
     monkeypatch, created, current, spent, history_spent, mode, cap, cutoff,
@@ -179,7 +181,7 @@ def test_real_guard_closes_daytime_until_receipt_and_rechecks_after_writer(monke
     assert not any(url.endswith("/dispatches") for url, _ in seen)
 
 
-def test_real_guard_no_new_night_dispatch_when_already_at_5000_cap(monkeypatch):
+def test_real_guard_no_new_night_dispatch_when_already_at_cap(monkeypatch):
     seen = run_guard(monkeypatch, created=at("22:30"), current=at("22:31"),
-                     spent=5400, history_spent=5000)
+                     spent=10000, history_spent=10000)
     assert not any(url.endswith("/dispatches") for url, _ in seen)
