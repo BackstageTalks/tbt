@@ -1,0 +1,208 @@
+"""#2251 retro backtest: aces / double-fault player milestone markets.
+
+Read-only. No API calls, no CDB writes.
+
+Inputs
+  --history  history-2025.parquet history-2026.parquet (tbt-data release tbt-data-v1)
+  --propline tbt-data/research/propline-evening-odds (evening captures ~22:00 day before)
+Method
+  * candidate = PropLine player milestone "N+ Aces/Double Faults" (over N-0.5), captured
+    before 06:01 Europe/Bratislava of the match betting day (evening capture of D-1).
+  * projection = production ace_selection._history_index + _projection on CDB history
+    strictly before the betting-day cutoff (point in time).
+  * p_raw = P(count >= N) with normal approximation using production predictive variance
+    (max(floor, var, estimate * poisson_scale)), continuity corrected.
+  * outcome from CDB stats p{1,2}_aces / p{1,2}_double_faults; missing -> missing_stats (dropped).
+  * walk-forward isotonic (production _pav_points) per market on strictly earlier days
+    (min 200 samples, else raw); one ranking per day; top N.
+Outputs CSV rows appended with source=retro.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import math
+import os
+import random
+import re
+import sys
+import unicodedata
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "api"))
+from tbt.services.ace_selection import _history_index, _projection, _pav_points, _mapped_probability  # noqa: E402
+
+BTS = ZoneInfo("Europe/Bratislava")
+MARKETS = {"player_aces": "aces", "player_double_faults": "double_faults"}
+NS = (3, 5, 10, 15, 20)
+
+
+def norm(name: str) -> str:
+    s = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z ]", " ", s).split()[-1] if s.strip() else ""
+
+
+def betting_day(ts: datetime):
+    local = ts.astimezone(BTS)
+    return (local - timedelta(hours=6)).date()
+
+
+def cutoff_for(day) -> datetime:
+    return datetime(day.year, day.month, day.day, 6, 1, tzinfo=BTS).astimezone(timezone.utc)
+
+
+def american(price: float) -> float:
+    return 1 + (price / 100.0 if price > 0 else 100.0 / -price)
+
+
+def load_history(paths):
+    df = pd.concat([pd.read_parquet(p) for p in paths], ignore_index=True)
+    rows = []
+    for r in df.itertuples(index=False):
+        try:
+            stats = json.loads(r.stats_json) if isinstance(r.stats_json, str) else (r.stats_json or {})
+        except ValueError:
+            stats = {}
+        rows.append(SimpleNamespace(
+            match_id=str(r.match_id), scheduled_at=r.scheduled_at.to_pydatetime(), status=r.status,
+            stats=stats, surface=r.surface, best_of=int(r.best_of) if pd.notna(r.best_of) else None,
+            player1_id=str(r.player1_id), player2_id=str(r.player2_id),
+            n1=norm(r.player1_name), n2=norm(r.player2_name)))
+    rows.sort(key=lambda m: m.scheduled_at)
+    return rows
+
+
+def load_lines(root):
+    out = {}
+    for path in sorted(glob.glob(os.path.join(root, "*", "propline-*.json"))):
+        doc = json.load(open(path))
+        for ev in doc.get("observed_prematch_priced_events", []) + doc.get("events_in_target_window", []):
+            cap = datetime.fromisoformat(ev["captured_at"])
+            sched = datetime.fromisoformat(ev["scheduled_at"])
+            raw = ev.get("provider_raw_event") or {}
+            for bm in raw.get("bookmakers", []):
+                for mk in bm.get("markets", []):
+                    market = MARKETS.get(mk.get("key"))
+                    if not market or mk.get("line_type") != "milestone":
+                        continue
+                    for oc in mk.get("outcomes", []):
+                        m = re.match(r"(\d+)\+", str(oc.get("name")))
+                        if not m or oc.get("price") is None:
+                            continue
+                        key = (ev["event_id"], norm(oc.get("description")), market, int(m.group(1)))
+                        rec = out.setdefault(key, {"event_id": ev["event_id"], "player": norm(oc.get("description")),
+                                                   "players": [norm(p) for p in ev.get("players", [])] or
+                                                   [norm(raw.get("home_team")), norm(raw.get("away_team"))],
+                                                   "market": market, "threshold": int(m.group(1)),
+                                                   "scheduled_at": sched, "odds": [], "captured_at": cap})
+                        rec["odds"].append(american(float(oc["price"])))
+                        rec["captured_at"] = min(rec["captured_at"], cap)
+    return list(out.values())
+
+
+def p_over(proj, market, threshold):
+    est = float(proj["estimate"])
+    floor = 1.20 ** 2 if market == "aces" else 0.95 ** 2
+    scale = 0.90 if market == "aces" else 1.10
+    sd = math.sqrt(max(floor, float(proj.get("variance") or 0.0), max(0.0, est) * scale))
+    z = (threshold - 0.5 - est) / sd
+    return 1.0 - 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--history", nargs="+", required=True)
+    ap.add_argument("--propline", required=True)
+    ap.add_argument("--out-dir", default="reports")
+    ap.add_argument("--holdout-days", type=int, default=14)
+    a = ap.parse_args()
+
+    history = load_history(a.history)
+    lines = load_lines(a.propline)
+    by_day_names = defaultdict(list)
+    for m in history:
+        by_day_names[betting_day(m.scheduled_at)].append(m)
+
+    cands, stats_missing, unmatched, late = [], 0, 0, 0
+    days = sorted({betting_day(l["scheduled_at"]) for l in lines})
+    for day in days:
+        cut = cutoff_for(day)
+        idx, base, _ = _history_index(history, cut)
+        for l in (x for x in lines if betting_day(x["scheduled_at"]) == day):
+            if l["captured_at"] > cut:
+                late += 1
+                continue
+            pair = set(l["players"])
+            match = next((m for d in (day, day - timedelta(days=1), day + timedelta(days=1))
+                          for m in by_day_names.get(d, []) if {m.n1, m.n2} == pair), None)
+            if not match or l["player"] not in pair:
+                unmatched += 1
+                continue
+            p1 = l["player"] == match.n1
+            pid, oid = (match.player1_id, match.player2_id) if p1 else (match.player2_id, match.player1_id)
+            proj = _projection(pid, oid, l["market"], idx, base[l["market"]], cut,
+                               surface=str(match.surface or "unknown").lower(), best_of=match.best_of)
+            if not proj:
+                continue
+            field = f"p{1 if p1 else 2}_{l['market']}"
+            val = match.stats.get(field)
+            if val is None or (isinstance(val, float) and math.isnan(val)):
+                stats_missing += 1
+                continue
+            odds = sorted(l["odds"])[len(l["odds"]) // 2]
+            cands.append({"day": day, "market": l["market"], "p_raw": p_over(proj, l["market"], l["threshold"]),
+                          "odds": odds, "hit": int(float(val) >= l["threshold"]), "has_odds": 1})
+
+    df = pd.DataFrame(cands)
+    hold_from = max(days) - timedelta(days=a.holdout_days - 1)
+    cal_rows, p_cal = [], []
+    for r in df.itertuples():
+        past = df[(df.market == r.market) & (df.day < r.day)]
+        pts = _pav_points(list(zip(past.p_raw, past.hit))) if len(past) >= 200 else []
+        p_cal.append(min(r.p_raw, _mapped_probability(r.p_raw, pts)) if pts and r.p_raw >= 0.5 else r.p_raw)
+    df["p"] = p_cal
+    df["split"] = ["holdout" if d >= hold_from else "train" for d in df.day]
+
+    curve = []
+    for (split, cat), g0 in list(df.groupby(["split", "market"])) + [((s, "aces+double_faults"), g) for s, g in df.groupby("split")]:
+        for n in NS:
+            picks = g0.sort_values("p", ascending=False).groupby("day").head(n)
+            full = picks.groupby("day").size()
+            daily = picks.groupby("day").hit.mean()
+            rng = random.Random(7)
+            boots = sorted(sum(rng.choice(list(daily)) for _ in daily) / len(daily) for _ in range(500)) if len(daily) else [float("nan")]
+            curve.append({"source": "retro", "split": split, "category": cat, "market": cat, "N": n,
+                          "n_days": int((full >= n).sum()), "days_total": int(len(full)), "n_picks": len(picks),
+                          "hit_rate": round(picks.hit.mean(), 4) if len(picks) else None,
+                          "ci_low": round(boots[12], 4), "ci_high": round(boots[487], 4),
+                          "avg_p": round(picks.p.mean(), 4), "avg_odds": round(picks.odds.mean(), 3),
+                          "implied": round((1 / picks.odds).mean(), 4),
+                          "roi": round((picks.hit * picks.odds).sum() / len(picks) - 1, 4) if len(picks) else None})
+    for m, g in df.groupby("market"):
+        g = g.assign(dec=pd.qcut(g.p, 10, labels=False, duplicates="drop"))
+        for d, h in g.groupby("dec"):
+            cal_rows.append({"source": "retro", "variant": "walkforward_isotonic", "market": m, "decile": int(d),
+                             "n": len(h), "mean_p": round(h.p.mean(), 4), "hit_rate": round(h.hit.mean(), 4)})
+
+    for name, rows in (("top_n_curve.csv", curve), ("calibration_deciles.csv", cal_rows)):
+        path = os.path.join(a.out_dir, name)
+        new = pd.DataFrame(rows)
+        old = pd.read_csv(path) if os.path.exists(path) else pd.DataFrame()
+        if "source" in old:
+            old = old[old.source != "retro"]
+        elif len(old):
+            old["source"] = "live_2251"
+        pd.concat([old, new], ignore_index=True).to_csv(path, index=False)
+    print(json.dumps({"days": [str(min(days)), str(max(days))], "holdout_from": str(hold_from),
+                      "line_records": len(lines), "candidates": len(df), "late_lines_skipped": late,
+                      "unmatched": unmatched, "missing_stats": stats_missing}, indent=1))
+
+
+if __name__ == "__main__":
+    main()
