@@ -23,8 +23,10 @@ jobs:
           python-version: '3.12'
       - name: Compute aggregate report from verified private release
         env:
-          GH_TOKEN: ${{ secrets.TBT_DATA_READ_GH_TOKEN }}
-        run: python scripts/top_value_accuracy.py --out "$RUNNER_TEMP/accuracy.json"
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN" || { echo "::error::Missing TBT_DATA_GH_TOKEN"; exit 1; }
+          python scripts/top_value_accuracy.py --out "$RUNNER_TEMP/accuracy.json"
       - name: Save and verify the private daily report
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
