@@ -5404,8 +5404,20 @@
     });
     const size=$('resultsPageSize');if(size)size.onchange=()=>{state.resultsPageSize=[50,100].includes(Number(size.value))?Number(size.value):50;state.resultsPage=0;renderRoute('results');};
     const prev=$('resultsPrevPage'),next=$('resultsNextPage');
-    if(prev)prev.onclick=()=>{if(state.resultsPage>0){state.resultsPage-=1;renderRoute('results');window.scrollTo({top:0,behavior:'smooth'});}};
-    if(next)next.onclick=()=>{state.resultsPage+=1;renderRoute('results');window.scrollTo({top:0,behavior:'smooth'});};
+    function changePage(event,step){
+      const button=event.currentTarget;
+      const restoreFocus=document.activeElement===button || event.detail===0;
+      state.resultsPage+=step;
+      renderRoute('results');
+      if(restoreFocus){
+        const same=$(button.id);
+        const target=same && !same.disabled ? same : $('routePanel')?.querySelector('.results-pagination-nav button:enabled');
+        target?.focus({preventScroll:event.detail!==0});
+      }
+      if(event.detail!==0)window.scrollTo({top:0,behavior:'smooth'});
+    }
+    if(prev)prev.onclick=event=>changePage(event,-1);
+    if(next)next.onclick=event=>changePage(event,1);
   }
 
   // Only FREE/ROOKIE is unlimited; legacy paid-tier flags cannot bypass expiry.

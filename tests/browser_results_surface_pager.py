@@ -100,15 +100,55 @@ def main():
                 expect(prev_button).to_have_accessible_name(prev_label)
                 expect(next_button).to_have_accessible_name(next_label)
             expect(prev_button).to_be_disabled()
-            next_button.press("Enter")
+            expect(next_button).not_to_be_focused()
+            for _ in range(100):
+                page.keyboard.press("Tab")
+                if next_button.evaluate("(button) => button === document.activeElement"):
+                    break
+            expect(next_button).to_be_focused()
+            first_row = rows.first.inner_text()
+            page.keyboard.press("Enter")
             expect(rows).to_have_count(1)
             expect(next_button).to_be_disabled()
-            prev_button.press("Space")
+            if before:
+                prev_button.press("Space")
+            else:
+                expect(prev_button).to_be_focused()
+                page.keyboard.press("Space")
+                expect(next_button).to_be_focused()
+            expect(surface).to_have_value("clay")
+            expect(rows.first).to_have_text(first_row, use_inner_text=True)
+            next_button.click()
+            expect(rows).to_have_count(1)
+            prev_button.click()
             expect(rows).to_have_count(50)
             if width == 390 and not surface.is_visible():
                 toggle.click()
             surface.select_option("hard")
             expect(rows).to_have_count(2)
+            expect(rows.locator(".result-odds")).to_have_text(["1.60", "1.60"])
+            expect(next_button).not_to_be_focused()
+            expect(prev_button).not_to_be_focused()
+            if not before:
+                # Extend only this final scenario to exercise the interior of a three-page list.
+                page.evaluate("""() => {
+                    const {state, renderRoute} = resultsSurfaceQA;
+                    const original = state.feed.results;
+                    state.feed.results = original.concat(original.map((row, i) => ({
+                        ...row, event_id: 'extra-' + i
+                    })));
+                    state.resultsFilters.surface = '';
+                    renderRoute('results');
+                }""")
+                next_button.click()
+                expect(rows).to_have_count(50)
+                expect(next_button).to_be_focused()
+                page.keyboard.press("Enter")
+                expect(rows).to_have_count(8)
+                expect(prev_button).to_be_focused()
+                page.keyboard.press("Space")
+                expect(rows).to_have_count(50)
+                expect(prev_button).to_be_focused()
             assert not errors, (lang, width, errors)
             print(f"{lang}/{width}: clay 50→1→50; hard (incl. indoor) 2; JS errors 0")
             page.close()
