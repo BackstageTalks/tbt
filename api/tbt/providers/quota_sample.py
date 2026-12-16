@@ -11,14 +11,23 @@ HOSTS = {"tennisapi1.p.rapidapi.com": "pro",
          "tennis-predictions-api.p.rapidapi.com": "predictions"}
 
 
-def observe(source, response):
+MATCHSTAT = ("Main", "B", "D", "K", "M")
+POOLS = (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
+         *("matchstat" + k for k in MATCHSTAT))
+
+
+def observe(source, response, *, account=None):
     try:
         if not os.getenv("RUNNER_TEMP") or not (os.getenv("BLINQ_QUOTA_SAMPLE") or os.getenv("BLINQ_API_USAGE_SPOOL")):
             return
         if source in HOSTS and "network_stream" not in response.extensions:
             return
         pool = HOSTS.get(source, source)
-        if pool not in (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT"):
+        if pool == "matchstat":
+            if account not in MATCHSTAT:
+                return
+            pool += account
+        if pool not in POOLS:
             return
         prefix = "X-Daily-" if pool.startswith("prop") else "x-ratelimit-requests-"
 
@@ -74,7 +83,7 @@ def stage_gain(report):
 def publish():
     import httpx
     data = {}
-    for pool in (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT"):
+    for pool in POOLS:
         path = Path(os.environ["RUNNER_TEMP"]) / ("quota-" + pool + ".json")
         if path.exists():
             data[pool] = json.loads(path.read_text())

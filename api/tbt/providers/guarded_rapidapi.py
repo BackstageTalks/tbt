@@ -96,7 +96,15 @@ class GuardedRapidApiHttp:
             )
             status = response.status_code
             from .quota_sample import observe
-            observe(self.host, response)
+            if self.host == "tennis-api-atp-wta-itf.p.rapidapi.com":
+                # Follow the collector's first-match order for duplicate credentials.
+                from .quota_sample import MATCHSTAT
+                account = next((slot for slot in MATCHSTAT if self.key == os.getenv(
+                    "MATCHSTAT_RAPIDAPI_KEY" if slot == "Main" else "RAPIDAPI_KEY_" + slot,
+                    "").strip()), None)
+                observe(self.host, response, account=account)
+            else:
+                observe(self.host, response)
             remaining = response.headers.get("x-ratelimit-requests-remaining")
             if status == 204:
                 outcome = "empty"

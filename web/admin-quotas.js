@@ -9,6 +9,12 @@ const layout = `
 blinq-quotas{display:block;min-width:0;outline:none;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 blinq-quotas .q-top,blinq-quotas .q-line{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
 blinq-quotas article{margin-top:12px;padding:18px;border:1px solid #87d69338;border-radius:18px;background:#10261e40;min-width:0}
+blinq-quotas .q-keys{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+blinq-quotas .q-keys h3{margin-right:8px}
+blinq-quotas .q-keys button{min-width:40px;padding:7px 12px;border:1px solid #87d69355;border-radius:10px;font:inherit;font-weight:700;color:inherit;background:#10251c;cursor:pointer}
+blinq-quotas .q-keys button:hover{border-color:#42e5bb}
+blinq-quotas .q-keys button[aria-pressed=true]{background:#42e5bb;color:#051b16}
+blinq-quotas .q-keys button:focus-visible{outline:2px solid white;outline-offset:2px}
 blinq-quotas h3{margin:0;font-size:17px}
 blinq-quotas small,blinq-quotas label{font-size:12px;opacity:.82}
 blinq-quotas .q-stats{display:grid;grid-template-columns:repeat(4,1fr);margin:14px 0 6px;gap:8px}
@@ -106,7 +112,10 @@ function summary(card,p){
     <div class="q-stats">${values.map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>
     <div class="track" style="--tone:${tone}"><div style="width:${percent||0}%"></div></div>
     <small></small><div class="q-period"></div><div class="q-guard"></div>`;
-  box.querySelector('h3').textContent=p.name;
+  const heading=box.querySelector('h3');
+  heading.textContent=p.name;
+  heading.hidden=!!p.provider;
+  if(p.provider)box.querySelector('.q-line').style.justifyContent='flex-end';
   const badge=box.querySelector('span');
   badge.style.color=p.state==='Posledné meranie'?tone:'#ffd084';
   badge.textContent=(percent==null?'':percent>=90?'Kritické · ':percent>=75?'Vysoké · ':'Nízke · ')+p.state;
@@ -131,6 +140,7 @@ class QuotaPanel extends HTMLElement{
   connectedCallback(){
     this.innerHTML=layout;
     this.cards=new Map();
+    this.groups=new Map();
     this.querySelector('button').onclick=()=>this.refresh();
     this.visibility=()=>{
       this.stop();
@@ -171,7 +181,7 @@ class QuotaPanel extends HTMLElement{
       if(this.generation!==generation)return;
       this.offset=Date.parse(data.now)-Date.now();
       data.pools.forEach(p=>{
-        const card=this.cards.get(p.id)||this.createCard(p.id);
+        const card=this.cards.get(p.id)||this.createCard(p);
         card.active=p.guard?.next_reset_utc||p.reset;
         summary(card,p);
         if(!card.dirty && !card.saving){
@@ -190,6 +200,7 @@ class QuotaPanel extends HTMLElement{
         this.stop();
         this.querySelector('.q-list').replaceChildren();
         this.cards.clear();
+        this.groups.clear();
       }
       note.textContent='Údaje sa nepodarilo obnoviť. Predchádzajúce hodnoty môžu byť zastarané.';
     }finally{
@@ -199,11 +210,45 @@ class QuotaPanel extends HTMLElement{
       }
     }
   }
-  createCard(id){
-    const card=document.createElement('article');
+  createCard({id,provider,account,name}){
+    const list=this.querySelector('.q-list');
+    const card=document.createElement(provider?'div':'article');
     card.innerHTML=formHtml;
     this.cards.set(id,card);
-    this.querySelector('.q-list').append(card);
+    if(provider){
+      let group=this.groups.get(provider);
+      if(!group){
+        const article=document.createElement('article');
+        const keys=document.createElement('div');
+        keys.className='q-keys';
+        keys.setAttribute('role','group');
+        keys.setAttribute('aria-label',provider+' · kľúče');
+        const title=document.createElement('h3');
+        title.textContent=provider;
+        keys.append(title);
+        article.append(keys);
+        list.append(article);
+        group={article,keys,panels:new Map()};
+        this.groups.set(provider,group);
+      }
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=account;
+      button.title=name;
+      card.hidden=group.panels.size>0;
+      card.setAttribute('aria-label',name);
+      card.setAttribute('role','group');
+      button.setAttribute('aria-pressed',String(!card.hidden));
+      button.onclick=()=>{
+        for(const [key,panel] of group.panels){
+          panel.hidden=key!==button;
+          key.setAttribute('aria-pressed',String(key===button));
+        }
+      };
+      group.panels.set(button,card);
+      group.keys.append(button);
+      group.article.append(card);
+    }else list.append(card);
     const form=card.querySelector('form'), msg=form.querySelector('[role=status]');
     const request=async save=>{
       clearTimeout(card.delay);

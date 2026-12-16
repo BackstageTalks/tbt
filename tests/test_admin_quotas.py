@@ -212,3 +212,34 @@ def test_quality_closed_windows(table):
     assert audit(close, "prop")["samples"] == 3
     assert audit(close, "tdbBT")["grade"] is None
     assert audit(close + timedelta(hours=72), "pro")["grade"] is None
+
+
+def test_quota_accounts(table, tmp_path, monkeypatch):
+    from tbt.providers import quota_sample as runner
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("BLINQ_QUOTA_SAMPLE", "1")
+    monkeypatch.setattr(runner.time, "time", lambda: NOW.timestamp())
+    samples = {}
+    for slot in runner.MATCHSTAT:
+        response = Mock(extensions={"network_stream": True}, status_code=200,
+                        headers={"x-ratelimit-requests-limit": "50",
+                                 "x-ratelimit-requests-remaining": str(40-len(samples))})
+        runner.observe("tennis-api-atp-wta-itf.p.rapidapi.com", response, account=slot)
+        raw = (tmp_path / f"quota-matchstat{slot}.json").read_text()
+        assert set(json.loads(raw)) == {"at", "status", "limit", "left"}
+        samples["matchstat" + slot] = json.loads(raw)
+    samples["matchstat"] = dict(samples["matchstatMain"], left=0)
+    samples["raptorBT"] = dict(samples["matchstatMain"], limit=1000, left=800,
+                               reset=int(NOW.timestamp())+172800)
+    samples["ashK"] = dict(samples["raptorBT"], left=793)
+    q.accept(samples, NOW)
+    pools = {p["id"]: p for p in q.report(NOW)["pools"]}
+    assert pools["matchstat"]["used"] == 10
+    assert pools["matchstatK"]["used"] == 13
+    assert pools["raptorBT"]["used"] == 200 and pools["raptor"]["used"] is None
+    assert pools["ash"]["account"] == "ASH" and pools["ash"]["used"] is None
+    assert pools["ashK"]["used"] == 207 and "kreditov" in pools["ashK"]["policy"]
+    assert [p["account"] for p in pools.values() if p.get("provider") == "API.SH"] == [
+        "ASH", "B", "BT", "D", "K", "L", "M"]
+    assert pools["propK"]["provider"] == "PropLine"
+    assert pools["tdbBT"]["account"] == "BT"
