@@ -98,6 +98,26 @@ def apply_admin_split(files: dict[str, bytes], script: bytes) -> dict[str, bytes
         return result
 
 
+def require_main_release(root: Path, sha: str) -> None:
+    """Only execute a transform from a commit reachable from main.
+
+    The SHA is read from the live site, so a well-formed marker is not proof of
+    origin: GitHub also serves unmerged and fork commits by SHA.
+    """
+    def git(*command, timeout=20):
+        return subprocess.run(["git", "-C", str(root), *command],
+                              capture_output=True, timeout=timeout).returncode == 0
+
+    if git("merge-base", "--is-ancestor", sha, "HEAD"):
+        return
+    # CI checkouts are shallow, and main may have moved since this checkout.
+    if (git("fetch", "--no-tags", "--filter=blob:none", "--depth=500", "origin",
+            "refs/heads/main", timeout=120)
+            and git("merge-base", "--is-ancestor", sha, "FETCH_HEAD")):
+        return
+    raise ValueError("Deployed revision is not a verified main release")
+
+
 def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
     """Resolve expected files from the immutable deployed commit, not HEAD.
 
@@ -161,6 +181,8 @@ def revision_files(web: Path, deployed_sha: str) -> dict[str, bytes]:
 
         contract = "scripts/web_deploy_contract.py"
         split = "scripts/split_admin.py"
+        if split in tracked:
+            require_main_release(root, deployed_sha)
         # Even when HEAD matches, use committed bytes; a dirty checkout is not
         # independent evidence of what was deployed.
         return collect(lambda name: read("web/" + name),

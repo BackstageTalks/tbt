@@ -77,3 +77,40 @@ def test_git_history_uses_the_split_of_the_deployed_commit(release):
     files = revision_files(web, sha)
     for name in ("app.js", "admin-panel.js"):
         assert files[name] == (served / name).read_bytes()
+
+
+def test_unmerged_revision_never_executes_its_split(release, monkeypatch):
+    import check_live_ui_revision as watchdog
+
+    web, _, _ = release
+    root = web.parent
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root), "-c", "user.name=CI", "-c", "user.email=ci@example.test", *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    git("add", ".")
+    git("commit", "-qm", "release")
+    git("remote", "add", "origin", str(root))
+    git("checkout", "-qb", "unmerged")
+    (root / "scripts" / "split_admin.py").write_text("raise SystemExit(1)\n")
+    git("commit", "-qam", "untrusted transform")
+    untrusted = git("rev-parse", "HEAD")
+    git("checkout", "-q", "main")
+    executed = []
+    monkeypatch.setattr(watchdog, "apply_admin_split", lambda *args: executed.append(args))
+    with pytest.raises(ValueError, match="not a verified main release"):
+        watchdog.revision_files(web, untrusted)
+    assert executed == []
+
+
+def test_split_runs_without_our_environment(release, monkeypatch):
+    import check_live_ui_revision as watchdog
+
+    web, _, _ = release
+    monkeypatch.setenv("BLINQ_WATCHDOG_GITHUB_TOKEN", "synthetic-token")
+    files = {name: (web / name).read_bytes() for name in
+             ("app.js", "index.html", "admin-csv-export.js", "telegram-admin.css")}
+    probe = b"import os, pathlib\npathlib.Path('web/app.js').write_text(str('BLINQ_WATCHDOG_GITHUB_TOKEN' in os.environ))\n"
+    assert watchdog.apply_admin_split(files, probe)["app.js"] == b"False"
