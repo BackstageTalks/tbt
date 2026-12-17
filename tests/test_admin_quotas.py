@@ -246,3 +246,26 @@ def test_quota_accounts(table, tmp_path, monkeypatch):
         "ASH", "B", "BT", "D", "K", "L", "M"]
     assert pools["propK"]["provider"] == "PropLine"
     assert pools["tdbBT"]["account"] == "BT"
+
+def test_tennis_account_publish(table, tmp_path, monkeypatch):
+    from tbt.providers import quota_sample as runner
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("BLINQ_QUOTA_SAMPLE", "1")
+    monkeypatch.delenv("BLINQ_API_USAGE_SPOOL", raising=False)
+    monkeypatch.setenv("QUOTA_TOKEN", "offline")
+    monkeypatch.setattr(runner.time, "time", lambda: NOW.timestamp())
+    expected = {}
+    for prefix, pool in (("raptor:RAPIDAPI_KEY", "raptor"), ("ASH", "ash"), ("TDA", "tdb")):
+        for slot in ("", "B", "BT", "D", "K", "L", "M"):
+            name = prefix + ("_" + slot if slot else "")
+            left = 90 - len(expected)
+            runner.observe(name, Mock(status_code=200, headers={
+                "x-ratelimit-requests-limit": "100", "x-ratelimit-requests-remaining": str(left)}))
+            expected[pool + slot] = left
+    with patch("httpx.post") as post:
+        runner.publish()
+    samples = post.call_args.kwargs["json"]
+    assert {k: v["left"] for k, v in samples.items()} == expected
+    q.accept(samples, NOW)
+    with pytest.raises(ValueError):
+        q.accept({"TDA_BT": samples["tdbBT"], "tdbBT": samples["tdbBT"]}, NOW)
