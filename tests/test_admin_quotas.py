@@ -236,6 +236,8 @@ def test_quota_accounts(table, tmp_path, monkeypatch):
     pools = {p["id"]: p for p in q.report(NOW)["pools"]}
     assert pools["matchstat"]["used"] == 10
     assert pools["matchstatK"]["used"] == 13
+    assert pools["matchstatL"]["used"] == 14
+    assert pools["matchstatM"]["used"] == 15
     assert pools["raptorBT"]["used"] == 200 and pools["raptor"]["used"] is None
     assert pools["ash"]["account"] == "ASH" and pools["ash"]["used"] is None
     assert pools["ashK"]["used"] == 207 and "kreditov" in pools["ashK"]["policy"]
