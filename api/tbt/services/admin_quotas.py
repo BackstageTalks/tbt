@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .admin_storage import UI_TABLE, _table, _storage_not_found
 from .propline_live import PROVIDER_DAILY_PLAN_LIMIT, MIN_PROVIDER_REMAINING
+from ..providers.quota_sample import TENNIS_ACCOUNTS
 from ..providers.shared_budget import status, SharedBudgetUnavailable
 
 POOLS = {
@@ -197,7 +198,13 @@ def _audit(rows, pool, now):
 
 
 def accept(samples, now):
-    if not isinstance(samples, dict) or not samples.keys() <= POOLS.keys() | {"gain", "matchstatMain"}:
+    if not isinstance(samples, dict):
+        raise ValueError
+    normalized = {TENNIS_ACCOUNTS.get(k, k): v for k, v in samples.items()}
+    if len(normalized) != len(samples):
+        raise ValueError
+    samples = normalized
+    if not samples.keys() <= POOLS.keys() | {"gain", "matchstatMain"}:
         raise ValueError
     table = _table(UI_TABLE)
     for pool, sample in samples.items():
