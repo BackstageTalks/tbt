@@ -7,14 +7,15 @@ import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from tennis_purpose_plan import ROUTES
+from tennis_key_config import selected_key, SLOTS
 from tennis_persistent_worker import TZ, SEGMENTS, execute, canonical, RAPTOR
 
 
 def night(now):
     # Leave ten minutes for in-flight HTTP before 04:00 local / 03:00 UTC.
     local = now.astimezone(TZ)
-    utc = now.astimezone(timezone.utc)
-    return utc.hour < 3 and (2,30) <= (local.hour, local.minute) < (3,50)
+    return (2,30) <= (local.hour, local.minute) < (3,50)
 
 
 def prepare(items, now):
@@ -35,12 +36,16 @@ def prepare(items, now):
 
 def collect(root, provider, items, clock):
     from dataclasses import replace
+    route = (provider, items[0]["purpose"])
+    name = ROUTES[route]
+    slot = next(s for s in SLOTS if name.endswith("_"+s)) if name not in ("ASH","RAPIDAPI_KEY") else "main"
+    key = selected_key(provider, slot)
     if provider == "raptor":
         from tbt.providers.rapidapi import RapidTennisClient
         from tbt.config import settings
         if os.environ.get("BLINQ_SHARED_API_BUDGET_PURPOSE") != "history":
             raise ValueError("history budget required")
-        client = RapidTennisClient(replace(settings,rapidapi_host=RAPTOR,
+        client = RapidTennisClient(replace(settings,rapidapi_key=key,rapidapi_host=RAPTOR,
                                           rapidapi_base_url="https://"+RAPTOR))
         client.retry_attempts = 1
         def fetch(route,path,params):
@@ -49,16 +54,13 @@ def collect(root, provider, items, clock):
             return client._get(path,params=params)
     else:
         from apish_reference_snapshot import fetch as direct
-        key = os.environ["ASH"].strip()
-        if not key:
-            raise ValueError("missing ASH")
         def fetch(route,path,params):
             time.sleep(1)
             if not night(clock()):
                 raise RuntimeError("outside window")
             return direct(key,path,params)
     try:
-        return execute(root,items,fetch,clock)
+        return execute(root,items,fetch,clock,scoped=True)
     finally:
         if provider=="raptor":
             client.close()
@@ -67,7 +69,7 @@ def collect(root, provider, items, clock):
 def run(root, plan, worker=collect, clock=lambda:datetime.now(TZ)):
     if not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError("private directory required")
-    if not plan or any(i["provider"] not in ("raptor","abstract") for i in plan):
+    if not isinstance(plan,list) or not plan:
         raise ValueError("invalid nightly plan")
     with (root/"nightly.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -88,7 +90,7 @@ def run(root, plan, worker=collect, clock=lambda:datetime.now(TZ)):
                 previous = json.loads((root/"nightly.json").read_text())
                 finished = datetime.fromisoformat(previous["started"]).astimezone(TZ).date()
                 healthy = finished == start.astimezone(TZ).date() and all(
-                    value.get("status") in {"ok", "idle"} for value in previous.values()
+                    value.get("status") in {"ok", "idle", "quota"} for value in previous.values()
                     if isinstance(value, dict))
             except (OSError, ValueError, KeyError, TypeError):
                 healthy = False
@@ -96,18 +98,39 @@ def run(root, plan, worker=collect, clock=lambda:datetime.now(TZ)):
                                  "reason": "already_claimed"}}
         report = {}
         for provider in ("raptor","abstract"):
-            items = [i for i in plan if i["provider"]==provider]
+            items = [i for i in plan if isinstance(i,dict) and i.get("provider") == provider]
             if not items:
                 continue
+            stats = {}
+            count = 0
             try:
-                if not night(clock()):
-                    raise RuntimeError("outside collection window")
-                count,stats = worker(root,provider,prepare(items,start),clock)
-                failed = any(s.get("failed") or s.get("ambiguous") for s in stats.values())
-                report[provider] = dict(status="failed" if failed else "ok" if count else "idle",
-                                        reservations=count,stats=stats)
-            except Exception as exc:
-                report[provider] = dict(status="failed",error=type(exc).__name__)
+                routes = [(provider,i["purpose"]) for i in items]
+                if len(set(routes)) != len(routes) or not set(routes) <= ROUTES.keys():
+                    raise ValueError("invalid project")
+                # A key may never continue another project's cursor.
+                keys = [os.getenv(ROUTES[r], "").strip() for r in routes]
+                if worker is collect and (not all(keys) or len(set(keys)) != len(keys)):
+                    raise ValueError("invalid project credentials")
+                for route in ROUTES:
+                    if route not in routes:
+                        continue
+                    item = items[routes.index(route)]
+                    if not night(clock()):
+                        raise RuntimeError("outside window")
+                    n, result = worker(root, provider, prepare([item],start), clock)
+                    count += n
+                    stats.update(result)
+                failed = any(s.get("failed") or s.get("ambiguous") or s.get("repeated_pages") for s in stats.values())
+                status = "failed" if failed else "ok" if count else "quota" if any(
+                    s.get("quota_skip") for s in stats.values()) else "idle"
+            except Exception:
+                status = "failed"
+            calls, usable, candidates = (sum(s.get(k,0) for s in stats.values())
+                                         for k in ("calls","usable","candidates"))
+            report[provider] = dict(status=status, reservations=count, stats=stats, calls=calls,
+                usable=usable, candidates=candidates, candidates_per_call=candidates/calls if calls else None,
+                outcome="failure" if status=="failed" else "quota" if status=="quota" else
+                        "data" if usable else "no_new_data")
         report["started"] = start.isoformat()
         report["finished"] = clock().isoformat()
         temp = root/"nightly.tmp"
@@ -123,6 +146,10 @@ if __name__=="__main__":
     args = parser.parse_args()
     root = args.private_dir
     report = run(root,json.loads((root/"plan.json").read_text()))
+    saved = json.loads((root/"nightly.json").read_text())
+    if (datetime.fromisoformat(saved["started"]).astimezone(TZ).date() != datetime.now(TZ).date()
+            or any(saved.get(p,{}).get("status") not in {"ok","idle","quota"} for p in ("raptor","abstract"))):
+        raise SystemExit(1)
     print(canonical(report))
     if any(v.get("status")=="failed" for v in report.values() if isinstance(v,dict)):
         raise SystemExit(1)

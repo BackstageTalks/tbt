@@ -18,7 +18,7 @@ class Ledger:
     def close(self):
         self.db.close()
 
-    def reservation(self, snapshots):
+    def reservation(self, snapshots, *, scoped=False):
         """Snapshot remaining excludes all reservations up to this point.
         Read ledger baseline BEFORE retrieving live provider balances.
         """
@@ -26,7 +26,8 @@ class Ledger:
         before = {(p,a,c):n for p,a,c,n in baseline}
         balances = snapshots()
         def reserve(route, reset, day, cap):
-            if cap not in (DAILY_TARGET, HARD_STOP) or route not in balances:
+            if route not in balances or type(cap) is not int or cap <= 0 or (
+                    not scoped and cap not in (DAILY_TARGET, HARD_STOP)):
                 return False
             remaining, _, expiry = balances[route]
             if expiry != reset or type(remaining) is not int or remaining <= 0:
@@ -36,6 +37,8 @@ class Ledger:
             try:
                 now = self.clock()
                 spent = self.db.execute("SELECT COALESCE(SUM(n),0) FROM attempts WHERE provider=? AND day=?", (p,d)).fetchone()[0]
+                if scoped:
+                    spent = self.db.execute("SELECT COALESCE(SUM(n),0) FROM attempts WHERE provider=? AND account=? AND day=?", (p,a,d)).fetchone()[0]
                 used = self.db.execute("SELECT COALESCE(SUM(n),0) FROM attempts WHERE provider=? AND account=? AND cycle=?", (p,a,cycle)).fetchone()[0]
                 if now.date()!=day or now>=reset or spent>=cap or used-before.get((p,a,cycle),0)>=remaining:
                     self.db.rollback()

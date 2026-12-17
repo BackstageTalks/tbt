@@ -66,19 +66,20 @@ class Store:
         seen = set()
         def page(endpoint, params):
             query = canonical([endpoint,params])
-            identity = (batch,purpose,query)
+            identity = ("detail" if endpoint.endswith("/stats") else batch,purpose,query)
             if query in seen:
-                return None
+                raise ValueError("cursor cycle")
             seen.add(query)
-            row = self.db.execute("SELECT payload FROM pages WHERE batch=? AND purpose=? AND query=?", identity).fetchone()
+            row = self.db.execute("SELECT payload FROM pages WHERE (batch=? OR ?=1) AND purpose=? AND query=?", (identity[0],int(endpoint.endswith("/stats")),purpose,query)).fetchone()
             if row:
                 stats["cached"] += 1
                 return json.loads(row[0])
-            if self.db.execute("SELECT 1 FROM claims WHERE batch=? AND purpose=? AND query=?", identity).fetchone():
+            if self.db.execute("SELECT 1 FROM claims WHERE (batch=? OR ?=1) AND purpose=? AND query=?", (identity[0],int(endpoint.endswith("/stats")),purpose,query)).fetchone():
                 stats["ambiguous"] += 1
                 return None
             result = []
             def attempt():
+                stats["calls"] += 1
                 data = fetch(route, endpoint, params)
                 if not isinstance(data,dict) or data.get("success") is False:
                     raise ValueError("invalid response")
@@ -100,6 +101,12 @@ class Store:
                     stats["details"] += 1
                 with self.db:
                     self.db.execute("INSERT INTO pages VALUES(?,?,?,?)", (*identity,canonical(data)))
+                if endpoint in ("matches", "/matches"):
+                    stats["usable"] += len(rows)
+                elif endpoint.endswith("/stats"):
+                    fields = gap_ids[int(endpoint.split("/")[2])]
+                    stats["candidates"] += sum(type(data["data"].get(k)) is int and data["data"][k] >= 0 for k in fields)
+                    stats["usable"] += int(bool(set(data["data"]) - {"match_id"}))
                 result.append(data)
                 stats["stored"] += 1
             def claim():
@@ -118,10 +125,10 @@ class Store:
                     break
                 if endpoint in ("matches","/matches"):
                     rows = data["matches" if provider=="abstract" else "data"]
-                    if not rows:
+                    if not rows and not (data.get("next_offset") is not None or (data.get("meta") or {}).get("next_cursor")):
                         break
                     ids = {r["match_id" if provider=="abstract" else "id"] for r in rows}
-                    if ids <= listed_ids:
+                    if ids and ids <= listed_ids:
                         stats["repeated_pages"] += 1
                         break
                     listed_ids.update(ids)
@@ -147,7 +154,7 @@ class Store:
                     p = dict(p,cursor=nxt)
 
 
-def execute(root, config, fetch, clock=lambda:datetime.now(TZ)):
+def execute(root, config, fetch, clock=lambda:datetime.now(TZ), *, scoped=False):
     from collections import Counter
     if not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError("private persistent directory required")
@@ -157,8 +164,8 @@ def execute(root, config, fetch, clock=lambda:datetime.now(TZ)):
         # Never silently start request claims on top of previously spent quota.
         marker = root / "request-claims-v1"
         prior_ledger = (root / "quota.db").exists()
-        ledger = Ledger(root/"quota.db",clock,account_for=lambda route: route[0])
-        cycles = {}
+        ledger = Ledger(root/"quota.db",clock,account_for=lambda route: ROUTES[route] if scoped else route[0])
+        cycles, approved = {}, {}
         stores, pending, balances, reports = {}, {}, {}, {}
         try:
             if not marker.exists():
@@ -171,19 +178,31 @@ def execute(root, config, fetch, clock=lambda:datetime.now(TZ)):
                     raise ValueError("invalid route or batch")
                 reset = datetime.fromisoformat(item["reset"])
                 remaining = item["remaining"]
-                if type(remaining) is not int or not 0 <= remaining <= 1000 or reset <= clock():
+                if type(remaining) is not int or remaining < 0 or reset <= clock():
                     raise ValueError("invalid or expired quota")
-                if cycles.setdefault(route[0], (remaining,reset)) != (remaining,reset):
+                account = ledger.account_for(route)
+                if scoped:
+                    cap = item["daily_cap"]
+                    limit = item["subscription_limit"]
+                    if any(type(n) is not int or n < 0 for n in (cap,limit)) or item["as_of"] != clock().astimezone(TZ).date().isoformat():
+                        raise ValueError("invalid project allowance")
+                    approved[route] = min(cap,limit,remaining)
+                    remaining = approved[route]
+                    if ledger.db.execute("SELECT 1 FROM attempts WHERE account=? AND cycle=?", (route[0], int(reset.timestamp()))).fetchone():
+                        raise ValueError("reconcile unscoped ledger")
+                if cycles.setdefault(account, (remaining,reset)) != (remaining,reset):
                     raise ValueError("inconsistent provider quota")
                 db = stores[route] = Store(root/(item["purpose"]+".db"))
                 stats = reports[item["purpose"]] = Counter()
                 pending[route] = db.queue(route,item["batch"],item["queries"],
-                                          set(item.get("verified_gap_ids",[])),fetch,stats)
+                                          verified_gaps(item),fetch,stats)
                 # Conservative, immutable cycle allowance, including prior worker attempts.
                 consumed = ledger.db.execute("SELECT COALESCE(SUM(n),0) FROM attempts WHERE provider=? AND account=? AND cycle=?",
-                    (route[0],route[0],int(reset.timestamp()))).fetchone()[0]
-                balances[route] = (max(0,remaining-consumed),0,reset)
-            snapshots, reserve = ledger.reservation(lambda:balances)
+                    (route[0],account,int(reset.timestamp()))).fetchone()[0]
+                available = max(0, min(remaining, item["subscription_limit"] - consumed) if scoped else remaining-consumed)
+                stats["quota_skip"] = int(not available)
+                balances[route] = (available,0,reset)
+            snapshots, reserve = ledger.reservation(lambda:balances, scoped=scoped)
             def send(route, _, action):
                 try:
                     action()
@@ -192,7 +211,7 @@ def execute(root, config, fetch, clock=lambda:datetime.now(TZ)):
                     print("STOP",route[1],type(exc).__name__,flush=True)
                     return False
                 return True
-            count = schedule_once(pending,snapshots,reserve,send,clock)
+            count = schedule_once(pending,snapshots,reserve,send,clock,approved=approved if scoped else None)
             return count,reports
         finally:
             ledger.close()
@@ -200,44 +219,16 @@ def execute(root, config, fetch, clock=lambda:datetime.now(TZ)):
                 store.db.close()
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--private-dir",type=Path,required=True)
-    parser.add_argument("--plan",type=Path,required=True)
-    args = parser.parse_args()
-    os.umask(0o077)
-    config = json.loads(args.plan.read_text())
-    for item in config:
-        if not os.environ.get({"raptor":"RAPIDAPI_KEY","abstract":"ASH"}[item["provider"]]):
-            raise SystemExit("missing provider credential")
-    # One authorized subscription per provider for the BlinQ deployment.
-    # Purpose labels do not confer independent quota entitlements.
-    from apish_reference_snapshot import fetch as direct
-    from tbt.providers.rapidapi import RapidTennisClient
-    from tbt.config import settings
-    client = None
-    if any(i["provider"]=="raptor" for i in config):
-        client = RapidTennisClient(replace(settings,rapidapi_host=RAPTOR,rapidapi_base_url="https://"+RAPTOR))
-        client.retry_attempts = 1
-        if client.request_budget is None:
-            raise SystemExit("shared RapidAPI budget required")
-    def fetch(route,endpoint,params):
-        now = datetime.now(ZoneInfo("UTC"))
-        if (22,7) <= (now.hour,now.minute) < (22,10):
-            raise RuntimeError("rollover pause")
-        if route[0]=="raptor":
-            return client._get(endpoint,params=params)
-        time.sleep(1)
-        return direct(os.environ["ASH"],endpoint,params)
-    try:
-        count,reports = execute(args.private_dir,config,fetch)
-        print("ATTEMPTS",count,canonical(reports))
-        if any(s["failed"] for s in reports.values()):
-            raise SystemExit(1)
-    finally:
-        if client:
-            client.close()
-
-
-if __name__=="__main__":
-    main()
+def verified_gaps(item):
+    result = {}
+    seen = set()
+    for gap in item.get("verified_gaps", []):
+        mid = gap["id"]
+        fields = gap["missing_fields"]
+        if (type(mid) is not int or mid <= 0 or mid in result or gap["unique"] is not True
+                or not gap["cdb_id"] or gap["cdb_id"] in seen or not isinstance(fields, list)
+                or not fields or not all(isinstance(k, str) and k.strip() for k in fields)):
+            raise ValueError("ambiguous or missing gap evidence")
+        seen.add(gap["cdb_id"])
+        result[mid] = set(fields)
+    return result

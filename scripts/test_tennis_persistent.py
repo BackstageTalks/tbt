@@ -5,7 +5,7 @@ from tennis_persistent_worker import execute, TZ
 
 now = lambda: datetime(2026,12,16,12,tzinfo=TZ)
 plan = dict(provider="raptor",purpose="challenger_stats",batch="day1",
-            remaining=10,reset="2027-01-01T00:00:00+01:00",queries=[{}],verified_gap_ids=[1])
+            remaining=10,reset="2027-01-01T00:00:00+01:00",queries=[{}],verified_gaps=[dict(id=1,cdb_id="fixture",unique=True,missing_fields=["aces"])])
 calls = []
 def fetch(route,path,p):
     calls.append(path)

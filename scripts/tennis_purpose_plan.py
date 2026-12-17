@@ -12,7 +12,7 @@ PURPOSES = {
     "L": ("tournaments_venues", "player_lookup"),
     "M": ("historical_rankings", "performance_reports"),
 }
-ROUTES = {(provider, purpose): secret_name(provider, slot if provider == "raptor" else "main")
+ROUTES = {(provider, purpose): secret_name(provider, slot)
           for slot, pair in PURPOSES.items()
           for provider, purpose in zip(("raptor", "abstract"), pair)}
 
@@ -23,7 +23,7 @@ HARD_STOP = 300
 
 def schedule_once(pending, snapshots, reserve, send,
                   now=lambda: datetime.now(ZoneInfo("Europe/Bratislava")),
-                  *, extra_for=()):
+                  *, extra_for=(), approved=None):
     """Normal run stops at 250 per provider. Explicit extra work can reach 300.
 
     Snapshots map authorized routes to (remaining, reserved_today, reset).
@@ -53,7 +53,7 @@ def schedule_once(pending, snapshots, reserve, send,
         for route in tuple(queues):
             items, reset, left = queues.pop(route)
             provider = route[0]
-            cap = limits[provider]
+            cap = limits[provider] if approved is None else approved[route]
             if totals[provider] >= cap:
                 continue
             try:
@@ -81,8 +81,8 @@ if __name__ == "__main__":
     from collections import Counter
     from datetime import timedelta
     start = datetime(2026, 12, 16, tzinfo=ZoneInfo("Europe/Bratislava"))
-    assert len(ROUTES) == 14 and len(set(ROUTES.values())) == 8
-    assert {name for (p, _), name in ROUTES.items() if p == "abstract"} == {"ASH"}
+    assert len(ROUTES) == 14 and len(set(ROUTES.values())) == 14
+    assert {name for (p, _), name in ROUTES.items() if p == "abstract"} == {secret_name("abstract", s) for s in PURPOSES}
     for days in (28, 29, 30, 31):
         reset = start + timedelta(days=days)
         used = Counter()

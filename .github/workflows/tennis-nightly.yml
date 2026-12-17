@@ -1,7 +1,8 @@
 name: BlinQ Tennis Stats Harvest
 on:
   workflow_dispatch:
-permissions: {}
+permissions:
+  actions: read
 concurrency:
   group: blinq-tennis-nightly
   cancel-in-progress: false
@@ -12,6 +13,17 @@ jobs:
     environment: tennis-nightly
     timeout-minutes: 90
     steps:
+      - name: Require local dispatch time, allowing runner queue delay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          export TZ=Europe/Bratislava
+          day=$(date +%F)
+          target=02:30
+          date -d "$day 02:30" >/dev/null 2>&1 || target=03:00
+          test "$(date -d "$created" '+%F %H:%M')" = "$day $target"
       - name: Trigger the fixed command on the private collection host
         env:
           TENNIS_HOST: ${{ vars.TENNIS_HOST }}
@@ -32,4 +44,5 @@ jobs:
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" \
             -o GlobalKnownHostsFile=/dev/null -i "$dir/key" "blinq@$TENNIS_HOST" tennis-nightly \
             > /dev/null 2>&1 || { echo "::error::Private tennis collection failed or unreachable"; exit 1; }
-          echo "Private collection completed; inspect private nightly.json for aggregate counts and freshness." >> "$GITHUB_STEP_SUMMARY"
+      - name: Daily report verified
+        run: echo "Private collection completed; inspect private nightly.json for aggregate counts and freshness." >> "$GITHUB_STEP_SUMMARY"

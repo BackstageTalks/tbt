@@ -7,7 +7,7 @@ PREFIX = {"raptor": "RAPIDAPI_KEY", "abstract": "ASH"}
 
 
 def secret_name(provider, slot="main"):
-    if slot not in SLOTS or (provider == "abstract" and slot != "main"):
+    if slot not in SLOTS:
         raise ValueError("unknown account slot")
     return PREFIX[provider] + ("" if slot == "main" else "_" + slot)
 
@@ -21,7 +21,7 @@ def selected_key(provider, slot="main"):
 
 
 def inventory(env):
-    names = [secret_name(p, s) for p in PREFIX for s in (SLOTS if p == "raptor" else ("main",))]
+    names = [secret_name(p, s) for p in PREFIX for s in SLOTS]
     values = {n: env.get(n, "").strip() for n in names}
     return {n: "missing" if not v else "malformed" if any(c.isspace() for c in env[n])
             else "duplicate" if list(values.values()).count(v) > 1 else "present"
@@ -31,18 +31,14 @@ def inventory(env):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--test"]:
         sample = {n: n for n in inventory({})}
-        assert len(sample) == 8 and set(inventory(sample).values()) == {"present"}
+        assert len(sample) == 14 and set(inventory(sample).values()) == {"present"}
         sample["RAPIDAPI_KEY_B"] = sample["ASH"]
         sample.pop("RAPIDAPI_KEY_BT")
         assert inventory(sample)["ASH"] == "duplicate"
         assert inventory(sample)["RAPIDAPI_KEY_BT"] == "missing"
         assert secret_name("abstract") == "ASH"
         for slot in SLOTS[1:]:
-            try:
-                secret_name("abstract", slot)
-            except ValueError:
-                continue
-            raise AssertionError("secondary ASH account accepted")
+            assert secret_name("abstract", slot) == "ASH_" + slot
         assert secret_name("raptor") == "RAPIDAPI_KEY"
         print("Offline tests passed")
     else:
