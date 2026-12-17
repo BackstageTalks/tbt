@@ -104,3 +104,30 @@ with TemporaryDirectory() as directory:
     assert count==0
 assert not night(datetime(2026,12,16,23,59,tzinfo=TZ))
 assert not night(datetime(2026,12,17,0,0,tzinfo=TZ))
+
+# Exercise two full pages per scoped history account and verify stored payloads.
+import sqlite3
+for provider, purpose, size in (("raptor","challenger_stats",100), ("abstract","wta_history",500)):
+    with TemporaryDirectory() as d:
+        item = dict(plan, provider=provider, purpose=purpose, daily_cap=350,
+                    subscription_limit=1000, as_of=now().date().isoformat(),
+                    queries=[{} if provider=="raptor" else {"player":"X"}], verified_gaps=[])
+        def bulk(route, path, p):
+            assert p["limit"] == size
+            if provider == "raptor":
+                start = int(p.get("cursor", 0))
+                return dict(data=[{"id":i+1} for i in range(start,start+size)],
+                            meta={"next_cursor":str(size) if not start else None})
+            start = p.get("offset",0)
+            return dict(matches=[{"match_id":i+1} for i in range(start,start+size)],
+                        next_offset=size if not start else None)
+        assert execute(Path(d),[item],bulk,now,scoped=True)[0] == 2
+        db = sqlite3.connect(Path(d)/(purpose+".db"))
+        try:
+            pages = [json.loads(row[0]) for row in db.execute("SELECT payload FROM pages")]
+            ids = {r.get("id",r.get("match_id")) for page in pages
+                   for r in page.get("data",page.get("matches"))}
+            assert ids == set(range(1,2*size+1))
+        finally:
+            db.close()
+        assert execute(Path(d),[item],bulk,now,scoped=True)[0] == 0
