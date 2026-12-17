@@ -1,0 +1,35 @@
+name: BlinQ Tennis Stats Harvest
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: blinq-tennis-nightly
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: tennis-nightly
+    timeout-minutes: 90
+    steps:
+      - name: Trigger the fixed command on the private collection host
+        env:
+          TENNIS_HOST: ${{ vars.TENNIS_HOST }}
+          TENNIS_KNOWN_HOSTS: ${{ secrets.TENNIS_KNOWN_HOSTS }}
+          TENNIS_TRIGGER_KEY: ${{ secrets.TENNIS_TRIGGER_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TENNIS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          : "${TENNIS_KNOWN_HOSTS:?}" "${TENNIS_TRIGGER_KEY:?}"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          printf '%s\n' "$TENNIS_TRIGGER_KEY" > "$dir/key"
+          printf '%s\n' "$TENNIS_KNOWN_HOSTS" > "$dir/hosts"
+          unset TENNIS_TRIGGER_KEY TENNIS_KNOWN_HOSTS
+          ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" \
+            -o GlobalKnownHostsFile=/dev/null -i "$dir/key" "blinq@$TENNIS_HOST" tennis-nightly \
+            > /dev/null 2>&1 || { echo "::error::Private tennis collection failed or unreachable"; exit 1; }
+          echo "Private collection completed; inspect private nightly.json for aggregate counts and freshness." >> "$GITHUB_STEP_SUMMARY"

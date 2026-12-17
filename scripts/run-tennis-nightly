@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+[[ "${SSH_ORIGINAL_COMMAND:-}" == tennis-nightly ]] || exit 64
+cd /opt/blinq/tbt
+set -a
+source /private/tennis/worker.env
+set +a
+export PYTHONPATH=/opt/blinq/tbt/api
+export BLINQ_SHARED_API_BUDGET_PURPOSE=history
+exec /opt/blinq/venv/bin/python scripts/tennis_nightly.py --private-dir /private/tennis
