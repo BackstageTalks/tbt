@@ -1,7 +1,6 @@
 name: Tennis provider configuration check
 on:
-  push:
-    branches: [codex/tennis-key-config-20261216]
+  pull_request:
     paths: ['scripts/*tennis*', '.github/workflows/tennis-key-config.yml']
 permissions:
   contents: read
@@ -21,3 +20,4 @@ jobs:
           python3 scripts/test_tennis_worker_offline.py
           python3 scripts/test_tennis_persistent.py
           python3 scripts/test_tennis_dispatch.py
+          bash scripts/test-tennis-trigger.sh

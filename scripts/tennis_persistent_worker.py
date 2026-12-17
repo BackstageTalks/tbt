@@ -66,15 +66,16 @@ class Store:
         seen = set()
         def page(endpoint, params):
             query = canonical([endpoint,params])
-            identity = ("detail" if endpoint.endswith("/stats") else batch,purpose,query)
+            stable = endpoint.endswith("/stats") or endpoint in ("matches", "/matches")
+            identity = ("stable" if stable else batch,purpose,query)
             if query in seen:
                 raise ValueError("cursor cycle")
             seen.add(query)
-            row = self.db.execute("SELECT payload FROM pages WHERE (batch=? OR ?=1) AND purpose=? AND query=?", (identity[0],int(endpoint.endswith("/stats")),purpose,query)).fetchone()
+            row = self.db.execute("SELECT payload FROM pages WHERE (batch=? OR ?=1) AND purpose=? AND query=?", (identity[0],int(stable),purpose,query)).fetchone()
             if row:
                 stats["cached"] += 1
                 return json.loads(row[0])
-            if self.db.execute("SELECT 1 FROM claims WHERE (batch=? OR ?=1) AND purpose=? AND query=?", (identity[0],int(endpoint.endswith("/stats")),purpose,query)).fetchone():
+            if self.db.execute("SELECT 1 FROM claims WHERE (batch=? OR ?=1) AND purpose=? AND query=?", (identity[0],int(stable),purpose,query)).fetchone():
                 stats["ambiguous"] += 1
                 return None
             result = []

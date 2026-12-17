@@ -4,6 +4,7 @@ umask 077
 [[ "${SSH_ORIGINAL_COMMAND:-}" == tennis-nightly ]] || exit 64
 cd /opt/blinq/tbt
 [[ "$(findmnt -no FSTYPE -T /private/tennis)" != tmpfs ]]
+[[ -n "$(findmnt -no UUID -T /private/tennis)" ]]
 [[ -s /private/tennis/plan.json && -s /private/tennis/worker.env ]]
 [[ "$(findmnt -no UUID -T /private/tennis)" == "$(cat /etc/blinq/tennis-volume.uuid)" ]]
 [[ -s /etc/blinq/tennis-volume.uuid ]]
