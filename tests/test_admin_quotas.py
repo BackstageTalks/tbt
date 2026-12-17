@@ -178,7 +178,7 @@ def test_tennis_cards(table):
         assert initial[pool]["left"] is None
         policy = initial[pool]["policy"]
         assert ("kreditov" if pool == "ash" else "Basic") in policy
-        assert "250" not in policy and "300" not in policy
+        assert "50 denne na kľúč" in policy and "350 denne na poskytovateľa" in policy
         assert q.configure(pool, dict(config=dict(DAILY, kind="monthly", day=1),
                                      version=""), None, NOW)["period"]
     at = int(NOW.timestamp())
@@ -235,7 +235,10 @@ def test_quota_accounts(table, tmp_path, monkeypatch):
     q.accept(samples, NOW)
     pools = {p["id"]: p for p in q.report(NOW)["pools"]}
     assert pools["matchstat"]["used"] == 10
-    assert pools["matchstatK"]["used"] == 13
+    assert pools["matchstatBT"]["used"] == 12
+    assert pools["matchstatK"]["used"] == 14
+    assert pools["matchstatL"]["used"] == 15
+    assert pools["matchstatM"]["used"] == 16
     assert pools["raptorBT"]["used"] == 200 and pools["raptor"]["used"] is None
     assert pools["ash"]["account"] == "ASH" and pools["ash"]["used"] is None
     assert pools["ashK"]["used"] == 207 and "kreditov" in pools["ashK"]["policy"]
@@ -243,3 +246,26 @@ def test_quota_accounts(table, tmp_path, monkeypatch):
         "ASH", "B", "BT", "D", "K", "L", "M"]
     assert pools["propK"]["provider"] == "PropLine"
     assert pools["tdbBT"]["account"] == "BT"
+
+def test_tennis_account_publish(table, tmp_path, monkeypatch):
+    from tbt.providers import quota_sample as runner
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("BLINQ_QUOTA_SAMPLE", "1")
+    monkeypatch.delenv("BLINQ_API_USAGE_SPOOL", raising=False)
+    monkeypatch.setenv("QUOTA_TOKEN", "offline")
+    monkeypatch.setattr(runner.time, "time", lambda: NOW.timestamp())
+    expected = {}
+    for prefix, pool in (("raptor:RAPIDAPI_KEY", "raptor"), ("ASH", "ash"), ("TDA", "tdb")):
+        for slot in ("", "B", "BT", "D", "K", "L", "M"):
+            name = prefix + ("_" + slot if slot else "")
+            left = 90 - len(expected)
+            runner.observe(name, Mock(status_code=200, headers={
+                "x-ratelimit-requests-limit": "100", "x-ratelimit-requests-remaining": str(left)}))
+            expected[pool + slot] = left
+    with patch("httpx.post") as post:
+        runner.publish()
+    samples = post.call_args.kwargs["json"]
+    assert {k: v["left"] for k, v in samples.items()} == expected
+    q.accept(samples, NOW)
+    with pytest.raises(ValueError):
+        q.accept({"TDA_BT": samples["tdbBT"], "tdbBT": samples["tdbBT"]}, NOW)

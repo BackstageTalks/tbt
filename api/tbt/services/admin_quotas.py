@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .admin_storage import UI_TABLE, _table, _storage_not_found
 from .propline_live import PROVIDER_DAILY_PLAN_LIMIT, MIN_PROVIDER_REMAINING
+from ..providers.quota_sample import TENNIS_ACCOUNTS
 from ..providers.shared_budget import status, SharedBudgetUnavailable
 
 POOLS = {
@@ -15,7 +16,7 @@ POOLS = {
     "prop": "PropLine · PROPL",
     **{"prop" + k: "PropLine " + k for k in ("B", "M", "K", "D", "L", "BT")},
     "matchstat": "Matchstat · Tennis API ATP/WTA/ITF",
-    **{"matchstat" + k: "Matchstat " + k for k in ("B", "D", "K", "M")},
+    **{"matchstat" + k: "Matchstat " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "raptor": "TennisRaptor · RapidAPI",
     **{"raptor" + k: "TennisRaptor " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "ash": "API.SH · Tennis Abstract",
@@ -197,7 +198,13 @@ def _audit(rows, pool, now):
 
 
 def accept(samples, now):
-    if not isinstance(samples, dict) or not samples.keys() <= POOLS.keys() | {"gain", "matchstatMain"}:
+    if not isinstance(samples, dict):
+        raise ValueError
+    normalized = {TENNIS_ACCOUNTS.get(k, k): v for k, v in samples.items()}
+    if len(normalized) != len(samples):
+        raise ValueError
+    samples = normalized
+    if not samples.keys() <= POOLS.keys() | {"gain", "matchstatMain"}:
         raise ValueError
     table = _table(UI_TABLE)
     for pool, sample in samples.items():
@@ -307,7 +314,7 @@ def report(now):
         policy = None
         if pool in TENNIS_BATCH:
             unit = "bezplatných kreditov" if pool.startswith("ash") else "požiadaviek Basic"
-            policy = (f"Mesačný plán · {unit} · zoznam do {TENNIS_BATCH[pool]} zápasov na volanie")
+            policy = (f"1 000 požiadaviek mesačne na kľúč · max. 50 denne na kľúč, 350 denne na poskytovateľa · {unit} · zoznam do {TENNIS_BATCH[pool]} zápasov na volanie")
             if reset and now >= reset:
                 left = used = None
         elif pool == "prop":
