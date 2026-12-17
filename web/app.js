@@ -1858,6 +1858,9 @@
     // not the private rolling windows of accounts with limited Results access.
     // TODAY is always derived from this user's current authorized feed.
     const served=state.feed?.dashboard_kpi_cards;
+    // Shared cards are complete, including TODAY. Never fill a missing shared
+    // value from this member's smaller offer.
+    const shared=state.feed?.dashboard_kpi_shared===true;
     const cards=visibleSettings.map((config,index)=>{
       const {metric,period}=config;
       const snapshot=Array.isArray(served)?served[index]:null;
@@ -1868,6 +1871,7 @@
         icon=icons.board;
         label=lcopy('TODAY PREDICTIONS','DNEŠNÉ PREDIKCIE','DNEŠNÍ PREDIKCE');
         value=String(totalToday);
+        if(shared)value=historical==null?'—':String(historical);
       }else if(['model_success','auto_success'].includes(metric)){
         icon=icons.target;
         label=metric==='auto_success'
@@ -1887,7 +1891,7 @@
         value=historical==null?'—':historical.toFixed(2);
       }else if(metric==='avg_odds'){
         label=lcopy('AVERAGE ODDS','PRIEMERNÝ KURZ','PRŮMĚRNÝ KURZ');
-        const result=period==='today'?avgOdds:historical;
+        const result=period==='today'&&!shared?avgOdds:historical;
         value=result==null?'—':result.toFixed(2);
       }else if(['roi','winner_roi','results_roi','auto_roi'].includes(metric)){
         label='ROI';
@@ -7098,6 +7102,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         <header><div><small>DASHBOARD</small><h3>Dashboard setting</h3><p>Nastav obsah štyroch kariet a obdobia výpočtu. Pri každej karte sa samostatne rozhodneš, či zobrazíš aj obdobie pod hodnotou.</p></div></header>
         <div class="admin-dashboard-kpi-switches">
           <label class="admin-inline-check"><input type="checkbox" data-admin-kpi-toggle="fourth_card_enabled" ${fourthEnabled?'checked':''}> Zobraziť štvrtú kartu (PC aj mobil)</label>
+          <label class="admin-inline-check"><input type="checkbox" data-admin-kpi-toggle="shared_home_kpis" ${state.ui?.dashboard?.shared_home_kpis===true?'checked':''}> Rovnaké KPI pre všetky členstvá ako v Admine</label>
         </div>
         <div class="admin-dashboard-slot-list">${slots}</div>
         ${adminResultsRoiAudit()}
@@ -9245,7 +9250,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       }
       if(t.dataset.adminKpiToggle){
         const field=t.dataset.adminKpiToggle;
-        if(field!=='fourth_card_enabled')return;
+        if(!['fourth_card_enabled','shared_home_kpis'].includes(field))return;
         state.ui.dashboard=state.ui.dashboard||{};
         state.ui.dashboard[field]=Boolean(t.checked);
         renderDashboardKpis();

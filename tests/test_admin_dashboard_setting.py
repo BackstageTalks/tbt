@@ -145,7 +145,7 @@ def test_public_markup_unchanged_and_admin_config_is_scoped():
     assert 'fallback_kpi_source = dict(data)' in api
     assert 'if not kpi_finalized:' in api
     assert 'data["dashboard_kpi_cards"] = selected_dashboard_cards(\n                    fallback_kpi_source, runtime_ui' in api
-    assert 'data["dashboard_kpi_cards"] = selected_dashboard_cards(\n                kpi_source, runtime_ui' in api
+    assert 'data["dashboard_kpi_cards"] = selected_dashboard_cards(\n                    kpi_source, runtime_ui' in api
     assert 'kpi_source["results"] = data.get("results") or []' in api
     assert 'if is_admin(user, settings):' in api
     assert 'kpi_source["results"] = runtime_settled_results(' in api

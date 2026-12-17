@@ -59,6 +59,31 @@ def main():
                 assert page.locator(".admin-dashboard-slot").count() == 4
                 assert page.evaluate("dashboardHarness.state.ui.dashboard.kpi_cards.length") in (3, 4)
                 fourth_switch.check()
+                shared_switch = page.locator('[data-admin-kpi-toggle="shared_home_kpis"]')
+                assert not shared_switch.is_checked()
+                shared_switch.check()
+                assert page.evaluate("dashboardHarness.state.ui.dashboard.shared_home_kpis") is True
+                shared_switch.uncheck()
+                assert page.evaluate("dashboardHarness.state.ui.dashboard.shared_home_kpis") is False
+                # Shared cards win over the member's own offer, including a
+                # missing value; without the flag the old rendering remains.
+                assert page.evaluate("""() => {
+                    const h=dashboardHarness,ui=h.state.ui.dashboard,old=[h.state.feed,ui.kpi_cards];
+                    ui.kpi_cards=[{metric:'today_picks',period:'today'},{metric:'avg_odds',period:'today'},
+                      {metric:'results_success',period:'7'},{metric:'results_roi',period:'30'}];
+                    const draw=(shared,count,odds)=>{
+                      h.state.feed={account:{plan:'pro'},entitlements:{member_daily_pick_count:2,daily_pick_count:9},
+                        daily_picks:[{odds:1.5,surface:'hard'}],dashboard_kpi_shared:shared,
+                        dashboard_kpi_cards:[{metric:'today_picks',period:'today',value:count},
+                          {metric:'avg_odds',period:'today',value:odds},
+                          {metric:'results_success',period:'7',value:1},{metric:'results_roi',period:'30',value:null}]};
+                      h.renderDashboardKpis();
+                      return [...document.querySelectorAll('#dashboardKpis strong')].slice(0,2).map(e=>e.textContent);
+                    };
+                    const result=[draw(true,9,1.86),draw(true,null,null),draw(undefined,null,null)];
+                    h.state.feed=old[0];ui.kpi_cards=old[1];
+                    return result;
+                }""") == [["9", "1.86"], ["—", "—"], ["2", "1.50"]]
                 caption_switches.nth(0).check()
                 assert page.evaluate("dashboardHarness.state.ui.dashboard.kpi_period_visibility") == [True, False, False, True]
                 page.locator('[data-admin-kpi-period-index="3"]').uncheck()

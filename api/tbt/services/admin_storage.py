@@ -1421,7 +1421,7 @@ def validate_ui_config(payload: object) -> dict:
         or any(type(value) is not bool for value in period_visibility)
     ):
         raise ValueError("Dashboard setting period visibility requires four boolean values")
-    for flag in ("fourth_card_enabled", "show_roi_period"):
+    for flag in ("fourth_card_enabled", "show_roi_period", "shared_home_kpis"):
         if flag in dashboard and type(dashboard[flag]) is not bool:
             raise ValueError(f"Dashboard setting {flag} must be a boolean")
     # Existing Azure configs may contain three legacy cards. New public
