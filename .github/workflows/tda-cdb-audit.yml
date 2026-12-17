@@ -59,7 +59,7 @@ jobs:
         if: success() && steps.daily.outputs.collect == 'true'
         run: |
           set -euo pipefail
-          python scripts/tda_audit.py run | tee "$RUNNER_TEMP/tda-counts.log"
+          BLINQ_QUOTA_SAMPLE=1 python scripts/tda_audit.py run | tee "$RUNNER_TEMP/tda-counts.log"
           {
             echo '### TDA · read-only CDB comparison'
             echo 'review = abbreviated identity, candidate = full name match. No CDB writes.'
@@ -68,6 +68,11 @@ jobs:
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
         env: *project_env
+      - name: Send private TDA quota observations
+        if: always() && steps.daily.outputs.collect == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: PYTHONPATH=api python -m tbt.providers.quota_sample
       - name: Daily report verified
         if: success() && steps.daily.outputs.collect == 'true'
         run: test "$(grep -c '^AUDIT ' "$RUNNER_TEMP/tda-counts.log")" = 7
