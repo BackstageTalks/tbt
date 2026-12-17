@@ -16,3 +16,5 @@ Check private nightly.json plus scripts/tennis-nightly-health.py after 04:15 loc
 Health monitor needs gh actions read and paging on nonzero exit. No monitor installed.
 Risk: stale externally supplied grants. Stop external dispatch and preserve evidence on failure.
 Require green CI, independent review and explicit owner approval of exact SHA.
+
+2026-12-17 owner limits: 50 attempts per account per Bratislava day, 350 per provider per day, 1000 per account per billing cycle. Lower approved grants and remaining balance prevail. No extra allowance. Full use lasts 20 days. Existing list pages 100 Raptor, 500 ASH history. Offline scheduler, SQLite restart and cycle boundary tests passed. Store-level synthetic two-page readback 200/1000 IDs, replay zero. Windows lacks POSIX directory modes and flock, full Linux dispatch test pending. Rollback by reverting the limit changes before activation. Preserve ledger.
