@@ -1,0 +1,23 @@
+name: Tennis provider configuration check
+on:
+  pull_request:
+    paths: ['scripts/*tennis*', '.github/workflows/tennis-key-config.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'BackstageTalks/tbt' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 50
+      - run: |
+          python3 -I scripts/tennis_key_config.py --test
+          python3 scripts/tennis_purpose_plan.py
+          python3 scripts/test_tennis_worker_offline.py
+          python3 scripts/test_tennis_persistent.py
+          python3 scripts/test_tennis_dispatch.py
+          bash scripts/test-tennis-trigger.sh

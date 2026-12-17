@@ -1,0 +1,54 @@
+name: BlinQ Tennis Stats Harvest
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+concurrency:
+  group: blinq-tennis-nightly
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: tennis-nightly
+    timeout-minutes: 90
+    steps:
+      - name: Require local dispatch time, allowing runner queue delay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          python3 - "$created" <<'PY'
+          from datetime import datetime, timezone
+          from zoneinfo import ZoneInfo
+          zone = ZoneInfo("Europe/Bratislava")
+          tick = datetime.fromisoformat(__import__("sys").argv[1].replace("Z","+00:00")).astimezone(zone)
+          today = datetime.now(zone).date()
+          nominal = datetime(today.year,today.month,today.day,2,30,tzinfo=zone)
+          gap = nominal.astimezone(timezone.utc).astimezone(zone).hour != 2
+          if tick.date() != today or (tick.hour,tick.minute) != ((3,0) if gap else (2,30)):
+              raise SystemExit("Outside local trigger time")
+          PY
+      - name: Trigger the fixed command on the private collection host
+        env:
+          TENNIS_HOST: ${{ vars.TENNIS_HOST }}
+          TENNIS_KNOWN_HOSTS: ${{ secrets.TENNIS_KNOWN_HOSTS }}
+          TENNIS_TRIGGER_KEY: ${{ secrets.TENNIS_TRIGGER_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TENNIS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          : "${TENNIS_KNOWN_HOSTS:?}" "${TENNIS_TRIGGER_KEY:?}"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          printf '%s\n' "$TENNIS_TRIGGER_KEY" > "$dir/key"
+          printf '%s\n' "$TENNIS_KNOWN_HOSTS" > "$dir/hosts"
+          unset TENNIS_TRIGGER_KEY TENNIS_KNOWN_HOSTS
+          ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=20 \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" \
+            -o GlobalKnownHostsFile=/dev/null -i "$dir/key" "blinq@$TENNIS_HOST" tennis-nightly \
+            > /dev/null 2>&1 || { echo "::error::Private tennis collection failed or unreachable"; exit 1; }
+      - name: Daily report verified
+        run: echo "Private collection completed; inspect private nightly.json for aggregate counts and freshness." >> "$GITHUB_STEP_SUMMARY"
