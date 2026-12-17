@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from tennis_purpose_plan import ROUTES, schedule_once
+from tennis_purpose_plan import ROUTES, schedule_once, KEY_DAY, KEY_MONTH
 from tennis_reservations import Ledger
 
 TZ = ZoneInfo("Europe/Bratislava")
@@ -187,7 +187,7 @@ def execute(root, config, fetch, clock=lambda:datetime.now(TZ), *, scoped=False)
                     limit = item["subscription_limit"]
                     if any(type(n) is not int or n < 0 for n in (cap,limit)) or item["as_of"] != clock().astimezone(TZ).date().isoformat():
                         raise ValueError("invalid project allowance")
-                    approved[route] = min(cap,limit,remaining)
+                    approved[route] = min(KEY_DAY,cap,limit,remaining)
                     remaining = approved[route]
                     if ledger.db.execute("SELECT 1 FROM attempts WHERE account=? AND cycle=?", (route[0], int(reset.timestamp()))).fetchone():
                         raise ValueError("reconcile unscoped ledger")
@@ -200,7 +200,7 @@ def execute(root, config, fetch, clock=lambda:datetime.now(TZ), *, scoped=False)
                 # Conservative, immutable cycle allowance, including prior worker attempts.
                 consumed = ledger.db.execute("SELECT COALESCE(SUM(n),0) FROM attempts WHERE provider=? AND account=? AND cycle=?",
                     (route[0],account,int(reset.timestamp()))).fetchone()[0]
-                available = max(0, min(remaining, item["subscription_limit"] - consumed) if scoped else remaining-consumed)
+                available = max(0, min(remaining, min(KEY_MONTH, item["subscription_limit"]) - consumed) if scoped else remaining-consumed)
                 stats["quota_skip"] = int(not available)
                 balances[route] = (available,0,reset)
             snapshots, reserve = ledger.reservation(lambda:balances, scoped=scoped)
