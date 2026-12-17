@@ -178,7 +178,7 @@ def test_tennis_cards(table):
         assert initial[pool]["left"] is None
         policy = initial[pool]["policy"]
         assert ("kreditov" if pool == "ash" else "Basic") in policy
-        assert "250" not in policy and "300" not in policy
+        assert "50 denne na kľúč" in policy and "350 denne na poskytovateľa" in policy
         assert q.configure(pool, dict(config=dict(DAILY, kind="monthly", day=1),
                                      version=""), None, NOW)["period"]
     at = int(NOW.timestamp())
