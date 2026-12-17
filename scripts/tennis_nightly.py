@@ -40,6 +40,7 @@ def collect(root, provider, items, clock):
     name = ROUTES[route]
     slot = next(s for s in SLOTS if name.endswith("_"+s)) if name not in ("ASH","RAPIDAPI_KEY") else "main"
     key = selected_key(provider, slot)
+    from tbt.providers.quota_sample import observe
     if provider == "raptor":
         from tbt.providers.rapidapi import RapidTennisClient
         from tbt.config import settings
@@ -48,6 +49,7 @@ def collect(root, provider, items, clock):
         client = RapidTennisClient(replace(settings,rapidapi_key=key,rapidapi_host=RAPTOR,
                                           rapidapi_base_url="https://"+RAPTOR))
         client.retry_attempts = 1
+        client.client.event_hooks["response"].append(lambda response: observe("raptor:" + name, response))
         def fetch(route,path,params):
             if client.request_budget is None or not night(clock()):
                 raise RuntimeError("budget or window unavailable")
@@ -58,7 +60,7 @@ def collect(root, provider, items, clock):
             time.sleep(1)
             if not night(clock()):
                 raise RuntimeError("outside window")
-            return direct(key,path,params)
+            return direct(key,path,params, on_response=lambda response: observe(name, response))
     try:
         return execute(root,items,fetch,clock,scoped=True)
     finally:
@@ -145,7 +147,17 @@ if __name__=="__main__":
     parser.add_argument("--private-dir",type=Path,required=True)
     args = parser.parse_args()
     root = args.private_dir
-    report = run(root,json.loads((root/"plan.json").read_text()))
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=root) as spool:
+        os.environ["RUNNER_TEMP"] = spool
+        os.environ["BLINQ_QUOTA_SAMPLE"] = "1"
+        report = run(root,json.loads((root/"plan.json").read_text()))
+        if os.getenv("QUOTA_TOKEN"):
+            from tbt.providers.quota_sample import publish
+            try:
+                publish()
+            except Exception:
+                raise SystemExit("Private quota publication failed") from None
     saved = json.loads((root/"nightly.json").read_text())
     if (datetime.fromisoformat(saved["started"]).astimezone(TZ).date() != datetime.now(TZ).date()
             or any(saved.get(p,{}).get("status") not in {"ok","idle","quota"} for p in ("raptor","abstract"))):
