@@ -221,8 +221,8 @@ def test_transport_error_moves_to_next_key():
 
 def test_accounts_skip_blank_and_duplicate_keys():
     env = {"MATCHSTAT_RAPIDAPI_KEY": "a", "RAPIDAPI_KEY_B": "a", "RAPIDAPI_KEY_D": " ",
-           "RAPIDAPI_KEY_K": "k", "RAPIDAPI_KEY_M": "m"}
-    assert m.accounts(env) == [("primary", "a"), ("K", "k"), ("M", "m")]
+           "RAPIDAPI_KEY_K": "k", "RAPIDAPI_KEY_L": "l", "RAPIDAPI_KEY_M": "m"}
+    assert m.accounts(env) == [("primary", "a"), ("K", "k"), ("L", "l"), ("M", "m")]
 
 
 def test_workflow_passes_every_key():
@@ -242,13 +242,13 @@ def test_matchstat_daily_cap_is_50_per_key():
 def test_fifty_call_cap_and_zero_reserve():
     import pytest
     # The per-key ceiling cannot be exceeded, even if the quota header is high.
-    clients = [client([R(200, {}, "99")] * 50, cap=50) for _ in range(5)]
+    clients = [client([R(200, {}, "99")] * 50, cap=50) for _ in range(6)]
     pool = m.KeyPool((str(i), c) for i, c in enumerate(clients))
-    for _ in range(250):
+    for _ in range(300):
         pool.get("x", "/a")
     with pytest.raises(m.Stop, match="all_keys_stopped"):
         pool.get("x", "/a")
-    assert pool.attempts == 250
+    assert pool.attempts == 300
     assert all(c.attempts == 50 for c in clients)
 
     # Full free quota: the 50th response with remaining=0 is retained.
