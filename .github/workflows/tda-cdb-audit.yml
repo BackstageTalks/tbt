@@ -29,18 +29,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          day=$(TZ=Europe/Bratislava date +%F)
-          # Include both UTC dates intersecting the local day.
-          start=$(date -u -d "$day -1 day" +%F)
           gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/tda-cdb-audit.yml/runs" \
-            -f event=workflow_dispatch -f branch=main -f created="$start..$day" -F per_page=100 |
+            -F per_page=100 |
             python scripts/tda_audit.py gate >> "$GITHUB_OUTPUT"
       - if: steps.daily.outputs.collect == 'true'
+        id: snapshot
         run: python scripts/tda_audit.py snapshot
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
-      - if: steps.daily.outputs.collect == 'true'
+      - name: Validate before reservation
+        if: steps.daily.outputs.collect == 'true'
+        run: python scripts/tda_audit.py validate
+        env: &project_env
+          SNAPSHOT_DIGEST: ${{ steps.snapshot.outputs.digest }}
+          TDA_DAILY_GRANTS: ${{ vars.TDA_DAILY_GRANTS }}
+          TDA_APPROVED_CAPS: ${{ vars.TDA_APPROVED_CAPS }}
+          TDA: ${{ secrets.TDA }}
+          TDA_B: ${{ secrets.TDA_B }}
+          TDA_BT: ${{ secrets.TDA_BT }}
+          TDA_D: ${{ secrets.TDA_D }}
+          TDA_K: ${{ secrets.TDA_K }}
+          TDA_L: ${{ secrets.TDA_L }}
+          TDA_M: ${{ secrets.TDA_M }}
+      - name: Reserve audit
+        if: success() && steps.daily.outputs.collect == 'true'
+        run: echo 'Day reserved. No retry.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare only
+        if: success() && steps.daily.outputs.collect == 'true'
         run: |
           set -euo pipefail
           python scripts/tda_audit.py run | tee "$RUNNER_TEMP/tda-counts.log"
@@ -51,14 +67,9 @@ jobs:
             grep '^AUDIT ' "$RUNNER_TEMP/tda-counts.log"
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
-        env:
-          TDA_APPROVED_CAPS: ${{ vars.TDA_APPROVED_CAPS }}
-          TDA: ${{ secrets.TDA }}
-          TDA_B: ${{ secrets.TDA_B }}
-          TDA_BT: ${{ secrets.TDA_BT }}
-          TDA_D: ${{ secrets.TDA_D }}
-          TDA_K: ${{ secrets.TDA_K }}
-          TDA_L: ${{ secrets.TDA_L }}
-          TDA_M: ${{ secrets.TDA_M }}
+        env: *project_env
+      - name: Daily report verified
+        if: success() && steps.daily.outputs.collect == 'true'
+        run: test "$(grep -c '^AUDIT ' "$RUNNER_TEMP/tda-counts.log")" = 7
       - if: always()
         run: rm -f "$RUNNER_TEMP/tda.snapshot" "$RUNNER_TEMP/tda-counts.log"

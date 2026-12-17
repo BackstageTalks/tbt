@@ -8,7 +8,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from tda_audit import cells, link, offline
 
 
+def pin(path):
+    import hashlib, os
+    from datetime import datetime
+    import tda_audit as audit
+    import json
+    os.environ["SNAPSHOT_DIGEST"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    os.environ["TDA_DAILY_GRANTS"] = json.dumps(dict.fromkeys(audit.PROJECTS,dict(
+        day=datetime.now(audit.LOCAL).date().isoformat(),authorized=True,remaining=9)))
+
+
 class TdaAuditTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        self.net = patch("socket.socket.connect",side_effect=AssertionError).start()
+        self.addCleanup(patch.stopall)
+        self.addCleanup(self.net.assert_not_called)
+        self.addCleanup(lambda: self.assertNotIn("offline_exact_cdb_write", sys.modules))
+
     def test_parser(self):
         offline()
         self.assertEqual(list(cells({"break_points_won": {"loser": {"won": 0}},
@@ -27,6 +44,23 @@ class TdaAuditTests(unittest.TestCase):
         m.tour = "atp"
         self.assertIsNone(link(row, [m]))
 
+    def test_missing_history_and_zero(self):
+        import tda_audit as audit
+        from datetime import datetime
+        from unittest.mock import patch
+        import os, json
+        now = datetime.fromisoformat("2026-12-17T06:15:00Z")
+        row = dict(id=3,run_number=3,created_at=now.isoformat(),event="workflow_dispatch",head_branch="main")
+        with self.assertRaises(ValueError):
+            audit.complete_history(dict(total_count=2,workflow_runs=[row,dict(row,run_number=1)]),now)
+        steps = [dict(name=n,conclusion=c) for n,c in zip(
+            ["Validate before reservation","Reserve audit","Compare only"],["failure","skipped","skipped"])]
+        with patch.dict(os.environ,GITHUB_SHA="sha",GITHUB_REPOSITORY="fixture"), patch("subprocess.check_output") as gh:
+            for expected in [True,False]:
+                gh.return_value=json.dumps(dict(total_count=1,jobs=[dict(status="completed",steps=steps)]))
+                self.assertEqual(audit.zero_proof(dict(row,head_sha="sha",conclusion="failure",run_attempt=1)),expected)
+                steps[1]["conclusion"]="success"
+
     def test_daily_gate(self):
         from datetime import datetime
         from tda_audit import dispatch_gate
@@ -38,6 +72,7 @@ class TdaAuditTests(unittest.TestCase):
             history["workflow_runs"].append(dict(row,id=1,run_number=1,conclusion="cancelled"))
             history["total_count"] = 2
             self.assertFalse(dispatch_gate(history, "2", now))
+            self.assertTrue(dispatch_gate(history,"2",now,lambda r:True))
             history["total_count"] = 3
             with self.assertRaises(ValueError):
                 dispatch_gate(history, "2", now)
@@ -54,7 +89,8 @@ class TdaAuditTests(unittest.TestCase):
             day = datetime.now(audit.LOCAL).date()-timedelta(days=1)
             path = Path(tmp,"tda.snapshot")
             with patch.object(audit.httpx,"get") as transport:
-                audit.preflight()
+                with self.assertRaises(KeyError):
+                    audit.preflight()
                 for contents in (b"broken", pickle.dumps((day.isoformat(),[]))):
                     path.write_bytes(contents)
                     with self.assertRaises((ValueError,pickle.UnpicklingError)):
@@ -64,6 +100,8 @@ class TdaAuditTests(unittest.TestCase):
                 for failure in (audit.httpx.ReadTimeout("fixture"), KeyboardInterrupt(),
                                 audit.httpx.HTTPStatusError("429",request=None,response=None)):
                     path.write_bytes(pickle.dumps((day.isoformat(),[row])))
+                    pin(path)
+                    self.assertEqual(set(audit.preflight().values()), {1})
                     transport.side_effect = failure
                     with self.assertRaises((RuntimeError,KeyboardInterrupt)):
                         audit.run()
@@ -95,6 +133,14 @@ class TdaAuditTests(unittest.TestCase):
             **{k:k for k in audit.PROJECTS}, "RUNNER_TEMP":tmp,
             "TDA_APPROVED_CAPS":json.dumps(dict.fromkeys(audit.PROJECTS,3))}, clear=True):
             Path(tmp,"tda.snapshot").write_bytes(pickle.dumps((day.isoformat(),[match])))
+            pin(Path(tmp,"tda.snapshot"))
+            grants = os.environ["TDA_DAILY_GRANTS"]
+            os.environ["TDA_DAILY_GRANTS"] = grants.replace('"remaining": 9','"remaining": 0')
+            with patch.object(audit.httpx,"get") as blocked, contextlib.redirect_stdout(io.StringIO()):
+                audit.run(validate=True)
+                self.assertEqual(set(audit.preflight().values()), {0})
+                blocked.assert_not_called()
+            os.environ["TDA_DAILY_GRANTS"] = grants
             buf=io.StringIO()
             with patch.object(audit.httpx,"get",side_effect=fake), patch.object(audit.time,"sleep"), contextlib.redirect_stdout(buf):
                 audit.run()
