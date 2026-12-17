@@ -220,6 +220,9 @@ def run(validate=False):
             r = httpx.get("https://api.tennisdatabaseapi.com/v1/" + endpoint,
                           headers={"Authorization": "Bearer " + os.environ[project].strip()},
                           timeout=18, follow_redirects=False)
+            if os.getenv("BLINQ_QUOTA_SAMPLE"):
+                from tbt.providers.quota_sample import observe
+                observe(project, r)
             c["http_" + str(r.status_code)] += 1
             r.raise_for_status()
             payload = r.json()["data"]
