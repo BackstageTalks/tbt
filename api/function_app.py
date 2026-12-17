@@ -137,6 +137,10 @@ from tbt.services.issued_authority import (
 )
 from tbt.services.morning_offer_status import offer_is_preparing, prior_offer_was_served, record_refresh
 from tbt.services.dashboard_kpis import selected_dashboard_cards
+from tbt.services.shared_home_kpis import (
+    SHARED_PLANS as SHARED_HOME_KPI_PLANS, enabled as shared_home_kpis_enabled,
+    results_token, shared_dashboard_cards, with_today_values,
+)
 from tbt.services.result_exclusions import (
     result_candidates, load_result_exclusions, set_result_exclusions,
     apply_result_exclusions,
@@ -1953,6 +1957,7 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             trace_stage("aces_projection")
             support_reads = overlays_future.result()
             trace_stage("support_reads")
+        issued_results = source_feed.get("results")
         try:
             # Metadata is read-only until the entitlement gate detaches the
             # authorized rows. Archive publications/outcomes remain detached.
@@ -2014,6 +2019,12 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
         # Match outcomes are a tiny runtime overlay. They never mutate the
         # immutable prediction feed; only statuses for rows this account can
         # already see are returned.
+        # Admin switch, OFF by default. Grants of offers and Results are unchanged.
+        shared_home = (
+            not results_only and not is_admin(user, settings)
+            and shared_home_kpis_enabled(runtime_ui)
+            and str(entitlements.get("plan") or "").lower() in SHARED_HOME_KPI_PLANS
+        )
         kpi_finalized = False
         try:
             allowed_event_ids = event_ids_from_feed(data)
@@ -2069,21 +2080,34 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             # Results-based dashboard scalars must observe exactly the same
             # category, position and per-account grants as the Results table.
             # ADMIN retains the unrestricted global operational KPI universe.
-            kpi_source = dict(source_feed)
-            if is_admin(user, settings):
-                kpi_source["results"] = runtime_settled_results(
-                    source_feed, raw_statuses
+            if shared_home:
+                # Same inputs and formulas as the ADMIN branch below. Only the
+                # four scalars leave this call; no global row reaches a member.
+                data["dashboard_kpi_cards"] = with_today_values(
+                    shared_dashboard_cards(
+                        source_feed, raw_statuses, excluded_result_ids,
+                        exclusions_available, runtime_ui,
+                        # None (archive outage) digests the rows themselves.
+                        token=results_token(issued_results, support_reads["archive"][0]),
+                    ), source_feed, entitlements.get("daily_pick_count"),
                 )
-                kpi_source = apply_result_exclusions(
-                    kpi_source, excluded_result_ids
-                )
+                data["dashboard_kpi_shared"] = True
             else:
-                kpi_source["results"] = data.get("results") or []
-            if not exclusions_available:
-                kpi_source["results"] = []
-            data["dashboard_kpi_cards"] = selected_dashboard_cards(
-                kpi_source, runtime_ui
-            )
+                kpi_source = dict(source_feed)
+                if is_admin(user, settings):
+                    kpi_source["results"] = runtime_settled_results(
+                        source_feed, raw_statuses
+                    )
+                    kpi_source = apply_result_exclusions(
+                        kpi_source, excluded_result_ids
+                    )
+                else:
+                    kpi_source["results"] = data.get("results") or []
+                if not exclusions_available:
+                    kpi_source["results"] = []
+                data["dashboard_kpi_cards"] = selected_dashboard_cards(
+                    kpi_source, runtime_ui
+                )
             trace_stage("kpi_cards")
             kpi_finalized = True
             # Response-only schedule corrections for published offer cards.
@@ -2095,7 +2119,11 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             # Preserve the exact pre-settlement, membership-filtered KPI source
             # if a required Results overlay failed before final KPI computation.
             # If the final cards were already computed, keep them unchanged.
-            if not kpi_finalized:
+            if not kpi_finalized and shared_home:
+                # Never present a member-only calculation as the shared one.
+                data["dashboard_kpi_cards"] = []
+                data["dashboard_kpi_shared"] = True
+            elif not kpi_finalized:
                 data["dashboard_kpi_cards"] = selected_dashboard_cards(
                     fallback_kpi_source, runtime_ui
                 ) if not results_only else None

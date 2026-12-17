@@ -249,21 +249,33 @@ def save_settled_results_archive(rows: list[dict]) -> dict:
         raise AdminStorageUnavailable("Unable to persist match results archive") from exc
 
 
+class SettledArchive(list):
+    """Archive rows plus a digest of the exact stored shards they came from."""
+    content_digest: bytes | None = None
+
+
 def load_settled_results_archive() -> list[dict]:
     """Read durable Results; never infer settlements from unfinished matches."""
     try:
         table = _table(UI_TABLE)
         records = {}
+        digest = sha256()
         for item in table.query_entities(f"PartitionKey eq '{_PARTITION}'"):
             if len(records) > _MAX_ARCHIVED_ROWS:
                 raise AdminStorageUnavailable("Result archive exceeds safe read limit")
-            parsed = _decode_runtime_ui_payload(str(item.get("payload") or ""))
+            stored = str(item.get("payload") or "")
+            # Shard text in read order fully determines the returned rows.
+            # Hash each one first: fixed-size parts cannot run together.
+            digest.update(sha256(stored.encode("utf-8")).digest())
+            parsed = _decode_runtime_ui_payload(stored)
             if not isinstance(parsed, dict) or parsed.get("schema") != 1 or not isinstance(parsed.get("rows"), dict):
                 raise AdminStorageUnavailable("Unreadable results archive shard")
             for key, row in parsed["rows"].items():
                 if isinstance(row, dict) and row.get("market_publications"):
                     records[key] = row
-        return list(records.values())
+        rows = SettledArchive(records.values())
+        rows.content_digest = digest.digest()
+        return rows
     except AdminStorageUnavailable:
         raise
     except Exception as exc:

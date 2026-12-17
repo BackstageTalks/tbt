@@ -207,6 +207,6 @@ def test_member_dashboard_results_kpis_exclude_admin_disabled_and_over_limit_pic
     assert 'kpi_finalized = True' in app
     assert 'data["dashboard_kpi_cards"] = selected_dashboard_cards(\n                    fallback_kpi_source, runtime_ui' in app
     assert app.count('data["dashboard_kpi_cards"] = selected_dashboard_cards(') == 2
-    final = app.index('data["dashboard_kpi_cards"] = selected_dashboard_cards(\n                kpi_source, runtime_ui')
+    final = app.index('data["dashboard_kpi_cards"] = selected_dashboard_cards(\n                    kpi_source, runtime_ui')
     scoped = app.index('data["results"] = filter_results_for_member_limits(')
     assert app.index('fallback_kpi_source = dict(data)') < scoped < final
