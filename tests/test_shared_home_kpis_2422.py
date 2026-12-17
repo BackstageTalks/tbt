@@ -36,7 +36,6 @@ def _results(count, seed, now):
 @pytest.fixture
 def world(monkeypatch):
     shared._ENTRIES.clear()
-    shared._ISSUED.clear()
     w = SimpleNamespace(now=NOW, archive=[], statuses={}, excluded=set(), outage=set(),
                         plan="pro", source=offer_feed(), config={"dashboard": {
                             "shared_home_kpis": True, "kpi_cards": [
@@ -80,9 +79,10 @@ def world(monkeypatch):
     monkeypatch.setattr(shared, "datetime", Clock)
     for name, value in {
         "_verified_user": verify, "_profile_for": lambda *_a: {},
-        "public_account": lambda user, **_k: {"id": user["id"], "plan": w.plan, "status": "active"},
+        "public_account": lambda user, **_k: {
+            "id": user["id"], "plan": w.plan, "status": "active", "is_admin": w.plan == "admin"},
         "_access_context_with_daily_allocation": lambda _u, account, *_a: {
-            **account, "is_admin": account["plan"] == "admin"},
+            **account},
         "is_admin": lambda _u, _s: w.plan == "admin",
         "_member_result_rules_cached": lambda _c: {},
         "list_project_groups": lambda **_k: {},
@@ -310,7 +310,7 @@ def test_new_release_object_and_archive_outage_are_never_confused(world):
 
 
 def test_serving_never_mutates_the_issued_rows(world):
-    """The identity shortcut is valid only while the release stays read-only."""
+    """The cached release is shared by every request and must stay read-only."""
     before = deepcopy(world.source)
     world.archive = deepcopy(world.source["results"])
     for row in world.archive:
@@ -324,6 +324,93 @@ def test_archive_digest_tracks_content_and_shard_boundaries(world):
     load = results_archive.load_settled_results_archive
     world.archive = _results(3, 6, NOW)
     first = load()
-    assert first == world.archive and load().content_digest == first.content_digest
+    assert first == world.archive and load().content_digest() == first.content_digest()
     world.archive[1]["market_publications"][0]["odds"] = 9.9
-    assert load().content_digest != first.content_digest
+    assert load().content_digest() != first.content_digest()
+
+
+def test_nested_change_in_the_same_issued_list_is_current(world):
+    """Regression for the #2432 review: object identity is never trusted."""
+    world.archive = []
+    issued = world.source["results"] = [_row("issued", 1, "top_daily", True)]
+    assert _assert_parity(world)[0] == 1
+    issued[0]["market_publications"][0]["result"].update(correct=False, profit_units=-1)
+    assert world.source["results"] is issued
+    assert _assert_parity(world)[0] == 0
+
+
+def test_only_scalars_survive_a_request(world):
+    import gc
+    import weakref
+
+    class Rows(list):
+        """A list that supports weak references."""
+    rows = Rows([_row("issued", 1, "top_daily", True)])
+    world.source["results"] = rows
+    gone = weakref.ref(rows)
+    world.get("pro")
+    world.source["results"] = []
+    del rows
+    gc.collect()
+    assert gone() is None
+    for computed_at, until, cards in shared._ENTRIES.values():
+        assert isinstance(computed_at, datetime) and (until is None or isinstance(until, datetime))
+        assert all(v is None or isinstance(v, (str, int, float)) for c in cards for v in c.values())
+
+
+def test_switched_off_path_never_digests(world, monkeypatch):
+    def forbidden(*_a):
+        raise AssertionError("digest computed while the switch is off")
+    monkeypatch.setattr(results_archive.SettledArchive, "content_digest", forbidden)
+    monkeypatch.setattr(shared, "_digest", forbidden)
+    world.config["dashboard"]["shared_home_kpis"] = False
+    world.archive = _results(5, 9, NOW)
+    assert all(world.get(plan)[0] == 200 for plan in ("admin", *SHARED))
+
+
+def test_player_data_outside_the_token_is_never_read():
+    seen = set()
+
+    class Player(dict):
+        def get(self, key, default=None):
+            seen.add(key)
+            return super().get(key, default)
+
+        def __getitem__(self, key):
+            seen.add(key)
+            return super().__getitem__(key)
+
+    def rows(prefix, winner_source=None):
+        out = []
+        for index in range(6):
+            row = _row(f"{prefix}{index}", index, "top_daily", True, selection="a")
+            row.update(player1=Player(id="a", name="A", rating=1), player2=Player(id="b", name="B", rating=2))
+            if winner_source:
+                row["market_publications"][0]["result"]["runtime_source"] = winner_source
+            out.append(row)
+        out[4].pop("event_id")        # identity falls back to player ids
+        out[5].pop("event_id")
+        out[5]["player1"].pop("id")   # ... and then to names
+        return out
+    merged = results_archive.merge_settled_results(
+        {"results": rows("same")}, rows("same", "match_status_snapshot"), borrow_metadata=True)
+    ids = {result_bet_id(row, row["market_publications"][0]) for row in merged["results"][:1]}
+    for metric, periods in ALLOWED_PERIODS.items():
+        for period in periods:
+            shared._calculate(merged, {}, ids, True, {"dashboard": {"kpi_cards": [
+                {"metric": metric, "period": period}] * 4}}, NOW)
+    assert seen and seen <= {"id", "name"}
+    # deepcopy/dict() copy values without choosing a field; only lookups count.
+
+
+def test_token_follows_identity_fields_but_not_profile_data():
+    archive = results_archive.SettledArchive()
+    row = _row("one", 1, "top_daily", True)
+    row.update(player1={"id": "a", "name": "A", "rating": 1}, player2={"id": "b", "name": "B"})
+    token = shared.results_token([row], archive)
+    row["player1"]["rating"] = 2
+    assert shared.results_token([row], archive) == token
+    for field in ("id", "name"):
+        changed = deepcopy(row)
+        changed["player2"][field] = "changed"
+        assert shared.results_token([changed], archive) != token

@@ -34,7 +34,6 @@ KEY_FIELDS = (
 )
 _MAX_ENTRIES = 8
 _ENTRIES: OrderedDict[bytes, tuple] = OrderedDict()
-_ISSUED: list[tuple[list, bytes]] = []
 _ENTRIES_LOCK = Lock()
 _COMPUTE_LOCK = Lock()
 
@@ -78,29 +77,41 @@ def _digest(value) -> bytes:
     return sha256(marshal.dumps(value, 2)).digest()
 
 
+def _slim(rows):
+    """Issued rows without player profile data, which no KPI step reads.
+
+    Results identity uses a player's id and name only. Photos, ratings and
+    model metadata dominate the row size but cannot influence a KPI. A test
+    records every player field read by merge and calculation.
+    """
+    slim = []
+    for row in rows:
+        if isinstance(row, dict):
+            row = dict(row)
+            for side in ("player1", "player2"):
+                player = row.get(side)
+                if isinstance(player, dict):
+                    row[side] = [player.get("id"), player.get("name")]
+        slim.append(row)
+    return slim
+
+
 def results_token(issued_results, archive) -> bytes | None:
     """Identify merged Results by their only two inputs, before merging.
 
     merge_settled_results() derives `results` from the issued rows and the
-    archive alone. The issued rows belong to the cached read-only release, so
-    that one object is digested once and then recognised by identity (a strong
-    reference is kept, so an id can never be recycled). None means "unknown":
-    the caller then digests the merged rows themselves.
+    archive alone. The issued rows are digested from their current content on
+    every request, never recognised by object identity, and are not retained.
+    The archive is identified by its stored text, which cannot change after it
+    was read. None means "unknown": the caller digests the merged rows.
     """
     stored = getattr(archive, "content_digest", None)
-    if stored is None or not isinstance(issued_results, list):
+    if not callable(stored) or not isinstance(issued_results, list):
         return None
-    with _ENTRIES_LOCK:
-        issued = next((d for rows, d in _ISSUED if rows is issued_results), None)
-    if issued is None:
-        try:
-            issued = _digest(issued_results)
-        except (TypeError, ValueError):
-            return None
-        with _ENTRIES_LOCK:
-            _ISSUED.append((issued_results, issued))
-            del _ISSUED[:-2]
-    return issued + stored
+    try:
+        return _digest(_slim(issued_results)) + stored()
+    except (TypeError, ValueError):
+        return None
 
 
 def _content_key(feed, statuses, excluded, exclusions_available, ui_config, token):
