@@ -314,7 +314,7 @@ def report(now):
         policy = None
         if pool in TENNIS_BATCH:
             unit = "bezplatných kreditov" if pool.startswith("ash") else "požiadaviek Basic"
-            policy = (f"Mesačný plán · {unit} · zoznam do {TENNIS_BATCH[pool]} zápasov na volanie")
+            policy = (f"1 000 požiadaviek mesačne na kľúč · max. 50 denne na kľúč, 350 denne na poskytovateľa · {unit} · zoznam do {TENNIS_BATCH[pool]} zápasov na volanie")
             if reset and now >= reset:
                 left = used = None
         elif pool == "prop":
