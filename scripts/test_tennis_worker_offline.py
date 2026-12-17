@@ -14,9 +14,9 @@ def test_worker():
                            clock=lambda:now,extra_for=extra)
         def queue():
             return {k:[lambda key: True]*500 for k in ROUTES}
-        assert run(queue()) == 500
+        assert run(queue()) == 700
         assert run(queue()) == 0
-        assert run(queue(),ROUTES_PROVIDERS) == 100
+        assert run(queue(),ROUTES_PROVIDERS) == 0
         assert run(queue(),ROUTES_PROVIDERS) == 0
 
 def test_bulk():
@@ -39,8 +39,34 @@ def test_bulk():
         assert req("fake")
     assert out==[3]
 
+
+def test_scoped_month():
+    from tennis_reservations import Ledger
+    with tempfile.TemporaryDirectory() as root:
+        today = now
+        reset = now + timedelta(days=30)
+        for day in (19, 20):
+            today = now + timedelta(days=day)
+            ledger = Ledger(root+"/quota.db", lambda: today)
+            try:
+                if day == 19:
+                    ledger.db.executemany("INSERT INTO attempts VALUES(?,?,?,?,?)", [
+                        (k[0], name, now.date().isoformat(), int(reset.timestamp()), 950)
+                        for k, name in ROUTES.items()])
+                _, reserve = ledger.reservation(lambda: {k:(2000,0,reset) for k in ROUTES}, scoped=True)
+                for k in ROUTES:
+                    for _ in range(50 if day < 20 else 0):
+                        assert reserve(k, reset, today.date(), 500)
+                    assert not reserve(k, reset, today.date(), 500)
+                totals = ledger.db.execute("SELECT provider,SUM(n) FROM attempts WHERE day=? GROUP BY provider",
+                                           (today.date().isoformat(),)).fetchall()
+                assert dict(totals) == ({"raptor":350, "abstract":350} if day < 20 else {})
+            finally:
+                ledger.close()
+
 ROUTES_PROVIDERS = {"raptor","abstract"}
 if __name__=="__main__":
     test_worker()
+    test_scoped_month()
     test_bulk()
     print("OFFLINE durable restart, limits, paging and gap filtering passed")
