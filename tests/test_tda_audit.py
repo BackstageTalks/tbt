@@ -24,7 +24,17 @@ class TdaAuditTests(unittest.TestCase):
         self.net = patch("socket.socket.connect",side_effect=AssertionError).start()
         self.addCleanup(patch.stopall)
         self.addCleanup(self.net.assert_not_called)
-        self.addCleanup(lambda: self.assertNotIn("offline_exact_cdb_write", sys.modules))
+        # The full suite can import the writer before these tests run.
+        # Trap actual writes regardless of collection order.
+        writer = sys.modules.get("offline_exact_cdb_write")
+        if writer is None:
+            writer = SimpleNamespace(write_exact_stats_partition=None)
+            sys.modules["offline_exact_cdb_write"] = writer
+            self.addCleanup(sys.modules.pop, "offline_exact_cdb_write")
+        guard = patch.object(writer,"write_exact_stats_partition",side_effect=AssertionError)
+        blocked = guard.start()
+        self.addCleanup(guard.stop)
+        self.addCleanup(blocked.assert_not_called)
 
     def test_parser(self):
         offline()
