@@ -35,13 +35,17 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def fetch(key, path, params):
+def fetch(key, path, params, *, on_response=None):
     req = Request(BASE + path + "?" + urlencode({**params, "raw": 0}),
                   headers={"x-api-key": key, "Accept": "application/json"})
     try:
         with build_opener(NoRedirect()).open(req, timeout=60) as res:
+            if on_response is not None:
+                on_response(res)
             payload = json.loads(res.read(16_000_000))
     except HTTPError as exc:
+        if on_response is not None:
+            on_response(exc)
         raise RuntimeError(f"{path} HTTP_{exc.code}") from None
     except (URLError, OSError, ValueError):
         raise RuntimeError(f"{path} network_or_json") from None
