@@ -11,7 +11,7 @@ HOSTS = {"tennisapi1.p.rapidapi.com": "pro",
          "tennis-predictions-api.p.rapidapi.com": "predictions"}
 
 
-MATCHSTAT = ("Main", "B", "D", "K", "L", "M")
+MATCHSTAT = ("Main", "B", "BT", "D", "K", "L", "M")
 POOLS = (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
          *("matchstat" + k for k in MATCHSTAT))
 
