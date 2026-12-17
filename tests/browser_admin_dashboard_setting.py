@@ -1,5 +1,7 @@
 """Offline Chromium: admin KPI selections and unchanged three-card public layout."""
 import os
+import subprocess
+import sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
@@ -457,5 +459,20 @@ def main():
             browser.close()
 
 
+def shared_home_parity():
+    """Member cards rendered from the real handler equal the Admin's (#2422)."""
+    root = WEB.parent
+    env = dict(os.environ, BLINQ_BROWSER=os.getenv("BLINQ_BROWSER") or browser_path() or "",
+               PYTHONPATH=os.pathsep.join(str(root / name) for name in ("api", "scripts", "tests")))
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+         str(root / "tests/test_browser_shared_home_kpis_2422.py")],
+        cwd=root, env=env, capture_output=True, text=True)
+    print(done.stdout[-3000:])
+    # A silent skip would be a false pass here: this gate always has Chromium.
+    assert done.returncode == 0 and "skipped" not in done.stdout, done.stderr[-2000:]
+
+
 if __name__ == "__main__":
     main()
+    shared_home_parity()

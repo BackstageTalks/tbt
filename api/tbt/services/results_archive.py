@@ -250,8 +250,19 @@ def save_settled_results_archive(rows: list[dict]) -> dict:
 
 
 class SettledArchive(list):
-    """Archive rows plus a digest of the exact stored shards they came from."""
-    content_digest: bytes | None = None
+    """Archive rows plus the exact stored shard texts they came from.
+
+    The digest is computed only when asked for, so readers that do not need it
+    pay nothing. The texts are immutable and live only as long as this list.
+    """
+    stored_shards: tuple[str, ...] = ()
+
+    def content_digest(self) -> bytes:
+        # Hash each shard first: fixed-size parts cannot run together.
+        digest = sha256()
+        for stored in self.stored_shards:
+            digest.update(sha256(stored.encode("utf-8")).digest())
+        return digest.digest()
 
 
 def load_settled_results_archive() -> list[dict]:
@@ -259,14 +270,13 @@ def load_settled_results_archive() -> list[dict]:
     try:
         table = _table(UI_TABLE)
         records = {}
-        digest = sha256()
+        shards = []
         for item in table.query_entities(f"PartitionKey eq '{_PARTITION}'"):
             if len(records) > _MAX_ARCHIVED_ROWS:
                 raise AdminStorageUnavailable("Result archive exceeds safe read limit")
             stored = str(item.get("payload") or "")
-            # Shard text in read order fully determines the returned rows.
-            # Hash each one first: fixed-size parts cannot run together.
-            digest.update(sha256(stored.encode("utf-8")).digest())
+            # Shard texts in read order fully determine the returned rows.
+            shards.append(stored)
             parsed = _decode_runtime_ui_payload(stored)
             if not isinstance(parsed, dict) or parsed.get("schema") != 1 or not isinstance(parsed.get("rows"), dict):
                 raise AdminStorageUnavailable("Unreadable results archive shard")
@@ -274,7 +284,7 @@ def load_settled_results_archive() -> list[dict]:
                 if isinstance(row, dict) and row.get("market_publications"):
                     records[key] = row
         rows = SettledArchive(records.values())
-        rows.content_digest = digest.digest()
+        rows.stored_shards = tuple(shards)
         return rows
     except AdminStorageUnavailable:
         raise
