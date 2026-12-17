@@ -55,7 +55,7 @@ class Stop(Exception):
 
 
 KEY_ENVS = ("MATCHSTAT_RAPIDAPI_KEY", "RAPIDAPI_KEY_B", "RAPIDAPI_KEY_D",
-            "RAPIDAPI_KEY_K", "RAPIDAPI_KEY_M")
+            "RAPIDAPI_KEY_K", "RAPIDAPI_KEY_L", "RAPIDAPI_KEY_M")
 
 
 def accounts(env):
