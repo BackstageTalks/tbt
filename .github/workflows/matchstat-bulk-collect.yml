@@ -10,7 +10,7 @@ on:
         options: [collect, build, probe]
         default: collect
       max_requests:
-        description: Max provider calls per key this run (1-50, free plan, up to 6 keys; collect only)
+        description: Max provider calls per key this run (1-50, free plan, up to 7 keys; collect only)
         default: '50'
       year:
         description: Season
@@ -45,6 +45,7 @@ jobs:
     env:
       MATCHSTAT_RAPIDAPI_KEY: ${{ secrets.MATCHSTAT_RAPIDAPI_KEY || secrets.RAPIDAPI_KEY }}
       RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
+      RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}
       RAPIDAPI_KEY_D: ${{ secrets.RAPIDAPI_KEY_D }}
       RAPIDAPI_KEY_K: ${{ secrets.RAPIDAPI_KEY_K }}
       RAPIDAPI_KEY_L: ${{ secrets.RAPIDAPI_KEY_L }}
