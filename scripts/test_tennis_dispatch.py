@@ -41,16 +41,24 @@ print("Offline dispatch, replay, quota, 429, resume, no network OK")
 # Exercise the real key selector and direct adapter with a fake network boundary.
 import sys
 import types
-with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,ASH="fixture-a",ASH_B="fixture-b"), \
+import json
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
+with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,ASH="fixture-a",ASH_B="fixture-b",RUNNER_TEMP=tmp,BLINQ_QUOTA_SAMPLE="1"), \
         patch.dict(sys.modules,apish_reference_snapshot=types.SimpleNamespace()), \
         patch("tennis_nightly.time.sleep"), patch("socket.socket.connect",side_effect=AssertionError) as net:
     observed = []
-    def direct(key,path,params):
+    def direct(key,path,params,*,on_response):
+        on_response(types.SimpleNamespace(status=200,headers={
+            "x-ratelimit-requests-limit":"1000",
+            "x-ratelimit-requests-remaining":"998" if params["tour"]=="atp" else "997"}))
         observed.append((key,params["tour"]))
         return {"matches":[]}
     sys.modules["apish_reference_snapshot"].fetch = direct
     plan = [item("wta_history"),item("atp_history")]
     report = run(Path(tmp),plan,clock=lambda:now)
     assert report["abstract"]["outcome"]=="no_new_data"
+    for pool,left in (("ash",998),("ashB",997)):
+        raw = (Path(tmp)/f"quota-{pool}.json").read_text()
+        assert json.loads(raw)["left"] == left and "fixture" not in raw
     assert observed == [("fixture-a","atp"),("fixture-b","wta")]
     net.assert_not_called()
