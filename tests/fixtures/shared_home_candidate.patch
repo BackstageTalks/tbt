@@ -1,0 +1,113 @@
+diff --git a/api/function_app.py b/api/function_app.py
+index dbda8f56..cce29f9e 100644
+--- a/api/function_app.py
++++ b/api/function_app.py
+@@ -155,6 +155,7 @@ from tbt.providers.shared_budget import (
+ )
+ from tbt.providers.shared_rate import SharedRateBusy, SharedRateUnavailable
+ from tbt.services.entitlements import (
++    _daily_rows,
+     filter_feed_for_access,
+     filter_results_for_categories,
+     filter_results_for_issued_day,
+@@ -1900,8 +1901,41 @@ def feed(req):
+     if not isinstance(data, dict) or "error" in data:
+         return data
+     if str((getattr(req, "params", None) or {}).get("blinq_feed_gzip") or "") == "1" and _feed_gzip_acceptable(req):
+-        return _gzip_feed_response(data)
+-    return response(data)
++        result = _gzip_feed_response(data)
++    else:
++        result = response(data)
++    if _SHARED_HOME_KPI_CANDIDATE:
++        result.headers["Cache-Control"] = "private, no-store"
++    return result
++
++
++# Isolated draft candidate. Only the local HTTP harness enables this switch.
++_SHARED_HOME_KPI_CANDIDATE = False
++
++
++def _home_card_projection(cards, source, daily_count):
++    projection = []
++    for card in cards:
++        out = {key: card[key] for key in ("metric", "period", "value", "selected_period") if key in card}
++        if card["metric"] == "today_picks":
++            out["value"] = daily_count
++        elif card["metric"] == "avg_odds" and card["period"] == "today":
++            out["shared_today"] = True
++            prices = []
++            for row in _daily_rows(source):
++                surface = str(row.get("surface") or row.get("court_surface") or "").strip().lower()
++                price = row.get("odds")
++                if price is None:
++                    price = (row.get("betting") or {}).get("odds")
++                try:
++                    price = float(price)
++                except (ValueError, TypeError):
++                    continue
++                if surface and surface != "unknown" and 1 < price < float("inf"):
++                    prices.append(price)
++            out["value"] = sum(prices) / len(prices) if prices else None
++        projection.append(out)
++    return projection
+ 
+ 
+ def _authorized_feed_payload(req, *, bootstrap=False):
+@@ -2014,6 +2048,8 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
+         # Match outcomes are a tiny runtime overlay. They never mutate the
+         # immutable prediction feed; only statuses for rows this account can
+         # already see are returned.
++        shared_home = (_SHARED_HOME_KPI_CANDIDATE and bootstrap and not results_only
++                       and entitlements.get("plan") in {"rookie", "pro", "elite", "legend", "goat", "admin"})
+         kpi_finalized = False
+         try:
+             allowed_event_ids = event_ids_from_feed(data)
+@@ -2070,7 +2106,7 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
+             # category, position and per-account grants as the Results table.
+             # ADMIN retains the unrestricted global operational KPI universe.
+             kpi_source = dict(source_feed)
+-            if is_admin(user, settings):
++            if shared_home or is_admin(user, settings):
+                 kpi_source["results"] = runtime_settled_results(
+                     source_feed, raw_statuses
+                 )
+@@ -2096,11 +2132,16 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
+             # if a required Results overlay failed before final KPI computation.
+             # If the final cards were already computed, keep them unchanged.
+             if not kpi_finalized:
++                if shared_home:
++                    fallback_kpi_source, _ = filter_feed_for_access(source_feed, {"is_admin": True}, runtime_ui)
+                 data["dashboard_kpi_cards"] = selected_dashboard_cards(
+                     fallback_kpi_source, runtime_ui
+                 ) if not results_only else None
+             data["match_statuses"] = {}
+             data["match_status_updated_at"] = None
++        if shared_home:
++            data["dashboard_kpi_cards"] = _home_card_projection(
++                data["dashboard_kpi_cards"], source_feed, entitlements["daily_pick_count"])
+         trace_stage("results_kpis")
+         # Presentation-only history is joined AFTER entitlement filtering. Never
+         # mutate the immutable publication or expand the member's visible picks.
+diff --git a/web/app.js b/web/app.js
+index c30a6ca1..92d8cbc6 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -1867,7 +1867,7 @@
+       if(metric==='today_picks'){
+         icon=icons.board;
+         label=lcopy('TODAY PREDICTIONS','DNEŠNÉ PREDIKCIE','DNEŠNÍ PREDIKCE');
+-        value=String(totalToday);
++        value=String(historical??totalToday);
+       }else if(['model_success','auto_success'].includes(metric)){
+         icon=icons.target;
+         label=metric==='auto_success'
+@@ -1887,7 +1887,7 @@
+         value=historical==null?'—':historical.toFixed(2);
+       }else if(metric==='avg_odds'){
+         label=lcopy('AVERAGE ODDS','PRIEMERNÝ KURZ','PRŮMĚRNÝ KURZ');
+-        const result=period==='today'?avgOdds:historical;
++        const result=period==='today'?(matching&&snapshot?.shared_today===true?historical:avgOdds):historical;
+         value=result==null?'—':result.toFixed(2);
+       }else if(['roi','winner_roi','results_roi','auto_roi'].includes(metric)){
+         label='ROI';
