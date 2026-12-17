@@ -2,7 +2,7 @@
 import sqlite3
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from tennis_purpose_plan import ROUTES, DAILY_TARGET, HARD_STOP
+from tennis_purpose_plan import ROUTES, DAILY_TARGET, HARD_STOP, KEY_DAY, KEY_MONTH
 
 
 class Ledger:
@@ -37,10 +37,11 @@ class Ledger:
             try:
                 now = self.clock()
                 spent = self.db.execute("SELECT COALESCE(SUM(n),0) FROM attempts WHERE provider=? AND day=?", (p,d)).fetchone()[0]
-                if scoped:
-                    spent = self.db.execute("SELECT COALESCE(SUM(n),0) FROM attempts WHERE provider=? AND account=? AND day=?", (p,a,d)).fetchone()[0]
+                account_spent = self.db.execute("SELECT COALESCE(SUM(n),0) FROM attempts WHERE provider=? AND account=? AND day=?", (p,a,d)).fetchone()[0]
                 used = self.db.execute("SELECT COALESCE(SUM(n),0) FROM attempts WHERE provider=? AND account=? AND cycle=?", (p,a,cycle)).fetchone()[0]
-                if now.date()!=day or now>=reset or spent>=cap or used-before.get((p,a,cycle),0)>=remaining:
+                if (now.date() != day or now >= reset or spent >= HARD_STOP or
+                        account_spent >= min(cap, KEY_DAY) or used >= KEY_MONTH or
+                        used - before.get((p,a,cycle),0) >= remaining):
                     self.db.rollback()
                     return False
                 self.db.execute("""INSERT INTO attempts VALUES(?,?,?,?,1)
