@@ -12,8 +12,14 @@ HOSTS = {"tennisapi1.p.rapidapi.com": "pro",
 
 
 MATCHSTAT = ("Main", "B", "BT", "D", "K", "L", "M")
+# Public configuration names only. TDA retains the existing tdb storage IDs.
+TENNIS_ACCOUNTS = {
+    name + ("_" + slot if slot else ""): pool + slot
+    for name, pool in (("raptor:RAPIDAPI_KEY", "raptor"), ("ASH", "ash"), ("TDA", "tdb"))
+    for slot in ("", *MATCHSTAT[1:])
+}
 POOLS = (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
-         *("matchstat" + k for k in MATCHSTAT))
+         *("matchstat" + k for k in MATCHSTAT), *TENNIS_ACCOUNTS.values())
 
 
 def observe(source, response, *, account=None):
@@ -22,7 +28,9 @@ def observe(source, response, *, account=None):
             return
         if source in HOSTS and "network_stream" not in response.extensions:
             return
-        pool = HOSTS.get(source, source)
+        if source == "raptor" and account in MATCHSTAT:
+            source = "raptor:RAPIDAPI_KEY" + ("" if account == "Main" else "_" + account)
+        pool = TENNIS_ACCOUNTS.get(source, HOSTS.get(source, source))
         if pool == "matchstat":
             if account not in MATCHSTAT:
                 return
@@ -31,8 +39,10 @@ def observe(source, response, *, account=None):
             return
         prefix = "X-Daily-" if pool.startswith("prop") else "x-ratelimit-requests-"
 
+        lowercase = source in HOSTS or pool in TENNIS_ACCOUNTS.values()
+
         def number(field):
-            raw = str(response.headers.get(prefix + (field.lower() if source in HOSTS else field)))
+            raw = str(response.headers.get(prefix + (field.lower() if lowercase else field)))
             return int(raw) if raw.isdecimal() and len(raw) <= 9 else None
 
         sample = dict(at=int(time.time()), status=getattr(response, "status_code", None) or response.status,
