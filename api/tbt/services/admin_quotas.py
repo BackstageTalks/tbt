@@ -15,7 +15,7 @@ POOLS = {
     "prop": "PropLine · PROPL",
     **{"prop" + k: "PropLine " + k for k in ("B", "M", "K", "D", "L", "BT")},
     "matchstat": "Matchstat · Tennis API ATP/WTA/ITF",
-    **{"matchstat" + k: "Matchstat " + k for k in ("B", "D", "K", "L", "M")},
+    **{"matchstat" + k: "Matchstat " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "raptor": "TennisRaptor · RapidAPI",
     **{"raptor" + k: "TennisRaptor " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "ash": "API.SH · Tennis Abstract",
