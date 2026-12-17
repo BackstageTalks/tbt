@@ -17,14 +17,15 @@ ROUTES = {(provider, purpose): secret_name(provider, slot)
           for provider, purpose in zip(("raptor", "abstract"), pair)}
 
 
-DAILY_TARGET = 250
-HARD_STOP = 300
+KEY_DAY = 50
+KEY_MONTH = 1000
+DAILY_TARGET = HARD_STOP = 350
 
 
 def schedule_once(pending, snapshots, reserve, send,
                   now=lambda: datetime.now(ZoneInfo("Europe/Bratislava")),
                   *, extra_for=(), approved=None):
-    """Normal run stops at 250 per provider. Explicit extra work can reach 300.
+    """Up to 50 per account and 350 per provider, including extra work.
 
     Snapshots map authorized routes to (remaining, reserved_today, reset).
     reserve(route, reset, day, provider_cap) must atomically check the route
@@ -47,14 +48,14 @@ def schedule_once(pending, snapshots, reserve, send,
             raise ValueError("invalid quota snapshot")
         totals[route[0]] += used
         if route in pending and remaining and reset > start:
-            queues[route] = (iter(pending[route]), reset, remaining)
+            queues[route] = (iter(pending[route]), reset, min(remaining, KEY_DAY))
     attempts = 0
     while queues:
         for route in tuple(queues):
             items, reset, left = queues.pop(route)
             provider = route[0]
-            cap = limits[provider] if approved is None else approved[route]
-            if totals[provider] >= cap:
+            cap = limits[provider] if approved is None else min(KEY_DAY, approved[route])
+            if cap <= 0 or totals[provider] >= limits[provider]:
                 continue
             try:
                 request = next(items)
@@ -104,19 +105,19 @@ if __name__ == "__main__":
                                  send, lambda: start, extra_for=extra)
 
         states = {k: (1000, 0, reset) for k in ROUTES}
-        assert simulate(states) == 500
-        assert seen == {"raptor": 250, "abstract": 250}
+        assert simulate(states) == 700
+        assert seen == {"raptor": 350, "abstract": 350}
         assert simulate(states) == 0
-        assert simulate(states, ["raptor"]) == 50
-        assert seen == {"raptor": 300, "abstract": 250}
-        assert simulate(states, PREFIX) == 50
-        assert seen == {"raptor": 300, "abstract": 300}
+        assert simulate(states, ["raptor"]) == 0
+        assert seen == {"raptor": 350, "abstract": 350}
         assert simulate(states, PREFIX) == 0
-        print("OFFLINE days", days, "target 250 each, hard stop 300 each, replay 0")
+        assert seen == {"raptor": 350, "abstract": 350}
+        assert simulate(states, PREFIX) == 0
+        print("OFFLINE days", days, "50 per key, hard stop 350 each, replay 0")
         used.clear()
         route = next(iter(ROUTES))
         assert simulate({route: (0, 0, reset)}) == 0
         assert simulate({route: (1000, 0, start)}) == 0
         assert simulate({}) == 0
         assert simulate({route: (10, 0, reset)}) == 10
-        assert simulate({route: (500, 299, reset)}, PREFIX) == 1
+        assert simulate({route: (500, 349, reset)}, PREFIX) == 1
