@@ -10,7 +10,7 @@ on:
         options: [collect, build, probe]
         default: collect
       max_requests:
-        description: Max provider calls per key this run (1-50, free plan, up to 5 keys; collect only)
+        description: Max provider calls per key this run (1-50, free plan, up to 6 keys; collect only)
         default: '50'
       year:
         description: Season
@@ -47,6 +47,7 @@ jobs:
       RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
       RAPIDAPI_KEY_D: ${{ secrets.RAPIDAPI_KEY_D }}
       RAPIDAPI_KEY_K: ${{ secrets.RAPIDAPI_KEY_K }}
+      RAPIDAPI_KEY_L: ${{ secrets.RAPIDAPI_KEY_L }}
       RAPIDAPI_KEY_M: ${{ secrets.RAPIDAPI_KEY_M }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
       BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
