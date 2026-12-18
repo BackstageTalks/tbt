@@ -7,7 +7,7 @@ from browser_runtime_r43 import WEB, ORIGIN, static_route, browser_path
 def route_request(route):
     if urlparse(route.request.url).path == "/app.js":
         source=(WEB/"app.js").read_text(encoding="utf-8")
-        source=source.replace("  boot();", "  window.memberTest={state,memberResultCohort,settledPublishedEntries,localResultMetrics,renderResultsFilters,renderResults,resultsSummary,wireResultsFilters,todayPublishedPickCount,effectiveMemberResultRule,bratislavaBettingDayKey};\n  boot();")
+        source=source.replace("  boot();", "  window.memberTest={state,memberResultCohort,settledPublishedEntries,localResultMetrics,renderResultsFilters,renderResults,resultsSummary,wireResultsFilters,todayPublishedPickCount,effectiveMemberResultRule,bratislavaBettingDayKey,setRoute};\n  boot();")
         route.fulfill(content_type="application/javascript",body=source)
     else: static_route(route)
 
@@ -19,7 +19,7 @@ def main():
             errors=[]
             page.on("pageerror",lambda e:errors.append(str(e)))
             page.route("**/*",route_request)
-            page.goto(ORIGIN)
+            page.goto(ORIGIN,wait_until="networkidle")
             page.wait_for_function("window.memberTest")
             result=page.evaluate("""() => {
               const t=memberTest;
@@ -55,15 +55,15 @@ def main():
               t.state.feed.account={is_admin:true,role:'admin',plan:'admin',status:'active'};
               const host=document.createElement('div');
               host.innerHTML=t.renderResultsFilters();
-              return [...host.querySelectorAll('input[name=resultsMembership]')].map(input=>{
+              return [...host.querySelectorAll('#resultsMembership option')].map(input=>{
                 t.state.resultsFilters.membership=input.value;
                 host.innerHTML=t.renderResultsFilters();
-                const current=host.querySelector('input[name=resultsMembership]:checked');
+                const current=host.querySelector('#resultsMembership option:checked');
                 const caption=host.querySelector('.results-mobile-filter-current').textContent;
-                return [current.value,current.parentElement.textContent.trim(),caption.split(' · ')[0]];
+                return [current.value,current.textContent.trim(),caption.split(' · ')[0]];
               });
             }''')
-            assert options[0][:2]==['','Všetky']
+            assert options[0][:2]==['','Všetko']
             assert options[1:]==[[key,name,name] for key,name in [
                 ('rookie','Bronze'),('pro','Silver'),('elite','Gold'),
                 ('legend','Platinum'),('goat','Diamond')]]
@@ -139,7 +139,49 @@ def main():
               return {counts,elite:elite.length,aceInElite:elite.some(x=>x.publication.market==='most_aces')};
             }""")
             assert narrowed=={'counts':{'elite':9,'legend':62,'goat':62},'elite':9,'aceInElite':False},narrowed
-            print("Admin membership cohort, pending slots, mobile scope and empty-state diagnostics: PASS")
+            for width in (1440,831,390):
+                page.set_viewport_size({"width":width,"height":844})
+                for plan,name in [('rookie','Bronze'),('pro','Silver'),('elite','Gold'),('legend','Platinum'),('goat','Diamond')]:
+                    page.evaluate("""({plan,prior})=>{
+                        const t=memberTest,s=t.state,day=t.bratislavaBettingDayKey(Date.now(),6);
+                        const row=(id,market,section,pos)=>({event_id:id,scheduled_at:new Date(Date.now()-60000).toISOString(),
+                          player1:{name:id},player2:{name:'Opponent'},market_publications:[{
+                            market,section,selection_id:'p1',issued_at:day+'T07:00:00Z',
+                            betting_day:day,offer_position:pos,price_status:'priced',odds:2,
+                            result:{correct:true,staked_units:1,profit_units:1}
+                          }]});
+                        const active={enabled:true,display_state:'active',visible_picks:1,selection_mode:'stable_random'};
+                        s.ui=null;
+                        s.feed={account:{id:plan,plan,status:'active',role:'member'},
+                          entitlements:{plan,results:true,member_daily_pick_count:2,result_categories:['top_daily','value'],
+                            sections:{daily:active,value:{...active,enabled:false},prime:active}},results:[
+                            row('Assigned pick','match_winner','top_daily',7),
+                            row('Other allowed pick','match_winner','value',1),
+                            row('Unauthorized pick','match_winner','prime',1)
+                          ]};
+                        // A stale selection from another account must not reach
+                        // the table, KPIs or dropdown.
+                        s.resultsFilters={window:'1',category:'all',membership:prior};
+                        document.querySelector('#authDialog')?.remove();
+                        document.querySelector('#bootSplash')?.remove();
+                        document.querySelector('#cookieConsent')?.remove();
+                        document.querySelector('#appShell').hidden=false;
+                        t.setRoute('results',false);
+                    }""",{'plan':plan,'prior':'elite' if plan!='elite' else 'goat'})
+                    picker=page.locator('#resultsMembership')
+                    assert picker.is_visible(),(width,plan)
+                    assert picker.locator('option').all_text_contents()==['Všetko',name],(width,plan)
+                    assert picker.input_value()=='' and page.locator('.results-table tbody tr').count()==2
+                    picker.select_option(plan)
+                    assert picker.input_value()==plan
+                    assert page.locator('.results-table tbody tr').count()==1
+                    assert 'Assigned pick' in page.locator('.results-table tbody').inner_text()
+                    assert 'Unauthorized pick' not in page.locator('.results-table tbody').inner_text()
+                    assert '1-0-0' in page.locator('.metric-cards').inner_text()
+                    picker.select_option('')
+                    assert page.locator('.results-table tbody tr').count()==2
+                    assert '2-0-0' in page.locator('.metric-cards').inner_text()
+            print("Results membership and account authorization: five levels, admin options, 1440/831/390 px: PASS")
         finally: browser.close()
 if __name__=="__main__":main()
 

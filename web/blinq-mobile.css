@@ -1305,3 +1305,24 @@ body#blinqPremium .mobile-icon-nav a.comparator-nav-locked::after{
 }
 /* 2026-11-25 Codex 09: "Zobraziť celú ponuku" toggle was 32×32 px – make it a comfortable 44 px tap target. */
 @media(max-width:900px){html body#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHubExpand{min-width:44px!important;min-height:44px!important}}
+
+/* A native membership selector stays readable even when the other filters are collapsed. */
+@media(min-width:1101px){
+  body#blinqPremium.blinq-route .results-filter-bar-v683:has(.results-membership-field){
+    grid-template-columns:repeat(4,minmax(0,1fr)) minmax(128px,1.1fr) 95px minmax(120px,1fr)!important;
+  }
+  body#blinqPremium.blinq-route .results-filter-bar-v683:has(.results-membership-field):not(:has(.results-range-field)){
+    grid-template-columns:repeat(5,minmax(0,1fr))!important;
+  }
+}
+@media(max-width:900px){
+  body#blinqPremium.blinq-route:not(.blinq-admin) .results-filter-shell:not(.is-open) .results-filter-bar-v683:has(.results-membership-field){
+    display:grid!important;
+  }
+  body#blinqPremium.blinq-route:not(.blinq-admin) .results-filter-shell:not(.is-open) .results-filter-bar-v683:has(.results-membership-field)>:not(.results-membership-field){
+    display:none!important;
+  }
+  body#blinqPremium.blinq-route:not(.blinq-admin) .results-filter-bar-v683 > .results-membership-field{
+    grid-column:1/-1;
+  }
+}
