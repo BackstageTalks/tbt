@@ -229,6 +229,31 @@ def test_503_is_asked_again_another_day_and_is_not_a_failure():
     assert out["accounts"]["raptor:main"]["candidates"] == 3 and out["accounts"]["raptor:BT"]["usable"] == 1
 
 
+@pytest.mark.parametrize("prov,bad", [("raptor", "/matches/100/stats"), ("ash", "player")])
+def test_503_detail_is_asked_once_per_run_and_again_next_day(prov, bad):
+    group = "Challenger/WTA125" if prov == "raptor" else "main tour"
+    rows, log, files = [row(0, group=group), row(1, group=group)], [], {}
+    good = provider(rows, [], 1)
+
+    def get(p, slot, path, params):
+        key = (path, params.get("player"))
+        if p == prov:
+            log.append(key)
+        if p == prov and path == bad and params.get("player") in (None, rows[0]["p"][0][1]) and down:
+            return None, "HTTP_503"
+        return good(p, slot, path, params)
+    down = True
+    target = (bad, None if prov == "raptor" else rows[0]["p"][0][1])
+    tc.run(fake_state("nightly", files)[0], rows, ["main"], get, lambda: NOW)
+    assert log.count(target) == 1
+    assert prov == "ash" or ("/matches/101/stats", None) in log  # the others still run
+    down = False
+    tc.run(fake_state("nightly", files)[0], rows, ["main"], get, lambda: NOW + dt.timedelta(days=1))
+    assert log.count(target) == 2
+    tc.run(fake_state("nightly", files)[0], rows, ["main"], get, lambda: NOW + dt.timedelta(days=2))
+    assert log.count(target) == 2
+
+
 def test_months_closed_by_a_503_in_the_first_run_are_reopened():
     rows, log, files = [row(0)], [], {}
     state, _ = fake_state("nightly", files)

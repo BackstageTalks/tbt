@@ -129,14 +129,18 @@ class Account:
         self.name = provider + ":" + slot
         self.seen = state.data.setdefault("seen", {}).setdefault(self.name, {})
         self.c, self.stop, self.part, self.down = Counter(), None, 0, 0
+        self.later = set()  # HTTP 5xx in this run: not before another day
 
     @property
     def room(self):
         return 0 if self.stop else max(0, self.cap - self.c["calls"])
 
+    def open(self, rid):
+        return rid not in self.seen and rid not in self.later
+
     def send(self, requests):
         day = self.clock().astimezone(TZ).date().isoformat()
-        todo = [r for r in requests if r[0] not in self.seen][:min(self.room, CHUNK)]
+        todo = [r for r in requests if self.open(r[0])][:min(self.room, CHUNK)]
         if not todo:
             return 0
         for r in todo:
@@ -171,6 +175,7 @@ class Account:
                 self.c[status] += 1
                 if status.startswith("HTTP_5"):
                     del self.seen[rid]  # answered "not served": ask again on another day
+                    self.later.add(rid)
                     self.down += 1
                     if self.down >= 3:
                         self.stop = "unavailable"
@@ -270,9 +275,12 @@ def raptor_matches(acc, rows, today):
         acc.cap = min(acc.cap, 1)
 
     def details():
-        while acc.room and work["queue"]:
+        while acc.room:
             batch, taken = [], {}
-            for mid, (cdb, side) in list(work["queue"].items())[:min(acc.room, CHUNK)]:
+            ready = [(mid, v) for mid, v in work["queue"].items() if f"stats/{mid}" not in acc.later]
+            if not ready:
+                break
+            for mid, (cdb, side) in ready[:min(acc.room, CHUNK)]:
                 item = work["queue"].pop(mid)
                 row = by_id.get(cdb)
                 if not row:
@@ -434,7 +442,7 @@ def ash_history(acc, rows, tour):
     queue = [(pid, name, 0) for pid, name, _ in choose(rows, 4000)]
     while acc.room:
         batch = [request(pid, *rest) for pid, rest in more.items()] + [request(*q) for q in queue]
-        batch = [r for r in batch if r[0] not in acc.seen]
+        batch = [r for r in batch if acc.open(r[0])]
         if not batch or not acc.send(batch):
             break
 
@@ -452,7 +460,7 @@ def ash_profiles(acc, rows, have):
             acc.c["usable"] += bool(keys(name) & keys((data.get("player") or {}).get("name")))
         todo.append((f"profile/{tour}/{pid}", "player", {"player": name, "tour": tour}, handle))
     while acc.room:
-        batch = [r for r in todo if r[0] not in acc.seen]
+        batch = [r for r in todo if acc.open(r[0])]
         if not batch or not acc.send(batch):
             break
 
