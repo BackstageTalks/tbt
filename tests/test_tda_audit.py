@@ -91,6 +91,20 @@ class TdaAuditTests(unittest.TestCase):
             audit.execute(again, ["TDA"], lambda: (day, rows), clock)
             get.assert_called_once()
 
+    def test_snapshot_waits_out_a_cdb_publication_but_not_corruption(self):
+        from unittest.mock import patch
+        audit, _, rows, _, _, _ = self.setup_day()
+        race = RuntimeError("Canonical release bundle checksum mismatch history-2026.parquet")
+        with patch.object(audit.time, "sleep") as sleep, patch.object(audit.httpx, "get") as get:
+            with patch.object(audit, "fetch_year", side_effect=[race, race, (rows, "sha")]):
+                self.assertEqual(audit.snapshot()[1], rows)
+            self.assertEqual(sleep.call_count, 2)
+            with patch.object(audit, "fetch_year", side_effect=race) as fetch:
+                with self.assertRaises(RuntimeError):
+                    audit.snapshot()
+            self.assertEqual(fetch.call_count, 5)
+            get.assert_not_called()
+
     def test_empty_day_is_reported_without_calls(self):
         from unittest.mock import patch
         from tennis_state import missed
