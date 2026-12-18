@@ -104,8 +104,17 @@ def selected(text):
 def snapshot():
     """Verified CDB rows completed yesterday."""
     day = (datetime.now(LOCAL).date() - timedelta(days=1)).isoformat()
-    with tempfile.TemporaryDirectory() as d:
-        matches, sha = fetch_year(Path(d), int(day[:4]))
+    for wait in (30, 60, 120, 240, None):
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                matches, sha = fetch_year(Path(d), int(day[:4]))
+            break
+        except RuntimeError as exc:
+            # Another job may be publishing the CDB. A mismatch that stays is corruption: stop.
+            if wait is None:
+                raise
+            print("AUDIT snapshot not consistent yet, retry in", wait, "s:", exc, flush=True)
+            time.sleep(wait)
     rows = [m for m in matches if m.scheduled_at.date().isoformat() == day and m.is_completed]
     print("AUDIT snapshot", day, sha, len(rows), flush=True)
     return day, rows
