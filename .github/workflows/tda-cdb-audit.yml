@@ -38,13 +38,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      - name: Require private persistent state
+        if: steps.daily.outputs.collect == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          repo=BackstageTalks/tbt-data
+          test "$(gh api "repos/$repo" --jq '.private and .permissions.push')" = true
+          git -c 'credential.helper=!gh auth git-credential' clone --quiet --single-branch --no-tags --depth=1 \
+            --branch tennis-state-v1 "https://github.com/$repo.git" "$RUNNER_TEMP/state" 2>/dev/null
+          test -f "$RUNNER_TEMP/state/tennis/plan.json"
       - name: Validate before reservation
         if: steps.daily.outputs.collect == 'true'
-        run: python scripts/tda_audit.py validate
+        run: python scripts/tennis_actions.py validate
         env: &project_env
+          BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
           SNAPSHOT_DIGEST: ${{ steps.snapshot.outputs.digest }}
-          TDA_DAILY_GRANTS: ${{ vars.TDA_DAILY_GRANTS }}
-          TDA_APPROVED_CAPS: ${{ vars.TDA_APPROVED_CAPS }}
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TDA: ${{ secrets.TDA }}
           TDA_B: ${{ secrets.TDA_B }}
           TDA_BT: ${{ secrets.TDA_BT }}
@@ -59,7 +71,7 @@ jobs:
         if: success() && steps.daily.outputs.collect == 'true'
         run: |
           set -euo pipefail
-          BLINQ_QUOTA_SAMPLE=1 python scripts/tda_audit.py run | tee "$RUNNER_TEMP/tda-counts.log"
+          BLINQ_QUOTA_SAMPLE=1 python scripts/tennis_actions.py audit | tee "$RUNNER_TEMP/tda-counts.log"
           {
             echo '### TDA · read-only CDB comparison'
             echo 'review = abbreviated identity, candidate = full name match. No CDB writes.'

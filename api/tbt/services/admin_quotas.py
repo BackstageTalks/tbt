@@ -325,3 +325,36 @@ def report(now):
                             state=state, observed=observed.isoformat() if observed else None,
                             config=c, version=row.get("version", ""), period=period))
     return dict(pools=results, now=now.isoformat())
+
+
+def tennis_balances(now):
+    """Minimal internal projection. An observation can only reduce an allocation."""
+    rows = {r["RowKey"]: r for r in _table(UI_TABLE).query_entities("PartitionKey eq 'quotaReport'")}
+    result = {}
+    for pool in TENNIS_ACCOUNTS.values():
+        try:
+            sample = json.loads(rows["last-" + pool]["sample"])
+            check_sample(sample, pool)
+            observed = datetime.fromtimestamp(sample["at"], UTC)
+            if not now - timedelta(minutes=60) <= observed <= now:
+                continue
+            if sample["status"] == 429:
+                result[pool] = {"blocked": True}
+                continue
+            limit, left = sample["limit"], sample["left"]
+            if not (200 <= sample["status"] < 300 and limit and left is not None and left <= limit):
+                continue
+            if pool in TENNIS_BATCH and limit != 1000:
+                continue
+            if sample.get("reset"):
+                end = datetime.fromtimestamp(sample["reset"], UTC)
+            else:
+                period = window(json.loads(rows[pool]["config"]), now)
+                if not period or observed < datetime.fromisoformat(period["start"]):
+                    continue
+                end = datetime.fromisoformat(period["end"])
+            if end > now:
+                result[pool] = dict(left=left, reset=int(end.timestamp()), observed=sample["at"])
+        except (KeyError, ValueError, TypeError, OverflowError, OSError):
+            continue
+    return result

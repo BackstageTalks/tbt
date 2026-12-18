@@ -2730,6 +2730,19 @@ def _quota_request(req, user):
     return result
 
 
+@app.route(route="v1/internal/tennis-balances", methods=["GET"])
+def internal_tennis_balances(req):
+    if not _live_worker_token_ok(req):
+        return response({"error": "forbidden"}, 403)
+    from tbt.services import admin_quotas as quotas
+    try:
+        result = response({"accounts": quotas.tennis_balances(datetime.now(timezone.utc))})
+    except Exception:
+        return response({"error": "unavailable"}, 503)
+    result.headers["Cache-Control"] = "private, no-store"
+    return result
+
+
 @app.route(route="v1/internal/quota-samples", methods=["POST"])
 def internal_quota_samples(req):
     from tbt.services import admin_quotas as quotas

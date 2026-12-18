@@ -34,7 +34,7 @@ def prepare(items, now):
     return result
 
 
-def collect(root, provider, items, clock):
+def collect(root, provider, items, clock, *, checkpoint=None):
     from dataclasses import replace
     route = (provider, items[0]["purpose"])
     name = ROUTES[route]
@@ -62,13 +62,13 @@ def collect(root, provider, items, clock):
                 raise RuntimeError("outside window")
             return direct(key,path,params, on_response=lambda response: observe(name, response))
     try:
-        return execute(root,items,fetch,clock,scoped=True)
+        return execute(root,items,fetch,clock,scoped=True,checkpoint=checkpoint)
     finally:
         if provider=="raptor":
             client.close()
 
 
-def run(root, plan, worker=collect, clock=lambda:datetime.now(TZ)):
+def run(root, plan, worker=collect, clock=lambda:datetime.now(TZ), *, checkpoint=None):
     if not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError("private directory required")
     if not isinstance(plan,list) or not plan:
@@ -98,6 +98,8 @@ def run(root, plan, worker=collect, clock=lambda:datetime.now(TZ)):
                 healthy = False
             return {"dispatch": {"status": "idle" if healthy else "failed",
                                  "reason": "already_claimed"}}
+        if checkpoint:
+            checkpoint()
         report = {}
         for provider in ("raptor","abstract"):
             items = [i for i in plan if isinstance(i,dict) and i.get("provider") == provider]
@@ -119,7 +121,8 @@ def run(root, plan, worker=collect, clock=lambda:datetime.now(TZ)):
                     item = items[routes.index(route)]
                     if not night(clock()):
                         raise RuntimeError("outside window")
-                    n, result = worker(root, provider, prepare([item],start), clock)
+                    n, result = worker(root, provider, prepare([item],start), clock,
+                                       **({"checkpoint":checkpoint} if checkpoint else {}))
                     count += n
                     stats.update(result)
                 failed = any(s.get("failed") or s.get("ambiguous") or s.get("repeated_pages") for s in stats.values())
@@ -138,6 +141,8 @@ def run(root, plan, worker=collect, clock=lambda:datetime.now(TZ)):
         temp = root/"nightly.tmp"
         temp.write_text(canonical(report)+"\n")
         temp.replace(root/"nightly.json")
+        if checkpoint:
+            checkpoint()
         return report
 
 

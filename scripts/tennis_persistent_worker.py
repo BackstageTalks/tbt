@@ -1,5 +1,7 @@
 """Private persistent runner. Queue entries are immutable per collection batch."""
 import argparse
+import hashlib
+import gzip
 import fcntl
 import json
 import os
@@ -51,7 +53,8 @@ def canonical(obj):
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, external=False):
+        self.blobs = path.parent / "pages" if external else None
         self.db = sqlite3.connect(path)
         self.db.execute("PRAGMA synchronous=FULL")
         self.db.execute("""CREATE TABLE IF NOT EXISTS pages(
@@ -74,6 +77,14 @@ class Store:
             row = self.db.execute("SELECT payload FROM pages WHERE (batch=? OR ?=1) AND purpose=? AND query=?", (identity[0],int(stable),purpose,query)).fetchone()
             if row:
                 stats["cached"] += 1
+                if row[0].startswith("sha256:"):
+                    digest = row[0][7:]
+                    if len(digest) != 64 or not all(c in "0123456789abcdef" for c in digest):
+                        raise ValueError("invalid page digest")
+                    raw = gzip.decompress((self.blobs / digest).read_bytes())
+                    if hashlib.sha256(raw).hexdigest() != digest:
+                        raise ValueError("corrupt page")
+                    return json.loads(raw)
                 return json.loads(row[0])
             if self.db.execute("SELECT 1 FROM claims WHERE (batch=? OR ?=1) AND purpose=? AND query=?", (identity[0],int(stable),purpose,query)).fetchone():
                 stats["ambiguous"] += 1
@@ -100,8 +111,15 @@ class Store:
                     if str(data["data"].get("match_id")) != endpoint.split("/")[2]:
                         raise ValueError("wrong match")
                     stats["details"] += 1
+                payload = canonical(data)
+                if self.blobs:
+                    self.blobs.mkdir(exist_ok=True)
+                    raw = payload.encode()
+                    digest = hashlib.sha256(raw).hexdigest()
+                    (self.blobs / digest).write_bytes(gzip.compress(raw, mtime=0))
+                    payload = "sha256:" + digest
                 with self.db:
-                    self.db.execute("INSERT INTO pages VALUES(?,?,?,?)", (*identity,canonical(data)))
+                    self.db.execute("INSERT INTO pages VALUES(?,?,?,?)", (*identity,payload))
                 if endpoint in ("matches", "/matches"):
                     stats["usable"] += len(rows)
                 elif endpoint.endswith("/stats"):
@@ -155,7 +173,7 @@ class Store:
                     p = dict(p,cursor=nxt)
 
 
-def execute(root, config, fetch, clock=lambda:datetime.now(TZ), *, scoped=False):
+def execute(root, config, fetch, clock=lambda:datetime.now(TZ), *, scoped=False, checkpoint=None):
     from collections import Counter
     if not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError("private persistent directory required")
@@ -193,7 +211,7 @@ def execute(root, config, fetch, clock=lambda:datetime.now(TZ), *, scoped=False)
                         raise ValueError("reconcile unscoped ledger")
                 if cycles.setdefault(account, (remaining,reset)) != (remaining,reset):
                     raise ValueError("inconsistent provider quota")
-                db = stores[route] = Store(root/(item["purpose"]+".db"))
+                db = stores[route] = Store(root/(item["purpose"]+".db"), external=bool(checkpoint))
                 stats = reports[item["purpose"]] = Counter()
                 pending[route] = db.queue(route,item["batch"],item["queries"],
                                           verified_gaps(item),fetch,stats)
@@ -206,7 +224,13 @@ def execute(root, config, fetch, clock=lambda:datetime.now(TZ), *, scoped=False)
             snapshots, reserve = ledger.reservation(lambda:balances, scoped=scoped)
             def send(route, _, action):
                 try:
+                    if checkpoint:
+                        checkpoint()  # claim and reservation committed before network
+                        if clock() >= balances[route][2]:
+                            raise RuntimeError("expired allocation")
                     action()
+                    if checkpoint:
+                        checkpoint()  # persist confirmed page before advancing
                 except Exception as exc:
                     reports[route[1]]["failed"] += 1
                     print("STOP",route[1],type(exc).__name__,flush=True)

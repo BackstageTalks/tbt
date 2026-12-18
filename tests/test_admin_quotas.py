@@ -269,3 +269,26 @@ def test_tennis_account_publish(table, tmp_path, monkeypatch):
     q.accept(samples, NOW)
     with pytest.raises(ValueError):
         q.accept({"TDA_BT": samples["tdbBT"], "tdbBT": samples["tdbBT"]}, NOW)
+
+
+def test_worker_tennis_projection():
+    sample = dict(at=int(NOW.timestamp())-10, status=200, limit=1000, left=12)
+    table = Mock()
+    table.query_entities.return_value = [
+        dict(RowKey="last-ashB", sample=json.dumps(sample)),
+        dict(RowKey="ashB", config=json.dumps(DAILY)),
+        dict(RowKey="last-raptor", sample=json.dumps(dict(sample, status=429))),
+        dict(RowKey="last-tdb", sample=json.dumps(dict(sample, at=sample["at"]-4000))),
+        dict(RowKey="last-ash", sample=json.dumps(dict(sample, reset=sample["at"]+120))),
+    ]
+    with patch.object(q, "_table", return_value=table):
+        # The B reading was taken before the configured reset.
+        assert q.tennis_balances(NOW) == {
+            "raptor": {"blocked": True},
+            "ash": dict(left=12, reset=sample["at"]+120, observed=sample["at"])}
+        with patch.object(app, "_live_worker_token_ok", return_value=False):
+            assert app.internal_tennis_balances(Mock()).status_code == 403
+        with patch.object(app, "_live_worker_token_ok", return_value=True):
+            result = app.internal_tennis_balances(Mock())
+            assert result.headers["Cache-Control"] == "private, no-store"
+            assert set(json.loads(result.get_body())["accounts"]) == {"ash", "raptor"}
