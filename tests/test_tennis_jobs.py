@@ -100,7 +100,6 @@ def test_pagination_details_candidates_and_no_repeat_next_night():
     details = [x for x in log if x[2].endswith("/stats")]
     tc.run(fake_state("nightly", files)[0], rows, ["main", "BT"], provider(rows, log), lambda: NOW + dt.timedelta(days=1))
     assert [x for x in log if x[2].endswith("/stats")] == details
-    assert all(slot == ("main" if prov == "ash" else slot) for prov, slot, *_ in log)
 
 
 def test_daily_cap_resumes_queue_next_night():
@@ -116,7 +115,7 @@ def test_daily_cap_resumes_queue_next_night():
 
 def test_monthly_budget_exhausted_means_quota():
     state, _ = fake_state("nightly")
-    state.data = {"days": {"2026-12-10": {"reserved": {}, "used": {"raptor:main": tc.MONTHLY, "ash:main": tc.MONTHLY}}}}
+    state.data = {"days": {"2026-12-10": {"reserved": {}, "used": {f"{p}:{s}": tc.MONTHLY for p in ("raptor", "ash") for s in tc.SLOTS}}}}
     log = []
     out = tc.run(state, [row(0)], ["main"], provider([row(0)], log), lambda: NOW)
     assert not log and {a["outcome"] for a in out["accounts"].values()} == {"quota"}
@@ -141,7 +140,7 @@ def test_refusal_stops_only_that_account(failure, outcome):
     state, _ = fake_state("nightly")
     out = tc.run(state, [row(0)], ["main", "L"], get, lambda: NOW)
     assert out["accounts"]["raptor:main"]["outcome"] == outcome and log.count(("raptor", "main")) == 1
-    assert out["accounts"]["raptor:L"]["outcome"] == "data" and ("ash", "main") in log
+    assert out["accounts"]["raptor:L"]["outcome"] == "data" and ("ash", "M") in log
 
 
 def test_timeout_is_never_repeated():
@@ -189,20 +188,28 @@ def test_concurrent_commit_is_retried_but_changed_state_is_not():
         stale.claim("2026-12-20", 3, {})
 
 
-def test_ash_follows_next_offset_on_the_single_key():
-    rows = [row(i, group="main tour") for i in range(2)]
-    log = []
+def test_ash_purposes_each_on_its_own_key():
+    rows = [row(i, tour, "main tour") for i, tour in ((0, "atp"), (1, "wta"))]
+    log, files = [], {}
 
     def get(prov, slot, path, params):
         log.append((prov, slot, path, dict(params)))
+        if path == "player":
+            return {"player": {"name": params["player"]}}, "ok"
         if path != "matches":
             return {"rows": [1]}, "ok"
-        nxt = 500 if not params.get("offset") else None
-        return {"player": {"name": params["player"]}, "matches": [{"x": 1}], "next_offset": nxt}, "ok"
-    tc.run(fake_state("nightly")[0], rows, ["main"], get, lambda: NOW)
-    calls = [x for x in log if x[0] == "ash" and x[2] == "matches"]
-    assert {x[1] for x in log if x[0] == "ash"} == {"main"}
-    assert sorted(x[3].get("offset", 0) for x in calls) == [0] * 4 + [500] * 4 and len(calls) == len({str(x) for x in calls})
+        return {"player": {"name": params["player"]}, "matches": [{"x": 1}],
+                "next_offset": None if params.get("offset") else 500}, "ok"
+    for day in (0, 1):  # second night must not repeat anything
+        out = tc.run(fake_state("nightly", files)[0], rows, ["main"], get, lambda: NOW + dt.timedelta(days=day), have={"w0"})
+    ash = [x for x in log if x[0] == "ash"]
+    assert len(ash) == len({str(x) for x in ash})
+    assert {(x[1], x[2]) for x in ash} == {("main", "matches"), ("B", "matches"), ("BT", "elo"), ("D", "player"),
+                                          ("L", "players"), ("M", "report")}
+    assert {x[3]["tour"] for x in ash if x[1] == "main"} == {"atp"} and {x[3]["tour"] for x in ash if x[1] == "B"} == {"wta"}
+    assert sorted(x[3].get("offset", 0) for x in ash if x[2] == "matches") == [0] * 4 + [500] * 4
+    assert sum(x[2] == "player" for x in ash) == 3  # one of four already archived
+    assert out["accounts"]["ash:K"]["not_configured"] == 1
 
 
 def test_accounts_switch():

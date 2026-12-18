@@ -106,17 +106,18 @@ def raptor_get(slot, path, params, clients={}):
         raise UnknownQuota from None
 
 
-def ash_get(path, params):
+def ash_get(slot, path, params):
     from tbt.providers.quota_sample import observe
+    name = secret("ash", slot)
     res = httpx.get(ABSTRACT + path, params={**params, "raw": 0}, timeout=60, follow_redirects=False,
-                    headers={"x-api-key": os.environ["ASH"].strip(), "Accept": "application/json"})
-    observe("ASH", res)
+                    headers={"x-api-key": os.environ[name].strip(), "Accept": "application/json"})
+    observe(name, res)
     return res
 
 
 def http_get(provider, slot, path, params):
     """One attempt: (payload or None, status). Stop = refused; httpx errors = unknown outcome."""
-    res = raptor_get(slot, path, params) if provider == "raptor" else ash_get(path, params)
+    res = raptor_get(slot, path, params) if provider == "raptor" else ash_get(slot, path, params)
     if res.status_code in REFUSED:
         raise Stop(f"HTTP_{res.status_code}")
     if not 200 <= res.status_code < 300:
@@ -371,23 +372,17 @@ def raptor_lists(acc, today):
 
 # ---- API.SH ------------------------------------------------------------------
 
-def abstract(acc, rows, today):
-    """Match history for the players with most CDB gaps, then weekly surface-speed reports.
-    Weekly Elo stays in apish-reference-snapshot.yml."""
+def ash_history(acc, rows, tour):
+    """Match history for the players with most CDB gaps, 500 per page."""
     from apish_cdb_pilot import choose, pair as count_fills
+    rows = [r for r in rows if r["tour"] == tour]
     index, used, fills = defaultdict(list), set(), defaultdict(Counter)
     for r in rows:
         for pid, _ in r["p"]:
             index[pid].append(r)
-    week = "%d-%02d" % today.isocalendar()[:2]
+    more = acc.state.data.setdefault("ash_next", {}).setdefault(acc.slot, {})
 
-    def report_rows(data):
-        acc.c["usable"] += max((len(v) for v in data.values() if isinstance(v, list)), default=0)
-    acc.send([(f"report/surface-speed/{tour}/{week}", "report",
-               {"report": "surface-speed", "tour": tour, "limit": 1000}, report_rows) for tour in ("atp", "wta")])
-    more = acc.state.data.setdefault("abstract_next", {})
-
-    def request(pid, name, tour, offset):
+    def request(pid, name, offset):
         params = {"player": name, "tour": tour, "limit": 500, **({"offset": offset} if offset else {}),
                   **({"career": "true"} if tour == "wta" else {})}
 
@@ -404,25 +399,68 @@ def abstract(acc, rows, today):
             acc.c["conflicts"] += c["value_conflict"]
             nxt = data.get("next_offset")
             if type(nxt) is int and nxt > offset and data["matches"] and not c["wrong_player"]:
-                more[pid] = [name, tour, nxt]
+                more[pid] = [name, nxt]
         return f"history/{tour}/{pid}/{offset}", "matches", params, handle
 
-    queue = [(pid, name, tour, 0) for pid, name, tour in choose(rows, 4000)]
-    while acc.room and not acc.stop:
+    queue = [(pid, name, 0) for pid, name, _ in choose(rows, 4000)]
+    while acc.room:
         batch = [request(pid, *rest) for pid, rest in more.items()] + [request(*q) for q in queue]
         batch = [r for r in batch if r[0] not in acc.seen]
         if not batch or not acc.send(batch):
             break
 
 
+def ash_profiles(acc, rows, have):
+    """One profile per player, most CDB gaps first; those archived earlier are skipped."""
+    from apish_cdb_pilot import choose
+    from matchstat_draws_pair import keys
+    todo = []
+    for pid, name, tour in choose(rows, 4000):
+        if pid in have:
+            continue
+
+        def handle(data, name=name):
+            acc.c["usable"] += bool(keys(name) & keys((data.get("player") or {}).get("name")))
+        todo.append((f"profile/{tour}/{pid}", "player", {"player": name, "tour": tour}, handle))
+    while acc.room:
+        batch = [r for r in todo if r[0] not in acc.seen]
+        if not batch or not acc.send(batch):
+            break
+
+
+def ash_weekly(acc, today, path, extra):
+    """Small boards, once per ISO week and tour."""
+    week = "%d-%02d" % today.isocalendar()[:2]
+
+    def handle(data):
+        acc.c["usable"] += max((len(v) for v in data.values() if isinstance(v, list)), default=0)
+    acc.send([(f"{path}/{tour}/{week}", path, {**extra, "tour": tour}, handle) for tour in ("atp", "wta")])
+
+
+def ash(acc, rows, today, have):
+    if acc.slot in ("main", "B"):
+        ash_history(acc, rows, "atp" if acc.slot == "main" else "wta")
+    elif acc.slot == "BT":
+        ash_weekly(acc, today, "elo", {"limit": 1000})
+    elif acc.slot == "D":
+        ash_profiles(acc, rows, have)
+    elif acc.slot == "L":
+        ash_weekly(acc, today, "players", {"limit": 100})
+    elif acc.slot == "M":
+        ash_weekly(acc, today, "report", {"report": "surface-speed", "limit": 1000})
+    else:
+        acc.c["not_configured"] = 1  # K: charting needs a match reference we do not have yet
+
+
 # ---- entry point -------------------------------------------------------------
 
-def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1):
+def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
+        ash_accounts=SLOTS, have=()):
     start = clock()
     if not in_window(start):
         return {"status": "outside_window"}
     today = start.astimezone(TZ).date()
-    day, plan = today.isoformat(), [("raptor", s) for s in chosen] + [("ash", "main")]
+    day, plan = today.isoformat(), [("raptor", s) for s in chosen] + [("ash", s) for s in ash_accounts]
     caps = {f"{p}:{s}": max(0, min(DAILY, MONTHLY - state.spent(f"{p}:{s}", day))) for p, s in plan}
     if not state.claim(day, run_id, caps):
         return {"status": "already_claimed"}
@@ -431,7 +469,7 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
         acc = Account(state, provider, slot, caps[f"{provider}:{slot}"], get, clock, f"{day}-{run_id}", pause)
         try:
             if provider == "ash":
-                abstract(acc, rows, today)
+                ash(acc, rows, today, have)
             elif slot in SEGMENTS:
                 raptor_matches(acc, rows, today)
             else:
@@ -452,14 +490,15 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--history", type=Path)
     p.add_argument("--accounts", default=",".join(SLOTS))
+    p.add_argument("--ash-accounts", default=",".join(SLOTS))
     p.add_argument("--check", action="store_true", help="verify everything, no provider call and no state write")
     p.add_argument("--window", action="store_true", help="exit 1 outside the trigger window")
     a = p.parse_args()
     now = dt.datetime.now(TZ)
     if a.window:
         raise SystemExit(0 if in_window(now) else "Outside 02:30 Europe/Bratislava window")
-    chosen = accounts(a.accounts)
-    names = [secret("raptor", s) for s in chosen] + ["ASH"]
+    chosen, ash_chosen = accounts(a.accounts), accounts(a.ash_accounts)
+    names = [secret("raptor", s) for s in chosen] + [secret("ash", s) for s in ash_chosen]
     absent = [n for n in names if not os.environ.get(n, "").strip()]
     if absent:
         raise SystemExit("missing secrets: " + ", ".join(absent))
@@ -477,7 +516,11 @@ def main():
                           "gaps": {s: sum(r["tour"] == t and r["group"] == g and r["day"].year >= SINCE and bool(gaps(r))
                                           for r in rows) for s, (t, _, g) in SEGMENTS.items()}}, indent=1))
         return
-    result = run(state, rows, chosen, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
+    have = ()
+    if "D" in ash_chosen:
+        from apish_player_profiles import archived
+        have = archived()
+    result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
     print(json.dumps(result, indent=1, sort_keys=True))
     if result["status"] in ("failed", "outside_window"):
         raise SystemExit("nightly collection: " + result["status"])

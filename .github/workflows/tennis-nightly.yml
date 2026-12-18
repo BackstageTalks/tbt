@@ -6,6 +6,9 @@ on:
       accounts:
         description: TennisRaptor accounts to use (any of main,B,BT,D,K,L,M)
         default: main,B,BT,D,K,L,M
+      ash_accounts:
+        description: API.SH accounts to use (any of main,B,BT,D,K,L,M)
+        default: main,B,BT,D,K,L,M
       check_only:
         description: Verify keys, storage and CDB at any hour; no provider calls
         type: boolean
@@ -23,6 +26,7 @@ jobs:
     env:
       PYTHONPATH: api:scripts:.
       ACCOUNTS: ${{ inputs.accounts || 'main,B,BT,D,K,L,M' }}
+      ASH_ACCOUNTS: ${{ inputs.ash_accounts || 'main,B,BT,D,K,L,M' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +47,7 @@ jobs:
       - name: Collect
         env:
           CHECK_ONLY: ${{ inputs.check_only }}
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           BLINQ_QUOTA_SAMPLE: '1'
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
@@ -53,9 +58,15 @@ jobs:
           RAPIDAPI_KEY_L: ${{ secrets.RAPIDAPI_KEY_L }}
           RAPIDAPI_KEY_M: ${{ secrets.RAPIDAPI_KEY_M }}
           ASH: ${{ secrets.ASH }}
+          ASH_B: ${{ secrets.ASH_B }}
+          ASH_BT: ${{ secrets.ASH_BT }}
+          ASH_D: ${{ secrets.ASH_D }}
+          ASH_K: ${{ secrets.ASH_K }}
+          ASH_L: ${{ secrets.ASH_L }}
+          ASH_M: ${{ secrets.ASH_M }}
         run: |
           set -euo pipefail
-          args=(--history .cache/tennis/cdb --accounts "$ACCOUNTS")
+          args=(--history .cache/tennis/cdb --accounts "$ACCOUNTS" --ash-accounts "$ASH_ACCOUNTS")
           if [[ "$CHECK_ONLY" == true ]]; then args+=(--check); fi
           { echo '### Raptor + API.SH'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
           code=0
