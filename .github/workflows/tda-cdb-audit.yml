@@ -1,5 +1,5 @@
 name: TDA CDB audit
-# External cron, 07:15 Europe/Bratislava. Compares only, never writes the CDB.
+# The external cron alone sets the time; at most one run per Bratislava day. Compares only, never writes the CDB.
 on:
   workflow_dispatch:
     inputs:

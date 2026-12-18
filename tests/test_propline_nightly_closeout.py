@@ -41,6 +41,8 @@ class CloseoutContractTests(unittest.TestCase):
             self.assertIn(f"secrets.PROPL_{suffix} ", workflow)
 
     def test_utc_cutoff_excludes_new_quota(self):
+        self.assertTrue(mod.allowed(datetime(2026, 10, 10, 12, 0, tzinfo=timezone.utc)))
+        self.assertFalse(mod.allowed(datetime(2026, 10, 10, 6, 29, tzinfo=timezone.utc)))
         self.assertTrue(mod.allowed(datetime(2026, 10, 10, 21, 0, tzinfo=timezone.utc)))
         self.assertTrue(mod.allowed(datetime(2026, 10, 10, 22, 0, tzinfo=timezone.utc)))
         self.assertFalse(mod.allowed(datetime(2026, 10, 10, 23, 55, tzinfo=timezone.utc)))

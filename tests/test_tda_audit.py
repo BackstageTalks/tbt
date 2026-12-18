@@ -57,14 +57,10 @@ class TdaAuditTests(unittest.TestCase):
         state, files = fake_state("tda")
         return audit, day.isoformat(), [match], (lambda: now), state, files
 
-    def test_window_and_accounts(self):
+    def test_accounts_switch(self):
         import os
-        from datetime import datetime
         from unittest.mock import patch
         import tda_audit as audit
-        for stamp, ok in (("2026-03-29T05:15:00+00:00", True), ("2026-10-25T06:15:00+00:00", True),
-                          ("2026-12-19T05:15:00+00:00", False)):
-            self.assertEqual(audit.in_window(datetime.fromisoformat(stamp)), ok)
         with patch.dict(os.environ, {k: k for k in audit.PROJECTS}):
             self.assertEqual(audit.selected("main"), ["TDA"])
             self.assertEqual(len(audit.selected("main,B,BT,D,K,L,M")), 7)
@@ -103,7 +99,7 @@ class TdaAuditTests(unittest.TestCase):
             audit.execute(state, ["TDA"], lambda: (day, []), clock)
             get.assert_not_called()
         today = clock().date().isoformat()
-        self.assertFalse(missed(state, today, today))
+        self.assertFalse(missed(state, today))
 
     def test_readonly_quality_report(self):
         import contextlib, io

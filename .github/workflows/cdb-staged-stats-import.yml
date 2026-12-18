@@ -107,7 +107,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             if reason="$(python scripts/itf_staging_auto.py window 2>&1)"; then
               :
-            elif [[ "$reason" == "Protected morning/reset window" ]]; then
+            elif [[ "$reason" == "Protected morning window" ]]; then
               echo "source=protected-skip" >> "$GITHUB_OUTPUT"
               echo "Scheduled import skipped: $reason" >> "$GITHUB_STEP_SUMMARY"
               exit 0

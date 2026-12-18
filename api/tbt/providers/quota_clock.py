@@ -13,6 +13,7 @@ ROLLOVER_RESUME_AFTER = timedelta(minutes=1)
 NIGHT_HISTORY_CAP = 10_000
 # Shared capacity night history must leave for morning and daytime predictions.
 DAYTIME_PROTECTED_REQUESTS = 4_500  # 14,500 shared ceiling minus the night cap
+DAYTIME_LIVE_RESERVE = 3_000  # owner: about 3 000 requests cover the daily essentials
 NIGHT_START_DELAY = timedelta(minutes=21)  # 22:30 UTC
 HISTORY_DAY_STOP_BEFORE = ROLLOVER_STOP_BEFORE  # 22:07 UTC
 MORNING_OFFER_SK = time(5, 15)
@@ -86,11 +87,12 @@ def budget_notice_window(instant: datetime) -> tuple[datetime, datetime, datetim
     return (reset - timedelta(minutes=84), reset - timedelta(minutes=79),
             reset - timedelta(minutes=63))
 
+
 def daytime_collection_ceiling(instant: datetime) -> int:
-    """Cumulative provider-day spending allowed for a daytime history request."""
-    hour = _utc(instant).astimezone(BRATISLAVA).hour
-    if hour < 11:
-        return 0
-    if hour <= 16:
-        return 5700 + (hour - 11) * 960
-    return 10500 + (min(hour, 22) - 16) * 4000 // 6
+    """Cumulative provider-day spending allowed for a daytime history request.
+
+    The external cron decides when to collect. Only a share for the day's own
+    predictions and results is kept back, and it is released in the evening.
+    """
+    late = _utc(instant).astimezone(BRATISLAVA).hour >= 22
+    return 14_500 if late else 14_500 - DAYTIME_LIVE_RESERVE

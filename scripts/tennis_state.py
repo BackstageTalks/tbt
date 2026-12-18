@@ -106,9 +106,10 @@ class State:
                    for day, row in self.data.get("days", {}).items() if first <= day <= today)
 
 
-def missed(state, day, today):
-    """True when a job that ran in the last 4 days has no finished report for `day`."""
+def missed(state, today):
+    """True when a job that ran in the last 4 days has no finished report since yesterday."""
     from datetime import date, timedelta
-    recent = (date.fromisoformat(today) - timedelta(days=4)).isoformat()
+    recent, yesterday = ((date.fromisoformat(today) - timedelta(days=n)).isoformat() for n in (4, 1))
     days = state.data.get("days", {})
-    return any(d >= recent for d in days) and (days.get(day) or {}).get("used") is None
+    return (any(d >= recent for d in days)
+            and not any(d >= yesterday and row.get("used") is not None for d, row in days.items()))

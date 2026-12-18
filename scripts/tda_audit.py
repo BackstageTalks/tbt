@@ -91,11 +91,6 @@ LOCAL = ZoneInfo("Europe/Bratislava")
 PER_PROJECT = 5  # approved ceiling per project and day
 
 
-def in_window(now):
-    local = now.astimezone(LOCAL)
-    return (7, 10) <= (local.hour, local.minute) < (9, 0)
-
-
 def selected(text):
     names = {"TDA" if s in ("main", "") else "TDA_" + s for s in (x.strip() for x in text.split(","))}
     if not names <= set(PROJECTS):
@@ -238,8 +233,6 @@ def run(day, matches, caps):
 def execute(state, chosen, load=snapshot, clock=lambda: datetime.now(LOCAL), run_id="local"):
     """Anything that fails before the claim made no provider call, so the day stays open."""
     now = clock()
-    if not in_window(now):
-        raise SystemExit("Outside 07:15 Europe/Bratislava window")
     today = now.astimezone(LOCAL).date().isoformat()
     if today in state.data.get("days", {}):
         print("AUDIT already done or reserved today; nothing sent")
@@ -277,8 +270,8 @@ def main():
               today in state.data.get("days", {}))
         return
     execute(state, chosen, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
-    if missed(State("nightly"), today, today):
-        raise SystemExit("ALERT: tonight's Raptor + API.SH job has no finished report")
+    if missed(State("nightly"), today):
+        raise SystemExit("ALERT: Raptor + API.SH job has no finished report since yesterday")
 
 
 if __name__ == "__main__":
