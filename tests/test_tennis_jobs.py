@@ -204,11 +204,56 @@ def test_ash_purposes_each_on_its_own_key():
     ash = [x for x in log if x[0] == "ash"]
     assert len(ash) == len({str(x) for x in ash})
     assert {(x[1], x[2]) for x in ash} == {("main", "matches"), ("B", "matches"), ("BT", "elo"), ("D", "player"),
-                                          ("L", "players"), ("M", "report")}
+                                          ("M", "report")}
     assert {x[3]["tour"] for x in ash if x[1] == "main"} == {"atp"} and {x[3]["tour"] for x in ash if x[1] == "B"} == {"wta"}
     assert sorted(x[3].get("offset", 0) for x in ash if x[2] == "matches") == [0] * 4 + [500] * 4
     assert sum(x[2] == "player" for x in ash) == 3  # one of four already archived
-    assert out["accounts"]["ash:K"]["not_configured"] == 1
+    assert out["accounts"]["ash:K"]["not_configured"] == out["accounts"]["ash:L"]["not_configured"] == 1
+
+
+def test_503_is_asked_again_another_day_and_is_not_a_failure():
+    rows, log, files = [row(0)], [], {}
+    good = provider(rows, [], 1)
+
+    def get(prov, slot, path, params):
+        log.append((prov, path))
+        if prov == "raptor" and down:
+            return None, "HTTP_503"
+        return good(prov, slot, path, params)
+    down = True
+    out = tc.run(fake_state("nightly", files)[0], rows, ["main", "BT"], get, lambda: NOW)
+    assert out["status"] == "ok" and out["accounts"]["raptor:main"]["outcome"] == "unavailable"
+    assert sum(x == ("raptor", "/matches") for x in log) <= 3
+    down = False
+    out = tc.run(fake_state("nightly", files)[0], rows, ["main", "BT"], get, lambda: NOW + dt.timedelta(days=1))
+    assert out["accounts"]["raptor:main"]["candidates"] == 3 and out["accounts"]["raptor:BT"]["usable"] == 1
+
+
+def test_months_closed_by_a_503_in_the_first_run_are_reopened():
+    rows, log, files = [row(0)], [], {}
+    state, _ = fake_state("nightly", files)
+    state.data = {"seen": {"raptor:main": {"matches/2026-11/2026-12-18/": "HTTP_503"}},
+                  "raptor": {"main": {"queue": {}, "windows": {"2026-11": {"done": "2026-12-18", "incomplete": True}}}}}
+    state.save()
+    out = tc.run(fake_state("nightly", files)[0], rows, ["main"], provider(rows, log, 1), lambda: NOW)
+    assert out["accounts"]["raptor:main"]["candidates"] == 3
+
+
+def test_level_without_stats_is_probed_weekly_only():
+    rows, files, calls = [row(0, group="ITF")], {}, []
+    page = [{**listing(rows[0], 0), "has_stats": False}] * 100
+
+    def get(prov, slot, path, params):
+        if slot == "D" and prov == "raptor":
+            calls.append(path)
+            return {"data": page, "meta": {"next_cursor": str(len(calls))}}, "ok"
+        return {}, "ok"
+    per_day = []
+    for day in range(9):
+        before = len(calls)
+        tc.run(fake_state("nightly", files)[0], rows, ["D"], get, lambda: NOW + dt.timedelta(days=day))
+        per_day.append(len(calls) - before)
+    assert per_day == [10, 0, 0, 0, 0, 0, 0, 1, 0]
 
 
 def test_accounts_switch():
