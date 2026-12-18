@@ -128,15 +128,19 @@ class Account:
         self.get, self.clock, self.stamp, self.pause = get, clock, stamp, pause
         self.name = provider + ":" + slot
         self.seen = state.data.setdefault("seen", {}).setdefault(self.name, {})
-        self.c, self.stop, self.part = Counter(), None, 0
+        self.c, self.stop, self.part, self.down = Counter(), None, 0, 0
+        self.later = set()  # HTTP 5xx in this run: not before another day
 
     @property
     def room(self):
         return 0 if self.stop else max(0, self.cap - self.c["calls"])
 
+    def open(self, rid):
+        return rid not in self.seen and rid not in self.later
+
     def send(self, requests):
         day = self.clock().astimezone(TZ).date().isoformat()
-        todo = [r for r in requests if r[0] not in self.seen][:min(self.room, CHUNK)]
+        todo = [r for r in requests if self.open(r[0])][:min(self.room, CHUNK)]
         if not todo:
             return 0
         for r in todo:
@@ -169,10 +173,20 @@ class Account:
                 time.sleep(self.pause)
             if data is None:
                 self.c[status] += 1
+                if status.startswith("HTTP_5"):
+                    del self.seen[rid]  # answered "not served": ask again on another day
+                    self.later.add(rid)
+                    self.down += 1
+                    if self.down >= 3:
+                        self.stop = "unavailable"
+                    else:
+                        time.sleep(10 * self.down)
+                    continue
                 self.seen[rid] = status
-                if sum(n for k, n in self.c.items() if k.startswith(("HTTP_5", "bad_"))) >= 3:
+                if sum(n for k, n in self.c.items() if k.startswith("bad_")) >= 3:
                     self.stop = "provider_errors"
                 continue
+            self.down = 0
             self.seen[rid] = day
             pages[rid] = data
             try:
@@ -190,7 +204,7 @@ class Account:
         c = self.c
         bad = self.stop in ("HTTP_401", "HTTP_403", "network", "provider_errors", "quota_unknown")
         quota = self.stop in ("HTTP_402", "HTTP_429", "quota_reserve") or (not self.cap and not bad)
-        return dict(c, outcome="failure" if bad else "data" if c["usable"] else "quota" if quota else "no_new_data",
+        return dict(c, outcome="failure" if bad else "data" if c["usable"] else "unavailable" if self.down else "quota" if quota else "no_new_data",
                     stop=self.stop, calls=c["calls"], usable=c["usable"], candidates=c["candidates"],
                     candidates_per_call=round(c["candidates"] / c["calls"], 2) if c["calls"] else None)
 
@@ -246,11 +260,27 @@ def raptor_matches(acc, rows, today):
     mine = [r for r in rows if r["tour"] == tour and r["group"] == group and gaps(r)]
     by_id, index = {str(r["id"]): r for r in mine}, index_of(r for r in rows if r["tour"] == tour)
     work = acc.state.data.setdefault("raptor", {}).setdefault(acc.slot, {"queue": {}, "windows": {}})
+    # 18 Dec 2026: the first run closed months after a 503. Reopen them.
+    failed = {k.split("/")[1] for k, v in acc.seen.items() if k.startswith("matches/") and v.startswith("HTTP_5")}
+    for rid in [k for k, v in acc.seen.items() if v.startswith("HTTP_5")]:
+        del acc.seen[rid]
+    for month in failed:
+        work["windows"].pop(month, None)
+    if work.get("listed", 0) >= 1000 and not work.get("with_stats"):
+        # This level carries no statistics at the source: one page a week to notice a change.
+        if (today - dt.date.fromisoformat(work.get("probed", "2026-01-01"))).days < 7:
+            acc.c["source_has_no_stats"] = 1
+            return
+        work["probed"] = today.isoformat()
+        acc.cap = min(acc.cap, 1)
 
     def details():
-        while acc.room and work["queue"]:
+        while acc.room:
             batch, taken = [], {}
-            for mid, (cdb, side) in list(work["queue"].items())[:min(acc.room, CHUNK)]:
+            ready = [(mid, v) for mid, v in work["queue"].items() if f"stats/{mid}" not in acc.later]
+            if not ready:
+                break
+            for mid, (cdb, side) in ready[:min(acc.room, CHUNK)]:
                 item = work["queue"].pop(mid)
                 row = by_id.get(cdb)
                 if not row:
@@ -312,6 +342,9 @@ def raptor_matches(acc, rows, today):
                     win = {"done": today.isoformat(), "incomplete": True}
                     return
                 acc.c["listed"] += len(listed)
+                work["listed"] = work.get("listed", 0) + len(listed)
+                work["with_stats"] = work.get("with_stats", 0) + sum(
+                    isinstance(x, dict) and x.get("has_stats") is True for x in listed)
                 for item in listed:
                     if not isinstance(item, dict) or type(item.get("id")) is not int or item.get("has_stats") is not True:
                         continue
@@ -323,8 +356,13 @@ def raptor_matches(acc, rows, today):
                 win = ({**win, "cursor": nxt} if nxt and listed and nxt != win["cursor"]
                        else {"done": today.isoformat()})
                 work["windows"][key] = win
-            if not acc.send([(rid, "/matches", params, handle)]) or acc.stop:
+            pages = acc.c["listed"]
+            if not acc.send([(rid, "/matches", params, handle)]) or acc.stop or acc.c["listed"] == pages:
+                work["windows"][key] = win
                 break
+            if work["listed"] >= 1000 and not work["with_stats"]:
+                work["probed"] = today.isoformat()
+                return
             details()
             if win.get("done"):
                 break
@@ -333,19 +371,29 @@ def raptor_matches(acc, rows, today):
 def raptor_lists(acc, today):
     """Reference lists: refreshed weekly, following next_cursor over several nights."""
     path = LISTS[acc.slot]
-    work = acc.state.data.setdefault("raptor", {}).setdefault(acc.slot, {})
+    for circuit in ("atp", "wta") if acc.slot == "M" else (None,):
+        raptor_list(acc, today, path, circuit)
+
+
+def raptor_list(acc, today, path, circuit):
+    work = acc.state.data.setdefault("raptor", {}).setdefault(acc.slot + (":" + circuit if circuit else ""), {})
+    for rid in [k for k, v in acc.seen.items() if v.startswith("HTTP_5")]:
+        del acc.seen[rid]
+        work.clear()
     if work.get("done") and (today - dt.date.fromisoformat(work["done"])).days < 7:
         return
     if work.get("done") or not work.get("start"):
         work.clear()
         work.update(start=today.isoformat(), cursor=None)
     while acc.room:
-        rid = f"{path}/{work['start']}/{work['cursor'] or ''}"
+        rid = f"{path}/{circuit + '/' if circuit else ''}{work['start']}/{work['cursor'] or ''}"
         if rid in acc.seen:
             work["done"] = today.isoformat()
             break
+        got = []
 
         def handle(data):
+            got.append(1)
             rows = data.get("data")
             acc.c["usable"] += len(rows) if isinstance(rows, list) else 0
             nxt = (data.get("meta") or {}).get("next_cursor")
@@ -353,8 +401,9 @@ def raptor_lists(acc, today):
                 work["cursor"] = nxt
             else:
                 work["done"] = today.isoformat()
-        params = {"limit": 100, **({"cursor": work["cursor"]} if work["cursor"] else {})}
-        if not acc.send([(rid, path, params, handle)]) or acc.stop or work.get("done"):
+        params = {"limit": 100, **({"circuit": circuit} if circuit else {}),
+                  **({"cursor": work["cursor"]} if work["cursor"] else {})}
+        if not acc.send([(rid, path, params, handle)]) or acc.stop or work.get("done") or not got:
             break
 
 
@@ -393,7 +442,7 @@ def ash_history(acc, rows, tour):
     queue = [(pid, name, 0) for pid, name, _ in choose(rows, 4000)]
     while acc.room:
         batch = [request(pid, *rest) for pid, rest in more.items()] + [request(*q) for q in queue]
-        batch = [r for r in batch if r[0] not in acc.seen]
+        batch = [r for r in batch if acc.open(r[0])]
         if not batch or not acc.send(batch):
             break
 
@@ -411,18 +460,18 @@ def ash_profiles(acc, rows, have):
             acc.c["usable"] += bool(keys(name) & keys((data.get("player") or {}).get("name")))
         todo.append((f"profile/{tour}/{pid}", "player", {"player": name, "tour": tour}, handle))
     while acc.room:
-        batch = [r for r in todo if r[0] not in acc.seen]
+        batch = [r for r in todo if acc.open(r[0])]
         if not batch or not acc.send(batch):
             break
 
 
-def ash_weekly(acc, today, path, extra):
+def ash_weekly(acc, today, path, extra, tours=("atp", "wta")):
     """Small boards, once per ISO week and tour."""
     week = "%d-%02d" % today.isocalendar()[:2]
 
     def handle(data):
         acc.c["usable"] += max((len(v) for v in data.values() if isinstance(v, list)), default=0)
-    acc.send([(f"{path}/{tour}/{week}", path, {**extra, "tour": tour}, handle) for tour in ("atp", "wta")])
+    acc.send([(f"{path}/{tour}/{week}", path, {**extra, "tour": tour}, handle) for tour in tours])
 
 
 def ash(acc, rows, today, have):
@@ -432,12 +481,10 @@ def ash(acc, rows, today, have):
         ash_weekly(acc, today, "elo", {"limit": 1000})
     elif acc.slot == "D":
         ash_profiles(acc, rows, have)
-    elif acc.slot == "L":
-        ash_weekly(acc, today, "players", {"limit": 100})
     elif acc.slot == "M":
-        ash_weekly(acc, today, "report", {"report": "surface-speed", "limit": 1000})
+        ash_weekly(acc, today, "report", {"report": "surface-speed", "limit": 1000}, ("atp",))  # WTA: HTTP 400
     else:
-        acc.c["not_configured"] = 1  # K: charting needs a match reference we do not have yet
+        acc.c["not_configured"] = 1  # K charting needs a match reference, L `players` answered HTTP 400
 
 
 # ---- entry point -------------------------------------------------------------
