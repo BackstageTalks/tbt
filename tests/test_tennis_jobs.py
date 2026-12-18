@@ -57,16 +57,16 @@ def provider(rows, log, pages=2):
     def get(prov, slot, path, params):
         log.append((prov, slot, path, dict(params)))
         if prov == "ash":
-            return ({"matches": [], "player": {"name": params.get("player")}, "next_offset": None}, "ok", "None")
+            return ({"matches": [], "player": {"name": params.get("player")}, "next_offset": None}, "ok")
         if path == "/matches":
             assert params["limit"] == 100
             page = int(params.get("cursor") or 0)
             data = [listing(r, i) for i, r in enumerate(rows) if i % pages == page]
-            return {"data": data, "meta": {"next_cursor": str(page + 1) if page + 1 < pages else None}}, "ok", "900"
+            return {"data": data, "meta": {"next_cursor": str(page + 1) if page + 1 < pages else None}}, "ok"
         if path.endswith("/stats"):
             mid = int(path.split("/")[2])
-            return {"data": {"match_id": mid, "winner": {"aces": 0, "double_faults": 1}, "loser": {"aces": 2}}}, "ok", "900"
-        return {"data": [{"id": 1}]}, "ok", "900"
+            return {"data": {"match_id": mid, "winner": {"aces": 0, "double_faults": 1}, "loser": {"aces": 2}}}, "ok"
+        return {"data": [{"id": 1}]}, "ok"
     return get
 
 
@@ -196,9 +196,9 @@ def test_ash_follows_next_offset_on_the_single_key():
     def get(prov, slot, path, params):
         log.append((prov, slot, path, dict(params)))
         if path != "matches":
-            return {"rows": [1]}, "ok", "None"
+            return {"rows": [1]}, "ok"
         nxt = 500 if not params.get("offset") else None
-        return {"player": {"name": params["player"]}, "matches": [{"x": 1}], "next_offset": nxt}, "ok", "None"
+        return {"player": {"name": params["player"]}, "matches": [{"x": 1}], "next_offset": nxt}, "ok"
     tc.run(fake_state("nightly")[0], rows, ["main"], get, lambda: NOW)
     calls = [x for x in log if x[0] == "ash" and x[2] == "matches"]
     assert {x[1] for x in log if x[0] == "ash"} == {"main"}
@@ -212,17 +212,28 @@ def test_accounts_switch():
             tc.accounts(bad)
 
 
-def test_http_get_status_handling(monkeypatch):
+def test_raptor_goes_through_guarded_adapter(monkeypatch):
+    from tbt.providers import guarded_rapidapi as guarded
+    monkeypatch.setattr(guarded, "_enforce_provider_day_hard_stop", lambda: None)
     monkeypatch.setenv("RAPIDAPI_KEY", "k")
-    seen = []
+    sent = []
 
-    def fake(url, **kw):
-        seen.append(url)
-        return httpx.Response(codes.pop(0), json={"data": []}, headers={"x-ratelimit-requests-remaining": "5"})
-    monkeypatch.setattr(tc.httpx, "get", fake)
-    codes = [200, 400, 429]
-    assert tc.http_get("raptor", "main", "/matches", {}) == ({"data": []}, "ok", "5")
-    assert tc.http_get("raptor", "main", "/matches", {})[:2] == (None, "HTTP_400")
-    with pytest.raises(tc.Stop):
-        tc.http_get("raptor", "main", "/matches", {})
-    assert seen[0] == "https://tennisraptor-data-api.p.rapidapi.com/matches"
+    def answer(request):
+        sent.append(str(request.url))
+        status, left = replies.pop(0)
+        return httpx.Response(status, json={"data": []}, headers={} if left is None else {"x-ratelimit-requests-remaining": left})
+    real = httpx.Client
+    monkeypatch.setattr(guarded.httpx, "Client", lambda **k: real(transport=httpx.MockTransport(answer), **k))
+    tc.raptor_get.__defaults__[0].clear()
+    replies = [(200, "9"), (400, "8"), (403, None), (200, None), (200, "5")]
+    get = lambda: tc.http_get("raptor", "main", "/matches", {"limit": 100})
+    assert get() == ({"data": []}, "ok") and get() == (None, "HTTP_400")
+    with pytest.raises(tc.Stop, match="HTTP_403"):
+        get()
+    with pytest.raises(tc.UnknownQuota):
+        get()
+    assert get()[1] == "ok"
+    with pytest.raises(tc.Stop, match="quota_reserve"):
+        get()
+    assert len(sent) == 5 and sent[0] == "https://tennisraptor-data-api.p.rapidapi.com/matches?limit=100"
+    tc.raptor_get.__defaults__[0].clear()

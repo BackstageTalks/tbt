@@ -28,11 +28,16 @@ SEGMENTS = {"main": ("atp", "challenger", "Challenger/WTA125"), "B": ("wta", "ch
             "D": ("atp", "itf", "ITF"), "K": ("wta", "itf", "ITF")}
 LISTS = {"BT": "/predictions", "L": "/tournaments", "M": "/rankings"}
 FIELDS = ("aces", "double_faults")
+REFUSED = (401, 402, 403, 429)
 SINCE = 2024  # Raptor has match stats from 2024
 
 
 class Stop(Exception):
     """Account refused or exhausted: no further calls on it."""
+
+
+class UnknownQuota(Exception):
+    """Sent, but the provider did not say how much is left."""
 
 
 def secret(provider, slot):
@@ -65,31 +70,64 @@ def full(name):
 
 # ---- transport ---------------------------------------------------------------
 
-def http_get(provider, slot, path, params):
-    """One attempt: (payload or None, status, remaining); Stop on refusal; httpx errors = unknown outcome."""
+class OwnQuota:
+    """Free TennisRaptor plan: limited by its own header and our ledger, not the paid TennisAPI budget."""
+
+    def __call__(self, *a, **k):
+        return None
+
+    def close(self):
+        return None
+
+
+def raptor_get(slot, path, params, clients={}):
+    from tbt.providers.budget import RequestBudgetExceeded
+    from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp
     from tbt.providers.quota_sample import observe
-    name = secret(provider, slot)
-    key = os.environ[name].strip()
-    if provider == "raptor":
-        url, headers = "https://" + RAPTOR + path, {"X-RapidAPI-Key": key, "X-RapidAPI-Host": RAPTOR}
-    else:
-        url, headers = ABSTRACT + path, {"x-api-key": key}
-        params = {**params, "raw": 0}
-    res = httpx.get(url, params=params, headers={**headers, "Accept": "application/json"},
-                    timeout=60, follow_redirects=False)
-    observe("raptor:" + name if provider == "raptor" else name, res)
-    if res.status_code in (401, 402, 403, 429):
+    name = secret("raptor", slot)
+    if slot not in clients:
+        http = GuardedRapidApiHttp(os.environ[name], RAPTOR, timeout=60.0, provider_reserve=5, budget=OwnQuota())
+        http.status = None
+
+        def seen(res):
+            http.status = res.status_code
+            observe("raptor:" + name, res)
+        http.client.event_hooks["response"].append(seen)
+        clients[slot] = http
+    http = clients[slot]
+    http.status, before = None, http.attempts
+    try:
+        return http.get("https://" + RAPTOR + path, params=params)
+    except RequestBudgetExceeded:
+        if http.status in REFUSED:
+            raise Stop(f"HTTP_{http.status}") from None
+        if http.attempts == before:
+            raise Stop("quota_reserve") from None  # blocked before sending
+        raise UnknownQuota from None
+
+
+def ash_get(path, params):
+    from tbt.providers.quota_sample import observe
+    res = httpx.get(ABSTRACT + path, params={**params, "raw": 0}, timeout=60, follow_redirects=False,
+                    headers={"x-api-key": os.environ["ASH"].strip(), "Accept": "application/json"})
+    observe("ASH", res)
+    return res
+
+
+def http_get(provider, slot, path, params):
+    """One attempt: (payload or None, status). Stop = refused; httpx errors = unknown outcome."""
+    res = raptor_get(slot, path, params) if provider == "raptor" else ash_get(path, params)
+    if res.status_code in REFUSED:
         raise Stop(f"HTTP_{res.status_code}")
-    left = str(res.headers.get("x-ratelimit-requests-remaining"))
     if not 200 <= res.status_code < 300:
-        return None, f"HTTP_{res.status_code}", left
+        return None, f"HTTP_{res.status_code}"
     try:
         data = res.json()
     except ValueError:
-        return None, "bad_json", left
+        return None, "bad_json"
     if not isinstance(data, dict) or data.get("success") is False:
-        return None, "bad_payload", left
-    return data, "ok", left
+        return None, "bad_payload"
+    return data, "ok"
 
 
 class Account:
@@ -123,10 +161,15 @@ class Account:
             self.c["calls"] += 1
             sent += 1
             try:
-                data, status, left = self.get(self.provider, self.slot, path, params)
+                data, status = self.get(self.provider, self.slot, path, params)
             except Stop as exc:
                 self.stop = str(exc)
                 del self.seen[rid]  # refused, nothing was delivered
+                if self.stop == "quota_reserve":
+                    self.c["calls"] -= 1
+                continue
+            except UnknownQuota:
+                self.stop = "quota_unknown"
                 continue
             except httpx.HTTPError:
                 self.c["unknown_outcome"] += 1
@@ -147,8 +190,6 @@ class Account:
                 handle(data)
             except (KeyError, TypeError, ValueError, AttributeError):
                 self.c["bad_shape"] += 1  # archived, only not counted
-            if left.isdecimal() and int(left) == 0:
-                self.stop = "HTTP_429"
         if pages:
             self.part += 1
             self.state.archive(f"pages/{self.stamp}-{self.provider}-{self.slot}-{self.part:02d}",
@@ -158,8 +199,8 @@ class Account:
 
     def report(self):
         c = self.c
-        bad = self.stop in ("HTTP_401", "HTTP_403", "network", "provider_errors")
-        quota = self.stop in ("HTTP_402", "HTTP_429") or (not self.cap and not bad)
+        bad = self.stop in ("HTTP_401", "HTTP_403", "network", "provider_errors", "quota_unknown")
+        quota = self.stop in ("HTTP_402", "HTTP_429", "quota_reserve") or (not self.cap and not bad)
         return dict(c, outcome="failure" if bad else "data" if c["usable"] else "quota" if quota else "no_new_data",
                     stop=self.stop, calls=c["calls"], usable=c["usable"], candidates=c["candidates"],
                     candidates_per_call=round(c["candidates"] / c["calls"], 2) if c["calls"] else None)
