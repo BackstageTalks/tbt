@@ -88,3 +88,11 @@ with TemporaryDirectory() as tmp, patch.dict(os.environ, GITHUB_RUN_ID="fixture"
     rejected(lambda: Journal(c.path))
     net.assert_not_called()
     print("Private origin: reservation readback, stale push, restart, timeout, cycle cap, expiry OK")
+
+from tennis_actions import apply_balances
+accounts = {"abstract": {"ASH":dict(grant), "ASH_B":dict(grant), "ASH_BT":dict(grant)}}
+apply_balances(accounts, {"ash":{"blocked":True}, "ashB":{"left":0,"observed":int(now.timestamp()),
+    "reset":int(datetime.fromisoformat(grant["reset"]).timestamp())}}, now, ("abstract",))
+assert accounts["abstract"]["ASH_B"]["daily_cap"] == 0
+assert not accounts["abstract"]["ASH"]["authorized"]
+assert not accounts["abstract"]["ASH_BT"]["authorized"]

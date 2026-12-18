@@ -27,3 +27,10 @@ Linux CI is authoritative for flock and Git transport. No live dispatch.
 Monitor nightly and audit via existing health scripts. Risks include credential
 scope, Git latency/size and stale grant inputs. Rollback by disabling external
 dispatch first, retaining state and reconciling reservations before any change.
+
+The read-only worker endpoint /api/v1/internal/tennis-balances must be deployed
+separately before activation. It exposes only validated tennis account counters
+and times to the existing live worker token. A fresh (<=60 min) Admin sample
+and matching provider or configured reset are required. No synthetic full
+balance after a reset. If there is no independent recent observation the
+provider must remain blocked. An authorized allocation is still required.

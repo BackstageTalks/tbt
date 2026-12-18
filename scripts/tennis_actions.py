@@ -63,6 +63,38 @@ class Journal:
         self.failed = False
 
 
+def apply_balances(plan, readings, now, providers):
+    """Never use a displayed balance as permission or transfer it across accounts."""
+    for provider in providers:
+        prefix, pool = {"raptor": ("RAPIDAPI_KEY","raptor"), "abstract": ("ASH","ash"),
+                        "tda": ("TDA","tdb")}[provider]
+        for key, entry in plan.get(provider, {}).items():
+            try:
+                reading = readings[pool + key.removeprefix(prefix).removeprefix("_")]
+                expiry = datetime.fromisoformat(entry["reset"])
+                left = reading["left"]
+                if (type(left) is not int or left < 0 or reading["reset"] != int(expiry.timestamp())
+                        or not 0 <= now.timestamp() - reading["observed"] <= 3600):
+                    raise ValueError("unverified reading")
+                entry["daily_cap"] = min(entry["daily_cap"], left)
+            except (KeyError, TypeError, ValueError):
+                entry["authorized"] = False
+
+
+def admin_balances():
+    import httpx
+    token = os.environ["BLINQ_SHARED_API_BUDGET_TOKEN"].strip()
+    if not token:
+        raise ValueError("missing worker token")
+    result = httpx.get("https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/tennis-balances",
+                       headers={"X-Blinq-Worker-Token":token}, timeout=15, follow_redirects=False)
+    result.raise_for_status()
+    readings = result.json()["accounts"]
+    if not isinstance(readings, dict):
+        raise ValueError("invalid readings")
+    return readings
+
+
 def grant(entry, now):
     # Exclusive allowance net of external usage, immutable until this reset.
     expiry = datetime.fromisoformat(entry["reset"])
@@ -152,6 +184,8 @@ def main():
             or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch"):
         raise RuntimeError("invalid dispatch")
     journal = Journal(Path(os.environ["RUNNER_TEMP"]) / "state")
+    apply_balances(journal.plan, admin_balances(), datetime.now(LOCAL),
+                   ("tda",) if sys.argv[1] in ("validate","audit") else ("raptor","abstract"))
     if sys.argv[1] in ("validate", "audit"):
         audit(journal, sys.argv[1] == "validate")
         return

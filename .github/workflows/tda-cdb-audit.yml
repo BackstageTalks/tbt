@@ -54,6 +54,7 @@ jobs:
         if: steps.daily.outputs.collect == 'true'
         run: python scripts/tennis_actions.py validate
         env: &project_env
+          BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
           SNAPSHOT_DIGEST: ${{ steps.snapshot.outputs.digest }}
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TDA: ${{ secrets.TDA }}
