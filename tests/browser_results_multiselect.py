@@ -148,7 +148,7 @@ def main():
                 assert table.count() == 6, (scenario, "including doubles")
                 assert "Štvorhra" in page.locator(".results-table tbody .result-tag").all_inner_texts(), scenario
                 assert page.locator('.results-category-picker summary').inner_text() == (
-                    'TOP, Value, Esá, Dvojchyby, Sety, Štvorhra, Gamy'
+                    'TOP, VALUE, ESÁ, DVOJCHYBY, SETY, ŠTVORHRA, GAMY'
                 ), scenario
 
                 # Simulate the reported mismatch: boxes visually remain

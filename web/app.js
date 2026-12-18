@@ -4166,6 +4166,13 @@
     }).map(resultCategoryLabel).join(', ');
   }
   const en=({all:'All published',prime:'LOCKS',top_daily:'TOP',value:'Value',doubles:'Doubles',ace:'Aces',aces:'Aces',ace_winner:'More Aces',double_faults:'Double Faults',sg:'Sets & Games',sets:'Sets',games:'Games',model:'Model'})[value]||String(value||'').replaceAll('_',' ');if(locale==='sk')return ({'All published':'Všetky publikované','TOP':'TOP','Doubles':'Štvorhra','Aces':'Esá','More Aces':'Viac es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;if(locale==='cz')return ({'All published':'Všechny publikované','TOP':'TOP','Doubles':'Čtyřhra','Aces':'Esa','More Aces':'Více es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;return en;}
+  function resultOfferLabel(value){
+    if(value==='all')return lcopy('All categories','Všetky kategórie','Všechny kategorie');
+    if(String(value).includes(','))return orderedResultCategories().filter(id=>String(value).split(',').includes(id)).map(resultOfferLabel).join(', ');
+    const tabs={top_daily:'daily',prime:'prime',value:'value',doubles:'doubles',ace:'ace',
+      ace_winner:'ace_winner',double_faults:'double_faults',sets:'sets',games:'games'};
+    return Object.hasOwn(tabs,value)?dailyHubTabLabel(tabs[value]):resultCategoryLabel(value);
+  }
   function publicationOutcome(publication){
     const result=publication?.result||{};
     const raw=String(result?.status||result?.outcome||result?.settlement||result?.result||'').trim().toLowerCase();
@@ -4369,11 +4376,39 @@
     return `<div class="results-access-lock" data-upgrade-plan="${escapeHtml(minPlan)}" data-upgrade-section="${escapeHtml(lcopy('Results','Výsledky','Výsledky'))}"><span aria-hidden="true">🔒</span><div><small>${escapeHtml(lcopy('LOCKED SECTION','UZAMKNUTÁ SEKCIA','UZAMČENÁ SEKCE'))}</small><strong>${escapeHtml(lcopy('Results','Výsledky','Výsledky'))}</strong><p>${escapeHtml(lcopy(`Available from ${required}`,`Dostupné od: ${required}`,`Dostupné od: ${required}`))}</p></div></div>`;
   }
   function shortRangeDate(value){const parts=String(value||'').split('-');return parts.length===3?`${Number(parts[2])}. ${Number(parts[1])}. ${parts[0].slice(-2)}`:'—';}
+  function resultsMembershipOptions(){
+    const all=['',lcopy('All','Všetko','Vše')];
+    if(isAdminAccount()&&!state.previewPlan)return [all,...Object.entries(memberTiers)];
+    const plan=accountPlan();
+    return Object.hasOwn(memberTiers,plan)?[all,[plan,memberTiers[plan]]]:[];
+  }
+  function selectedResultsMembership(filters){
+    const value=filters?.membership||'';
+    return resultsMembershipOptions().some(([id])=>id===value)?value:'';
+  }
+  function resultsMembershipRulesMissing(plan){
+    if(!plan)return false;
+    return isAdminAccount()&&!state.previewPlan
+      ?!state.feed?.member_result_rules?.[plan]
+      :state.feed?.entitlements?.plan!==plan||!state.feed?.entitlements?.sections;
+  }
+  function memberScopeAllowsPublication(plan,category,row,publication){
+    // The API already applied the account's category, history and allocation
+    // limits. Never re-rank settled rows or replace an issued random selection.
+    if(resultsMembershipRulesMissing(plan))return false;
+    const tab=category==='top_daily'?'daily':category;
+    const rule=state.feed.entitlements.sections[tab];
+    if(rule?.enabled!==true||rule.display_state!=='active')return false;
+    const position=Number(publication.offer_position??row.offer_position);
+    if(!Number.isInteger(position)||position<1)return true; // server-authorized older ledger
+    const override=String(rule.row_overrides?.[String(position)]||'').toLowerCase();
+    return !['hidden','blurred'].includes(override);
+  }
   function resultsMobileScopeLabel(filters,periodLabel=''){
-    const member=Object.hasOwn(memberTiers,filters?.membership)?memberTiers[filters.membership]:'';
-    const category=filters?.category==='all'?'':resultCategoryLabel(filters?.category||'all');
+    const member=memberTiers[selectedResultsMembership(filters)]||'';
+    const category=filters?.category==='all'?'':resultOfferLabel(filters?.category||'all');
     return [member,category,periodLabel].filter(Boolean).join(' · ')
-      ||resultCategoryLabel(filters?.category||'all');
+      ||resultOfferLabel(filters?.category||'all');
   }
   function resultsSurfaceLabel(surface){
     // Localize display only; indoor_hard still shares the hard filter.
@@ -4388,7 +4423,8 @@
   function renderResultsFilters(){
     const rows=state.feed.results||[],filters=state.resultsFilters||{},hours=resultsHistoryHours();
     filters.category=normalizedResultsCategory(filters.category||'all');
-    const resultCategories=availableResultCategories();
+    const resultCategories=availableResultCategories(),memberships=resultsMembershipOptions();
+    filters.membership=selectedResultsMembership(filters);
     const tours=[...new Set(rows.map(r=>String(r?.tour||'').toUpperCase()).filter(Boolean))].sort();
     const surfaces=[...new Set(rows.map(r=>{const v=String(r?.surface||'').toLowerCase();return v==='indoor_hard'?'hard':v;}).filter(v=>v&&v!=='unknown'))].sort();
     const option=(value,label,selected)=>`<option value="${escapeHtml(value)}"${value===selected?' selected':''}>${escapeHtml(label)}</option>`;
@@ -4407,7 +4443,7 @@
       state.resultsFilters.dateTo='';
     }
     // The collapsed mobile control must identify the *actual result scope*.
-    // "All published" is only a market category; it is not the ALL-membership tier.
+    // All categories and all account-accessible results are separate scopes.
     const periodLabel=periodOptions.find(([value])=>value===String(filters.window||'all'))?.[1]||'';
     const mobileFilterLabel=resultsMobileScopeLabel(filters,periodLabel);
     return `<section class="results-filter-shell">
@@ -4416,12 +4452,12 @@
         <span class="results-mobile-filter-current">${escapeHtml(mobileFilterLabel)}<i aria-hidden="true"></i></span>
       </button>
       <div class="results-filter-bar results-filter-bar-v683">
-      <div class="results-filter-field"><span>${escapeHtml(publicText('Category'))}</span><span class="select-shell"><select id="resultsCategory" class="results-category-compat">${resultCategories.map(v=>option(v,resultCategoryLabel(v),filters.category||'all')).join('')}</select><details class="results-category-picker"><summary>${escapeHtml(resultCategoryLabel(filters.category||'all'))}</summary><div class="results-category-options">${resultCategories.map(v=>`<label><input type="checkbox" data-result-category="${v}" ${String(filters.category||'all').split(',').includes(v)?'checked':''}><span>${escapeHtml(resultCategoryLabel(v))}</span></label>`).join('')}</div></details></span></div>
+      <div class="results-filter-field"><span>${escapeHtml(publicText('Category'))}</span><span class="select-shell"><select id="resultsCategory" class="results-category-compat">${resultCategories.map(v=>option(v,resultOfferLabel(v),filters.category||'all')).join('')}</select><details class="results-category-picker"><summary>${escapeHtml(resultOfferLabel(filters.category||'all'))}</summary><div class="results-category-options">${resultCategories.map(v=>`<label><input type="checkbox" data-result-category="${v}" ${String(filters.category||'all').split(',').includes(v)?'checked':''}><span>${escapeHtml(resultOfferLabel(v))}</span></label>`).join('')}</div></details></span></div>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Tour'))}</span><span class="select-shell"><select id="resultsTour">${option('',publicText('All Tours'),filters.tour||'')}${tours.map(v=>option(v,v,filters.tour||'')).join('')}</select><i aria-hidden="true"></i></span></label>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Surface'))}</span><span class="select-shell"><select id="resultsSurface">${option('',publicText('All Surfaces'),filters.surface||'')}${surfaces.map(v=>option(v,resultsSurfaceLabel(v),filters.surface||'')).join('')}</select><i aria-hidden="true"></i></span></label>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Period'))}</span><span class="select-shell"><select id="resultsWindow">${periodOptions.map(([v,l])=>option(v,l,filters.window||periodOptions[0][0])).join('')}</select><i aria-hidden="true"></i></span></label>
       ${hours?'':`<div class="results-filter-field results-range-field"><span>Od – do</span><button id="resultsDateRange" type="button" aria-haspopup="dialog">${filters.dateFrom?escapeHtml(shortRangeDate(filters.dateFrom)+' – '+shortRangeDate(filters.dateTo||filters.dateFrom)):'Vybrať obdobie'} <span aria-hidden="true">▦</span></button><input id="resultsDateFrom" type="hidden" value="${escapeHtml(filters.dateFrom||'')}"><input id="resultsDateTo" type="hidden" value="${escapeHtml(filters.dateTo||'')}"></div><label class="results-betting-day-toggle" title="${escapeHtml(lcopy('Selected dates run from 06:00 to 06:00 Europe/Bratislava','Vybrané dátumy sa počítajú od 06:00 do 06:00 Europe/Bratislava','Vybraná data se počítají od 06:00 do 06:00 Europe/Bratislava'))}"><input id="resultsBettingDay" type="checkbox" ${filters.bettingDay!==false?'checked':''}><span><strong>Betting day</strong><small>06:00–06:00</small></span></label>`}
-      ${isAdminAccount()?`<fieldset class="results-member-levels"><legend>Výkon podľa členstva</legend>${[['','Všetky'],...Object.entries(memberTiers)].map(([value,label])=>`<label><input type="radio" name="resultsMembership" value="${value}" ${String(filters.membership||'')===value?'checked':''}>${label}</label>`).join('')}</fieldset>`:''}
+      ${memberships.length?`<label class="results-filter-field results-membership-field"><span>${escapeHtml(lcopy('Membership','Členstvo','Členství'))}</span><span class="select-shell"><select id="resultsMembership">${memberships.map(([value,label])=>option(value,label,filters.membership)).join('')}</select><i aria-hidden="true"></i></span></label>`:''}
       </div>
     </section>`;
   }
@@ -4564,7 +4600,10 @@
       category=normalizedResultsCategory(category);
     const specific=String(category).includes(',')||['prime','top_daily','value','doubles','ace','ace_winner','double_faults','sets','games','winners'].includes(category);
     const unique=new Map();
-    const cohort=memberResultCohort(filters?.membership);
+    const membership=selectedResultsMembership(filters);
+    const adminScope=membership&&isAdminAccount()&&!state.previewPlan;
+    const cohort=adminScope?memberResultCohort(membership):null;
+    const ownScope=membership&&!adminScope;
     const now=Date.now();
     const todayKeys=String(filters?.window||'all')==='today'?currentBettingDayPublishedKeys(now):null;
     const excluded=statsOnly?statsExcludedSections():null;
@@ -4589,7 +4628,8 @@
         // whose legacy offer identity is incomplete. The Results feed itself
         // has already passed the server's publication/access checks.
         const tab=categoryTag==='top_daily'?'daily':categoryTag;
-        const rule=cohort?effectiveMemberResultRule(filters.membership,tab):null;
+        if(ownScope&&!memberScopeAllowsPublication(membership,categoryTag,row,publication))return;
+        const rule=cohort?effectiveMemberResultRule(membership,tab):null;
         const allVisible=rule?.enabled===true
           &&rule.display_state==='active'
           &&String(rule.visible_picks).toUpperCase()==='ALL'
@@ -5141,16 +5181,16 @@
       return lcopy('The settled Results archive is temporarily unavailable; an empty record cannot be verified.',
         'Archív vyhodnotených výsledkov je dočasne nedostupný. Nulovú bilanciu teraz nemožno overiť.',
         'Archiv vyhodnocených výsledků je dočasně nedostupný. Nulovou bilanci nyní nelze ověřit.');
-    const plan=String(filters?.membership||'').toLowerCase();
-    if(isAdminAccount()&&plan){
-      const rule=state.feed?.member_result_rules?.[plan];
-      if(!rule)return lcopy('Membership rules are missing; the zero result is not a verified record.',
-        'Pravidlá zvoleného členstva chýbajú. Bilancia 0–0 nie je overený výsledok.',
-        'Pravidla vybraného členství chybí. Bilance 0–0 není ověřený výsledek.');
+    const plan=selectedResultsMembership(filters);
+    if(resultsMembershipRulesMissing(plan))return lcopy('Membership rules are missing; the zero result is not a verified record.',
+      'Pravidlá zvoleného členstva chýbajú. Bilancia 0–0 nie je overený výsledok.',
+      'Pravidla vybraného členství chybí. Bilance 0–0 není ověřený výsledek.');
+    if(plan){
+      const name=memberTiers[plan];
       const other=settledPublishedEntries(rows,category,{...filters,membership:''}).length;
-      if(other)return lcopy(`${other} settled published picks match the date/category, but none is assigned to ${plan.toUpperCase()} by the current rules.`,
-        `${other} vyhodnotených publikovaných tipov zodpovedá dátumu/kategórii, ale aktuálne pravidlá nepriraďujú žiadny do ${plan.toUpperCase()}.`,
-        `${other} vyhodnocených publikovaných tipů odpovídá datu/kategorii, ale aktuální pravidla nepřiřazují žádný do ${plan.toUpperCase()}.`);
+      if(other)return lcopy(`${other} settled published picks match the date/category, but none is assigned to ${name} by the current rules.`,
+        `${other} vyhodnotených tipov zodpovedá dátumu/kategórii, ale žiadny nepatrí do členstva ${name}.`,
+        `${other} vyhodnocených tipů odpovídá datu/kategorii, ale žádný nepatří do členství ${name}.`);
     }
     if(String(filters?.window||'')==='today')return offerUx('todayResultsEmpty',
       'No settled picks match these filters today (06:00–06:00).',
@@ -5167,7 +5207,7 @@
     if(!entries.length){
       state.resultsPage=0;
       const offerHistory=String(filters.window||'')==='today'&&!state.feed?.results_archive_unavailable
-        &&!(isAdminAccount()&&filters.membership&&!state.feed?.member_result_rules?.[filters.membership]);
+        &&!resultsMembershipRulesMissing(selectedResultsMembership(filters));
       return `<div class="state-card ux-empty-results"><div role="status">${escapeHtml(emptyResultsExplanation(rows,category,filters))}</div>${offerHistory?`<button type="button" class="ux-state-action" data-results-show-history hidden>${escapeHtml(offerUx('history','Show history','Zobraziť históriu','Zobrazit historii'))}</button>`:''}</div>`;
     }
     const allowedSizes=[50,100],pageSize=allowedSizes.includes(Number(state.resultsPageSize))?Number(state.resultsPageSize):50;
@@ -5329,7 +5369,7 @@
       if(picker){
         const selected=new Set(String(state.resultsFilters.category||'all').split(','));
         const summary=picker.querySelector('summary');
-        if(summary)summary.textContent=resultCategoryLabel(state.resultsFilters.category||'all');
+        if(summary)summary.textContent=resultOfferLabel(state.resultsFilters.category||'all');
         picker.querySelectorAll('[data-result-category]').forEach(box=>{
           box.checked=selected.has(box.dataset.resultCategory);
         });
@@ -5366,7 +5406,12 @@
       refreshCategoryResults();
     });
     [['resultsCategory','category'],['resultsTour','tour'],['resultsSurface','surface']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{state.resultsFilters[key]=el.value;rerender();};});
-    document.querySelectorAll('input[name=resultsMembership]').forEach(el=>el.onchange=()=>{state.resultsFilters.membership=el.value;rerender();});
+    const membership=$('resultsMembership');
+    if(membership)membership.onchange=()=>{
+      state.resultsFilters.membership=selectedResultsMembership({membership:membership.value});
+      rerender();
+      $('resultsMembership')?.focus({preventScroll:true});
+    };
     const period=$('resultsWindow');if(period)period.onchange=()=>{state.resultsFilters.window=period.value||'all';if(state.resultsFilters.window!=='custom'){state.resultsFilters.dateFrom='';state.resultsFilters.dateTo='';}rerender();if(state.resultsFilters.window==='custom')openResultsRange(rerender);};
     const history=$('routePanel')?.querySelector('[data-results-show-history]');
     if(history&&period?.querySelector('option[value="all"]')){
@@ -9799,7 +9844,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
 
   function resultsSummary(){
     const filters=state.resultsFilters||{},rows=filteredResults(filters),category=filters.category||'all',m=localResultMetrics(rows,category,filters);
-    const missingMemberRules=Boolean(isAdminAccount()&&filters.membership&&!state.feed?.member_result_rules?.[filters.membership]);
+    const membership=selectedResultsMembership(filters);
+    const missingMemberRules=resultsMembershipRulesMissing(membership);
     // A custom range covering exactly today's 06:00–06:00 betting day is
     // the same published cohort as the Today preset. Historical ranges have
     // no authoritative all-published total in this results payload.
@@ -9811,9 +9857,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       &&category==='all'&&!statsHaveExcludedMarkets()
       &&(availableResultCategories().length===orderedResultCategories().length
         ||(!isAdminAccount()&&state.feed?.entitlements?.member_daily_pick_count!=null))
-        ?todayPublishedPickCount(filters.membership):null;
+        &&!missingMemberRules ?todayPublishedPickCount(membership):null;
     const sampleValue=todayTotal==null?String(m.sample):`${m.sample}/${todayTotal}`;
-    const memberName=filters.membership?String(filters.membership).toUpperCase():'';
+    const memberName=memberTiers[membership]||'';
     const sampleNote=todayTotal==null
       ?lcopy('settled published rows','vyhodnotené publikované záznamy','vyhodnocené publikované záznamy')
       :memberName
