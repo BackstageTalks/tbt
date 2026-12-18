@@ -70,21 +70,18 @@ def provider(rows, log, pages=2):
     return get
 
 
-def test_window_handles_dst():
-    utc = dt.timezone.utc
-    for stamp, ok in ((dt.datetime(2026, 12, 19, 1, 30, tzinfo=utc), True), (dt.datetime(2026, 7, 1, 0, 30, tzinfo=utc), True),
-                      (dt.datetime(2027, 3, 28, 1, 0, tzinfo=utc), True),  # 03:00, 02:30 does not exist
-                      (dt.datetime(2026, 12, 19, 0, 30, tzinfo=utc), False), (dt.datetime(2026, 12, 19, 8, 0, tzinfo=utc), False)):
-        assert tc.in_window(stamp) is ok
-    state, _ = fake_state("nightly")
-    assert tc.run(state, [], ["main"], None, lambda: NOW.replace(hour=9)) == {"status": "outside_window"}
+@pytest.mark.parametrize("hour", [0, 2, 9, 13, 23])
+def test_runs_at_any_hour_once_per_day(hour):
+    files, log, when = {}, [], NOW.replace(hour=hour)
+    for tick in (when, when + dt.timedelta(minutes=20)):
+        out = tc.run(fake_state("nightly", files)[0], [row(0)], ["main"], provider([row(0)], log), lambda: tick)
+    assert out == {"status": "already_claimed"} and log
 
 
 def test_two_autumn_dispatches_run_once():
     first = dt.datetime(2026, 10, 25, 0, 30, tzinfo=dt.timezone.utc)
     files, log = {}, []
     for tick in (first, first + dt.timedelta(hours=1)):
-        assert tc.in_window(tick)
         out = tc.run(fake_state("nightly", files)[0], [row(0)], ["main"], provider([row(0)], log), lambda: tick)
     assert out == {"status": "already_claimed"} and len({str(x) for x in log}) == len(log)
 
@@ -125,7 +122,9 @@ def test_unfinished_day_counts_as_spent():
     state, _ = fake_state("nightly")
     state.claim("2026-12-18", 1, {"raptor:main": 30})
     assert state.spent("raptor:main", "2026-12-19") == 30
-    assert missed(state, "2026-12-18", "2026-12-19") and not missed(state, "2026-12-18", "2027-01-19")
+    assert missed(state, "2026-12-19") and not missed(state, "2027-01-19")
+    state.data["days"]["2026-12-18"]["used"] = {}
+    assert not missed(state, "2026-12-19") and missed(state, "2026-12-20")
 
 
 @pytest.mark.parametrize("failure,outcome", [(tc.Stop("HTTP_429"), "quota"), (tc.Stop("HTTP_403"), "failure")])

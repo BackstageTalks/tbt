@@ -51,17 +51,6 @@ def accounts(text):
     return [s for s in SLOTS if s in chosen]
 
 
-def in_window(now):
-    """02:30 tick with queue delay. 03:00 replaces the missing spring 02:30."""
-    local = now.astimezone(TZ)
-    return (2, 25) <= (local.hour, local.minute) < (3, 30)
-
-
-def open_night(now):
-    local = now.astimezone(TZ)
-    return (2, 0) <= (local.hour, local.minute) < (3, 50)
-
-
 def full(name):
     from matchstat_draws_pair import norm
     tokens = norm(name)
@@ -155,9 +144,8 @@ class Account:
         self.state.save()
         pages, sent = {}, 0
         for rid, path, params, handle in todo:
-            if self.stop or not open_night(self.clock()):
+            if self.stop:
                 del self.seen[rid]  # proven not sent
-                self.stop = self.stop or "window"
                 continue
             self.c["calls"] += 1
             sent += 1
@@ -457,8 +445,6 @@ def ash(acc, rows, today, have):
 def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
         ash_accounts=SLOTS, have=()):
     start = clock()
-    if not in_window(start):
-        return {"status": "outside_window"}
     today = start.astimezone(TZ).date()
     day, plan = today.isoformat(), [("raptor", s) for s in chosen] + [("ash", s) for s in ash_accounts]
     caps = {f"{p}:{s}": max(0, min(DAILY, MONTHLY - state.spent(f"{p}:{s}", day))) for p, s in plan}
@@ -492,11 +478,8 @@ def main():
     p.add_argument("--accounts", default=",".join(SLOTS))
     p.add_argument("--ash-accounts", default=",".join(SLOTS))
     p.add_argument("--check", action="store_true", help="verify everything, no provider call and no state write")
-    p.add_argument("--window", action="store_true", help="exit 1 outside the trigger window")
     a = p.parse_args()
     now = dt.datetime.now(TZ)
-    if a.window:
-        raise SystemExit(0 if in_window(now) else "Outside 02:30 Europe/Bratislava window")
     chosen, ash_chosen = accounts(a.accounts), accounts(a.ash_accounts)
     names = [secret("raptor", s) for s in chosen] + [secret("ash", s) for s in ash_chosen]
     absent = [n for n in names if not os.environ.get(n, "").strip()]
@@ -522,10 +505,10 @@ def main():
         have = archived()
     result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
     print(json.dumps(result, indent=1, sort_keys=True))
-    if result["status"] in ("failed", "outside_window"):
+    if result["status"] == "failed":
         raise SystemExit("nightly collection: " + result["status"])
-    if missed(State("tda"), (now.date() - dt.timedelta(days=1)).isoformat(), now.date().isoformat()):
-        raise SystemExit("ALERT: yesterday's TDA audit has no finished report")
+    if missed(State("tda"), now.date().isoformat()):
+        raise SystemExit("ALERT: TDA audit has no finished report since yesterday")
 
 
 if __name__ == "__main__":
