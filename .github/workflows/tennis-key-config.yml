@@ -1,7 +1,7 @@
 name: Tennis provider configuration check
 on:
   pull_request:
-    paths: ['scripts/*tennis*', '.github/workflows/tennis-key-config.yml']
+    paths: ['scripts/*tennis*', '.github/workflows/tennis-key-config.yml', '.github/workflows/tennis-nightly.yml']
 permissions:
   contents: read
 jobs:
@@ -21,3 +21,6 @@ jobs:
           python3 scripts/test_tennis_persistent.py
           python3 scripts/test_tennis_dispatch.py
           bash scripts/test-tennis-trigger.sh
+          python3 scripts/test_tennis_actions.py
+          python3 -m pip install 'httpx>=0.27,<1'
+          PYTHONPATH=api:scripts python3 -c 'import apish_reference_snapshot, tbt.providers.rapidapi'
