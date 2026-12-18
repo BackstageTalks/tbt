@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 
-@pytest.mark.parametrize("reason,code", [("Protected morning/reset window", 0), ("unknown", 1)])
+@pytest.mark.parametrize("reason,code", [("Protected morning window", 0), ("unknown", 1)])
 def test_protected_route(tmp_path, reason, code):
     wf = Path(__file__).resolve().parents[1] / ".github/workflows/cdb-staged-stats-import.yml"
     jobs = yaml.safe_load(wf.read_text())["jobs"]
