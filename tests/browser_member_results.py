@@ -181,7 +181,39 @@ def main():
                     picker.select_option('')
                     assert page.locator('.results-table tbody tr').count()==2
                     assert '2-0-0' in page.locator('.metric-cards').inner_text()
-            print("Results membership and account authorization: five levels, admin options, 1440/831/390 px: PASS")
+            for width in (1440,1278,1101,980,901,831,390):
+                page.set_viewport_size({"width":width,"height":844})
+                page.evaluate("""() => {
+                    const t=memberTest,s=t.state;
+                    s.feed.account={id:'admin',plan:'admin',status:'active',role:'admin',is_admin:true};
+                    s.resultsFilters={window:'1',category:'all',membership:''};
+                    t.setRoute('results',false);
+                }""")
+                picker=page.locator('#resultsMembership')
+                assert picker.is_visible(),width
+                assert picker.locator('option').all_text_contents()==[
+                    'Všetko','Bronze','Silver','Gold','Platinum','Diamond'],width
+                for level in ('legend','goat',''):
+                    picker.select_option(level)
+                    limits=picker.evaluate("""select => {
+                        const field=select.closest('label');
+                        const bar=field.parentElement;
+                        const outer=bar.getBoundingClientRect();
+                        const r=field.getBoundingClientRect();
+                        const control=select.getBoundingClientRect();
+                        const styles=getComputedStyle(select);
+                        const ctx=document.createElement('canvas').getContext('2d');
+                        ctx.font=styles.font;
+                        const text=ctx.measureText(select.selectedOptions[0].textContent).width;
+                        const contentWidth=select.clientWidth-parseFloat(styles.paddingLeft)-parseFloat(styles.paddingRight);
+                        return {within:r.left>=outer.left&&r.right<=outer.right+1&&r.bottom<=outer.bottom+1
+                            &&control.right<=r.right+1&&outer.right<=innerWidth+1,
+                            fits:text<=contentWidth, scroll:bar.scrollWidth<=bar.clientWidth+1,
+                            width:control.width, text, contentWidth};
+                    }""")
+                    assert limits['within'] and limits['fits'] and limits['scroll'],(width,level,limits)
+            assert not errors,errors
+            print("Results memberships: five member levels and admin label fit at 1440/1278/1101/980/901/831/390 px: PASS")
         finally: browser.close()
 if __name__=="__main__":main()
 
