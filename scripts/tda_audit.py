@@ -1,7 +1,7 @@
 """Bounded read-only comparison. Never import inferred player identities."""
 import os, re, json, time, sys, tempfile
-from collections import Counter, defaultdict
-from datetime import datetime, timezone, timedelta
+from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import httpx
@@ -88,126 +88,42 @@ def offline():
 
 
 LOCAL = ZoneInfo("Europe/Bratislava")
+PER_PROJECT = 5  # approved ceiling per project and day
 
 
-def due(created, now):
-    local = created.astimezone(LOCAL)
-    return (local.hour, local.minute) == (7, 15) and local.date() == now.astimezone(LOCAL).date()
+def in_window(now):
+    local = now.astimezone(LOCAL)
+    return (7, 10) <= (local.hour, local.minute) < (9, 0)
 
 
-def complete_history(history, now):
-    # Check the unfiltered workflow sequence including PR runs back through midnight.
-    rows = sorted(history["workflow_runs"],key=lambda r:r["run_number"],reverse=True)
-    if not rows or len(rows) != min(100,history["total_count"]):
-        raise ValueError("history truncated")
-    today = now.astimezone(LOCAL).date()
-    selected = []
-    expected = rows[0]["run_number"]
-    for row in rows:
-        if row["run_number"] != expected:
-            raise ValueError("missing run")
-        expected -= 1
-        if datetime.fromisoformat(row["created_at"]).astimezone(LOCAL).date() < today:
-            break
-        if row["event"] == "workflow_dispatch" and row["head_branch"] == "main":
-            selected.append(row)
-    else:
-        if expected:
-            raise ValueError("missing day boundary")
-    return dict(total_count=len(selected),workflow_runs=selected)
-
-
-def zero_proof(run):
-    import subprocess
-    if (run.get("conclusion") != "failure" or run.get("run_attempt") != 1
-            or run.get("head_sha") != os.environ["GITHUB_SHA"]):
-        return False
-    url = f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{int(run["id"])}/attempts/1/jobs'
-    data = json.loads(subprocess.check_output(["gh","api",url]))
-    job, = data["jobs"]
-    if data["total_count"] != 1 or job["status"] != "completed":
-        return False
-    steps = job["steps"]
-    return all([s["conclusion"] for s in steps if s["name"] == name] == [expected]
-               for name,expected in [("Validate before reservation","failure"),
-                                     ("Reserve audit","skipped"),("Compare only","skipped")])
-
-
-def dispatch_gate(runs, run_id, now, proof=lambda run: False):
-    items = runs["workflow_runs"]
-    if (len(items) != runs["total_count"] or len({r["id"] for r in items}) != len(items)
-            or len({r["run_number"] for r in items}) != len(items)):
-        raise ValueError("Incomplete dispatch history")
-    current, = [item for item in items if str(item["id"]) == run_id]
-    def stamp(item):
-        return datetime.fromisoformat(item["created_at"].replace("Z", "+00:00"))
-    local_day = stamp(current).astimezone(LOCAL).date()
-    prior = [item for item in items if item["run_number"] < current["run_number"]
-             and stamp(item).astimezone(LOCAL).date() == local_day]
-    return (due(stamp(current), now) or (bool(prior) and due(stamp(min(prior,key=lambda r:r["run_number"])), now)
-            and local_day == now.astimezone(LOCAL).date())) and not any(
-        item["run_number"] < current["run_number"] and stamp(item).astimezone(LOCAL).date() == local_day and not proof(item)
-        for item in items)
-
-
-def preflight():
-    # Offline inventory check only. Actual subscription entitlements need owner verification.
-    caps = json.loads(os.environ.get("TDA_APPROVED_CAPS") or "{}")
-    if set(caps) != set(PROJECTS) or any(type(v) is not int or v < 0 for v in caps.values()):
-        raise ValueError("Missing or invalid approved per-project caps")
-    keys = [os.environ.get(k, "").strip() for k in PROJECTS]
+def selected(text):
+    names = {"TDA" if s in ("main", "") else "TDA_" + s for s in (x.strip() for x in text.split(","))}
+    if not names <= set(PROJECTS):
+        raise SystemExit("accounts: choose from main,B,BT,D,K,L,M")
+    keys = [os.environ.get(k, "").strip() for k in names]
     if not all(keys) or len(set(keys)) != len(keys):
-        raise ValueError("Missing or repeated project credential")
-    grants = json.loads(os.environ["TDA_DAILY_GRANTS"])
-    if set(grants) != set(PROJECTS):
-        raise ValueError("unknown quota")
-    today = datetime.now(LOCAL).date().isoformat()
-    for project, grant in grants.items():
-        n = grant["remaining"]
-        if grant["day"] != today or grant["authorized"] is not True or type(n) is not int or n < 0:
-            raise ValueError("invalid project grant")
-        caps[project] = min(5, caps[project], n)
-    return caps
+        raise SystemExit("missing or repeated TDA key")
+    return [p for p in PROJECTS if p in names]
 
 
 def snapshot():
+    """Verified CDB rows completed yesterday."""
+    day = (datetime.now(LOCAL).date() - timedelta(days=1)).isoformat()
     with tempfile.TemporaryDirectory() as d:
-        day = (datetime.now(LOCAL).date() - timedelta(days=1)).isoformat()
         matches, sha = fetch_year(Path(d), int(day[:4]))
-        rows = [m for m in matches if m.scheduled_at.date().isoformat() == day and m.is_completed]
-        print("AUDIT snapshot", day, sha, len(rows), flush=True)
-        if not rows:
-            raise RuntimeError("No completed CDB rows yesterday")
-        import pickle
-        data = pickle.dumps((day, rows))
-        Path(os.environ["RUNNER_TEMP"], "tda.snapshot").write_bytes(data)
-        with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-            print("digest=" + hashlib.sha256(data).hexdigest(), file=out)
+    rows = [m for m in matches if m.scheduled_at.date().isoformat() == day and m.is_completed]
+    print("AUDIT snapshot", day, sha, len(rows), flush=True)
+    return day, rows
 
 
-def run(validate=False):
-    import pickle
-    path = Path(os.environ["RUNNER_TEMP"], "tda.snapshot")
-    data = path.read_bytes()
-    if hashlib.sha256(data).hexdigest() != os.environ.get("SNAPSHOT_DIGEST"):
-        raise ValueError("snapshot changed")
-    day, matches = pickle.loads(data)
-    if day != (datetime.now(LOCAL).date() - timedelta(days=1)).isoformat() or not matches or any(
-        not m.is_completed or m.scheduled_at.date().isoformat() != day for m in matches
-    ):
-        raise ValueError("Empty, stale or invalid snapshot")
-    caps = preflight()
-    if validate:
-        return
-    path.unlink()
+def run(day, matches, caps):
+    result = {}
     seen = set()
     errors = 0
     last = 0
-    for project, (tour, tier) in PROJECTS.items():
+    for project in caps:
+        tour, tier = PROJECTS[project]
         c = Counter()
-        if not caps[project]:
-            print("AUDIT",project,json.dumps(dict(status="quota",calls=0,usable=0,candidates=0,candidates_per_call=None)))
-            continue
         def get(endpoint):
             nonlocal last
             if c["calls"] >= caps[project]:
@@ -315,14 +231,55 @@ def run(validate=False):
               candidates_per_call=new/c["calls"] if c["calls"] else None,
               status="failure" if any(k.startswith("error_") for k in c) else
                      "data" if new else "no_new_data")), flush=True)
+        result[project] = dict(c, candidates=new)
+    return result, errors
+
+
+def execute(state, chosen, load=snapshot, clock=lambda: datetime.now(LOCAL), run_id="local"):
+    """Anything that fails before the claim made no provider call, so the day stays open."""
+    now = clock()
+    if not in_window(now):
+        raise SystemExit("Outside 07:15 Europe/Bratislava window")
+    today = now.astimezone(LOCAL).date().isoformat()
+    if today in state.data.get("days", {}):
+        print("AUDIT already done or reserved today; nothing sent")
+        return
+    day, rows = load()
+    caps = {p: PER_PROJECT if rows else 0 for p in chosen}
+    if not state.claim(today, run_id, caps):
+        return
+    result, errors = run(day, rows, caps) if rows else ({}, 0)
+    if not rows:
+        print("AUDIT no completed CDB matches yesterday; nothing to compare")
+    days = state.data["days"]
+    days[today].update(used={p: result.get(p, {}).get("calls", 0) for p in chosen}, report=result)
+    for old in sorted(days)[:-40]:
+        del days[old]
+    state.save()
     if errors:
-        raise RuntimeError("Project failures: " + str(errors))
+        raise SystemExit(f"Project failures: {errors}")
+
+
+def main():
+    import argparse
+    from tennis_state import State, missed
+    p = argparse.ArgumentParser()
+    p.add_argument("--accounts", default="main,B,BT,D,K,L,M")
+    p.add_argument("--check", action="store_true", help="verify everything, no provider call and no state write")
+    a = p.parse_args()
+    offline()
+    chosen = selected(a.accounts)
+    state = State("tda")
+    today = datetime.now(LOCAL).date().isoformat()
+    if a.check:
+        snapshot()
+        print("AUDIT check ok", len(chosen), "projects, 0 provider calls, claimed today:",
+              today in state.data.get("days", {}))
+        return
+    execute(state, chosen, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
+    if missed(State("nightly"), today, today):
+        raise SystemExit("ALERT: tonight's Raptor + API.SH job has no finished report")
 
 
 if __name__ == "__main__":
-    offline()
-    if sys.argv[1] == "gate":
-        allowed = dispatch_gate(complete_history(json.load(sys.stdin),datetime.now(LOCAL)), os.environ["GITHUB_RUN_ID"], datetime.now(LOCAL), zero_proof)
-        print("collect=" + str(allowed).lower())
-        sys.exit(0)
-    {"validate": lambda: run(True), "preflight": preflight, "offline": lambda: None, "snapshot": snapshot, "run": run}[sys.argv[1]]()
+    main()

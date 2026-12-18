@@ -25,7 +25,8 @@ from .shared_budget import SharedBudgetUnavailable, from_environment
 class GuardedRapidApiHttp:
     # Separately subscribed free plans whose whole daily allowance is below the
     # paid-provider headroom may use a smaller, explicit per-host reserve.
-    SMALL_PLAN_HOSTS = {"tennis-api-atp-wta-itf.p.rapidapi.com"}
+    SMALL_PLAN_HOSTS = {"tennis-api-atp-wta-itf.p.rapidapi.com",
+                        "tennisraptor-data-api.p.rapidapi.com"}
 
     def __init__(self, key: str, host: str, *, budget=None, timeout: float = 20.0,
                  provider_reserve: int | None = None):
