@@ -67,9 +67,9 @@ def now():
 
 
 def allowed(t):
-    # 23:00 Europe/Bratislava = 21:00 UTC (summer) or 22:00 UTC (winter).
-    # Conservative latest cutoff 23:55 UTC; never cross midnight quota reset.
-    return t.hour in (21, 22) or (t.hour == 23 and t.minute < 55)
+    # The cron sets the time. Kept out: the quota reset at 00:00 UTC and, until
+    # 06:30 UTC, the fresh quota that the morning run needs.
+    return 390 <= t.hour * 60 + t.minute < 1435
 
 
 def blob_sha(data):
@@ -227,7 +227,7 @@ def collect():
     client = CloseoutClient(os.environ)
     started = now()
     if not allowed(started):
-        raise RuntimeError("Outside protected closeout window (21:00-23:55 UTC)")
+        raise RuntimeError("Closeout refused: quota reset or morning run (23:55-06:30 UTC)")
     day = started.date().isoformat()
     runid = os.getenv("GITHUB_RUN_ID", str(int(started.timestamp())))
     try:

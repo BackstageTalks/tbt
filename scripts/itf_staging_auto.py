@@ -41,10 +41,8 @@ def allowed_window(now):
     if now.tzinfo is None:
         raise ValueError('Missing timezone')
     local = now.astimezone(ZoneInfo('Europe/Bratislava'))
-    utc = now.astimezone(timezone.utc)
     minute = local.hour * 60 + local.minute
-    reset = utc.hour * 60 + utc.minute
-    return not (240 <= minute < 450 or 1015 <= reset < 1035)
+    return not 240 <= minute < 450  # 04:00-07:30: the morning run only
 
 
 def gh(*args):
@@ -700,7 +698,7 @@ def main():
     now = datetime.now(timezone.utc)
     if a.mode == 'window':
         if not allowed_window(now):
-            raise SystemExit('Protected morning/reset window')
+            raise SystemExit('Protected morning window')
         return
     if a.mode == 'prepare':
         prepare(a.root, a.history_dir, include_all=a.all); return
