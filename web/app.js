@@ -3213,6 +3213,7 @@
       &&Number.isFinite(Date.parse(captured))&&Number.isFinite(Date.parse(scheduled))
       &&Date.parse(captured)<Date.parse(scheduled);
   }
+  const SLOVAK_BOOKS=['Niké','Tipsport','Fortuna SK','DOXXbet'];
   function verifiedAceProviderOdds(row){
     if(String(row?.market||row?.projection_metric||'').toLowerCase()!=='aces')return NaN;
     if(row?.price_status!=='priced_projection'||row?.odds_contract_version!=='ace_df_real_api_v1')return NaN;
@@ -3222,7 +3223,8 @@
     if(source==='fortuna_sk'&&odds===2)return NaN;
     const verified=(source==='rapidapi'&&id===1)
       ||(source==='propline'&&id===2&&Boolean(row?.odds_bookmaker))
-      ||(source==='fortuna_sk'&&id===4&&verifiedFortunaAceContract(row));
+      ||(source==='fortuna_sk'&&id===4&&verifiedFortunaAceContract(row))
+      ||(source==='pulse_sk'&&id===5&&row?.price_contract==='player_total_ou'&&SLOVAK_BOOKS.includes(row?.odds_bookmaker));
     if(!verified)return NaN;
     if(row?.price_contract==='player_total_ou'){
       const line=Number(row?.market_line);
@@ -3309,7 +3311,8 @@
     if(Number.isFinite(provider)&&provider>=1.01&&row?.event_id
       &&(exactPlayer||flatVerifiedTotal)&&captured<scheduled
       &&(issued===null||(captured<=issued&&issued<scheduled))){
-      return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),fortuna};
+      const book=row?.odds_source==='pulse_sk'?` · ${row.odds_bookmaker}`:'';
+      return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz')+book,fortuna};
     }
     if(isTotal)return null;
     const frozen=verifiedFrozenMostAcesLocalOdds(row);

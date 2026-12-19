@@ -16,6 +16,8 @@ from math import isfinite
 import re
 from urllib.parse import urlsplit
 
+import pulse_sk_offer
+
 PRICE_BASIS = "local_aces_statistical_v1"
 
 
@@ -114,7 +116,9 @@ def verified_ace_odds(row: Mapping[str, Any]) -> float | None:
              or (source == "propline" and provider == 2
                  and bool(row.get("odds_bookmaker")))
              or (source == "fortuna_sk" and provider == 4
-                 and verified_fortuna_ace_contract(row)))
+                 and verified_fortuna_ace_contract(row))
+             or (source == "pulse_sk" and provider == 5
+                 and pulse_sk_offer.verified_contract(row)))
     if not valid:
         return None
     if row.get("price_contract") == "player_total_ou":

@@ -2806,6 +2806,22 @@ def main():
                     "source_status": "unavailable:" + type(exc).__name__, "matched_aces": 0,
                 }
                 fortuna_attachment_report = {"source_status": "unavailable"}
+        # Real Slovak lines (owner 2026-12-19): the model reads the stored offer,
+        # projects exactly those matches and takes a line it can back. No provider call.
+        try:
+            from pulse_sk_offer import apply_offer, load_offer
+            from tennis_state import State
+            sk_now = datetime.now(timezone.utc)
+            ace_picks, sk_stats = apply_offer(
+                ace_picks, load_offer(State("pulse-sk"), sk_now), predictions,
+                lambda rows: [row for row in select_ace_picks(
+                    matches, rows, now=selection_now, per_market_limit=20, total_limit=40, target_count=20,
+                    allow_local_aces_fallback=True)[0] if row.get("market") == "aces"],
+                sk_now)
+        except Exception as exc:
+            sk_stats = {"status": "unavailable:" + type(exc).__name__}
+        projection_odds_report["sk_aces_offer"] = sk_stats
+        print(json.dumps({"sk_aces_offer": sk_stats}), flush=True)
         # Owner-approved research only. Model probability/EV is attached to
         # archived N+ bookmaker quotes in the EXISTING private shadow release;
         # production ESÁ/O-U selector, published feed and KPI never see it.
@@ -2875,8 +2891,8 @@ def main():
                                 and provider == 2
                                 and bool(row.get("odds_bookmaker"))
                             )
-                            or (market == "aces" and source == "fortuna_sk"
-                                and provider == 4 and verified_ace_odds(row) is not None)
+                            or (market == "aces" and (source, provider) in (("fortuna_sk", 4), ("pulse_sk", 5))
+                                and verified_ace_odds(row) is not None)
                         )
                     )
                 )

@@ -29,7 +29,7 @@ def github(method, path, body=None):
     for attempt in range(5):
         req = Request(f"https://api.github.com/repos/{REPO}{path}", method=method,
                       data=None if body is None else json.dumps(body).encode(),
-                      headers={"Authorization": "Bearer " + os.environ["TBT_DATA_GH_TOKEN"],
+                      headers={"Authorization": "Bearer " + (os.environ.get("TBT_DATA_GH_TOKEN") or os.environ["GH_TOKEN"]),
                                "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
         try:
             with urlopen(req, timeout=30) as res:

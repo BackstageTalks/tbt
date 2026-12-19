@@ -1,0 +1,5 @@
+# 2026-12-19: player-aces picks on real Slovak lines
+
+**Change:** `pulse-sk-offer.yml` stores active full-match player-aces lines of Niké, Tipsport, Fortuna SK and DOXXbet from PulseScore in private tbt-data. Before publication the model projects exactly the matches that have such a line and takes the best Slovak price whose line is at least 1.5 aces from the projection, with odds from 1.50 and model probability from 60 %. These cards come first; the remaining aces selection is unchanged. The web shows the bookmaker next to the price.
+**Limits:** one key, at most 12 calls a run and 480 a month (free plan 500); one run a day stays reserved. No line, stale data (3 h), an unmatched player or a provider failure leaves the offer as it was.
+**Evidence:** offline tests incl. prepare/confirm of the publication; parser checked on the stored real response of 19 December (174 events, no aces market that day). **Not verified:** a real aces market, expected with main-tour events from 1 January. **Rollback:** revert PR.

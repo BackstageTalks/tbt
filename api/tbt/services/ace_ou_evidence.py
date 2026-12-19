@@ -110,7 +110,7 @@ def predeploy_ace_ou_evidence(card, source, publication, *, feed_generated_at, p
     # absent/local-statistical price is never described as a bookmaker quote.
     quote_time = _clock(publication.get("captured_at"))
     odds = _number(publication.get("odds"))
-    provider_ids = {"rapidapi": 1, "propline": 2, "fortuna_sk": 4}
+    provider_ids = {"rapidapi": 1, "propline": 2, "fortuna_sk": 4, "pulse_sk": 5}
     source_name = publication.get("odds_source")
     if (publication.get("price_status") == "priced_projection"
             and publication.get("odds_contract_version") == "ace_df_real_api_v1"

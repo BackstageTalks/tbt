@@ -543,7 +543,7 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
                     frozen = issued_exact[0]
                     row["market_publications"] = [public_market_publication(frozen)]
                     if section == "ace" and (
-                            row.get("odds_source") == "fortuna_sk" or frozen.get("odds_source") == "fortuna_sk"):
+                            {row.get("odds_source"), frozen.get("odds_source")} & {"fortuna_sk", "pulse_sk"}):
                         # The commitment may match while the current capture
                         # has changed. Keep the provenance of the issued price.
                         for field in (
