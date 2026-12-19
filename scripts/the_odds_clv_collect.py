@@ -248,6 +248,10 @@ def collect(*, key, available_credits, now=None, max_sports=MAX_SPORTS,
         return report
     active = _active_tennis_sports(sports, list(priority_terms))
     report["active_tennis_sports"] = len(active)
+    if not active:
+        report["status"] = "no_data"
+        report["stop_reason"] = "no_active_tennis_sports"
+        return report
 
     call_cap = min(int(available_credits), int(max_sports), len(active))
     for sport in active[:call_cap]:
