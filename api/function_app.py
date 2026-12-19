@@ -2737,7 +2737,7 @@ def internal_quota_samples(req):
     if not _live_worker_token_ok(req):
         return response({"error": "forbidden"}, 403)
     try:
-        if len(req.get_body()) > 2048:
+        if len(req.get_body()) > 8192:  # the daily audit covers every key at once
             return response({"error": "payload_too_large"}, 413)
         quotas.accept(req.get_json(), datetime.now(timezone.utc))
         return response({"ok": True})
