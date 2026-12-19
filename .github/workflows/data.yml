@@ -161,6 +161,8 @@ jobs:
       BLINQ_POINT_MODEL_SHADOW: ${{ vars.BLINQ_POINT_MODEL_SHADOW || 'true' }}
       BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ inputs.morning_refresh && (secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING) || '' }}
       BLINQ_MEDIA_CONTAINER: ${{ vars.BLINQ_MEDIA_CONTAINER }}
+      # Only the private SG handoff reads this name; other media paths stay off outside the morning.
+      BLINQ_POINT_HANDOFF_STORAGE: ${{ (inputs.mode == 'refresh' || inputs.mode == 'current-refresh') && (secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING) || '' }}
       BLINQ_POINT_BLOB_WRITE_URL: ${{ inputs.morning_refresh && secrets.BLINQ_POINT_BLOB_WRITE_URL || '' }}
       MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
       # C-011 early publication: OFF unless the repository variable is exactly 'true'.
@@ -1546,7 +1548,6 @@ jobs:
     continue-on-error: true
     needs: [deploy, pipeline]
     if: >-
-      inputs.morning_refresh &&
       needs.deploy.outputs.stale_skip != 'true' &&
       vars.BLINQ_POINT_MODEL_SHADOW != 'false' &&
       needs.pipeline.outputs.point_input_attempt != ''

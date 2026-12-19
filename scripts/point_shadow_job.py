@@ -13,7 +13,8 @@ from tbt.schemas import MatchRecord
 def blob():
     from azure.storage.blob import BlobServiceClient
     from azure.core.exceptions import ResourceExistsError
-    connection = (os.getenv("BLINQ_MEDIA_STORAGE_CONNECTION_STRING")
+    connection = (os.getenv("BLINQ_POINT_HANDOFF_STORAGE")
+                  or os.getenv("BLINQ_MEDIA_STORAGE_CONNECTION_STRING")
                   or os.environ["BLINQ_STORAGE_CONNECTION_STRING"])
     container = BlobServiceClient.from_connection_string(connection).get_container_client("point-model-shadow")
     try:

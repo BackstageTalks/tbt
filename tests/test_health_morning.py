@@ -64,7 +64,7 @@ def test_recovery_readback_uses_same_parent_and_keeps_refresh_diagnostics():
     }
 
     def get_jobs(rid):
-        return [{"name": health.SHADOW, "conclusion": "success"}] if rid == 2 else []
+        return [{"name": "Post-deploy point model and SG shadow", "conclusion": "success"}] if rid == 2 else []
 
     errors = health.morning_group_findings(runs, logs.__getitem__, get_jobs, "2026-12-10")
     assert errors == {"point_handoff preskočený", "Admin prepínače"}
@@ -104,7 +104,7 @@ def test_health_schedule_is_external_and_storage_fallback_is_configured():
 
 def test_zero_alert_requires_complete_current_evidence_and_respects_recovery():
     day = "2026-12-12"
-    jobs = [{"name": health.SHADOW, "conclusion": "success"}]
+    jobs = [{"name": "Post-deploy point model and SG shadow", "conclusion": "success"}]
     keys = ("top_daily_picks", "prime_picks", "value_picks", "ace_picks", "sg_picks", "doubles_picks")
     counts = dict.fromkeys(keys, 0)
     counts.update(upcoming=25, results=100)
