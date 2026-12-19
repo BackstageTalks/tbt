@@ -394,3 +394,11 @@ class DetailDiagnosticsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_budget_reason():
+    from odds_snapshot import budget_reason
+    assert budget_reason(Exception("TennisAPI returned HTTP 429")) == "provider_http_429"
+    assert budget_reason(Exception("Provider reserve reached")) == "planned_reserve"
+    assert budget_reason(Exception("Invalid provider remaining header")) == "unknown_provider_quota"
+    assert budget_reason(Exception("unknown")) == "budget_stop_unknown"
