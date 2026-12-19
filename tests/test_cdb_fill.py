@@ -271,3 +271,12 @@ def test_auto_quarantine_outlives_retry(monkeypatch):
     assert not rows and plan["skipped"]["recent_identity_conflict"] == 1
     monkeypatch.delenv("BLINQ_CDB_FILL_AUTO")
     assert _statistics_candidates([row], day, day, targeted=True)[0] == [row]
+
+
+def test_auto_one_missing_rate_before_four():
+    from scripts.download_tennis_history import auto_statistics_order, _quality_gaps
+    empty, near = match("1"), match("2")
+    empty.stats = {}
+    near.stats = dict(p1_service_points_won=.6, p1_return_points_won=.3, p2_service_points_won=.7)
+    assert _quality_gaps(near) == ("p2_return_points_won",)
+    assert list(auto_statistics_order([empty, near], set(), near.scheduled_at))[0] is near

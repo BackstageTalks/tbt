@@ -261,6 +261,20 @@ def reopen_history_gap_days(matches, progress, start, end, existing_years):
     }
 
 
+def _quality_gaps(match):
+    stats = getattr(match, "stats", None) or {}
+    return tuple(f"{side}_{field}" for side in ("p1", "p2")
+                 for field in ("service_points_won", "return_points_won")
+                 if stats.get(f"{side}_{field}") is None)
+
+
+def _completion_cost(match):
+    stats = getattr(match, "stats", None) or {}
+    if all(_quality_ready(stats, side) for side in ("p1", "p2")):
+        return 5
+    return len(_quality_gaps(match))
+
+
 def _record_targeted_statistics_outcome(segments, unavailable_reasons, match, status,
                                         requests, value_change):
     """Account for actual per-match provider spend and CDB gains by tour/year."""
@@ -272,6 +286,8 @@ def _record_targeted_statistics_outcome(segments, unavailable_reasons, match, st
     source = "api" if requests else "local_or_cache"
     if requests:
         counts["matches_with_provider_requests"] += 1
+    for field in _quality_gaps(match):
+        counts[f"{source}_missing_after_{field}"] += 1
     for metric in ("new_statistic_values", "new_quality_ready_rows", "new_ace_df_values"):
         value = int(value_change.get(metric, 0))
         counts[metric] += value
@@ -604,9 +620,9 @@ def _extras_candidates(matches, start, end):
 def auto_statistics_order(candidates, prediction_players, now, request_count=None):
     from collections import deque
     def within_day(match):
-        # Keep newest UTC day first. Reusable identity avoids a detail lookup.
+        # Break ties by newest UTC day. Reusable identity avoids a detail lookup.
         timestamp = match.scheduled_at.timestamp()
-        return (-(timestamp // 86400), not _finished_pair_matches(match), -timestamp)
+        return (_completion_cost(match), -(timestamp // 86400), not _finished_pair_matches(match), -timestamp)
 
     regular, itf = split_enrichment_priority(candidates)
     groups = {}
