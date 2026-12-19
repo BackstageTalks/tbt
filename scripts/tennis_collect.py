@@ -104,6 +104,32 @@ def ash_get(slot, path, params):
     return res
 
 
+def ash_account(slot):
+    """Free account request (0 credits): {"status", numbers and flags about credits}; no identity is returned."""
+    try:
+        res = httpx.get("https://api.api.sh/v1/account", timeout=30, follow_redirects=False,
+                        headers={"x-api-key": os.environ[secret("ash", slot)].strip(), "Accept": "application/json"})
+        data = res.json() if res.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError):
+        return {"status": "unavailable"}
+    out = {"status": res.status_code}
+
+    def walk(node, path=""):
+        for key, value in node.items() if isinstance(node, dict) else ():
+            name = f"{path}{key}"
+            if isinstance(value, dict):
+                walk(value, name + ".")
+            elif isinstance(value, (bool, int, float)) and re.search("credit|balance|remaining|verified|active", name):
+                out[name] = value
+    walk(data)
+    return out
+
+
+def has_credit(account):
+    return any(type(value) in (int, float) and value > 0 and not re.search("used|spent|cost|limit|total", name)
+               for name, value in account.items() if name != "status")
+
+
 def http_get(provider, slot, path, params):
     """One attempt: (payload or None, status). Stop = refused; httpx errors = unknown outcome."""
     res = raptor_get(slot, path, params) if provider == "raptor" else ash_get(slot, path, params)
@@ -553,7 +579,7 @@ def ash(acc, rows, today, have):
 # ---- entry point -------------------------------------------------------------
 
 def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
-        ash_accounts=SLOTS, have=()):
+        ash_accounts=SLOTS, have=(), account=lambda slot: {}):
     start = clock()
     today = start.astimezone(TZ).date()
     day, plan = today.isoformat(), [("raptor", s) for s in chosen] + [("ash", s) for s in ash_accounts]
@@ -568,7 +594,8 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
                        if key < day and entry.get("report", {}).get(acc.name, {}).get("stop") == "HTTP_402"),
                       default=None)
         try:
-            if refused and (today - dt.date.fromisoformat(refused)).days < 7:
+            if refused and (today - dt.date.fromisoformat(refused)).days < 7 and not (
+                    provider == "ash" and has_credit(account(slot))):
                 acc.stop = "payment_cooldown"
             elif provider == "ash":
                 ash(acc, rows, today, have)
@@ -611,6 +638,7 @@ def main():
     if a.check:
         today = now.date()
         print(json.dumps({"check": "ok", "cdb_rows": len(rows), "accounts": len(names), "provider_calls": 0,
+                          "ash_accounts": {s: ash_account(s) for s in ash_chosen},
                           "claimed_today": today.isoformat() in state.data.get("days", {}),
                           "gaps": {s: sum(r["tour"] == t and r["group"] == g and r["day"].year >= SINCE and bool(gaps(r))
                                           for r in rows) for s, (t, _, g) in SEGMENTS.items()}}, indent=1))
@@ -619,7 +647,7 @@ def main():
     if "D" in ash_chosen:
         from apish_player_profiles import archived
         have = archived()
-    result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
+    result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, account=ash_account, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
     print(json.dumps(result, indent=1, sort_keys=True))
     if result["status"] == "failed":
         raise SystemExit("nightly collection: " + result["status"])

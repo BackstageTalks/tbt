@@ -327,3 +327,17 @@ def test_payment_refusal_is_not_exhaustion_and_is_not_repeated_daily():
         assert report["outcome"] == expected
         assert report["calls"] == int(expected == "refused")
     assert attempts == [("ash", "BT")] * 2
+
+
+def test_a_topped_up_key_resumes_without_the_weekly_wait(monkeypatch):
+    class Reply:
+        status_code = 200
+
+        def json(self):
+            return {"account": {"email": "x@y.z", "id": 7, "credits_used": 9, "free_credits_remaining": 0}}
+    monkeypatch.setenv("ASH_B", "k")
+    monkeypatch.setattr(tc.httpx, "get", lambda *a, **k: Reply())
+    empty = tc.ash_account("B")
+    assert empty == {"status": 200, "account.credits_used": 9, "account.free_credits_remaining": 0}
+    assert not tc.has_credit(empty) and not tc.has_credit({"status": "unavailable"})
+    assert tc.has_credit({**empty, "account.free_credits_remaining": 500})
