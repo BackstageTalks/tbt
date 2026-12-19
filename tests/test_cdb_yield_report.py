@@ -34,7 +34,8 @@ def test_gain_counts_only_verified_writes():
 
 
 def test_missing_failing_and_stopped_jobs_are_problems():
-    nightly = state(**{"raptor:main": {"calls": 0, "stop": None}, "ash:B": {"calls": 1, "stop": "HTTP_402"}})
+    nightly = state(**{"raptor:main": {"calls": 0, "stop": None}, "ash:B": {"calls": 1, "stop": "HTTP_402"},
+                       "ash:D": {"calls": 0, "stop": "payment_cooldown"}})
     result = report.build(DAY, runs(**{"data.yml": Counter(success=2, failure=10), "tda-cdb-audit.yml": Counter(),
                                        "matchstat-daily.yml": Counter(failure=1)}),
                           [], [], [{"keys": {"L": {"stop_reason": "transport_ReadTimeout"}}}], nightly, {})
