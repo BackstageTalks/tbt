@@ -1,0 +1,31 @@
+name: "BlinQ – denný prínos API a alerty"
+# Yesterday's verified CDB gain per API. Red = a new problem (missing run, no success, stopped key).
+on:
+  schedule:
+    - cron: '23 5 * * *'
+      timezone: Europe/Bratislava
+  workflow_dispatch:
+    inputs:
+      day:
+        description: Bratislava day YYYY-MM-DD (empty = yesterday)
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: api-yield-daily
+  cancel-in-progress: false
+jobs:
+  report:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python scripts/cdb_yield_report.py --day "$DAY"
+        env:
+          DAY: ${{ inputs.day }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
