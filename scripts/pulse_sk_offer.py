@@ -1,7 +1,7 @@
 """Real Slovak player-aces lines from PulseScore: bounded collector and free reader.
 
-The collector (own workflow) is the only code that calls the provider, with one key and
-inside its monthly plan. The model process reads the private result and prepares a pick on
+The collector (own workflow) is the only code that calls the provider, with ordered credentials and
+an unchanged shared collection ceiling. The model process reads the private result and prepares a pick on
 an offered line only; nothing here invents a line, a side or a price.
 """
 from collections import defaultdict
@@ -17,7 +17,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK", "doxxbet-sk": "DOXXbet"}
-MONTH_PLAN, RUN_CAP, PAGES = 480, 12, 5  # free plan: 500 a month
+MONTH_PLAN, RUN_CAP, PAGES = 480, 12, 5  # unchanged local collection ceiling
+KEY_ORDER = ("PULSE", "PULSE_BT", "PULSE_K")
 SOURCE, PROVIDER_ID = "pulse_sk", 5
 MAX_AGE = timedelta(hours=3)
 MIN_PROBABILITY = 0.60
@@ -124,16 +125,52 @@ def may_run(used, runs_today, now):
     return runs_today == 0 or used + RUN_CAP * (1 + days_after) <= MONTH_PLAN
 
 
-def fetch(book, page):
+def fetch(book, page, key):
     request = Request(f"https://api.pulsescore.net/api/{book}/tennis/events?limit=30&page={page}",
-                      headers={"X-Secret": os.environ["PULSE"], "Accept-Encoding": "gzip",
+                      headers={"X-Secret": key, "Accept-Encoding": "gzip",
                                "User-Agent": "BlinQ/1.0", "Accept": "application/json"})
     with urlopen(request, timeout=40) as response:
         raw = response.read()
     return json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)
 
 
-def collect(state, now, get=fetch, pause=time.sleep):
+def configured_keys(env):
+    keys = {}
+    for alias in KEY_ORDER:
+        value = env.get(alias, "").strip()
+        if value and value not in keys.values():
+            keys[alias] = value
+    return keys
+
+
+def can_switch(error):
+    if not isinstance(error, HTTPError):
+        return isinstance(error, (URLError, TimeoutError, ConnectionError))
+    if error.code == 429:
+        if error.headers and error.headers.get("Retry-After"):
+            return False
+        # The provider also uses 429 for short rate limits. Only an explicit
+        # monthly quota message identifies an exhausted individual account.
+        try:
+            body = error.read(2048).decode("utf-8", errors="replace").casefold() if error.fp else ""
+        except (OSError, ValueError):
+            return False
+        finally:
+            error.close()
+        return any(marker in body for marker in ("monthly quota exceeded", "monthly quota exhausted"))
+    return error.code in (401, 403, 500, 502, 503, 504)
+
+
+def collect(state, now, get=None, pause=time.sleep, keys=None):
+    if get is None:
+        get = fetch
+        keys = configured_keys(os.environ) if keys is None else keys
+    aliases = list(keys) if keys is not None else [None]
+    if not aliases:
+        raise ValueError("No PulseScore credential configured")
+    active = 0
+    switches = []
+    successful_pages = 0
     month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
     months, days = state.data.setdefault("months", {}), state.data.get("runs", {})
     used, runs = int(months.get(month, 0)), int(days.get(day, 0))
@@ -149,17 +186,33 @@ def collect(state, now, get=fetch, pause=time.sleep):
             if calls >= RUN_CAP:
                 status = "run_cap"
                 break
-            calls += 1
-            try:
-                payload = get(book, page)
-                events += payload["events"]
-            except HTTPError as error:
-                status = f"HTTP_{error.code}"
+            payload = None
+            while calls < RUN_CAP:
+                calls += 1
+                alias = aliases[active]
+                try:
+                    candidate = get(book, page) if alias is None else get(book, page, keys[alias])
+                    events += candidate["events"]
+                    successful_pages += 1
+                    payload = candidate
+                    pause(1.3)
+                    break
+                except (URLError, OSError, ValueError, KeyError, TypeError) as error:
+                    status = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
+                    if active + 1 == len(aliases) or not can_switch(error):
+                        if isinstance(error, HTTPError):
+                            error.close()
+                        break
+                    if isinstance(error, HTTPError):
+                        error.close()
+                    active += 1
+                    switches.append({"from": alias, "to": aliases[active], "reason": status})
+                    status = "ok"
+                    pause(1.3)
+            if payload is None:
+                if status == "ok":
+                    status = "run_cap"
                 break
-            except (URLError, OSError, ValueError, KeyError, TypeError) as error:
-                status = type(error).__name__
-                break
-            pause(1.3)
             if not payload.get("hasNextPage"):
                 break
         rows = compact(book, events, now)
@@ -169,10 +222,15 @@ def collect(state, now, get=fetch, pause=time.sleep):
         report[book] = {"status": status, "events": len(events), "events_with_aces": len(rows),
                         "lines": sum(len(row["lines"]) for row in rows)}
     months[month] = used + calls
-    state.data["offer"] = {"captured_at": now.isoformat(), "events": offer}
+    if successful_pages:
+        state.data["offer"] = {"captured_at": now.isoformat(), "events": offer}
     state.save()
     result = {"status": "ok", "calls": calls, "used_this_month": used + calls, "books": report,
-              "matches_by_section": {name: len(matches) for name, matches in markets.items()}}
+              "matches_by_section": {name: len(matches) for name, matches in markets.items()},
+              "key_switches": switches}
+    if not successful_pages:
+        result["status"] = "unavailable"
+        return result
     try:
         state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
                       {"schema": 1, "captured_at": now.isoformat(),
@@ -280,17 +338,21 @@ def quota_sample(result, now):
     books = result.get("books") or {}
     failed = sum(row["status"] not in ("ok", "run_cap") for row in books.values())
     codes = [int(row["status"][5:]) for row in books.values() if row["status"].startswith("HTTP_")]
-    return {"at": int(now.timestamp()), "status": codes[0] if codes and failed == len(books) else 200,
+    status = 200
+    if result["status"] == "unavailable" or (books and failed == len(books)):
+        status = codes[0] if codes else 503
+    return {"at": int(now.timestamp()), "status": status,
             "limit": 500, "left": max(0, 500 - result["used_this_month"]), "reset": int(reset.timestamp()),
             "quality": [result["calls"], max(0, result["calls"] - failed)]}
 
 
 def main():
     from tennis_state import State
-    if not os.environ.get("PULSE", "").strip():
-        raise SystemExit("PULSE secret is missing")
+    keys = configured_keys(os.environ)
+    if not keys:
+        raise SystemExit("No PulseScore secret is configured")
     now = datetime.now(timezone.utc)
-    result = collect(State("pulse-sk"), now)
+    result = collect(State("pulse-sk"), now, keys=keys)
     if result["calls"] and os.getenv("RUNNER_TEMP"):
         from tbt.providers.quota_sample import _stage
         _stage("pulse", quota_sample(result, now))
@@ -298,7 +360,9 @@ def main():
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write("### Slovenské hranice na esá\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1) + "\n```\n")
-    if result["status"] == "ok" and all(row["status"] != "ok" for row in result["books"].values()):
+    if result["status"] == "unavailable" or (
+        result["status"] == "ok" and all(row["status"] != "ok" for row in result["books"].values())
+    ):
         raise SystemExit("No Slovak bookmaker could be read")
 
 
