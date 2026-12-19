@@ -119,7 +119,9 @@ class TdaAuditTests(unittest.TestCase):
         import contextlib, io
         from unittest.mock import Mock, patch
         audit, day, rows, clock, state, _ = self.setup_day()
-        result = dict(id="mt_a", date=day, tour="men", tournament={"tier": "challenger"},
+        rows[0].stats.update(total_sets=2, p1_sets_won=2, p2_sets_won=0,
+                             p1_set1_games=6, p2_set1_games=3, p1_set2_games=6, p2_set2_games=2)
+        result = dict(score="6-3 6-2", id="mt_a", date=day, tour="men", tournament={"tier": "challenger"},
                       winner={"name": "Eva Test", "id": "pl_a"}, loser={"name": "Bee Other", "id": "pl_b"})
         def fake(url, **kwargs):
             resp = Mock(status_code=200)
@@ -142,3 +144,18 @@ class TdaAuditTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_score_gate_and_dispatch():
+    from tda_audit import verified_result
+    m = SimpleNamespace(player1_id="a", player2_id="b", stats=dict(
+        total_sets=2, p2_sets_won=2, p1_sets_won=0,
+        p2_set1_games=6, p1_set1_games=3, p2_set2_games=6, p1_set2_games=2))
+    r = dict(winner=dict(id="w"), loser=dict(id="l"), score="6-3 6-2")
+    assert verified_result(r, {}, m, (2,1))
+    assert not verified_result(r, {}, m, (1,2))
+    assert not verified_result(r, dict(score="6-2 6-3"), m, (2,1))
+    assert not verified_result(dict(r,score=None), {}, m, (2,1))
+    workflow = (Path(__file__).parents[1]/".github/workflows/tda-cdb-audit.yml").read_text()
+    assert "default: false" in workflow.split("check_only:",1)[1].split("permissions:",1)[0]
+    assert 'CHECK_ONLY: ${{ inputs.check_only }}' in workflow
+    assert 'if [[ "$CHECK_ONLY" == true ]]; then args+=(--check); fi' in workflow

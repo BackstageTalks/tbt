@@ -69,6 +69,32 @@ def link(row, matches):
     return found[0] if len(found) == 1 else None
 
 
+def verified_result(row, detail, match, order):
+    """Only winner-first set scores with independent CDB evidence qualify."""
+    if not match.player1_id or not match.player2_id or match.player1_id == match.player2_id:
+        return False
+    if not row["winner"].get("id") or not row["loser"].get("id") or row["winner"]["id"] == row["loser"]["id"]:
+        return False
+    scores = [item.get("score") for item in (row, detail) if item.get("score") is not None]
+    if not scores or not all(isinstance(s, str) and s == scores[0] for s in scores):
+        return False
+    sets = scores[0].replace(",", " ").split()
+    if not 2 <= len(sets) <= 5 or not all(re.fullmatch(r"[0-7]-[0-7](?:\([0-9]+\))?", s) for s in sets):
+        return False
+    stats = match.stats or {}
+    wins = [0, 0]
+    for n, token in enumerate(sets, 1):
+        a, b = int(token[0]), int(token[2])
+        if sorted((a,b)) not in ([0,6],[1,6],[2,6],[3,6],[4,6],[5,7],[6,7]):
+            return False
+        if any(stats.get(f"p{i}_set{n}_games") != g for i,g in zip(order, (a,b))):
+            return False
+        wins[int(a < b)] += 1
+    return (a > b and wins[0] in (2,3) and wins[0] > wins[1]
+            and stats.get("total_sets") == len(sets)
+            and all(stats.get(f"p{i}_sets_won") == count for i,count in zip(order,wins)))
+
+
 def cells(stats, order):
     for key, field in FIELDS.items():
         for role, i in zip(("winner", "loser"), order):
@@ -210,6 +236,9 @@ def run(day, matches, caps):
                 if detail.get("id") != row["id"] or any(
                     detail[k]["id"] != row[k]["id"] for k in ("winner", "loser")):
                     c["mismatch"] += 1
+                    continue
+                if q != 2 or not verified_result(row, detail, m, order):
+                    c["unverified_result"] += 1
                     continue
                 values = list(cells((detail.get("stats") or {}).get("match") or {}, order))
                 c["empty"] += int(not values)
