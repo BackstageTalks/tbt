@@ -11,6 +11,16 @@ AUTO_FIELDS = tuple(key for key, meta in REGISTRY.items()
 BREAK_POINT_FIELDS = tuple(f"{side}_{field}" for side in ("p1", "p2") for field in
                            ("break_point_serve_win", "break_point_return_win"))
 
+EMPTY_IS_FINAL_AFTER_DAYS = 7
+# Whole-match values that a model reads; the other AUTO_FIELDS are archive detail.
+MODEL_INPUT_FIELDS = TARGET_FIELDS + BREAK_POINT_FIELDS + tuple(
+    f"{side}_{field}" for side in ("p1", "p2") for field in
+    ("service_points_total", "return_points_total", "first_serve_win", "second_serve_win"))
+
+
+def lacks_model_input(match):
+    return any((match.stats or {}).get(key) is None for key in MODEL_INPUT_FIELDS)
+
 
 def missing_fields(match, *, break_points_focus=False):
     fields = BREAK_POINT_FIELDS if break_points_focus else TARGET_FIELDS
@@ -110,4 +120,7 @@ def retry_due(match, schema, now=None, *, break_points_focus=False):
     days = (7 if marker.get("status") == "available" else 1) if recent else 30
     if marker.get("status") == "conflict" or marker.get("reason") == "empty_whole_match_statistics":
         days = 30
+    if (marker.get("reason") == "empty_whole_match_statistics"
+            and (checked - match.scheduled_at).total_seconds() >= EMPTY_IS_FINAL_AFTER_DAYS * 86400):
+        days = 180  # The provider had time to publish and has nothing for this match.
     return (now - checked).total_seconds() >= days * 86400
