@@ -51,13 +51,31 @@ def observe(source, response, *, account=None):
             reset = str(response.headers.get("X-Daily-Reset"))
             if reset.isdecimal() and len(reset) == 10 and sample["at"] < int(reset) <= sample["at"] + 86400:
                 sample["reset"] = int(reset)
-        path = Path(os.environ["RUNNER_TEMP"]) / ("quota-" + pool + ".json")
-        tmp = path.with_suffix("." + str(os.getpid()))
-        with os.fdopen(os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w") as stream:
-            json.dump(sample, stream)
-        tmp.replace(path)
+        _stage(pool, sample)
     except Exception:
         pass  # Telemetry cannot affect collection.
+
+
+def _stage(pool, sample):
+    path = Path(os.environ["RUNNER_TEMP"]) / ("quota-" + pool + ".json")
+    tmp = path.with_suffix("." + str(os.getpid()))
+    with os.fdopen(os.open(tmp, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w") as stream:
+        json.dump(sample, stream)
+    tmp.replace(path)
+
+
+def matchstat_timeout(key):
+    try:
+        if not key or not os.getenv("RUNNER_TEMP") or not (os.getenv("BLINQ_QUOTA_SAMPLE") or os.getenv("BLINQ_API_USAGE_SPOOL")):
+            return
+        for slot in MATCHSTAT:
+            name = "MATCHSTAT_RAPIDAPI_KEY" if slot == "Main" else "RAPIDAPI_KEY_" + slot
+            if key == os.getenv(name, "").strip():
+                _stage("matchstat" + slot, dict(at=int(time.time()), status=None,
+                       limit=None, left=None, error="timeout"))
+                break
+    except Exception:
+        pass  # A telemetry failure must not mask a provider timeout.
 
 
 def efficiency(rows, provider):

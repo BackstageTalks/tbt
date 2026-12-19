@@ -148,7 +148,7 @@ def _accumulate(old, sample):
     bucket = buckets.setdefault(str(slot), dict(samples=0, success=0, calls=0,
                                                 nonempty=0, fields=0, measured=0))
     bucket["samples"] += 1
-    bucket["success"] += int(200 <= sample.get("status", 0) < 300)
+    bucket["success"] += int(200 <= (sample.get("status") or 0) < 300)
     if "fields" in sample:
         bucket["fields"] += sample["fields"]
         bucket["calls"] += sample["calls"]
@@ -224,7 +224,13 @@ def accept(samples, now):
             if old and json.loads(old["sample"])["at"] >= sample["at"]:
                 break
             try:
-                write(table, key, old, sample=json.dumps(sample), buckets=_accumulate(old, sample))
+                previous = json.loads(old["sample"]) if old else {}
+                confirmed = (old or {}).get("confirmed", 0)
+                for reading in (previous, sample):
+                    if 200 <= (reading.get("status") or 0) < 300 and reading.get("left") is not None:
+                        confirmed = reading["at"]
+                write(table, key, old, sample=json.dumps(sample), buckets=_accumulate(old, sample),
+                      confirmed=confirmed)
                 break
             except Conflict:
                 if retry == 2:
@@ -232,6 +238,10 @@ def accept(samples, now):
 
 
 def check_sample(s, pool=None):
+    if (isinstance(s, dict) and (pool or "").startswith("matchstat")
+            and type(s.get("at")) is int and s == dict(at=s["at"], status=None,
+            limit=None, left=None, error="timeout")):
+        return
     max_window = 32 * 86400 if pool in TENNIS_BATCH else 86400
     if not isinstance(s, dict) or set(s) - {"quality", "reset"} != {"at", "limit", "left", "status"}:
         raise ValueError
@@ -284,8 +294,13 @@ def report(now):
             limit = sample["limit"]
             left = sample["left"]
             plan = plan or limit
-            if sample["status"] == 429:
-                state = "HTTP 429 · neoverené"
+            if sample.get("error") == "timeout":
+                state = "Timeout · zostatok neznámy"
+                last = rows["last-"+reading].get("confirmed")
+                observed = datetime.fromtimestamp(last, UTC) if last else None
+            elif sample["status"] in (402, 429):
+                left = None
+                state = f"HTTP {sample['status']} · odmietnuté"
             elif sample["status"] >= 400 or left is None or not plan:
                 state = "Neúplné údaje"
             elif (limit is not None and limit != plan) or left > plan:
@@ -301,6 +316,8 @@ def report(now):
                     state = "Obdobie neoverené"
                 else:
                     state = "Posledné meranie"
+        if state in ("Zastarané", "Pred obnovou · neoverené") and pool.startswith("matchstat"):
+            used = left = None
         quality = (sample or {}).get("quality")
         efficiency = (f"Posledná úloha · neprázdne odpovede {quality[1]} z {quality[0]} HTTP pokusov. "
                       "Prírastok CDB a výťažnosť na volanie nie sú overené." if quality else None)
