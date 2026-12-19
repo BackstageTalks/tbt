@@ -339,7 +339,7 @@ def quota_sample(result, now):
     failed = sum(row["status"] not in ("ok", "run_cap") for row in books.values())
     codes = [int(row["status"][5:]) for row in books.values() if row["status"].startswith("HTTP_")]
     status = 200
-    if result["status"] == "unavailable" or (books and failed == len(books)):
+    if result.get("status") == "unavailable" or (books and failed == len(books)):
         status = codes[0] if codes else 503
     return {"at": int(now.timestamp()), "status": status,
             "limit": 500, "left": max(0, 500 - result["used_this_month"]), "reset": int(reset.timestamp()),
