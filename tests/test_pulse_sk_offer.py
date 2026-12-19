@@ -7,6 +7,7 @@ import pytest
 
 import pulse_sk_offer as sk
 from ace_working_odds import selected_ace_odds, verified_ace_odds
+from test_admin_quotas import table  # noqa: F401
 from test_fortuna_aces_integration import issued_fixture, priced_fixture
 from tbt.services.ace_ou_evidence import FIELD
 
@@ -143,3 +144,20 @@ def test_failed_archive_keeps_the_offer_for_the_model():
     store.archive = lambda *_: (_ for _ in ()).throw(RuntimeError("storage"))
     result = sk.collect(store, NOW, lambda book, page: {"events": [event(market())]}, pause=lambda _: None)
     assert result["archive"] == "RuntimeError" and len(sk.load_offer(store, NOW)) == 4
+
+
+def test_admin_shows_the_monthly_count_until_the_next_month(table):
+    from tbt.services import admin_quotas as q
+    now = datetime(2026, 12, 13, 22, 9, tzinfo=timezone.utc)
+    result = {"calls": 9, "used_this_month": 18, "books": {"nike-sk": {"status": "ok"}, "tipsport": {"status": "HTTP_429"}}}
+    q.accept({"pulse": sk.quota_sample(result, now)}, now)
+
+    def card(at):
+        return next(row for row in q.report(at)["pools"] if row["id"] == "pulse")
+
+    later = card(now + timedelta(hours=10))
+    assert (later["plan"], later["used"], later["left"], later["state"]) == (500, 18, 482, "Posledné meranie")
+    assert later["reset"] == later["period"]["end"] == "2027-01-01T00:00:00+00:00"
+    assert card(datetime(2027, 1, 1, tzinfo=timezone.utc))["state"].startswith("Pred obnovou")
+    broken = sk.quota_sample({**result, "books": {"nike-sk": {"status": "HTTP_401"}}}, now)
+    assert broken["status"] == 401

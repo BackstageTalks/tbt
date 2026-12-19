@@ -273,11 +273,27 @@ def verified_contract(row):
                 and captured and start and captured < start)
 
 
+def quota_sample(result, now):
+    """Own monthly count for the Admin card; the provider only reports its per-second limit."""
+    month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    reset = (month + timedelta(days=32)).replace(day=1)
+    books = result.get("books") or {}
+    failed = sum(row["status"] not in ("ok", "run_cap") for row in books.values())
+    codes = [int(row["status"][5:]) for row in books.values() if row["status"].startswith("HTTP_")]
+    return {"at": int(now.timestamp()), "status": codes[0] if codes and failed == len(books) else 200,
+            "limit": 500, "left": max(0, 500 - result["used_this_month"]), "reset": int(reset.timestamp()),
+            "quality": [result["calls"], max(0, result["calls"] - failed)]}
+
+
 def main():
     from tennis_state import State
     if not os.environ.get("PULSE", "").strip():
         raise SystemExit("PULSE secret is missing")
-    result = collect(State("pulse-sk"), datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    result = collect(State("pulse-sk"), now)
+    if result["calls"] and os.getenv("RUNNER_TEMP"):
+        from tbt.providers.quota_sample import _stage
+        _stage("pulse", quota_sample(result, now))
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts only
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:

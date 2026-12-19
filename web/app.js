@@ -8633,7 +8633,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const quotas=document.querySelector('blinq-quotas');
     if(quotas){
       quotas.focus({preventScroll:true});
-      import('/admin-quotas.js?v=2').catch(()=>{quotas.textContent='Prehľad API sa nepodarilo načítať.';});
+      import('/admin-quotas.js?v=3').catch(()=>{quotas.textContent='Prehľad API sa nepodarilo načítať.';});
     }
     const collectionForm=document.getElementById('adminApiCollectionForm');
     collectionForm?.addEventListener('input',event=>{

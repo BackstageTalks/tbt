@@ -18,7 +18,7 @@ TENNIS_ACCOUNTS = {
     for name, pool in (("raptor:RAPIDAPI_KEY", "raptor"), ("ASH", "ash"), ("TDA", "tdb"))
     for slot in ("", *MATCHSTAT[1:])
 }
-POOLS = (*HOSTS.values(), "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
+POOLS = (*HOSTS.values(), "pulse", "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
          *("matchstat" + k for k in MATCHSTAT), *TENNIS_ACCOUNTS.values())
 
 
