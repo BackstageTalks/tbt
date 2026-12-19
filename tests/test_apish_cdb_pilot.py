@@ -71,3 +71,20 @@ def test_main_tour_only_selection_and_gap_table():
     assert {p for p, _, _ in pilot.choose(rows, 30)} == {"1", "2"}
     g = pilot.main_tour_gaps(rows)["atp 2025"]
     assert g["n"] == g["incomplete"] == 1 and g["aces"] == 0 and g["double_faults"] == 1
+
+
+def test_strict_history_requires_score_and_retracts_disputed_duplicates():
+    from collections import Counter
+    from tennis_collect import strict_history
+    r = cdb("m", dict(total_sets=2, p1_set1_games=6, p1_set2_games=6,
+                      p2_set1_games=4, p2_set2_games=4))
+    evidence, conflicts, counts = {}, set(), Counter()
+    def replay(*matches):
+        strict_history({"player": {"name": "John Smith"}, "matches": matches},
+                       "1", {"1": [r]}, evidence, conflicts, counts)
+    replay(src(score="6-3 6-5"), src(result="loss"), src(opponent={"name": "A. Brown"}))
+    assert not evidence
+    replay(src(), src())
+    assert evidence["m"][1] > 0 and not conflicts and counts["duplicate"] == 1
+    replay(src(stats=dict(A, aces=4)))
+    assert conflicts == {"m"}

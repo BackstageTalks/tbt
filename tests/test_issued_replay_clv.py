@@ -273,3 +273,15 @@ def test_invalid_explicit_observation_does_not_fall_back_to_archive_interval():
     raw["events"][0]["observed_at"] = "unparseable"
     assert summary([row], [(source, raw)])["close_n"] == 0
     assert summarize_clv([row], [(source, raw)])["archive_inventory"]["propline_event_capture_missing"] == 1
+
+
+def test_freshness_per_unique_issued_pick():
+    r = issued(7)
+    t = START - timedelta(minutes=10)
+    snapshots = [archive([r], t), archive([r], START), archive([r], t)]
+    def audit():
+        return summarize_clv([r, r], snapshots)["propline_freshness_120s"]
+    assert audit()["T-10"] == {"issued": 1, "fresh": 1}
+    assert audit()["T-2"] == {"issued": 1, "no_fresh_evidence": 1}
+    snapshots.append(archive([r], t, odds=1.7))
+    assert audit()["T-10"]["ambiguous"] == 1

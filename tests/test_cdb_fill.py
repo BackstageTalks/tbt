@@ -239,3 +239,44 @@ def test_auto_collector_replays_verified_null_only_fields(monkeypatch, tmp_path)
         assert row.stats == snapshot
     finally:
         enricher.close()
+
+
+def test_auto_same_day_reuses_only_verified_pair():
+    from datetime import timedelta
+    from scripts.download_tennis_history import auto_statistics_order
+    rows = [match(str(i)) for i in range(1, 5)]
+    now = rows[0].scheduled_at + timedelta(hours=12)
+    for row, age in zip(rows, (1, 2, 3, 25)):
+        row.scheduled_at = now - timedelta(hours=age)
+    for row in rows[1:]:
+        row.provider_payload["_tbt_event_identity"] = {
+            "event_id": row.match_id, "status": "finished", "home": "2", "away": "1"}
+    rows[1].provider_payload["_tbt_event_identity"]["home"] = "9"
+    for level in ("ATP 250", "ITF"):
+        for row in rows:
+            row.tournament_level = level
+        assert [r.match_id for r in auto_statistics_order(rows, set(), now)] == ["3", "1", "2", "4"]
+
+
+def test_auto_quarantine_outlives_retry(monkeypatch):
+    from scripts.download_tennis_history import _statistics_candidates, STATISTICS_SCHEMA_VERSION
+    monkeypatch.delenv("BLINQ_HOURLY_COLLECTION_PHASE", raising=False)
+    row = match("10")
+    row.provider_payload["_tbt_statistics"] = {
+        "event_id": "10", "schema": STATISTICS_SCHEMA_VERSION, "status": "conflict",
+        "reason": "provider_identity_mismatch", "fetched_at": "2023-05-02T00:00:00Z"}
+    day = row.scheduled_at.date()
+    monkeypatch.setenv("BLINQ_CDB_FILL_AUTO", "1")
+    rows, plan = _statistics_candidates([row], day, day, targeted=True)
+    assert not rows and plan["skipped"]["recent_identity_conflict"] == 1
+    monkeypatch.delenv("BLINQ_CDB_FILL_AUTO")
+    assert _statistics_candidates([row], day, day, targeted=True)[0] == [row]
+
+
+def test_auto_one_missing_rate_before_four():
+    from scripts.download_tennis_history import auto_statistics_order, _quality_gaps
+    empty, near = match("1"), match("2")
+    empty.stats = {}
+    near.stats = dict(p1_service_points_won=.6, p1_return_points_won=.3, p2_service_points_won=.7)
+    assert _quality_gaps(near) == ("p2_return_points_won",)
+    assert list(auto_statistics_order([empty, near], set(), near.scheduled_at))[0] is near

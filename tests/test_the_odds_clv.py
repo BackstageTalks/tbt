@@ -283,3 +283,10 @@ def test_report_counts_legacy_once_per_event_and_keeps_malformed_distinct():
     report = evaluate([legacy, malformed, good])
     assert report["legacy_unverified_receipt"] == 1
     assert report["observation_rows"] == 1
+
+
+def test_no_active_is_not_success():
+    response = FakeResponse([])
+    response.read = lambda: b"[]"
+    result = collect(key="fake", available_credits=10, opener=lambda *a, **k: response)
+    assert result["status"] == "no_data" and result["sports_checked"] == []

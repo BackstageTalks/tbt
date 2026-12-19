@@ -35,6 +35,7 @@ jobs:
           SKIP_COLLECT: ${{ inputs.skip_collect }}
         run: |
           set -euo pipefail
+          season="$(TZ=Europe/Bratislava date +%Y)"
           dispatch_and_wait() {  # workflow file, exact run title, then -f key=value...
             local wf="$1" title="$2"; shift 2
             local since; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -60,9 +61,9 @@ jobs:
 
           echo "### Matchstat daily" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$SKIP_COLLECT" != true ]]; then
-            dispatch_and_wait matchstat-bulk-collect.yml "Matchstat collect c$GITHUB_RUN_ID" -f corr="c$GITHUB_RUN_ID" -f mode=collect -f max_requests=50 -f year="$(date -u +%Y)" >/dev/null
+            dispatch_and_wait matchstat-bulk-collect.yml "Matchstat collect c$GITHUB_RUN_ID" -f corr="c$GITHUB_RUN_ID" -f mode=collect -f max_requests=50 -f year="$season" >/dev/null
           fi
-          build_id="$(dispatch_and_wait matchstat-bulk-collect.yml "Matchstat build b$GITHUB_RUN_ID" -f corr="b$GITHUB_RUN_ID" -f mode=build -f year="$(date -u +%Y)")"
+          build_id="$(dispatch_and_wait matchstat-bulk-collect.yml "Matchstat build b$GITHUB_RUN_ID" -f corr="b$GITHUB_RUN_ID" -f mode=build -f year="$season")"
           tag="blinq-matchstat-draws-$build_id"
 
           mkdir -p work

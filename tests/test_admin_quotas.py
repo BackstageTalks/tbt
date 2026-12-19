@@ -269,3 +269,23 @@ def test_tennis_account_publish(table, tmp_path, monkeypatch):
     q.accept(samples, NOW)
     with pytest.raises(ValueError):
         q.accept({"TDA_BT": samples["tdbBT"], "tdbBT": samples["tdbBT"]}, NOW)
+
+
+def test_matchstat_timeout_replaces_previous_zero_only_for_l(table, tmp_path, monkeypatch):
+    from tbt.providers import quota_sample as runner
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("BLINQ_QUOTA_SAMPLE", "1")
+    monkeypatch.setenv("RAPIDAPI_KEY_L", "fixture-L")
+    monkeypatch.setattr(runner.time, "time", lambda: NOW.timestamp())
+    old = dict(at=int(NOW.timestamp())-30, status=200, left=0, limit=50)
+    q.accept({"matchstatL": old, "matchstatM": old}, NOW)
+    runner.matchstat_timeout("fixture-L")
+    failed = json.loads((tmp_path / "quota-matchstatL.json").read_text())
+    q.accept({"matchstatL": failed}, NOW)
+    pools = {p["id"]:p for p in q.report(NOW)["pools"]}
+    assert pools["matchstatL"]["left"] is pools["matchstatL"]["used"] is None
+    assert pools["matchstatL"]["state"].startswith("Timeout")
+    assert pools["matchstatL"]["observed"] == (NOW-timedelta(seconds=30)).isoformat()
+    assert pools["matchstatM"]["left"] == 0
+    with pytest.raises(ValueError):
+        q.accept({"matchstatL": dict(failed, left=0)}, NOW)

@@ -417,9 +417,37 @@ def _group_summary(group):
     }
 
 
+def _fresh_at(contract, index, minutes):
+    """Diagnostic only. Require actual start and an exact market clock."""
+    (provider, eid, book, key, line, side, name, opponent, _, _,
+     _, issued, scheduled, actual, canonical) = contract
+    if actual is None:
+        return "unknown_start"
+    target = actual - timedelta(minutes=minutes)
+    if issued >= target:
+        return "not_yet_issued"
+    quotes = defaultdict(set)
+    books = set()
+    for lo, hi, kickoff, players, bid, market, fmt in index.get((provider, eid, book, key), ()):
+        if not (issued < lo == hi <= target and kickoff in {scheduled, actual, canonical}
+                and players == {name, opponent}):
+            continue
+        updated = _time(market.get("last_update") or market.get("last_seen_at") or market.get("updated_at"))
+        if updated is None or not target - timedelta(minutes=2) <= updated <= hi:
+            continue
+        pair = _market_pair(market, key, line, side, name, opponent, fmt)
+        if pair is not None:
+            books.add(bid)
+            quotes[hi].add(pair)
+    if not quotes:
+        return "no_fresh_evidence"
+    return "fresh" if len(books) == len(quotes[max(quotes)]) == 1 else "ambiguous"
+
+
 def summarize_clv(issued_rows, snapshots=()):
     """Return bounded aggregate coverage and decided-only metrics; no rows/IDs."""
     index, inventory = _archives(snapshots or ())
+    coverage = {lead: Counter() for lead in (10, 2)}
     groups = defaultdict(list)
     gaps, t24 = Counter(), Counter()
     kept = set()
@@ -441,6 +469,10 @@ def summarize_clv(issued_rows, snapshots=()):
         kept.add(identity)
         contract, reason = _candidate(row)
         values = {}
+        if _provider(row.get("provider")) == "propline":
+            for lead, counts in coverage.items():
+                counts["issued"] += 1
+                counts[_fresh_at(contract, index, lead) if contract else "unverified_contract"] += 1
         if contract is not None:
             values, reason, has_t24 = _measures(contract, index)
             t24["matched_physical" if has_t24 else "no_comparable_physical_t24"] += 1
@@ -460,6 +492,7 @@ def summarize_clv(issued_rows, snapshots=()):
     for (group, label), entries in sorted(groups.items()):
         by[group][label] = _group_summary(entries)
     return {
+        "propline_freshness_120s": {f"T-{lead}": dict(c) for lead, c in coverage.items()},
         "method": {
             "minimum_decided": MIN_DECIDED, "closing_near_start_minutes": 90,
             "scheduled_fallback_buffer_minutes": 5, "t24_tolerance_hours": 2,

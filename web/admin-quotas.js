@@ -104,6 +104,9 @@ function renderAudit(box,a){
 }
 function summary(card,p){
   const expanded=card.querySelector('details')?.open;
+  if (['Zastarané','Pred obnovou · neoverené','Neúplné údaje'].includes(p.state) || /^HTTP /.test(p.state)) {
+    p={...p,used:null,left:null};
+  }
   const g=p.guard, percent=p.plan && p.used!=null ? p.used*100/p.plan:null;
   const tone=percent==null?'#bbc8c3':percent>=90?'#ff8b89':percent>=75?'#ffd084':'#95eda9';
   const values=[['Limit',format(p.plan)],['Vyčerpané',format(p.used)],['Zostáva',format(p.left)],['Čerpanie',percent==null?'—':format(+percent.toFixed(1))+' %']];
@@ -119,7 +122,7 @@ function summary(card,p){
   const badge=box.querySelector('span');
   badge.style.color=p.state==='Posledné meranie'?tone:'#ffd084';
   badge.textContent=(percent==null?'':percent>=90?'Kritické · ':percent>=75?'Vysoké · ':'Nízke · ')+p.state;
-  box.querySelector(':scope > small').textContent=p.observed?'Hlavička providera · '+stamp(p.observed)+' UTC':'Čerpanie zatiaľ neoverené';
+  box.querySelector(':scope > small').textContent=p.observed?(p.state.startsWith('Timeout')?'Posledné meranie · ':'Hlavička providera · ')+clocks(p.observed):'Čerpanie zatiaľ neoverené';
   if(g){
     box.querySelector('.q-guard').textContent='BlinQ · rezervované '+format(g.global_spent)+' z '+format(g.global_limit)+' · zostáva '+format(g.global_remaining)+' · rezerva '+format(g.reserved_provider_headroom)+' · podlimit ITF '+format(g.itf_spent)+' / '+format(g.itf_daily_limit);
     box.querySelector('.q-period').textContent='Aktívny deň od '+stamp(Date.parse(g.next_reset_utc)-86400000)+' UTC · obnova '+clocks(g.next_reset_utc);

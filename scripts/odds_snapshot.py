@@ -325,6 +325,19 @@ def schedule_request(request, client, category, day, diagnostics):
             time.sleep(1)
 
 
+def budget_reason(exc):
+    message = str(exc).lower()
+    if "http 429" in message:
+        return "provider_http_429"
+    if "http 402" in message:
+        return "provider_http_402"
+    if "header" in message:
+        return "unknown_provider_quota"
+    if "reserve" in message:
+        return "planned_reserve"
+    return "budget_stop_unknown"
+
+
 def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
     """Use only the existing guarded client; bulk winners before bounded details."""
     rows, records, blocked_prop = [], [], set()
@@ -404,6 +417,8 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
         detail_limit = min(MAX_RAPID_CALLS, client.request_count + len(identities))
         requested = set()
         recovered = set()
+        diagnostics["coverage_denominator"] = len(identities)
+        diagnostics["bulk_winner_events"] = len(winners)
         order = detail_order(identities, winners, slot)
         if pending is not None and offer:
             from timed_odds import targets
@@ -417,6 +432,8 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
                 break
             if identities[eid][1] <= clock():
                 continue
+            purpose = "supplement" if eid in winners else "coverage"
+            diagnostics[purpose + "_detail_selected"] += 1
             payload, captured = detail_request(
                 request, client, eid, diagnostics,
                 lambda: client.request_count < detail_limit and clock() < identities[eid][1]
@@ -463,6 +480,8 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
         # Keep already received observations, but fail closed on further work.
         # Log only the exception type, never URLs, credentials or provider data.
         error = type(exc).__name__
+        if error == "RequestBudgetExceeded" or re.search(r"HTTP (402|429)\b", str(exc)):
+            diagnostics["stop_reason"] = budget_reason(exc)
 
     return dict(rows=rows, requests=client.request_count, error=error,
                 diagnostics=dict(diagnostics), blocked_prop=sorted(blocked_prop))

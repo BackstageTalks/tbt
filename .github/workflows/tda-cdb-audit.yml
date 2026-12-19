@@ -50,7 +50,8 @@ jobs:
           set -euo pipefail
           args=(--accounts "$ACCOUNTS")
           if [[ "$CHECK_ONLY" == true ]]; then args+=(--check); fi
-          { echo '### TDA · read-only CDB comparison'; echo 'review = initials only, candidate = full name match. No CDB writes.'; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### TDA · read-only CDB comparison'; echo 'candidate requires both full names and oriented set scores. No CDB writes.'; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "run=$GITHUB_RUN_ID check_only=$CHECK_ONLY local=$(TZ=Europe/Bratislava date -Is)" >> "$GITHUB_STEP_SUMMARY"
           code=0
           python scripts/tda_audit.py "${args[@]}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
           echo '~~~' >> "$GITHUB_STEP_SUMMARY"
