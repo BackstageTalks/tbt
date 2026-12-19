@@ -201,6 +201,8 @@ def test_sets_and_games_use_the_model_side_on_a_slovak_line(monkeypatch):
         assert games_suspended()
         released = sk.price_totals([{**base, "shadow_only": True}], found, NOW)[0][0]
         assert bool(released.get("shadow_only")) is shadow and released["odds"] == 1.9
+    moved = links(offer(event(market("TOTAL_GAMES", line=23.5, over=1.9), market("TOTAL_GAMES", line=22.5, over=1.3, ident="m2"))))
+    assert sk.price_totals([base], moved, NOW)[0][0]["odds"] is None  # never a line the model did not judge
     assert sk.price_totals([{**base, "projection": 22.5}], found, NOW)[0][0]["odds"] is None
 
 

@@ -333,18 +333,17 @@ def apply_offer(ace_picks, links, predictions, select, now):
 
 
 def offer_totals(links, available, lines_by_event):
-    """Let the normal sets/games selection see the Slovak lines."""
+    """The normal sets/games selection judges the Slovak lines of a match when there are any."""
     for event_id, linked in links.items():
         for metric in ("games", "sets"):
             lines = {row["line"] for event, _ in linked for row in event.get(metric) or [] if "over" in row and "under" in row}
             if lines:
                 available.setdefault(event_id, set()).add(metric)
-                known = lines_by_event.setdefault(event_id, {})
-                known[metric] = sorted(lines | set(known.get(metric) or []))
+                lines_by_event.setdefault(event_id, {})[metric] = sorted(lines)
 
 
 def price_totals(sg_picks, links, now):
-    """Sets and games: the model's own side on a Slovak line, best Slovak price."""
+    """Sets and games: the exact line and side the model judged, best Slovak price."""
     from tbt.services.projection_odds import _attach_sg
     from tbt.services.sg_selection import slovak_only
     rows, priced = [], 0
@@ -352,7 +351,7 @@ def price_totals(sg_picks, links, now):
         metric, found = card.get("market"), []
         if metric in ("games", "sets") and _open(card, now):
             for event, _ in links.get(str(card.get("event_id")), ()):
-                lines = event.get(metric) or []
+                lines = [row for row in event.get(metric) or [] if row["line"] == _number(card.get("reference_projection"))]
                 out, ok, _ = _attach_sg(card, _payload(f"Total {metric.title()}", lines), event["captured_at"], PROVIDER_ID)
                 if ok and out["odds"] >= 1.5:
                     side = out["selection_id"].split(":")[1]

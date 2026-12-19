@@ -2741,6 +2741,18 @@ def main():
                     "status": "blocked", "error_type": type(exc).__name__,
                     "detail": str(exc)[:200], "incremental_provider_requests": 0,
                 }
+        # Before other providers: they may move a card to a neighbouring line.
+        sk_sg = []
+        if sk_links:
+            try:
+                from pulse_sk_offer import price_totals
+                rows, sk_report["sets_games"] = price_totals(sg_picks + sg_shadow_only, sk_links, sk_now)
+                sk_sg = [row for row in rows if row.get("odds_source") == "pulse_sk"]
+                rows = [row for row in rows if row.get("odds_source") != "pulse_sk"]
+                sg_shadow_only = [row for row in rows if row.get("shadow_only")]
+                sg_picks = [row for row in rows if not row.get("shadow_only")]
+            except Exception as exc:
+                sk_report["sets_games"] = {"status": "unavailable:" + type(exc).__name__}
         if (projection_odds_cap or prop_market_payloads) and (ace_picks or sg_picks or sg_shadow_only):
             ace_picks, sg_picks, attachment_report = enrich_projection_odds(
                 provider, ace_picks, sg_picks + sg_shadow_only,
@@ -2753,14 +2765,8 @@ def main():
             projection_odds_report["discovery"] = projection_discovery_report
             sg_shadow_only = [row for row in sg_picks if row.get("shadow_only")]
             sg_picks = [row for row in sg_picks if not row.get("shadow_only")]
-        if sk_links:
-            try:
-                from pulse_sk_offer import price_totals
-                rows, sk_report["sets_games"] = price_totals(sg_picks + sg_shadow_only, sk_links, sk_now)
-                sg_shadow_only = [row for row in rows if row.get("shadow_only")]
-                sg_picks = [row for row in rows if not row.get("shadow_only")]
-            except Exception as exc:
-                sk_report["sets_games"] = {"status": "unavailable:" + type(exc).__name__}
+        for row in sk_sg:
+            (sg_shadow_only if row.get("shadow_only") else sg_picks).append(row)
         if (tier_projections or tier_sg) and _optional_allowed("offer_shadow"):
             # Strictly cache-only. The public selector and its quota are untouched.
             try:
