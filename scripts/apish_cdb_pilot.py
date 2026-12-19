@@ -134,7 +134,7 @@ def slim(row):
         "Challenger/WTA125" if tier in ("Challenger", "WTA 125") else "main tour")
     return {"id": row["match_id"], "tour": tour, "day": day, "group": group, "winner": str(winner),
             "p": ((str(row["player1_id"]), row["player1_name"] or ""), (str(row["player2_id"]), row["player2_name"] or "")),
-            "st": {k: v for k, v in st.items() if k[3:] in CORE or k[3:] == "games_won"},
+            "st": {k: v for k, v in st.items() if k[3:] in CORE or k == "total_sets" or k[3:] == "games_won" or re.fullmatch(r"p[12]_set[1-5]_games", k)},
             "gap": any(st.get(f"p{i}_{f}") is None for i in (1, 2) for f in CORE)}
 
 
