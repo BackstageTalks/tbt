@@ -215,6 +215,33 @@ def test_auto_empty_statistics_expire_at_thirty_days():
     assert retry_due(row, 3, checked + timedelta(days=30))
 
 
+def test_empty_answer_long_after_the_match_is_not_asked_every_month():
+    from datetime import timedelta
+    from tbt.services.statistics_gapfill import retry_due
+    row = match()
+    checked = row.scheduled_at + timedelta(days=8)
+    marker = row.provider_payload["_tbt_statistics"] = {
+        "event_id": "1", "schema": 3, "status": "unavailable",
+        "reason": "empty_whole_match_statistics", "fetched_at": checked.isoformat()}
+    assert not retry_due(row, 3, checked + timedelta(days=179))
+    assert retry_due(row, 3, checked + timedelta(days=180))
+    marker["reason"] = "transport"
+    assert retry_due(row, 3, checked + timedelta(days=30))
+
+
+def test_rows_a_model_can_use_precede_archive_detail():
+    from scripts.download_tennis_history import _completion_cost
+    from tbt.services.statistics_gapfill import MODEL_INPUT_FIELDS
+    row = match()
+    row.stats = dict.fromkeys(MODEL_INPUT_FIELDS, 0.5)
+    assert _completion_cost(row) == 6
+    row.stats["p1_service_points_total"] = None
+    assert _completion_cost(row) == 5
+    row.stats["p1_service_points_won"] = None
+    row.stats["p1_first_serve_win"] = row.stats["p1_second_serve_win"] = None
+    assert _completion_cost(row) < 5
+
+
 def test_auto_collector_replays_verified_null_only_fields(monkeypatch, tmp_path):
     from tbt.services.statistics_enrichment import StatisticsEnricher
     monkeypatch.setenv("BLINQ_CDB_FILL_AUTO", "1")

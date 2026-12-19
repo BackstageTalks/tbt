@@ -27,7 +27,7 @@ from tbt.tour_scope import match_is_250_plus, match_is_250_plus_or_native_itf, m
 from tbt.services.statistics_enrichment import StatisticsEnricher
 from tbt.services.statistics_enrichment import STATISTICS_SCHEMA_VERSION
 from tbt.services.statistics_gapfill import (
-    canonical_statistics_complete, event_id, identity_quarantined, missing_fields,
+    canonical_statistics_complete, event_id, identity_quarantined, lacks_model_input, missing_fields,
     recent_score_identity_conflict, retry_due,
 )
 from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_extras
@@ -271,7 +271,8 @@ def _quality_gaps(match):
 def _completion_cost(match):
     stats = getattr(match, "stats", None) or {}
     if all(_quality_ready(stats, side) for side in ("p1", "p2")):
-        return 5
+        # A row that only lacks archive detail waits for every row a model can use.
+        return 5 if lacks_model_input(match) else 6
     return len(_quality_gaps(match))
 
 
