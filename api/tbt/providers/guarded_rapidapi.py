@@ -124,6 +124,11 @@ class GuardedRapidApiHttp:
                         )
                     except ValueError:
                         outcome = "invalid_json"
+        except httpx.TimeoutException:
+            if self.host == "tennis-api-atp-wta-itf.p.rapidapi.com":
+                from .quota_sample import matchstat_timeout
+                matchstat_timeout(self.key)
+            raise
         finally:
             if spool is not None:
                 spool.finish(usage_id, status=status, outcome=outcome, remaining=remaining,
