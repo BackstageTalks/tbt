@@ -11,7 +11,6 @@ from point_shadow_blob import _url, read_blob
 
 
 TITLE = "BlinQ – denná kontrola zdravia rána"
-SHADOW = "Post-deploy point model and SG shadow"
 
 
 def gh(*args):
@@ -23,6 +22,12 @@ def reports(log):
         match = re.match(r"^([^\t]+)\t[^\t]+\t\S+Z (.*)$", line)
         if match and "\x1b" not in match[2] and "^[[" not in match[2]:
             yield match[1], match[2]
+
+
+def shadow_recent(cards, now):
+    floor = now - timedelta(hours=26)
+    return any(datetime.fromisoformat(card["frozen_at"]) >= floor
+               for card in cards.values() if card.get("frozen_at"))
 
 
 def morning_findings(log, jobs, day):
@@ -46,11 +51,6 @@ def morning_findings(log, jobs, day):
             row = json.loads(msg)
             if row.get("warning") == "morning_memory_budget" and row.get("skipped") == "point_handoff":
                 errors.add("point_handoff preskočený")
-        if job == "pipeline" and msg.startswith("{") and "point_model_shadow_failed" in msg:
-            row = json.loads(msg)
-            if (row.get("warning") == "point_model_shadow_failed"
-                    and row.get("error_type") == "MissingCandidatePredictions"):
-                errors.add("SG shadow: chýbajú predikcie zmrazeného kandidáta")
         if any(s in msg for s in ("Admin offer flags unavailable", "Admin offer flags stale", "Admin offer flags cache write failed")):
             errors.add("Admin prepínače")
         if "COMPARATOR_DEGRADED" in msg or "no_verified_comparator" in msg or "comparator index / directory mismatch" in msg:
@@ -59,8 +59,6 @@ def morning_findings(log, jobs, day):
         errors.add("ALARM: 0 tipov v dnešnej rannej ponuke vo všetkých sekciách")
     elif not offer:
         errors.add("Chýba potvrdenie dnešnej ponuky TOP alebo VALUE")
-    if not any(j["name"] == SHADOW and j["conclusion"] == "success" for j in jobs):
-        errors.add("SG shadow job")
     return errors
 
 
@@ -143,9 +141,9 @@ def collect(now):
     errors = morning_group_findings(runs("data.yml", today), fetch_log, fetch_jobs, today)
     try:
         cards, _ = read_blob(_url("READ"))
-        if not any(card.get("sg_shadow") and any(str(value.get("frozen_at", "")).startswith(today)
-                   for value in card["sg_shadow"].values()) for card in cards.values()):
-            errors.add("Chýba dnešný uložený sg_shadow")
+        # The daytime refresh (08-10) freezes these, after this 07:00 audit.
+        if not shadow_recent(cards, now):
+            errors.add("SG shadow: za posledných 26 hodín nie je uložený žiadny zápas")
     except Exception:
         # Keep the independent Match Status audit even when storage is unavailable.
         errors.add("SG shadow sa nepodarilo načítať")

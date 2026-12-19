@@ -1477,6 +1477,16 @@ def _require_training_backup_gate(*, read_only_frozen: bool = False) -> dict:
         ) from exc
 
 
+def _late_point_shadow(now, morning):
+    """The morning run has no room for the frozen candidate (challenger_load is
+    memory-gated), so the first daytime refreshes hand over its predictions.
+    Cards freeze once per match and only before its start (point_shadow_blob)."""
+    if morning or not 8 <= now.astimezone(ZoneInfo("Europe/Bratislava")).hour <= 10:
+        return False
+    available = _available_mib()
+    return available is not None and available >= _HEADROOM_PHASES["point_handoff"]
+
+
 def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history, sg_context=None, weather=None):
     if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() != "true" or not _optional_allowed("point_handoff"):
         print("::notice::Point shadow handoff skipped")
@@ -3107,6 +3117,15 @@ def main():
                                    {**(sg_report or {}).get("adaptive_confidence_floor", {}),
                                     **(sg_report or {}).get("shadow_confidence_floor", {})})
                                   if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather)
+    elif _late_point_shadow(datetime.now(timezone.utc), args.morning_refresh):
+        # Offer rows keep their morning quote; this run freezes its own fresh ones.
+        _point_shadow_after_offer(upcoming, predictions, challenger_predictions, model_dir / "model.joblib",
+                                  candidate_dir / "model.joblib", matches,
+                                  (sg_picks + sg_shadow_only, sg_picks + sg_shadow_only,
+                                   projection_market_cache, prop_market_payloads,
+                                   {**(sg_report or {}).get("adaptive_confidence_floor", {}),
+                                    **(sg_report or {}).get("shadow_confidence_floor", {})})
+                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather={})
     refresh_report = {
         "paired_market_shadow_status": paired_market_shadow_status,
         "row_quarantine": {"count": len(row_quarantine), "rows": row_quarantine},

@@ -1,4 +1,6 @@
 import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import Mock
 
 import pipeline
@@ -17,7 +19,25 @@ def test_missing_candidate_never_signals_ready(tmp_path, monkeypatch, capsys):
     stage.assert_not_called()
     report = capsys.readouterr().out.strip()
     assert json.loads(report)["error_type"] == "MissingCandidatePredictions"
-    log = "pipeline\tExecute\t2026-12-16T04:34:05Z " + report
-    findings = health_morning.morning_findings(log, [], "2026-12-16")
-    assert "SG shadow job" in findings
-    assert "SG shadow: chýbajú predikcie zmrazeného kandidáta" in findings
+
+
+def test_daytime_refresh_hands_over_and_health_reads_the_stored_result(monkeypatch):
+    now = datetime(2026, 12, 19, 7, 15, tzinfo=timezone.utc)  # 08:15 Bratislava
+    monkeypatch.setattr(pipeline, "_available_mib", lambda: 2000)
+    assert pipeline._late_point_shadow(now, False)
+    assert not pipeline._late_point_shadow(now, True)  # the morning path has its own call
+    assert not pipeline._late_point_shadow(now + timedelta(hours=3), False)
+    monkeypatch.setattr(pipeline, "_available_mib", lambda: 900)
+    assert not pipeline._late_point_shadow(now, False)
+
+    cards = {"m": {"frozen_at": "2026-12-18T08:10:00+00:00"}}
+    audit = datetime(2026, 12, 19, 6, 1, tzinfo=timezone.utc)
+    assert health_morning.shadow_recent(cards, audit)
+    assert not health_morning.shadow_recent(cards, audit + timedelta(days=1))
+    assert not health_morning.shadow_recent({}, audit)
+
+
+def test_shadow_job_starts_only_after_a_real_handoff():
+    workflow = Path(".github/workflows/data.yml").read_text(encoding="utf-8")
+    gate = workflow.split("  point_shadow:", 1)[1].split("runs-on:", 1)[0]
+    assert "point_input_attempt != ''" in gate and "morning_refresh" not in gate
