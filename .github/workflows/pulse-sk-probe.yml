@@ -1,0 +1,22 @@
+name: PulseScore SK aces probe (read-only)
+on:
+  push:
+    branches: [claude/pulse-sk-probe]
+    paths: ['scripts/pulse_sk_probe.py']
+permissions:
+  contents: read
+concurrency:
+  group: pulse-sk-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python scripts/pulse_sk_probe.py
+        env:
+          PULSE: ${{ secrets.PULSE }}
+          TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
