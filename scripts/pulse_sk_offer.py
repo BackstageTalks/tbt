@@ -41,6 +41,41 @@ def _number(value):
     return value if math.isfinite(value) else None
 
 
+# One response already holds every market of a match: each part gets its own section, no extra call.
+SECTIONS = {
+    "esa": {"HOME_ACES", "AWAY_ACES", "TOTAL_ACES", "MOST_ACES"},
+    "dvojchyby": {"HOME_DOUBLE_FAULTS", "AWAY_DOUBLE_FAULTS", "TOTAL_DOUBLE_FAULTS", "MOST_DOUBLE_FAULTS"},
+    "sety": {"TOTAL_SETS", "SET_HANDICAP", "SET_BETTING", "SET_WINNER"},
+    "gemy": {"TOTAL_GAMES", "GAME_HANDICAP", "HOME_OVER_UNDER", "AWAY_OVER_UNDER"},
+    "vitaz": {"MATCH_RESULT"},
+}
+
+
+def sections(book, events, captured):
+    """{section: [match with its open prices]} of upcoming singles. Research data, not read by the model."""
+    out = {name: [] for name in SECTIONS}
+    for event in events:
+        start = _clock(event.get("startTime"))
+        names = [str(event.get(side) or "").strip() for side in ("home", "away")]
+        if (not start or start <= captured or event.get("live") is True or not event.get("eventId")
+                or not all(names) or any("/" in name for name in names)):
+            continue
+        for section, keys in SECTIONS.items():
+            prices = [[market["canonicalMarket"], market.get("period"), choice.get("canonicalOutcome"),
+                       _number(choice.get("line")), choice.get("rawName"), odds]
+                      for market in event.get("markets") or []
+                      if market.get("canonicalMarket") in keys and market.get("isActive") is True
+                      and market.get("suspended") is not True
+                      for choice in market.get("selections") or []
+                      if choice.get("isActive") is True and choice.get("suspended") is not True
+                      and (odds := _number(choice.get("odds"))) is not None and 1.01 <= odds <= 100]
+            if prices:
+                out[section].append({"book": book, "event_id": str(event["eventId"]), "players": names,
+                                     "league": event.get("league"), "scheduled_at": start.isoformat(),
+                                     "updated_at": event.get("updatedAt"), "prices": prices})
+    return out
+
+
 def ace_lines(event):
     """[{player, line, over, under, market_id}] of active full-match player totals."""
     found = {}
@@ -107,6 +142,7 @@ def collect(state, now, get=fetch, pause=time.sleep):
     months[month], state.data["runs"] = used + RUN_CAP, {day: runs + 1}
     state.save()  # the whole cap is booked before the first call
     calls, offer, report = 0, [], {}
+    markets = {name: [] for name in SECTIONS}
     for book in BOOKS:
         events, status = [], "ok"
         for page in range(1, PAGES + 1):
@@ -128,12 +164,22 @@ def collect(state, now, get=fetch, pause=time.sleep):
                 break
         rows = compact(book, events, now)
         offer += rows
+        for name, matches in sections(book, events, now).items():
+            markets[name] += matches
         report[book] = {"status": status, "events": len(events), "events_with_aces": len(rows),
                         "lines": sum(len(row["lines"]) for row in rows)}
     months[month] = used + calls
     state.data["offer"] = {"captured_at": now.isoformat(), "events": offer}
     state.save()
-    return {"status": "ok", "calls": calls, "used_this_month": used + calls, "books": report}
+    result = {"status": "ok", "calls": calls, "used_this_month": used + calls, "books": report,
+              "matches_by_section": {name: len(matches) for name, matches in markets.items()}}
+    try:
+        state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
+                      {"schema": 1, "captured_at": now.isoformat(),
+                       "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
+    except Exception as error:  # The aces offer for the model is already saved.
+        result["archive"] = type(error).__name__
+    return result
 
 
 def load_offer(state, now):
