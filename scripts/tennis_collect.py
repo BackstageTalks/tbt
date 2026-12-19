@@ -203,8 +203,8 @@ class Account:
     def report(self):
         c = self.c
         bad = self.stop in ("HTTP_401", "HTTP_403", "network", "provider_errors", "quota_unknown")
-        quota = self.stop in ("HTTP_402", "HTTP_429", "quota_reserve") or (not self.cap and not bad)
-        return dict(c, outcome="failure" if bad else "data" if c["usable"] else "unavailable" if self.down else "quota" if quota else "no_new_data",
+        quota = self.stop in ("HTTP_429", "quota_reserve") or (not self.cap and not bad)
+        return dict(c, outcome="refused" if self.stop == "HTTP_402" else "cooldown" if self.stop == "payment_cooldown" else "failure" if bad else "data" if c["usable"] else "unavailable" if self.down else "quota" if quota else "no_new_data",
                     stop=self.stop, calls=c["calls"], usable=c["usable"], candidates=c["candidates"],
                     candidates_per_call=round(c["candidates"] / c["calls"], 2) if c["calls"] else None)
 
@@ -266,7 +266,7 @@ def raptor_matches(acc, rows, today):
         del acc.seen[rid]
     for month in failed:
         work["windows"].pop(month, None)
-    if work.get("listed", 0) >= 1000 and not work.get("with_stats"):
+    if not work["queue"] and work.get("listed", 0) >= 1000 and not work.get("with_stats"):
         # This level carries no statistics at the source: one page a week to notice a change.
         if (today - dt.date.fromisoformat(work.get("probed", "2026-01-01"))).days < 7:
             acc.c["source_has_no_stats"] = 1
@@ -289,7 +289,7 @@ def raptor_matches(acc, rows, today):
 
                 def handle(data, mid=mid, row=row, side=side):
                     stats = data.get("data")
-                    if not isinstance(stats, dict) or str(stats.get("match_id", mid)) != mid:
+                    if not isinstance(stats, dict) or str(stats.get("match_id")) != mid:
                         acc.c["wrong_or_empty_stats"] += 1
                         return
                     new = 0
@@ -500,8 +500,14 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
     report = {}
     for provider, slot in plan:
         acc = Account(state, provider, slot, caps[f"{provider}:{slot}"], get, clock, f"{day}-{run_id}", pause)
+        # Do not repeat yesterday's payment refusal on each daily schedule.
+        refused = max((key for key, entry in state.data["days"].items()
+                       if key < day and entry.get("report", {}).get(acc.name, {}).get("stop") == "HTTP_402"),
+                      default=None)
         try:
-            if provider == "ash":
+            if refused and (today - dt.date.fromisoformat(refused)).days < 7:
+                acc.stop = "payment_cooldown"
+            elif provider == "ash":
                 ash(acc, rows, today, have)
             elif slot in SEGMENTS:
                 raptor_matches(acc, rows, today)
