@@ -630,3 +630,25 @@ def test_intraday_deploy_guard_uses_stamped_cutoff(monkeypatch):
     assert [r["event_id"] for r in merged["top_daily_picks"]] == ["sent-top", "late-top", "soon-top"]
     monkeypatch.delenv("TBT_INTRADAY_CUTOFF_MIN")   # deploy step without admin env
     assert validate_no_late_telegram_offer_rows(merged, ledger, now=now)["locked"]
+
+
+@pytest.mark.parametrize("in_confirmed_offer", [False, True])
+def test_intraday_match_moved_past_six_stays_in_its_issue_day(monkeypatch, in_confirmed_offer):
+    """19 December 2026: 05:00 match moved to 07:00 entered the confirmed offer."""
+    monkeypatch.setenv("TBT_INTRADAY_APPEND", "true")
+    now = datetime(2026, 9, 21, 7, 20, tzinfo=timezone.utc)
+    morning = winner_row("a", "2026-09-21T10:00:00+00:00", selection="Alpha", odds=1.70)
+    moved = winner_row("m", "2026-09-21T05:00:00+00:00", selection="Alpha", odds=1.60)
+    moved.pop("betting_day"), moved["betting"].pop("betting_day")
+    moved_pub = publication_for({**moved, "betting": {**moved["betting"], "betting_day": None}}, "top_daily")
+    moved_pub["issued_snapshot"] = {"scheduled_at": "2026-09-21T03:00:00+00:00"}
+    ledger = [{"event_id": "a", "market_publications": [publication_for(morning, "top_daily")]},
+              {"event_id": "m", "market_publications": [moved_pub]}]
+    confirmed = {"confirmed_only": True, "betting_day": "2026-09-21",
+                 "top_daily_picks": [morning] + ([moved] if in_confirmed_offer else [])}
+    prior_feed = {"top_daily_picks": [moved], "prime_picks": []}
+    merged, report = carry_forward_betting_day_market_rows(
+        {"top_daily_picks": [deepcopy(moved)], "market_selection": {}}, [confirmed, prior_feed], ledger, now=now)
+    # A pick that the morning offer itself carried must stay; only a late joiner is refused.
+    assert [r["event_id"] for r in merged["top_daily_picks"]] == (["a", "m"] if in_confirmed_offer else ["a"])
+    assert report["moved_from_another_day"] == ({} if in_confirmed_offer else {"top_daily_picks": 2})
