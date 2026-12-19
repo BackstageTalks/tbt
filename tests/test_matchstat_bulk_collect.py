@@ -274,3 +274,28 @@ def test_fifty_call_cap_and_zero_reserve():
     with pytest.raises(m.Stop, match="provider_remaining_reached"):
         exhausted.get("x", "/a")
     assert exhausted.http.calls == 1
+
+
+def test_bounded_retry_and_reserve():
+    import pytest
+    from unittest.mock import Mock
+    c = client([])
+    c.remaining = 5
+    c.http.get = Mock(side_effect=[m.httpx.ReadTimeout("timeout"), R(200, {"ok": 1})])
+    assert c.get("draws", "/") == {"ok": 1} and c.attempts == 2
+    for status, attempts in [(402, 1), (429, 1), (503, 2)]:
+        c = client([R(status, {})] * 3)
+        with pytest.raises(m.Stop):
+            c.get("draws", "/")
+        assert c.attempts == attempts
+    c = client([R(503, {}, remaining="1")])
+    with pytest.raises(m.Stop, match="provider_remaining_reached"):
+        c.get("draws", "/")
+    assert c.attempts == 1
+    assert client([R(200, None)]).get("draws", "/") is None
+
+
+def test_season_pinned_once_across_midnight():
+    wf = pathlib.Path(".github/workflows/matchstat-daily.yml").read_text()
+    assert wf.count('season="$(TZ=Europe/Bratislava date +%Y)"') == 1
+    assert wf.count('year="$season"') == 2

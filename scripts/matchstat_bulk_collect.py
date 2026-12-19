@@ -10,7 +10,7 @@ Budget rules (fail closed):
   over-count against the primary ledger, never under-count);
 - the provider's own x-ratelimit-requests-remaining header for THIS host is
   mandatory; the run stops when it is missing or reaches --keep;
-- 401/403/429 stop immediately; no blind retry of empty/error responses;
+- 401/402/403/429 stop immediately; no blind retry of empty/error responses;
 - at most --max-requests attempts per subscription key, <= 1 request/second;
 - several keys are used one after another: a key that is exhausted, rejected or
   returns no quota header is dropped for the whole run and the next one is used.
@@ -34,7 +34,7 @@ from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp
 
 HOST = "tennis-api-atp-wta-itf.p.rapidapi.com"
 BASE = f"https://{HOST}/tennis/v2"
-STOP_STATUSES = {401, 403, 429}
+STOP_STATUSES = {401, 402, 403, 429}
 
 
 class _OwnQuotaBudget:
@@ -88,6 +88,15 @@ class Client:
         self.by_endpoint = {}
 
     def get(self, kind, path, params=None):
+        for attempt in range(2):
+            try:
+                return self._once(kind, path, params)
+            except Stop as exc:
+                if attempt or not str(exc).startswith(("transport_timeout", "http_5")):
+                    raise
+                self.sleep(2)
+
+    def _once(self, kind, path, params):
         if self.attempts >= self.max:
             raise Stop("run_cap_reached")
         if self.remaining is not None and self.remaining <= self.keep:
@@ -102,6 +111,12 @@ class Client:
             resp = self.http.get(BASE + path, params=params)
         except RequestBudgetExceeded as exc:
             raise Stop("guard: " + str(exc)[:120]) from None
+        except httpx.TimeoutException as exc:
+            # Unknown debit. Never cross the reserve or retry without a baseline.
+            if self.remaining is None:
+                raise Stop("transport_" + type(exc).__name__) from None
+            self.remaining -= 1
+            raise Stop("transport_timeout") from None
         except httpx.HTTPError as exc:
             # Keep everything captured so far; never include the URL or headers.
             raise Stop("transport_" + type(exc).__name__) from None
@@ -109,7 +124,7 @@ class Client:
         if raw is None or not str(raw).strip().isdigit():
             raise Stop("provider_remaining_header_missing")
         self.remaining = int(raw)
-        if resp.status_code in STOP_STATUSES:
+        if resp.status_code in STOP_STATUSES or 500 <= resp.status_code < 600:
             raise Stop(f"http_{resp.status_code}")
         if not 200 <= resp.status_code < 300 or not resp.content:
             return None

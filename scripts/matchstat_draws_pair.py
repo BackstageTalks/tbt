@@ -1,3 +1,4 @@
+from pathlib import Path
 """Pair private Matchstat draws with canonical CDB rows -> matchstat_draws_v1 batch (#2160).
 
 NULL-only: a match is staged only if every overlapping existing value agrees;
@@ -14,7 +15,7 @@ def keys(n):
 def iter_matches(f):
     """(player1, player2, result, date) with stats attached and player1 = winner."""
     D=json.load(open(f))
-    if f.rsplit('/',1)[-1].startswith('past-'):
+    if Path(f).name.startswith('past-'):
         for m in D.get('data') or []:
             st=m.get('stats') or {}; p1=dict(m.get('player1') or {}); p2=dict(m.get('player2') or {})
             p1['stats'],p2['stats']=st.get('player1'),st.get('player2')
@@ -62,7 +63,7 @@ def build(raw_dir,history,year,out):
     c=collections.Counter(); rows=[]; used=set(); fields=collections.Counter()
     files=sorted(glob.glob(raw_dir+'/draws-*-'+year+'.json'))+sorted(glob.glob(raw_dir+'/past-*-'+year+'.json'))
     for f in files:
-        tour=f.rsplit('/',1)[-1].split('-')[1]
+        tour=Path(f).name.split('-')[1]
         for p1,p2,res,mdate in iter_matches(f):
             if True:
                 if not (p1.get('stats') and p2.get('stats')): continue
