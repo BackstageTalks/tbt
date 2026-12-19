@@ -114,6 +114,41 @@ def assert_prediction_times(saved, *_ignored):
         assert saved.get_by_text(label, exact=True).count() == 0
     assert 'demo-7.2.1' not in saved.inner_text()
 
+def tournament_strip_case(browser, width):
+    context, page, errors, network = page_for(browser, width)
+    try:
+        fixture = deepcopy(FIXTURE)
+        fixture['tournaments'] = [
+            dict(FIXTURE['tournaments'][0], id=str(i), name=f'ITF {i:02} · Bratislava')
+            for i in range(18)
+        ]
+        render(page, fixture)
+        bar = page.locator('.bracket-tournaments')
+        tabs = bar.get_by_role('tab')
+        target = tabs.nth(10)
+        bar.evaluate("""bar => bar.scrollLeft = bar.children[10].offsetLeft -
+            bar.children[0].offsetLeft - bar.clientWidth + bar.children[10].offsetWidth + 18""")
+        start = target.bounding_box()
+        x, y = start['x'] + start['width'] * .75, box_center(start)
+        page.mouse.click(x, y)
+        page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        assert target.get_attribute('aria-selected') == 'true'
+        assert target.evaluate('(node,[x,y])=>document.elementFromPoint(x,y)===node', [x,y])
+        assert abs(target.bounding_box()['x'] - start['x']) <= 1
+        assert abs(target.bounding_box()['y'] - start['y']) <= 1
+        for key, index in [('ArrowLeft', 9), ('End', 17), ('Home', 0), ('ArrowLeft', 17)]:
+            page.keyboard.press(key)
+            assert tabs.nth(index).evaluate("""node => {
+                const b=node.getBoundingClientRect(), f=node.parentElement.getBoundingClientRect();
+                return document.activeElement===node && node.getAttribute('aria-selected')==='true'
+                    && b.left>=f.left-1 && b.right<=f.right+1;
+            }""")
+        assert not errors and not network
+        return {'width': width, 'pointer_stable': True}
+    finally:
+        context.close()
+
+
 def layout_case(browser, width, out, skin=False):
     context, page, errors, network = page_for(browser, width, skin=skin)
     try:
@@ -936,6 +971,8 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, executable_path=browser_path())
         definitions = [(f'layout-{width}', lambda w=width: layout_case(browser, w, args.out)) for width in (1440, 390, 320)]
+        definitions += [(f'tournament-strip-{width}', lambda w=width: tournament_strip_case(browser, w))
+                        for width in (1276, 390)]
         definitions += [(f'full-skin-{width}', lambda w=width: layout_case(browser, w, args.out, skin=True)) for width in (1440, 390)]
         definitions += [('connections-and-winners', lambda: geometry_case(browser, args.out)),
                         ('partial-draw', lambda: partial_case(browser, args.out)),
