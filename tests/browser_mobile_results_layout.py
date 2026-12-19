@@ -154,7 +154,10 @@ def main():
                     assert page.locator("#mobileTabs #bqm-more").is_visible(),width
                     assert page.locator("#mobileTabs").get_by_text("Viac").is_visible(),width
                     assert report["filterToggleVisible"],(width,report)
-                    assert report["filterBarDisplay"]=="none",(width,report)
+                    # Collapsed filters keep only the membership choice (#2444).
+                    shown=page.locator(".results-filter-bar-v683").evaluate(
+                        "bar=>[...bar.children].filter(x=>x.getClientRects().length).map(x=>x.classList.contains('results-membership-field'))")
+                    assert shown in ([],[True]),(width,shown)
                     assert report["cardClass"],(width,report)
                     if width <= 600:
                         assert report["cardBg"] == "rgba(3, 23, 17, 0.72)", (width,report)
