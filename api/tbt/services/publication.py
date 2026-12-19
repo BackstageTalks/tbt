@@ -1183,9 +1183,31 @@ def carry_forward_betting_day_market_rows(
         "skipped_top_fallback": {},
         "skipped_post_confirmation": {},
         "intraday_new": {},
+        "moved_from_another_day": {},
         "top_core_available": {},
         "total": {},
     }
+    confirmed_today = {
+        (key, _market_row_identity(row, key, timezone_name=timezone_name, start_hour=start_hour))
+        for source in prior_sources
+        if source.get("confirmed_only") is True and source.get("betting_day") == day
+        for key in DAILY_TELEGRAM_MARKET_KEYS
+        for row in source.get(key) or [] if isinstance(row, dict)
+    }
+
+    def moved_into_day(row, key):
+        """A pick issued for another day whose match was moved past 06:00.
+
+        It settles where it was issued. After today's offer is confirmed it must
+        not join it: that stopped every hourly refresh on 19 December 2026.
+        """
+        return (frozen_after_confirmation and key in DAILY_TELEGRAM_MARKET_KEYS
+                and _issued_exact_market_row(row, key, ledger_index)
+                and not _issued_exact_market_row(row, key, ledger_index, betting_day=day,
+                                                 timezone_name=timezone_name, start_hour=start_hour)
+                and (key, _market_row_identity(row, key, timezone_name=timezone_name,
+                                               start_hour=start_hour)) not in confirmed_today)
+
     processed_keys = set()
     for section, key in _MARKET_SECTION_KEYS.items():
         if key in processed_keys:
@@ -1197,6 +1219,13 @@ def carry_forward_betting_day_market_rows(
         for source in prior_sources:
             rows = source.get(key) if isinstance(source.get(key), list) else []
             prior_rows.extend(rows)
+        moved = sum(isinstance(row, dict)
+                    and _row_betting_day(row, timezone_name=timezone_name, start_hour=start_hour) == day
+                    and moved_into_day(row, key) for row in prior_rows + current_rows)
+        if moved:
+            report["moved_from_another_day"][key] = moved
+            prior_rows = [row for row in prior_rows if not isinstance(row, dict) or not moved_into_day(row, key)]
+            current_rows = [row for row in current_rows if not isinstance(row, dict) or not moved_into_day(row, key)]
 
         kept = []
         seen = set()
