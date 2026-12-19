@@ -1,4 +1,4 @@
-"""Real Slovak player-aces lines from PulseScore: bounded collector and free reader.
+"""Real Slovak lines (aces, more aces, double faults, sets, games) from PulseScore: bounded collector and free reader.
 
 The collector (own workflow) is the only code that calls the provider, with one key and
 inside its monthly plan. The model process reads the private result and prepares a pick on
@@ -21,6 +21,7 @@ MONTH_PLAN, RUN_CAP, PAGES = 480, 12, 5  # free plan: 500 a month
 SOURCE, PROVIDER_ID = "pulse_sk", 5
 MAX_AGE = timedelta(hours=3)
 MIN_PROBABILITY = 0.60
+MOST_ACES_CONTRACT, MOST_ACES_NAME = "most_aces_pulse_3way_v1", "Most aces, draw loses"
 
 
 def _clock(value):
@@ -77,17 +78,35 @@ def sections(book, events, captured):
 
 
 def ace_lines(event):
-    """[{player, line, over, under, market_id}] of active full-match player totals."""
+    return total_lines(event, {"HOME_ACES": 0, "AWAY_ACES": 1})
+
+
+def most_aces(event):
+    """{0: odds, 1: odds} of the open full-match three-way market; a draw loses."""
+    found = []
+    for market in event.get("markets") or []:
+        if (market.get("canonicalMarket") != "MOST_ACES" or market.get("period") != "FULL_TIME"
+                or market.get("isActive") is not True or market.get("suspended") is True or not market.get("marketId")):
+            continue
+        odds = {choice.get("canonicalOutcome"): _number(choice.get("odds")) for choice in market.get("selections") or []
+                if choice.get("isActive") is True and choice.get("suspended") is not True}
+        if set(odds) == {"HOME", "EQUAL", "AWAY"} and all(v is not None and 1.01 <= v <= 100 for v in odds.values()):
+            found.append({"0": odds["HOME"], "1": odds["AWAY"], "market_id": str(market["marketId"])})
+    return found[0] if len(found) == 1 else None
+
+
+def total_lines(event, slots):
+    """[{player, line, over, under, market_id}] of active full-match totals named in `slots`."""
     found = {}
     for market in event.get("markets") or []:
-        slot = {"HOME_ACES": 0, "AWAY_ACES": 1}.get(market.get("canonicalMarket"))
-        if (slot is None or market.get("period") != "FULL_TIME" or market.get("isActive") is not True
+        slot = slots.get(market.get("canonicalMarket"))
+        if (market.get("canonicalMarket") not in slots or market.get("period") != "FULL_TIME" or market.get("isActive") is not True
                 or market.get("suspended") is True or not market.get("marketId")):
             continue
         for choice in market.get("selections") or []:
             side = {"OVER": "over", "UNDER": "under"}.get(choice.get("canonicalOutcome"))
             line, odds = _number(choice.get("line")), _number(choice.get("odds"))
-            if (side is None or line is None or line % 1 != 0.5 or not 0.5 <= line <= 40.5
+            if (side is None or line is None or line % 1 != 0.5 or not 0.5 <= line <= 60.5
                     or odds is None or not 1.01 <= odds <= 100
                     or choice.get("isActive") is not True or choice.get("suspended") is True):
                 continue
@@ -100,7 +119,7 @@ def ace_lines(event):
 
 
 def compact(book, events, captured):
-    """Only upcoming singles with a usable aces line."""
+    """Upcoming singles with any line a model can take."""
     kept = []
     for event in events:
         start, updated = _clock(event.get("startTime")), _clock(event.get("updatedAt"))
@@ -109,10 +128,13 @@ def compact(book, events, captured):
                 or event.get("live") is True or not event.get("eventId") or not all(names)
                 or any("/" in name for name in names)):
             continue
-        lines = ace_lines(event)
-        if lines:
+        offered = {"lines": ace_lines(event), "most": most_aces(event),
+                   "double_faults": total_lines(event, {"HOME_DOUBLE_FAULTS": 0, "AWAY_DOUBLE_FAULTS": 1}),
+                   "games": total_lines(event, {"TOTAL_GAMES": None}), "sets": total_lines(event, {"TOTAL_SETS": None})}
+        offered = {name: value for name, value in offered.items() if value}
+        if offered:
             kept.append({"book": book, "event_id": str(event["eventId"]), "players": names,
-                         "scheduled_at": start.isoformat(), "captured_at": captured.isoformat(), "lines": lines})
+                         "scheduled_at": start.isoformat(), "captured_at": captured.isoformat(), **offered})
     return kept
 
 
@@ -166,8 +188,8 @@ def collect(state, now, get=fetch, pause=time.sleep):
         offer += rows
         for name, matches in sections(book, events, now).items():
             markets[name] += matches
-        report[book] = {"status": status, "events": len(events), "events_with_aces": len(rows),
-                        "lines": sum(len(row["lines"]) for row in rows)}
+        report[book] = {"status": status, "events": len(events), "events_with_aces": sum("lines" in row for row in rows),
+                        "lines": sum(len(row.get("lines") or []) for row in rows)}
     months[month] = used + calls
     state.data["offer"] = {"captured_at": now.isoformat(), "events": offer}
     state.save()
@@ -212,7 +234,7 @@ def price_card(card, linked, now):
     if (card.get("market") != "aces" or card.get("issued_at") or card.get("publication_status") == "published"
             or start is None or start <= now or mean is None or len(slots) != 1):
         return None, False
-    options = [dict(line, event=event) for event, order in linked for line in event["lines"]
+    options = [dict(line, event=event) for event, order in linked for line in event.get("lines") or []
                if order[line["player"]] == slots[0]]
     picked = choose_cushion_ace_line(mean, options)
     if picked is None:
@@ -240,27 +262,128 @@ def price_card(card, linked, now):
     return out, True
 
 
-def apply_offer(ace_picks, offer, predictions, select, now):
-    """Cards on real Slovak lines first, then the untouched rest without the same match.
+def _quote(card, event, **extra):
+    """Provenance of one Slovak price."""
+    return {**card, "odds_source": SOURCE, "odds_bookmaker": BOOKS[event["book"]], "provider_id": PROVIDER_ID,
+            "captured_at": event["captured_at"], "odds_provider_event_id": event["event_id"],
+            "odds_scheduled_at": event["scheduled_at"], "price_status": "priced_projection", **extra}
+
+
+def _open(card, now):
+    start = _clock(card.get("scheduled_at"))
+    return not (card.get("issued_at") or card.get("publication_status") == "published" or start is None or start <= now)
+
+
+def _slot(card):
+    slots = [i for i, side in enumerate(("player1", "player2"))
+             if str((card.get(side) or {}).get("id") or "") == str(card.get("selection_id") or "-")]
+    return slots[0] if len(slots) == 1 else None
+
+
+def _payload(name, lines):
+    return {"rows": [{"marketName": name, "choiceName": side.title(), "line": row["line"], "decimalOdds": row[side]}
+                     for row in lines for side in ("over", "under") if side in row]}
+
+
+def _market_id(lines, card):
+    return next((row["market_id"] for row in lines
+                 if row["line"] == card.get("market_line") and row.get(card["side"]) == card["odds"]), None)
+
+
+def price_double_faults(card, linked, now):
+    """The existing double-fault rule (probability and value) on each book, best price wins."""
+    from tbt.services.projection_odds import _attach_ace
+    slot = _slot(card)
+    if card.get("market") != "double_faults" or slot is None or not _open(card, now):
+        return None, False
+    found, offered = [], False
+    name = str(card[("player1", "player2")[slot]].get("name") or "")
+    for event, order in linked:
+        lines = [row for row in event.get("double_faults") or [] if order[row["player"]] == slot]
+        offered = offered or bool(lines)
+        out, ok, _ = _attach_ace(card, _payload(f"{name} Total Double Faults", lines), event["captured_at"], PROVIDER_ID)
+        if ok and out["odds"] >= 1.5:
+            market = _market_id(lines, {**out, "side": out["ou_side"]})
+            found.append(_quote(out, event, odds_market_id=market))
+    return (max(found, key=lambda row: row["odds"]) if found else None), offered
+
+
+def apply_offer(ace_picks, links, predictions, select, now):
+    """Cards on real Slovak lines first, then the untouched rest without the same match and market.
 
     `select(rows)` is the normal model selection, run only for matches the offer prices.
     """
-    stats = {"offer_events": len(offer), "matched_events": 0, "priced": 0, "line_not_qualified": 0}
-    links = match_events(offer, predictions) if offer else {}
-    stats["matched_events"] = len(links)
-    if not links:
+    wanted = {key for key, linked in links.items()
+              if any(event.get("lines") or event.get("double_faults") for event, _ in linked)}
+    stats = {"matched_events": len(wanted), "priced": 0, "line_not_qualified": 0}
+    if not wanted:
         return list(ace_picks), stats
     priced = []
-    for card in select([row for row in predictions if str(row.get("event_id")) in links]):
-        out, offered = price_card(card, links[str(card.get("event_id"))], now)
+    for card in select([row for row in predictions if str(row.get("event_id")) in wanted]):
+        rule = price_double_faults if card.get("market") == "double_faults" else price_card
+        out, offered = rule(card, links[str(card.get("event_id"))], now)
         if out:
             priced.append(out)
         elif offered:
             stats["line_not_qualified"] += 1
     stats["priced"] = len(priced)
-    taken = {str(card["event_id"]) for card in priced}
+    taken = {(card["market"], str(card["event_id"])) for card in priced}
     return priced + [row for row in ace_picks
-                     if row.get("market") != "aces" or str(row.get("event_id")) not in taken], stats
+                     if (row.get("market"), str(row.get("event_id"))) not in taken], stats
+
+
+def offer_totals(links, available, lines_by_event):
+    """Let the normal sets/games selection see the Slovak lines."""
+    for event_id, linked in links.items():
+        for metric in ("games", "sets"):
+            lines = {row["line"] for event, _ in linked for row in event.get(metric) or [] if "over" in row and "under" in row}
+            if lines:
+                available.setdefault(event_id, set()).add(metric)
+                known = lines_by_event.setdefault(event_id, {})
+                known[metric] = sorted(lines | set(known.get(metric) or []))
+
+
+def price_totals(sg_picks, links, now):
+    """Sets and games: the model's own side on a Slovak line, best Slovak price."""
+    from tbt.services.projection_odds import _attach_sg
+    from tbt.services.sg_selection import slovak_only
+    rows, priced = [], 0
+    for card in sg_picks:
+        metric, found = card.get("market"), []
+        if metric in ("games", "sets") and _open(card, now):
+            for event, _ in links.get(str(card.get("event_id")), ()):
+                lines = event.get(metric) or []
+                out, ok, _ = _attach_sg(card, _payload(f"Total {metric.title()}", lines), event["captured_at"], PROVIDER_ID)
+                if ok and out["odds"] >= 1.5:
+                    side = out["selection_id"].split(":")[1]
+                    found.append(_quote(out, event, odds_market_id=_market_id(lines, {**out, "side": side})))
+        priced += bool(found)
+        best = max(found, key=lambda row: row["odds"]) if found else card
+        if found and best.get("shadow_only") and slovak_only(metric):
+            best.pop("shadow_only")
+        rows.append(best)
+    return rows, {"priced": priced}
+
+
+def price_most_aces(cards, links, now):
+    """The model's player on the real three-way market instead of BlinQ's own price."""
+    rows, priced, low = [], 0, 0
+    for card in cards:
+        slot, found = _slot(card), []
+        if card.get("market") == "most_aces" and card.get("odds") is None and slot is not None and _open(card, now):
+            for event, order in links.get(str(card.get("event_id")), ()):
+                if event.get("most"):
+                    book_slot = next(book for book, model in order.items() if model == slot)
+                    found.append(_quote(card, event, odds=event["most"][str(book_slot)],
+                                        odds_market_id=event["most"]["market_id"], odds_market_name=MOST_ACES_NAME,
+                                        odds_contract_version=MOST_ACES_CONTRACT, price_basis=None))
+        best = max(found, key=lambda row: row["odds"]) if found else None
+        if best and best["odds"] < 1.5:
+            low += 1  # the real price is under the owner's minimum, so BlinQ's own price would mislead
+            continue
+        priced += bool(best)
+        rows.append(best or card)
+    return rows, {"priced": priced, "below_minimum_odds": low}
 
 
 def verified_contract(row):
@@ -297,7 +420,7 @@ def main():
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts only
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
-            out.write("### Slovenské hranice na esá\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1) + "\n```\n")
+            out.write("### Slovenské kurzy a hranice\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1) + "\n```\n")
     if result["status"] == "ok" and all(row["status"] != "ok" for row in result["books"].values()):
         raise SystemExit("No Slovak bookmaker could be read")
 

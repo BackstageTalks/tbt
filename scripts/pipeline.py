@@ -58,6 +58,7 @@ from tbt.services.publication import (
 from tbt.services.ace_selection import select_ace_picks, select_ace_winner_picks
 from tbt.services.most_aces_pricing import freeze_most_aces_price
 from ace_working_odds import eligible_local_ace_projection, verified_ace_odds, local_player_aces_ou
+from pulse_sk_offer import verified_contract
 from propline_evening_quotes import (
     load_evening_report as load_propline_evening_report,
     attach_prices as attach_propline_evening_prices,
@@ -2684,6 +2685,18 @@ def main():
         projection_pool_per_market = (
             max(30, min(200, projection_odds_cap)) if projection_odds_cap else 10
         )
+        # Real Slovak lines (owner 2026-12-19) from the stored offer; no provider call.
+        sk_links, sk_report = {}, {}
+        sk_now = datetime.now(timezone.utc)
+        try:
+            from pulse_sk_offer import load_offer, match_events, offer_totals
+            from tennis_state import State
+            sk_links = match_events(load_offer(State("pulse-sk"), sk_now), predictions)
+            if projection_odds_cap:
+                offer_totals(sk_links, available_projection_markets, bookmaker_lines_by_event)
+        except Exception as exc:
+            sk_links, sk_report = {}, {"status": "unavailable:" + type(exc).__name__}
+        sk_report["matched_events"] = len(sk_links)
         tier_sg = []
         sg_picks, sg_report = select_sg_picks(
             matches, predictions, now=selection_now, tier_pool=tier_sg,
@@ -2740,6 +2753,14 @@ def main():
             projection_odds_report["discovery"] = projection_discovery_report
             sg_shadow_only = [row for row in sg_picks if row.get("shadow_only")]
             sg_picks = [row for row in sg_picks if not row.get("shadow_only")]
+        if sk_links:
+            try:
+                from pulse_sk_offer import price_totals
+                rows, sk_report["sets_games"] = price_totals(sg_picks + sg_shadow_only, sk_links, sk_now)
+                sg_shadow_only = [row for row in rows if row.get("shadow_only")]
+                sg_picks = [row for row in rows if not row.get("shadow_only")]
+            except Exception as exc:
+                sk_report["sets_games"] = {"status": "unavailable:" + type(exc).__name__}
         if (tier_projections or tier_sg) and _optional_allowed("offer_shadow"):
             # Strictly cache-only. The public selector and its quota are untouched.
             try:
@@ -2806,22 +2827,21 @@ def main():
                     "source_status": "unavailable:" + type(exc).__name__, "matched_aces": 0,
                 }
                 fortuna_attachment_report = {"source_status": "unavailable"}
-        # Real Slovak lines (owner 2026-12-19): the model reads the stored offer,
-        # projects exactly those matches and takes a line it can back. No provider call.
-        try:
-            from pulse_sk_offer import apply_offer, load_offer
-            from tennis_state import State
-            sk_now = datetime.now(timezone.utc)
-            ace_picks, sk_stats = apply_offer(
-                ace_picks, load_offer(State("pulse-sk"), sk_now), predictions,
-                lambda rows: [row for row in select_ace_picks(
-                    matches, rows, now=selection_now, per_market_limit=20, total_limit=40, target_count=20,
-                    allow_local_aces_fallback=True)[0] if row.get("market") == "aces"],
-                sk_now)
-        except Exception as exc:
-            sk_stats = {"status": "unavailable:" + type(exc).__name__}
-        projection_odds_report["sk_aces_offer"] = sk_stats
-        print(json.dumps({"sk_aces_offer": sk_stats}), flush=True)
+        # The model projects exactly the matches with a Slovak line and takes a line it can back.
+        if sk_links:
+            try:
+                from pulse_sk_offer import apply_offer, price_most_aces
+                ace_picks, sk_report["aces_double_faults"] = apply_offer(
+                    ace_picks, sk_links, predictions,
+                    lambda rows: select_ace_picks(
+                        matches, rows, now=selection_now, per_market_limit=20, total_limit=40, target_count=20,
+                        allow_local_aces_fallback=True)[0],
+                    sk_now)
+                ace_winner_picks, sk_report["most_aces"] = price_most_aces(ace_winner_picks, sk_links, sk_now)
+            except Exception as exc:
+                sk_report["aces_double_faults"] = {"status": "unavailable:" + type(exc).__name__}
+        projection_odds_report["sk_offer"] = sk_report
+        print(json.dumps({"sk_offer": sk_report}), flush=True)
         # Owner-approved research only. Model probability/EV is attached to
         # archived N+ bookmaker quotes in the EXISTING private shadow release;
         # production ESÁ/O-U selector, published feed and KPI never see it.
@@ -2893,6 +2913,8 @@ def main():
                             )
                             or (market == "aces" and (source, provider) in (("fortuna_sk", 4), ("pulse_sk", 5))
                                 and verified_ace_odds(row) is not None)
+                            or (market == "double_faults" and (source, provider) == ("pulse_sk", 5)
+                                and verified_contract(row))
                         )
                     )
                 )
