@@ -211,7 +211,7 @@ def test_quality_closed_windows(table):
     assert audit(close, "prop")["basis"] == "http"
     assert audit(close, "prop")["samples"] == 3
     assert audit(close, "tdbBT")["grade"] is None
-    assert audit(close + timedelta(hours=72), "pro")["grade"] is None
+    assert audit(close + timedelta(hours=24), "pro")["grade"] is None
 
 
 def test_quota_accounts(table, tmp_path, monkeypatch):
@@ -289,3 +289,23 @@ def test_matchstat_timeout_replaces_previous_zero_only_for_l(table, tmp_path, mo
     assert pools["matchstatM"]["left"] == 0
     with pytest.raises(ValueError):
         q.accept({"matchstatL": dict(failed, left=0)}, NOW)
+
+
+def test_daily_audit_replaces_the_grade_until_it_is_two_days_old(table):
+    end = int(NOW.timestamp())
+    blank = dict.fromkeys(q.AUDIT_FIELDS)
+    pools = {"pro": dict(blank, calls=11534, nonempty=7482, fields=219674, ready=117),
+             "matchstat": dict(blank, calls=50, shared_fields=33480)}
+    sample = dict(at=end + 660, start=end - 86400, end=end, pools=pools)
+    later = NOW + timedelta(minutes=11)
+    q.accept({"audit": sample}, later)
+    shown = {p["id"]: p["audit"] for p in q.report(later)["pools"]}
+    assert (shown["pro"]["basis"], shown["pro"]["grade"], shown["pro"]["ready"]) == ("daily", "C", 117)
+    assert shown["matchstat"]["shared_fields"] == 33480 and shown["matchstat"]["grade"] is None
+    assert shown["ash"]["basis"] is None
+    old = {p["id"]: p["audit"] for p in q.report(NOW + timedelta(days=2, minutes=1))["pools"]}
+    assert old["pro"]["basis"] != "daily"
+    for bad in (dict(sample, pools={"other": pools["pro"]}), dict(sample, end=end + 5000),
+                dict(sample, pools={"pro": dict(pools["pro"], nonempty=20000)})):
+        with pytest.raises(ValueError):
+            q.accept({"audit": bad}, later)

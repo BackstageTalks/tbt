@@ -138,7 +138,7 @@ def configure(pool, body, actor, now):
     return dict(version=version, period=preview)
 
 
-AUDIT_SECONDS = 72 * 3600
+AUDIT_SECONDS = 24 * 3600
 
 
 def _accumulate(old, sample):
@@ -165,7 +165,43 @@ def _accumulate(old, sample):
     return json.dumps({k: v for k, v in buckets.items() if int(k) >= slot - 2})
 
 
+AUDIT_FIELDS = ("calls", "nonempty", "fields", "ready", "shared_fields")
+
+
+def check_audit(audit):
+    """Counts of one closed TennisAPI quota day, per key. None = not measured."""
+    if (not isinstance(audit, dict) or set(audit) != {"at", "start", "end", "pools"}
+            or not all(type(audit[k]) is int for k in ("at", "start", "end"))
+            or not audit["start"] < audit["end"] <= audit["at"]
+            or audit["end"] - audit["start"] > 86400
+            or not isinstance(audit["pools"], dict) or not audit["pools"].keys() <= POOLS.keys()):
+        raise ValueError
+    for row in audit["pools"].values():
+        if (not isinstance(row, dict) or set(row) != set(AUDIT_FIELDS)
+                or any(v is not None and (type(v) is not int or not 0 <= v <= 10**10) for v in row.values())
+                or (row["nonempty"] or 0) > (row["calls"] or 0)):
+            raise ValueError
+
+
+def _daily_audit(rows, pool, now):
+    audit = json.loads(rows.get("last-audit", {}).get("sample", "null"))
+    row = (audit or {}).get("pools", {}).get(pool)
+    if not row or now.timestamp() - audit["end"] > 2 * 86400:
+        return None
+    calls, nonempty = row["calls"], row["nonempty"]
+    grade = None
+    if nonempty is not None and (calls or 0) >= 3:
+        ratio = nonempty / calls
+        grade = "A" if ratio >= .9 else "B" if ratio >= .75 else "C" if ratio >= .5 else "D" if nonempty else "F"
+    return dict(row, start=datetime.fromtimestamp(audit["start"], UTC).isoformat(),
+                end=datetime.fromtimestamp(audit["end"], UTC).isoformat(),
+                basis="daily", grade=grade, samples=0, success=None)
+
+
 def _audit(rows, pool, now):
+    daily = _daily_audit(rows, "matchstat" if pool == "matchstatMain" else pool, now)
+    if daily:
+        return daily
     # Closed intervals only. Never count the hourly gain and its requests twice.
     slot = int(now.timestamp()) // AUDIT_SECONDS - 1
     def bucket(key):
@@ -204,11 +240,13 @@ def accept(samples, now):
     if len(normalized) != len(samples):
         raise ValueError
     samples = normalized
-    if not samples.keys() <= POOLS.keys() | {"gain", "matchstatMain"}:
+    if not samples.keys() <= POOLS.keys() | {"gain", "audit", "matchstatMain"}:
         raise ValueError
     table = _table(UI_TABLE)
     for pool, sample in samples.items():
-        if pool == "gain":
+        if pool == "audit":
+            check_audit(sample)
+        elif pool == "gain":
             if (not isinstance(sample, dict) or set(sample) != {"at", "fields", "calls", "nonempty"}
                     or not all(type(sample[k]) is int and 0 <= sample[k] <= 10**10 for k in ("at","fields","calls"))
                     or not sample["calls"] or (sample["nonempty"] is not None and
@@ -229,7 +267,8 @@ def accept(samples, now):
                 for reading in (previous, sample):
                     if 200 <= (reading.get("status") or 0) < 300 and reading.get("left") is not None:
                         confirmed = reading["at"]
-                write(table, key, old, sample=json.dumps(sample), buckets=_accumulate(old, sample),
+                write(table, key, old, sample=json.dumps(sample),
+                      buckets="{}" if pool == "audit" else _accumulate(old, sample),
                       confirmed=confirmed)
                 break
             except Conflict:

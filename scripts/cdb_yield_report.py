@@ -1,23 +1,22 @@
-"""What each API really added to the CDB on one Bratislava day, and what stopped working.
+"""What each API really added to the CDB on one TennisAPI quota day, and what stopped working.
 
 Reads only: run status in this repository plus the private evidence that the writers
 already archive in tbt-data. No provider calls and no CDB access. Output holds counts
-only. A run ends red when a problem is new since the day before; on Mondays it lists all.
+only. A run ends red when a problem is new since the day before; the Sunday report lists all.
 """
 import argparse
 import base64
 from collections import Counter
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import os
 import re
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-from zoneinfo import ZoneInfo
 
+from tbt.providers.quota_clock import PROVIDER_RESET_UTC, provider_day_start
 from tennis_state import REPO as DATA, State
 
-ZONE = ZoneInfo("Europe/Bratislava")
 CODE = os.getenv("GITHUB_REPOSITORY", "BackstageTalks/tbt")
 ARCHIVE = "research/cdb-yield"
 # Every API that has a daily job of its own: (name, workflow file).
@@ -47,8 +46,13 @@ def api(path, token, *, raw=False, body=None):
 
 
 def bounds(day):
-    start = datetime.combine(day, time(), ZONE)
-    return start.astimezone(timezone.utc), datetime.combine(day + timedelta(days=1), time(), ZONE).astimezone(timezone.utc)
+    """The quota day that ends with the TennisAPI reset on `day` (UTC)."""
+    end = datetime.combine(day, PROVIDER_RESET_UTC, timezone.utc)
+    return end - timedelta(days=1), end
+
+
+def last_closed(now):
+    return provider_day_start(now).date()
 
 
 def day_runs(day):
@@ -167,6 +171,59 @@ def build(day, runs, fills, staged, raws, nightly, tda):
     return {"schema": 1, "day": day.isoformat(), "providers": table, "problems": sorted(problems)}
 
 
+def usage(day):
+    """[HTTP attempts, answers with data] of TennisAPI from the archived per-job ledger."""
+    from api_usage_report import PrivateArchive, aggregate
+    archive = PrivateArchive()
+    archive.initialize()
+    name = bounds(day)[0].date().isoformat()  # the ledger names a day by its start
+    rows, shards = archive.load_day(name)
+    rows = [row for row in rows if row["provider"] == "tennisapi1"]
+    if not shards or not rows:
+        return None
+    totals = aggregate(rows, name)
+    data = len({row["id"] for row in rows if not row["cache_hit"] and row["outcome"] in ("data", "unchanged")})
+    return [totals["paid_attempts"], data]
+
+
+def admin_audit(report, attempts, raws, nightly, tda, now):
+    """Per-key counts for the Admin cards. None = not measured."""
+    day = date.fromisoformat(report["day"])
+    start, end = bounds(day)
+    table, pools = report["providers"], {}
+
+    def put(pool, calls, nonempty=None, fields=None, ready=None, shared=None):
+        pools[pool] = dict(calls=calls, nonempty=nonempty, fields=fields, ready=ready, shared_fields=shared)
+
+    gain = table.get("TennisAPI dopĺňanie") or {}
+    if attempts:
+        put("pro", *attempts, gain.get("fields", 0), gain.get("ready", 0))
+    calls = Counter()
+    for raw in raws:
+        for key, state in (raw.get("keys") or {}).items():
+            calls["matchstat" + ("" if key == "primary" else key)] += int(state.get("requests") or 0)
+    for pool, count in calls.items():
+        put(pool, count, shared=table.get("Matchstat", {}).get("fields", 0))
+    for days in (nightly, tda):
+        for name, row in (((days or {}).get(report["day"]) or {}).get("report") or {}).items():
+            if row.get("not_configured"):
+                continue
+            provider, _, slot = name.partition(":") if ":" in name else ("tdb", "", name.removeprefix("TDA").lstrip("_"))
+            count = int(row.get("calls") or 0)
+            filled = int(row.get("http_200") or 0) - int(row.get("empty_responses") or 0) if "http_200" in row else None
+            put(provider + ("" if slot == "main" else slot), count, filled, 0)  # archive only, never written
+    return {"at": int(now.timestamp()), "start": int(start.timestamp()), "end": int(end.timestamp()), "pools": pools}
+
+
+def publish(audit):
+    request = Request(os.environ["BLINQ_BASE_URL"].rstrip("/") + "/api/v1/internal/quota-samples", method="POST",
+                      data=json.dumps({"audit": audit}, separators=(",", ":")).encode(),
+                      headers={"X-Blinq-Worker-Token": os.environ["QUOTA_TOKEN"], "Content-Type": "application/json"})
+    with build_opener().open(request, timeout=20) as response:
+        if json.load(response).get("ok") is not True:
+            raise RuntimeError("Admin audit rejected")
+
+
 def show(value):
     return "–" if value is None else f"{value:,}".replace(",", " ")
 
@@ -196,12 +253,13 @@ def staged_provider(tag):
 
 
 def previous(day):
+    """Problems of an archived day, None when that day has no report."""
     try:
         item = api(f"{DATA}/contents/{ARCHIVE}/{day}.json", "TBT_DATA_GH_TOKEN")
         return set(json.loads(base64.b64decode(item["content"]))["problems"])
     except HTTPError as error:
         if error.code == 404:
-            return set()
+            return None
         raise
 
 
@@ -221,8 +279,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--day", default="")
     parser.add_argument("--no-archive", action="store_true")
+    parser.add_argument("--if-missing", action="store_true", help="do nothing when the day is already reported")
     args = parser.parse_args()
-    day = date.fromisoformat(args.day) if args.day else datetime.now(ZONE).date() - timedelta(days=1)
+    day = date.fromisoformat(args.day) if args.day else last_closed(datetime.now(timezone.utc))
+    if args.if_missing and previous(day) is not None:
+        print(f"{day}: already reported")
+        return
     nightly, tda = State("nightly").data.get("days"), State("tda").data.get("days")  # also proves the repo is private
     fills, staged, raws = [], [], []
     for release in day_releases(day):
@@ -235,10 +297,16 @@ def main():
             raws.append(asset(release, "report.json"))
     report = build(day, day_runs(day), fills, staged, raws, nightly, tda)
     fresh = set(report["problems"])
-    if day.weekday() != 6:  # Monday's run covers Sunday and repeats everything still open.
-        fresh -= previous(day - timedelta(days=1))
+    if day.weekday() != 6:  # The Sunday report repeats everything still open.
+        fresh -= previous(day - timedelta(days=1)) or set()
     if not args.no_archive:
         archive(report)
+        if day == last_closed(datetime.now(timezone.utc)):
+            try:
+                publish(admin_audit(report, usage(day), raws, nightly, tda, datetime.now(timezone.utc)))
+            except Exception as error:  # The report stays valid; say that the card did not update.
+                fresh.add("Admin: kvalita čerpania sa neaktualizovala")
+                print("Admin audit:", type(error).__name__)
     text = render(report, fresh)
     print(text)
     if os.getenv("GITHUB_STEP_SUMMARY"):

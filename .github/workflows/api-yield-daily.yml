@@ -1,5 +1,7 @@
 name: "BlinQ – denný prínos API a alerty"
-# Yesterday's verified CDB gain per API. Red = a new problem (missing run, no success, stopped key).
+# Verified CDB gain per API for the TennisAPI quota day that has just closed (reset 22:09 UTC).
+# The external cron starts it after the reset (22:20 UTC = 23:20 winter time). The schedule
+# below only catches a missed cron. Red = a new problem (missing run, no success, stopped key).
 on:
   schedule:
     - cron: '23 5 * * *'
@@ -7,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       day:
-        description: Bratislava day YYYY-MM-DD (empty = yesterday)
+        description: Date of the closing reset YYYY-MM-DD (empty = last closed day)
         default: ''
 permissions:
   contents: read
@@ -24,8 +26,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python scripts/cdb_yield_report.py --day "$DAY"
+      - run: python scripts/cdb_yield_report.py --day "$DAY" ${{ github.event_name == 'schedule' && '--if-missing' || '' }}
         env:
+          PYTHONPATH: api:scripts
+          BLINQ_BASE_URL: https://agreeable-sky-011a7fe10.7.azurestaticapps.net
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           DAY: ${{ inputs.day }}
           GITHUB_TOKEN: ${{ github.token }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}

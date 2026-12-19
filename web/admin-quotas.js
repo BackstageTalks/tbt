@@ -33,7 +33,7 @@ blinq-quotas time{font-weight:700;color:#9be9ac;font-variant-numeric:tabular-num
 </style>
 <div class="q-top"><strong>API · Čerpanie kvót</strong><button class="btn" type="button">Obnoviť údaje</button></div>
 <small>Aktualizácia každých 60 s · Nastavenie obnovy slúži iba na prehľad. Počítadlá a limity ostávajú bez zmeny.</small>
-<details><summary>Ako čítať známky za 72 hodín</summary>Prínos pre CDB meriame počtom nových hodnôt na volanie. A od 1, B od 0,5, C od 0,1, D nad 0, F pri nule. Pri odpovediach a HTTP vzorkách sú hranice 90 %, 75 %, 50 %, nad 0 % a 0 %. Tieto známky nepreukazujú zápis do CDB. Na známku treba aspoň tri volania alebo vzorky.</details>
+<details><summary>Ako čítať kvalitu za 24 hodín</summary>Audit beží raz denne po obnove TennisAPI a hodnotí práve skončený deň kvóty pre všetky API. Známka hovorí, koľko volaní vrátilo údaje: A od 90 %, B od 75 %, C od 50 %, D nad 0 %, F pri nule. Nové hodnoty v CDB sú overené spätným čítaním po zápise. Nové zápasy pre model sú tie, ktoré po doplnení majú všetky potrebné štatistiky. Kým audit nepríde, vidíte známku za posledný uzavretý deň UTC; tam sa pri TennisAPI známkuje počet nových hodnôt na volanie (A od 1, B od 0,5, C od 0,1).</details>
 <div role="status">Načítavam údaje…</div><div class="q-list"></div>`;
 const formHtml = `
 <div class="q-summary"></div>
@@ -47,7 +47,8 @@ const formHtml = `
 <button class="btn btn-primary" type="submit">Uložiť</button>
 </div>
 <div class="q-preview"></div><div role="status" class="q-note"></div>
-</form>`;
+</form>
+<div class="q-quality"></div>`;
 
 function fields(form){
   const {kind,day,time,zone}=form.elements;
@@ -81,14 +82,15 @@ function renderAudit(box,a){
   const line=document.createElement('div');
   const period=document.createElement('small');
   area.append(heading,line,period);
-  box.append(area);
-  heading.textContent='Kvalita zberu · bez hodnotenia';
+  box.replaceChildren(area);
+  const daily=a?.basis==='daily';
+  heading.textContent='Kvalita čerpania · '+(daily?'24 h':'bez hodnotenia');
   if(!a || !Number.isFinite(Date.parse(a.end))){
     line.textContent='Čakáme na prvý audit.';
     return;
   }
   const cdb=a.basis==='cdb', http=a.basis==='http';
-  const label=cdb?'Prínos pre CDB':http?'Úspešnosť HTTP':'Neprázdne odpovede';
+  const label=daily?'Kvalita čerpania · 24 h':cdb?'Prínos pre CDB':http?'Úspešnosť HTTP':'Neprázdne odpovede';
   if(a.grade){
     heading.textContent=label+' · '+a.grade;
     heading.style.color=['A','B'].includes(a.grade)?'#9be9ac':'#ffd084';
@@ -98,7 +100,9 @@ function renderAudit(box,a){
   if(a.fields!=null)parts.push(format(a.fields)+' nových hodnôt v CDB');
   if(a.nonempty!=null)parts.push(format(a.nonempty)+' neprázdnych odpovedí');
   if(http)parts.push('Úspešné vzorky HTTP '+format(a.success)+' z '+format(a.samples));
-  if(!cdb && parts.length)parts.push('prínos pre CDB neoverený');
+  if(a.ready!=null)parts.push(format(a.ready)+' nových zápasov pre model');
+  if(a.shared_fields!=null)parts.push('všetky kľúče spolu '+format(a.shared_fields)+' nových hodnôt v CDB');
+  if(!cdb && a.fields==null && a.shared_fields==null && parts.length)parts.push('prínos pre CDB neoverený');
   line.textContent=parts.join(' · ') || 'Za toto obdobie chýbajú merania.';
   period.textContent=stamp(a.start,'Europe/Bratislava')+' – '+stamp(a.end,'Europe/Bratislava')+' · Bratislava';
 }
@@ -130,7 +134,7 @@ function summary(card,p){
   else if(p.reset)box.querySelector('.q-period').textContent='Obnova podľa hlavičky · '+clocks(p.reset);
   else if(p.period)box.querySelector('.q-period').textContent='Nastavené obdobie · '+stamp(p.period.start)+' – '+stamp(p.period.end)+' UTC';
   if(p.policy)box.querySelector('.q-guard').textContent=p.policy;
-  renderAudit(box,p.audit);
+  renderAudit(card.querySelector('.q-quality'),p.audit);
   if(p.efficiency){
     const detail=document.createElement('details'), title=document.createElement('summary');
     title.textContent='Efektivita API';
