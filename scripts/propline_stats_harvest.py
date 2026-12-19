@@ -190,7 +190,7 @@ class Budget(PropLineClient):
         self.client, self.day, self.probe = client, day, probe
         self.labels = {key: suffix for suffix, key in keys.items()}
         self.left = {k: 1000 for k in keys}
-        self.attempts, self.reported = Counter(), {}
+        self.attempts, self.reported, self.outcomes = Counter(), {}, {}
         self.errors = 0
 
     def get(self, path, params):
@@ -222,7 +222,11 @@ class Budget(PropLineClient):
             r = self.client.get(n.API + "/sports/tennis/" + path, params=params,
                                 headers={"X-API-Key": self.key, "Accept": "application/json"})
         except httpx.TransportError:
+            self.outcomes[k] = "transport_unknown"
+            self.reported.pop(k, None)
             return self._error(k)
+        self.outcomes[k] = f"http_{r.status_code}"
+        self.reported.pop(k, None)
         n.observe_quota("prop" + k, r)
         if r.status_code in (401, 403, 429):
             self.left[k] = 0
@@ -412,7 +416,8 @@ def main():
             summary = {"run": run, "cdb_sha": sha, "attempts": dict(b.attempts),
                        "probe_calls": min(PROBE_CALLS, b.calls), "probe_staged_cells": probe_cells,
                        "full_harvest_calls": max(0, b.calls - PROBE_CALLS),
-                       "remaining": b.left, "reported": b.reported, "reason": reason,
+                       "remaining": {k: b.reported.get(k) for k in keys},
+                       "last_outcome": b.outcomes, "local_headroom": b.left, "reported": b.reported, "reason": reason,
                        "candidate_cells": len(seen), "batches": batches,
                        "cdb_writes": 0, "next_step": "propline_nightly_cdb.py publish"}
             _store(f"{base}/summary.json.gz", summary)

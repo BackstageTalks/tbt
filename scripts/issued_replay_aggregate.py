@@ -236,6 +236,8 @@ REPORT_FIELDS = {
     "identity_or_contract","time_or_day_conflict","duplicate_conflict","duplicate_exact",
     "eligible","raw_settled_time_missing",
     "missing_actual_start",
+    "propline_freshness_120s", "T-10", "T-2", "issued", "unknown_start", "not_yet_issued",
+    "no_fresh_evidence", "unverified_contract", "fresh", "ambiguous",
     "method","overall","groups","gaps","archive_inventory","t24",
     "section","tour","odds_band","tier","period","source","top_daily","prime","value","ace",
     "atp","wta","atp_challenger","wta_125","itf","itf_men","itf_women","other",
