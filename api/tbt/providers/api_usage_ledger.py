@@ -184,6 +184,11 @@ def _safe_file(path: Path) -> None:
         raise ValueError("API usage spool must be a private regular file")
 
 
+# Each worker constructs a new UsageSpool. Serialize short local transactions
+# across those instances, leaving cross-process exclusion to SQLite.
+_LOCAL_WRITER = Lock()
+
+
 class UsageSpool:
     """A bounded runner-local ledger; SQLite transactions serialize writers."""
 
@@ -209,12 +214,13 @@ class UsageSpool:
     @contextmanager
     def _connect(self):
         # SQLite's Connection context manager commits but does not close.
-        con = sqlite3.connect(self.path, timeout=1.0)
-        try:
-            with con:
-                yield con
-        finally:
-            con.close()
+        with _LOCAL_WRITER:
+            con = sqlite3.connect(self.path, timeout=5.0)
+            try:
+                with con:
+                    yield con
+            finally:
+                con.close()
 
     @classmethod
     def from_environment(cls):
