@@ -38,3 +38,23 @@ def test_swapped_ambiguous_and_other_matches_are_left_out():
     assert c.compare(ids) == ([], [])
     one_sided = row("tipsport", ("Novak A.", "Kral B."), ("TOTAL_GAMES", "OVER", 20.5, 2.0))
     assert c.compare([base, one_sided]) == ([], [])
+
+
+def test_result_does_not_depend_on_the_order_of_the_books():
+    from itertools import permutations
+    names = ("Novak A.", "Kral B.")
+    nike = row("nike-sk", names, *total(20.5, 1.8, 1.9))
+    first = row("tipsport", names, *total(20.5, 2, 2))
+    second = row("tipsport", names, *total(20.5, 2, 2), start="2026-12-20T12:00:00+00:00")
+    assert all(c.group(list(order)) == [] for order in permutations([nike, first, second]))
+    ids = [nike, dict(first, betradar="1"), dict(row("fortuna-sk", names, *total(20.5, 2, 2)), betradar="2")]
+    assert all(c.group(list(order)) == [] for order in permutations(ids))
+    assert all(len(c.group(list(order))[0]) == 2 for order in permutations([nike, first]))
+
+
+def test_total_without_a_line_is_not_compared_but_a_winner_is():
+    names = ("Novak A.", "Kral B.")
+    winner = (("MATCH_RESULT", "HOME", None, 1.5), ("MATCH_RESULT", "AWAY", None, 2.5))
+    prices, _ = c.compare([row("nike-sk", names, *total(None, 1.8, 1.9), *winner),
+                           row("tipsport", names, *total(None, 2.0, 1.9), *winner)])
+    assert {p["market"] for p in prices} == {"MATCH_RESULT"}

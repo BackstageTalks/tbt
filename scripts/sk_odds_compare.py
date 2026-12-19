@@ -41,14 +41,29 @@ def same_match(a, b):
 
 
 def group(rows):
-    """Matches in the order of the first book; swapped or ambiguous pairs are left out."""
-    groups = []
-    for row in rows:
-        hits = [g for g in groups if row["book"] not in {m["book"] for m in g} and same_match(g[0], row)]
-        if len(hits) > 1 or any(same_match(g[0], row) == -1 for g in hits):
+    """Connected rows form one match only when every pair agrees and no book appears twice.
+
+    Built from the whole collection, so the result never depends on the order of the books.
+    """
+    link = [[same_match(a, b) if a["book"] != b["book"] else 0 for b in rows] for a in rows]
+    groups, seen = [], set()
+    for first in range(len(rows)):
+        if first in seen:
             continue
-        hits[0].append(row) if hits else groups.append([row])
-    return [g for g in groups if len(g) > 1]
+        members, queue = [], [first]
+        seen.add(first)
+        while queue:
+            current = queue.pop()
+            members.append(current)
+            for other, found in enumerate(link[current]):
+                if found and other not in seen:
+                    seen.add(other)
+                    queue.append(other)
+        members.sort()
+        books = {rows[i]["book"] for i in members}
+        if 1 < len(books) == len(members) and all(link[a][b] == 1 for a in members for b in members if a != b):
+            groups.append([rows[i] for i in members])
+    return groups
 
 
 def two_way(row):
@@ -58,7 +73,8 @@ def two_way(row):
         if market in TWO_WAY:
             cells[market, period, line][outcome].append(odds)
     return {key: {side: prices[0] for side, prices in sides.items()} for key, sides in cells.items()
-            if set(sides) in PAIRS and all(len(prices) == 1 for prices in sides.values())}
+            if set(sides) in PAIRS and all(len(prices) == 1 for prices in sides.values())
+            and (key[2] is not None or set(sides) == {"HOME", "AWAY"})}  # a total without its line is no bet
 
 
 def compare(rows):
