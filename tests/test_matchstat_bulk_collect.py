@@ -299,3 +299,15 @@ def test_season_pinned_once_across_midnight():
     wf = pathlib.Path(".github/workflows/matchstat-daily.yml").read_text()
     assert wf.count('season="$(TZ=Europe/Bratislava date +%Y)"') == 1
     assert wf.count('year="$season"') == 2
+
+
+def test_unknown_key_prevents_false_zero_total():
+    from unittest.mock import Mock
+    import pytest
+    a, b = client([]), client([])
+    a.remaining, b.remaining = 0, 3
+    b.http.get = Mock(side_effect=m.httpx.ReadTimeout("timeout"))
+    with pytest.raises(m.Stop):
+        b.get("draws", "/")
+    assert b.remaining is None and b.attempts == 2
+    assert m.KeyPool([("B", a), ("L", b)]).remaining is None

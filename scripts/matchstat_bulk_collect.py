@@ -113,15 +113,17 @@ class Client:
             raise Stop("guard: " + str(exc)[:120]) from None
         except httpx.TimeoutException as exc:
             # Unknown debit. Never cross the reserve or retry without a baseline.
-            if self.remaining is None:
+            previous, self.remaining = self.remaining, None
+            if previous is None or previous - 1 <= self.keep or self.attempts >= self.max:
                 raise Stop("transport_" + type(exc).__name__) from None
-            self.remaining -= 1
             raise Stop("transport_timeout") from None
         except httpx.HTTPError as exc:
+            self.remaining = None
             # Keep everything captured so far; never include the URL or headers.
             raise Stop("transport_" + type(exc).__name__) from None
         raw = resp.headers.get("x-ratelimit-requests-remaining")
         if raw is None or not str(raw).strip().isdigit():
+            self.remaining = None
             raise Stop("provider_remaining_header_missing")
         self.remaining = int(raw)
         if resp.status_code in STOP_STATUSES or 500 <= resp.status_code < 600:
@@ -160,7 +162,7 @@ class KeyPool:
     @property
     def remaining(self):
         known = [c.remaining for _, c in self.clients if c.remaining is not None]
-        return sum(known) if known else None
+        return sum(known) if len(known) == len(self.clients) else None
 
     @property
     def by_endpoint(self):
