@@ -203,8 +203,8 @@ class Account:
     def report(self):
         c = self.c
         bad = self.stop in ("HTTP_401", "HTTP_403", "network", "provider_errors", "quota_unknown")
-        quota = self.stop in ("HTTP_402", "HTTP_429", "quota_reserve") or (not self.cap and not bad)
-        return dict(c, outcome="failure" if bad else "data" if c["usable"] else "unavailable" if self.down else "quota" if quota else "no_new_data",
+        quota = self.stop in ("HTTP_429", "quota_reserve") or (not self.cap and not bad)
+        return dict(c, outcome="refused" if self.stop == "HTTP_402" else "cooldown" if self.stop == "payment_cooldown" else "failure" if bad else "data" if c["usable"] else "unavailable" if self.down else "quota" if quota else "no_new_data",
                     stop=self.stop, calls=c["calls"], usable=c["usable"], candidates=c["candidates"],
                     candidates_per_call=round(c["candidates"] / c["calls"], 2) if c["calls"] else None)
 
@@ -266,7 +266,7 @@ def raptor_matches(acc, rows, today):
         del acc.seen[rid]
     for month in failed:
         work["windows"].pop(month, None)
-    if work.get("listed", 0) >= 1000 and not work.get("with_stats"):
+    if not work["queue"] and work.get("listed", 0) >= 1000 and not work.get("with_stats"):
         # This level carries no statistics at the source: one page a week to notice a change.
         if (today - dt.date.fromisoformat(work.get("probed", "2026-01-01"))).days < 7:
             acc.c["source_has_no_stats"] = 1
@@ -289,7 +289,7 @@ def raptor_matches(acc, rows, today):
 
                 def handle(data, mid=mid, row=row, side=side):
                     stats = data.get("data")
-                    if not isinstance(stats, dict) or str(stats.get("match_id", mid)) != mid:
+                    if not isinstance(stats, dict) or str(stats.get("match_id")) != mid:
                         acc.c["wrong_or_empty_stats"] += 1
                         return
                     new = 0
@@ -409,11 +409,73 @@ def raptor_list(acc, today, path, circuit):
 
 # ---- API.SH ------------------------------------------------------------------
 
+def strict_history(payload, pid, index, evidence, conflicts, counts):
+    """Audit per match. A conflicting duplicate vetoes the entire match."""
+    from apish_cdb_pilot import derive
+    player = full((payload.get("player") or {}).get("name"))
+    if not player:
+        return
+    for m in payload["matches"]:
+        counts["listed"] += 1
+        if not isinstance(m, dict) or m.get("result") not in ("win", "loss"):
+            continue
+        me, them = m.get("stats"), m.get("opponent_stats")
+        mine = derive(me, them)
+        if not mine:
+            continue
+        try:
+            day = dt.date.fromisoformat(str(m.get("date"))[:10])
+        except ValueError:
+            continue
+        tokens = str(m.get("score") or "").split()
+        if not 2 <= len(tokens) <= 5 or not all(re.fullmatch(r"[0-7]-[0-7](?:\(\d+\))?", t) for t in tokens):
+            continue
+        sets = [(int(t[0]), int(t[2])) for t in tokens]
+        if any(sorted(pair) not in ([0,6],[1,6],[2,6],[3,6],[4,6],[5,7],[6,7]) for pair in sets):
+            continue
+        wins = sum(a > b for a,b in sets)
+        if wins not in (2,3) or wins <= len(sets)/2 or sets[-1][0] < sets[-1][1]:
+            continue
+        opponent = full((m.get("opponent") or {}).get("name"))
+        if not opponent or player == opponent:
+            continue
+        hits = []
+        for r in index.get(pid, ()):
+            if not -3 <= (r["day"] - day).days <= 16:
+                continue
+            i = 1 if r["p"][0][0] == pid else 2
+            if (full(r["p"][i-1][1]), full(r["p"][2-i][1])) != (player, opponent):
+                continue
+            w = i if m["result"] == "win" else 3-i
+            st = r["st"]
+            if r["p"][0][0] == r["p"][1][0] or r["winner"] != r["p"][w-1][0]:
+                continue
+            if st.get("total_sets") != len(sets):
+                continue
+            if all(st.get(f"p{j}_set{n}_games") == games for n,pair in enumerate(sets,1)
+                   for j,games in zip((w,3-w),pair)):
+                hits.append((r,i))
+        if len(hits) != 1:
+            continue
+        r,i = hits[0]
+        mid, st = r["id"], r["st"]
+        values = {f"p{j}_{k}": v for j,d in ((i,mine),(3-i,derive(them,me))) for k,v in d.items()}
+        if mid in evidence:
+            counts["duplicate"] += 1
+            if evidence[mid][0] != values:
+                conflicts.add(mid)
+        if any(st.get(k) is not None and abs(st[k]-v) > 1e-8 for k,v in values.items()):
+            conflicts.add(mid)
+        evidence[mid] = (values, sum(st.get(k) is None for k in values))
+
+
+
+
 def ash_history(acc, rows, tour):
     """Match history for the players with most CDB gaps, 500 per page."""
-    from apish_cdb_pilot import choose, pair as count_fills
+    from apish_cdb_pilot import choose
     rows = [r for r in rows if r["tour"] == tour]
-    index, used, fills = defaultdict(list), set(), defaultdict(Counter)
+    index, evidence, conflicts = defaultdict(list), {}, set()
     for r in rows:
         for pid, _ in r["p"]:
             index[pid].append(r)
@@ -428,14 +490,15 @@ def ash_history(acc, rows, tour):
             if not isinstance(data.get("matches"), list):
                 acc.c["bad_list"] += 1
                 return
-            c = Counter()
-            count_fills(data, pid, name, index, used, c, fills)
-            acc.c["listed"] += c["rows"]
-            acc.c["usable"] += c["paired"]
-            acc.c["candidates"] += c["new_values"]
-            acc.c["conflicts"] += c["value_conflict"]
+            if not full(name) or full(name) != full((data.get("player") or {}).get("name")):
+                acc.c["wrong_player"] += 1
+                return
+            strict_history(data, pid, index, evidence, conflicts, acc.c)
+            acc.c["usable"] = len(evidence) - len(conflicts)
+            acc.c["candidates"] = sum(n for mid, (_,n) in evidence.items() if mid not in conflicts)
+            acc.c["conflicts"] = len(conflicts)
             nxt = data.get("next_offset")
-            if type(nxt) is int and nxt > offset and data["matches"] and not c["wrong_player"]:
+            if type(nxt) is int and nxt > offset and data["matches"] :
                 more[pid] = [name, nxt]
         return f"history/{tour}/{pid}/{offset}", "matches", params, handle
 
@@ -500,8 +563,14 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
     report = {}
     for provider, slot in plan:
         acc = Account(state, provider, slot, caps[f"{provider}:{slot}"], get, clock, f"{day}-{run_id}", pause)
+        # Do not repeat yesterday's payment refusal on each daily schedule.
+        refused = max((key for key, entry in state.data["days"].items()
+                       if key < day and entry.get("report", {}).get(acc.name, {}).get("stop") == "HTTP_402"),
+                      default=None)
         try:
-            if provider == "ash":
+            if refused and (today - dt.date.fromisoformat(refused)).days < 7:
+                acc.stop = "payment_cooldown"
+            elif provider == "ash":
                 ash(acc, rows, today, have)
             elif slot in SEGMENTS:
                 raptor_matches(acc, rows, today)

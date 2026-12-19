@@ -313,3 +313,17 @@ def test_raptor_goes_through_guarded_adapter(monkeypatch):
         get()
     assert len(sent) == 5 and sent[0] == "https://tennisraptor-data-api.p.rapidapi.com/matches?limit=100"
     tc.raptor_get.__defaults__[0].clear()
+
+
+def test_payment_refusal_is_not_exhaustion_and_is_not_repeated_daily():
+    files, attempts = {}, []
+    def refused(*args):
+        attempts.append(args[:2])
+        raise tc.Stop("HTTP_402")
+    for day, expected in [(0, "refused"), (1, "cooldown"), (6, "cooldown"), (7, "refused")]:
+        result = tc.run(fake_state("nightly", files)[0], [], [], refused,
+                        lambda: NOW + dt.timedelta(days=day), ash_accounts=["BT"])
+        report = result["accounts"]["ash:BT"]
+        assert report["outcome"] == expected
+        assert report["calls"] == int(expected == "refused")
+    assert attempts == [("ash", "BT")] * 2
