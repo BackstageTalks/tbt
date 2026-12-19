@@ -71,7 +71,7 @@ def sections(book, events, captured):
                       and (odds := _number(choice.get("odds"))) is not None and 1.01 <= odds <= 100]
             if prices:
                 out[section].append({"book": book, "event_id": str(event["eventId"]), "players": names,
-                                     "league": event.get("league"), "scheduled_at": start.isoformat(),
+                                     "league": event.get("league"), "betradar": event.get("betradarId"), "scheduled_at": start.isoformat(),
                                      "updated_at": event.get("updatedAt"), "prices": prices})
     return out
 
@@ -173,10 +173,16 @@ def collect(state, now, get=fetch, pause=time.sleep):
     state.save()
     result = {"status": "ok", "calls": calls, "used_this_month": used + calls, "books": report,
               "matches_by_section": {name: len(matches) for name, matches in markets.items()}}
+    from sk_odds_compare import compare
+    compared = {name: compare(matches) for name, matches in markets.items()}
+    result["compared"] = {name: {"same_bets": len(prices), "different_main_lines": len(lines)}
+                          for name, (prices, lines) in compared.items()}
     try:
         state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
                       {"schema": 1, "captured_at": now.isoformat(),
-                       "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
+                       "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets,
+                       "comparison": {name: {"prices": prices, "lines": lines}
+                                      for name, (prices, lines) in compared.items()}})
     except Exception as error:  # The aces offer for the model is already saved.
         result["archive"] = type(error).__name__
     return result
