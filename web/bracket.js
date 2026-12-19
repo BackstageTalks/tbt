@@ -208,8 +208,7 @@
       selectedTournament = tournaments[index].id;
       selectedDraw = '';
       view.position = null;
-      render(view, tournaments);
-      view.root.querySelector('[aria-selected="true"]')?.focus();
+      render(view, tournaments, true);
     };
     tournaments.forEach((item, index) => {
       const tab = element('button', item.name || copy('Turnaj', 'Tournament'), 'bracket-tournament');
@@ -901,8 +900,11 @@
     (inlineHost || panel).append(button);
   }
 
-  function render(view, tournaments) {
-    const focusKey = view.root.contains(document.activeElement) ? document.activeElement.dataset.bracketFocus : null;
+  function render(view, tournaments, selectingTournament = false) {
+    const oldTabs = view.root.querySelector('.bracket-tournaments');
+    const tabsLeft = oldTabs?.scrollLeft || 0;
+    const focusKey = selectingTournament ? 'tournament-' + selectedTournament :
+      view.root.contains(document.activeElement) ? document.activeElement.dataset.bracketFocus : null;
     const restoreFocus = () => {
       if (focusKey) [...view.root.querySelectorAll('[data-bracket-focus]')]
         .find(node => node.dataset.bracketFocus === focusKey)?.focus({ preventScroll: true });
@@ -922,7 +924,18 @@
     panel.setAttribute('role', 'tabpanel');
     panel.tabIndex = 0;
     panel.dataset.bracketFocus = 'tournament-panel';
-    view.root.append(bracketTabs(view, tournaments, current, panel), panel);
+    const tabs = bracketTabs(view, tournaments, current, panel);
+    view.root.append(tabs, panel);
+    // Keep the clicked tab under the pointer. Only reveal the clipped edge
+    // for keyboard navigation or a partially visible tournament.
+    tabs.scrollLeft = tabsLeft;
+    if (selectingTournament || !oldTabs) {
+      const active = tabs.querySelector('[aria-selected="true"]');
+      const frame = tabs.getBoundingClientRect();
+      const box = active.getBoundingClientRect();
+      if (box.left < frame.left) tabs.scrollLeft -= frame.left - box.left;
+      else if (box.right > frame.right) tabs.scrollLeft += box.right - frame.right;
+    }
     const summary = view.analysisAllowed !== false ? predictionSummary(current.prediction_summary) : null;
     if (summary) panel.append(summary);
     if (view.analysisAllowed !== false) {
