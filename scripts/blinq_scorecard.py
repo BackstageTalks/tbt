@@ -378,9 +378,9 @@ def ace_quote(row, snap):
             and clock(ev.get("scheduled_at")) == scheduled
             and len(player_ids(row)) == 2 and row["selection"] in player_ids(row)
             and ev.get("side") == pub.get("ou_side") and ev.get("line") == line
-            and quote.get("source") in {"rapidapi", "propline", "fortuna_sk"}
+            and quote.get("source") in {"rapidapi", "propline", "fortuna_sk", "pulse_sk"}
             and quote.get("source") == pub.get("odds_source")
-            and pub.get("provider_id") == {"rapidapi": 1, "propline": 2, "fortuna_sk": 4}[quote["source"]]
+            and pub.get("provider_id") == {"rapidapi": 1, "propline": 2, "fortuna_sk": 4, "pulse_sk": 5}[quote["source"]]
             and odds(quote.get("decimal_odds")) is not None
             and 1.50 <= quote["decimal_odds"] <= 100 and quote["decimal_odds"] != 2
             and quote["decimal_odds"] == pub.get("odds")
