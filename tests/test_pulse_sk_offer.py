@@ -7,6 +7,7 @@ import pytest
 
 import pulse_sk_offer as sk
 from ace_working_odds import selected_ace_odds, verified_ace_odds
+from test_admin_quotas import table  # noqa: F401
 from test_fortuna_aces_integration import issued_fixture, priced_fixture
 from tbt.services.ace_ou_evidence import FIELD
 
@@ -85,6 +86,9 @@ class Store:
     def __init__(self, data=None):
         self.data, self.saves = data or {}, []
 
+    def archive(self, name, document):
+        self.pages = {**getattr(self, "pages", {}), name: document}
+
     def save(self):
         self.saves.append(deepcopy(self.data))
 
@@ -102,6 +106,8 @@ def test_collector_books_calls_first_and_keeps_one_run_a_day():
     result = sk.collect(store, NOW, get, pause=lambda _: None)
     assert (result["calls"], store.data["months"]["2026-11"]) == (8, 8)
     assert result["books"]["tipsport"]["status"] == "HTTP_429" and result["books"]["nike-sk"]["lines"] == 1
+    assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
+    assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
     assert sk.load_offer(store, NOW + timedelta(hours=4)) == [] == sk.load_offer(Store(), NOW)
 
@@ -123,3 +129,35 @@ def test_web_accepts_only_named_slovak_books_and_the_key_stays_in_one_workflow()
     assert "source==='pulse_sk'&&id===5" in web
     users = [p.name for p in (root / ".github/workflows").glob("*.yml") if "secrets.PULSE" in p.read_text(encoding="utf-8")]
     assert users == ["pulse-sk-offer.yml"]
+
+
+def test_each_section_gets_its_open_markets_from_the_same_response():
+    closed = market("TOTAL_SETS", line=2.5, isActive=False)
+    found = sk.sections("tipsport", [event(market("TOTAL_GAMES", line=21.5), market("AWAY_DOUBLE_FAULTS", line=3.5), closed),
+                                     event(market("TOTAL_GAMES"), home="A/B")], NOW)
+    assert {name: len(rows) for name, rows in found.items()} == {"esa": 0, "dvojchyby": 1, "sety": 0, "gemy": 1, "vitaz": 0}
+    assert found["gemy"][0]["prices"][0] == ["TOTAL_GAMES", "FULL_TIME", "OVER", 21.5, None, 1.85]
+
+
+def test_failed_archive_keeps_the_offer_for_the_model():
+    store = Store()
+    store.archive = lambda *_: (_ for _ in ()).throw(RuntimeError("storage"))
+    result = sk.collect(store, NOW, lambda book, page: {"events": [event(market())]}, pause=lambda _: None)
+    assert result["archive"] == "RuntimeError" and len(sk.load_offer(store, NOW)) == 4
+
+
+def test_admin_shows_the_monthly_count_until_the_next_month(table):
+    from tbt.services import admin_quotas as q
+    now = datetime(2026, 12, 13, 22, 9, tzinfo=timezone.utc)
+    result = {"calls": 9, "used_this_month": 18, "books": {"nike-sk": {"status": "ok"}, "tipsport": {"status": "HTTP_429"}}}
+    q.accept({"pulse": sk.quota_sample(result, now)}, now)
+
+    def card(at):
+        return next(row for row in q.report(at)["pools"] if row["id"] == "pulse")
+
+    later = card(now + timedelta(hours=10))
+    assert (later["plan"], later["used"], later["left"], later["state"]) == (500, 18, 482, "Posledné meranie")
+    assert later["reset"] == later["period"]["end"] == "2027-01-01T00:00:00+00:00"
+    assert card(datetime(2027, 1, 1, tzinfo=timezone.utc))["state"].startswith("Pred obnovou")
+    broken = sk.quota_sample({**result, "books": {"nike-sk": {"status": "HTTP_401"}}}, now)
+    assert broken["status"] == 401

@@ -126,12 +126,12 @@ function summary(card,p){
   const badge=box.querySelector('span');
   badge.style.color=p.state==='Posledné meranie'?tone:'#ffd084';
   badge.textContent=(percent==null?'':percent>=90?'Kritické · ':percent>=75?'Vysoké · ':'Nízke · ')+p.state;
-  box.querySelector(':scope > small').textContent=p.observed?(p.state.startsWith('Timeout')?'Posledné meranie · ':'Hlavička providera · ')+clocks(p.observed):'Čerpanie zatiaľ neoverené';
+  box.querySelector(':scope > small').textContent=p.observed?(p.state.startsWith('Timeout')?'Posledné meranie · ':p.id==='pulse'?'Počítadlo BlinQ · ':'Hlavička providera · ')+clocks(p.observed):'Čerpanie zatiaľ neoverené';
   if(g){
     box.querySelector('.q-guard').textContent='BlinQ · rezervované '+format(g.global_spent)+' z '+format(g.global_limit)+' · zostáva '+format(g.global_remaining)+' · rezerva '+format(g.reserved_provider_headroom)+' · podlimit ITF '+format(g.itf_spent)+' / '+format(g.itf_daily_limit);
     box.querySelector('.q-period').textContent='Aktívny deň od '+stamp(Date.parse(g.next_reset_utc)-86400000)+' UTC · obnova '+clocks(g.next_reset_utc);
   }else if(p.id==='pro')box.querySelector('.q-guard').textContent='Interný register je nedostupný.';
-  else if(p.reset)box.querySelector('.q-period').textContent='Obnova podľa hlavičky · '+clocks(p.reset);
+  else if(p.reset)box.querySelector('.q-period').textContent=(p.id==='pulse'?'Obnova · ':'Obnova podľa hlavičky · ')+clocks(p.reset);
   else if(p.period)box.querySelector('.q-period').textContent='Nastavené obdobie · '+stamp(p.period.start)+' – '+stamp(p.period.end)+' UTC';
   if(p.policy)box.querySelector('.q-guard').textContent=p.policy;
   renderAudit(card.querySelector('.q-quality'),p.audit);
