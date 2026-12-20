@@ -5,9 +5,14 @@
   "start_url": "/#predictions",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#070707",
+  "background_color": "#031314",
   "theme_color": "#05111f",
   "icons": [
-    {"src": "/assets/blinq_app.webp", "sizes": "512x512", "type": "image/webp", "purpose": "any"}
+    {
+      "src": "/assets/blinq-iq-app.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any"
+    }
   ]
 }

@@ -14,6 +14,7 @@
   <meta property="og:description" content="Tenisové predikcie, štatistiky zápasov a prehľad výsledkov na jednom mieste." />
   <meta name="twitter:card" content="summary" />
   <link rel="icon" href="/assets/blinq_favi.png" type="image/png" />
+  <link rel="icon" href="/assets/blinq_favi.webp" type="image/webp" sizes="64x64" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <script defer src="/blinq-install.js?footer-controls=20261202"></script>
   <link rel="stylesheet" href="/blinq-public-preview.css?v=7360&p=61&preview=2" />
@@ -45,6 +46,25 @@
   <script defer src="/bracket.js?v=7360&p=61&bracket=17&prediction-tracking=20261130&draw-footer=2&ux-polish=20261201"></script>
   <link rel="stylesheet" href="/comparator-glass.css?v=7360&p=61&glass=1">
   <script defer src="/public-locales.js"></script>
+  <style>
+/* BlinQ iQ startup: only the boot overlay, never the sign-in or page skin. */
+body#blinqPremium #bootSplash.boot-splash-iq .boot-tennis-card.boot-tennis-card-source {
+  width: min(185px, 42vw, 35svh) !important;
+  gap: 0 !important;
+}
+body#blinqPremium #bootSplash.boot-splash-iq .boot-tennis-card.boot-tennis-card-source .blinq-loader-media {
+  aspect-ratio: 172 / 220 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  body#blinqPremium #bootSplash.boot-splash-iq {
+    background-image: url("/assets/blinq-boot-portrait.webp") !important;
+    background-attachment: scroll !important;
+  }
+}
+  </style>
 </head>
 <body id="blinqPremium" class="blinq-home" data-web-release="7.3.6">
   <a class="skip-link" href="#mainContent">Preskočiť na obsah</a>
@@ -56,16 +76,15 @@
     <button id="accessHintUpgrade" type="button">Upgrade</button>
   </aside>
 
-  <div id="bootSplash" class="boot-splash boot-splash-tennis" role="status" aria-label="Načítavam BlinQ Intelligence" aria-live="polite">
+  <div id="bootSplash" class="boot-splash boot-splash-tennis boot-splash-iq" role="status" aria-label="Načítavam BlinQ Intelligence" aria-live="polite">
     <div class="boot-tennis-card boot-tennis-card-source">
       <span id="bootEyebrow" class="boot-copy-eyebrow">BLINQ INTELLIGENCE</span>
       <picture class="blinq-loader-media">
-        <source media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?v=7360&p=61" type="image/webp" />
-        <source srcset="/assets/blinq-loader.webp?v=7360&p=61" type="image/webp" />
-        <img src="/assets/blinq-loader.webp?v=7360&p=61" width="704" height="410" alt="" loading="eager" fetchpriority="high" />
+        <source media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-iq-boot-static.webp" type="image/webp" />
+        <source srcset="/assets/blinq-iq-boot.webp" type="image/webp" />
+        <img src="/assets/blinq-iq-boot.webp" width="172" height="220" alt="" loading="eager" fetchpriority="high" />
       </picture>
       <span id="bootStatus" class="boot-copy-status">Načítavam model · dáta · dnešné predikcie</span>
-      <p class="blinq-loader-caption">Načítavam <strong>BlinQ</strong> Intelligence…</p>
     </div>
   </div>
 
