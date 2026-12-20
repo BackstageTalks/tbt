@@ -1,6 +1,6 @@
 name: BlinQ slovenské hranice na esá (PulseScore)
 # External cron owns the time: 04:50 Bratislava before the morning model, optionally once more
-# during the day. One key, 12 calls per run at most, 480 a month. No CDB, no publication.
+# during the day. Ordered credentials, 12 calls per run at most, 480 a month. No CDB, no publication.
 on:
   workflow_dispatch:
 permissions:
@@ -21,6 +21,8 @@ jobs:
         env:
           PYTHONPATH: api:scripts
           PULSE: ${{ secrets.PULSE }}
+          PULSE_BT: ${{ secrets.PULSE_BT }}
+          PULSE_K: ${{ secrets.PULSE_K }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       - name: Publish the private Admin quota sample
         if: always()
