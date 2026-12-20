@@ -96,13 +96,13 @@ def main():
                 # Keep the install icon first and offer native sizes for desktop panels.
                 panel_sizes = (16, 24, 32, 48, 64)
                 panel_icons = [{
-                    "src": f"/assets/BlinQ-app-icon-{n}.png",
+                    "src": f"/assets/BlinQ-app-icon-{n}.png?v=racket-b",
                     "sizes": f"{n}x{n}",
                     "type": "image/png",
                     "purpose": "any",
                 } for n in panel_sizes]
                 assert data["icons"] == [{
-                    "src": "/assets/BlinQ-app-icon.webp?v=panel-c",
+                    "src": "/assets/BlinQ-app-icon.webp?v=racket-b",
                     "sizes": "512x512",
                     "type": "image/webp",
                     "purpose": "any",

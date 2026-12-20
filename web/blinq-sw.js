@@ -13,8 +13,8 @@ self.addEventListener('push', event => {
   }
   event.waitUntil(self.registration.showNotification(title, {
     body,
-    icon: '/assets/blinq_favi.png?v=iq2',
-    badge: '/assets/blinq_favi.png?v=iq2',
+    icon: '/assets/blinq_favi.png?v=racket-b',
+    badge: '/assets/blinq_favi.png?v=racket-b',
     tag: String(data.tag || `blinq-${type}`),
     renotify: type === 'live_watch' || type === 'alert',
     data: {url, type},
