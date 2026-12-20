@@ -1,6 +1,6 @@
 name: BlinQ slovenské hranice na esá (PulseScore)
 # External cron owns the time: 04:50 Bratislava before the morning model, optionally once more
-# during the day. Ordered credentials, 12 calls per run at most, 480 a month. No CDB, no publication.
+# during the day. 30 attempts per Bratislava day, 500 per UTC month across all keys. No CDB, no publication.
 on:
   workflow_dispatch:
 permissions:
