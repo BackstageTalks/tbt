@@ -95,7 +95,7 @@ class Store:
 
 def test_collector_books_calls_first_and_keeps_one_run_a_day():
     store = Store()
-    pages = {"nike-sk": [event(market())], "tipsport": HTTPError("", 429, "", {}, None)}
+    pages = {"nike-sk": [event(market())], "tipsport": HTTPError("", 400, "", {}, None)}
 
     def get(book, page):
         assert store.saves and store.saves[0]["months"]["2026-11"] == sk.RUN_CAP
@@ -105,7 +105,7 @@ def test_collector_books_calls_first_and_keeps_one_run_a_day():
 
     result = sk.collect(store, NOW, get, pause=lambda _: None)
     assert (result["calls"], store.data["months"]["2026-11"]) == (8, 8)
-    assert result["books"]["tipsport"]["status"] == "HTTP_429" and result["books"]["nike-sk"]["lines"] == 1
+    assert result["books"]["tipsport"]["status"] == "HTTP_400" and result["books"]["nike-sk"]["lines"] == 1
     assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1

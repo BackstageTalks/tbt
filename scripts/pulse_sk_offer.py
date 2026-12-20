@@ -180,7 +180,12 @@ def collect(state, now, get=None, pause=time.sleep, keys=None):
     state.save()  # the whole cap is booked before the first call
     calls, offer, report = 0, [], {}
     markets = {name: [] for name in SECTIONS}
+    refreshed = set()
+    rate_limited = False
     for book in BOOKS:
+        if rate_limited:
+            report[book] = {"status": "skipped_rate_limit", "events": 0, "events_with_aces": 0, "lines": 0}
+            continue
         events, status = [], "ok"
         for page in range(1, PAGES + 1):
             if calls >= RUN_CAP:
@@ -192,14 +197,20 @@ def collect(state, now, get=None, pause=time.sleep, keys=None):
                 alias = aliases[active]
                 try:
                     candidate = get(book, page) if alias is None else get(book, page, keys[alias])
-                    events += candidate["events"]
+                    page_events = candidate["events"]
+                    if not isinstance(page_events, list) or not all(isinstance(row, dict) for row in page_events):
+                        raise ValueError("Invalid PulseScore events page")
+                    events += page_events
                     successful_pages += 1
+                    refreshed.add(book)
                     payload = candidate
                     pause(1.3)
                     break
                 except (URLError, OSError, ValueError, KeyError, TypeError) as error:
                     status = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
-                    if active + 1 == len(aliases) or not can_switch(error):
+                    switchable = can_switch(error)
+                    if not switchable or active + 1 == len(aliases):
+                        rate_limited = status == "HTTP_429"
                         if isinstance(error, HTTPError):
                             error.close()
                         break
@@ -215,6 +226,8 @@ def collect(state, now, get=None, pause=time.sleep, keys=None):
                 break
             if not payload.get("hasNextPage"):
                 break
+        else:
+            status = "page_cap"
         rows = compact(book, events, now)
         offer += rows
         for name, matches in sections(book, events, now).items():
@@ -222,10 +235,17 @@ def collect(state, now, get=None, pause=time.sleep, keys=None):
         report[book] = {"status": status, "events": len(events), "events_with_aces": len(rows),
                         "lines": sum(len(row["lines"]) for row in rows)}
     months[month] = used + calls
+    coverage = {book: row["status"] for book, row in report.items()}
     if successful_pages:
-        state.data["offer"] = {"captured_at": now.isoformat(), "events": offer}
+        # A partial scan must not refresh (or claim to have read) unseen bookmakers.
+        # Keep still-eligible lines from unseen books under their original row timestamps.
+        retained = [row for row in load_offer(state, now) if row.get("book") in BOOKS
+                    and row["book"] not in refreshed]
+        state.data["offer"] = {"captured_at": now.isoformat(), "events": offer + retained,
+                               "coverage": coverage}
     state.save()
-    result = {"status": "ok", "calls": calls, "used_this_month": used + calls, "books": report,
+    result = {"status": "partial" if any(status != "ok" for status in coverage.values()) else "ok",
+              "calls": calls, "successful_pages": successful_pages, "used_this_month": used + calls, "books": report,
               "matches_by_section": {name: len(matches) for name, matches in markets.items()},
               "key_switches": switches}
     if not successful_pages:
@@ -234,6 +254,7 @@ def collect(state, now, get=None, pause=time.sleep, keys=None):
     try:
         state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
                       {"schema": 1, "captured_at": now.isoformat(),
+                       "coverage": coverage,
                        "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
     except Exception as error:  # The aces offer for the model is already saved.
         result["archive"] = type(error).__name__
@@ -246,7 +267,10 @@ def load_offer(state, now):
     captured = _clock(offer.get("captured_at"))
     if not captured or not timedelta(0) <= now - captured <= MAX_AGE:
         return []
-    return [event for event in offer.get("events") or [] if (_clock(event.get("scheduled_at")) or now) > now]
+    return [event for event in offer.get("events") or []
+            if (event_captured := _clock(event.get("captured_at"))) is not None
+            and timedelta(0) <= now - event_captured <= MAX_AGE
+            and (_clock(event.get("scheduled_at")) or now) > now]
 
 
 def match_events(offer, predictions):
@@ -343,7 +367,7 @@ def quota_sample(result, now):
         status = codes[0] if codes else 503
     return {"at": int(now.timestamp()), "status": status,
             "limit": 500, "left": max(0, 500 - result["used_this_month"]), "reset": int(reset.timestamp()),
-            "quality": [result["calls"], max(0, result["calls"] - failed)]}
+            "quality": [result["calls"], result.get("successful_pages", max(0, result["calls"] - failed))]}
 
 
 def main():
