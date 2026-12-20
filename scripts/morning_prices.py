@@ -36,7 +36,7 @@ class OddsSourceStatus(str, Enum):
 def odds_source_status(row, reference, now, skip=None):
     bet = row.get("betting") or {}
     price = bet.get("odds")
-    if (bet.get("market") != "match_winner" or bet.get("provider_id") not in (1, 2)
+    if (bet.get("market") != "match_winner" or bet.get("provider_id") not in (1, 2, 5)
             or not isinstance(price, (int, float)) or not 1 < price < float("inf")):
         return skip or OddsSourceStatus.MISSING
     if stale(bet, now):
@@ -69,7 +69,7 @@ def source_summary(rows, primary_report, top, references):
     from tbt.services.market_selection import _belongs_to_public_offer_day
     candidates = {r["event_id"]: r for r in rows if r.get("event_id")
                   and (not day or _belongs_to_public_offer_day(r, day))}
-    counts = dict(primary=0, propline_median=0, none=0)
+    counts = dict(primary=0, propline_median=0, pulse_sk=0, none=0)
     warnings = []
     for row in candidates.values():
         bet = row.get("betting") or {}
@@ -77,9 +77,11 @@ def source_summary(rows, primary_report, top, references):
             counts["primary"] += 1
         elif bet.get("market") == "match_winner" and bet.get("provider_id") == 2 and bet.get("odds_market_median"):
             counts["propline_median"] += 1
+        elif bet.get("market") == "match_winner" and bet.get("provider_id") == 5:
+            counts["pulse_sk"] += 1
         else:
             counts["none"] += 1
-    priced = counts["primary"] + counts["propline_median"]
+    priced = counts["primary"] + counts["propline_median"] + counts["pulse_sk"]
     if not candidates or counts["primary"] < .2 * len(candidates):
         warnings.append("primary coverage below 20%")
     if priced and counts["propline_median"] > .8 * priced:
