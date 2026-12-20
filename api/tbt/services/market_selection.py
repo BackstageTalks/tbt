@@ -1824,6 +1824,7 @@ def build_selection_candidate_snapshot(
             "surface": source.get("surface"),
             "model_version": source.get("model_version"),
             "winner_id": source.get("winner_id"),
+            **({"market_blend": source["market_blend"]} if source.get("market_blend") else {}),
             "player1": {
                 "id": player1.get("id"), "name": player1.get("name"),
                 "rank": player1.get("rank"), "probability": player1.get("probability"),
