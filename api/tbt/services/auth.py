@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 import time
@@ -46,6 +47,13 @@ _FIREBASE_APP_LOCK = Lock()
 _ACTIVITY_TOUCH_LOCK = Lock()
 _ACTIVITY_TOUCHES: dict[str, float] = {}
 _LOGIN_OBSERVATIONS: set[tuple[str, int]] = set()
+# Activity and login statistics are written after identity is verified, off the
+# request path: a member must not wait for analytics on every fresh sign-in.
+_ACTIVITY_WRITER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="blinq-activity")
+
+
+def _in_background(task, *args) -> None:
+    _ACTIVITY_WRITER.submit(task, *args)
 
 
 def request_authorization(headers):
@@ -243,6 +251,10 @@ def _touch_verified_activity(user_id: str) -> None:
         if now_mono - previous < 21600:
             return
         _ACTIVITY_TOUCHES[uid] = now_mono
+    _in_background(_write_activity, uid)
+
+
+def _write_activity(uid: str) -> None:
     try:
         from .account_storage import touch_account_activity
         touch_account_activity(uid)
@@ -251,6 +263,28 @@ def _touch_verified_activity(user_id: str) -> None:
         # write merely keeps the older timestamp and is retried later.
         with _ACTIVITY_TOUCH_LOCK:
             _ACTIVITY_TOUCHES.pop(uid, None)
+
+
+def _observe_login(user_id: str, auth_time: int) -> None:
+    """Queue one idempotent login record per Firebase auth_time and process."""
+    marker = (user_id, auth_time)
+    with _ACTIVITY_TOUCH_LOCK:
+        if marker in _LOGIN_OBSERVATIONS:
+            return
+        if len(_LOGIN_OBSERVATIONS) > 10000:
+            _LOGIN_OBSERVATIONS.clear()
+        _LOGIN_OBSERVATIONS.add(marker)
+    _in_background(_write_login, marker)
+
+
+def _write_login(marker: tuple[str, int]) -> None:
+    try:
+        from .login_metrics import record_login
+        record_login(*marker)
+    except Exception:
+        # Analytics storage must never affect sign-in; retry on a later request.
+        with _ACTIVITY_TOUCH_LOCK:
+            _LOGIN_OBSERVATIONS.discard(marker)
 
 
 def verify_user(authorization, cfg, client=None):
@@ -265,18 +299,9 @@ def verify_user(authorization, cfg, client=None):
     if user:
         _touch_verified_activity(user.get("id"))
         try:
-            marker = (str(user.get("id") or ""), int(user.get("_auth_time") or 0))
-            with _ACTIVITY_TOUCH_LOCK:
-                seen = marker in _LOGIN_OBSERVATIONS
-            if not seen:
-                from .login_metrics import record_login
-                record_login(marker[0], marker[1])
-                with _ACTIVITY_TOUCH_LOCK:
-                    if len(_LOGIN_OBSERVATIONS) > 10000:
-                        _LOGIN_OBSERVATIONS.clear()
-                    _LOGIN_OBSERVATIONS.add(marker)
+            _observe_login(str(user.get("id") or ""), int(user.get("_auth_time") or 0))
         except Exception:
-            pass  # Analytics storage must never block authentication; retry next request.
+            pass  # Analytics must never block authentication.
     return user
 
 

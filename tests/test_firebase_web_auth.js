@@ -69,6 +69,13 @@ function response(status, payload) {
 
   assert(calls.some(call => call.url.includes('accounts:signInWithPassword')));
   assert(calls.some(call => call.url.includes('accounts:lookup')));
+  const order = calls.map(call => call.url);
+  const feedCalls = order.filter(url => url.startsWith('/api/v1/feed?'));
+  assert.strictEqual(feedCalls.length, 1, 'sign-in and the workspace must share one feed request');
+  assert(order.findIndex(url => url.startsWith('/api/v1/feed?')) >
+    order.findIndex(url => url.includes('accounts:signInWithPassword')), 'no feed before identity');
+  await context.BlinqAuth.feed();
+  assert.strictEqual(calls.filter(call => call.url.startsWith('/api/v1/feed?')).length, 2, 'a later refresh must be fresh');
   assert(!calls.some(call => call.url.includes('supabase.co')));
   const stored = JSON.parse(context.localStorage.getItem('blinq_v4_session'));
   assert.strictEqual(stored.provider, 'firebase');

@@ -41,6 +41,7 @@ def test_pre_tracking_sessions_and_future_tokens_are_not_backfilled(table):
 def test_api_requests_and_token_refresh_do_not_count_as_new_logins(monkeypatch):
     calls=[];user={'id':'a','_auth_time':1791190000}
     auth._LOGIN_OBSERVATIONS.clear()
+    monkeypatch.setattr(auth,'_in_background',lambda task,*args:task(*args))
     monkeypatch.setattr(auth,'auth_provider',lambda _: 'firebase')
     monkeypatch.setattr(auth,'_verify_firebase_user',lambda *a:dict(user))
     monkeypatch.setattr(auth,'_touch_verified_activity',lambda _:None)
@@ -55,6 +56,7 @@ def test_api_requests_and_token_refresh_do_not_count_as_new_logins(monkeypatch):
 
 def test_metrics_outage_never_blocks_auth_and_retries(monkeypatch):
     auth._LOGIN_OBSERVATIONS.clear();calls=[]
+    monkeypatch.setattr(auth,'_in_background',lambda task,*args:task(*args))
     monkeypatch.setattr(auth,'auth_provider',lambda _: 'firebase')
     monkeypatch.setattr(auth,'_verify_firebase_user',lambda *a:{'id':'retry','_auth_time':1791190000})
     monkeypatch.setattr(auth,'_touch_verified_activity',lambda _:None)
@@ -63,3 +65,21 @@ def test_metrics_outage_never_blocks_auth_and_retries(monkeypatch):
     assert auth.verify_user('Bearer a',None)['id']=='retry'
     assert auth.verify_user('Bearer a',None)['id']=='retry'
     assert len(calls)==2
+
+
+def test_slow_statistics_do_not_delay_sign_in(monkeypatch):
+    from threading import Event
+    release=Event();started=Event();done=Event()
+    auth._LOGIN_OBSERVATIONS.clear()
+    monkeypatch.setattr(auth,'auth_provider',lambda _: 'firebase')
+    monkeypatch.setattr(auth,'_verify_firebase_user',lambda *a:{'id':'slow','_auth_time':1791190000})
+    monkeypatch.setattr(auth,'_touch_verified_activity',lambda _:None)
+    def stalled(*a):started.set();release.wait(5);done.set()
+    monkeypatch.setattr(metrics,'record_login',stalled)
+    try:
+        assert auth.verify_user('Bearer a',None)['id']=='slow'
+        assert started.wait(5) and not done.is_set()
+    finally:
+        release.set()
+    assert done.wait(5)
+    auth._LOGIN_OBSERVATIONS.clear()

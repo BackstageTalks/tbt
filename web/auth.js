@@ -378,6 +378,8 @@
     return lookup?.users?.[0]?.emailVerified === true;
   }
 
+  // One-shot hand-over of the request started during sign-in, settled or not.
+  let signInFeed = null;
   async function signInFirebase(email, password, signInEpoch) {
     const data = await json(firebaseEndpoint('signInWithPassword'), {
       method: 'POST',
@@ -394,6 +396,11 @@
         code: 'AUTH_SCHEMA_ERROR',
       });
     }
+    // The API enforces email verification itself, so the workspace can load while
+    // the browser confirms it. A new registration waits: its profile must be
+    // stored before the first feed.
+    const earlyFeed = pendingRegistrationProfile() ? null : feed();
+    earlyFeed?.catch(() => {});
     const verified = await firebaseEmailVerified(data.idToken);
     requireSessionEpoch(signInEpoch);
     if (!verified) {
@@ -413,6 +420,7 @@
       throw error;
     }
     requireSessionEpoch(signInEpoch);
+    if (earlyFeed) signInFeed = {epoch: signInEpoch, token: data.idToken, promise: earlyFeed};
     return session();
   }
   async function signIn(email, password) {
@@ -594,6 +602,9 @@
     const isCurrent = () => epoch() === sessionEpoch && session()?.access_token === accessToken;
     if (!isCurrent()) throw Object.assign(new Error('Session changed during feed request.'), {code:'FEED_SESSION_CHANGED'});
 
+    const early = signInFeed;
+    signInFeed = null;
+    if (early?.epoch === sessionEpoch && early.token === accessToken) return early.promise;
     if (pendingFeed && pendingFeed.epoch === sessionEpoch && pendingFeed.token === accessToken) {
       return pendingFeed.promise;
     }
