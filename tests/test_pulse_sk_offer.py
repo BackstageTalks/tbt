@@ -99,7 +99,7 @@ class Store:
 
 def test_collector_books_calls_first_and_keeps_one_run_a_day():
     store = Store()
-    pages = {"nike-sk": [event(market())], "tipsport": HTTPError("", 429, "", {}, None)}
+    pages = {"nike-sk": [event(market())], "tipsport": HTTPError("", 400, "", {}, None)}
 
     def get(book, page):
         assert store.saves and store.saves[0]["months"]["2026-11"] == sk.RUN_CAP
@@ -109,7 +109,7 @@ def test_collector_books_calls_first_and_keeps_one_run_a_day():
 
     result = sk.collect(store, NOW, get, pause=lambda _: None)
     assert (result["calls"], store.data["months"]["2026-11"]) == (8, 8)
-    assert result["books"]["tipsport"]["status"] == "HTTP_429" and result["books"]["nike-sk"]["lines"] == 1
+    assert result["books"]["tipsport"]["status"] == "HTTP_400" and result["books"]["nike-sk"]["lines"] == 1
     assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
@@ -237,7 +237,7 @@ def test_a_draw_loses_only_on_the_slovak_three_way_market():
 def test_the_stored_offer_lives_eight_hours():
     for hours, kept in ((7.9, 1), (8.1, 0)):
         captured = (NOW - timedelta(hours=hours)).isoformat()
-        rows = [{"scheduled_at": (NOW + timedelta(hours=1)).isoformat()}]
+        rows = [{"captured_at": captured, "scheduled_at": (NOW + timedelta(hours=1)).isoformat()}]
         state = type("S", (), {"data": {"offer": {"captured_at": captured, "events": rows}}})
         assert len(sk.load_offer(state, NOW)) == kept
 
@@ -268,3 +268,28 @@ def test_winner_price_fills_only_unpriced_matches_with_one_books_pair():
                            (row, "2026-12-01", NOW), (row, None, NOW), (row, "2026-11-30", NOW + timedelta(days=1))):
         assert sk.attach_winners([kept], books, day, now)[0] == [kept]
     assert offer(event(two_way(period="FIRST_SET"))) == [] == offer(event(two_way(), two_way()))
+
+
+def test_a_rate_limit_stops_the_run_and_keeps_unread_books_under_their_own_time():
+    def stored(book, age):
+        return {"book": book, "event_id": book, "captured_at": (NOW - age).isoformat(),
+                "scheduled_at": (NOW + timedelta(hours=12)).isoformat()}
+    for failing, code, read, kept in (("nike-sk", 429, ["nike-sk"], ["fortuna-sk", "nike-sk"]),
+                                      ("tipsport", 429, ["nike-sk", "tipsport"], ["fortuna-sk"]),
+                                      ("tipsport", 503, list(sk.BOOKS), [])):
+        store, calls, age = Store(), [], timedelta(hours=2)
+        store.data["offer"] = {"captured_at": (NOW - age).isoformat(),
+                               "events": [stored("nike-sk", age), stored("fortuna-sk", age)]}
+
+        def get(book, page):
+            calls.append(book)
+            if book == failing:
+                raise HTTPError("", code, "", {}, None)
+            return {"events": [], "hasNextPage": False}
+        result = sk.collect(store, NOW, get, pause=lambda _: None)
+        assert calls == read and result["calls"] == len(read) == store.data["months"]["2026-11"]
+        assert result["status"] == ("unavailable" if read == ["nike-sk"] else "partial")
+        offer_now = sk.load_offer(store, NOW)
+        assert sorted(row["book"] for row in offer_now) == kept
+        assert {row["captured_at"] for row in offer_now} <= {(NOW - age).isoformat()}
+        assert sk.load_offer(store, NOW + timedelta(hours=6, minutes=1)) == []
