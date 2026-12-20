@@ -97,7 +97,7 @@ def main():
                 # Chromium's minimum primary-icon size (144px). Do not label
                 # this bitmap as 192px or maskable: neither is supplied.
                 assert data["icons"] == [{
-                    "src": "/assets/blinq-iq-512.webp",
+                    "src": "/assets/BlinQ-app-icon.webp",
                     "sizes": "512x512",
                     "type": "image/webp",
                     "purpose": "any",
