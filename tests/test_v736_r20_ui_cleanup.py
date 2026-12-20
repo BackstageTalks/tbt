@@ -10,13 +10,13 @@ INDEX=(ROOT/'web'/'index.html').read_text(encoding='utf-8')
 
 def test_loader_uses_approved_picture_with_reduced_motion_and_fallbacks():
     picture = INDEX.split('<picture class="blinq-loader-media">', 1)[1].split('</picture>', 1)[0]
-    assert 'media="(prefers-reduced-motion: reduce)"' in picture
+    assert 'media="(display-mode: standalone) and (prefers-reduced-motion: reduce)"' in picture
     assert '/assets/blinq-loader-static.webp' in picture
-    assert '/assets/blinq-loader.webp' in picture
-    assert 'src="/assets/blinq-loader.webp?' in picture
-    assert 'srcset="/assets/blinq-loader.webp?' in picture
+    assert '/assets/BlinQ-web-loading-iQ.webp' in picture
+    assert 'src="/assets/BlinQ-web-loading-iQ.webp?' in picture
+    assert 'srcset="/assets/BlinQ-web-loading-iQ.webp?' in picture
     assert '/assets/blinq-loader.gif' not in picture
-    for name in ('blinq-loader.webp', 'blinq-loader-static.webp'):
+    for name in ('BlinQ-web-loading-iQ.webp', 'blinq-loader-static.webp'):
         assert (ROOT / 'web' / 'assets' / name).is_file()
     for retired in ('blinq_loading_r29.svg', 'blinq_loading_r2911.svg',
                     'blinq_loading_animated_v6.svg', 'blinq_loading_scene_v736.webp'):

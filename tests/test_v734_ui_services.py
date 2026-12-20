@@ -28,11 +28,11 @@ def test_login_loader_and_footer_use_current_approved_assets():
     assert '--blinq-login-loader-backdrop' in CSS736
     assert 'background-image:var(--blinq-login-loader-backdrop)!important' in CSS736
     assert '<picture class="blinq-loader-media">' in INDEX
-    assert 'media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp' in INDEX
-    assert 'srcset="/assets/blinq-loader.webp' in INDEX
-    assert '<img src="/assets/blinq-loader.webp' in INDEX
+    assert 'media="(display-mode: standalone) and (prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp' in INDEX
+    assert 'srcset="/assets/BlinQ-web-loading-iQ.webp' in INDEX
+    assert '<img src="/assets/BlinQ-web-loading-iQ.webp' in INDEX
     assert '/assets/blinq-loader.gif' not in INDEX
-    for name in ('blinq-loader.webp', 'blinq-loader-static.webp', 'blinq_page_background.webp'):
+    for name in ('BlinQ-web-loading-iQ.webp', 'blinq-loader-static.webp', 'blinq_page_background.webp'):
         assert (ROOT / 'web' / 'assets' / name).is_file()
     assert '/assets/blinq_loading_scene_v736.webp' not in CSS736
     assert CSS735.count("/assets/blinq_logo.svg") >= 2

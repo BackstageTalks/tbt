@@ -7348,7 +7348,7 @@ body#blinqPremium .boot-splash.boot-splash-tennis::after,
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source::before,
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source::after{display:none!important;content:none!important;animation:none!important}
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source{
-  width:min(352px,calc(100vw - 40px))!important;max-width:352px!important;max-height:none!important;
+  width:min(352px,calc(100vw - 40px))!important;max-width:min(352px,calc(100vw - 24px))!important;max-height:none!important;
   height:auto!important;aspect-ratio:704/410!important;padding:0!important;margin:0!important;
   border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;
   backdrop-filter:none!important;overflow:visible!important;display:block!important
@@ -7363,8 +7363,7 @@ body#blinqPremium .boot-tennis-card .blinq-loader-media>img{
   filter:none!important;opacity:1!important;mix-blend-mode:normal!important
 }
 
-/* Dark loader final polish: rounded outline and dedicated caption.
-   The legacy bootStatus remains visually hidden and JS-managed. */
+/* Keep the rounded loader panel only in the installed app. */
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source{
   display:flex!important;flex-direction:column!important;align-items:center!important;
   gap:18px!important;aspect-ratio:auto!important;height:auto!important;
@@ -7372,8 +7371,13 @@ body#blinqPremium .boot-tennis-card.boot-tennis-card-source{
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-media{
   display:block!important;box-sizing:border-box!important;width:100%!important;
   aspect-ratio:704/410!important;overflow:hidden!important;
-  border:1px solid rgba(94,190,166,.24)!important;border-radius:16px!important;
-  background:#031314!important;box-shadow:none!important;
+  background:transparent!important;
+}
+@media (display-mode: standalone){
+  body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-media{
+    border:1px solid rgba(94,190,166,.24)!important;border-radius:16px!important;
+    background:#031314!important;
+  }
 }
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-caption{
   display:block!important;position:static!important;visibility:visible!important;
