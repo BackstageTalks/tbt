@@ -385,13 +385,17 @@ def evaluate(rows, outcomes, config, last_archive_day, manifest=None):
     days, probs = decision_days(with_price), policies(with_price, config["weights"])
     m, e = probs["A"], probs["E"]
     strong = np.maximum(m, 1 - m) >= 0.6
+    o1, o2 = (np.array([r[k] for r in with_price], float) for k in ("o1", "o2"))
+    gap = np.abs(o1 - o2) / np.minimum(o1, o2)
     report["simplified_lists"] = {
         "warning": "Not the production selector. Cannot justify activation without a full select_market_sections replay.",
         "top": {k: daily(with_price, p, days, top=5, low=1.5, also=np.maximum(p, 1 - p) >= 0.6)
                 for k, p in probs.items()},
         "value_current_like": daily(with_price, m, days, top=3, low=1.8, also=strong),
         "value_candidate": daily(with_price, e, days, top=3, low=1.7, high=2.0,
-                                 also=((m >= 0.5) == (e >= 0.5)) & strong)}
+                                 also=((m >= 0.5) == (e >= 0.5)) & strong),
+        # Owner 2026-12-20: VALUE = coin flips only, odds gap at most 3 %.
+        "value_coinflip_3pct": daily(with_price, m, days, top=3, low=1.0, also=strong & (gap <= 0.03))}
     return report, None
 
 

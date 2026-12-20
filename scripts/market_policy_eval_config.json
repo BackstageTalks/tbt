@@ -1,12 +1,39 @@
 {
   "version": "blinq-market-policy-2505-v1",
   "registered": "2026-12-20",
-  "window": {"from": "2026-12-21", "to": "2027-03-31"},
-  "minimums": {"candidates": 1500, "moved_2pp": 300, "days": 28, "pairs": 400, "settled_share": 0.8},
-  "weights": {
-    "C": {"model": 0.0, "market": 1.278, "move": 1.261},
-    "D": {"model": -0.02, "market": 1.295, "move": 1.254},
-    "E": {"model": 0.26, "market": 1.01, "intercept": -0.09}
+  "window": {
+    "from": "2026-12-21",
+    "to": "2027-03-31"
   },
-  "provenance": "C and D fitted once on 422 priced non-UTR singles with usable PropLine movement, decisions 2026-12-13 to 2026-12-20, no intercept. E is blend_shadow_config.json. No refit inside the window."
+  "minimums": {
+    "candidates": 1500,
+    "moved_2pp": 300,
+    "days": 28,
+    "pairs": 400,
+    "settled_share": 0.8
+  },
+  "weights": {
+    "C": {
+      "model": 0.0,
+      "market": 1.278,
+      "move": 1.261
+    },
+    "D": {
+      "model": -0.02,
+      "market": 1.295,
+      "move": 1.254
+    },
+    "E": {
+      "model": 0.26,
+      "market": 1.01,
+      "intercept": -0.09
+    }
+  },
+  "provenance": "C and D fitted once on 422 priced non-UTR singles with usable PropLine movement, decisions 2026-12-13 to 2026-12-20, no intercept. E is blend_shadow_config.json. No refit inside the window.",
+  "value_coinflip": {
+    "rule": "model side, model p >= 0.60, |odds1-odds2|/min(odds) <= 0.03, at most 3 a day",
+    "registered": "2026-12-20",
+    "min_settled": 150,
+    "decision": "publish only if flat ROI > 0 after >= 150 settled picks"
+  }
 }
