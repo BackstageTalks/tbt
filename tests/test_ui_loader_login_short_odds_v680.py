@@ -46,7 +46,7 @@ def test_frontend_cache_bust_for_final_ui_pass():
     for asset in ('blinq-app.css','app.js'):
         assert f'/{asset}?v={cache}' in INDEX
     for asset in ('BlinQ-app-loading-iQ.webp', 'BlinQ-web-loading-iQ.webp', 'blinq-loader-static.webp'):
-        assert f'/assets/{asset}?v={cache}&p={PATCH_NUM}&loader=11' in INDEX
+        assert f'/assets/{asset}?v={cache}&p={PATCH_NUM}&loader=12' in INDEX
 
 
 def test_loader_current_is_compact_centered_and_without_duplicate_logo():
@@ -61,9 +61,9 @@ def test_loader_current_is_compact_centered_and_without_duplicate_logo():
     assert LOADER[:4] == b'RIFF' and b'ANIM' in LOADER[:4096]
 
 
-def test_loader_selects_reduced_app_before_motion_and_defaults_to_static_web():
+def test_loader_prefers_reduced_motion_before_either_animation():
     picture = INDEX.split('<picture class="blinq-loader-media">', 1)[1].split('</picture>', 1)[0]
-    reduced = picture.index('media="(display-mode: standalone) and (prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?')
+    reduced = picture.index('media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?')
     installed = picture.index('media="(display-mode: standalone)" srcset="/assets/BlinQ-app-loading-iQ.webp?')
     browser = picture.index('<source srcset="/assets/BlinQ-web-loading-iQ.webp?')
     assert reduced < installed < browser
@@ -89,9 +89,11 @@ def test_loader_motion_finishes_within_two_seconds_then_holds():
     assert sum(durations) == 7000
 
 
-def test_web_loader_is_a_transparent_still_with_a_loading_caption():
+def test_glass_loader_and_caption():
     web = (ASSETS / 'BlinQ-web-loading-iQ.webp').read_bytes()
-    assert web[:4] == b'RIFF' and web[8:12] == b'WEBP'
-    assert b'ANIM' not in web[:4096]
-    assert web[12:16] == b'VP8L' and web[24] & 0x10  # lossless WebP with alpha
-    assert 'class="blinq-loader-caption">Načítavam <strong>BlinQ</strong> Intelligence..' in INDEX
+    for data in (web, LOADER):
+        assert data[:4] == b'RIFF' and data[8:12] == b'WEBP'
+        assert data[12:16] == b'VP8X' and data[20] & 0x10  # transparency
+        assert b'ANIM' in data[:4096]
+    assert 'Načítavam <strong>BlinQ</strong> Intelligence<span class="boot-dots" aria-hidden="true">...</span>' in INDEX
+    assert '@media (prefers-reduced-motion: no-preference)' in CSS

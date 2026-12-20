@@ -10,7 +10,7 @@ INDEX=(ROOT/'web'/'index.html').read_text(encoding='utf-8')
 
 def test_loader_uses_approved_picture_with_reduced_motion_and_fallbacks():
     picture = INDEX.split('<picture class="blinq-loader-media">', 1)[1].split('</picture>', 1)[0]
-    assert 'media="(display-mode: standalone) and (prefers-reduced-motion: reduce)"' in picture
+    assert 'media="(prefers-reduced-motion: reduce)"' in picture
     assert '/assets/blinq-loader-static.webp' in picture
     assert '/assets/BlinQ-web-loading-iQ.webp' in picture
     assert 'src="/assets/BlinQ-web-loading-iQ.webp?' in picture
