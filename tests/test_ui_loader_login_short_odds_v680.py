@@ -46,12 +46,15 @@ def test_frontend_cache_bust_for_final_ui_pass():
     for asset in ('blinq-app.css','app.js'):
         assert f'/{asset}?v={cache}' in INDEX
     for asset in ('blinq-loader.webp', 'blinq-loader-static.webp'):
-        assert f'/assets/{asset}?v={cache}&p={PATCH_NUM}' in INDEX
+        assert f'/assets/{asset}?v={cache}&p={PATCH_NUM}&loader=11' in INDEX
 
 
-def test_loader_current_is_compact_centered_and_without_duplicate_logo():
+def test_portrait_loader_fits_above_caption_without_duplicate_logo():
     assert 'width:min(352px,calc(100vw - 40px))!important' in CSS
-    assert 'aspect-ratio:704/410!important' in CSS
+    picture = INDEX.split('<picture class="blinq-loader-media">', 1)[1].split('</picture>', 1)[0]
+    assert 'width="479" height="1000"' in picture
+    assert 'max-width:calc((100svh - 96px) * 479 / 1000)' in CSS
+    assert 'aspect-ratio:704/410' not in CSS
     assert 'background:#031314!important' in CSS
     assert 'class="blinq-loader-media"' in INDEX
     assert 'src="/assets/blinq-loader.webp' in INDEX
