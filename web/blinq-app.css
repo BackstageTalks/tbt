@@ -7363,7 +7363,7 @@ body#blinqPremium .boot-tennis-card .blinq-loader-media>img{
   filter:none!important;opacity:1!important;mix-blend-mode:normal!important
 }
 
-/* One shared glass panel over the page backdrop. */
+/* Keep the outline over the uninterrupted page backdrop. */
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source{
   display:flex!important;flex-direction:column!important;align-items:center!important;
   gap:18px!important;aspect-ratio:auto!important;height:auto!important;
@@ -7372,8 +7372,7 @@ body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-media{
   display:block!important;box-sizing:border-box!important;width:100%!important;
   aspect-ratio:704/410!important;overflow:hidden!important;
   border:1px solid rgba(94,190,166,.24)!important;border-radius:16px!important;
-  background:linear-gradient(145deg,rgba(43,105,90,.16),rgba(2,20,20,.36))!important;
-  backdrop-filter:blur(8px);
+  background:transparent!important;
 }
 .blinq-loader-caption .boot-dots{display:inline-block}
 @media (prefers-reduced-motion: no-preference){
