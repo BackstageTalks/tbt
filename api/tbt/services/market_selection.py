@@ -24,6 +24,7 @@ from .price_integrity import (
     extreme_winner_price_inversion, post_start_winner_quote,
     unsubstantiated_high_confidence_winner,
 )
+from .market_blend import blend_gate_view
 from .market_anchored_rank import (
     EMERGENCY_TIER, MODE_MARKET, TOP_REJECT_REASON,
     annotate_rank_probability, emergency_fill, emergency_pool_member,
@@ -1093,30 +1094,6 @@ def enrich_current_betting_day_odds(
     return enriched, report
 
 
-def _model_view(card: dict[str, Any]) -> dict[str, Any] | None:
-    """The champion's own card for VALUE when PR #2507 blended this row."""
-    kept = card.get("market_blend")
-    if not isinstance(kept, dict):
-        return card
-    view = deepcopy(card)
-    view.pop("market_blend", None)
-    p, winner = _number(kept.get("model_probability")), str(kept.get("model_winner_id") or "")
-    ids = [str((view.get(side) or {}).get("id") or "") for side in ("player1", "player2")]
-    market = view.get("match_winner_market")
-    if p is None or winner not in ids or not isinstance(market, dict) or not market.get("captured_at"):
-        return None
-    pick = ids.index(winner)
-    view[f"player{pick + 1}"]["probability"] = p
-    view[f"player{2 - pick}"]["probability"] = 1 - p
-    view["winner_id"] = view[f"player{pick + 1}"]["id"]
-    view["confidence"] = view["raw_model_confidence"] = p
-    view = attach_match_winner_market(
-        view, market, captured_at=datetime.fromisoformat(str(market["captured_at"]).replace("Z", "+00:00")),
-        provider_id=int(market.get("provider_id") or 1), betting_day=market.get("betting_day"))
-    view["blinq_probability"] = view["betting"]["blinq_probability"]
-    return _market_card(view)
-
-
 def _market_card(row: dict[str, Any]) -> dict[str, Any] | None:
     betting = row.get("betting") if isinstance(row.get("betting"), dict) else {}
     if betting.get("market") != "match_winner":
@@ -1527,9 +1504,8 @@ def select_market_sections(
             market_conflict_missing_rank_quarantined += 1
             continue
 
-        # PR #2507: VALUE keeps the raw champion; the market blend is for TOP and LOCKS.
-        value_card = _model_view(card)
-        if value_card is not None and (
+        value_card = card
+        if (
             (_number(value_card.get("odds")) or 0.0) > max(VALUE_MIN_ODDS, float(value_min_odds))
             and _passes_candidate_gate(
                 value_card, min_probability=value_floor,
@@ -1547,9 +1523,17 @@ def select_market_sections(
         # claimed that was the original scope; the original had no competition
         # filter). Off-season that emptied LOCKS from 22. 11. Ledger evidence:
         # ITF 86.6 %, Challenger 83.1 %, WTA 125 86.8 % (Wilson lower >= 79 %).
+        # PR #2507 (owner-gated): TOP and LOCKS judge a market-blended view of
+        # the same pick. The issued card keeps the champion's numbers; a blend
+        # that prefers the other player removes the match from TOP and LOCKS.
+        card, gate = blend_gate_view(card)
+        if gate is None:
+            top_rejection_counts["market_blend_disagrees"] = top_rejection_counts.get("market_blend_disagrees", 0) + 1
+            continue
+        probability = _number(gate.get("probability")) or 0.0
         if (odds < PRIME_MAX_ODDS_EXCLUSIVE
                 and _passes_candidate_gate(
-            card, min_probability=fallback_floor,
+            gate, min_probability=fallback_floor,
             min_data_depth=prime_min_data_depth,
             min_surface_matches=prime_min_surface_matches,
         )):
@@ -1557,7 +1541,7 @@ def select_market_sections(
 
         from .top_policy import rejection_reasons
         reasons = rejection_reasons(
-            card, min_probability=top_core_floor,
+            gate, min_probability=top_core_floor,
             min_depth=max(TOP_MIN_DATA_DEPTH, float(top_min_data_depth)),
             min_surface=max(TOP_MIN_SURFACE_MATCHES, int(top_min_surface_matches)),
             min_odds=max(TOP_FALLBACK_MIN_ODDS, float(top_min_odds or 1.50)),
@@ -1854,7 +1838,6 @@ def build_selection_candidate_snapshot(
             "surface": source.get("surface"),
             "model_version": source.get("model_version"),
             "winner_id": source.get("winner_id"),
-            **({"market_blend": source["market_blend"]} if source.get("market_blend") else {}),
             "player1": {
                 "id": player1.get("id"), "name": player1.get("name"),
                 "rank": player1.get("rank"), "probability": player1.get("probability"),

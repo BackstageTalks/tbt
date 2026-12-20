@@ -3068,11 +3068,6 @@ def main():
         predictions = [({k: v for k, v in row.items() if k not in ("betting", "match_winner_market")}
                         if (row.get("betting") or {}).get("provider_id") == 2 else row)
                        for row in predictions]
-    # Owner-gated, default OFF. No provider calls; the champion stays unchanged.
-    from tbt.services.market_blend import apply_market_blend, enabled as market_blend_enabled
-    if market_blend_enabled():
-        predictions, blend_report = apply_market_blend(predictions, prediction_ledger)
-        print(json.dumps({"market_blend": blend_report}), flush=True)
     settlement_history = matches
     if current_only:
         settlement_cutoff = now - timedelta(days=14)
