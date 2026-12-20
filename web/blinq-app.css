@@ -12073,3 +12073,14 @@ html body#blinqPremium .site-footer-minimal .footer-locale:has(#footerLocale:foc
 .admin-bracket-kpis {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.6rem;margin:.6rem 0 1rem}
 .admin-bracket-kpis .admin-kpi {padding:.6rem .8rem;border:1px solid rgba(255,255,255,.08);border-radius:10px}
 .admin-bracket-kpis .admin-kpi small {display:block;opacity:.7}
+
+/* Sign-in progress lives inside the submit button, never in the error line. */
+.auth-progress-status{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+body#blinqPremium #authSubmit{display:flex!important;align-items:center!important;justify-content:center!important;gap:10px!important;transition:none!important}
+body#blinqPremium #authSubmit[data-busy="1"]{background:#0d3a30!important;border-color:rgba(102,255,195,.34)!important;color:#d9fff0!important;box-shadow:none!important;opacity:1!important;filter:none!important;transform:none!important;cursor:progress!important}
+.auth-ring{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid rgba(102,255,195,.22);border-top-color:#47efbd;animation:auth-ring .75s linear infinite}
+@keyframes auth-ring{to{transform:rotate(1turn)}}
+#authForm[aria-busy="true"] label,#authDialog .auth-links[inert],#authLanguages[inert]{opacity:.55}
+body#blinqPremium #authMessage[data-tone="success"]{color:#8ff0c8!important}
+body#blinqPremium #authMessage[data-tone="info"]{color:#b7cbc4!important}
+@media(prefers-reduced-motion:reduce){.auth-ring{animation-duration:2.4s}}
