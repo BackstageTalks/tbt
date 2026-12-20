@@ -7341,33 +7341,39 @@ body#blinqPremium:not(.blinq-admin) .dashboard-kpi>span>svg{
   body#blinqPremium:not(.blinq-admin) .dashboard-kpis>.dashboard-kpi:last-child{grid-column:auto}
 }
 
-/* Portrait boot loader. Keep the whole ball trajectory visible above the caption. */
+/* BlinQ runtime patch 7.3.6-r60 — original dark WebP loader. */
 body#blinqPremium .boot-splash.boot-splash-tennis{background:#031314!important;isolation:isolate!important}
 body#blinqPremium .boot-splash.boot-splash-tennis::before,
 body#blinqPremium .boot-splash.boot-splash-tennis::after,
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source::before,
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source::after{display:none!important;content:none!important;animation:none!important}
-body#blinqPremium #bootSplash .boot-tennis-card.boot-tennis-card-source{
-  width:min(352px,calc(100vw - 40px))!important;max-width:352px!important;max-height:none!important;
-  height:auto!important;aspect-ratio:auto!important;padding:0!important;margin:0!important;
+body#blinqPremium .boot-tennis-card.boot-tennis-card-source{
+  width:min(352px,calc(100vw - 40px))!important;max-width:min(352px,calc(100vw - 24px))!important;max-height:none!important;
+  height:auto!important;aspect-ratio:704/410!important;padding:0!important;margin:0!important;
   border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;
-  backdrop-filter:none!important;overflow:visible!important;
-  display:flex!important;flex-direction:column!important;align-items:center!important;
-  gap:18px!important;
+  backdrop-filter:none!important;overflow:visible!important;display:block!important
 }
-body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-media{
-  display:block!important;box-sizing:border-box!important;width:100%!important;
-  /* Reserve the caption, gap and splash padding, including on short landscape screens. */
-  max-width:calc((100vh - 96px) * 479 / 1000);
-  max-width:calc((100svh - 96px) * 479 / 1000);
-  overflow:hidden!important;
-  border:1px solid rgba(94,190,166,.24)!important;border-radius:16px!important;
-  background:#031314!important;box-shadow:none!important;
+body#blinqPremium .boot-tennis-card .blinq-loader-media{
+  display:block!important;width:100%!important;aspect-ratio:704/410!important;background:#031314!important;
+  border:0!important;border-radius:0!important;box-shadow:none!important;overflow:hidden!important
 }
-body#blinqPremium #bootSplash .blinq-loader-media>img{
+body#blinqPremium .boot-tennis-card .blinq-loader-media>img{
   display:block!important;width:100%!important;height:auto!important;max-width:100%!important;
   max-height:none!important;object-fit:contain!important;border:0!important;border-radius:0!important;
   filter:none!important;opacity:1!important;mix-blend-mode:normal!important
+}
+
+/* Dark loader final polish: rounded outline and dedicated caption.
+   The legacy bootStatus remains visually hidden and JS-managed. */
+body#blinqPremium .boot-tennis-card.boot-tennis-card-source{
+  display:flex!important;flex-direction:column!important;align-items:center!important;
+  gap:18px!important;aspect-ratio:auto!important;height:auto!important;
+}
+body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-media{
+  display:block!important;box-sizing:border-box!important;width:100%!important;
+  aspect-ratio:704/410!important;overflow:hidden!important;
+  border:1px solid rgba(94,190,166,.24)!important;border-radius:16px!important;
+  background:#031314!important;box-shadow:none!important;
 }
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-caption{
   display:block!important;position:static!important;visibility:visible!important;
