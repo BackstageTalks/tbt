@@ -2,7 +2,7 @@
   "version": "blinq-market-policy-2505-v1",
   "registered": "2026-12-20",
   "window": {"from": "2026-12-21", "to": "2027-03-31"},
-  "minimums": {"candidates": 1500, "moved_2pp": 300, "days": 28},
+  "minimums": {"candidates": 1500, "moved_2pp": 300, "days": 28, "pairs": 400, "settled_share": 0.8},
   "weights": {
     "C": {"model": 0.0, "market": 1.278, "move": 1.261},
     "D": {"model": -0.02, "market": 1.295, "move": 1.254},

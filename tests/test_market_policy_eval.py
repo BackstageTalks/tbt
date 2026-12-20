@@ -24,10 +24,10 @@ def ledger(start=4):
 
 def snap(at=0, captured=-0.1, **extra):
     return {"generated_at": iso(at), "rows": [{
-        "event_id": "1", "tour": "ATP", "competition": "Challenger", "tournament": "X",
+        "event_id": "1", "scheduled_at": iso(4), "tour": "ATP", "competition": "Challenger", "tournament": "X",
         "player1": {"id": "a", "name": "Jan Novak", "probability": 0.7},
         "player2": {"id": "b", "name": "Petr Svoboda", "probability": 0.3},
-        "two_way_market": {"player1_implied_probability": 0.6, "player1_odds": 1.6, "player2_odds": 2.4,
+        "two_way_market": {"player1_implied_probability": 0.6, "player2_implied_probability": 0.4, "player1_odds": 1.6, "player2_odds": 2.4,
                            "captured_at": iso(captured)}, **extra}]}
 
 
@@ -43,57 +43,97 @@ def board(checkpoints=None):
     return out
 
 
-def test_first_prestart_price_and_raw_model_kept():
-    settled = e.results(ledger())
-    assert e.decisions([snap(5)], settled) == []                 # after start
-    assert e.decisions([snap(0, captured=1)], settled) == []      # price from the future
-    rows = e.decisions([snap(1), snap(0)], settled)
-    assert len(rows) == 1 and rows[0]["at"] == e.ts(iso(0))
-    blended = snap(0, market_blend={"model_probability": 0.65, "model_winner_id": "b"})
-    assert e.decisions([blended], settled)[0]["model"] == pytest.approx(0.35)
+def test_first_prestart_price_fallback_and_raw_model():
+    assert e.decisions([snap(5)]) == ([], {"started": 1})
+    (row,), _ = e.decisions([snap(0, captured=1)])               # price from the future: kept, unpriced
+    assert row["fair"] is None and row["model"] == 0.7
+    (row,), _ = e.decisions([snap(1), snap(0)])
+    assert row["at"] == e.ts(iso(0)) and row["fair"] == 0.6
+    (row,), _ = e.decisions([snap(0, two_way_market=None), snap(1)])
+    assert row["at"] == e.ts(iso(1)) and row["fair"] == 0.6       # first priced row wins
+    (row,), _ = e.decisions([snap(0, market_blend={"model_probability": 0.65, "model_winner_id": "b"})])
+    assert row["model"] == pytest.approx(0.35)
 
 
-def test_movement_orientation_and_availability():
-    rows = e.decisions([snap()], e.results(ledger()))
-    e.movement(rows, [board()])
-    assert rows[0]["move"] > 0.2                                  # price of player1 shortened
-    late = board()
-    late["finished_at_utc"] = iso(0.1)
-    rows = e.decisions([snap()], e.results(ledger()))
-    e.movement(rows, [late])
-    assert rows[0]["move"] is None                               # not readable at the decision
-    late["checkpoints"] = [{"slots": 2, "available_at": iso(-0.9)}]
-    e.movement(rows, [late])
-    assert rows[0]["move"] > 0.2
+@pytest.mark.parametrize("bad", [
+    {"player2": {"id": "a", "name": "Petr Svoboda", "probability": 0.3}},
+    {"player2": {"id": "b", "name": "Petr Svoboda", "probability": 0.4}},
+    {"player2": {"id": "b", "name": "Petr Svoboda / Jan Maly", "probability": 0.3}},
+    {"prediction_family": "doubles"}, {"scheduled_at": None}])
+def test_invalid_rows_are_rejected(bad):
+    assert e.decisions([snap(0, **bad)])[0] == []
 
 
-def synthetic(days, per_day=60):
-    rng, rows = np.random.default_rng(1), []
+def test_settlement_checks_identity_and_real_start():
+    rows, _ = e.decisions([snap()])
+    assert e.settle(rows, e.results(ledger()))[0][0]["win"] == 1.0
+    assert e.settle(rows, {"1": ("zzz", e.ts(iso(4)))})[1:] == (1, 0)
+    assert e.settle(rows, {"1": ("a", e.ts(iso(-1)))})[1:] == (0, 1)
+
+
+def moved(snapshot):
+    rows, _ = e.decisions([snap()])
+    e.movement(rows, [snapshot])
+    return rows[0]["move"]
+
+
+def test_movement_needs_verified_availability():
+    assert moved(board()) is None                                # finished_at_utc is not evidence
+    assert moved({**board(), "committed_at": e.ts(iso(-0.4))}) > 0.2     # player1 shortened
+    assert moved({**board(), "committed_at": e.ts(iso(0.1))}) is None
+    assert moved(board([{"slots": 2, "available_at": iso(-0.9)}])) > 0.2
+
+
+def test_commit_times_use_last_write():
+    text = "@2026-12-21T08:00:00Z\n\nx/2026-12-21/08-1.json.gz\n@2026-12-21T08:15:00Z\n\nx/2026-12-21/08-1.json.gz\n"
+    assert e.commit_times(text) == {"2026-12-21/08-1.json.gz": e.ts("2026-12-21T08:15:00Z")}
+
+
+def synthetic(days, per_day=60, unpriced=0):
+    rng, rows, results = np.random.default_rng(1), [], {}
     for day in range(days):
-        for _ in range(per_day):
-            p = float(rng.uniform(0.1, 0.9))
-            rows.append({"at": e.ts(iso(24 * day)), "fair": p, "model": float(np.clip(p + rng.normal(0, 0.2), .05, .95)),
-                         "o1": 0.95 / p, "o2": 0.95 / (1 - p), "win": float(rng.random() < p), "move": 0.1,
-                         "move_pp": 0.03, "tour": "ATP", "level": "ITF", "utr": False})
-    return rows
+        for i in range(per_day + unpriced):
+            p, at, event = float(rng.uniform(0.1, 0.9)), e.ts(iso(24 * day)), f"{day}-{i}"
+            price = i < per_day
+            rows.append({"event": event, "ids": ("a", "b"), "at": at, "fair": p if price else None,
+                         "model": float(np.clip(p + rng.normal(0, 0.2), .05, .95)),
+                         "o1": 0.95 / p, "o2": 0.95 / (1 - p), "move": 0.1 if price else None,
+                         "move_pp": 0.03 if price else None, "tour": "ATP", "level": "ITF", "utr": False})
+            results[event] = ("a" if rng.random() < p else "b", at + 3600)
+    return rows, results
 
 
-def test_metrics_hidden_until_minimums_then_window_closes():
-    early = e.evaluate(synthetic(27), CONFIG)
-    assert early["status"] == "COLLECTING" and "tests" not in early and "all_singles" not in early
-    done, later = e.evaluate(synthetic(28), CONFIG), e.evaluate(synthetic(35), CONFIG)
+def test_closing_ignores_results_and_unfinished_day():
+    rows, results = synthetic(35)
+    early, manifest = e.evaluate(rows, results, CONFIG, "2027-01-17")       # 28th day still open
+    assert early["status"] == "COLLECTING" and manifest is None and "priced_singles" not in early
+    first, manifest = e.evaluate(rows, {}, CONFIG, "2027-01-18")
+    assert first["status"] == "FROZEN_STORE_MANIFEST" and first["closed_on"] == "2027-01-17"
+    waiting, _ = e.evaluate(rows, {}, CONFIG, "2027-01-18", manifest)
+    assert waiting["status"] == "WAITING_FOR_RESULTS" and "priced_singles" not in waiting
+    done, _ = e.evaluate(rows, results, CONFIG, "2027-02-10", manifest)
     assert done["status"] == "READY" and done["closed_on"] == "2027-01-17"
-    assert later == done                                         # no second look
-    assert done["tests"]["B-A"]["log_loss_pass"] is True
-    assert set(done["all_singles"]) == set("ABCDE")
+    assert done["priced_singles"]["tests"]["B-A"]["log_loss_pass"] is True
+    assert "Not the production selector" in done["simplified_lists"]["warning"]
+    changed, _ = e.evaluate(rows[1:], results, CONFIG, "2027-02-10", manifest)
+    assert changed["status"] == "UNIVERSE_CHANGED" and "priced_singles" not in changed
+
+
+def test_full_branch_includes_unpriced_fallback():
+    rows, results = synthetic(29, unpriced=20)
+    _, manifest = e.evaluate(rows, results, CONFIG, "2027-01-18")
+    done, _ = e.evaluate(rows, results, CONFIG, "2027-01-18", manifest)
+    assert done["priced_singles"]["n"] == 28 * 60 and done["all_singles_with_fallback"]["n"] == 28 * 80
+    assert done["coverage"]["priced"] == 0.75
 
 
 def test_missing_movement_falls_back_and_holm():
-    rows = synthetic(1, 5)
+    rows, _ = synthetic(1, 5, unpriced=2)
     for r in rows:
         r["move"] = None
     p = e.policies(rows, CONFIG["weights"])
     assert np.array_equal(p["C"], p["B"]) and np.array_equal(p["D"], p["B"])
+    assert all(np.array_equal(p[k][5:], p["A"][5:]) for k in "BCDE")
     assert e.holm({"x": 0.01, "y": 0.04}) == {"x": 0.02, "y": 0.04}
 
 

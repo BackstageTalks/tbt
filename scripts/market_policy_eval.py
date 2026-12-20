@@ -4,7 +4,8 @@ Reads local copies of already stored private files and prints aggregates only.
 No network, no fitting, no writes to the offer, ledger, model or CDB:
 
   python scripts/market_policy_eval.py --ledger ledger.json \
-      --candidates selection_candidates_*.json.gz --snapshots propline-odds-snapshots
+      --candidates selection_candidates_*.json.gz --snapshots propline-odds-snapshots \
+      --commits propline-commits.txt --manifest frozen-universe.json
 
 A = champion, B = margin-free market, C = market + movement,
 D = model + market + movement, E = blend registered on 2026-12-04 (PR #2507).
@@ -17,6 +18,7 @@ import math
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
@@ -57,34 +59,74 @@ def results(ledger):
     return out
 
 
-def decisions(snapshots, settled):
-    """First complete two-way price per event that was stored before its start."""
-    rows = {}
+def probabilities(x):
+    """Raw champion p(player1), or None unless the row is a valid singles row."""
+    p1, p2 = x.get("player1") or {}, x.get("player2") or {}
+    ids = str(p1.get("id") or ""), str(p2.get("id") or "")
+    values = p1.get("probability"), p2.get("probability")
+    if (x.get("prediction_family") == "doubles" or not all(ids) or ids[0] == ids[1]
+            or any("/" in str(p.get("name") or "/") for p in (p1, p2))
+            or not all(isinstance(v, (int, float)) and 0 < v < 1 for v in values)
+            or abs(sum(values) - 1) > 1e-6):
+        return None
+    # The raw champion value survives even when the PR #2507 gate is ON.
+    kept = x.get("market_blend")
+    if kept:
+        p, winner = kept["model_probability"], str(kept["model_winner_id"])
+        return None if winner not in ids else p if winner == ids[0] else 1 - p
+    return values[0]
+
+
+def decisions(snapshots):
+    """Frozen universe from the archive alone, so later results cannot change it.
+
+    First complete two-way price per event stored before its scheduled start,
+    otherwise the first valid unpriced row (every policy then falls back to A).
+    """
+    priced, unpriced, skipped = {}, {}, defaultdict(int)
     for snap in sorted(snapshots, key=lambda s: ts(s["generated_at"])):
         at = ts(snap["generated_at"])
         for x in snap["rows"]:
-            event = str(x["event_id"])
-            if event in rows or event not in settled or at >= settled[event][1]:
+            event, start = str(x.get("event_id") or ""), ts(x.get("scheduled_at"))
+            if not event or event in priced:
                 continue
+            model = probabilities(x)
+            if model is None or start is None or start <= at:
+                skipped["invalid_row" if model is None else "started"] += 1
+                continue
+            ids = str(x["player1"]["id"]), str(x["player2"]["id"])
+            row = {"event": event, "at": at, "ids": ids, "model": model, "start": start,
+                   "names": (_name(x["player1"]["name"]), _name(x["player2"]["name"])),
+                   "tour": x.get("tour") or "", "level": x.get("competition") or "unknown",
+                   "utr": "UTR" in f"{x.get('competition')} {x.get('tournament')}",
+                   "fair": None, "o1": None, "o2": None, "move": None, "move_pp": None}
             two = x.get("two_way_market") or {}
-            p1, p2 = str(x["player1"]["id"]), str(x["player2"]["id"])
-            fair, o1, o2 = (two.get(k) for k in ("player1_implied_probability", "player1_odds", "player2_odds"))
+            f1, f2, o1, o2 = (two.get(k) for k in ("player1_implied_probability", "player2_implied_probability",
+                                                   "player1_odds", "player2_odds"))
             captured = ts(two.get("captured_at"))
-            # The raw champion value survives even when the PR #2507 gate is ON.
-            kept = x.get("market_blend")
-            model = x["player1"]["probability"]
-            if kept:
-                model = kept["model_probability"]
-                model = model if str(kept["model_winner_id"]) == p1 else 1 - model
-            if (not fair or not 0 < fair < 1 or not o1 or not o2 or captured is None or captured > at
-                    or settled[event][0] not in (p1, p2)):
-                continue
-            rows[event] = {"event": event, "at": at, "fair": fair, "model": model, "o1": o1, "o2": o2,
-                           "names": (_name(x["player1"]["name"]), _name(x["player2"]["name"])),
-                           "start": settled[event][1], "win": float(settled[event][0] == p1),
-                           "tour": x.get("tour") or "", "level": x.get("competition") or "unknown",
-                           "utr": "UTR" in f"{x.get('competition')} {x.get('tournament')}"}
-    return list(rows.values())
+            if (f1 and f2 and o1 and o2 and 0 < f1 < 1 and abs(f1 + f2 - 1) <= 1e-4 and min(o1, o2) > 1
+                    and captured is not None and captured <= at):
+                if event in unpriced and set(unpriced[event]["ids"]) != set(ids):
+                    skipped["identity_changed"] += 1
+                unpriced.pop(event, None)
+                priced[event] = {**row, "fair": f1, "o1": o1, "o2": o2}
+            else:
+                unpriced.setdefault(event, row)
+    return list(priced.values()) + list(unpriced.values()), dict(skipped)
+
+
+def settle(rows, results_by_event):
+    """Attach winners; drop rows whose real start preceded the decision."""
+    out, missing, late = [], 0, 0
+    for row in rows:
+        winner, start = results_by_event.get(row["event"], (None, None))
+        if winner not in row["ids"]:
+            missing += 1
+        elif start <= row["at"]:
+            late += 1
+        else:
+            out.append({**row, "win": float(winner == row["ids"][0])})
+    return out, missing, late
 
 
 def same_player(a, b):
@@ -95,13 +137,27 @@ def same_player(a, b):
 
 
 def available(snap, seen):
-    """When a quote could first be read: its checkpoint, else the final upload."""
-    ok = [s for s in snap["snapshots"]]
+    """When a quote was verifiably readable: its checkpoint, else the last commit.
+
+    Without commit evidence the quote is unusable. finished_at_utc is written
+    before the upload and is never accepted as availability.
+    """
     for point in snap.get("checkpoints") or []:
-        covered = ok[:point["slots"]]
+        covered = snap["snapshots"][:point["slots"]]
         if covered and seen <= ts(covered[-1]["at"]):
             return ts(point["available_at"])
-    return ts(snap["finished_at_utc"]) + 60
+    return snap.get("committed_at") or math.inf
+
+
+def commit_times(text):
+    """Last commit per file name from ``git log --reverse --format=@%cI --name-only``."""
+    out, at = {}, None
+    for line in filter(None, map(str.strip, text.splitlines())):
+        if line.startswith("@"):
+            at = ts(line[1:])
+        elif at is not None:
+            out["/".join(line.split("/")[-2:])] = at
+    return out
 
 
 def movement(rows, snapshots):
@@ -170,8 +226,9 @@ def movement(rows, snapshots):
 
 
 def policies(rows, weights):
-    f = np.array([r["fair"] for r in rows])
     m = np.array([r["model"] for r in rows])
+    priced = np.array([r["fair"] is not None for r in rows])
+    f = np.array([r["fair"] if r["fair"] is not None else 0.5 for r in rows])
     v = np.array([r["move"] or 0.0 for r in rows])
     known = np.array([r["move"] is not None for r in rows])
     out = {"A": m, "B": f}
@@ -182,7 +239,7 @@ def policies(rows, weights):
     w, pick = weights["E"], m >= 0.5
     q = sigmoid(w["model"] * logit(np.maximum(m, 1 - m)) + w["market"] * logit(np.where(pick, f, 1 - f)) + w["intercept"])
     out["E"] = np.where(pick, q, 1 - q)
-    return out
+    return {k: np.where(priced, p, m) for k, p in out.items()}      # no price: A
 
 
 def log_loss(p, y):
@@ -237,60 +294,105 @@ def daily(rows, p, days, *, top, low, high=99.0, also=None):
             "roi": round(float((won[chosen] * odds[chosen] - 1).mean()), 4)}
 
 
-def closing_day(rows, days, need):
-    """First day on which every minimum is met, so later data cannot be re-tested."""
-    moved = np.array([r["move_pp"] is not None and abs(r["move_pp"]) >= 0.02 for r in rows], bool)
+def is_moved(row):
+    return row["move_pp"] is not None and abs(row["move_pp"]) >= 0.02
+
+
+def decision_days(rows):
+    return np.array([str(datetime.fromtimestamp(r["at"], timezone.utc).date()) for r in rows])
+
+
+def freeze(rows, config, last_archive_day):
+    """Close on the first finished day that meets every minimum. Uses no results."""
+    need, window = config["minimums"], config["window"]
+    rows = [r for r, d in zip(rows, decision_days(rows))
+            if window["from"] <= d <= window["to"] and d < last_archive_day]
+    days, end = decision_days(rows), None
+    priced = np.array([r["fair"] is not None for r in rows], bool)
+    moved = np.array([is_moved(r) for r in rows], bool)
+    paired = np.array([r["move"] is not None for r in rows], bool)
     for day in sorted(set(days)):
         past = days <= day
-        if (past.sum() >= need["candidates"] and moved[past].sum() >= need["moved_2pp"]
-                and len(set(days[past])) >= need["days"]):
-            return day
-    return None
-
-
-def evaluate(rows, config):
-    days = np.array([str(datetime.fromtimestamp(r["at"], timezone.utc).date()) for r in rows])
-    need, last = config["minimums"], config["window"]["to"]
-    keep = np.array([config["window"]["from"] <= d <= last for d in days], bool)
-    rows, days = [r for r, k in zip(rows, keep) if k], days[keep]
-    end = closing_day(rows, days, need)
+        if (priced[past].sum() >= need["candidates"] and moved[past].sum() >= need["moved_2pp"]
+                and paired[past].sum() >= need["pairs"] and len(set(days[past])) >= need["days"]):
+            end = day
+            break
     if end:
-        keep = days <= end
-        rows, days = [r for r, k in zip(rows, keep) if k], days[keep]
-    moved = sum(r["move_pp"] is not None and abs(r["move_pp"]) >= 0.02 for r in rows)
-    size = {"candidates": len(rows), "moved_2pp": moved, "days": len(set(days))}
-    report = {"version": config["version"], "size": size, "minimums": need,
-              "status": "READY" if end else "COLLECTING", "closed_on": end}
-    if not end:
-        return report       # no peeking: metrics stay hidden until every minimum is met
-    y = np.array([r["win"] for r in rows])
-    probs = policies(rows, config["weights"])
-    group = np.array([r["tour"] + " / " + r["level"] for r in rows])
-    report["all_singles"] = {
-        k: {"accuracy": round(float(correct(p, y).mean()), 4), "log_loss": round(float(log_loss(p, y).mean()), 4),
-            "brier": round(float(((p - y) ** 2).mean()), 4)} for k, p in probs.items()}
-    tests, raw = {}, {}
-    for a, b in (("B", "A"), ("E", "A"), ("C", "B"), ("D", "B")):
+        rows = [r for r, d in zip(rows, days) if d <= end]
+    listing = sorted([r["event"], datetime.fromtimestamp(r["at"], timezone.utc).isoformat()] for r in rows)
+    sizes = {"candidates": sum(r["fair"] is not None for r in rows), "moved_2pp": sum(map(is_moved, rows)),
+             "pairs": sum(r["move"] is not None for r in rows), "days": len(set(decision_days(rows))),
+             "all_singles": len(rows)}
+    digest = sha256(json.dumps([config["version"], end, listing]).encode()).hexdigest()
+    return rows, {"closed_on": end, "size": sizes, "universe_sha256": digest, "events": listing}
+
+
+def scores(p, y):
+    return {"accuracy": round(float(correct(p, y).mean()), 4), "log_loss": round(float(log_loss(p, y).mean()), 4),
+            "brier": round(float(((p - y) ** 2).mean()), 4)}
+
+
+def compare(probs, y, days, pairs):
+    tests = {}
+    for a, b in pairs:
         mean, lo, hi, p = day_bootstrap(log_loss(probs[a], y) - log_loss(probs[b], y), days)
         acc = day_bootstrap(correct(probs[a], y) - correct(probs[b], y), days)
-        tests[f"{a}-{b}"] = {"log_loss": [round(mean, 5), round(lo, 5), round(hi, 5)],
+        tests[f"{a}-{b}"] = {"log_loss": [round(v, 5) for v in (mean, lo, hi)], "p": round(p, 4),
                              "accuracy": [round(v, 4) for v in acc[:3]], "log_loss_pass": hi < 0}
-        raw[f"{a}-{b}"] = p
-    adjusted = holm({k: raw[k] for k in ("C-B", "D-B")})
-    for key, p in adjusted.items():
-        tests[key]["holm_p"] = round(p, 4)
-        tests[key]["log_loss_pass"] = bool(tests[key]["log_loss_pass"] and p < 0.05)
-    report["tests"] = tests
-    report["by_level"] = {g: {"n": int((group == g).sum()), **{k: round(float(correct(p, y)[group == g].mean()), 4)
-                              for k, p in probs.items()}} for g in sorted(set(group)) if (group == g).sum() >= 100}
-    m = probs["A"]
-    report["top_simplified"] = {k: daily(rows, p, days, top=5, low=1.4, also=np.maximum(p, 1 - p) >= 0.6)
-                                for k, p in probs.items()}
-    report["value_current_like"] = daily(rows, m, days, top=3, low=1.8, also=np.maximum(m, 1 - m) >= 0.6)
-    e = probs["E"]
-    report["value_candidate"] = daily(rows, e, days, top=3, low=1.7, high=2.0,
-                                      also=((m >= 0.5) == (e >= 0.5)) & (np.maximum(m, 1 - m) >= 0.6))
-    return report
+    return tests
+
+
+def evaluate(rows, outcomes, config, last_archive_day, manifest=None):
+    need = config["minimums"]
+    rows, frozen = freeze(rows, config, last_archive_day)
+    report = {"version": config["version"], "minimums": need,
+              **{k: frozen[k] for k in ("closed_on", "size", "universe_sha256")}, "status": "COLLECTING"}
+    if not frozen["closed_on"]:
+        return report, None     # no peeking: metrics stay hidden until the sample closes
+    if manifest is None:
+        report["status"] = "FROZEN_STORE_MANIFEST"
+        return report, {"version": config["version"], **frozen}
+    if manifest.get("universe_sha256") != frozen["universe_sha256"]:
+        report["status"] = "UNIVERSE_CHANGED"
+        return report, None
+    settled, missing, late = settle(rows, outcomes)
+    usable = len(rows) - late
+    with_price = [r for r in settled if r["fair"] is not None]
+    report["coverage"] = {
+        "settled": round(len(settled) / usable, 4) if usable else 0.0, "unsettled": missing, "started_early": late,
+        "priced": round(frozen["size"]["candidates"] / len(rows), 4),
+        "movement_of_priced": round(frozen["size"]["pairs"] / frozen["size"]["candidates"], 4),
+        "settled_pairs": sum(r["move"] is not None for r in with_price)}
+    if (report["coverage"]["settled"] < need["settled_share"] or report["coverage"]["settled_pairs"] < need["pairs"]):
+        report["status"] = "WAITING_FOR_RESULTS"
+        return report, None
+    report["status"] = "READY"
+    for label, group in (("priced_singles", with_price), ("all_singles_with_fallback", settled)):
+        y, days = np.array([r["win"] for r in group]), decision_days(group)
+        probs = policies(group, config["weights"])
+        report[label] = {"n": len(group), **{k: scores(p, y) for k, p in probs.items()}}
+        versus_a = [(k, "A") for k in "BCDE"]
+        tests = compare(probs, y, days, versus_a + ([("C", "B"), ("D", "B")] if group is with_price else []))
+        if group is with_price:
+            for key, p in holm({k: tests[k]["p"] for k in ("C-B", "D-B")}).items():
+                tests[key]["holm_p"] = round(p, 4)
+                tests[key]["log_loss_pass"] = bool(tests[key]["log_loss_pass"] and p < 0.05)
+        report[label]["tests"] = tests
+        kind = np.array([r["tour"] + " / " + r["level"] for r in group])
+        report[label]["by_level"] = {
+            g: {"n": int((kind == g).sum()), **{k: scores(p[kind == g], y[kind == g]) for k, p in probs.items()}}
+            for g in sorted(set(kind)) if (kind == g).sum() >= 100}
+    days, probs = decision_days(with_price), policies(with_price, config["weights"])
+    m, e = probs["A"], probs["E"]
+    strong = np.maximum(m, 1 - m) >= 0.6
+    report["simplified_lists"] = {
+        "warning": "Not the production selector. Cannot justify activation without a full select_market_sections replay.",
+        "top": {k: daily(with_price, p, days, top=5, low=1.4, also=np.maximum(p, 1 - p) >= 0.6)
+                for k, p in probs.items()},
+        "value_current_like": daily(with_price, m, days, top=3, low=1.8, also=strong),
+        "value_candidate": daily(with_price, e, days, top=3, low=1.7, high=2.0,
+                                 also=((m >= 0.5) == (e >= 0.5)) & strong)}
+    return report, None
 
 
 def load(path):
@@ -303,11 +405,26 @@ def main():
     ap.add_argument("--ledger", required=True)
     ap.add_argument("--candidates", nargs="+", required=True)
     ap.add_argument("--snapshots", required=True, help="folder with the PropLine archive")
+    ap.add_argument("--commits", required=True, help="text from: git log --reverse --format=@%%cI --name-only")
+    ap.add_argument("--manifest", help="private frozen universe; created once at closing, then required")
     args = ap.parse_args()
     snaps = [s for path in args.candidates for s in load(path)["snapshots"]]
-    rows = decisions(snaps, results(load(args.ledger)))
-    movement(rows, [load(p) for p in sorted(Path(args.snapshots).rglob("*.json.gz"))])
-    print(json.dumps(evaluate(rows, json.loads(CONFIG.read_text())), indent=2))
+    rows, skipped = decisions(snaps)
+    commits, boards = commit_times(Path(args.commits).read_text()), []
+    for path in sorted(Path(args.snapshots).rglob("*.json.gz")):
+        board = load(path)
+        board["committed_at"] = commits.get("/".join(path.parts[-2:]))
+        boards.append(board)
+    movement([r for r in rows if r["fair"] is not None], boards)
+    target = Path(args.manifest) if args.manifest else None
+    stored = json.loads(target.read_text()) if target and target.exists() else None
+    last = max(str(s["generated_at"])[:10] for s in snaps)
+    report, manifest = evaluate(rows, results(load(args.ledger)), json.loads(CONFIG.read_text()), last, stored)
+    if manifest and target:
+        with target.open("x") as handle:
+            json.dump(manifest, handle)
+    print(json.dumps({**report, "skipped_rows": skipped, "boards_without_commit": sum(
+        b["committed_at"] is None for b in boards)}, indent=2))
 
 
 if __name__ == "__main__":
