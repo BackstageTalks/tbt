@@ -1636,7 +1636,7 @@
       const keys=new Set(values.map(normalise).filter(Boolean));
       return keys.size===1?[...keys][0]:'';
     };
-    const providerLabel=value=>value==='propline'||value==='propline_snapshot'?'PropLine':value==='tennisapi_provider_1'?'TennisAPI':value;
+    const providerLabel=value=>value==='propline'||value==='propline_snapshot'?'PropLine':value==='tennisapi_provider_1'?'TennisAPI':value==='pulse_sk'?'SK':value;
     const describeSource=point=>[providerLabel(point.provider),point.book]
       .filter((value,i)=>value&&(i===0||providerKey(value)!==point.provider)).join(' · ');
     const stamp=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)?Date.parse(value):NaN;
@@ -1695,7 +1695,7 @@
     // Do not infer the current quote's provider or book from the history
     // wrapper. A multi-book median is never a particular bookmaker.
     const providerId=Number(winnerMarket.provider_id??betting.provider_id??row?.provider_id);
-    const providerById=({1:'tennisapi_provider_1',2:'propline'})[providerId];
+    const providerById=({1:'tennisapi_provider_1',2:'propline',5:'pulse_sk'})[providerId];
     const currentProvider=uniqueKey(providerKey,providerById,winnerMarket.source,winnerMarket.odds_source,betting.odds_source,row?.odds_source);
     const currentTime=stamp(winnerMarket.captured_at??betting.captured_at??row?.captured_at);
     const currentP1=number(winnerMarket.player1_odds),currentP2=number(winnerMarket.player2_odds);
@@ -3489,7 +3489,7 @@
       return `<tr${rowClass} data-hub-event="${key}" data-hub-market="${escapeHtml(sourceTab)}">${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick,market||(sourceTab==='double_faults'?'DVOJCHYBY':'ACES'))}</td><td class="hub-odds hub-number-cell">${oddsHtml}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(projectionText,projectionUnit)}</td><td class="hub-confidence-cell">${hubConfidenceHtml(confidence,row)}</td><td class="hub-action-cell hub-mobile-only">${action}</td></tr>`;
     }
     const probability=marketProbability(row),odds=Number(row?.odds??row?.betting?.odds),pick=modelPickName(row);
-    const base=`${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick)}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(Number.isFinite(odds)?odds.toFixed(2):'—',lcopy('odds','kurz','kurz'))}</td><td class="hub-confidence-cell">${hubConfidenceHtml(probability,row)}</td>`;
+    const base=`${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick)}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(Number.isFinite(odds)?odds.toFixed(2):'—',lcopy('odds','kurz','kurz'),slovakBook(row?.betting))}</td><td class="hub-confidence-cell">${hubConfidenceHtml(probability,row)}</td>`;
     if(tab==='value'){
       return `<tr${rowClass} data-hub-event="${key}">${base}<td class="hub-action-cell">${hubMatchDetailButtonHtml()}</td></tr>`;
     }
