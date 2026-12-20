@@ -260,6 +260,10 @@ def test_winner_price_fills_only_unpriced_matches_with_one_books_pair():
     assert (bet["odds"], bet["odds_bookmaker"]) == ((1.5, "Niké") if pick_is_home else (2.8, "Tipsport"))
     assert {pair["player1_odds"], pair["player2_odds"]} == ({1.5, 2.6} if pick_is_home else {1.45, 2.8})
     assert (bet["odds_source"], bet["provider_id"], pair["source"]) == ("pulse_sk", 5, "pulse_sk")
+    from morning_recovery import current_winner_prices
+    captured = sk._clock(bet["captured_at"])
+    assert current_winner_prices({"top_daily_picks": [out]}, captured + timedelta(hours=8.5))
+    assert not current_winner_prices({"top_daily_picks": [out]}, captured + timedelta(hours=9.5))
     for kept, day, now in (({**row, "betting": {"market": "match_winner", "odds": 1.9, "provider_id": 1}}, "2026-11-30", NOW),
                            (row, "2026-12-01", NOW), (row, None, NOW), (row, "2026-11-30", NOW + timedelta(days=1))):
         assert sk.attach_winners([kept], books, day, now)[0] == [kept]
