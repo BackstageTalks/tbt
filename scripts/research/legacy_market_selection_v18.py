@@ -153,7 +153,7 @@ def select_market_sections(
                 min_data_depth=value_min_data_depth,
                 min_surface_matches=value_min_surface_matches,
             )
-            and _is_close_odds_value(card)
+            and _is_close_odds_value(card, VALUE_MAX_ODDS_DIFFERENCE)
         ):
             value_qualified.append(card)
 
