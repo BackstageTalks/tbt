@@ -113,7 +113,7 @@ def test_collector_books_calls_first_and_keeps_one_run_a_day():
     assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
-    assert sk.load_offer(store, NOW + timedelta(hours=4)) == [] == sk.load_offer(Store(), NOW)
+    assert sk.load_offer(store, NOW + timedelta(hours=9)) == [] == sk.load_offer(Store(), NOW)
 
     day = datetime(2026, 12, 10, tzinfo=timezone.utc)
     assert sk.may_run(200, 0, day) and sk.may_run(200, 1, day) and not sk.may_run(300, 1, day)
@@ -232,3 +232,39 @@ def test_a_draw_loses_only_on_the_slovak_three_way_market():
         row = {**row, "issued_at": NOW.isoformat()}
         _settle_projection_publications({"market_publications": [row]}, match, start + timedelta(hours=3))
         assert (row["result"]["status"], row["result"].get("profit_units")) == (status, profit)
+
+
+def test_the_stored_offer_lives_eight_hours():
+    for hours, kept in ((7.9, 1), (8.1, 0)):
+        captured = (NOW - timedelta(hours=hours)).isoformat()
+        rows = [{"scheduled_at": (NOW + timedelta(hours=1)).isoformat()}]
+        state = type("S", (), {"data": {"offer": {"captured_at": captured, "events": rows}}})
+        assert len(sk.load_offer(state, NOW)) == kept
+
+
+def two_way(home=1.5, away=2.6, **extra):
+    choices = [{"canonicalOutcome": side, "odds": odds, "isActive": True, "suspended": False}
+               for side, odds in (("HOME", home), ("AWAY", away))]
+    return {**market("MATCH_RESULT"), "selections": choices, **extra}
+
+
+def test_winner_price_fills_only_unpriced_matches_with_one_books_pair():
+    row = model()
+    row = {**row, "winner_id": row["player1"]["id"], "player1": {**row["player1"], "probability": .7},
+           "player2": {**row["player2"], "probability": .3}}
+    books = offer(event(two_way())) + offer(event(two_way(1.45, 2.8), eventId="t"), book="tipsport")
+    pick_is_home = sk.match_events(books, [row])[str(row["event_id"])][0][1][0] == 0
+    (out,), stats = sk.attach_winners([row], books, "2026-11-30", NOW)
+    bet, pair = out["betting"], out["match_winner_market"]
+    assert stats == {"matched_events": 1, "attached": 1}
+    assert (bet["odds"], bet["odds_bookmaker"]) == ((1.5, "Niké") if pick_is_home else (2.8, "Tipsport"))
+    assert {pair["player1_odds"], pair["player2_odds"]} == ({1.5, 2.6} if pick_is_home else {1.45, 2.8})
+    assert (bet["odds_source"], bet["provider_id"], pair["source"]) == ("pulse_sk", 5, "pulse_sk")
+    from morning_recovery import current_winner_prices
+    captured = sk._clock(bet["captured_at"])
+    assert current_winner_prices({"top_daily_picks": [out]}, captured + timedelta(hours=8.5))
+    assert not current_winner_prices({"top_daily_picks": [out]}, captured + timedelta(hours=9.5))
+    for kept, day, now in (({**row, "betting": {"market": "match_winner", "odds": 1.9, "provider_id": 1}}, "2026-11-30", NOW),
+                           (row, "2026-12-01", NOW), (row, None, NOW), (row, "2026-11-30", NOW + timedelta(days=1))):
+        assert sk.attach_winners([kept], books, day, now)[0] == [kept]
+    assert offer(event(two_way(period="FIRST_SET"))) == [] == offer(event(two_way(), two_way()))
