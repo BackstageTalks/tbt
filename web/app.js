@@ -2773,7 +2773,9 @@
       aces_superiority_player_id:'',projection_subject_id:''},player,name);
   }
   function hubNumberHtml(value,label='',fortuna=false){
-    return `<span class="hub-number-stack"><strong>${escapeHtml(value)}${fortuna?fortunaOddsMarkHtml(fortuna):''}</strong>${label?`<small>${escapeHtml(label)}</small>`:''}</span>`;
+    const keepTogether=SLOVAK_BOOKS.includes(fortuna)&&!document.body.classList.contains('blinq-admin')
+      ?' style="white-space:nowrap!important;overflow-wrap:normal!important"':'';
+    return `<span class="hub-number-stack"><strong${keepTogether}>${escapeHtml(value)}${fortuna?fortunaOddsMarkHtml(fortuna):''}</strong>${label?`<small>${escapeHtml(label)}</small>`:''}</span>`;
   }
   function hubSeeAllProjectionHtml(value,label,confidence,row){
     const n=Number(confidence),confidenceText=Number.isFinite(n)?pct(n):'—';
@@ -3295,7 +3297,7 @@
   }
   function fortunaOddsMarkHtml(book=''){
     // A real Slovak price carries a small SK mark; the bookmaker is its tooltip.
-    if(SLOVAK_BOOKS.includes(book))return `&thinsp;<svg role="img" aria-label="SK · ${escapeHtml(book)}" width="17" height="11" viewBox="0 0 18 12"><title>${escapeHtml(book)}</title><rect width="18" height="12" rx="2" fill="#2563c9"/><text x="9" y="9" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">SK</text></svg>`;
+    if(SLOVAK_BOOKS.includes(book))return `&thinsp;<svg class="slovak-odds-mark" role="img" aria-label="SK · ${escapeHtml(book)}" width="20" height="12" viewBox="0 0 20 12" style="vertical-align:middle;width:clamp(15px,4.7vw,20px);height:auto"><title>${escapeHtml(book)}</title><rect x=".5" y=".5" width="19" height="11" rx="3" fill="none" stroke="#698fa9"/><text x="10" y="8.8" text-anchor="middle" font-size="8.5" font-weight="700" fill="#b9ddf7">SK</text></svg>`;
     return '&thinsp;<svg role="img" aria-label="Fortuna SK" width="11" height="11" viewBox="0 0 12 12"><title>Fortuna SK</title><rect width="12" height="12" rx="2" fill="#e8c92f"/><path fill="#151518" d="M4 3h5v1.5H5.5V6H8v1.5H5.5V10H4z"/></svg>';
   }
   function aceOfferPrice(row){
