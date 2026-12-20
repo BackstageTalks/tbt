@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK", "doxxbet-sk": "DOXXbet"}
 MONTH_PLAN, RUN_CAP, PAGES = 480, 12, 5  # free plan: 500 a month
 SOURCE, PROVIDER_ID = "pulse_sk", 5
-MAX_AGE = timedelta(hours=3)
+MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
 MIN_PROBABILITY = 0.60
 MOST_ACES_CONTRACT, MOST_ACES_NAME = "most_aces_pulse_3way_v1", "Most aces, draw loses"
 
@@ -95,6 +95,22 @@ def most_aces(event):
     return found[0] if len(found) == 1 else None
 
 
+def match_winner(event):
+    """{0: odds, 1: odds} of the one open full-match two-way winner market."""
+    found = []
+    for market in event.get("markets") or []:
+        if (market.get("canonicalMarket") != "MATCH_RESULT" or market.get("period") != "FULL_TIME"
+                or market.get("isActive") is not True or market.get("suspended") is True or not market.get("marketId")):
+            continue
+        choices = [choice for choice in market.get("selections") or []
+                   if choice.get("isActive") is True and choice.get("suspended") is not True]
+        odds = {choice.get("canonicalOutcome"): _number(choice.get("odds")) for choice in choices}
+        if (len(choices) == 2 and set(odds) == {"HOME", "AWAY"}
+                and all(v is not None and 1.01 <= v <= 100 for v in odds.values())):
+            found.append({"0": odds["HOME"], "1": odds["AWAY"]})
+    return found[0] if len(found) == 1 else None
+
+
 def total_lines(event, slots):
     """[{player, line, over, under, market_id}] of active full-match totals named in `slots`."""
     found = {}
@@ -128,7 +144,7 @@ def compact(book, events, captured):
                 or event.get("live") is True or not event.get("eventId") or not all(names)
                 or any("/" in name for name in names)):
             continue
-        offered = {"lines": ace_lines(event), "most": most_aces(event),
+        offered = {"lines": ace_lines(event), "most": most_aces(event), "winner": match_winner(event),
                    "double_faults": total_lines(event, {"HOME_DOUBLE_FAULTS": 0, "AWAY_DOUBLE_FAULTS": 1}),
                    "games": total_lines(event, {"TOTAL_GAMES": None}), "sets": total_lines(event, {"TOTAL_SETS": None})}
         offered = {name: value for name, value in offered.items() if value}
@@ -330,6 +346,39 @@ def apply_offer(ace_picks, links, predictions, select, now):
     taken = {(card["market"], str(card["event_id"])) for card in priced}
     return priced + [row for row in ace_picks
                      if (row.get("market"), str(row.get("event_id"))) not in taken], stats
+
+
+def attach_winners(predictions, offer, day, now):
+    """Slovak winner price for today's matches no other provider priced: best book for the model's pick, its own pair."""
+    from tbt.services.market_selection import (_belongs_to_public_offer_day, attach_match_winner_market,
+                                               extract_match_winner_odds)
+    links, rows, attached = match_events(offer, predictions), [], 0
+    for row in predictions:
+        slots = [i for i, side in enumerate(("player1", "player2"))
+                 if str((row.get(side) or {}).get("id") or "") == str(row.get("winner_id") or "-")]
+        found = []
+        if (not (row.get("betting") or {}).get("odds") and len(slots) == 1 and _open(row, now)
+                and day and _belongs_to_public_offer_day(row, day)):
+            for event, order in links.get(str(row.get("event_id")), ()):
+                if event.get("winner"):
+                    found.append(({order[int(slot)]: odds for slot, odds in event["winner"].items()}, event))
+        market = None
+        if found:
+            pair, event = max(found, key=lambda item: item[0][slots[0]])
+            names = [str(row[side]["name"]) for side in ("player1", "player2")]
+            market = extract_match_winner_odds({"markets": [{"name": "Match Winner", "choices": [
+                {"choiceName": name, "decimalOdds": pair[i]} for i, name in enumerate(names)]}]}, *names)
+        if market:
+            market.update(odds_bookmaker=BOOKS[event["book"]], odds_bookmakers=[BOOKS[event["book"]]],
+                          odds_bookmaker_count=1, odds_price_basis="single_classical_book",
+                          odds_price_at=event["captured_at"], odds_price_latest_at=event["captured_at"],
+                          odds_provider_event_id=event["event_id"])
+            row = attach_match_winner_market(row, market, captured_at=_clock(event["captured_at"]),
+                                             provider_id=PROVIDER_ID, betting_day=day)
+            attached += 1
+        rows.append(row)
+    return rows, {"matched_events": sum(any(event.get("winner") for event, _ in linked) for linked in links.values()),
+                  "attached": attached}
 
 
 def offer_totals(links, available, lines_by_event):
