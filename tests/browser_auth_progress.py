@@ -13,9 +13,9 @@ from playwright.sync_api import sync_playwright
 
 from browser_runtime_r43 import ORIGIN, browser_path, static_route
 
-LABELS = {"sk": ("Prihlasujem…", "Načítavam tvoje predikcie…"), "cz": ("Přihlašuji…", "Načítám tvoje predikce…"),
-          "en": ("Signing in…", "Loading your predictions…"), "de": ("Anmeldung läuft…", "Prognosen werden geladen…"),
-          "pl": ("Logowanie…", "Wczytuję Twoje prognozy…"), "hu": ("Bejelentkezés…", "Előrejelzések betöltése…")}
+LABELS = {"sk": ("Prihlasujem…", "Načítavam BlinQ…"), "cz": ("Přihlašuji…", "Načítám BlinQ…"),
+          "en": ("Signing in…", "Loading BlinQ…"), "de": ("Anmeldung läuft…", "BlinQ wird geladen…"),
+          "pl": ("Logowanie…", "Wczytuję BlinQ…"), "hu": ("Bejelentkezés…", "BlinQ betöltése…")}
 
 
 def shot(page, name):
