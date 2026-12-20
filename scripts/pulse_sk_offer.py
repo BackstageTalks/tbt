@@ -172,6 +172,7 @@ def fetch(book, page):
 
 
 def collect(state, now, get=fetch, pause=time.sleep):
+    successful_pages = 0
     month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
     months, days = state.data.setdefault("months", {}), state.data.get("runs", {})
     used, runs = int(months.get(month, 0)), int(days.get(day, 0))
@@ -181,7 +182,12 @@ def collect(state, now, get=fetch, pause=time.sleep):
     state.save()  # the whole cap is booked before the first call
     calls, offer, report = 0, [], {}
     markets = {name: [] for name in SECTIONS}
+    refreshed = set()
+    rate_limited = False
     for book in BOOKS:
+        if rate_limited:
+            report[book] = {"status": "skipped_rate_limit", "events": 0, "events_with_aces": 0, "lines": 0}
+            continue
         events, status = [], "ok"
         for page in range(1, PAGES + 1):
             if calls >= RUN_CAP:
@@ -190,16 +196,21 @@ def collect(state, now, get=fetch, pause=time.sleep):
             calls += 1
             try:
                 payload = get(book, page)
-                events += payload["events"]
-            except HTTPError as error:
-                status = f"HTTP_{error.code}"
-                break
+                page_events = payload["events"]
+                if not isinstance(page_events, list) or not all(isinstance(row, dict) for row in page_events):
+                    raise ValueError("Invalid PulseScore events page")
             except (URLError, OSError, ValueError, KeyError, TypeError) as error:
-                status = type(error).__name__
+                status = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
+                rate_limited = status == "HTTP_429"  # no further request in this run
                 break
+            events += page_events
+            successful_pages += 1
+            refreshed.add(book)
             pause(1.3)
             if not payload.get("hasNextPage"):
                 break
+        else:
+            status = "page_cap"
         rows = compact(book, events, now)
         offer += rows
         for name, matches in sections(book, events, now).items():
@@ -207,13 +218,25 @@ def collect(state, now, get=fetch, pause=time.sleep):
         report[book] = {"status": status, "events": len(events), "events_with_aces": sum("lines" in row for row in rows),
                         "lines": sum(len(row.get("lines") or []) for row in rows)}
     months[month] = used + calls
-    state.data["offer"] = {"captured_at": now.isoformat(), "events": offer}
+    coverage = {book: row["status"] for book, row in report.items()}
+    if successful_pages:
+        # A partial scan must not refresh (or claim to have read) unseen bookmakers.
+        # Keep still-eligible lines from unseen books under their original row timestamps.
+        retained = [row for row in load_offer(state, now) if row.get("book") in BOOKS
+                    and row["book"] not in refreshed]
+        state.data["offer"] = {"captured_at": now.isoformat(), "events": offer + retained,
+                               "coverage": coverage}
     state.save()
-    result = {"status": "ok", "calls": calls, "used_this_month": used + calls, "books": report,
+    result = {"status": "partial" if any(status != "ok" for status in coverage.values()) else "ok",
+              "calls": calls, "successful_pages": successful_pages, "used_this_month": used + calls, "books": report,
               "matches_by_section": {name: len(matches) for name, matches in markets.items()}}
+    if not successful_pages:
+        result["status"] = "unavailable"
+        return result
     try:
         state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
                       {"schema": 1, "captured_at": now.isoformat(),
+                       "coverage": coverage,
                        "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
     except Exception as error:  # The aces offer for the model is already saved.
         result["archive"] = type(error).__name__
@@ -226,7 +249,10 @@ def load_offer(state, now):
     captured = _clock(offer.get("captured_at"))
     if not captured or not timedelta(0) <= now - captured <= MAX_AGE:
         return []
-    return [event for event in offer.get("events") or [] if (_clock(event.get("scheduled_at")) or now) > now]
+    return [event for event in offer.get("events") or []
+            if (event_captured := _clock(event.get("captured_at"))) is not None
+            and timedelta(0) <= now - event_captured <= MAX_AGE
+            and (_clock(event.get("scheduled_at")) or now) > now]
 
 
 def match_events(offer, predictions):
@@ -449,11 +475,14 @@ def quota_sample(result, now):
     month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     reset = (month + timedelta(days=32)).replace(day=1)
     books = result.get("books") or {}
-    failed = sum(row["status"] not in ("ok", "run_cap") for row in books.values())
+    failed = sum(row["status"] not in ("ok", "run_cap", "page_cap") for row in books.values())
     codes = [int(row["status"][5:]) for row in books.values() if row["status"].startswith("HTTP_")]
-    return {"at": int(now.timestamp()), "status": codes[0] if codes and failed == len(books) else 200,
+    status = 200
+    if result.get("status") == "unavailable" or (books and failed == len(books)):
+        status = codes[0] if codes else 503
+    return {"at": int(now.timestamp()), "status": status,
             "limit": 500, "left": max(0, 500 - result["used_this_month"]), "reset": int(reset.timestamp()),
-            "quality": [result["calls"], max(0, result["calls"] - failed)]}
+            "quality": [result["calls"], result.get("successful_pages", max(0, result["calls"] - failed))]}
 
 
 def main():
@@ -469,7 +498,7 @@ def main():
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write("### Slovenské kurzy a hranice\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1) + "\n```\n")
-    if result["status"] == "ok" and all(row["status"] != "ok" for row in result["books"].values()):
+    if result["status"] == "unavailable":
         raise SystemExit("No Slovak bookmaker could be read")
 
 
