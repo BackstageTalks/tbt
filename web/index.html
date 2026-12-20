@@ -47,18 +47,18 @@
   <script defer src="/public-locales.js"></script>
   <style>
 /* BlinQ iQ startup: only the boot overlay, never the sign-in or page skin. */
-body#blinqPremium #bootSplash.boot-splash-iq .boot-tennis-card.boot-tennis-card-source {
+body#blinqPremium #bootSplash.boot-splash-tennis .boot-tennis-card.boot-tennis-card-source {
   width: min(185px, 42vw, 35svh) !important;
   gap: 0 !important;
 }
-body#blinqPremium #bootSplash.boot-splash-iq .boot-tennis-card.boot-tennis-card-source .blinq-loader-media {
+body#blinqPremium #bootSplash.boot-splash-tennis .boot-tennis-card.boot-tennis-card-source .blinq-loader-media {
   aspect-ratio: 172 / 220 !important;
   background: transparent !important;
   border: 0 !important;
   border-radius: 0 !important;
 }
 @media (max-width: 600px) and (orientation: portrait) {
-  body#blinqPremium #bootSplash.boot-splash-iq {
+  body#blinqPremium #bootSplash.boot-splash-tennis {
     background-image: url("/assets/blinq-boot-portrait.webp?boot=20261220-2") !important;
     background-attachment: scroll !important;
   }
@@ -75,7 +75,7 @@ body#blinqPremium #bootSplash.boot-splash-iq .boot-tennis-card.boot-tennis-card-
     <button id="accessHintUpgrade" type="button">Upgrade</button>
   </aside>
 
-  <div id="bootSplash" class="boot-splash boot-splash-tennis boot-splash-iq" role="status" aria-label="Načítavam BlinQ Intelligence" aria-live="polite">
+  <div id="bootSplash" class="boot-splash boot-splash-tennis" role="status" aria-label="Načítavam BlinQ Intelligence" aria-live="polite">
     <div class="boot-tennis-card boot-tennis-card-source">
       <span id="bootEyebrow" class="boot-copy-eyebrow">BLINQ INTELLIGENCE</span>
       <picture class="blinq-loader-media">
