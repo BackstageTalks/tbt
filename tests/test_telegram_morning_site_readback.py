@@ -93,3 +93,31 @@ def test_aces_parity_still_accepts_other_website_ace_markets(sources):
     offer, site = sources
     site["offer_authority_keys"]["aces"].extend(["most-aces-contract", "double-faults-contract"])
     assert tg.verified_website_morning_parity(offer, site, NOW)["website_generation_verified"]
+
+
+@pytest.mark.parametrize("section", ["top", "value"])
+def test_symmetric_parity_rejects_web_picks_in_entire_missing_section(
+        sources, monkeypatch, section):
+    offer, site = sources
+    # select_groups omits empty categories rather than returning an empty list.
+    selected = {"aces": [{} for _ in range(9)]}
+    other = "value" if section == "top" else "top"
+    selected[other] = [{}]
+    monkeypatch.setattr(tg, "select_groups", lambda *a, **kw: selected)
+    with pytest.raises(ValueError, match="additional issued morning picks"):
+        tg.verified_website_morning_parity(offer, site, NOW)
+
+
+@pytest.mark.parametrize("section", ["top", "value"])
+def test_empty_symmetric_category_needs_explicit_empty_exact_readback(
+        sources, monkeypatch, section):
+    offer, site = sources
+    other = "value" if section == "top" else "top"
+    monkeypatch.setattr(tg, "select_groups", lambda *a, **kw: {other: [{}]})
+    site["offer_authority_keys"][section] = []
+    site["visible_counts"][tg.SECTIONS[section]] = 0
+    # The narrower Telegram ACE contract may be empty despite website ACE rows.
+    assert tg.verified_website_morning_parity(offer, site, NOW)["eligible"] == 1
+    del site["offer_authority_keys"][section]
+    with pytest.raises(ValueError, match="Invalid website issued contracts"):
+        tg.verified_website_morning_parity(offer, site, NOW)
