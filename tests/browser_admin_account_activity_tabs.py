@@ -88,8 +88,8 @@ def main():
                 assert page.locator('[data-admin-activity-view="tg"]').get_attribute('aria-pressed')=='true'
                 assert page.locator('.admin-tg-cleanup-item').count()==1
                 assert page.locator('.admin-activity-events').count()==0
-                check_selection(page,'rookie','Prechody na ROOKIE',1)
-                assert 'LEGEND' in page.locator('.admin-activity-event').inner_text()
+                check_selection(page,'rookie','Prechody na Bronze',1)
+                assert 'Platinum → Bronze' in page.locator('.admin-activity-event').inner_text()
                 check_selection(page,'sent','E-maily · SMTP prijaté',1)
                 assert 'receipt' in page.locator('.admin-activity-event').inner_text()
                 page.locator('#adminActivitySearch').fill('not-matching')
@@ -101,8 +101,8 @@ def main():
                 assert 'smtp_not_accepted' in page.locator('.admin-activity-event').inner_text()
                 check_selection(page,'pending','E-maily · naplánované',1)
                 assert 'Naplánované' in page.locator('.admin-activity-event').inner_text()
-                check_selection(page,'reactivated','Reaktivácie FREE',1)
-                assert 'Účet reaktivovaný na FREE' in page.locator('.admin-activity-event').inner_text()
+                check_selection(page,'reactivated','Reaktivácie bezplatného levelu',1)
+                assert 'Účet reaktivovaný na bezplatný level Bronze' in page.locator('.admin-activity-event').inner_text()
                 assert '@firstuser' in page.locator('.admin-activity-event').inner_text()
                 check_selection(page,'other','Ostatné udalosti',1)
                 assert 'Zmena prístupu' in page.locator('.admin-activity-event').inner_text()
