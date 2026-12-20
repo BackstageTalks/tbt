@@ -355,8 +355,9 @@ def test_manual_and_nightly_share_quota_and_preserve_other_accounts():
     assert set(collect("raptor:BT")["accounts"]) == {"raptor:BT"}
     assert set(collect()["accounts"]) == {"raptor:main", "ash:BT"}
     assert collect("raptor:BT")["calls"] == 0
-    assert collect("raptor:main")["calls"] == 0
     assert fake_state("nightly", files)[0].spent("raptor:main", day) == tc.DAILY
+    assert collect("raptor:main")["limit"] == 50
+    assert collect("raptor:main")["calls"] == 0
     assert collect()["status"] == "already_claimed"
 
 
@@ -364,15 +365,16 @@ def test_manual_after_nightly_reserves_only_remainder_on_crash():
     state, files = fake_state("nightly")
     day = NOW.date().isoformat()
     state.data["days"] = {day: {"used": {"raptor:main": 28}, "report": {}}}
+    state.data["days"]["2026-12-18"] = {"used": {"raptor:main": 970}}
     state.save()
     def die(*args):
         raise RuntimeError("interrupted")
     with pytest.raises(RuntimeError):
         tc.run(state, [row(0)], [], die, lambda: NOW, manual="raptor:main")
     restored = fake_state("nightly", files)[0]
-    assert restored.spent("raptor:main", day) == 30
+    assert restored.spent("raptor:main", day) == 1000
     assert tc.manual_room(restored, "raptor:main", day) == 0
-    assert tc.manual_room(restored, "ash:main", day) == 30
+    assert tc.manual_room(restored, "ash:main", day) == 1000
 
 
 def test_manual_respects_refusal_and_rolling_cap():
@@ -380,7 +382,7 @@ def test_manual_respects_refusal_and_rolling_cap():
     day = NOW.date().isoformat()
     state.data["days"] = {day: {"used": {"ash:BT": 1}, "report": {"ash:BT": {"stop": "HTTP_429"}}}}
     assert tc.manual_room(state, "ash:BT", day) == 0
-    state.data["manual"] = {"2026-12-18": {"ash:B": {"used": tc.MONTHLY - 1}}}
+    state.data["manual"] = {"2026-12-18": {"ash:B": {"used": tc.MANUAL_MONTHLY - 1}}}
     assert tc.manual_room(state, "ash:B", day) == 1
 
 
@@ -406,21 +408,21 @@ def test_manual_cli_collect_isolated(monkeypatch, capsys, name):
 @pytest.mark.parametrize("slot,tour,owner", [("K", "atp", "main"), ("L", "wta", "B")])
 def test_manual_history_continues_tour_with_selected_key(slot, tour, owner):
     state, files = fake_state("nightly")
-    rows = [row(i, tour, "main tour") for i in range(8)]
+    rows = [row(i, tour, "main tour") for i in range(60)]
     log = []
     def collect(key, count):
         return tc.run(fake_state("nightly", files)[0], rows, [], provider(rows, log), lambda: NOW,
                       manual="ash:" + key, requests=count, run_id=key)
-    collect(owner, 1)
-    result = collect(slot, 3)
-    assert result["requested"] == result["limit"] == result["accounts"]["ash:" + slot]["calls"] == 3
-    assert [r[1] for r in log] == [owner, slot, slot, slot]
+    collect(owner, 50)
+    result = collect(slot, 50)
+    assert result["requested"] == result["limit"] == result["accounts"]["ash:" + slot]["calls"] == 50
+    assert [r[1] for r in log] == [owner] * 50 + [slot] * 50
     assert all(r[3]["tour"] == tour for r in log)
-    assert len({r[3]["player"] for r in log}) == 4
-    assert fake_state("nightly", files)[0].spent("ash:" + slot, NOW.date().isoformat()) == 3
+    assert len({r[3]["player"] for r in log}) == 100
+    assert fake_state("nightly", files)[0].spent("ash:" + slot, NOW.date().isoformat()) == 50
 
 
-@pytest.mark.parametrize("bad", ["0", "31", "-1", "3.5", ""])
+@pytest.mark.parametrize("bad", ["0", "30", "51", "1001", "-1", "3.5", ""])
 def test_invalid_manual_requests(monkeypatch, bad):
     monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", "ash:K", "--requests", bad])
     with pytest.raises(SystemExit) as exc:
@@ -431,6 +433,26 @@ def test_invalid_manual_requests(monkeypatch, bad):
 def test_manual_raptor_limit_clipped_to_remaining():
     state, _ = fake_state("nightly")
     state.data["days"] = {NOW.date().isoformat(): {"used": {"raptor:main": 28}}}
+    state.data["days"]["2026-12-18"] = {"used": {"raptor:main": 970}}
     log = []
-    out = tc.run(state, [row(0)], [], provider([row(0)], log), lambda: NOW, manual="raptor:main", requests=10)
-    assert out["requested"] == 10 and out["limit"] == len(log) == 2
+    out = tc.run(state, [row(0)], [], provider([row(0)], log), lambda: NOW, manual="raptor:main", requests=250)
+    assert out["requested"] == 250 and out["limit"] == len(log) == 2
+
+
+@pytest.mark.parametrize("count", [50, 250, 500, 1000])
+def test_manual_presets_through_cli(monkeypatch, capsys, count):
+    import apish_cdb_pilot
+    import json
+    state, _ = fake_state("nightly")
+    log = []
+    rows = [row(i, "atp", "main tour") for i in range(510)]
+    monkeypatch.setattr(tc, "State", lambda _: state)
+    monkeypatch.setattr(apish_cdb_pilot, "load", lambda *_: rows)
+    monkeypatch.setenv("ASH_K", "mock")
+    monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", "ash:K", "--requests", str(count)])
+    run = tc.run
+    monkeypatch.setattr(tc, "run", lambda *a, **kw: run(*a, **kw, get=provider(rows, log), clock=lambda: NOW))
+    tc.main()
+    out = json.loads(capsys.readouterr().out)
+    assert out["requested"] == out["limit"] == len(log) == count
+    assert state.spent("ash:K", NOW.date().isoformat()) == count

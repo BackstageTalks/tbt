@@ -558,30 +558,32 @@ def ash(acc, rows, today, have):
 
 # ---- entry point -------------------------------------------------------------
 
+MANUAL_REQUESTS = (50, 250, 500, 1000)
+MANUAL_MONTHLY = 1000
 MANUAL = {f"{p}:{s}": (p, s) for p in ("raptor", "ash") for s in SLOTS}
 
 
 def manual_room(state, name, day):
-    # A manual run can use the unused part of a completed nightly allocation.
+    # Manual runs may spend the full plan. Nightly retains its pacing and reserve.
     nightly = state.data.get("days", {}).get(day, {})
     report = nightly.get("report", {}).get(name, {})
     if name in state.data.get("manual", {}).get(day, {}):
         return 0
     if nightly.get("used", {}) is None or report.get("stop") or any(k.startswith("HTTP_5") for k in report):
         return 0
-    return max(0, min(DAILY - state.spent(name, day, days=1), MONTHLY - state.spent(name, day)))
+    return max(0, MANUAL_MONTHLY - state.spent(name, day))
 
 
 def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
-        ash_accounts=SLOTS, have=(), manual=None, requests=DAILY):
+        ash_accounts=SLOTS, have=(), manual=None, requests=MANUAL_REQUESTS[0]):
     start = clock()
     today = start.astimezone(TZ).date()
     day, plan = today.isoformat(), [("raptor", s) for s in chosen] + [("ash", s) for s in ash_accounts]
     caps = {f"{p}:{s}": max(0, min(DAILY, MONTHLY - state.spent(f"{p}:{s}", day))) for p, s in plan}
     if manual is not None:
         plan = [MANUAL[manual]]
-        if type(requests) is not int or not 1 <= requests <= DAILY:
-            raise ValueError("requests must be 1–30")
+        if type(requests) is not int or requests not in MANUAL_REQUESTS:
+            raise ValueError(f"requests must be one of {MANUAL_REQUESTS}")
         caps = {manual: min(requests, manual_room(state, manual, day))}
         if not caps[manual]:
             return {"status": "already_claimed_or_blocked", "account": manual, "requested": requests, "limit": 0, "calls": 0}
@@ -636,7 +638,7 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--requests", type=int, choices=range(1, DAILY + 1), metavar="1-30")
+    p.add_argument("--requests", type=int, choices=MANUAL_REQUESTS)
     p.add_argument("--manual", choices=sorted(MANUAL))
     p.add_argument("--history", type=Path)
     p.add_argument("--accounts", default=",".join(SLOTS))
@@ -645,7 +647,7 @@ def main():
     a = p.parse_args()
     if a.requests is not None and not a.manual:
         p.error("--requests requires --manual")
-    requests = a.requests or DAILY
+    requests = a.requests or MANUAL_REQUESTS[0]
     now = dt.datetime.now(TZ)
     chosen, ash_chosen = accounts(a.accounts), accounts(a.ash_accounts)
     if a.manual:

@@ -22,10 +22,15 @@ on:
           - 'ash:L'
           - 'ash:M'
       requests:
-        description: Maximálny počet požiadaviek (1–30, podľa dostupnej kvóty)
-        type: number
+        description: Maximálny počet požiadaviek (podľa zostatku z 1 000 za 31 dní na kľúč)
+        type: choice
         required: true
-        default: 30
+        default: '50'
+        options:
+          - '50'
+          - '250'
+          - '500'
+          - '1000'
       check_only:
         description: Iba kontrola konfigurácie bez volania poskytovateľa. Pre zber odškrtni.
         type: boolean
