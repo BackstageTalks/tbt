@@ -49,10 +49,6 @@ FLAGS: list[dict] = [
     {"key": MIN_ROI, "type": "number", "group": "Podmienky zaradenia",
      "label": "Dolná hranica ROI musí prekročiť (%)",
      "default": 0, "min": 0, "max": 1000, "step": 0.1},
-    {"key": "TBT_TOP_LOW_ODDS_FILL", "type": "number", "group": "TOP",
-     "label": "TOP: doplnenie kurzom od",
-     "help": "Ak je málo TOP tipov s kurzom ≥1,50, doplní tipy od tohto kurzu (napr. 1,40). 0 = vypnuté. Trh: 1,40-1,50 vyhrá ~70 %.",
-     "default": 1.40, "min": 0.0, "max": 1.49, "step": 0.05},
     {"key": "TBT_TOP_MIN_PICKS", "type": "number", "group": "TOP",
      "label": "TOP: minimum predikcií", "help": "Prázdne/0 = predvolené.",
      "default": 0, "min": 0, "max": 10, "step": 1},
@@ -230,7 +226,7 @@ def as_env(saved: dict) -> dict[str, str]:
     """Only admin-saved keys; unsaved keys keep the GitHub Variable fallback."""
     env = {}
     for key, row in saved.items():
-        if key in (PINS, MIN_N, MIN_ROI):
+        if key in (PINS, MIN_N, MIN_ROI, "TBT_TOP_LOW_ODDS_FILL"):
             continue
         v = row.get("value")
         spec = BY_KEY.get(key, {})

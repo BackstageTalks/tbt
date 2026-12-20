@@ -387,7 +387,7 @@ def test_private_value_2266_does_not_change_feed(monkeypatch, tmp_path):
     args, _, assets = _offline_publish_fixture(monkeypatch, tmp_path)
     monkeypatch.setenv("TBT_VALUE_SERVE_RETURN", "true")
     monkeypatch.setenv("TBT_VALUE_LEVELS", "ATP,ITF-M")
-    args[2][0] = fixture(odds=1.90, opposite=2.00)[0]
+    args[2][0] = fixture(odds=1.85, opposite=1.88)[0]   # coin flip, gap <= 3 %
     pipeline._publish_predictions(*args)
     before = bytes(assets["feed.json"])
     monkeypatch.setenv("TBT_OFFER_SHADOW_DISABLED", "false")

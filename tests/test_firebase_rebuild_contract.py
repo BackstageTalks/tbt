@@ -37,7 +37,7 @@ def test_rebuild_keeps_unchanged_value_prime_and_ranked_top_market_contract():
     assert "TOP_FALLBACK_MIN_ODDS = 1.50" in source
     assert "TOP_MIN_COUNT = 3" in source
     assert "VALUE_MIN_ODDS = 1.80" in source
-    assert "VALUE_MAX_ODDS_DIFFERENCE = 0.15" in source
+    assert "VALUE_MAX_ODDS_DIFFERENCE = 0.03" in source
     assert "sports_tiered_top5_60_v26" in source
     assert "TOP_MIN_DATA_DEPTH = 0.30" in source
     assert 'SECTION_PRIORITY = ("value", "top_daily", "prime")' in source

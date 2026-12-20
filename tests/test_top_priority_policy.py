@@ -4,6 +4,15 @@ from datetime import datetime, timezone
 import pytest
 from test_market_selection import row
 from tbt.services.market_selection import select_market_sections, build_selection_candidate_snapshot
+import pytest
+from tbt.services import market_selection as ms_legacy
+
+@pytest.fixture(autouse=True)
+def _legacy_value_rule(monkeypatch):
+    """These cases document the pre-2026-12-20 VALUE rule (15 % gap, no cap)."""
+    monkeypatch.setattr(ms_legacy, "VALUE_MAX_ODDS_DIFFERENCE", 0.15)
+    monkeypatch.setattr(ms_legacy, "VALUE_LIMIT", None)
+
 
 
 def pick(event, p=.80, competition="ATP", odds=1.6, other=2.6):

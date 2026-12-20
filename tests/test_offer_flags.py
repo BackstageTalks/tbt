@@ -50,3 +50,8 @@ def test_rank_source_switch_maps_to_pipeline_values():
     assert as_env({"TBT_RANK_SOURCE": {"value": True}}) == {"TBT_RANK_SOURCE": "market_anchored"}
     assert as_env({"TBT_RANK_SOURCE": {"value": False}}) == {"TBT_RANK_SOURCE": "model"}
     assert as_env({"TBT_TOP_EMERGENCY_FILL": {"value": True}}) == {"TBT_TOP_EMERGENCY_FILL": "true"}
+
+
+def test_retired_top_fill_does_not_reach_live_environment():
+    assert "TBT_TOP_LOW_ODDS_FILL" not in offer_flags.BY_KEY
+    assert offer_flags.as_env({"TBT_TOP_LOW_ODDS_FILL": {"value": 1.40}}) == {}

@@ -40,7 +40,7 @@ class Keys(unittest.TestCase):
 class Hourly(unittest.TestCase):
     START = datetime(2026, 12, 14, 8, 6, 30, tzinfo=timezone.utc)
 
-    def simulate(self, *args, start=START, replies=(), env=None):
+    def simulate(self, *args, start=START, replies=(), env=None, saves=None):
         clock = [start]
         calls = []
         def sleep(seconds):
@@ -68,11 +68,29 @@ class Hourly(unittest.TestCase):
               patch.object(s.httpx, "Client") as client,
               patch.object(s, "store", return_value=123) as save, patch("builtins.print")):
             client.return_value.__enter__.return_value.get.side_effect = get
+            if saves is not None:
+                def checkpoint(path, data):
+                    saves.append(copy.deepcopy(data))
+                    return 123
+                save.side_effect = checkpoint
             s.main()
-            save.assert_called_once()
+            if saves is None:
+                save.assert_called_once()
+            else:
+                self.assertEqual(save.call_count, len(saves))
             path, data = save.call_args.args
             self.assertTrue(path.endswith(start.strftime("/%Y-%m-%d/%H-123-2.json.gz")))
         return calls, data
+
+    def test_quarter_hour_cumulative_and_capped(self):
+        saves = []
+        calls, data = self.simulate("--quarter-hour", "--snapshots", "30", saves=saves)
+        self.assertEqual([t for t, _ in calls], [self.START + timedelta(minutes=5*i) for i in range(12)])
+        self.assertEqual([len(x["snapshots"]) for x in saves], [3, 6, 9, 12])
+        self.assertEqual([x["slots"] for x in data["checkpoints"]], [3, 6, 9])
+        for saved in saves:
+            self.assertEqual(saved["base"], data["base"])
+            self.assertEqual(saved["snapshots"], data["snapshots"][:len(saved["snapshots"])])
 
     def test_hour_from_actual_dispatch_and_one_base(self):
         for args in ((), ("--snapshots", "80")):

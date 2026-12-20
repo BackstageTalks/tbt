@@ -27,7 +27,7 @@ VARIANTS: dict[str, dict[str, str]] = {
     "value_all_levels": {"TBT_VALUE_LEVELS": ALL_LEVELS},
     # Value in every competition without the serve+return filter.
     "value_all_no_sr": {"TBT_VALUE_LEVELS": ALL_LEVELS, "TBT_VALUE_SERVE_RETURN": "false"},
-    # TOP always topped up from 1.40 (live only fills when short).
+    # Legacy research only. Live TOP has a hard floor at 1.50.
     "top_low_odds": {"TBT_TOP_LOW_ODDS_FLOOR": "1.40", "TBT_TOP_MIN_PICKS": "10"},
     # 30.11. "Istota": 1.40-1.60, odds shortened since opening, model >= market
     # +1 b. and <= +15 b. (market study: 1.50-1.60 + move = 74 %).
@@ -221,7 +221,10 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
     for name, env in VARIANTS.items():
         source_rows = _calibrated_rows(prepared) if name == "calibrated_model" else deepcopy(prepared)
         with patch.dict(os.environ, env):
-            result = select_market_sections(source_rows, public_offer_day=public_offer_day)
+            result = select_market_sections(
+                source_rows, public_offer_day=public_offer_day,
+                _legacy_low_odds_shadow=name in {"top_low_odds", "top_istota"},
+            )
         rows = []
         for section, key in SECTIONS.items():
             if name.startswith("value") and section != "value":
