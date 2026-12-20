@@ -1,0 +1,85 @@
+name: BlinQ TennisRaptor + API.SH · ručný výber kľúča
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: Služba a kľúč (API.SH K a L nemajú nakonfigurovaný zber)
+        required: true
+        type: choice
+        options:
+          - 'raptor:main'
+          - 'raptor:B'
+          - 'raptor:BT'
+          - 'raptor:D'
+          - 'raptor:K'
+          - 'raptor:L'
+          - 'raptor:M'
+          - 'ash:main'
+          - 'ash:B'
+          - 'ash:BT'
+          - 'ash:D'
+          - 'ash:M'
+      check_only:
+        description: Iba kontrola konfigurácie bez volania poskytovateľa. Pre zber odškrtni.
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: blinq-tennis-nightly
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      PYTHONPATH: api:scripts:.
+      ACCOUNT: ${{ inputs.account }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet pytest 'pandas>=2.1,<3' 'pyarrow>=15,<24' 'httpx>=0.27,<1'
+      - name: Offline tests
+        run: python -m pytest -q tests/test_tennis_jobs.py
+      - name: Download hash-verified CDB (read-only)
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/tennis/cdb --report .cache/tennis/source.json
+      - name: Collect
+        env:
+          CHECK_ONLY: ${{ inputs.check_only }}
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          BLINQ_QUOTA_SAMPLE: '1'
+          RAPIDAPI_KEY: ${{ inputs.account == 'raptor:main' && secrets.RAPIDAPI_KEY || '' }}
+          RAPIDAPI_KEY_B: ${{ inputs.account == 'raptor:B' && secrets.RAPIDAPI_KEY_B || '' }}
+          RAPIDAPI_KEY_BT: ${{ inputs.account == 'raptor:BT' && secrets.RAPIDAPI_KEY_BT || '' }}
+          RAPIDAPI_KEY_D: ${{ inputs.account == 'raptor:D' && secrets.RAPIDAPI_KEY_D || '' }}
+          RAPIDAPI_KEY_K: ${{ inputs.account == 'raptor:K' && secrets.RAPIDAPI_KEY_K || '' }}
+          RAPIDAPI_KEY_L: ${{ inputs.account == 'raptor:L' && secrets.RAPIDAPI_KEY_L || '' }}
+          RAPIDAPI_KEY_M: ${{ inputs.account == 'raptor:M' && secrets.RAPIDAPI_KEY_M || '' }}
+          ASH: ${{ inputs.account == 'ash:main' && secrets.ASH || '' }}
+          ASH_B: ${{ inputs.account == 'ash:B' && secrets.ASH_B || '' }}
+          ASH_BT: ${{ inputs.account == 'ash:BT' && secrets.ASH_BT || '' }}
+          ASH_D: ${{ inputs.account == 'ash:D' && secrets.ASH_D || '' }}
+          ASH_M: ${{ inputs.account == 'ash:M' && secrets.ASH_M || '' }}
+        run: |
+          set -euo pipefail
+          args=(--history .cache/tennis/cdb --manual "$ACCOUNT")
+          if [[ "$CHECK_ONLY" != false ]]; then args+=(--check); fi
+          { echo '### Raptor + API.SH'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
+          code=0
+          python scripts/tennis_collect.py "${args[@]}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Publish private quota samples
+        if: always() && inputs.check_only == false
+        continue-on-error: true
+        env:
+          QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+        run: python -m tbt.providers.quota_sample

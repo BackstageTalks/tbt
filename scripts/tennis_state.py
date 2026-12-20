@@ -102,7 +102,10 @@ class State:
         """Calls in the last `days` days. An unfinished day counts as fully spent."""
         from datetime import date, timedelta
         first = (date.fromisoformat(today) - timedelta(days=days - 1)).isoformat()
-        return sum((row["used"] if row["used"] is not None else row["reserved"]).get(account, 0)
+        manual = sum(item["reserved"] if item["used"] is None else item["used"]
+                     for day, entries in self.data.get("manual", {}).items() if first <= day <= today
+                     for name, item in entries.items() if name == account)
+        return manual + sum((row["used"] if row["used"] is not None else row["reserved"]).get(account, 0)
                    for day, row in self.data.get("days", {}).items() if first <= day <= today)
 
 

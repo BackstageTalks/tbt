@@ -148,6 +148,8 @@ class Account:
         self.state.save()
         pages, sent = {}, 0
         for rid, path, params, handle in todo:
+            if self.clock().astimezone(TZ).date().isoformat() != self.stamp[:10]:
+                self.stop = self.stop or "day_changed"
             if self.stop:
                 del self.seen[rid]  # proven not sent
                 continue
@@ -552,22 +554,55 @@ def ash(acc, rows, today, have):
 
 # ---- entry point -------------------------------------------------------------
 
+MANUAL = {f"{p}:{s}": (p, s) for p in ("raptor", "ash") for s in SLOTS
+          if p != "ash" or s not in ("K", "L")}
+
+
+def manual_room(state, name, day):
+    # A manual run can use the unused part of a completed nightly allocation.
+    nightly = state.data.get("days", {}).get(day, {})
+    report = nightly.get("report", {}).get(name, {})
+    if name in state.data.get("manual", {}).get(day, {}):
+        return 0
+    if nightly.get("used", {}) is None or report.get("stop") or any(k.startswith("HTTP_5") for k in report):
+        return 0
+    return max(0, min(DAILY - state.spent(name, day, days=1), MONTHLY - state.spent(name, day)))
+
+
 def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
-        ash_accounts=SLOTS, have=()):
+        ash_accounts=SLOTS, have=(), manual=None):
     start = clock()
     today = start.astimezone(TZ).date()
     day, plan = today.isoformat(), [("raptor", s) for s in chosen] + [("ash", s) for s in ash_accounts]
     caps = {f"{p}:{s}": max(0, min(DAILY, MONTHLY - state.spent(f"{p}:{s}", day))) for p, s in plan}
-    if not state.claim(day, run_id, caps):
-        return {"status": "already_claimed"}
+    if manual is not None:
+        plan = [MANUAL[manual]]
+        caps = {manual: manual_room(state, manual, day)}
+        if not caps[manual]:
+            return {"status": "already_claimed_or_blocked", "account": manual, "calls": 0}
+        # Separate from the nightly day claim so the other accounts stay eligible.
+        ledger = state.data.setdefault("manual", {})
+        entry = {"run": str(run_id), "reserved": caps[manual], "used": None}
+        ledger.setdefault(day, {})[manual] = entry
+        for old in sorted(ledger)[:-40]:
+            del ledger[old]
+        state.save()
+    else:
+        claimed = state.data.get("manual", {}).get(day, {})
+        plan = [(p, s) for p, s in plan if f"{p}:{s}" not in claimed]
+        if not state.claim(day, run_id, {k: v for k, v in caps.items() if k not in claimed}):
+            return {"status": "already_claimed"}
     report = {}
     for provider, slot in plan:
         acc = Account(state, provider, slot, caps[f"{provider}:{slot}"], get, clock, f"{day}-{run_id}", pause)
         # Do not repeat yesterday's payment refusal on each daily schedule.
-        refused = max((key for key, entry in state.data["days"].items()
+        refused = max((key for key, entry in state.data.get("days", {}).items()
                        if key < day and entry.get("report", {}).get(acc.name, {}).get("stop") == "HTTP_402"),
                       default=None)
         try:
+            manual_refusals = [d for d, entries in state.data.get("manual", {}).items()
+                               if d < day and entries.get(acc.name, {}).get("report", {}).get("stop") == "HTTP_402"]
+            refused = max(manual_refusals + ([refused] if refused else []), default=None)
             if refused and (today - dt.date.fromisoformat(refused)).days < 7:
                 acc.stop = "payment_cooldown"
             elif provider == "ash":
@@ -580,16 +615,20 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
             acc.stop = "provider_errors"
             acc.c["error_" + type(exc).__name__] += 1
         report[acc.name] = acc.report()
-    row = state.data["days"][day]
-    row.update(used={k: v["calls"] for k, v in report.items()}, finished=clock().isoformat(), report=report)
-    for old in sorted(state.data["days"])[:-40]:
-        del state.data["days"][old]
+    if manual is not None:
+        entry.update(used=report[manual]["calls"], finished=clock().isoformat(), report=report[manual])
+    else:
+        row = state.data["days"][day]
+        row.update(used={k: v["calls"] for k, v in report.items()}, finished=clock().isoformat(), report=report)
+        for old in sorted(state.data["days"])[:-40]:
+            del state.data["days"][old]
     state.save()
     return {"status": "failed" if any(v["outcome"] == "failure" for v in report.values()) else "ok", "accounts": report}
 
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--manual", choices=sorted(MANUAL))
     p.add_argument("--history", type=Path)
     p.add_argument("--accounts", default=",".join(SLOTS))
     p.add_argument("--ash-accounts", default=",".join(SLOTS))
@@ -597,6 +636,9 @@ def main():
     a = p.parse_args()
     now = dt.datetime.now(TZ)
     chosen, ash_chosen = accounts(a.accounts), accounts(a.ash_accounts)
+    if a.manual:
+        provider, slot = MANUAL[a.manual]
+        chosen, ash_chosen = ([slot], []) if provider == "raptor" else ([], [slot])
     names = [secret("raptor", s) for s in chosen] + [secret("ash", s) for s in ash_chosen]
     absent = [n for n in names if not os.environ.get(n, "").strip()]
     if absent:
@@ -610,7 +652,8 @@ def main():
     state = State("nightly")
     if a.check:
         today = now.date()
-        print(json.dumps({"check": "ok", "cdb_rows": len(rows), "accounts": len(names), "provider_calls": 0,
+        info = {"manual": a.manual, "remaining": manual_room(state, a.manual, today.isoformat())} if a.manual else {}
+        print(json.dumps({**info, "check": "ok", "cdb_rows": len(rows), "accounts": len(names), "provider_calls": 0,
                           "claimed_today": today.isoformat() in state.data.get("days", {}),
                           "gaps": {s: sum(r["tour"] == t and r["group"] == g and r["day"].year >= SINCE and bool(gaps(r))
                                           for r in rows) for s, (t, _, g) in SEGMENTS.items()}}, indent=1))
@@ -619,11 +662,11 @@ def main():
     if "D" in ash_chosen:
         from apish_player_profiles import archived
         have = archived()
-    result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
+    result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, manual=a.manual, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
     print(json.dumps(result, indent=1, sort_keys=True))
     if result["status"] == "failed":
         raise SystemExit("nightly collection: " + result["status"])
-    if missed(State("tda"), now.date().isoformat()):
+    if not a.manual and missed(State("tda"), now.date().isoformat()):
         raise SystemExit("ALERT: TDA audit has no finished report since yesterday")
 
 
