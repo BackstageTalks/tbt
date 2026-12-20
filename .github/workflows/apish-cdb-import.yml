@@ -1,0 +1,86 @@
+name: BlinQ API.SH archive to CDB (build, guarded dry-run, write)
+
+# Uses only pages that tennis-nightly.yml already archived; no provider call.
+# The CDB write goes only through cdb-staged-stats-import.yml with its own dry-run proof,
+# global writer lock, immutable backup and read-back.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: blinq-apish-cdb-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      DATA_REPO: BackstageTalks/tbt-data
+      REPO: ${{ github.repository }}
+      PYTHONPATH: api:scripts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --quiet -r api/requirements-train.txt
+      - name: Build the private batch (no provider call)
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          python scripts/download_stable_cdb.py --repository "$DATA_REPO" --out work/history --report work/source.json
+          { echo '### API.SH → CDB'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
+          python scripts/apish_cdb_batch.py --history work/history --out work/matchstat-batch.json | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f work/matchstat-batch.json ]]; then
+            tag="blinq-matchstat-apish-$GITHUB_RUN_ID"
+            gh release create "$tag" -R "$DATA_REPO" --title "$tag" \
+              --notes "Private API.SH history NULL-only batch" work/matchstat-batch.json
+            echo "TAG=$tag" >> "$GITHUB_ENV"
+            echo "SHA=$(sha256sum work/matchstat-batch.json | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          else
+            echo "- nothing new for CDB" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Guarded dry-run, then write
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dispatch_and_wait() {  # workflow file, exact run title, then -f key=value...
+            local wf="$1" title="$2"; shift 2
+            local since; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            gh workflow run "$wf" -R "$REPO" --ref main "$@" >&2
+            local id=""
+            for _ in $(seq 1 30); do
+              sleep 10
+              id="$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=5" \
+                --jq "[.workflow_runs[] | select(.created_at >= \"$since\" and .display_title == \"$title\")] | sort_by(.created_at) | first | .id // empty")"
+              [[ -n "$id" ]] && break
+            done
+            [[ -n "$id" ]] || { echo "::error::$wf run did not start"; exit 1; }
+            echo "$wf run $id" >&2
+            while :; do
+              sleep 30
+              read -r status conclusion < <(gh api "repos/$REPO/actions/runs/$id" --jq '"\(.status) \(.conclusion)"')
+              [[ "$status" == completed ]] && break
+            done
+            echo "- $wf: [$id](https://github.com/$REPO/actions/runs/$id) → $conclusion" >> "$GITHUB_STEP_SUMMARY"
+            [[ "$conclusion" == success ]] || { echo "::error::$wf $id $conclusion"; exit 1; }
+            echo "$id"
+          }
+
+          batch=(-f itf_mode=legacy -f matchstat_batch_tag="$TAG" -f matchstat_batch_sha="$SHA")
+          dry_id="$(dispatch_and_wait cdb-staged-stats-import.yml "Matchstat dry-run $SHA" "${batch[@]}" -f matchstat_mode=dry-run)"
+          dispatch_and_wait cdb-staged-stats-import.yml "Matchstat write $SHA" "${batch[@]}" \
+            -f matchstat_mode=write -f matchstat_dry_run="$dry_id" >/dev/null
+          echo "- CDB write verified by the guarded import" >> "$GITHUB_STEP_SUMMARY"

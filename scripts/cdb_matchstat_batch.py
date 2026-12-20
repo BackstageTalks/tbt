@@ -17,6 +17,7 @@ RATE_FIELDS = frozenset(f"p{side}_{name}" for side in (1, 2) for name in (
 OTHER_COUNTS = frozenset(f"p{side}_{name}" for side in (1, 2)
                          for name in ("aces", "double_faults"))
 SCHEMA = "matchstat_draws_v1"
+APISH_SCHEMA = "apish_history_v1"  # same fields and checks, archived API.SH histories
 MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -39,7 +40,7 @@ def preflight(source, expected_sha, history):
             or source.stat().st_size > MAX_BYTES or digest(source) != expected_sha):
         raise ValueError("Matchstat batch digest or size mismatch")
     batch = json.loads(source.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-    if set(batch) != {"source", "year_digests", "rows"} or batch["source"] != SCHEMA:
+    if set(batch) != {"source", "year_digests", "rows"} or batch["source"] not in (SCHEMA, APISH_SCHEMA):
         raise ValueError("Unexpected Matchstat batch schema")
     manifest = batch["year_digests"]
     if not isinstance(manifest, dict) or not manifest:
