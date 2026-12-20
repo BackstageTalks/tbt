@@ -24,6 +24,7 @@ from .price_integrity import (
     extreme_winner_price_inversion, post_start_winner_quote,
     unsubstantiated_high_confidence_winner,
 )
+from .market_blend import blend_gate_view
 from .market_anchored_rank import (
     EMERGENCY_TIER, MODE_MARKET, TOP_REJECT_REASON,
     annotate_rank_probability, emergency_fill, emergency_pool_member,
@@ -1503,27 +1504,31 @@ def select_market_sections(
             market_conflict_missing_rank_quarantined += 1
             continue
 
+        value_card = card
         if (
-            odds > max(VALUE_MIN_ODDS, float(value_min_odds))
+            (_number(value_card.get("odds")) or 0.0) > max(VALUE_MIN_ODDS, float(value_min_odds))
             and _passes_candidate_gate(
-                card, min_probability=value_floor,
+                value_card, min_probability=value_floor,
                 min_data_depth=value_min_data_depth,
                 min_surface_matches=value_min_surface_matches,
             )
-            and _is_close_odds_value(card)
-            and (_shadow_2266 or value_serve_return_ok(card))
-            and value_level_ok(card)
+            and _is_close_odds_value(value_card)
+            and (_shadow_2266 or value_serve_return_ok(value_card))
+            and value_level_ok(value_card)
         ):
-            value_qualified.append(card)
+            value_qualified.append(value_card)
 
         # LOCKS/ACCA (legacy key: prime): restore the pre-#1753 universe.
         # #1753 limited ACCA to ATP/WTA main tour by mistake (its comment
         # claimed that was the original scope; the original had no competition
         # filter). Off-season that emptied LOCKS from 22. 11. Ledger evidence:
         # ITF 86.6 %, Challenger 83.1 %, WTA 125 86.8 % (Wilson lower >= 79 %).
+        # PR #2507 (owner-gated): the market blend only orders TOP and LOCKS.
+        card, gate = blend_gate_view(card)
+        probability = _number(gate.get("probability")) or 0.0
         if (odds < PRIME_MAX_ODDS_EXCLUSIVE
                 and _passes_candidate_gate(
-            card, min_probability=fallback_floor,
+            gate, min_probability=fallback_floor,
             min_data_depth=prime_min_data_depth,
             min_surface_matches=prime_min_surface_matches,
         )):
@@ -1531,7 +1536,7 @@ def select_market_sections(
 
         from .top_policy import rejection_reasons
         reasons = rejection_reasons(
-            card, min_probability=top_core_floor,
+            gate, min_probability=top_core_floor,
             min_depth=max(TOP_MIN_DATA_DEPTH, float(top_min_data_depth)),
             min_surface=max(TOP_MIN_SURFACE_MATCHES, int(top_min_surface_matches)),
             min_odds=max(TOP_FALLBACK_MIN_ODDS, float(top_min_odds or 1.50)),

@@ -220,7 +220,8 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
     variants = {}
     for name, env in VARIANTS.items():
         source_rows = _calibrated_rows(prepared) if name == "calibrated_model" else deepcopy(prepared)
-        with patch.dict(os.environ, env):
+        # Shadow variants compare against the champion order, never the blend (PR #2507).
+        with patch.dict(os.environ, {**env, "TBT_MARKET_BLEND": "false"}):
             result = select_market_sections(
                 source_rows, public_offer_day=public_offer_day,
                 _legacy_low_odds_shadow=name in {"top_low_odds", "top_istota"},
@@ -268,6 +269,7 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
     # Keep all public and legacy experimental selections untouched.
     defaults = {k: "" for k in os.environ if k.startswith(("TBT_VALUE_", "TBT_TOP_"))}
     defaults["TBT_RANK_SOURCE"] = ""
+    defaults["TBT_MARKET_BLEND"] = "false"   # tier baseline stays independent (PR #2507)
     with patch.dict(os.environ, defaults), patch(
             "tbt.services.market_selection.value_level_ok", return_value=True):
         shadow = select_market_sections(deepcopy(prepared), public_offer_day=public_offer_day)
