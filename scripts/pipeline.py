@@ -3002,6 +3002,17 @@ def main():
                 "published_selected": len(sg_picks),
                 "priced_selection_policy": "odds_first_exact_market_then_model_independent_top10",
             }
+        # Stored Slovak winner prices fill only matches both providers left unpriced; no provider call.
+        if projection_odds_cap:
+            try:
+                from pulse_sk_offer import attach_winners, load_offer
+                from tennis_state import State
+                winners_now = datetime.now(timezone.utc)
+                predictions, sk_winners = attach_winners(
+                    predictions, load_offer(State("pulse-sk"), winners_now), odds_report.get("betting_day"), winners_now)
+            except Exception as exc:
+                sk_winners = {"status": "unavailable:" + type(exc).__name__}
+            print(json.dumps({"sk_winner_offer": sk_winners}), flush=True)
         if args.morning_refresh:
             # A single job waits without spending provider requests, then publishes.
             # C-011: early mode publishes right after completion, never before

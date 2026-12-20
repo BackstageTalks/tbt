@@ -817,7 +817,7 @@ def attach_match_winner_market(
     result["match_winner_market"] = {
         **market, **quote_provenance,
         "provider_id": int(provider_id),
-        "source": "propline" if int(provider_id) == 2 else "tennisapi_provider_1",
+        "source": {2: "propline", 5: "pulse_sk"}.get(int(provider_id), "tennisapi_provider_1"),
         "captured_at": captured_at.astimezone(timezone.utc).isoformat(),
         "betting_day": betting_day,
     }

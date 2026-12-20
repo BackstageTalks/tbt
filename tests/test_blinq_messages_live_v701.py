@@ -6,7 +6,7 @@ def test_info_audience_presets_and_dynamic_live_rule():
     assert 'live_min_level' in app
     assert 'membershipLevelsFrom' in app
     assert 'insight-audience-preset' in app
-    for label in ('VŠETCI','PRO+','ELITE+','LEGEND+','GOAT','LIVE PRAVIDLO'):
+    for label in ('VŠETCI','pro+','elite+','legend+','goat','LIVE PRAVIDLO'):
         assert label in app
     assert 'Ručné a automatické LIVE upozornenia zostávajú iba ELITE+' not in app
 

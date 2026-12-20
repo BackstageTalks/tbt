@@ -21,5 +21,5 @@ def test_static_asset_cache_never_caches_auth_or_published_state():
         assert "no-store" in ROUTES[path]["Cache-Control"].lower(), path
     for path in ["/app.js","/auth.js","/responsive.js","/blinq-app.css"]:
         assert path+"?v=" in HTML, path
-    assert '/assets/blinq-loader.webp' in HTML
+    assert '/assets/BlinQ-web-loading-iQ.webp' in HTML
     assert 'id="bootSplash"' in HTML

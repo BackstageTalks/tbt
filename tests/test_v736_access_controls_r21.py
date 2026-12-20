@@ -29,7 +29,7 @@ def test_row_overrides_are_under_advanced_settings():
 def test_live_minimum_and_info_audiences_are_admin_editable():
     assert CFG['notifications']['live_min_level']=='elite'
     assert CFG['notifications']['info_default_levels']==['rookie','pro','elite','legend','goat']
-    for marker in ('adminLiveMinLevel','save-live-access','LIVE PRAVIDLO','LEGEND+','membershipAtLeast'):
+    for marker in ('adminLiveMinLevel','save-live-access','LIVE PRAVIDLO','legend+','membershipAtLeast'):
         assert marker in APP
 
 

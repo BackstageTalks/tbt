@@ -20,10 +20,10 @@ def test_r32_identity_background_and_loader_contract():
     assert (WEB / "assets" / "blinq_page_background.webp").is_file()
     assert theme["background"]["image"] == "/assets/blinq_page_background.webp"
     assert banners["main_banner"]["slides"][0]["site_background_url"] == "/assets/blinq_page_background.webp"
-    assert "/assets/blinq-loader.webp?v=7360&p=61" in INDEX
+    assert "/assets/BlinQ-web-loading-iQ.webp?v=7360&p=61" in INDEX
     assert "/assets/blinq-loader-static.webp?v=7360&p=61" in INDEX
     assert "/assets/blinq-loader.gif" not in INDEX
-    assert (WEB / "assets" / "blinq-loader.webp").is_file()
+    assert (WEB / "assets" / "BlinQ-web-loading-iQ.webp").is_file()
     # The boot loader and page/auth now use the same canonical background.
     assert 'boot-splash.boot-splash-tennis' in CSS
     assert 'url("/assets/blinq_page_background.webp")' in CSS

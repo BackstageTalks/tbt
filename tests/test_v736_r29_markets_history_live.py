@@ -46,7 +46,7 @@ def test_r29_frontend_contract_has_separate_df_tab_new_loader_and_history_window
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     config = (ROOT / "web" / "ui-config.json").read_text(encoding="utf-8")
     index = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    loader = ROOT / "web" / "assets" / "blinq-loader.webp"
+    loader = ROOT / "web" / "assets" / "BlinQ-app-loading-iQ.webp"
 
     assert "double_faults:'DVOJCHYBY'" in app
     assert "['3',lcopy('3 days'" in app
@@ -55,7 +55,7 @@ def test_r29_frontend_contract_has_separate_df_tab_new_loader_and_history_window
     assert "performance_window_summary" in app
     assert '"double_faults"' in config
     assert '"ui_patch": "736-r61"' in config
-    assert "blinq-loader.webp" in index and "blinq-loader-static.webp" in index
+    assert "BlinQ-web-loading-iQ.webp" in index and "blinq-loader-static.webp" in index
     assert loader.is_file()
     # Genuine animated WebP, without an embedded base64 SVG payload.
     assert loader.stat().st_size < 350_000

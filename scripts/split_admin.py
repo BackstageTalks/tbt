@@ -24,7 +24,7 @@ def split_admin(web: Path):
     # Pass immutable app bindings explicitly. The session generation must stay live.
     names = ",".join("""
         $ DAILY_HUB_TABS MONTHLY_LEVELS MONTHLY_SECTIONS RESULT_CATEGORY_BY_TAB STATS_MARKET_TABS
-        TELEGRAM_SENDING_FIELDS VERIFIED_RUNTIME_UI_KEY accessContexts accessLabel
+        TELEGRAM_SENDING_FIELDS VERIFIED_RUNTIME_UI_KEY accessContexts adminTierLabel
         aceDfLegacyResultDisplayOdds aceDfResultKpiOdds adminTelegramIcon applyV6514AdminCleanup
         approvedLocalAceResultOdds bannerColorOptions bannerCreativeClasses bannerCreativeStyle
         bannerLineHtml bannerSocialLabel bracketAnalysisAccessConfig bracketFinancialsAccessConfig
@@ -35,7 +35,7 @@ def split_admin(web: Path):
         fmtDate fmtTime formatProjectMoney getJSON heroSocialLinksHtml insightAudienceText
         insightTypeLabel isAdminAccount isProjectionPublication liveHistoryAccessRule
         liveRadarSet2Stats loadFeed loadInsights localResultMetrics matchDetailAccessConfig
-        matchDetailSectionMinimum membershipAtLeast membershipHierarchy membershipLevelsFrom
+        matchDetailSectionMinimum membershipAtLeast membershipHierarchy membershipLevelsFrom memberTiers
         mergeConfig modelPickName monthlyPerformanceState monthlyReportPeriod monthlyValidDate
         moveDailyHubTab notificationAudienceConfig number orderedDailyHubTabs pct planAvatarHtml
         planDefaultExpiry planDurationDays planEyebrowHtml planIsUnlimited planTermLabel

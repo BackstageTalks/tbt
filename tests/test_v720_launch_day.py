@@ -27,7 +27,7 @@ def test_ui_info_is_general_channel_while_live_uses_dynamic_minimum():
     assert "membershipAtLeast(plan,liveMin)" in app
     assert "adminLiveMinLevel" in app
     assert "insight-audience-preset" in app
-    for label in ("VŠETCI", "PRO+", "ELITE+", "LEGEND+", "GOAT", "LIVE PRAVIDLO"):
+    for label in ("VŠETCI", "pro+", "elite+", "legend+", "goat", "LIVE PRAVIDLO"):
         assert label in app
 
 

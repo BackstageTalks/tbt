@@ -221,7 +221,7 @@ def diagnosed_h2h(payload, row, *, captured_at, provider_event_id, report):
 
 def provenance(market, provider_id):
     fields = {key: market.get(key) for key in PROVENANCE_FIELDS}
-    fields["odds_source"] = "primary" if provider_id == 1 else "propline" if provider_id == 2 else None
+    fields["odds_source"] = "primary" if provider_id == 1 else "propline" if provider_id == 2 else "pulse_sk" if provider_id == 5 else None
     return fields
 
 
