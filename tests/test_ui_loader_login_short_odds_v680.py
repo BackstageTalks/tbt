@@ -94,4 +94,4 @@ def test_web_loader_is_a_transparent_still_with_a_loading_caption():
     assert web[:4] == b'RIFF' and web[8:12] == b'WEBP'
     assert b'ANIM' not in web[:4096]
     assert web[12:16] == b'VP8L' and web[24] & 0x10  # lossless WebP with alpha
-    assert 'class="blinq-loader-caption">Načítavam <strong>BlinQ</strong> Intelligence…' in INDEX
+    assert 'class="blinq-loader-caption">Načítavam <strong>BlinQ</strong> Intelligence..' in INDEX
