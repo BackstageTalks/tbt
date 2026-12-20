@@ -1523,13 +1523,8 @@ def select_market_sections(
         # claimed that was the original scope; the original had no competition
         # filter). Off-season that emptied LOCKS from 22. 11. Ledger evidence:
         # ITF 86.6 %, Challenger 83.1 %, WTA 125 86.8 % (Wilson lower >= 79 %).
-        # PR #2507 (owner-gated): TOP and LOCKS judge a market-blended view of
-        # the same pick. The issued card keeps the champion's numbers; a blend
-        # that prefers the other player removes the match from TOP and LOCKS.
+        # PR #2507 (owner-gated): the market blend only orders TOP and LOCKS.
         card, gate = blend_gate_view(card)
-        if gate is None:
-            top_rejection_counts["market_blend_disagrees"] = top_rejection_counts.get("market_blend_disagrees", 0) + 1
-            continue
         probability = _number(gate.get("probability")) or 0.0
         if (odds < PRIME_MAX_ODDS_EXCLUSIVE
                 and _passes_candidate_gate(

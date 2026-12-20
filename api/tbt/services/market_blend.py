@@ -31,34 +31,18 @@ def blend(model, market):
 
 
 def blend_gate_view(card, env=None):
-    """(card, gate) for TOP and LOCKS. ``gate`` None removes the match from both.
+    """(card, gate) for TOP and LOCKS. Owner 2026-12-20: keep 3-5 TOP a day.
 
-    The blend can only make TOP and LOCKS stricter: the gate uses the lower of
-    the champion and blended probabilities of the champion's own pick, so the
-    issued card, its price and every existing invariant stay unchanged.
-    The card gains ``blend_probability`` for ranking.
+    The blend never removes or adds a pick and never changes a gate: it only
+    orders the already eligible TOP and LOCKS candidates via
+    ``blend_probability``. The issued card keeps the champion's numbers.
     """
     if not enabled(env):
         return card, card
     betting = card.get("betting") if isinstance(card.get("betting"), dict) else {}
     model, fair = _num(betting.get("model_probability")), _num(betting.get("fair_implied_probability"))
     if model is None or fair is None or not (0.5 <= model < 1 and 0 < fair < 1):
-        return card, card                       # no usable price: champion only
-    p = blend(model, fair)
-    if p < 0.5:
-        return card, None
+        return card, card
     ranked = deepcopy(card)
-    ranked["blend_probability"] = p
-    if p >= model:
-        return ranked, ranked
-    gate = deepcopy(ranked)
-    depth = _num(gate.get("data_depth"))
-    depth = 1.0 if depth is None else depth
-    shrunk = 0.5 + (p - 0.5) * depth
-    side = "player1" if str((gate.get("player1") or {}).get("id")) == str(betting.get("selection_id")) else "player2"
-    other = "player2" if side == "player1" else "player1"
-    gate[side]["probability"], gate[other]["probability"] = p, 1 - p
-    gate["confidence"] = gate["raw_model_confidence"] = p
-    gate["probability"] = gate["blinq_probability"] = shrunk
-    gate["betting"] = {**betting, "model_probability": p, "blinq_probability": shrunk}
-    return ranked, gate
+    ranked["blend_probability"] = blend(model, fair)
+    return ranked, card

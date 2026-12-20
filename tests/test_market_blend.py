@@ -51,24 +51,14 @@ def test_off_by_default_and_workflow_double_gate():
     assert "vars.TBT_MARKET_BLEND_OWNER_APPROVED == 'true' && vars.TBT_MARKET_BLEND == 'true'" in text
 
 
-def test_gate_is_never_looser_than_champion():
-    for model in (0.6, 0.7, 0.85):
-        for fair in (0.35, 0.55, 0.75, 0.9):
-            card = _market_card(row("g", model, fair, depth=0.6))
-            _, gate = mb.blend_gate_view(card, {"TBT_MARKET_BLEND": "true"})
-            if gate is not None:
-                assert gate["probability"] <= card["probability"] + 1e-12
-                assert gate["betting"]["selection_id"] == card["betting"]["selection_id"]
-
-
-def test_opposite_market_favourite_leaves_top_and_locks_but_not_value():
-    rows = [row("t", 0.75, 0.30)]                  # champion pick, market strongly against
+def test_blend_only_orders_and_never_changes_the_pick_set():
+    rows = [row("t", 0.75, 0.30), row("u", 0.70, 0.62), row("w", 0.66, 0.58)]
     off, on = sections(rows, {"TBT_VALUE_LEVELS": ""}), sections(rows, ON)
-    assert ids(off, "top_daily_picks") and not ids(on, "top_daily_picks")
-    assert not ids(on, "prime_picks")
-    for out in (off, on):                         # never the other player of the match
-        assert all(sel == "ta" for _, sel in ids(out, "top_daily_picks") + ids(out, "prime_picks"))
-    assert on["market_selection"]["top_rejection_counts"]["market_blend_disagrees"] == 1
+    for key in ("top_daily_picks", "prime_picks"):
+        assert sorted(ids(off, key)) == sorted(ids(on, key))
+    card = _market_card(row("x", 0.8, 0.3))
+    ranked, gate = mb.blend_gate_view(card, {"TBT_MARKET_BLEND": "true"})
+    assert gate is card and ranked["blend_probability"] < 0.5
 
 
 def test_value_is_identical_with_and_without_blend(monkeypatch):
