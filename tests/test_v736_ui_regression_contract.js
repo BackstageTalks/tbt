@@ -28,7 +28,7 @@ assert.equal(background.toString('ascii',0,4),'RIFF');
 assert.equal(background.toString('ascii',8,12),'WEBP');
 assert.ok(html.includes('src="/assets/BlinQ-web-loading-iQ.webp?'));
 assert.ok(html.includes('srcset="/assets/BlinQ-web-loading-iQ.webp?'));
-assert.ok(html.includes('media="(display-mode: standalone) and (prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?'));
+assert.ok(html.includes('media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?'));
 for (const [oldPath, target] of [
   ['/assets/blinq-loader.webp','/assets/BlinQ-web-loading-iQ.webp'],
   ['/assets/blinq-loader.gif','/assets/BlinQ-web-loading-iQ.webp'],

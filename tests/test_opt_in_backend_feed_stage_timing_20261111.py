@@ -86,5 +86,5 @@ def test_trace_never_shows_payload_or_changes_tennis_loading_screen():
     assert "/assets/BlinQ-web-loading-iQ.webp" in html
     assert 'src="/assets/BlinQ-web-loading-iQ.webp?' in html
     assert 'srcset="/assets/BlinQ-web-loading-iQ.webp?' in html
-    assert 'media="(display-mode: standalone) and (prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?' in html
+    assert 'media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?' in html
     assert "/assets/blinq-loader.gif" not in html

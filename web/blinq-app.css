@@ -7363,7 +7363,7 @@ body#blinqPremium .boot-tennis-card .blinq-loader-media>img{
   filter:none!important;opacity:1!important;mix-blend-mode:normal!important
 }
 
-/* Keep the rounded loader panel only in the installed app. */
+/* One shared glass panel over the page backdrop. */
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source{
   display:flex!important;flex-direction:column!important;align-items:center!important;
   gap:18px!important;aspect-ratio:auto!important;height:auto!important;
@@ -7371,13 +7371,18 @@ body#blinqPremium .boot-tennis-card.boot-tennis-card-source{
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-media{
   display:block!important;box-sizing:border-box!important;width:100%!important;
   aspect-ratio:704/410!important;overflow:hidden!important;
-  background:transparent!important;
+  border:1px solid rgba(94,190,166,.24)!important;border-radius:16px!important;
+  background:linear-gradient(145deg,rgba(43,105,90,.16),rgba(2,20,20,.36))!important;
+  backdrop-filter:blur(8px);
 }
-@media (display-mode: standalone){
-  body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-media{
-    border:1px solid rgba(94,190,166,.24)!important;border-radius:16px!important;
-    background:#031314!important;
-  }
+.blinq-loader-caption .boot-dots{display:inline-block}
+@media (prefers-reduced-motion: no-preference){
+  .blinq-loader-caption .boot-dots{animation:blinqBootDots 1.2s steps(1,end) infinite}
+}
+@keyframes blinqBootDots{
+  0%{clip-path:inset(0 66.666% 0 0)}
+  33.333%{clip-path:inset(0 33.333% 0 0)}
+  66.666%,100%{clip-path:inset(0)}
 }
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-caption{
   display:block!important;position:static!important;visibility:visible!important;

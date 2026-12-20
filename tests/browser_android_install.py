@@ -87,6 +87,7 @@ def main():
                 # requirements, not the runner profile's promotion policy.
                 assert page.evaluate("window.isSecureContext")
                 data = json.loads(manifest["data"])
+                assert data["theme_color"] == data["background_color"] == "#031314"
                 assert data["name"].strip() and data["short_name"].strip()
                 assert not data.get("prefer_related_applications", False)
                 assert (data["id"], data["start_url"], data["scope"], data["display"]) == (
@@ -96,7 +97,7 @@ def main():
                 # Chromium's minimum primary-icon size (144px). Do not label
                 # this bitmap as 192px or maskable: neither is supplied.
                 assert data["icons"] == [{
-                    "src": "/assets/blinq_app.webp",
+                    "src": "/assets/blinq-iq-512.webp",
                     "sizes": "512x512",
                     "type": "image/webp",
                     "purpose": "any",
