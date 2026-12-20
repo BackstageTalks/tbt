@@ -309,3 +309,19 @@ def test_daily_audit_replaces_the_grade_until_it_is_two_days_old(table):
                 dict(sample, pools={"pro": dict(pools["pro"], nonempty=20000)})):
         with pytest.raises(ValueError):
             q.accept({"audit": bad}, later)
+
+
+def test_daily_audit_deduplicates_retry_and_rejects_late_older_window(table):
+    end = int(NOW.timestamp()) - 3600
+    counts = dict(dict.fromkeys(q.AUDIT_FIELDS), calls=15, nonempty=9)
+    active = dict(at=end, start=end - 86400, end=end, pools={"pro": counts})
+    older = dict(at=end + 1800, start=end - 2 * 86400, end=end - 86400,
+                 pools={"pro": dict(counts, calls=99)})
+    q.accept({"audit": active}, NOW)
+    entry = q.read(table, "last-audit")
+    q.accept({"audit": active}, NOW)
+    q.accept({"audit": older}, NOW)
+    assert q.read(table, "last-audit") == entry
+    correction = dict(active, at=end + 1800, pools={"pro": dict(counts, calls=20)})
+    q.accept({"audit": correction}, NOW)
+    assert json.loads(q.read(table, "last-audit")["sample"]) == correction

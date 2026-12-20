@@ -1,0 +1,6 @@
+# Retry archived daily API-yield delivery to Admin
+
+- Change: save the exact counts-only Admin audit and digest in the private daily report before posting. The fallback can replay the archived payload without rebuilding the report or running collectors, and records the API acknowledgement against the same archive revision. Keep collector findings distinct from an unconfirmed Admin send. Reject a corrupt, expired, or wrong-period replay; the receiver orders daily samples by window before generation timestamp.
+- Verification: `PYTHONPATH=api:scripts python -m pytest -q tests/test_cdb_yield_report.py tests/test_admin_quotas.py` passed (35). The CLI tests cover failed delivery and recovery, lost receipt write, digest guard, legacy repair, privacy, and read-only mode; the receiver test covers idempotency, same-period correction and delayed older window.
+- Limits: no production Cron, provider API, Admin or CDB operation was run. API acknowledgement is not proof of UI rendering. This does not fix a missing workflow trigger; after deploy verify a natural run's archive revision, acknowledgement and Admin display for the just-closed window.
+- Rollback: revert this commit; the previous reader ignores the added archive metadata and no schema migration or quota change is required.

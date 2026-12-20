@@ -1,7 +1,8 @@
 name: "BlinQ – denný prínos API a alerty"
 # Verified CDB gain per API for the TennisAPI quota day that has just closed (reset 22:09 UTC).
 # The external cron starts it after the reset (22:20 UTC = 23:20 winter time). The schedule
-# below only catches a missed cron. Red = a new problem (missing run, no success, stopped key).
+# below catches a missed cron or retries pending Admin delivery from the archived payload.
+# Red = a new collection problem or unconfirmed Admin delivery.
 on:
   schedule:
     - cron: '23 5 * * *'

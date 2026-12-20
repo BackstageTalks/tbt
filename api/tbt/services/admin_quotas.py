@@ -260,10 +260,16 @@ def accept(samples, now):
         key = "last-" + pool
         for retry in range(3):
             old = read(table, key)
-            if old and json.loads(old["sample"])["at"] >= sample["at"]:
-                break
+            previous = json.loads(old["sample"]) if old else {}
+            if old:
+                # A daily report is ordered by its covered quota window first,
+                # not by when a delayed or corrected payload was produced.
+                old_order, new_order = (previous["at"],), (sample["at"],)
+                if pool == "audit":
+                    old_order, new_order = (previous["end"], *old_order), (sample["end"], *new_order)
+                if old_order >= new_order:
+                    break
             try:
-                previous = json.loads(old["sample"]) if old else {}
                 confirmed = (old or {}).get("confirmed", 0)
                 for reading in (previous, sample):
                     if 200 <= (reading.get("status") or 0) < 300 and reading.get("left") is not None:

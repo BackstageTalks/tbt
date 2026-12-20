@@ -8,6 +8,7 @@ import argparse
 import base64
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 import json
 import os
 import re
@@ -252,39 +253,107 @@ def staged_provider(tag):
     return title.split()[0] if title.split()[:1] in (["Matchstat"], ["TennisAPI"], ["Legacy"]) else "Iný import"
 
 
-def previous(day):
-    """Problems of an archived day, None when that day has no report."""
+def archive_path(day):
+    return f"{DATA}/contents/{ARCHIVE}/{day}.json"
+
+
+def read_archive(day):
+    """Report document and its revision; a missing file is distinct from an error."""
     try:
-        item = api(f"{DATA}/contents/{ARCHIVE}/{day}.json", "TBT_DATA_GH_TOKEN")
-        return set(json.loads(base64.b64decode(item["content"]))["problems"])
+        item = api(archive_path(day), "TBT_DATA_GH_TOKEN")
+        return json.loads(base64.b64decode(item["content"])), item["sha"]
     except HTTPError as error:
         if error.code == 404:
-            return None
+            return None, None
         raise
 
 
-def archive(report):
-    path = f"{DATA}/contents/{ARCHIVE}/{report['day']}.json"
+def previous(day):
+    """Problems of an archived day, None when that day has no report."""
+    report, _ = read_archive(day)
+    return None if report is None else set(report["problems"])
+
+
+def archive(report, sha):
+    # sha=None is create-only. Use CAS for the delivery receipt too, so it
+    # cannot amend a different report version if this run is interrupted.
     body = {"branch": "main", "message": "Archive CDB yield report [skip ci]",
             "content": base64.b64encode(json.dumps(report, ensure_ascii=False, sort_keys=True).encode()).decode()}
-    try:
-        body["sha"] = api(path, "TBT_DATA_GH_TOKEN")["sha"]
-    except HTTPError as error:
-        if error.code != 404:
-            raise
-    api(path, "TBT_DATA_GH_TOKEN", body=body)
+    if sha is not None:
+        body["sha"] = sha
+    return api(archive_path(report["day"]), "TBT_DATA_GH_TOKEN", body=body)["content"]["sha"]
+
+
+def audit_digest(audit):
+    encoded = json.dumps(audit, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+ADMIN_ERROR = "Admin: doručenie kvality čerpania nebolo potvrdené"
+
+
+def deliver(report, sha, now):
+    """Replay the exact previously archived request and persist an API acknowledgement."""
+    delivery = report["admin_delivery"]
+    audit = delivery["audit"]
+    day = date.fromisoformat(report["day"])
+    expected = tuple(int(value.timestamp()) for value in bounds(day))
+    if (day != last_closed(now) or (audit["start"], audit["end"]) != expected
+            or audit_digest(audit) != delivery["sha256"]
+            or not now.timestamp() - 86400 <= audit["at"] <= now.timestamp() + 30):
+        raise ValueError("Archived Admin audit has a wrong window, timestamp or digest")
+    publish(audit)
+    accepted = dict(delivery, accepted_at=int(datetime.now(timezone.utc).timestamp()))
+    archive(dict(report, admin_delivery=accepted), sha)
+    print(f"{day}: Admin API accepted audit {delivery['sha256']}")
+
+
+def emit(report, fresh):
+    text = render(report, fresh)
+    print(text)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+            out.write(text)
+    if fresh:
+        for item in sorted(fresh):
+            print(f"::error title=BlinQ API::{item}")
+        raise SystemExit(1)
+
+
+def mark_delivery_failure(report, fresh, error):
+    status = f" ({error.code})" if isinstance(error, HTTPError) else ""
+    print(f"Admin audit: {type(error).__name__}{status}")
+    fresh.add(ADMIN_ERROR)
+    return dict(report, problems=sorted({*report["problems"], ADMIN_ERROR}))
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--day", default="")
     parser.add_argument("--no-archive", action="store_true")
-    parser.add_argument("--if-missing", action="store_true", help="do nothing when the day is already reported")
+    parser.add_argument("--if-missing", action="store_true", help="reuse any report already archived and retry pending Admin delivery")
     args = parser.parse_args()
-    day = date.fromisoformat(args.day) if args.day else last_closed(datetime.now(timezone.utc))
-    if args.if_missing and previous(day) is not None:
-        print(f"{day}: already reported")
-        return
+    now = datetime.now(timezone.utc)
+    day = date.fromisoformat(args.day) if args.day else last_closed(now)
+    if not args.no_archive and api(DATA, "TBT_DATA_GH_TOKEN").get("private") is not True:
+        raise RuntimeError("CDB yield archive repository must be private")
+    existing, sha = (None, None) if args.no_archive else read_archive(day)
+    delivery = (existing or {}).get("admin_delivery")
+    pending = delivery is not None and delivery.get("accepted_at") is None
+    if existing is not None and (args.if_missing or (pending and day == last_closed(now))):
+        if day != last_closed(now) or (delivery and delivery.get("accepted_at") is not None):
+            print(f"{day}: already reported; no Admin delivery pending for the current quota day")
+            return
+        if delivery is not None:
+            try:
+                deliver(existing, sha, datetime.now(timezone.utc))
+            except Exception as error:
+                fresh = set()
+                emit(mark_delivery_failure(existing, fresh, error), fresh)
+            return
+        # A legacy archive (or a failed preparation) has no exact request.
+        # Repair it from existing GitHub evidence only; never run collectors.
+        print(f"{day}: rebuilding Admin delivery payload from archived evidence")
     nightly, tda = State("nightly").data.get("days"), State("tda").data.get("days")  # also proves the repo is private
     fills, staged, raws = [], [], []
     for release in day_releases(day):
@@ -300,22 +369,26 @@ def main():
     if day.weekday() != 6:  # The Sunday report repeats everything still open.
         fresh -= previous(day - timedelta(days=1)) or set()
     if not args.no_archive:
-        archive(report)
-        if day == last_closed(datetime.now(timezone.utc)):
+        prep_now = datetime.now(timezone.utc)
+        error = None
+        should_deliver = day == last_closed(prep_now)
+        if should_deliver:
             try:
-                publish(admin_audit(report, usage(day), raws, nightly, tda, datetime.now(timezone.utc)))
-            except Exception as error:  # The report stays valid; say that the card did not update.
-                fresh.add("Admin: kvalita čerpania sa neaktualizovala")
-                print("Admin audit:", type(error).__name__)
-    text = render(report, fresh)
-    print(text)
-    if os.getenv("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
-            out.write(text)
-    if fresh:
-        for item in sorted(fresh):
-            print(f"::error title=BlinQ API::{item}")
-        raise SystemExit(1)
+                audit = admin_audit(report, usage(day), raws, nightly, tda, prep_now)
+                report["admin_delivery"] = {"audit": audit, "sha256": audit_digest(audit)}
+            except Exception as exc:
+                error = exc
+        elif delivery is not None:
+            report["admin_delivery"] = delivery
+        sha = archive(report, sha)
+        if should_deliver and "admin_delivery" in report:
+            try:
+                deliver(report, sha, datetime.now(timezone.utc))
+            except Exception as exc:
+                error = exc
+        if error is not None:
+            report = mark_delivery_failure(report, fresh, error)
+    emit(report, fresh)
 
 
 if __name__ == "__main__":
