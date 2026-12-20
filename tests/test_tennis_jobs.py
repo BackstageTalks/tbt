@@ -327,3 +327,77 @@ def test_payment_refusal_is_not_exhaustion_and_is_not_repeated_daily():
         assert report["outcome"] == expected
         assert report["calls"] == int(expected == "refused")
     assert attempts == [("ash", "BT")] * 2
+
+
+@pytest.mark.parametrize("name", sorted(tc.MANUAL))
+def test_manual_cli_one_key(name, monkeypatch, capsys):
+    import apish_cdb_pilot
+    import json
+    state, _ = fake_state("nightly")
+    prov, slot = tc.MANUAL[name]
+    monkeypatch.setattr(tc, "State", lambda _: state)
+    monkeypatch.setattr(apish_cdb_pilot, "load", lambda *_: [row(0)])
+    monkeypatch.setenv(tc.secret(prov, slot), "fake-account")
+    monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", name, "--check"])
+    tc.main()
+    out = json.loads(capsys.readouterr().out)
+    assert out["manual"] == name and out["accounts"] == 1 and out["provider_calls"] == 0
+    assert not state.data
+
+
+def test_manual_and_nightly_share_quota_and_preserve_other_accounts():
+    state, files = fake_state("nightly")
+    log, rows = [], [row(i) for i in range(50)]
+    day = NOW.date().isoformat()
+    def collect(manual=None):
+        return tc.run(fake_state("nightly", files)[0], rows, ["main", "BT"], provider(rows, log),
+                      lambda: NOW, run_id=str(len(log)), ash_accounts=["BT"], manual=manual)
+    assert set(collect("raptor:BT")["accounts"]) == {"raptor:BT"}
+    assert set(collect()["accounts"]) == {"raptor:main", "ash:BT"}
+    assert collect("raptor:BT")["calls"] == 0
+    assert collect("raptor:main")["calls"] == 0
+    assert fake_state("nightly", files)[0].spent("raptor:main", day) == tc.DAILY
+    assert collect()["status"] == "already_claimed"
+
+
+def test_manual_after_nightly_reserves_only_remainder_on_crash():
+    state, files = fake_state("nightly")
+    day = NOW.date().isoformat()
+    state.data["days"] = {day: {"used": {"raptor:main": 28}, "report": {}}}
+    state.save()
+    def die(*args):
+        raise RuntimeError("interrupted")
+    with pytest.raises(RuntimeError):
+        tc.run(state, [row(0)], [], die, lambda: NOW, manual="raptor:main")
+    restored = fake_state("nightly", files)[0]
+    assert restored.spent("raptor:main", day) == 30
+    assert tc.manual_room(restored, "raptor:main", day) == 0
+    assert tc.manual_room(restored, "ash:main", day) == 30
+
+
+def test_manual_respects_refusal_and_rolling_cap():
+    state, _ = fake_state("nightly")
+    day = NOW.date().isoformat()
+    state.data["days"] = {day: {"used": {"ash:BT": 1}, "report": {"ash:BT": {"stop": "HTTP_429"}}}}
+    assert tc.manual_room(state, "ash:BT", day) == 0
+    state.data["manual"] = {"2026-12-18": {"ash:B": {"used": tc.MONTHLY - 1}}}
+    assert tc.manual_room(state, "ash:B", day) == 1
+
+
+@pytest.mark.parametrize("name", ["raptor:BT", "ash:BT"])
+def test_manual_cli_collect_isolated(monkeypatch, capsys, name):
+    import apish_cdb_pilot
+    import json
+    state, _ = fake_state("nightly")
+    log = []
+    prov, slot = tc.MANUAL[name]
+    monkeypatch.setattr(tc, "State", lambda _: state)
+    monkeypatch.setattr(apish_cdb_pilot, "load", lambda *_: [row(0)])
+    monkeypatch.setenv(tc.secret(prov, slot), "fake-account")
+    monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", name])
+    run = tc.run
+    monkeypatch.setattr(tc, "run", lambda *a, **kw: run(*a, **kw, get=provider([], log), clock=lambda: NOW))
+    tc.main()
+    assert set(json.loads(capsys.readouterr().out)["accounts"]) == {name}
+    assert {(p, s) for p, s, *_ in log} == {(prov, slot)}
+    assert "days" not in state.data
