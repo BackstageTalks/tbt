@@ -387,7 +387,7 @@ def evaluate(rows, outcomes, config, last_archive_day, manifest=None):
     strong = np.maximum(m, 1 - m) >= 0.6
     report["simplified_lists"] = {
         "warning": "Not the production selector. Cannot justify activation without a full select_market_sections replay.",
-        "top": {k: daily(with_price, p, days, top=5, low=1.4, also=np.maximum(p, 1 - p) >= 0.6)
+        "top": {k: daily(with_price, p, days, top=5, low=1.5, also=np.maximum(p, 1 - p) >= 0.6)
                 for k, p in probs.items()},
         "value_current_like": daily(with_price, m, days, top=3, low=1.8, also=strong),
         "value_candidate": daily(with_price, e, days, top=3, low=1.7, high=2.0,

@@ -140,3 +140,13 @@ def test_missing_movement_falls_back_and_holm():
 def test_registered_blend_is_shared():
     c = json.loads((ROOT / "scripts/blend_shadow_config.json").read_text())["coefficients"]
     assert CONFIG["weights"]["E"] == c
+
+
+def test_simplified_top_never_uses_odds_below_150():
+    rows, _ = synthetic(1, 60)
+    rows = [{**r, "win": 1.0, "fair": 0.7, "o1": 1.49} for r in rows]
+    p, days = np.full(60, 0.7), e.decision_days(rows)
+    assert e.daily(rows, p, days, top=5, low=1.5) == {"n": 0}
+    rows[0]["o1"] = 1.5
+    assert e.daily(rows, p, days, top=5, low=1.5)["n"] == 1
+    assert "top=5, low=1.5" in (ROOT / "scripts/market_policy_eval.py").read_text()
