@@ -4,6 +4,15 @@ from datetime import datetime, timezone
 from test_market_selection import _OddsProvider, row
 from tbt.services.entitlements import _daily_rows
 from tbt.services.market_selection import enrich_current_betting_day_odds, select_market_sections
+import pytest
+from tbt.services import market_selection as ms_legacy
+
+@pytest.fixture(autouse=True)
+def _legacy_value_rule(monkeypatch):
+    """These cases document the pre-2026-12-20 VALUE rule (15 % gap, no cap)."""
+    monkeypatch.setattr(ms_legacy, "VALUE_MAX_ODDS_DIFFERENCE", 0.15)
+    monkeypatch.setattr(ms_legacy, "VALUE_LIMIT", None)
+
 
 
 def test_top_30pct_depth_with_adjusted_model_at_least_60pct():
