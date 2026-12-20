@@ -44,6 +44,10 @@ def _container_name() -> str:
     return (raw or "blinq-media")[:63]
 
 
+# Bounded well inside the managed Function request window.
+_BLOB_CLIENT_OPTIONS = {"connection_timeout": 5, "read_timeout": 20, "retry_total": 2}
+
+
 def _blob_service():
     connection = _connection_string()
     if not connection:
@@ -53,7 +57,7 @@ def _blob_service():
     except ImportError as exc:  # pragma: no cover - deployment dependency guard
         raise MediaStorageUnavailable("azure-storage-blob is unavailable") from exc
     try:
-        return BlobServiceClient.from_connection_string(connection)
+        return BlobServiceClient.from_connection_string(connection, **_BLOB_CLIENT_OPTIONS)
     except Exception as exc:
         raise MediaStorageUnavailable("Media storage connection is unavailable") from exc
 

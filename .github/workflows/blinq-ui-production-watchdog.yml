@@ -125,3 +125,17 @@ jobs:
           if [ "$code" != "200" ] || [ "$stage" != "ready" ]; then
             echo "::error::Sign-in backend down (auth/config $code, firebase stage $stage)"; exit 1
           fi
+      - name: Verify storage and serving feed readiness
+        if: always()
+        run: |
+          set -euo pipefail
+          url=https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/health/ready
+          code=$(curl -s --max-time 40 -o ready.json -w '%{http_code}' "$url" || true)
+          echo "health/ready HTTP $code"
+          case "$code" in
+            200)
+              python3 -c "import json;d=json.load(open('ready.json'));f=d['feed'];print('status:',d['status'],'| feed age min:',f['age_minutes']);d['status']=='ok' or print('::warning::BlinQ is degraded:',f.get('reason'))"
+              ;;
+            404) echo "::notice::Readiness endpoint is not deployed yet" ;;
+            *) echo "::error::BlinQ storage or serving feed unavailable (HTTP $code)"; exit 1 ;;
+          esac
