@@ -1327,6 +1327,12 @@ def carry_forward_betting_day_market_rows(
             ):
                 skipped_cutoff += 1
                 continue
+            if key == "value_picks" and not already_published:
+                from .market_selection import VALUE_LIMIT
+                if VALUE_LIMIT is not None and len(kept) >= VALUE_LIMIT:
+                    # Owner 2026-12-20: at most VALUE_LIMIT VALUE picks a day,
+                    # counting picks already issued earlier in the same day.
+                    continue
             if (key == "top_daily_picks" and not already_published
                     and len(core_ids) >= core_minimum
                     and (_top_display_probability(row) or 0) + 1e-12 < core_floor):
