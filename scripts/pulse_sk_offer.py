@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK", "doxxbet-sk": "DOXXbet"}
 MONTH_PLAN, RUN_CAP, PAGES = 480, 12, 5  # free plan: 500 a month
 SOURCE, PROVIDER_ID = "pulse_sk", 5
-MAX_AGE = timedelta(hours=3)
+MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
 MIN_PROBABILITY = 0.60
 MOST_ACES_CONTRACT, MOST_ACES_NAME = "most_aces_pulse_3way_v1", "Most aces, draw loses"
 
@@ -95,6 +95,22 @@ def most_aces(event):
     return found[0] if len(found) == 1 else None
 
 
+def match_winner(event):
+    """{0: odds, 1: odds} of the one open full-match two-way winner market."""
+    found = []
+    for market in event.get("markets") or []:
+        if (market.get("canonicalMarket") != "MATCH_RESULT" or market.get("period") != "FULL_TIME"
+                or market.get("isActive") is not True or market.get("suspended") is True or not market.get("marketId")):
+            continue
+        choices = [choice for choice in market.get("selections") or []
+                   if choice.get("isActive") is True and choice.get("suspended") is not True]
+        odds = {choice.get("canonicalOutcome"): _number(choice.get("odds")) for choice in choices}
+        if (len(choices) == 2 and set(odds) == {"HOME", "AWAY"}
+                and all(v is not None and 1.01 <= v <= 100 for v in odds.values())):
+            found.append({"0": odds["HOME"], "1": odds["AWAY"]})
+    return found[0] if len(found) == 1 else None
+
+
 def total_lines(event, slots):
     """[{player, line, over, under, market_id}] of active full-match totals named in `slots`."""
     found = {}
@@ -128,7 +144,7 @@ def compact(book, events, captured):
                 or event.get("live") is True or not event.get("eventId") or not all(names)
                 or any("/" in name for name in names)):
             continue
-        offered = {"lines": ace_lines(event), "most": most_aces(event),
+        offered = {"lines": ace_lines(event), "most": most_aces(event), "winner": match_winner(event),
                    "double_faults": total_lines(event, {"HOME_DOUBLE_FAULTS": 0, "AWAY_DOUBLE_FAULTS": 1}),
                    "games": total_lines(event, {"TOTAL_GAMES": None}), "sets": total_lines(event, {"TOTAL_SETS": None})}
         offered = {name: value for name, value in offered.items() if value}
@@ -156,6 +172,7 @@ def fetch(book, page):
 
 
 def collect(state, now, get=fetch, pause=time.sleep):
+    successful_pages = 0
     month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
     months, days = state.data.setdefault("months", {}), state.data.get("runs", {})
     used, runs = int(months.get(month, 0)), int(days.get(day, 0))
@@ -165,7 +182,12 @@ def collect(state, now, get=fetch, pause=time.sleep):
     state.save()  # the whole cap is booked before the first call
     calls, offer, report = 0, [], {}
     markets = {name: [] for name in SECTIONS}
+    refreshed = set()
+    rate_limited = False
     for book in BOOKS:
+        if rate_limited:
+            report[book] = {"status": "skipped_rate_limit", "events": 0, "events_with_aces": 0, "lines": 0}
+            continue
         events, status = [], "ok"
         for page in range(1, PAGES + 1):
             if calls >= RUN_CAP:
@@ -174,16 +196,21 @@ def collect(state, now, get=fetch, pause=time.sleep):
             calls += 1
             try:
                 payload = get(book, page)
-                events += payload["events"]
-            except HTTPError as error:
-                status = f"HTTP_{error.code}"
-                break
+                page_events = payload["events"]
+                if not isinstance(page_events, list) or not all(isinstance(row, dict) for row in page_events):
+                    raise ValueError("Invalid PulseScore events page")
             except (URLError, OSError, ValueError, KeyError, TypeError) as error:
-                status = type(error).__name__
+                status = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
+                rate_limited = status == "HTTP_429"  # no further request in this run
                 break
+            events += page_events
+            successful_pages += 1
+            refreshed.add(book)
             pause(1.3)
             if not payload.get("hasNextPage"):
                 break
+        else:
+            status = "page_cap"
         rows = compact(book, events, now)
         offer += rows
         for name, matches in sections(book, events, now).items():
@@ -191,13 +218,25 @@ def collect(state, now, get=fetch, pause=time.sleep):
         report[book] = {"status": status, "events": len(events), "events_with_aces": sum("lines" in row for row in rows),
                         "lines": sum(len(row.get("lines") or []) for row in rows)}
     months[month] = used + calls
-    state.data["offer"] = {"captured_at": now.isoformat(), "events": offer}
+    coverage = {book: row["status"] for book, row in report.items()}
+    if successful_pages:
+        # A partial scan must not refresh (or claim to have read) unseen bookmakers.
+        # Keep still-eligible lines from unseen books under their original row timestamps.
+        retained = [row for row in load_offer(state, now) if row.get("book") in BOOKS
+                    and row["book"] not in refreshed]
+        state.data["offer"] = {"captured_at": now.isoformat(), "events": offer + retained,
+                               "coverage": coverage}
     state.save()
-    result = {"status": "ok", "calls": calls, "used_this_month": used + calls, "books": report,
+    result = {"status": "partial" if any(status != "ok" for status in coverage.values()) else "ok",
+              "calls": calls, "successful_pages": successful_pages, "used_this_month": used + calls, "books": report,
               "matches_by_section": {name: len(matches) for name, matches in markets.items()}}
+    if not successful_pages:
+        result["status"] = "unavailable"
+        return result
     try:
         state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
                       {"schema": 1, "captured_at": now.isoformat(),
+                       "coverage": coverage,
                        "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
     except Exception as error:  # The aces offer for the model is already saved.
         result["archive"] = type(error).__name__
@@ -210,7 +249,10 @@ def load_offer(state, now):
     captured = _clock(offer.get("captured_at"))
     if not captured or not timedelta(0) <= now - captured <= MAX_AGE:
         return []
-    return [event for event in offer.get("events") or [] if (_clock(event.get("scheduled_at")) or now) > now]
+    return [event for event in offer.get("events") or []
+            if (event_captured := _clock(event.get("captured_at"))) is not None
+            and timedelta(0) <= now - event_captured <= MAX_AGE
+            and (_clock(event.get("scheduled_at")) or now) > now]
 
 
 def match_events(offer, predictions):
@@ -332,6 +374,39 @@ def apply_offer(ace_picks, links, predictions, select, now):
                      if (row.get("market"), str(row.get("event_id"))) not in taken], stats
 
 
+def attach_winners(predictions, offer, day, now):
+    """Slovak winner price for today's matches no other provider priced: best book for the model's pick, its own pair."""
+    from tbt.services.market_selection import (_belongs_to_public_offer_day, attach_match_winner_market,
+                                               extract_match_winner_odds)
+    links, rows, attached = match_events(offer, predictions), [], 0
+    for row in predictions:
+        slots = [i for i, side in enumerate(("player1", "player2"))
+                 if str((row.get(side) or {}).get("id") or "") == str(row.get("winner_id") or "-")]
+        found = []
+        if (not (row.get("betting") or {}).get("odds") and len(slots) == 1 and _open(row, now)
+                and day and _belongs_to_public_offer_day(row, day)):
+            for event, order in links.get(str(row.get("event_id")), ()):
+                if event.get("winner"):
+                    found.append(({order[int(slot)]: odds for slot, odds in event["winner"].items()}, event))
+        market = None
+        if found:
+            pair, event = max(found, key=lambda item: item[0][slots[0]])
+            names = [str(row[side]["name"]) for side in ("player1", "player2")]
+            market = extract_match_winner_odds({"markets": [{"name": "Match Winner", "choices": [
+                {"choiceName": name, "decimalOdds": pair[i]} for i, name in enumerate(names)]}]}, *names)
+        if market:
+            market.update(odds_bookmaker=BOOKS[event["book"]], odds_bookmakers=[BOOKS[event["book"]]],
+                          odds_bookmaker_count=1, odds_price_basis="single_classical_book",
+                          odds_price_at=event["captured_at"], odds_price_latest_at=event["captured_at"],
+                          odds_provider_event_id=event["event_id"])
+            row = attach_match_winner_market(row, market, captured_at=_clock(event["captured_at"]),
+                                             provider_id=PROVIDER_ID, betting_day=day)
+            attached += 1
+        rows.append(row)
+    return rows, {"matched_events": sum(any(event.get("winner") for event, _ in linked) for linked in links.values()),
+                  "attached": attached}
+
+
 def offer_totals(links, available, lines_by_event):
     """The normal sets/games selection judges the Slovak lines of a match when there are any."""
     for event_id, linked in links.items():
@@ -400,11 +475,14 @@ def quota_sample(result, now):
     month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     reset = (month + timedelta(days=32)).replace(day=1)
     books = result.get("books") or {}
-    failed = sum(row["status"] not in ("ok", "run_cap") for row in books.values())
+    failed = sum(row["status"] not in ("ok", "run_cap", "page_cap") for row in books.values())
     codes = [int(row["status"][5:]) for row in books.values() if row["status"].startswith("HTTP_")]
-    return {"at": int(now.timestamp()), "status": codes[0] if codes and failed == len(books) else 200,
+    status = 200
+    if result.get("status") == "unavailable" or (books and failed == len(books)):
+        status = codes[0] if codes else 503
+    return {"at": int(now.timestamp()), "status": status,
             "limit": 500, "left": max(0, 500 - result["used_this_month"]), "reset": int(reset.timestamp()),
-            "quality": [result["calls"], max(0, result["calls"] - failed)]}
+            "quality": [result["calls"], result.get("successful_pages", max(0, result["calls"] - failed))]}
 
 
 def main():
@@ -420,7 +498,7 @@ def main():
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write("### Slovenské kurzy a hranice\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1) + "\n```\n")
-    if result["status"] == "ok" and all(row["status"] != "ok" for row in result["books"].values()):
+    if result["status"] == "unavailable":
         raise SystemExit("No Slovak bookmaker could be read")
 
 

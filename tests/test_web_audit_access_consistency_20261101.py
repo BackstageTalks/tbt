@@ -61,7 +61,8 @@ def test_results_access_is_governed_by_server_entitlement_at_runtime():
     if not shutil.which("node"):
         pytest.skip("Node.js unavailable")
     begin = APP.index("  function configuredElementAccess(")
-    end = APP.index("  function accessLabel(", begin)
+    access = APP.index("  function elementAccess(", begin)
+    end = APP.index("\n  }", access) + len("\n  }")
     snippet = APP[begin:end]
     js = """
 const vm=require('node:vm');

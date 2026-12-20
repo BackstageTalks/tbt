@@ -2739,8 +2739,8 @@ def internal_quota_samples(req):
     try:
         if len(req.get_body()) > 8192:  # the daily audit covers every key at once
             return response({"error": "payload_too_large"}, 413)
-        quotas.accept(req.get_json(), datetime.now(timezone.utc))
-        return response({"ok": True})
+        audit = quotas.accept(req.get_json(), datetime.now(timezone.utc))
+        return response({"ok": True, **({"audit": audit} if audit else {})})
     except ValueError:
         return response({"error": "invalid_sample"}, 400)
     except Exception:

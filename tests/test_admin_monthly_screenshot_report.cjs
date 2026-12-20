@@ -27,7 +27,10 @@ const sandbox={
  settledPublishedEntries:(xs,c,f)=>xs.filter(x=>!f.membership||x.allowed.includes(f.membership))
 };
 vm.createContext(sandbox);
-vm.runInContext(app.slice(start,end)+'\nthis.monthly={monthlyMonthEnd,monthlyPerformanceState,monthlyMetricRows,monthlyMetricSummary,renderMonthlyPerformance};',sandbox);
+// Tier names come from the real source, so the report cannot drift from the membership map.
+const tiers=app.match(/  const memberTiers=Object\.freeze\(\{[\s\S]*?\}\);/)?.[0];
+assert.ok(tiers);
+vm.runInContext(tiers+'\n'+app.slice(start,end)+'\nthis.monthly={monthlyMonthEnd,monthlyPerformanceState,monthlyMetricRows,monthlyMetricSummary,renderMonthlyPerformance};',sandbox);
 const t=sandbox.monthly,p=t.monthlyPerformanceState();
 p.from='2026-11-01';p.to='2026-11-07';
 assert.equal(t.monthlyMonthEnd('2026-11','2026-11-07'),7);
@@ -47,7 +50,7 @@ assert.ok(rendered.includes('Prehľad všetkých levelov')&&rendered.includes('m
 assert.ok(!rendered.includes('monthly-focused-table'));
 p.level='elite';p.view='report';
 rendered=t.renderMonthlyPerformance();
-for(const token of ['is-report-mode','monthly-focused-table','Kumulatívny profit · ELITE','monthly-profit-area','1. – 7. deň','Režim screenshotu','+0,70 u','-0,30 u','<h2>Prehľad obdobia</h2>']) assert.ok(rendered.includes(token),token);
+for(const token of ['is-report-mode','monthly-focused-table','Kumulatívny profit · Gold','monthly-profit-area','1. – 7. deň','Režim screenshotu','+0,70 u','-0,30 u','<h2>Prehľad obdobia</h2>']) assert.ok(rendered.includes(token),token);
 assert.ok(!rendered.includes('monthly-tables-pair'));
 // The monthly report is nested under Analytika. Keep its useful heading, not a second breadcrumb.
 assert.equal((rendered.match(/<h2>Prehľad obdobia<\/h2>/g)||[]).length,1);
@@ -101,7 +104,7 @@ rendered=t.renderMonthlyPerformance();
 assert.ok(rendered.includes('type="date" id="monthlyDateFrom"'), 'from date calendar');
 assert.ok(rendered.includes('type="date" id="monthlyDateTo"'), 'to date calendar');
 assert.ok(!rendered.includes('id="monthlyDay"')&&!rendered.includes('id="monthlyMonth"'), 'obsolete selectors');
-assert.ok(rendered.includes('Denný profit · ELITE'), 'one-day chart');
+assert.ok(rendered.includes('Denný profit · Gold'), 'one-day chart');
 assert.ok(rendered.includes('3. deň · 06:00–06:00'), 'betting-day definition');
 assert.ok(rendered.includes('<tbody><tr><th scope="row">3.</th>'), 'only selected day');
 assert.ok(!rendered.includes('<th scope="row">1.</th>'), 'no unrelated day rows');
