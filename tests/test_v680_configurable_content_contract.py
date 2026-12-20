@@ -20,13 +20,13 @@ def test_goat_is_regular_upgrade_tier():
 
 def test_loader_uses_uploaded_dark_webp_and_reduced_motion():
     html=(ROOT/"web"/"index.html").read_text(encoding="utf-8")
-    animated=(ROOT/"web"/"assets"/"blinq-loader.webp").read_bytes()
+    animated=(ROOT/"web"/"assets"/"BlinQ-app-loading-iQ.webp").read_bytes()
     static=(ROOT/"web"/"assets"/"blinq-loader-static.webp").read_bytes()
     assert "boot-tennis-track" not in html
-    assert "/assets/blinq-loader.webp" in html
+    assert "/assets/BlinQ-web-loading-iQ.webp" in html
     assert "/assets/blinq-loader-static.webp" in html
     assert "/assets/blinq-loader.gif" not in html
-    assert 'src="/assets/blinq-loader.webp?' in html
+    assert 'src="/assets/BlinQ-web-loading-iQ.webp?' in html
     assert "prefers-reduced-motion: reduce" in html
     assert animated[:4] == b"RIFF" and animated[8:12] == b"WEBP"
     assert b"ANIM" in animated[:4096]

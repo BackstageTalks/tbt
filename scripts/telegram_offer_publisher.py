@@ -345,7 +345,12 @@ def verified_website_morning_parity(offer, readback, now):
     actual = readback.get("offer_authority_keys")
     if not isinstance(actual, dict):
         raise ValueError("Missing exact website issued contracts")
-    for category, rows in selections.items():
+    # select_groups omits empty sections. TOP and VALUE are symmetric even
+    # when Telegram has no rows; ACE is intentionally a narrower web subset.
+    for category in SECTIONS:
+        rows = selections.get(category, [])
+        if category == "aces" and not rows:
+            continue
         observed = actual.get(category)
         if not isinstance(observed, list) or any(not isinstance(k, str) for k in observed):
             raise ValueError("Invalid website issued contracts")

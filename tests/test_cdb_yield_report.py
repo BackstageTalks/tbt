@@ -68,3 +68,139 @@ def test_admin_audit_matches_the_server_contract():
     assert (pools["pro"]["nonempty"], pools["pro"]["fields"]) == (65, 9)
     assert pools["matchstatL"]["shared_fields"] == 40 and pools["tdb"]["nonempty"] == 2
     assert pools["raptor"]["fields"] == 0 and pools["raptor"]["nonempty"] is None
+
+
+def _workflow_boundary(monkeypatch, initial=None):
+    """Test the workflow's CLI entry with hermetic GitHub and Admin endpoints."""
+    from copy import deepcopy
+    from types import SimpleNamespace
+    now = datetime(2026, 12, 19, 4, 23, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    capsule = SimpleNamespace(archive=initial, posts=[], reads=[], receipt_conflict=False, rejected=False,
+                              rev=0, private=True)
+
+    def fake_api(path, token, *, body=None):
+        assert token == "TBT_DATA_GH_TOKEN"
+        if path == report.DATA and body is None:
+            return dict(private=capsule.private)
+        if path != report.archive_path(DAY) or capsule.archive is None and body is None:
+            raise report.HTTPError(path, 404, "missing", None, None)
+        if body is None:
+            content = report.base64.b64encode(report.json.dumps(capsule.archive).encode()).decode()
+            return dict(content=content, sha=str(capsule.rev))
+        assert body.get("sha") == (None if capsule.archive is None else str(capsule.rev))
+        document = report.json.loads(report.base64.b64decode(body["content"]))
+        if capsule.receipt_conflict and (document.get("admin_delivery") or {}).get("accepted_at"):
+            raise report.HTTPError(path, 409, "conflict", None, None)
+        capsule.rev += 1
+        capsule.archive = document
+        return {"content": {"sha": str(capsule.rev)}}
+
+    def fake_publish(audit):
+        assert capsule.archive["admin_delivery"]["audit"] == audit
+        capsule.posts.append(deepcopy(audit))
+        if capsule.rejected:
+            raise report.HTTPError("admin", 503, "not available", None, None)
+
+    def fake_state(name):
+        capsule.reads.append(name)
+        return SimpleNamespace(data={"days": NIGHTLY if name == "nightly" else TDA})
+
+    def run(*args):
+        import sys
+        monkeypatch.setattr(sys, "argv", ["cdb_yield_report.py", *args])
+        report.main()
+
+    monkeypatch.setattr(report, "datetime", Clock)
+    monkeypatch.setattr(report, "api", fake_api)
+    monkeypatch.setattr(report, "publish", fake_publish)
+    monkeypatch.setattr(report, "State", fake_state)
+    monkeypatch.setattr(report, "day_releases", lambda day: [])
+    monkeypatch.setattr(report, "day_runs", lambda day: runs())
+    monkeypatch.setattr(report, "usage", lambda day: [13, 9])
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    capsule.run = run
+    return capsule
+
+
+def test_fallback_replays_exact_archived_payload_and_records_receipt(monkeypatch, capsys):
+    import pytest
+    app = _workflow_boundary(monkeypatch)
+    app.rejected = True
+    with pytest.raises(SystemExit) as failure:
+        app.run()
+    assert failure.value.code == 1
+    assert report.ADMIN_ERROR in capsys.readouterr().out
+    assert app.archive["problems"] == []
+    assert "accepted_at" not in app.archive["admin_delivery"]
+    assert app.reads == ["nightly", "tda"]
+    app.rejected = False
+    app.run("--if-missing")
+    assert app.posts[0] == app.posts[1]
+    assert app.reads == ["nightly", "tda"]
+    assert app.archive["admin_delivery"]["accepted_at"] > 0
+    app.run("--if-missing")
+    assert len(app.posts) == 2
+
+
+def test_receipt_conflict_and_corrupt_payload_do_not_rebuild_or_resend_wrong_bytes(monkeypatch):
+    import pytest
+    app = _workflow_boundary(monkeypatch)
+    app.receipt_conflict = True
+    with pytest.raises(SystemExit):
+        app.run()
+    assert "accepted_at" not in app.archive["admin_delivery"]
+    app.archive["admin_delivery"]["audit"]["pools"]["pro"]["calls"] += 1
+    with pytest.raises(SystemExit):
+        app.run("--if-missing")
+    assert len(app.posts) == 1
+    assert app.reads == ["nightly", "tda"]
+
+
+def test_no_archive_remains_read_only_even_with_fallback_argument(monkeypatch):
+    app = _workflow_boundary(monkeypatch)
+    app.run("--no-archive", "--if-missing")
+    assert app.archive is None and not app.posts
+
+
+
+def test_fallback_refuses_to_publish_from_an_archive_that_is_not_private(monkeypatch):
+    import pytest
+    app = _workflow_boundary(monkeypatch)
+    app.private = False
+    with pytest.raises(RuntimeError, match="must be private"):
+        app.run("--if-missing")
+    assert app.archive is None and not app.posts and not app.reads
+
+
+def test_fallback_upgrades_legacy_archive_once(monkeypatch):
+    original = report.build(DAY, runs(), [], [], [], NIGHTLY, TDA)
+    app = _workflow_boundary(monkeypatch, initial=original)
+    app.run("--if-missing")
+    assert app.reads == ["nightly", "tda"]
+    assert len(app.posts) == 1
+    assert app.archive["admin_delivery"]["accepted_at"] > 0
+    app.run("--if-missing")
+    assert len(app.posts) == 1
+
+
+def test_failed_preparation_keeps_the_last_good_archive_and_its_receipt(monkeypatch, capsys):
+    import pytest
+    from copy import deepcopy
+    app = _workflow_boundary(monkeypatch)
+    app.run()
+    good, rev = deepcopy(app.archive), app.rev
+    assert good["admin_delivery"]["accepted_at"] > 0
+
+    def broken(*args):
+        raise ValueError("bad counts")
+    monkeypatch.setattr(report, "admin_audit", broken)
+    with pytest.raises(SystemExit):
+        app.run()
+    assert report.ADMIN_ERROR in capsys.readouterr().out
+    assert (app.archive, app.rev, len(app.posts)) == (good, rev, 1)

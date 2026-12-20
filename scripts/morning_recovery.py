@@ -159,12 +159,15 @@ def current_winner_prices(feed, now, ledger=None):
             if issued and _issued_exact_market_row(row, field, issued):
                 continue
             bet = row.get("betting") or {}
-            allowed = {1} if os.getenv("BLINQ_PROPLINE_WINNER_FALLBACK", "true").strip().lower() == "false" else {1, 2}
+            allowed = {1} if os.getenv("BLINQ_PROPLINE_WINNER_FALLBACK", "true").strip().lower() == "false" else {1, 2, 5}
             if bet.get("provider_id") not in allowed:
                 return False
+            # Slovak prices are collected once a day and attached up to 8 hours old (owner 2026-12-20);
+            # the extra hour covers the build, so one price cannot block the whole feed.
+            limit = timedelta(hours=9 if bet.get("provider_id") == 5 else 3)
             stamp = bet.get("odds_price_at") or bet.get("captured_at")
             try:
-                if not timedelta(0) <= now - datetime.fromisoformat(stamp.replace("Z", "+00:00")) <= timedelta(hours=3):
+                if not timedelta(0) <= now - datetime.fromisoformat(stamp.replace("Z", "+00:00")) <= limit:
                     return False
             except (TypeError, ValueError, AttributeError):
                 return False
