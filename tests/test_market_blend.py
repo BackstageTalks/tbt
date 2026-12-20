@@ -39,7 +39,8 @@ def test_same_side_is_consistent_and_input_untouched():
     p = mb.blend(0.7, 0.6)
     assert source == before and report["blended"] == 1 and report["side_changed"] == 0
     assert got["player1"]["probability"] == got["confidence"] == got["betting"]["model_probability"] == p
-    assert got["betting"]["blinq_probability"] == p      # no second depth shrink
+    assert got["betting"]["blinq_probability"] == pytest.approx(0.5 + (p - 0.5) * 0.5)
+    assert got["blinq_probability"] == got["betting"]["blinq_probability"]
     assert got["player1"]["probability"] + got["player2"]["probability"] == pytest.approx(1)
     assert got["market_blend"]["model_probability"] == 0.7
 
@@ -83,3 +84,11 @@ def test_off_by_default():
     assert mb.enabled({"TBT_MARKET_BLEND": "true"})
     text = (ROOT / ".github/workflows/data.yml").read_text()
     assert "vars.TBT_MARKET_BLEND_OWNER_APPROVED == 'true' && vars.TBT_MARKET_BLEND == 'true'" in text
+
+
+def test_blended_row_passes_top_consistency_check():
+    from tbt.services.top_policy import rejection_reasons
+    from tbt.services.market_selection import _market_card
+    (got,), _ = mb.apply_market_blend([row(0.65, 0.3)], [], now=NOW)
+    got["quality"] = {"player1": {"surface_matches": 9, "matches": 40}, "player2": {"surface_matches": 9, "matches": 40}}
+    assert "inconsistent_probability_evidence" not in rejection_reasons(_market_card(got))

@@ -95,12 +95,13 @@ def apply_market_blend(predictions, ledger, *, now=None):
         row[f"player{pick + 1}"]["probability"] = p
         row[f"player{2 - pick}"]["probability"] = 1 - p
         row["winner_id"] = row[f"player{pick + 1}"]["id"]
-        row["confidence"] = row["raw_model_confidence"] = row["blinq_probability"] = p
+        row["confidence"] = row["raw_model_confidence"] = p
         market = row["match_winner_market"]
         row = attach_match_winner_market(
             row, market, captured_at=_ts(market["captured_at"]),
             provider_id=int(market.get("provider_id") or 1), betting_day=market.get("betting_day"))
-        # History depth shrinks an unsupported model; the market is the evidence here.
-        row["betting"]["blinq_probability"] = p
+        # Keep the usual history-depth shrink of the public value: the TOP
+        # consistency gate (top_policy) requires public = 0.5 + (raw - 0.5) * depth.
+        row["blinq_probability"] = row["betting"]["blinq_probability"]
         out.append(row)
     return out, report
