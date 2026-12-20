@@ -384,7 +384,7 @@
       'Plans':'Plány','Upgrade':'Upgrade','Level':'Úroveň','Remaining':'Zostáva','Account':'Účet','Account & membership':'Účet a členstvo','Profile, access and plans':'Profil, prístup a plány','Sign out':'Odhlásiť sa','End this session':'Ukončiť túto reláciu',
       'Sign in to your analytics workspace':'Prihlás sa do svojho analytického priestoru','Get access':'Získaj prístup','Restore your access':'Obnov svoj prístup','Set a new password':'Nastav nové heslo',
       'Welcome back.':'Vitaj späť.','Sign in to your tennis intelligence workspace.':'Prihlás sa do svojho tenisového analytického priestoru.','Create your BlinQ account.':'Vytvor si účet BlinQ.','Create an account to access your BlinQ workspace.':'Vytvor si účet a získaj prístup do BlinQ.','Restore access.':'Obnov prístup.','We will send a password recovery link to your email.':'Na e-mail ti pošleme odkaz na obnovenie hesla.','Set a new password.':'Nastav nové heslo.','Choose a password with at least eight characters.':'Zvoľ heslo s minimálne ôsmimi znakmi.',
-      'Display name':'Zobrazované meno','Email':'E-mail','Password':'Heslo','Enter your email':'Zadaj svoj e-mail','Enter your password':'Zadaj svoje heslo','Show':'Zobraziť','Hide':'Skryť','Show password':'Zobraziť heslo','Hide password':'Skryť heslo','Sign in':'Prihlásiť sa','Create account':'Vytvoriť účet','Back to sign in':'Späť na prihlásenie','Forgot password':'Zabudnuté heslo','Resend verification email':'Poslať overovací e-mail znova','Send recovery link':'Poslať odkaz na obnovu','Save password':'Uložiť heslo','Working…':'Pracujem…','Authentication is temporarily unavailable.':'Prihlasovanie je dočasne nedostupné.',
+      'Display name':'Zobrazované meno','Email':'E-mail','Password':'Heslo','Enter your email':'Zadaj svoj e-mail','Enter your password':'Zadaj svoje heslo','Show':'Zobraziť','Hide':'Skryť','Show password':'Zobraziť heslo','Hide password':'Skryť heslo','Sign in':'Prihlásiť sa','Create account':'Vytvoriť účet','Back to sign in':'Späť na prihlásenie','Forgot password':'Zabudnuté heslo','Resend verification email':'Poslať overovací e-mail znova','Send recovery link':'Poslať odkaz na obnovu','Save password':'Uložiť heslo','Signing in…':'Prihlasujem…','Loading your predictions…':'Načítavam tvoje predikcie…','Creating your account…':'Vytváram účet…','Sending the link…':'Posielam odkaz…','Saving your password…':'Ukladám heslo…','Authentication is temporarily unavailable.':'Prihlasovanie je dočasne nedostupné.',
       'Verification email sent. Open the link in your inbox, then sign in.':'Overovací e-mail bol odoslaný. Otvor odkaz v správe a potom sa prihlás.','Your email is not verified yet. Open the verification link or resend the email.':'Tvoj e-mail ešte nie je overený. Otvor overovací odkaz alebo si pošli e-mail znova.','Verify your email before opening BlinQ. You can resend the verification email below.':'Pred otvorením BlinQ over svoj e-mail. Overovací e-mail si môžeš poslať znova nižšie.','Sending verification email…':'Odosielam overovací e-mail…','Verification email sent again. Check your inbox and spam folder.':'Overovací e-mail bol odoslaný znova. Skontroluj doručenú poštu aj spam.','If the account exists, check your email for the recovery link.':'Ak účet existuje, skontroluj e-mail s odkazom na obnovu.',
       'Your account':'Tvoj účet','YOUR ACCOUNT':'TVOJ ÚČET','CURRENT ACCESS':'AKTUÁLNY PRÍSTUP','Email verified':'E-mail overený','Email not verified':'E-mail nie je overený','Legacy admin · verify email':'Legacy admin · over e-mail','Telegram nick':'Telegram prezývka','Default':'Predvolený','Save profile':'Uložiť profil','Reset password':'Obnoviť heslo','Saving…':'Ukladám…','Profile updated.':'Profil bol uložený.','Sending recovery email…':'Odosielam e-mail na obnovu…','Password reset email sent.':'E-mail na obnovu hesla bol odoslaný.','BLINQ MEMBERSHIP':'BLINQ ČLENSTVO','Available plans':'Dostupné plány','Choose the access level that fits your workflow. Plans without an active checkout stay visible but cannot be purchased online yet.':'Vyber si úroveň prístupu. Plány bez aktívnej platby zostávajú viditeľné, ale zatiaľ ich nemožno kúpiť online.','Current plan':'Aktuálny plán','CURRENT PLAN':'AKTUÁLNY PLÁN','INVITE ONLY':'LEN NA POZVÁNKU','Invite only':'Len na pozvánku','Request invite':'Požiadať o pozvánku','Open plan':'Otvoriť plán','Lifetime access':'Doživotný prístup','Active':'Aktívne','No active access':'Bez aktívneho prístupu','Bronze Trial':'Rookie','Lifetime':'Doživotne','Active membership':'Aktívne členstvo','Expired':'Platnosť skončila','Access':'Prístup','Validity':'Platnosť','Member since':'Člen od','Security':'Zabezpečenie','Verified email':'Overený e-mail','Legacy admin access':'Legacy admin prístup','Verification required':'Vyžaduje sa overenie',
       'LIVE · Connecting…':'LIVE · Pripájam…','Auto-refresh on':'Automatické obnovenie zapnuté','Refresh':'Obnoviť','Live · updated':'Live · aktualizované','picks':'predikcií','published':'publikovaných','settled':'vyhodnotených','See more':'Zobraziť viac','See more →':'Zobraziť viac →','Loading LOCKS…':'Načítavam LOCKS…','All Tours':'Všetky okruhy','All Tournaments':'Všetky turnaje','All Surfaces':'Všetky povrchy','All Confidence':'Všetky úrovne istoty',
@@ -427,6 +427,7 @@
       'Refresh':'Obnovit','Auto-refresh on':'Automatické obnovení zapnuto','picks':'predikcí','published':'publikovaných','settled':'vyhodnocených','See more':'Zobrazit více','See more →':'Zobrazit více →','All Tours':'Všechny okruhy','All Tournaments':'Všechny turnaje','All Surfaces':'Všechny povrchy','All Confidence':'Všechny úrovně jistoty','Unlock this pick':'Odemkni tuto predikci','Upgrade to unlock →':'Upgrade pro odemknutí →','Odds':'Kurz','Model edge':'Výhoda modelu','Category':'Kategorie','All published':'Všechny publikované','Tour':'Okruh','Surface':'Povrch','Period':'Období','All time':'Celé období','24 hours':'24 hodin','7 days':'7 dní','30 days':'30 dní','90 days':'90 dní','Date':'Datum','Match':'Zápas','Pick':'Predikce','Probability':'Pravděpodobnost','Result':'Výsledek','Units':'Jednotky','WON':'VÝHRA','LOST':'PROHRA','VOID':'VOID','Record':'Bilance','Hit rate':'Úspěšnost','Vyhodnotené predikcie':'Vyhodnocené predikce','TENNIS INTELLIGENCE':'TENISOVÁ ANALYTIKA','MATCH WINNER':'VÍTĚZ ZÁPASU','CONFIDENCE FIRST':'JISTOTA NA PRVNÍM MÍSTĚ','VALUE EDGE':'VALUE VÝHODA','SETTLED PICKS':'VYHODNOCENÉ PREDIKCE','BLINQ MEMBERS':'BLINQ ČLENSTVÍ','LEARN':'INFO','How BlinQ Works':'Jak funguje BlinQ','Methodology':'Metodika','Model & Data':'Model a data','Responsible Use':'Zodpovědné používání','BlinQ Prediction':'BlinQ predikce','LANGUAGE':'JAZYK',
       'Tennis insights for a smarter tomorrow.':'Tenisová data pro lepší rozhodování.','COMMUNITY':'KOMUNITA','Join our Telegram Community':'Přidej se do Telegram komunity','News · Predictions · Discussions':'Novinky · Predikce · Diskuse','JOIN':'PŘIDAT SE','Premium Predictions':'Prémiové predikce','Higher value. Better decisions.':'Vyšší hodnota. Lepší rozhodnutí.','OPEN':'OTEVŘÍT','RESULTS & STATS':'VÝSLEDKY A STATISTIKY','Track performance':'Sleduj výkonnost','Transparent. Verified.':'Transparentní. Ověřené.','VIEW':'ZOBRAZIT','Data. Analysis.':'Data. Analýza.','Better Decisions.':'Lepší rozhodnutí.','Advanced tennis intelligence for informed players.':'Pokročilá tenisová analytika pro informovaná rozhodnutí.','Join the BlinQ':'Přidej se do BlinQ','Telegram Community':'Telegram komunity','Track performance.':'Sleduj výkonnost.','Stay informed.':'Měj přehled.','Transparent model results and published statistics.':'Transparentní výsledky modelu a publikované statistiky.','SEE RESULTS':'VÝSLEDKY','✓ Email verified':'✓ E-mail ověřen','! Email not verified':'! E-mail není ověřen','← Dashboard':'← Přehled','Loading current model predictions…':'Načítám aktuální predikce modelu…','Data could not be refreshed. Please try again.':'Data se nepodařilo obnovit. Zkus to znovu.','Published data is older than 12 hours. Check prediction creation times before evaluating them.':'Publikovaná data jsou starší než 12 hodin. Před vyhodnocením zkontroluj čas vytvoření predikcí.','LOCKS Prediction':'LOCKS','Value Prediction':'Value predikce','Ace / DF Prediction':'Esa / dvojchyby','Set / Game Prediction':'Predikce setu / hry','TOP Prediction':'TOP predikce','Prediction only · no odds':'Predikce bez kurzu','VERY HIGH':'VELMI VYSOKÁ','HIGH':'VYSOKÁ','MEDIUM':'STŘEDNÍ','LOW':'NÍZKÁ','PROJECTION':'PREDIKCE','No published predictions are available in this section yet.':'V této sekci zatím nejsou dostupné publikované predikce.','Data not connected':'Data nejsou připojena','No demo or fabricated predictions are shown.':'Nezobrazují se žádné demo ani vymyšlené predikce.',
       'Entry access to the BlinQ workspace.':'Základní přístup do BlinQ.','Start with BlinQ':'Začni s BlinQ','Core predictions':'Hlavní predikce','Core predictions + expanded daily board.':'Hlavní predikce a rozšířený denní přehled.','Advanced analytics':'Pokročilá analytika','Maximum public access':'Nejvyšší veřejný přístup','The highest publicly available BlinQ tier.':'Nejvyšší veřejně dostupná úroveň BlinQ.','Private all-access':'Soukromý plný přístup','Lifetime access · All BlinQ features. Private top-tier access for selected members.':'Doživotní přístup · Všechny funkce BlinQ. Soukromá nejvyšší úroveň pro vybrané členy.','Tournament':'Turnaj','Market':'Trh','Projection pick':'Predikce','Opponent prediction':'Predikce soupeře','Overall sample':'Celkový vzorek','Surface sample':'Vzorek na povrchu','Avg Odds':'Prům. kurz','Sample':'Vzorek','Accuracy':'Přesnost','Brier score':'Brier skóre','Published and scored':'Publikované a vyhodnocené','Data window':'Datové období',
+      'Signing in…':'Přihlašuji…','Loading your predictions…':'Načítám tvoje predikce…','Creating your account…':'Vytvářím účet…','Sending the link…':'Odesílám odkaz…','Saving your password…':'Ukládám heslo…',
       'TBA':'Bude určeno','ending':'končí'
     }
   };
@@ -1391,7 +1392,7 @@
     document.querySelector('blinq-quotas')?.remove();
     feedGeneration++;
     $('appShell').hidden=true;
-    state.authMode=mode; $('authMessage').textContent=''; if($('resendVerification'))$('resendVerification').hidden=true;
+    state.authMode=mode; $('authMessage').textContent=''; delete $('authMessage').dataset.tone; if($('resendVerification'))$('resendVerification').hidden=true;
     $('authDialog').dataset.mode=mode;
     $('nameLabel').hidden=mode!=='signup'; $('emailLabel').hidden=mode==='recovery'; $('passwordLabel').hidden=mode==='reset'; if($('authLegalConsentLabel'))$('authLegalConsentLabel').hidden=mode!=='signup'; if(mode!=='signup'&&$('authLegalConsent'))$('authLegalConsent').checked=false;
     $('authEmail').required=mode!=='recovery'; $('authPassword').required=mode!=='reset'; $('authName').required=mode==='signup';
@@ -1410,7 +1411,7 @@
       $('authTitle').textContent=uiCopy(authCopyKey,publicText(authFallback));
       $('authSubtitle').textContent='';$('authSubtitle').hidden=true;
     }
-    $('authSubmit').textContent=publicText({login:'Sign in',signup:'Create account',reset:'Send recovery link',recovery:'Save password'}[mode]);
+    if($('authSubmit').dataset.busy!=='1')setAuthProgress('');
     $('switchSignup').textContent=publicText(mode==='login'?'Create account':'Back to sign in'); $('switchReset').hidden=mode!=='login';
     $('authSubmit').disabled=!state.authEnabled;
     if(!state.authEnabled)$('authMessage').textContent=publicText('Authentication is temporarily unavailable.');else $('authMessage').textContent='';
@@ -1418,8 +1419,26 @@
     if(!$('authDialog').open) $('authDialog').showModal();
   }
 
+  // Progress belongs to the button that started it. #authMessage is only for
+  // results, so waiting never looks like an error and never moves the form.
+  function setAuthProgress(label){
+    const button=$('authSubmit'),busy=Boolean(label),progress=$('authProgress');
+    const text=busy?publicText(label):publicText({login:'Sign in',signup:'Create account',reset:'Send recovery link',recovery:'Save password'}[state.authMode]);
+    button.replaceChildren();
+    if(busy){const ring=document.createElement('span');ring.className='auth-ring';ring.setAttribute('aria-hidden','true');button.append(ring);}
+    const copy=document.createElement('span');copy.textContent=text;button.append(copy);
+    button.dataset.busy=busy?'1':'0';
+    $('authForm').setAttribute('aria-busy',busy?'true':'false');
+    if(progress)progress.textContent=busy?text:'';
+    document.querySelectorAll('#authDialog .auth-links,#authLanguages').forEach(node=>{node.inert=busy;});
+    ['authName','authEmail','authPassword'].forEach(id=>{$(id).readOnly=busy;});
+  }
+  function authSuccess(text){const node=$('authMessage');node.textContent=text;node.dataset.tone='success';}
+
   async function handleAuthSubmit(event){
     event.preventDefault();
+    if($('authSubmit').dataset.busy==='1')return;
+    delete $('authMessage').dataset.tone;
     const button=$('authSubmit'),message=$('authMessage'),passwordInput=$('authPassword'),emailInput=$('authEmail');
     const email=emailInput.value.trim().toLowerCase(), password=passwordInput.value;
     emailInput.value=email;
@@ -1434,11 +1453,12 @@
     if(['login','signup','recovery'].includes(state.authMode)&&!password){message.textContent=publicText('Enter your password.');passwordInput.focus();return;}
     if(['signup','recovery'].includes(state.authMode)&&password.length<8){message.textContent=publicText('Choose a password with at least eight characters.');passwordInput.focus();return;}
     if(state.authMode==='signup'){const nick=$('authName').value.trim();if(!/^@?[A-Za-z0-9_]{5,32}$/.test(nick)){message.textContent='Telegram nickname musí mať 5–32 znakov: písmená, čísla alebo _.';$('authName').focus();return;}if(!$('authLegalConsent')?.checked){message.textContent='Pre vytvorenie účtu potvrď Podmienky používania a Ochranu súkromia.';$('authLegalConsent')?.focus();return;}}
-    button.disabled=true; button.dataset.busy='1'; message.textContent=publicText('Working…');
+    button.disabled=true; message.textContent='';
+    setAuthProgress({signup:'Creating your account…',reset:'Sending the link…',recovery:'Saving your password…'}[state.authMode]||'Signing in…');
     try{
       const authStatus=await BlinqAuth.ensureReady();
       state.authEnabled=Boolean(authStatus?.enabled);
-      if(state.authMode==='reset'){ await BlinqAuth.reset(email); $('authMessage').textContent=publicText('If the account exists, check your email for the recovery link.'); return; }
+      if(state.authMode==='reset'){ await BlinqAuth.reset(email); authSuccess(publicText('If the account exists, check your email for the recovery link.')); return; }
       if(state.authMode==='recovery') await BlinqAuth.update({password});
       else if(state.authMode==='signup'){
         const result=await BlinqAuth.signUp(email,password,$('authName').value.trim(),{version:String(state.siteContent?.updated_at||'2026-09-16'),locale:contentLocale()});
@@ -1452,7 +1472,7 @@
             );
             if($('resendVerification'))$('resendVerification').hidden=false;
           }else{
-            $('authMessage').textContent=publicText('Verification email sent. Open the link in your inbox, then sign in.');
+            authSuccess(publicText('Verification email sent. Open the link in your inbox, then sign in.'));
           }
           return;
         }
@@ -1461,8 +1481,11 @@
       // feed loader closes it only after a successful authenticated response.
       // This avoids the old close/reopen flash and guarantees that API errors
       // stay visible to the user instead of looking like a dead login button.
-      $('authPassword').value='';
-      await loadFeed();
+      // Keep the masked password in place until then: an emptied field next to a
+      // running sign-in looks like the form has been reset.
+      setAuthProgress('Loading your predictions…');
+      try{ await loadFeed(); }
+      finally{ passwordInput.value=''; }
     } catch(error){
       const code=String(error.code||'').toLowerCase();
       const verification=code==='email_not_verified';
@@ -1475,7 +1498,7 @@
       if($('resendVerification'))$('resendVerification').hidden=!verification;
       if(!$('authDialog').open)$('authDialog').showModal();
     }
-    finally{ button.dataset.busy='0'; button.disabled=!state.authEnabled; }
+    finally{ setAuthProgress(''); button.disabled=!state.authEnabled; }
   }
 
   function normalize(row){
@@ -11230,7 +11253,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     document.addEventListener('click',event=>{const open=event.target.closest('[data-public-content]');if(open){event.preventDefault();showPublicContentDialog(open.dataset.publicContent);return;}const choice=event.target.closest('[data-cookie-choice]');if(choice){saveCookieConsent(choice.dataset.cookieChoice==='analytics'?'analytics':'essential');$('publicContentDialog')?.close();}});
     if($('cookieEssentialOnly'))$('cookieEssentialOnly').onclick=()=>saveCookieConsent('essential');
     if($('cookieAcceptAnalytics'))$('cookieAcceptAnalytics').onclick=()=>saveCookieConsent('analytics');
-    $('resendVerification').onclick=async()=>{const node=$('authMessage');node.textContent=publicText('Sending verification email…');try{await BlinqAuth.resendVerification();node.textContent=publicText('Verification email sent again. Check your inbox and spam folder.');}catch(error){node.textContent=publicText(error.message);}};
+    $('resendVerification').onclick=async()=>{const node=$('authMessage');node.dataset.tone='info';node.textContent=publicText('Sending verification email…');try{await BlinqAuth.resendVerification();authSuccess(publicText('Verification email sent again. Check your inbox and spam folder.'));}catch(error){delete node.dataset.tone;node.textContent=publicText(error.message);}};
     $('authPasswordToggle').onclick=()=>{const input=$('authPassword'),button=$('authPasswordToggle'),show=input.type==='password';input.type=show?'text':'password';button.textContent=publicText(show?'Hide':'Show');button.setAttribute('aria-pressed',show?'true':'false');button.setAttribute('aria-label',publicText(show?'Hide password':'Show password'));};
     $('refreshButton').onclick=()=>refreshWorkspace(true).catch(()=>{});$('syncRefresh').onclick=()=>refreshWorkspace(false).catch(()=>{}); ['tourFilter','tournamentFilter','surfaceFilter','confidenceFilter'].forEach(id=>$(id).addEventListener('change',()=>{state.page=0;state.showAll=false;renderPredictions()})); $('searchInput').addEventListener('input',()=>{state.page=0;state.showAll=false;renderPredictions()}); const headerSearch=$('headerSearchInput'); if(headerSearch)headerSearch.addEventListener('input',()=>{$('searchInput').value=headerSearch.value;state.page=0;state.showAll=false;renderPredictions();renderDailyHub();});
     $('prevPick').onclick=()=>{state.page=Math.max(0,state.page-1);renderPredictions()}; $('nextPick').onclick=()=>{state.page+=1;renderPredictions()}; $('dialogClose').onclick=()=>$('matchDialog').close(); $('matchDialog').addEventListener('click',e=>{if(e.target===$('matchDialog'))$('matchDialog').close()}); const accountDialog=$('accountDialog'); if($('accountDialogClose'))$('accountDialogClose').onclick=()=>accountDialog.close(); if(accountDialog)accountDialog.addEventListener('click',e=>{if(e.target===accountDialog)accountDialog.close()}); $('profileButton').onclick=e=>{e.stopPropagation();if(window.matchMedia('(max-width:900px)').matches){toggleProfileMenu();return;}closeProfileMenu();openAccountDialog();};
