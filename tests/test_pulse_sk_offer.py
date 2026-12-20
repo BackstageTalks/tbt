@@ -35,6 +35,10 @@ def offer(*events, book="nike-sk"):
     return sk.compact(book, events, NOW)
 
 
+def links(rows):
+    return sk.match_events(rows, [model()])
+
+
 def test_only_active_full_match_player_lines_are_read():
     good = market()
     assert sk.ace_lines(event(good)) == [{"player": 1, "line": 10.5, "market_id": "m1", "over": 1.85, "under": 1.9}]
@@ -47,8 +51,8 @@ def test_only_active_full_match_player_lines_are_read():
 
 def test_best_qualified_slovak_price_becomes_a_real_contract():
     rows = offer(event(market(over=1.75))) + offer(event(market(over=1.88), eventId="t1"), book="tipsport")
-    picks, stats = sk.apply_offer([model()], rows, [model()], lambda found: found, NOW)
-    assert stats == {"offer_events": 2, "matched_events": 1, "priced": 1, "line_not_qualified": 0}
+    picks, stats = sk.apply_offer([model()], links(rows), [model()], lambda found: found, NOW)
+    assert stats == {"matched_events": 1, "priced": 1, "line_not_qualified": 0}
     pick = picks[0]
     assert (pick["ou_side"], pick["market_line"], pick["odds"], pick["odds_bookmaker"]) == ("over", 10.5, 1.88, "Tipsport")
     assert verified_ace_odds(pick) == 1.88 and selected_ace_odds(pick) == (1.88, True)
@@ -58,9 +62,9 @@ def test_best_qualified_slovak_price_becomes_a_real_contract():
 
 def test_line_without_cushion_never_becomes_a_pick():
     for bad in (market(line=11.5), market(line=12.5), market(line=13.5, under=None), market(over=1.4, under=None)):
-        picks, stats = sk.apply_offer([model()], offer(event(bad)), [model()], lambda found: found, NOW)
+        picks, stats = sk.apply_offer([model()], links(offer(event(bad))), [model()], lambda found: found, NOW)
         assert stats["priced"] == 0 and picks == [model()]
-    under, _ = sk.apply_offer([], offer(event(market(line=14.5, over=3.0, under=1.6))), [model()], lambda f: f, NOW)
+    under, _ = sk.apply_offer([], links(offer(event(market(line=14.5, over=3.0, under=1.6)))), [model()], lambda f: f, NOW)
     assert (under[0]["ou_side"], under[0]["odds"]) == ("under", 1.6)
 
 
@@ -69,12 +73,12 @@ def test_identity_needs_both_players_and_the_start_time():
                   event(market(), startTime="2026-11-30T14:00:00Z")):
         assert sk.match_events(offer(wrong), [model()]) == {}
     swapped = offer(event(market("HOME_ACES"), home="Shelton Ben", away="Zverev Alexander"))
-    picks, _ = sk.apply_offer([], swapped, [model()], lambda found: found, NOW)
+    picks, _ = sk.apply_offer([], links(swapped), [model()], lambda found: found, NOW)
     assert picks[0]["market_line"] == 10.5
 
 
 def test_publication_keeps_the_slovak_quote_for_results():
-    pick = sk.apply_offer([], offer(event(market())), [model()], lambda found: found, NOW)[0][0]
+    pick = sk.apply_offer([], links(offer(event(market()))), [model()], lambda found: found, NOW)[0][0]
     _, ledger = issued_fixture(pick)
     publication = ledger[0]["market_publications"][0]
     assert publication["publication_status"] == "published"
@@ -109,7 +113,7 @@ def test_collector_books_calls_first_and_keeps_one_run_a_day():
     assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
-    assert sk.load_offer(store, NOW + timedelta(hours=4)) == [] == sk.load_offer(Store(), NOW)
+    assert sk.load_offer(store, NOW + timedelta(hours=9)) == [] == sk.load_offer(Store(), NOW)
 
     day = datetime(2026, 12, 10, tzinfo=timezone.utc)
     assert sk.may_run(200, 0, day) and sk.may_run(200, 1, day) and not sk.may_run(300, 1, day)
@@ -119,14 +123,14 @@ def test_collector_books_calls_first_and_keeps_one_run_a_day():
 def test_no_offer_leaves_the_model_selection_alone():
     def never(_):
         pytest.fail("no extra projection without a Slovak line")
-    assert sk.apply_offer([model()], [], [model()], never, NOW)[0] == [model()]
+    assert sk.apply_offer([model()], {}, [model()], never, NOW)[0] == [model()]
 
 
 def test_web_accepts_only_named_slovak_books_and_the_key_stays_in_one_workflow():
     root = Path(__file__).resolve().parents[1]
     web = (root / "web/app.js").read_text(encoding="utf-8")
     assert "const SLOVAK_BOOKS=['Niké','Tipsport','Fortuna SK','DOXXbet'];" in web
-    assert "source==='pulse_sk'&&id===5" in web
+    assert "source==='pulse_sk'&&id===5" in web and "fortunaOddsMarkHtml(fortuna)" in web
     users = [p.name for p in (root / ".github/workflows").glob("*.yml") if "secrets.PULSE" in p.read_text(encoding="utf-8")]
     assert users == ["pulse-sk-offer.yml"]
 
@@ -161,3 +165,78 @@ def test_admin_shows_the_monthly_count_until_the_next_month(table):
     assert card(datetime(2027, 1, 1, tzinfo=timezone.utc))["state"].startswith("Pred obnovou")
     broken = sk.quota_sample({**result, "books": {"nike-sk": {"status": "HTTP_401"}}}, now)
     assert broken["status"] == 401
+
+
+def three_way(home=1.7, draw=9.0, away=2.1, **extra):
+    choices = [{"canonicalOutcome": side, "odds": odds, "isActive": True, "suspended": False}
+               for side, odds in (("HOME", home), ("EQUAL", draw), ("AWAY", away))]
+    return {**market("MOST_ACES"), "selections": choices, **extra}
+
+
+def test_double_faults_take_the_best_book_that_passes_the_existing_rule():
+    card = model(market="double_faults", projection=5.5, opponent_projection=3.0)
+    rows = (offer(event(market("AWAY_DOUBLE_FAULTS", line=3.5, over=1.7)))
+            + offer(event(market("AWAY_DOUBLE_FAULTS", line=3.5, over=1.8), eventId="t"), book="tipsport"))
+    picks, stats = sk.apply_offer([card, model()], links(rows), [model()], lambda _: [card], NOW)
+    pick = picks[0]
+    assert stats["priced"] == 1 and picks[1:] == [model()]
+    assert (pick["ou_side"], pick["market_line"], pick["odds"], pick["odds_bookmaker"]) == ("over", 3.5, 1.8, "Tipsport")
+    assert sk.verified_contract(pick) and not sk.verified_contract({**pick, "odds_market_id": None})
+
+
+def test_sets_and_games_use_the_model_side_on_a_slovak_line(monkeypatch):
+    found = links(offer(event(market("TOTAL_GAMES", line=22.5, over=1.9), market("TOTAL_SETS", line=2.5, over=2.0))))
+    available, lines = {}, {}
+    sk.offer_totals(found, available, lines)
+    key = str(model()["event_id"])
+    assert available == {key: {"games", "sets"}} and lines == {key: {"games": [22.5], "sets": [2.5]}}
+    base = {**model(), "selection_id": "games:high", "market": "games", "projection": 25.0, "reference_projection": 22.5,
+            "projection_direction": "high", "odds": None}
+    (card,), stats = sk.price_totals([base], found, NOW)
+    assert (stats, card["odds"], card["selection_id"], card["odds_source"]) == ({"priced": 1}, 1.9, "games:over:22.5", "pulse_sk")
+    assert card["odds_market_id"] == "m1"
+    for flag, shadow in (("sk", False), ("true", True)):
+        monkeypatch.setenv("TBT_GAMES_SUSPENDED", flag)
+        from tbt.services.sg_selection import games_suspended
+        assert games_suspended()
+        released = sk.price_totals([{**base, "shadow_only": True}], found, NOW)[0][0]
+        assert bool(released.get("shadow_only")) is shadow and released["odds"] == 1.9
+    moved = links(offer(event(market("TOTAL_GAMES", line=23.5, over=1.9), market("TOTAL_GAMES", line=22.5, over=1.3, ident="m2"))))
+    assert sk.price_totals([base], moved, NOW)[0][0]["odds"] is None  # never a line the model did not judge
+    assert sk.price_totals([{**base, "projection": 22.5}], found, NOW)[0][0]["odds"] is None
+
+
+def test_most_aces_takes_the_real_three_way_price_and_a_draw_loses():
+    from tbt.services.most_aces_pricing import freeze_most_aces_price, slovak_three_way, verified_api_pro_most_aces_odds
+    card = {**model(), "market": "most_aces", "price_contract": "player_superiority", "price_status": "projection_only",
+            "odds": None, "ou_side": None, "market_line": None}
+    (pick,), stats = sk.price_most_aces([card], links(offer(event(three_way()))), NOW)
+    assert stats["priced"] == 1 and (pick["odds"], pick["odds_bookmaker"]) == (2.1, "Niké")
+    assert verified_api_pro_most_aces_odds(pick) == 2.1 and freeze_most_aces_price(pick)["odds"] == 2.1
+    assert slovak_three_way(pick) and not slovak_three_way({**pick, "odds_source": "fortuna_sk"})
+    assert sk.price_most_aces([card], links(offer(event(three_way(away=1.3)))), NOW)[0] == []
+    assert sk.price_most_aces([card], {}, NOW)[0] == [card]
+    assert offer(event({**three_way(), "period": "FIRST_SET"})) == []
+
+
+def test_a_draw_loses_only_on_the_slovak_three_way_market():
+    from types import SimpleNamespace
+    from tbt.services.engine import _settle_projection_publications
+    card = {**model(), "market": "most_aces", "price_contract": "player_superiority", "price_status": "projection_only",
+            "odds": None, "ou_side": None, "market_line": None, "issued_at": None}
+    (pick,), _ = sk.price_most_aces([card], links(offer(event(three_way()))), NOW)
+    start = datetime(2026, 11, 30, 12, tzinfo=timezone.utc)
+    match = SimpleNamespace(stats={"p1_aces": 7, "p2_aces": 7}, player1_id=pick["player1"]["id"],
+                            player2_id=pick["player2"]["id"], scheduled_at=start, status="finished", raw={}, retired=False)
+    for row, status, profit in ((pick, "miss", -1.0), ({**pick, "odds_source": "blinq_statistical"}, "void", None)):
+        row = {**row, "issued_at": NOW.isoformat()}
+        _settle_projection_publications({"market_publications": [row]}, match, start + timedelta(hours=3))
+        assert (row["result"]["status"], row["result"].get("profit_units")) == (status, profit)
+
+
+def test_the_stored_offer_lives_eight_hours():
+    for hours, kept in ((7.9, 1), (8.1, 0)):
+        captured = (NOW - timedelta(hours=hours)).isoformat()
+        rows = [{"captured_at": captured, "scheduled_at": (NOW + timedelta(hours=1)).isoformat()}]
+        state = type("S", (), {"data": {"offer": {"captured_at": captured, "events": rows}}})
+        assert len(sk.load_offer(state, NOW)) == kept

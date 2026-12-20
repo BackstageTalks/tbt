@@ -96,6 +96,7 @@ def verified_api_pro_most_aces_odds(row: Mapping[str, Any]) -> float | None:
                     and row.get("odds_contract_version") == "most_aces_fortuna_v1"
                     and str(row.get("odds_provider_event_id") or "").startswith("ufo:mtch:")
                 )
+                or slovak_three_way(row)
             )
             or not row.get("captured_at")
             or not _valid_subject(row, str(row.get("selection_id") or ""))):
@@ -118,6 +119,13 @@ def verified_api_pro_most_aces_odds(row: Mapping[str, Any]) -> float | None:
             or not 1.01 <= quote <= 100):
         return None
     return round(quote, 3)
+
+
+def slovak_three_way(row: Mapping[str, Any]) -> bool:
+    """Slovak Most Aces sells the draw separately, so equal aces lose this bet."""
+    return (row.get("market") == "most_aces" and row.get("odds_source") == "pulse_sk" and row.get("provider_id") == 5
+            and row.get("odds_contract_version") == "most_aces_pulse_3way_v1"
+            and row.get("odds_bookmaker") in ("Niké", "Tipsport", "Fortuna SK", "DOXXbet"))
 
 
 LOCAL_CONTRACT_VERSION = "most_aces_local_statistical_v1"

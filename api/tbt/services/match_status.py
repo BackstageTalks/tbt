@@ -301,6 +301,7 @@ def deployed_priced_projection(row: dict[str, Any], feed: dict[str, Any]) -> dic
             "price_contract": "player_superiority",
             "odds": odds,
             "odds_source": row.get("odds_source"),
+            "odds_bookmaker": row.get("odds_bookmaker"),
             "price_basis": row.get("price_basis"),
             "odds_contract_version": row.get("odds_contract_version"),
             "captured_at": row.get("captured_at"),
@@ -890,7 +891,8 @@ def _grade_runtime_projection(
                 if other is None:
                     return None
                 correct = actual > other
-                equal = actual == other
+                from .most_aces_pricing import slovak_three_way
+                equal = actual == other and not slovak_three_way(publication)
             else:
                 return None
         elif market in {"sets", "games"}:

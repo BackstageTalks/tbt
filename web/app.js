@@ -2773,7 +2773,7 @@
       aces_superiority_player_id:'',projection_subject_id:''},player,name);
   }
   function hubNumberHtml(value,label='',fortuna=false){
-    return `<span class="hub-number-stack"><strong>${escapeHtml(value)}${fortuna?fortunaOddsMarkHtml():''}</strong>${label?`<small>${escapeHtml(label)}</small>`:''}</span>`;
+    return `<span class="hub-number-stack"><strong>${escapeHtml(value)}${fortuna?fortunaOddsMarkHtml(fortuna):''}</strong>${label?`<small>${escapeHtml(label)}</small>`:''}</span>`;
   }
   function hubSeeAllProjectionHtml(value,label,confidence,row){
     const n=Number(confidence),confidenceText=Number.isFinite(n)?pct(n):'—';
@@ -3075,7 +3075,7 @@
   function aceProjectionDetailHtml(row){
     const d=aceProjectionDetailData(row),match=normalize(row);
     if(!d.useful)return '';
-    const metric=(label,value,wide=false,fortuna=false)=>value===null||value===undefined||value===''?'' : `<div class="ace-detail-metric${wide?' wide':''}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(String(value))}${fortuna?fortunaOddsMarkHtml():''}</strong></div>`;
+    const metric=(label,value,wide=false,fortuna=false)=>value===null||value===undefined||value===''?'' : `<div class="ace-detail-metric${wide?' wide':''}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(String(value))}${fortuna?fortunaOddsMarkHtml(fortuna):''}</strong></div>`;
     const metrics=[];
     metrics.push(metric(d.market,lcopy('Prediction','Predikcia','Predikce')+' '+d.projection.toFixed(2),true));
     const oddsPrice=aceOfferPrice(row);
@@ -3214,6 +3214,9 @@
       &&Date.parse(captured)<Date.parse(scheduled);
   }
   const SLOVAK_BOOKS=['Niké','Tipsport','Fortuna SK','DOXXbet'];
+  function slovakBook(row){
+    return row?.odds_source==='pulse_sk'&&Number(row?.provider_id)===5&&SLOVAK_BOOKS.includes(row?.odds_bookmaker)?row.odds_bookmaker:'';
+  }
   function verifiedAceProviderOdds(row){
     if(String(row?.market||row?.projection_metric||'').toLowerCase()!=='aces')return NaN;
     if(row?.price_status!=='priced_projection'||row?.odds_contract_version!=='ace_df_real_api_v1')return NaN;
@@ -3224,7 +3227,7 @@
     const verified=(source==='rapidapi'&&id===1)
       ||(source==='propline'&&id===2&&Boolean(row?.odds_bookmaker))
       ||(source==='fortuna_sk'&&id===4&&verifiedFortunaAceContract(row))
-      ||(source==='pulse_sk'&&id===5&&row?.price_contract==='player_total_ou'&&SLOVAK_BOOKS.includes(row?.odds_bookmaker));
+      ||(source==='pulse_sk'&&id===5&&row?.price_contract==='player_total_ou'&&Boolean(slovakBook(row)));
     if(!verified)return NaN;
     if(row?.price_contract==='player_total_ou'){
       const line=Number(row?.market_line);
@@ -3243,7 +3246,8 @@
         ||(row?.odds_source==='fortuna_sk'&&Number(row?.provider_id)===4
           &&row?.odds_bookmaker==='Fortuna SK'
           &&row?.odds_contract_version==='most_aces_fortuna_v1'
-          &&String(row?.odds_provider_event_id||'').startsWith('ufo:mtch:')))
+          &&String(row?.odds_provider_event_id||'').startsWith('ufo:mtch:'))
+        ||(slovakBook(row)&&row?.odds_contract_version==='most_aces_pulse_3way_v1'))
       ||!row?.captured_at)return NaN;
     const market=String(row?.odds_market_name||'').toLowerCase();
     if(!/(ace|\bes\b|esa)/.test(market)||!/(most|more|winner|higher|viac|najviac)/.test(market)
@@ -3289,7 +3293,9 @@
     }
     return Number.isFinite(computed)&&computed>=1.50&&computed<=1.70?computed:NaN;
   }
-  function fortunaOddsMarkHtml(){
+  function fortunaOddsMarkHtml(book=''){
+    // A real Slovak price carries a small SK mark; the bookmaker is its tooltip.
+    if(SLOVAK_BOOKS.includes(book))return `&thinsp;<svg role="img" aria-label="SK · ${escapeHtml(book)}" width="17" height="11" viewBox="0 0 18 12"><title>${escapeHtml(book)}</title><rect width="18" height="12" rx="2" fill="#2563c9"/><text x="9" y="9" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">SK</text></svg>`;
     return '&thinsp;<svg role="img" aria-label="Fortuna SK" width="11" height="11" viewBox="0 0 12 12"><title>Fortuna SK</title><rect width="12" height="12" rx="2" fill="#e8c92f"/><path fill="#151518" d="M4 3h5v1.5H5.5V6H8v1.5H5.5V10H4z"/></svg>';
   }
   function aceOfferPrice(row){
@@ -3311,8 +3317,7 @@
     if(Number.isFinite(provider)&&provider>=1.01&&row?.event_id
       &&(exactPlayer||flatVerifiedTotal)&&captured<scheduled
       &&(issued===null||(captured<=issued&&issued<scheduled))){
-      const book=row?.odds_source==='pulse_sk'?` · ${row.odds_bookmaker}`:'';
-      return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz')+book,fortuna};
+      return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),fortuna:slovakBook(row)||fortuna};
     }
     if(isTotal)return null;
     const frozen=verifiedFrozenMostAcesLocalOdds(row);
@@ -3435,7 +3440,7 @@
         return hubNumberHtml(modelBand,lcopy('MODEL RANGE · No O/U price','MODELOVÉ PÁSMO · Bez O/U kurzu','MODELOVÉ PÁSMO · Bez O/U kurzu'));
       return hubNumberHtml('—',lcopy('No O/U price','Bez O/U kurzu','Bez O/U kurzu'));
     }
-    if(authenticLiveProjection(row))return hubNumberHtml(realOddsText,lcopy('odds','kurz','kurz'));
+    if(authenticLiveProjection(row))return hubNumberHtml(realOddsText,lcopy('odds','kurz','kurz'),slovakBook(row));
     // DF/GAMES/SETS stay provider-only.
     const reason=lcopy('Market odds unavailable','Trhový kurz nie je dostupný','Tržní kurz není dostupný');
     return `<span title="${escapeHtml(reason)}">${hubNumberHtml('N/A',reason)}</span>`;
@@ -3737,7 +3742,7 @@
       metrics.unshift([acesPrice.label,acesPrice.value,acesPrice.fortuna]);
     }
     const p1Photo=playerPhotoSource(row,p1,'player1'),p2Photo=playerPhotoSource(row,p2,'player2');const avatar=(player,side)=>sideAvatarHtml(row,player,side,'player-avatar');const p1Name=p1.name||row?.player1_name||'Player 1',p2Name=p2.name||row?.player2_name||'Player 2';
-    const metricHtml=metrics.map(([label,value,fortuna])=>{const raw=String(value??'');const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}${fortuna?fortunaOddsMarkHtml():''}</strong></span>`}).join('');
+    const metricHtml=metrics.map(([label,value,fortuna])=>{const raw=String(value??'');const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}${fortuna?fortunaOddsMarkHtml(fortuna):''}</strong></span>`}).join('');
     const footer=`<div class="card-metrics-bar match-kpi-bar">${metricHtml}</div><div class="card-link-row"><button class="card-more-link" type="button" data-route="${escapeHtml(key)}">${escapeHtml(publicText('See more →'))}</button></div>`;
     const optionalNote=note&&!compact?`<div class="market-card-note">${escapeHtml(note)}</div>`:'';
     const tournamentMeta=tournamentDisplayMeta(row);

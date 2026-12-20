@@ -74,7 +74,7 @@ def test_partial_capture_keeps_unseen_book_timestamp_and_only_archives_new_pages
     state = Store()
     state.data["offer"] = {"captured_at": before.isoformat(), "events": [
         {"book": book, "event_id": book, "captured_at": before.isoformat(),
-         "scheduled_at": (NOW + timedelta(hours=6)).isoformat()}
+         "scheduled_at": (NOW + sk.MAX_AGE + timedelta(hours=1)).isoformat()}
         for book in ("nike-sk", "fortuna-sk")
     ]}
     calls = []
@@ -93,7 +93,9 @@ def test_partial_capture_keeps_unseen_book_timestamp_and_only_archives_new_pages
     assert [(row["book"], row["captured_at"]) for row in sk.load_offer(state, NOW)] == [
         ("fortuna-sk", before.isoformat())
     ]
-    assert sk.load_offer(state, NOW + timedelta(hours=1, seconds=1)) == []
+    expires = before + sk.MAX_AGE
+    assert sk.load_offer(state, expires)
+    assert sk.load_offer(state, expires + timedelta(seconds=1)) == []
 
 
 def test_rate_limit_on_last_alias_stops_all_books():

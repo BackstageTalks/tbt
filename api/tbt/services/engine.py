@@ -11,6 +11,7 @@ import pandas as pd
 
 from tbt.services.feed import is_void_only_without_match_result
 from .ace_ou_evidence import public_market_publication
+from .most_aces_pricing import slovak_three_way
 from ..data.atp_leaderboards import ATP_LEADERBOARD_FEATURE_NAMES
 from ..data.atp_rank_history import ATP_RANK_HISTORY_FEATURE_NAMES
 from ..data.wta_rank_history import WTA_RANK_HISTORY_FEATURE_NAMES
@@ -736,7 +737,7 @@ def _settle_projection_publications(row, match, now):
             if not np.isfinite(opponent_actual) or opponent_actual < 0:
                 publication["excluded_reason"] = "projection_result_unavailable"
                 continue
-            if actual == opponent_actual:
+            if actual == opponent_actual and not slovak_three_way(publication):
                 status, correct = "void", None
             else:
                 correct = actual > opponent_actual

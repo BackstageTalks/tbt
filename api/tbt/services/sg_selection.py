@@ -301,6 +301,12 @@ def _sets_card(
     return card
 
 ENV_GAMES_SUSPENDED = "TBT_GAMES_SUSPENDED"
+# Owner 2026-12-19: paused, except picks priced on a real Slovak line.
+SLOVAK_ONLY = "sk"
+
+
+def slovak_only(market: str) -> bool:
+    return os.environ.get(f"TBT_{market.upper()}_SUSPENDED", "").strip().lower() == SLOVAK_ONLY
 
 
 def games_suspended(env: dict[str, str] | None = None) -> bool:
@@ -310,7 +316,7 @@ def games_suspended(env: dict[str, str] | None = None) -> bool:
     games above actual, edge-outcome correlation 0.03.
     """
     raw = (os.environ if env is None else env).get(ENV_GAMES_SUSPENDED, "")
-    return str(raw).strip().lower() in {"1", "true", "yes", "on"}
+    return str(raw).strip().lower() in {"1", "true", "yes", "on", SLOVAK_ONLY}
 
 
 ENV_SETS_SUSPENDED = "TBT_SETS_SUSPENDED"
@@ -322,7 +328,7 @@ def sets_suspended(env: dict[str, str] | None = None) -> bool:
     Own results 2026-10-08..11-20: 62.7 %, falling 66.0 % -> 59.3 % between halves.
     """
     raw = (os.environ if env is None else env).get(ENV_SETS_SUSPENDED, "")
-    return str(raw).strip().lower() in {"1", "true", "yes", "on"}
+    return str(raw).strip().lower() in {"1", "true", "yes", "on", SLOVAK_ONLY}
 
 
 def _games_card(
