@@ -93,7 +93,7 @@ def main():
                 assert (data["id"], data["start_url"], data["scope"], data["display"]) == (
                     "/", "/#predictions", "/", "standalone"
                 )
-                # Keep the install icon first and offer native sizes for desktop panels.
+                # Smaller launcher artwork and a separate large startup candidate.
                 panel_sizes = (16, 24, 32, 48, 64)
                 panel_icons = [{
                     "src": f"/assets/BlinQ-app-icon-{n}.png?v=racket-b",
@@ -102,11 +102,16 @@ def main():
                     "purpose": "any",
                 } for n in panel_sizes]
                 assert data["icons"] == [{
-                    "src": "/assets/BlinQ-app-icon.webp?v=racket-b",
-                    "sizes": "512x512",
+                    "src": "/assets/BlinQ-app-icon-192.webp?v=racket-b",
+                    "sizes": "192x192",
                     "type": "image/webp",
                     "purpose": "any",
-                }] + panel_icons, data["icons"]
+                }] + panel_icons + [{
+                    "src": "/assets/BlinQ-android-start-A.png?v=20261220-a",
+                    "sizes": "512x512",
+                    "type": "image/png",
+                    "purpose": "any",
+                }], data["icons"]
                 icon_response = context.request.get(origin + data["icons"][0]["src"])
                 assert icon_response.ok, icon_response.status
                 assert icon_response.headers["content-type"].split(";", 1)[0] == "image/webp"
@@ -120,7 +125,7 @@ def main():
                     return [image.naturalWidth, image.naturalHeight];
                   }));
                 }""", [item["src"] for item in data["icons"]])
-                assert sizes == [[512, 512]] + [[n, n] for n in panel_sizes], sizes
+                assert sizes == [[192, 192]] + [[n, n] for n in panel_sizes] + [[512, 512]], sizes
                 response = context.request.get(manifest["url"])
                 assert response.headers["content-type"] == "application/manifest+json"
                 assert "no-store" in response.headers["cache-control"]
