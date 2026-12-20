@@ -1093,6 +1093,30 @@ def enrich_current_betting_day_odds(
     return enriched, report
 
 
+def _model_view(card: dict[str, Any]) -> dict[str, Any] | None:
+    """The champion's own card for VALUE when PR #2507 blended this row."""
+    kept = card.get("market_blend")
+    if not isinstance(kept, dict):
+        return card
+    view = deepcopy(card)
+    view.pop("market_blend", None)
+    p, winner = _number(kept.get("model_probability")), str(kept.get("model_winner_id") or "")
+    ids = [str((view.get(side) or {}).get("id") or "") for side in ("player1", "player2")]
+    market = view.get("match_winner_market")
+    if p is None or winner not in ids or not isinstance(market, dict) or not market.get("captured_at"):
+        return None
+    pick = ids.index(winner)
+    view[f"player{pick + 1}"]["probability"] = p
+    view[f"player{2 - pick}"]["probability"] = 1 - p
+    view["winner_id"] = view[f"player{pick + 1}"]["id"]
+    view["confidence"] = view["raw_model_confidence"] = p
+    view = attach_match_winner_market(
+        view, market, captured_at=datetime.fromisoformat(str(market["captured_at"]).replace("Z", "+00:00")),
+        provider_id=int(market.get("provider_id") or 1), betting_day=market.get("betting_day"))
+    view["blinq_probability"] = view["betting"]["blinq_probability"]
+    return _market_card(view)
+
+
 def _market_card(row: dict[str, Any]) -> dict[str, Any] | None:
     betting = row.get("betting") if isinstance(row.get("betting"), dict) else {}
     if betting.get("market") != "match_winner":
@@ -1503,18 +1527,20 @@ def select_market_sections(
             market_conflict_missing_rank_quarantined += 1
             continue
 
-        if (
-            odds > max(VALUE_MIN_ODDS, float(value_min_odds))
+        # PR #2507: VALUE keeps the raw champion; the market blend is for TOP and LOCKS.
+        value_card = _model_view(card)
+        if value_card is not None and (
+            (_number(value_card.get("odds")) or 0.0) > max(VALUE_MIN_ODDS, float(value_min_odds))
             and _passes_candidate_gate(
-                card, min_probability=value_floor,
+                value_card, min_probability=value_floor,
                 min_data_depth=value_min_data_depth,
                 min_surface_matches=value_min_surface_matches,
             )
-            and _is_close_odds_value(card)
-            and (_shadow_2266 or value_serve_return_ok(card))
-            and value_level_ok(card)
+            and _is_close_odds_value(value_card)
+            and (_shadow_2266 or value_serve_return_ok(value_card))
+            and value_level_ok(value_card)
         ):
-            value_qualified.append(card)
+            value_qualified.append(value_card)
 
         # LOCKS/ACCA (legacy key: prime): restore the pre-#1753 universe.
         # #1753 limited ACCA to ATP/WTA main tour by mistake (its comment

@@ -92,3 +92,19 @@ def test_blended_row_passes_top_consistency_check():
     (got,), _ = mb.apply_market_blend([row(0.65, 0.3)], [], now=NOW)
     got["quality"] = {"player1": {"surface_matches": 9, "matches": 40}, "player2": {"surface_matches": 9, "matches": 40}}
     assert "inconsistent_probability_evidence" not in rejection_reasons(_market_card(got))
+
+
+def test_value_uses_raw_model_even_when_blend_changes_probability():
+    import os
+    from unittest.mock import patch
+    from tbt.services.market_selection import select_market_sections
+    r = row(0.70, 0.495, depth=1.0)                # coin flip: odds 1.92 / 1.88
+    r.update(scheduled_at=(NOW + timedelta(hours=5)).isoformat(), tour="ATP", competition="ATP",
+             tournament="Test", surface="hard", created_at=NOW.isoformat(), model_version="t",
+             quality={"player1": {"surface_matches": 12, "matches": 50}, "player2": {"surface_matches": 12, "matches": 50}})
+    (blended,), _ = mb.apply_market_blend([r], [], now=NOW)
+    assert blended["confidence"] < 0.6              # blend alone would never reach VALUE
+    with patch.dict(os.environ, {"TBT_VALUE_LEVELS": ""}):
+        out = select_market_sections([blended], public_offer_day=None)
+    (value,) = out["value_picks"]
+    assert value["probability"] == pytest.approx(0.70) and "market_blend" not in value
