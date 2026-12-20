@@ -269,6 +269,7 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
     # Keep all public and legacy experimental selections untouched.
     defaults = {k: "" for k in os.environ if k.startswith(("TBT_VALUE_", "TBT_TOP_"))}
     defaults["TBT_RANK_SOURCE"] = ""
+    defaults["TBT_MARKET_BLEND"] = "false"   # tier baseline stays independent (PR #2507)
     with patch.dict(os.environ, defaults), patch(
             "tbt.services.market_selection.value_level_ok", return_value=True):
         shadow = select_market_sections(deepcopy(prepared), public_offer_day=public_offer_day)
