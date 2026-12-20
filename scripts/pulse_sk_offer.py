@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK", "doxxbet-sk": "DOXXbet"}
 MONTH_PLAN, RUN_CAP, PAGES = 480, 12, 5  # free plan: 500 a month
 SOURCE, PROVIDER_ID = "pulse_sk", 5
-MAX_AGE = timedelta(hours=3)
+MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
 MIN_PROBABILITY = 0.60
 MOST_ACES_CONTRACT, MOST_ACES_NAME = "most_aces_pulse_3way_v1", "Most aces, draw loses"
 

@@ -113,7 +113,7 @@ def test_collector_books_calls_first_and_keeps_one_run_a_day():
     assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
-    assert sk.load_offer(store, NOW + timedelta(hours=4)) == [] == sk.load_offer(Store(), NOW)
+    assert sk.load_offer(store, NOW + timedelta(hours=9)) == [] == sk.load_offer(Store(), NOW)
 
     day = datetime(2026, 12, 10, tzinfo=timezone.utc)
     assert sk.may_run(200, 0, day) and sk.may_run(200, 1, day) and not sk.may_run(300, 1, day)
@@ -232,3 +232,11 @@ def test_a_draw_loses_only_on_the_slovak_three_way_market():
         row = {**row, "issued_at": NOW.isoformat()}
         _settle_projection_publications({"market_publications": [row]}, match, start + timedelta(hours=3))
         assert (row["result"]["status"], row["result"].get("profit_units")) == (status, profit)
+
+
+def test_the_stored_offer_lives_eight_hours():
+    for hours, kept in ((7.9, 1), (8.1, 0)):
+        captured = (NOW - timedelta(hours=hours)).isoformat()
+        rows = [{"scheduled_at": (NOW + timedelta(hours=1)).isoformat()}]
+        state = type("S", (), {"data": {"offer": {"captured_at": captured, "events": rows}}})
+        assert len(sk.load_offer(state, NOW)) == kept
