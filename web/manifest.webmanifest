@@ -8,6 +8,6 @@
   "background_color": "#031314",
   "theme_color": "#031314",
   "icons": [
-    {"src": "/assets/blinq-iq-512.webp", "sizes": "512x512", "type": "image/webp", "purpose": "any"}
+    {"src": "/assets/BlinQ-app-icon.webp", "sizes": "512x512", "type": "image/webp", "purpose": "any"}
   ]
 }
