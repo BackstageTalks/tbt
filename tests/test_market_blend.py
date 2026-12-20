@@ -78,3 +78,16 @@ def test_issued_top_and_locks_cards_keep_champion_numbers():
         for c in on[key]:
             assert {k: c[k] for k in keep} == {k: before[c["event_id"]][k] for k in keep}
             assert c["betting"] == before[c["event_id"]]["betting"]
+
+
+def test_shadow_baselines_ignore_the_blend():
+    src = {p: (ROOT / "api/tbt/services" / p).read_text() for p in ("market_rank_shadow.py", "offer_shadow.py")}
+    assert all('"TBT_MARKET_BLEND": "false"' in text for text in src.values())
+    from tbt.services.market_rank_shadow import build_market_rank_shadow
+    rows = [row(str(i), 0.66 + i / 100, 0.70 - i / 20) for i in range(6)]
+    def capture(env):
+        with patch.dict(os.environ, env):
+            c, _ = build_market_rank_shadow(deepcopy(rows), observed_at=NOW.isoformat(),
+                                            public_offer_day="2026-09-07", champion_sha256="a" * 64)
+        return {k: v["top"] for k, v in c["variants"].items()} if c else None
+    assert capture({"TBT_MARKET_BLEND": "true"}) == capture({"TBT_MARKET_BLEND": "false"})

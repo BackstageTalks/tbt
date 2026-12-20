@@ -220,7 +220,8 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
     variants = {}
     for name, env in VARIANTS.items():
         source_rows = _calibrated_rows(prepared) if name == "calibrated_model" else deepcopy(prepared)
-        with patch.dict(os.environ, env):
+        # Shadow variants compare against the champion order, never the blend (PR #2507).
+        with patch.dict(os.environ, {**env, "TBT_MARKET_BLEND": "false"}):
             result = select_market_sections(
                 source_rows, public_offer_day=public_offer_day,
                 _legacy_low_odds_shadow=name in {"top_low_odds", "top_istota"},
