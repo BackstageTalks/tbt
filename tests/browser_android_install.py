@@ -93,16 +93,16 @@ def main():
                 assert (data["id"], data["start_url"], data["scope"], data["display"]) == (
                     "/", "/#predictions", "/", "standalone"
                 )
-                # A single 512px WebP with purpose "any" is eligible for
-                # Chromium's minimum primary-icon size (144px). Do not label
-                # this bitmap as 192px or maskable: neither is supplied.
+                # One 512px WebP. Its artwork stays inside the 40 % safe circle on a
+                # plain launch-coloured background, so it also serves as maskable.
                 icon_revision = sha256((WEB / "assets" / "blinq_app.webp").read_bytes()).hexdigest()[:12]
                 assert data["icons"] == [{
                     "src": f"/assets/blinq_app.webp?v={icon_revision}",
                     "sizes": "512x512",
                     "type": "image/webp",
-                    "purpose": "any",
-                }], data["icons"]
+                    "purpose": purpose,
+                } for purpose in ("any", "maskable")]
+                assert data["background_color"] == data["theme_color"] == "#031314", data["icons"]
                 icon_response = context.request.get(origin + data["icons"][0]["src"])
                 assert icon_response.ok, icon_response.status
                 assert icon_response.headers["content-type"].split(";", 1)[0] == "image/webp"
@@ -117,7 +117,7 @@ def main():
                     return [image.naturalWidth, image.naturalHeight];
                   }));
                 }""", [item["src"] for item in data["icons"]])
-                assert sizes == [[512, 512]], sizes
+                assert sizes == [[512, 512]] * 2, sizes
                 response = context.request.get(manifest["url"])
                 assert response.headers["content-type"] == "application/manifest+json"
                 assert "no-store" in response.headers["cache-control"]

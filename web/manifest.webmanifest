@@ -6,8 +6,9 @@
   "scope": "/",
   "display": "standalone",
   "background_color": "#031314",
-  "theme_color": "#05111f",
+  "theme_color": "#031314",
   "icons": [
-    {"src": "/assets/blinq_app.webp?v=28a1fd4d1786", "sizes": "512x512", "type": "image/webp", "purpose": "any"}
+    {"src": "/assets/blinq_app.webp?v=b7d2cf2ecc81", "sizes": "512x512", "type": "image/webp", "purpose": "any"},
+    {"src": "/assets/blinq_app.webp?v=b7d2cf2ecc81", "sizes": "512x512", "type": "image/webp", "purpose": "maskable"}
   ]
 }

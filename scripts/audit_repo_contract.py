@@ -120,8 +120,8 @@ else:
     pwa_icon_revision = hashlib.sha256(pwa_icon.read_bytes()).hexdigest()[:12]
     if pwa_manifest.get('icons') != [{
         'src': f'/assets/blinq_app.webp?v={pwa_icon_revision}',
-        'sizes': '512x512', 'type': 'image/webp', 'purpose': 'any',
-    }]:
+        'sizes': '512x512', 'type': 'image/webp', 'purpose': purpose,
+    } for purpose in ('any', 'maskable')]:
         fail(f'PWA manifest icon revision is out of sync: expected v={pwa_icon_revision}')
     else:
         ok('PWA icon URL matches shipped icon bytes')
