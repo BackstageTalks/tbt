@@ -223,6 +223,18 @@ def _storage_backend_policy() -> str:
     return configured
 
 
+# azure-core defaults to 300 s per connect/read attempt, far beyond the request
+# window of a managed Function. Table service answers within seconds or pages.
+_AZURE_TABLE_CLIENT_OPTIONS = {
+    "connection_timeout": 3,
+    "read_timeout": 7,
+    "retry_total": 2,
+    "retry_backoff_factor": 0.3,
+    "retry_backoff_max": 2,
+}
+# The UI read has its own retry loop; do not stack it on slow SDK timeouts.
+_UI_CONFIG_RETRY_WINDOW_SECONDS = 4.0
+
 _AZURE_TABLE_CACHE: dict[tuple[str, str], object] = {}
 _AZURE_TABLE_CACHE_LOCK = threading.Lock()
 
@@ -248,7 +260,8 @@ def _azure_table(name: str):
             cached = _AZURE_TABLE_CACHE.get(cache_key)
             if cached is not None:
                 return cached
-            service = TableServiceClient.from_connection_string(connection)
+            service = TableServiceClient.from_connection_string(
+                connection, **_AZURE_TABLE_CLIENT_OPTIONS)
             try:
                 service.create_table_if_not_exists(table_name=name)
             except TypeError:  # SDK compatibility
@@ -282,7 +295,8 @@ def _azure_table_health() -> bool:
         return False
     try:
         from azure.data.tables import TableServiceClient
-        service = TableServiceClient.from_connection_string(connection)
+        service = TableServiceClient.from_connection_string(
+            connection, **_AZURE_TABLE_CLIENT_OPTIONS)
         try:
             service.create_table_if_not_exists("BlinQAdminHealth")
         except AttributeError:
@@ -639,6 +653,7 @@ def _load_runtime_ui_config_and_revision() -> tuple[dict | None, str]:
     """
     client = _table(UI_TABLE)
     entity = None
+    started = time.monotonic()
     for attempt in range(3):
         try:
             entity = client.get_entity(partition_key="runtime", row_key="ui-config")
@@ -648,7 +663,7 @@ def _load_runtime_ui_config_and_revision() -> tuple[dict | None, str]:
                 return None, ui_config_revision({})
             # 25.11.2026: transient Azure Table read errors showed the
             # "publishing paused" banner although storage was healthy.
-            if attempt == 2:
+            if attempt == 2 or time.monotonic() - started >= _UI_CONFIG_RETRY_WINDOW_SECONDS:
                 raise AdminStorageUnavailable("Unable to load runtime UI configuration") from exc
             time.sleep(0.4 * (attempt + 1))
     decoded = _decode_runtime_ui_payload(entity.get("payload"))

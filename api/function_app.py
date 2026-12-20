@@ -206,6 +206,7 @@ from tbt.services.comparator_runtime import (
     search_players,
 )
 from tbt.services.comparator_index import ComparatorIndexError, load_pair_artifact
+from tbt.services.readiness import build_readiness, feed_readiness
 from tbt.services.auth_email import send_blinq_action_email, claim_auth_email_slot
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
@@ -620,6 +621,28 @@ def _admin_account_row(user, profile=None):
 @app.route(route="health", methods=["GET"])
 def health(req):
     return response({"ok": True, "version": API_VERSION, "release": RELEASE, "auth": auth_provider(settings)})
+
+
+_READINESS_CACHE: tuple[float, dict, int] | None = None
+_READINESS_CACHE_LOCK = Lock()
+_READINESS_TTL_SECONDS = 15.0
+
+
+@app.route(route="health/ready", methods=["GET"])
+def health_ready(req):
+    """Check the serving feed and durable storage; `health` stays pure liveness.
+
+    The lock makes the anonymous probe single-flight per worker, so polling can
+    cause at most one storage read every 15 seconds.
+    """
+    global _READINESS_CACHE
+    with _READINESS_CACHE_LOCK:
+        cached = _READINESS_CACHE
+        if cached is None or time.monotonic() - cached[0] >= _READINESS_TTL_SECONDS:
+            payload, status = build_readiness(feed_readiness(FEED), load_effective_ui_config()[2])
+            cached = (time.monotonic(), {**payload, "release": RELEASE}, status)
+            _READINESS_CACHE = cached
+    return response(cached[1], cached[2])
 
 
 @app.route(route="v1/internal/serving-readback", methods=["GET"])

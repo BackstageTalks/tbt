@@ -14,6 +14,7 @@ ADMIN_GUARDS = {"_admin_user"}
 # Non-internal, non-admin routes: explicit expected guard, or "public".
 OTHER = {
     "health": "public",
+    "health/ready": "public",
     "v1/auth/config": "public",
     "v1/ui-config": "public",
     "v1/content/news": "public",
