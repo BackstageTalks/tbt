@@ -325,3 +325,31 @@ def test_daily_audit_deduplicates_retry_and_rejects_late_older_window(table):
     correction = dict(active, at=end + 1800, pools={"pro": dict(counts, calls=20)})
     q.accept({"audit": correction}, NOW)
     assert json.loads(q.read(table, "last-audit")["sample"]) == correction
+
+
+def test_daily_audit_receipt_is_given_only_for_the_stored_content(table, monkeypatch):
+    """Sender -> HTTP function -> storage: a different audit with the same end and time is not accepted."""
+    import io
+    import azure.functions as func
+    import cdb_yield_report as sender
+    end = int(datetime.now(timezone.utc).timestamp()) - 60
+    counts = dict(dict.fromkeys(q.AUDIT_FIELDS), calls=15, nonempty=9)
+    first = dict(at=end, start=end - 86400, end=end, pools={"pro": counts})
+
+    class Opener:
+        def open(self, request, timeout):
+            result = app.internal_quota_samples(func.HttpRequest(
+                method="POST", url=request.full_url, headers={}, body=request.data))
+            assert result.status_code == 200
+            return io.BytesIO(result.get_body())
+    monkeypatch.setattr(app, "_live_worker_token_ok", lambda req: True)
+    monkeypatch.setattr(sender, "build_opener", Opener)
+    monkeypatch.setenv("BLINQ_BASE_URL", "https://example.test")
+    monkeypatch.setenv("QUOTA_TOKEN", "t")
+    sender.publish(first)
+    sender.publish(first)  # an exact repeat is already stored
+    for other in (dict(first, pools={"pro": dict(counts, calls=99)}),
+                  dict(first, start=end - 2 * 86400, end=end - 86400)):
+        with pytest.raises(RuntimeError, match="not stored"):
+            sender.publish(other)
+    assert json.loads(q.read(table, "last-audit")["sample"]) == first

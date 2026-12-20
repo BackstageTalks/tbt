@@ -235,12 +235,14 @@ def _audit(rows, pool, now):
 
 
 def accept(samples, now):
+    """Outcome of the daily audit: stored, identical (a repeat) or kept_other; None without one."""
     if not isinstance(samples, dict):
         raise ValueError
     normalized = {TENNIS_ACCOUNTS.get(k, k): v for k, v in samples.items()}
     if len(normalized) != len(samples):
         raise ValueError
     samples = normalized
+    audit_outcome = None
     if not samples.keys() <= POOLS.keys() | {"gain", "audit", "matchstatMain"}:
         raise ValueError
     table = _table(UI_TABLE)
@@ -268,6 +270,8 @@ def accept(samples, now):
                 if pool == "audit":
                     old_order, new_order = (previous["end"], *old_order), (sample["end"], *new_order)
                 if old_order >= new_order:
+                    if pool == "audit":
+                        audit_outcome = "identical" if previous == sample else "kept_other"
                     break
             try:
                 confirmed = (old or {}).get("confirmed", 0)
@@ -277,10 +281,13 @@ def accept(samples, now):
                 write(table, key, old, sample=json.dumps(sample),
                       buckets="{}" if pool == "audit" else _accumulate(old, sample),
                       confirmed=confirmed)
+                if pool == "audit":
+                    audit_outcome = "stored"
                 break
             except Conflict:
                 if retry == 2:
                     raise
+    return audit_outcome
 
 
 def check_sample(s, pool=None):

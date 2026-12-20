@@ -221,8 +221,10 @@ def publish(audit):
                       data=json.dumps({"audit": audit}, separators=(",", ":")).encode(),
                       headers={"X-Blinq-Worker-Token": os.environ["QUOTA_TOKEN"], "Content-Type": "application/json"})
     with build_opener().open(request, timeout=20) as response:
-        if json.load(response).get("ok") is not True:
-            raise RuntimeError("Admin audit rejected")
+        answer = json.load(response)
+        # HTTP 200 alone also covers a different audit that Admin kept instead of this one.
+        if answer.get("ok") is not True or answer.get("audit") not in ("stored", "identical"):
+            raise RuntimeError("Admin audit not stored")
 
 
 def show(value):
@@ -380,6 +382,9 @@ def main():
                 error = exc
         elif delivery is not None:
             report["admin_delivery"] = delivery
+        if error is not None and existing is not None:
+            # Never replace the last good archive and its receipt with a report that has no payload.
+            return emit(mark_delivery_failure(existing, fresh, error), fresh)
         sha = archive(report, sha)
         if should_deliver and "admin_delivery" in report:
             try:

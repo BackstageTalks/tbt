@@ -187,3 +187,20 @@ def test_fallback_upgrades_legacy_archive_once(monkeypatch):
     assert app.archive["admin_delivery"]["accepted_at"] > 0
     app.run("--if-missing")
     assert len(app.posts) == 1
+
+
+def test_failed_preparation_keeps_the_last_good_archive_and_its_receipt(monkeypatch, capsys):
+    import pytest
+    from copy import deepcopy
+    app = _workflow_boundary(monkeypatch)
+    app.run()
+    good, rev = deepcopy(app.archive), app.rev
+    assert good["admin_delivery"]["accepted_at"] > 0
+
+    def broken(*args):
+        raise ValueError("bad counts")
+    monkeypatch.setattr(report, "admin_audit", broken)
+    with pytest.raises(SystemExit):
+        app.run()
+    assert report.ADMIN_ERROR in capsys.readouterr().out
+    assert (app.archive, app.rev, len(app.posts)) == (good, rev, 1)
