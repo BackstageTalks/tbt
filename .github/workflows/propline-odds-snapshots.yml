@@ -52,7 +52,7 @@ jobs:
         env:
           BLINQ_QUOTA_SAMPLE: "1"
           SNAPS: ${{ inputs.snapshots || 30 }}
-          QUARTER: ${{ inputs.quarter_hour }}
+          QUARTER: ${{ inputs.quarter_hour || (vars.PROPL_QUARTER_HOUR == 'true' && inputs.snapshots == 12) }}
         run: |
           args=(--snapshots "$SNAPS")
           if [[ "$QUARTER" == "true" ]]; then args+=(--quarter-hour); fi
