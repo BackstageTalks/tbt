@@ -9,7 +9,7 @@ INDEX = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 APP = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
 CSS = (ROOT / "web" / "blinq-app.css").read_text(encoding="utf-8")
 ASSETS = ROOT / "web" / "assets"
-LOADER = (ASSETS / "BlinQ-web-loading-iQ.webp").read_bytes()
+LOADER = (ASSETS / "BlinQ-app-loading-iQ.webp").read_bytes()
 STATIC = (ASSETS / "blinq-loader-static.webp").read_bytes()
 
 
@@ -61,9 +61,9 @@ def test_loader_current_is_compact_centered_and_without_duplicate_logo():
     assert LOADER[:4] == b'RIFF' and b'ANIM' in LOADER[:4096]
 
 
-def test_loader_prefers_static_then_installed_app_then_browser():
+def test_loader_selects_reduced_app_before_motion_and_defaults_to_static_web():
     picture = INDEX.split('<picture class="blinq-loader-media">', 1)[1].split('</picture>', 1)[0]
-    reduced = picture.index('media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?')
+    reduced = picture.index('media="(display-mode: standalone) and (prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?')
     installed = picture.index('media="(display-mode: standalone)" srcset="/assets/BlinQ-app-loading-iQ.webp?')
     browser = picture.index('<source srcset="/assets/BlinQ-web-loading-iQ.webp?')
     assert reduced < installed < browser
@@ -72,19 +72,26 @@ def test_loader_prefers_static_then_installed_app_then_browser():
 
 def test_loader_motion_finishes_within_two_seconds_then_holds():
     # Read the WebP container without adding a decoder to the CI environment.
-    for mode in ('app', 'web'):
-        data = (ASSETS / f'BlinQ-{mode}-loading-iQ.webp').read_bytes()
-        assert len(data) < 350_000
-        assert data[12:16] == b'VP8X'
-        assert int.from_bytes(data[24:27], 'little') + 1 == 704
-        assert int.from_bytes(data[27:30], 'little') + 1 == 410
-        pos = 12
-        durations = []
-        while pos < len(data):
-            size = int.from_bytes(data[pos+4:pos+8], 'little')
-            if data[pos:pos+4] == b'ANMF':
-                durations.append(int.from_bytes(data[pos+20:pos+23], 'little'))
-            pos += 8 + size + size % 2
-        assert pos == len(data)
-        assert 0 < sum(durations[:-1]) <= 2000
-        assert sum(durations) == 7000
+    data = LOADER
+    assert len(data) < 350_000
+    assert data[12:16] == b'VP8X'
+    assert int.from_bytes(data[24:27], 'little') + 1 == 704
+    assert int.from_bytes(data[27:30], 'little') + 1 == 410
+    pos = 12
+    durations = []
+    while pos < len(data):
+        size = int.from_bytes(data[pos+4:pos+8], 'little')
+        if data[pos:pos+4] == b'ANMF':
+            durations.append(int.from_bytes(data[pos+20:pos+23], 'little'))
+        pos += 8 + size + size % 2
+    assert pos == len(data)
+    assert 0 < sum(durations[:-1]) <= 2000
+    assert sum(durations) == 7000
+
+
+def test_web_loader_is_a_transparent_still_with_a_loading_caption():
+    web = (ASSETS / 'BlinQ-web-loading-iQ.webp').read_bytes()
+    assert web[:4] == b'RIFF' and web[8:12] == b'WEBP'
+    assert b'ANIM' not in web[:4096]
+    assert web[12:16] == b'VP8L' and web[24] & 0x10  # lossless WebP with alpha
+    assert 'class="blinq-loader-caption">Načítavam <strong>BlinQ</strong> Intelligence…' in INDEX

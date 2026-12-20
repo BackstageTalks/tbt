@@ -46,6 +46,6 @@ def test_loader_artwork_and_boot_shell_use_canonical_webp():
     assert '/assets/BlinQ-web-loading-iQ.webp' in HTML
     assert 'src="/assets/BlinQ-web-loading-iQ.webp?' in HTML
     assert 'srcset="/assets/BlinQ-web-loading-iQ.webp?' in HTML
-    assert 'media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?' in HTML
+    assert 'media="(display-mode: standalone) and (prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?' in HTML
     assert '/assets/blinq-loader.gif' not in HTML
     assert 'class="boot-splash boot-splash-tennis"' in HTML

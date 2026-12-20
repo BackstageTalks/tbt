@@ -232,17 +232,16 @@ for path in critical_assets:
         fail(f'critical asset missing/empty: {path.relative_to(ROOT)}')
 static = WEB / 'assets' / 'blinq-loader-static.webp'
 background = WEB / 'assets' / 'blinq_page_background.webp'
-for mode in ('app', 'web'):
-    animated = WEB / 'assets' / f'BlinQ-{mode}-loading-iQ.webp'
-    if not animated.is_file():
-        continue
+animated = WEB / 'assets' / 'BlinQ-app-loading-iQ.webp'
+if animated.is_file():
     payload = animated.read_bytes()
     if not payload.startswith(b'RIFF') or payload[8:12] != b'WEBP' or b'ANIM' not in payload[:4096]:
-        fail(f'{mode} loader must be an animated WebP')
-if static.is_file():
-    payload = static.read_bytes()
-    if not payload.startswith(b'RIFF') or payload[8:12] != b'WEBP' or b'ANIM' in payload[:4096]:
-        fail('reduced-motion loader must be a static WebP')
+        fail('installed app loader must be an animated WebP')
+for still in (static, WEB / 'assets' / 'BlinQ-web-loading-iQ.webp'):
+    if still.is_file():
+        payload = still.read_bytes()
+        if not payload.startswith(b'RIFF') or payload[8:12] != b'WEBP' or b'ANIM' in payload[:4096]:
+            fail(f'{still.name} must be a static WebP')
 if background.is_file():
     payload = background.read_bytes()
     if not payload.startswith(b'RIFF') or payload[8:12] != b'WEBP':
@@ -267,7 +266,7 @@ for old, new in legacy_assets.items():
 if ('media="(display-mode: standalone)" srcset="/assets/BlinQ-app-loading-iQ.webp?' not in index
         or 'src="/assets/BlinQ-web-loading-iQ.webp?' not in index
         or 'srcset="/assets/BlinQ-web-loading-iQ.webp?' not in index
-        or 'media="(prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?' not in index):
+        or 'media="(display-mode: standalone) and (prefers-reduced-motion: reduce)" srcset="/assets/blinq-loader-static.webp?' not in index):
     fail('loader picture must use canonical animated/static WebP with reduced-motion source')
 for path in re.findall(r"url\(['\"]?(/assets/[^)'\"?#]+)", css):
     candidate = WEB / path.lstrip('/')

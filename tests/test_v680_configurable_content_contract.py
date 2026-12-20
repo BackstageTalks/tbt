@@ -20,7 +20,7 @@ def test_goat_is_regular_upgrade_tier():
 
 def test_loader_uses_uploaded_dark_webp_and_reduced_motion():
     html=(ROOT/"web"/"index.html").read_text(encoding="utf-8")
-    animated=(ROOT/"web"/"assets"/"BlinQ-web-loading-iQ.webp").read_bytes()
+    animated=(ROOT/"web"/"assets"/"BlinQ-app-loading-iQ.webp").read_bytes()
     static=(ROOT/"web"/"assets"/"blinq-loader-static.webp").read_bytes()
     assert "boot-tennis-track" not in html
     assert "/assets/BlinQ-web-loading-iQ.webp" in html

@@ -1,16 +1,16 @@
 # BlinQ boot loader v11
 
-Use the compact 704 × 410 adaptation of v11 in the existing 352 × 205 frame. On very narrow devices the card now reserves space for both 12 px gutters. The ball settles above the i after 1.85 seconds. The final pose lasts up to 5.15 seconds before looping. App readiness dismisses the splash at any point, without a new timer.
+The browser places the supplied transparent iQ still directly on the existing page background. It retains the loading caption without a border. Standalone app windows retain the compact framed animation, with a matching still when motion is reduced. Each mode requests only its selected file.
 
-Installed and browser launches select separately named app and web assets. Both currently use the same animation, 158,912 bytes instead of 269,276 bytes per request. A single shared 15,552-byte still takes precedence for reduced motion. Legacy GIF and WebP URLs redirect directly to the new web asset. No changes to authentication, session handling, models, data or workflows.
+All three assets use the existing 704 × 410 canvas in a 352 × 205 px frame. Narrow screens reserve both 12 px gutters. The web still is 22,158 bytes and matches the supplied PNG pixel for pixel. The app animation is 158,912 bytes. The old animation was 269,276 bytes. The ball settles after 1.85 seconds and holds for 5.15 seconds before looping. Startup can dismiss the loader immediately. Legacy GIF and WebP URLs redirect directly to the new web file.
 
 ## Local verification
 
-- The Python loader tests, repository audit and Node UI contract cover the new names, selection order, animation timing, cache revisions, sizing and redirects.
-- Chrome 158 loaded a single expected image in each motion mode at 10 browser sizes. The normal local login fixture dismissed the splash in under a second at 390 × 844 and 1440 × 900. These are local timings only.
-- Chrome app windows at both sizes reported standalone display mode, loaded the app file or static fallback and showed login when the held script resumed. No physical device test.
-- [Browser screenshots](../../docs/evidence/loader-v11/) compare the 9891110 baseline with the compact loader. Startup was held for the captures.
+- 63 Python tests passed across modules referencing the loader. The repository audit and Node UI check passed.
+- Chrome 158 loaded the borderless web still across 10 browser viewport sizes in both motion modes. Local login startup dismissed the splash in under a second at 390 × 844 and 1440 × 900. These are local timings only.
+- Standalone Chrome windows at both sizes selected the animation or reduced-motion still as expected. Login opened when the script resumed. The Android install browser test passed with a process-local WebP MIME registration on Windows. No physical device test.
+- [Browser and standalone screenshots](../../docs/evidence/loader-v11/) compare the 9891110 baseline with the new loader. Startup was held for the captures.
 
 ## Risk and rollback
 
-A fast start can finish before the first bounce. Revert this PR and redeploy to restore the previous media, dimensions and URLs together.
+A fast start can finish before the first bounce. Revert this PR and redeploy to restore the previous media and URLs together.
