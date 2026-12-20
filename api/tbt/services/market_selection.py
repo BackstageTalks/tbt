@@ -1434,6 +1434,7 @@ def select_market_sections(
     value_min_expected_value: float = VALUE_MIN_EXPECTED_VALUE,
     value_limit: int | None = VALUE_LIMIT,
     _shadow_2266: bool = False,
+    _legacy_low_odds_shadow: bool = False,
     section_priority: tuple[str, ...] = SECTION_PRIORITY,
     ace_picks: list[dict[str, Any]] | None = None,
     sg_picks: list[dict[str, Any]] | None = None,
@@ -1474,6 +1475,8 @@ def select_market_sections(
     top_fallback: list[dict[str, Any]] = []
     top_rejection_counts: dict[str, int] = {}
     top_emergency_pool: list[dict[str, Any]] = []
+    # Historical research only. Saved admin values cannot lower the live floor.
+    _fill_floor = _low_odds_fill_floor() if _legacy_low_odds_shadow else None
     top_low_odds_pool: list[dict[str, Any]] = []
     # Daily TOP minimum: champion 3, or owner-approved TBT_TOP_MIN_PICKS (3-10).
     _top_min = top_min_picks(TOP_MIN_COUNT)
@@ -1541,8 +1544,8 @@ def select_market_sections(
             tagged = deepcopy(card)
             tagged["selection_tier"] = "ranked_core"
             top_core.append(tagged)
-        elif reasons == ["missing_or_low_odds"] and _low_odds_fill_floor() is not None \
-                and (_number(card.get("odds")) or 0.0) + 1e-12 >= _low_odds_fill_floor():
+        elif reasons == ["missing_or_low_odds"] and _fill_floor is not None \
+                and (_number(card.get("odds")) or 0.0) + 1e-12 >= _fill_floor:
             top_low_odds_pool.append(deepcopy(card))
         elif emergency_pool_member(card, reasons):
             # Rejected ONLY by model floor; never include unless separate
@@ -1570,7 +1573,7 @@ def select_market_sections(
     top_qualified, top_fallback_added, top_fallback_applied = _rank_full_slate_top(
         top_core, top_fallback, target=top_limit, minimum=_top_min,
     )
-    # Owner rule: 1.40-1.49 TOP only when the >=1.50 slate is below minimum.
+    # Legacy shadow only: 1.40-1.49 TOP only when the >=1.50 slate is below minimum.
     if len(top_qualified) < _top_min and top_low_odds_pool:
         used = {_selection_identity(card) for card in top_qualified}
         for card in sorted(top_low_odds_pool, key=rank, reverse=True):
@@ -1609,12 +1612,11 @@ def select_market_sections(
         raise ValueError("Value probability floor invariant failed")
     if any((_number(card.get("odds")) or 0.0) >= PRIME_MAX_ODDS_EXCLUSIVE for card in prime):
         raise ValueError("ACCA odds bucket invariant failed")
-    _fill_floor = _low_odds_fill_floor()
     if any((_number(card.get("odds")) or 0.0) < TOP_FALLBACK_MIN_ODDS
            and not (card.get("selection_tier") == "low_odds_fill" and _fill_floor is not None
                     and (_number(card.get("odds")) or 0.0) + 1e-12 >= _fill_floor)
            for card in top):
-        # Owner rule: 1.40-1.49 low-odds fill is allowed only via that tier.
+        # Legacy shadow only: 1.40-1.49 low-odds fill is allowed only via that tier.
         raise ValueError("Top odds floor invariant failed")
 
     value_diffs = [_market_odds_difference(card) for card in value]
