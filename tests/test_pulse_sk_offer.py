@@ -97,12 +97,12 @@ class Store:
         self.saves.append(deepcopy(self.data))
 
 
-def test_collector_books_calls_first_and_keeps_one_run_a_day():
+def test_collector_books_calls_first_and_protects_future_mornings():
     store = Store()
     pages = {"nike-sk": [event(market())], "tipsport": HTTPError("", 400, "", {}, None)}
 
     def get(book, page):
-        assert store.saves and store.saves[0]["months"]["2026-11"] == sk.RUN_CAP
+        assert store.saves and store.saves[0]["months"]["2026-11"] == 22
         if isinstance(pages.get(book), Exception):
             raise pages[book]
         return {"events": pages.get(book, []), "hasNextPage": book == "fortuna-sk"}
@@ -115,9 +115,11 @@ def test_collector_books_calls_first_and_keeps_one_run_a_day():
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
     assert sk.load_offer(store, NOW + timedelta(hours=9)) == [] == sk.load_offer(Store(), NOW)
 
-    day = datetime(2026, 12, 10, tzinfo=timezone.utc)
-    assert sk.may_run(200, 0, day) and sk.may_run(200, 1, day) and not sk.may_run(300, 1, day)
-    assert sk.may_run(460, 0, day) and not sk.may_run(470, 0, day)
+    day = datetime(2026, 12, 10, 5, tzinfo=timezone.utc)
+    assert sk.allowance(200, 0, day.replace(hour=0)) == 18
+    assert sk.allowance(200, 0, day) == 22
+    assert sk.allowance(248, 0, day) == 0
+    assert sk.allowance(248, 0, day + timedelta(days=1)) == 12
 
 
 def test_no_offer_leaves_the_model_selection_alone():

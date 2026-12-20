@@ -1,12 +1,13 @@
 """Real Slovak lines (aces, more aces, double faults, sets, games) from PulseScore: bounded collector and free reader.
 
 The collector (own workflow) is the only code that calls the provider, with ordered credentials and
-an unchanged shared collection ceiling. The model process reads the private result and prepares a pick on
+shared daily and monthly budgets. The model process reads the private result and prepares a pick on
 an offered line only; nothing here invents a line, a side or a price.
 """
 from collections import defaultdict
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+from datetime import date, datetime, timedelta, timezone
 import calendar
 import gzip
 import json
@@ -17,7 +18,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK", "doxxbet-sk": "DOXXbet"}
-MONTH_PLAN, RUN_CAP, PAGES = 480, 12, 5  # unchanged local collection ceiling
+MONTH_PLAN, DAY_CAP, MORNING, PAGES = 500, 30, 12, 5
+LOCAL = ZoneInfo("Europe/Bratislava")
+BT_DAY = date(2026, 12, 20)
 KEY_ORDER = ("PULSE", "PULSE_BT", "PULSE_K")
 SOURCE, PROVIDER_ID = "pulse_sk", 5
 MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
@@ -139,12 +142,30 @@ def compact(book, events, captured):
     return kept
 
 
-def may_run(used, runs_today, now):
-    """One run a day is always reserved; another only if the month can afford it."""
-    if used + RUN_CAP > MONTH_PLAN:
-        return False
-    days_after = calendar.monthrange(now.year, now.month)[1] - now.day
-    return runs_today == 0 or used + RUN_CAP * (1 + days_after) <= MONTH_PLAN
+def daily_usage(data, local_day):
+    if "daily_calls" in data:
+        return int(data["daily_calls"].get(local_day.isoformat(), 0))
+    # Legacy runs kept only the last UTC date. Either overlapping UTC date
+    # could contain local-day calls, including a lost pre-UTC-midnight run.
+    # On first migration only, bound ambiguous usage by the monthly totals.
+    dates = (local_day - timedelta(days=1), local_day)
+    if any(data.get("runs", {}).get(d.isoformat()) for d in dates):
+        months = {d.strftime("%Y-%m") for d in dates}
+        return min(DAY_CAP, sum(int(data["months"][m]) for m in months if m in data["months"]))
+    return 0
+
+
+def allowance(used, today, utc):
+    local = utc.astimezone(LOCAL)
+    # Reserve the former full scan budget per future morning. A local
+    # midnight before UTC rollover must not spend tomorrow's daily reserve.
+    before_scan = (local.hour, local.minute) < (4, 45)
+    remaining = calendar.monthrange(utc.year, utc.month)[1] - utc.day
+    if local.date() == utc.date() and before_scan:
+        remaining += 1
+    return min(DAY_CAP - today - (MORNING if before_scan else 0),
+               MONTH_PLAN - used - MORNING * remaining,
+               len(BOOKS) * PAGES + len(KEY_ORDER) - 1)
 
 
 def fetch(book, page, key):
@@ -183,23 +204,37 @@ def can_switch(error):
     return error.code in (401, 403, 500, 502, 503, 504)
 
 
-def collect(state, now, get=None, pause=time.sleep, keys=None):
+def collect(state, now, get=None, pause=None, keys=None, clock=None):
+    if pause is None:
+        pause = time.sleep
     if get is None:
         get = fetch
         keys = configured_keys(os.environ) if keys is None else keys
-    aliases = list(keys) if keys is not None else [None]
-    if not aliases:
-        raise ValueError("No PulseScore credential configured")
+    utc = now.astimezone(timezone.utc)
+    local_day = utc.astimezone(LOCAL).date()
+    order = KEY_ORDER
+    if (local_day - BT_DAY).days % 2 == 0:
+        order = ("PULSE_BT", "PULSE", "PULSE_K")
+    aliases = [alias for alias in order if alias in keys] if keys is not None else [None]
+    if not aliases or aliases == ["PULSE_K"]:
+        raise ValueError("No primary PulseScore credential configured")
     active = 0
     switches = []
     successful_pages = 0
-    month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
-    months, days = state.data.setdefault("months", {}), state.data.get("runs", {})
-    used, runs = int(months.get(month, 0)), int(days.get(day, 0))
-    if not may_run(used, runs, now):
+    month, day = utc.strftime("%Y-%m"), local_day.isoformat()
+    months = state.data.setdefault("months", {})
+    used, today = int(months.get(month, 0)), daily_usage(state.data, local_day)
+    cap = allowance(used, today, utc)
+    if cap <= 0:
+        if "runs" in state.data and "daily_calls" not in state.data:
+            state.data["daily_calls"] = {day: today}
+            del state.data["runs"]
+            state.save()
         return {"status": "plan_reserved", "used_this_month": used, "calls": 0}
-    months[month], state.data["runs"] = used + RUN_CAP, {day: runs + 1}
-    state.save()  # the whole cap is booked before the first call
+    months[month] = used + cap
+    state.data["daily_calls"] = {day: today + cap}
+    state.data.pop("runs", None)
+    state.save()  # A crash leaves both reservations charged.
     calls, offer, report = 0, [], {}
     markets = {name: [] for name in SECTIONS}
     refreshed = set()
@@ -210,11 +245,16 @@ def collect(state, now, get=None, pause=time.sleep, keys=None):
             continue
         events, status = [], "ok"
         for page in range(1, PAGES + 1):
-            if calls >= RUN_CAP:
+            if calls >= cap:
                 status = "run_cap"
                 break
             payload = None
-            while calls < RUN_CAP:
+            while calls < cap:
+                if clock is not None:
+                    current = clock()
+                    if current.astimezone(LOCAL).date() != local_day or current.astimezone(timezone.utc).month != utc.month:
+                        status = "period_changed"
+                        break
                 calls += 1
                 alias = aliases[active]
                 try:
@@ -257,6 +297,7 @@ def collect(state, now, get=None, pause=time.sleep, keys=None):
         report[book] = {"status": status, "events": len(events), "events_with_aces": sum("lines" in row for row in rows),
                         "lines": sum(len(row.get("lines") or []) for row in rows)}
     months[month] = used + calls
+    state.data["daily_calls"][day] = today + calls
     coverage = {book: row["status"] for book, row in report.items()}
     if successful_pages:
         # A partial scan must not refresh (or claim to have read) unseen bookmakers.
@@ -488,7 +529,7 @@ def quota_sample(result, now):
     if result.get("status") == "unavailable" or (books and failed == len(books)):
         status = codes[0] if codes else 503
     return {"at": int(now.timestamp()), "status": status,
-            "limit": 500, "left": max(0, 500 - result["used_this_month"]), "reset": int(reset.timestamp()),
+            "limit": MONTH_PLAN, "left": max(0, MONTH_PLAN - result["used_this_month"]), "reset": int(reset.timestamp()),
             "quality": [result["calls"], result.get("successful_pages", max(0, result["calls"] - failed))]}
 
 
@@ -498,7 +539,7 @@ def main():
     if not keys:
         raise SystemExit("No PulseScore secret is configured")
     now = datetime.now(timezone.utc)
-    result = collect(State("pulse-sk"), now, keys=keys)
+    result = collect(State("pulse-sk"), now, keys=keys, clock=lambda: datetime.now(timezone.utc))
     if result["calls"] and os.getenv("RUNNER_TEMP"):
         from tbt.providers.quota_sample import _stage
         _stage("pulse", quota_sample(result, now))
