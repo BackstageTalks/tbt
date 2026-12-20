@@ -805,3 +805,12 @@ def test_private_shadow_2266(monkeypatch):
     for hour in (6, 12):
         args["now"] = args["now"].replace(hour=hour)
         assert capture({"snapshots": []}, cards, live, **args) is None
+
+
+def test_live_top_150_floor_even_when_short_and_legacy_flags_present(monkeypatch):
+    monkeypatch.setenv("TBT_TOP_LOW_ODDS_FILL", "1.40")
+    monkeypatch.setenv("TBT_TOP_LOW_ODDS_FLOOR", "1.40")
+    for odds in (1.35, 1.40, 1.45, 1.49, 1.50):
+        sections = select_market_sections([row("boundary", .8, odds, 3.0)], top_min_odds=1.4)
+        assert bool(sections["top_daily_picks"]) == (odds >= 1.50)
+        assert bool(sections["prime_picks"]) == (odds < 1.50)
