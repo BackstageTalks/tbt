@@ -93,15 +93,20 @@ def main():
                 assert (data["id"], data["start_url"], data["scope"], data["display"]) == (
                     "/", "/#predictions", "/", "standalone"
                 )
-                # A single 512px WebP with purpose "any" is eligible for
-                # Chromium's minimum primary-icon size (144px). Do not label
-                # this bitmap as 192px or maskable: neither is supplied.
+                # Keep the install icon first and offer native sizes for desktop panels.
+                panel_sizes = (16, 24, 32, 48, 64)
+                panel_icons = [{
+                    "src": f"/assets/BlinQ-app-icon-{n}.png",
+                    "sizes": f"{n}x{n}",
+                    "type": "image/png",
+                    "purpose": "any",
+                } for n in panel_sizes]
                 assert data["icons"] == [{
-                    "src": "/assets/BlinQ-app-icon.webp",
+                    "src": "/assets/BlinQ-app-icon.webp?v=panel-c",
                     "sizes": "512x512",
                     "type": "image/webp",
                     "purpose": "any",
-                }], data["icons"]
+                }] + panel_icons, data["icons"]
                 icon_response = context.request.get(origin + data["icons"][0]["src"])
                 assert icon_response.ok, icon_response.status
                 assert icon_response.headers["content-type"].split(";", 1)[0] == "image/webp"
@@ -115,7 +120,7 @@ def main():
                     return [image.naturalWidth, image.naturalHeight];
                   }));
                 }""", [item["src"] for item in data["icons"]])
-                assert sizes == [[512, 512]], sizes
+                assert sizes == [[512, 512]] + [[n, n] for n in panel_sizes], sizes
                 response = context.request.get(manifest["url"])
                 assert response.headers["content-type"] == "application/manifest+json"
                 assert "no-store" in response.headers["cache-control"]
