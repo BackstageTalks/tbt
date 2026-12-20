@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       account:
-        description: Služba a kľúč (API.SH K a L nemajú nakonfigurovaný zber)
+        description: Služba a kľúč (ash:K – história ATP, ash:L – história WTA)
         required: true
         type: choice
         options:
@@ -18,7 +18,14 @@ on:
           - 'ash:B'
           - 'ash:BT'
           - 'ash:D'
+          - 'ash:K'
+          - 'ash:L'
           - 'ash:M'
+      requests:
+        description: Maximálny počet požiadaviek (1–30, podľa dostupnej kvóty)
+        type: number
+        required: true
+        default: 30
       check_only:
         description: Iba kontrola konfigurácie bez volania poskytovateľa. Pre zber odškrtni.
         type: boolean
@@ -52,6 +59,7 @@ jobs:
         run: python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/tennis/cdb --report .cache/tennis/source.json
       - name: Collect
         env:
+          REQUESTS: ${{ inputs.requests }}
           CHECK_ONLY: ${{ inputs.check_only }}
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
@@ -67,10 +75,12 @@ jobs:
           ASH_B: ${{ inputs.account == 'ash:B' && secrets.ASH_B || '' }}
           ASH_BT: ${{ inputs.account == 'ash:BT' && secrets.ASH_BT || '' }}
           ASH_D: ${{ inputs.account == 'ash:D' && secrets.ASH_D || '' }}
+          ASH_K: ${{ inputs.account == 'ash:K' && secrets.ASH_K || '' }}
+          ASH_L: ${{ inputs.account == 'ash:L' && secrets.ASH_L || '' }}
           ASH_M: ${{ inputs.account == 'ash:M' && secrets.ASH_M || '' }}
         run: |
           set -euo pipefail
-          args=(--history .cache/tennis/cdb --manual "$ACCOUNT")
+          args=(--history .cache/tennis/cdb --manual "$ACCOUNT" --requests "$REQUESTS")
           if [[ "$CHECK_ONLY" != false ]]; then args+=(--check); fi
           { echo '### Raptor + API.SH'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
           code=0

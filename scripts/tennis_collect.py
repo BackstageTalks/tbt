@@ -481,7 +481,11 @@ def ash_history(acc, rows, tour):
     for r in rows:
         for pid, _ in r["p"]:
             index[pid].append(r)
-    more = acc.state.data.setdefault("ash_next", {}).setdefault(acc.slot, {})
+    # History belongs to a tour. Keep the existing main/B cursors and seen
+    # pages even when manual K/L supply the credential and pay for the call.
+    owner = "main" if tour == "atp" else "B"
+    acc.seen = acc.state.data["seen"].setdefault("ash:" + owner, {})
+    more = acc.state.data.setdefault("ash_next", {}).setdefault(owner, {})
 
     def request(pid, name, offset):
         params = {"player": name, "tour": tour, "limit": 500, **({"offset": offset} if offset else {}),
@@ -554,8 +558,7 @@ def ash(acc, rows, today, have):
 
 # ---- entry point -------------------------------------------------------------
 
-MANUAL = {f"{p}:{s}": (p, s) for p in ("raptor", "ash") for s in SLOTS
-          if p != "ash" or s not in ("K", "L")}
+MANUAL = {f"{p}:{s}": (p, s) for p in ("raptor", "ash") for s in SLOTS}
 
 
 def manual_room(state, name, day):
@@ -570,16 +573,18 @@ def manual_room(state, name, day):
 
 
 def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
-        ash_accounts=SLOTS, have=(), manual=None):
+        ash_accounts=SLOTS, have=(), manual=None, requests=DAILY):
     start = clock()
     today = start.astimezone(TZ).date()
     day, plan = today.isoformat(), [("raptor", s) for s in chosen] + [("ash", s) for s in ash_accounts]
     caps = {f"{p}:{s}": max(0, min(DAILY, MONTHLY - state.spent(f"{p}:{s}", day))) for p, s in plan}
     if manual is not None:
         plan = [MANUAL[manual]]
-        caps = {manual: manual_room(state, manual, day)}
+        if type(requests) is not int or not 1 <= requests <= DAILY:
+            raise ValueError("requests must be 1–30")
+        caps = {manual: min(requests, manual_room(state, manual, day))}
         if not caps[manual]:
-            return {"status": "already_claimed_or_blocked", "account": manual, "calls": 0}
+            return {"status": "already_claimed_or_blocked", "account": manual, "requested": requests, "limit": 0, "calls": 0}
         # Separate from the nightly day claim so the other accounts stay eligible.
         ledger = state.data.setdefault("manual", {})
         entry = {"run": str(run_id), "reserved": caps[manual], "used": None}
@@ -605,6 +610,8 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
             refused = max(manual_refusals + ([refused] if refused else []), default=None)
             if refused and (today - dt.date.fromisoformat(refused)).days < 7:
                 acc.stop = "payment_cooldown"
+            elif manual in ("ash:K", "ash:L"):
+                ash_history(acc, rows, "atp" if slot == "K" else "wta")
             elif provider == "ash":
                 ash(acc, rows, today, have)
             elif slot in SEGMENTS:
@@ -623,17 +630,22 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
         for old in sorted(state.data["days"])[:-40]:
             del state.data["days"][old]
     state.save()
-    return {"status": "failed" if any(v["outcome"] == "failure" for v in report.values()) else "ok", "accounts": report}
+    limits = {"requested": requests, "limit": caps[manual]} if manual else {}
+    return {**limits, "status": "failed" if any(v["outcome"] == "failure" for v in report.values()) else "ok", "accounts": report}
 
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--requests", type=int, choices=range(1, DAILY + 1), metavar="1-30")
     p.add_argument("--manual", choices=sorted(MANUAL))
     p.add_argument("--history", type=Path)
     p.add_argument("--accounts", default=",".join(SLOTS))
     p.add_argument("--ash-accounts", default=",".join(SLOTS))
     p.add_argument("--check", action="store_true", help="verify everything, no provider call and no state write")
     a = p.parse_args()
+    if a.requests is not None and not a.manual:
+        p.error("--requests requires --manual")
+    requests = a.requests or DAILY
     now = dt.datetime.now(TZ)
     chosen, ash_chosen = accounts(a.accounts), accounts(a.ash_accounts)
     if a.manual:
@@ -652,7 +664,11 @@ def main():
     state = State("nightly")
     if a.check:
         today = now.date()
-        info = {"manual": a.manual, "remaining": manual_room(state, a.manual, today.isoformat())} if a.manual else {}
+        info = {}
+        if a.manual:
+            remaining = manual_room(state, a.manual, today.isoformat())
+            info = {"manual": a.manual, "remaining": remaining, "requested": requests,
+                    "limit": min(requests, remaining)}
         print(json.dumps({**info, "check": "ok", "cdb_rows": len(rows), "accounts": len(names), "provider_calls": 0,
                           "claimed_today": today.isoformat() in state.data.get("days", {}),
                           "gaps": {s: sum(r["tour"] == t and r["group"] == g and r["day"].year >= SINCE and bool(gaps(r))
@@ -662,7 +678,8 @@ def main():
     if "D" in ash_chosen:
         from apish_player_profiles import archived
         have = archived()
-    result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, manual=a.manual, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
+    result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, manual=a.manual,
+                 requests=requests, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
     print(json.dumps(result, indent=1, sort_keys=True))
     if result["status"] == "failed":
         raise SystemExit("nightly collection: " + result["status"])

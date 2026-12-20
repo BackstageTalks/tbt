@@ -401,3 +401,36 @@ def test_manual_cli_collect_isolated(monkeypatch, capsys, name):
     assert set(json.loads(capsys.readouterr().out)["accounts"]) == {name}
     assert {(p, s) for p, s, *_ in log} == {(prov, slot)}
     assert "days" not in state.data
+
+
+@pytest.mark.parametrize("slot,tour,owner", [("K", "atp", "main"), ("L", "wta", "B")])
+def test_manual_history_continues_tour_with_selected_key(slot, tour, owner):
+    state, files = fake_state("nightly")
+    rows = [row(i, tour, "main tour") for i in range(8)]
+    log = []
+    def collect(key, count):
+        return tc.run(fake_state("nightly", files)[0], rows, [], provider(rows, log), lambda: NOW,
+                      manual="ash:" + key, requests=count, run_id=key)
+    collect(owner, 1)
+    result = collect(slot, 3)
+    assert result["requested"] == result["limit"] == result["accounts"]["ash:" + slot]["calls"] == 3
+    assert [r[1] for r in log] == [owner, slot, slot, slot]
+    assert all(r[3]["tour"] == tour for r in log)
+    assert len({r[3]["player"] for r in log}) == 4
+    assert fake_state("nightly", files)[0].spent("ash:" + slot, NOW.date().isoformat()) == 3
+
+
+@pytest.mark.parametrize("bad", ["0", "31", "-1", "3.5", ""])
+def test_invalid_manual_requests(monkeypatch, bad):
+    monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", "ash:K", "--requests", bad])
+    with pytest.raises(SystemExit) as exc:
+        tc.main()
+    assert exc.value.code == 2
+
+
+def test_manual_raptor_limit_clipped_to_remaining():
+    state, _ = fake_state("nightly")
+    state.data["days"] = {NOW.date().isoformat(): {"used": {"raptor:main": 28}}}
+    log = []
+    out = tc.run(state, [row(0)], [], provider([row(0)], log), lambda: NOW, manual="raptor:main", requests=10)
+    assert out["requested"] == 10 and out["limit"] == len(log) == 2
