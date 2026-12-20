@@ -37,3 +37,10 @@ def test_the_guarded_import_accepts_the_named_source(tmp_path):
     out.write_text(json.dumps({"source": APISH_SCHEMA, "year_digests": {"2025": digest(tmp_path / "history-2025.parquet")},
                                "rows": [{"match_id": "m", "stats": {"p1_service_points_total": 70}}]}))
     assert preflight(out, digest(out), tmp_path)[1]["new_stat_values"] == 1
+
+
+def test_a_malformed_archived_answer_does_not_block_valid_matches():
+    broken = [{"responses": {f"history/atp/1/{n}": data}} for n, data in enumerate((
+        {"player": {"name": "John Smith"}}, {"player": {"name": "John Smith"}, "matches": None}, [], {"matches": []}))]
+    evidence, _, counts = batch.pair(broken + pages(None, src(opponent="text"), src()), [cdb("m", SCORE)])
+    assert set(evidence) == {"m"} and (counts["rejected_pages"], counts["rejected_matches"]) == (4, 1)

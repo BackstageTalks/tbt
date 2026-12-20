@@ -47,8 +47,18 @@ def pair(pages, rows):
         for page in pages:
             for request, data in page["responses"].items():
                 kind, tour, pid, _ = (request.split("/") + [""] * 4)[:4]
-                if kind == "history" and tour in ("atp", "wta"):
-                    strict_history(data, pid, index[tour], evidence, conflicts, counts)
+                if kind != "history" or tour not in ("atp", "wta"):
+                    continue
+                # The collector archives a malformed answer too; it must not block the valid ones.
+                if not (isinstance(data, dict) and isinstance(data.get("player"), dict)
+                        and isinstance(data.get("matches"), list)):
+                    counts["rejected_pages"] += 1
+                    continue
+                for match in data["matches"]:
+                    try:
+                        strict_history(dict(data, matches=[match]), pid, index[tour], evidence, conflicts, counts)
+                    except (KeyError, TypeError, ValueError, AttributeError):
+                        counts["rejected_matches"] += 1
     finally:
         apish_cdb_pilot.derive = original
     return evidence, conflicts, counts
@@ -58,7 +68,8 @@ def build(pages, history, since=2015):
     import pyarrow.parquet as pq
     from apish_cdb_pilot import load, stats_of
     evidence, conflicts, counts = pair(pages, load(history, since))
-    staged, digests, report = [], {}, Counter(matched=len(evidence), conflicts=len(conflicts))
+    staged, digests, report = [], {}, Counter(matched=len(evidence), conflicts=len(conflicts), rejected_pages=counts["rejected_pages"],
+                                     rejected_matches=counts["rejected_matches"])
     for path in sorted(history.glob("history-*.parquet")):
         before = len(staged)
         for part in pq.ParquetFile(path).iter_batches(batch_size=5000, columns=["match_id", "stats_json"]):
