@@ -1,6 +1,7 @@
 """Local Android-shaped Chromium checks; native Android/WebAPK is tested on-device."""
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 import mimetypes
 import os
@@ -95,8 +96,9 @@ def main():
                 # A single 512px WebP with purpose "any" is eligible for
                 # Chromium's minimum primary-icon size (144px). Do not label
                 # this bitmap as 192px or maskable: neither is supplied.
+                icon_revision = sha256((WEB / "assets" / "blinq_app.webp").read_bytes()).hexdigest()[:12]
                 assert data["icons"] == [{
-                    "src": "/assets/blinq_app.webp",
+                    "src": f"/assets/blinq_app.webp?v={icon_revision}",
                     "sizes": "512x512",
                     "type": "image/webp",
                     "purpose": "any",
@@ -105,6 +107,7 @@ def main():
                 assert icon_response.ok, icon_response.status
                 assert icon_response.headers["content-type"].split(";", 1)[0] == "image/webp"
                 icon_bytes = icon_response.body()
+                assert sha256(icon_bytes).hexdigest()[:12] == icon_revision
                 assert icon_bytes[:4] == b"RIFF" and icon_bytes[8:12] == b"WEBP"
                 sizes = page.evaluate("""async paths => {
                   return Promise.all(paths.map(async path => {

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -109,6 +110,21 @@ else:
     if f'BlinQ runtime patch {rel}-r{patch_n}' not in css:
         fail('CSS runtime patch marker is out of sync')
     ok(f'release identity {rel} / {expected_patch} / asset {asset}')
+
+# Keep the PWA identity stable while giving Chrome a new icon cache key.
+pwa_manifest = load_json(WEB / 'manifest.webmanifest')
+pwa_icon = WEB / 'assets' / 'blinq_app.webp'
+if not pwa_icon.is_file():
+    fail('missing canonical PWA icon: web/assets/blinq_app.webp')
+else:
+    pwa_icon_revision = hashlib.sha256(pwa_icon.read_bytes()).hexdigest()[:12]
+    if pwa_manifest.get('icons') != [{
+        'src': f'/assets/blinq_app.webp?v={pwa_icon_revision}',
+        'sizes': '512x512', 'type': 'image/webp', 'purpose': 'any',
+    }]:
+        fail(f'PWA manifest icon revision is out of sync: expected v={pwa_icon_revision}')
+    else:
+        ok('PWA icon URL matches shipped icon bytes')
 
 # 2. Auth frontend interface must be internally complete and match app usage.
 fn_names = set(re.findall(r'\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(', auth))
