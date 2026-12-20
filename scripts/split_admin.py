@@ -35,7 +35,7 @@ def split_admin(web: Path):
         fmtDate fmtTime formatProjectMoney getJSON heroSocialLinksHtml insightAudienceText
         insightTypeLabel isAdminAccount isProjectionPublication liveHistoryAccessRule
         liveRadarSet2Stats loadFeed loadInsights localResultMetrics matchDetailAccessConfig
-        matchDetailSectionMinimum membershipAtLeast membershipHierarchy membershipLevelsFrom
+        matchDetailSectionMinimum membershipAtLeast membershipHierarchy membershipLevelsFrom memberTiers
         mergeConfig modelPickName monthlyPerformanceState monthlyReportPeriod monthlyValidDate
         moveDailyHubTab notificationAudienceConfig number orderedDailyHubTabs pct planAvatarHtml
         planDefaultExpiry planDurationDays planEyebrowHtml planIsUnlimited planTermLabel
