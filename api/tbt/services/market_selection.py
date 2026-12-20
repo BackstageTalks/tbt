@@ -101,10 +101,10 @@ VALUE_MIN_PROBABILITY = PUBLICATION_MIN_PROBABILITY
 VALUE_MIN_DATA_DEPTH = 0.50
 VALUE_MIN_SURFACE_MATCHES = 3
 VALUE_MIN_ODDS = 1.80  # exclusive; exactly 1.80 remains TOP
-VALUE_MAX_ODDS_DIFFERENCE = 0.15
+VALUE_MAX_ODDS_DIFFERENCE = 0.03  # owner 2026-12-20: VALUE = coin flips only
 VALUE_MIN_EDGE = 0.0  # compatibility only; not used for qualification
 VALUE_MIN_EXPECTED_VALUE = -1.0  # compatibility only; not used for qualification
-VALUE_LIMIT: int | None = None
+VALUE_LIMIT: int | None = 3  # owner 2026-12-20
 VALUE_TARGET_COUNT = 10
 VALUE_MIN_COUNT = 5
 VALUE_FALLBACK_TIERS = ()
@@ -647,9 +647,10 @@ def _market_odds_difference(row: dict[str, Any]) -> float | None:
     return abs(o1 - o2) / mean if mean > 0 else None
 
 
-def _is_close_odds_value(row: dict[str, Any], max_difference: float = VALUE_MAX_ODDS_DIFFERENCE) -> bool:
+def _is_close_odds_value(row: dict[str, Any], max_difference: float | None = None) -> bool:
+    limit = VALUE_MAX_ODDS_DIFFERENCE if max_difference is None else max_difference
     difference = _market_odds_difference(row)
-    return difference is not None and difference <= float(max_difference) + 1e-12
+    return difference is not None and difference <= float(limit) + 1e-12
 
 
 def _value_qualification_audit(
@@ -1432,7 +1433,7 @@ def select_market_sections(
     value_min_odds: float = VALUE_MIN_ODDS,
     value_min_edge: float = VALUE_MIN_EDGE,
     value_min_expected_value: float = VALUE_MIN_EXPECTED_VALUE,
-    value_limit: int | None = VALUE_LIMIT,
+    value_limit: int | None = -1,
     _shadow_2266: bool = False,
     _legacy_low_odds_shadow: bool = False,
     section_priority: tuple[str, ...] = SECTION_PRIORITY,
@@ -1458,6 +1459,7 @@ def select_market_sections(
     top_core_floor = max(TOP_MIN_PROBABILITY, float(top_min_probability))
     fallback_floor = PRIME_TOP_FALLBACK_PROBABILITY
     top_fallback_floor = max(TOP_DYNAMIC_FALLBACK_MIN_PROBABILITY, float(top_min_probability))
+    value_limit = VALUE_LIMIT if value_limit == -1 else value_limit
     value_floor = max(PUBLICATION_MIN_PROBABILITY, float(value_min_probability))
     value_audit = _value_qualification_audit(
         predictions,

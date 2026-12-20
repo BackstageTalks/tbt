@@ -9,6 +9,15 @@ from tbt.services.market_selection import (
     extract_match_winner_odds,
     select_market_sections,
 )
+from tbt.services import market_selection as ms_legacy
+
+
+@pytest.fixture(autouse=True)
+def _legacy_value_rule(monkeypatch):
+    """These cases document the pre-2026-12-20 VALUE rule (15 % gap, no cap)."""
+    monkeypatch.setattr(ms_legacy, "VALUE_MAX_ODDS_DIFFERENCE", 0.15)
+    monkeypatch.setattr(ms_legacy, "VALUE_LIMIT", None)
+
 
 
 def row(event_id, probability, odds, opponent_odds, *, depth=.9, surface1=12, surface2=12, matches1=50, matches2=50, rank1=None, rank2=None):
