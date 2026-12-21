@@ -3,6 +3,7 @@
 ## Change
 - The original Telegram group-card plane silhouette remains intact as a forced-colors fallback. A two-wing, folded-paper treatment and subtle glass lighting replace the flat icon in normal color mode. No link, tier, text, or panel layout changes.
 - The Results category and native filter dropdowns use the same mint chevron; the category chevron reverses while open. Keep controls, native selection, filtering, calendar and pagination unchanged. Glyphs ignore pointer events. Style the focus and disabled glyphs and retain a system-color fallback.
+- The collapsed mobile Filtre header now uses the same chevron. Keep its glyph at the trailing edge with space reserved for the selected scope; use the existing expanded state for its direction.
 - Existing CSS URLs are revisioned, with no additional request for either small SVG.
 
 ## Verification
