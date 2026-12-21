@@ -1281,3 +1281,25 @@ body#blinqPremium #resultsMembership{
     grid-column:1/-1;
   }
 }
+
+@media(max-width:900px){
+  /* The Admin toolbar keeps its public route shortcuts (no mobile bottom bar),
+     but uses the same unboxed glass rail and vertical hit area as member pages. */
+  body#blinqPremium#blinqPremium.bqm-enabled.blinq-admin .site-header.reference-topbar .header-top > .header-actions{
+    padding:0!important;border:0!important;border-radius:0!important;
+    background:transparent!important;box-shadow:none!important;
+  }
+  body#blinqPremium#blinqPremium.bqm-enabled.blinq-admin .site-header.reference-topbar .header-top
+    :is(.reference-navigation[data-icon-navigation="1"] > .nav-icon-link,.header-actions > :is(#bqm-projects,#insightShortcut,#topUpgradeButton,#insightBell):not([hidden])){
+    height:44px!important;min-height:44px!important;max-height:44px!important;
+  }
+}
+@media(max-width:540px){
+  body#blinqPremium#blinqPremium.bqm-enabled.blinq-admin .site-header.reference-topbar .header-top
+    > :is(.reference-navigation[data-icon-navigation="1"],.header-actions){
+    justify-content:space-evenly!important;
+  }
+  body#blinqPremium#blinqPremium.bqm-enabled.blinq-admin .site-header.reference-topbar .header-top > .header-actions:not(:has(> #bqm-projects:not([hidden]))){
+    flex-grow:4!important;
+  }
+}

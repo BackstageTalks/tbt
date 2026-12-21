@@ -586,6 +586,11 @@ def main():
                     assert page.locator('#insightUnread').inner_text()=='1'
                     page.locator('#bqm-projects').click()
                     assert page.evaluate('groupCalls')==['one']
+                surface = """el => {
+                    const css=getComputedStyle(el);
+                    return [css.backgroundColor,css.backgroundImage,css.borderBottomColor];
+                }"""
+                member_header_surface = page.locator('.site-header.reference-topbar').evaluate(surface)
                 page.evaluate("document.body.classList.add('blinq-admin');document.getElementById('telegramGroupsPanel').hidden=false")
                 page.wait_for_timeout(50)
                 assert page.locator('#bqm-toggle').is_hidden(),(width,'legacy hamburger returned in admin')
@@ -619,6 +624,22 @@ def main():
                     expected=page.locator(sel).get_attribute('hidden') is None
                     assert icon_visible==expected,(width,'admin action visibility mismatch',sel,admin_layout)
                 assert not admin_layout['overlap'] and not admin_layout['outside'],(width,'admin header icons overlap/overflow',admin_layout)
+                if width <= 900:
+                    assert page.locator('.site-header.reference-topbar').evaluate(surface) == member_header_surface, (
+                        width, 'Admin header must use the same mobile glass as the member header')
+                    rail = page.locator('.header-actions').evaluate("""el => {
+                        const css=getComputedStyle(el);
+                        return [css.backgroundColor,css.borderLeftWidth,css.boxShadow,css.justifyContent];
+                    }""")
+                    assert rail[:3] == ['rgba(0, 0, 0, 0)', '0px', 'none'], (width, rail)
+                    if width <= 540:
+                        assert rail[3] == 'space-evenly', (width, rail)
+                    header_mid = (admin_layout['header']['top'] + admin_layout['header']['bottom']) / 2
+                    for control in admin_layout['nav'] + admin_layout['actions']:
+                        if control['visible']:
+                            assert control['bottom'] - control['top'] >= 43, (width, control)
+                            assert abs((control['bottom'] + control['top']) / 2 - header_mid) <= 1, (width, control)
+
                 page.evaluate("document.getElementById('bqm-projects').dataset.unread='12';document.getElementById('bqm-projects').classList.add('has-unread');document.getElementById('insightUnread').textContent='6';document.getElementById('insightUnread').hidden=false")
                 assert page.locator('#bqm-projects').evaluate("n=>getComputedStyle(n,'::after').content")=='"12"'
                 bell_box=page.locator('#insightBell').bounding_box()

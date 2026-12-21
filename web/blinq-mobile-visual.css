@@ -93,7 +93,7 @@
     border:1px solid rgba(171,216,188,.15)!important;
     box-shadow:inset 0 1px 0 rgba(242,255,248,.05),0 8px 24px rgba(0,0,0,.15)!important;
   }
-  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .site-header{
+  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled .site-header{
     background:linear-gradient(180deg,#0b211b,#071815)!important;
     border-bottom:1px solid rgba(170,215,190,.13)!important;
     box-shadow:0 6px 22px rgba(0,0,0,.12)!important;
