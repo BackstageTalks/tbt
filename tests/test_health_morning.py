@@ -173,3 +173,34 @@ def test_invalid_label_response_does_not_trigger_writes(tmp_path, monkeypatch):
         monkeypatch.setenv(name, str(tmp_path))
     with pytest.raises(json.JSONDecodeError):
         health.main()
+
+
+def test_sg_readback_counts_market_clocks_not_base_cards(monkeypatch, capsys):
+    from datetime import datetime
+    now = datetime.fromisoformat("2026-12-21T06:00:00+00:00")
+    card = {"frozen_at": "2026-12-19T10:00:00Z", "scheduled_at": "2026-12-20T14:00:00Z",
+            "sg_shadow": {"sets": {"market": "sets", "frozen_at": "2026-12-19T23:10:00Z"},
+                          "games": {"market": "games", "frozen_at": "2026-12-20T14:00:00Z"}}}
+    cards = {"private": card, "basic": {"frozen_at": "2026-12-20T11:00:00Z"}}
+    monkeypatch.setattr(health, "_url", lambda kind: "private")
+    monkeypatch.setattr(health, "read_blob", lambda url: (cards, "etag"))
+    assert not health.shadow_findings(now)
+    output = capsys.readouterr().out
+    assert "private" not in output
+    daily = json.loads(output.removeprefix("BLINQ_SG_READBACK "))["daily"]
+    assert daily["2026-12-20"] == {"sets": 1, "games": 0}
+    assert daily["2026-12-19"] == {"sets": 0, "games": 0}
+    assert len(daily) == 7 and "2026-12-21" not in daily
+
+
+def test_sg_readback_distinguishes_unavailable_and_zero(monkeypatch, capsys):
+    from datetime import datetime
+    now = datetime.fromisoformat("2026-12-21T06:00:00+00:00")
+    monkeypatch.setattr(health, "_url", lambda kind: "private")
+    for result in [({}, None), ({"x": {"sg_shadow": {"sets": {}}}}, "etag")]:
+        monkeypatch.setattr(health, "read_blob", lambda url: result)
+        assert health.shadow_findings(now) == {"SG shadow sa nepodarilo načítať"}
+        assert capsys.readouterr().out.strip() == 'BLINQ_SG_READBACK {"status":"unavailable"}'
+    monkeypatch.setattr(health, "read_blob", lambda url: ({}, "etag"))
+    assert health.shadow_findings(now)
+    assert '"sets": 0, "games": 0' in capsys.readouterr().out
