@@ -6,7 +6,9 @@
 - Existing CSS URLs are revisioned, with no additional request for either small SVG.
 
 ## Verification
-Before/after desktop and mobile checks use a synthetic fixture; the draft does not claim production, member entitlement or Android verification.
+- Chromium on the component fixture at 390 and 1440 CSS pixels: no horizontal overflow; paper-plane background selected; forced-colors mode retained the original silhouette; category opened from the keyboard and flipped the chevron; native surface selection still worked.
+- Static checks: both SVGs parsed, CSS revisions changed, the application JS blob was untouched, and the Content Security Policy permits embedded image data.
+- [Before and after evidence](../../docs/evidence/2026-12-21-telegram-results/) uses synthetic data. Production, member entitlement and physical Android were not tested.
 
 ## Risk and rollback
 CSS-only control and icon rendering; no data or model changes. Revert this PR to restore both original CSS files and their versioned URLs.
