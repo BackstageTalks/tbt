@@ -63,13 +63,18 @@ jobs:
           ASH_M: ${{ secrets.ASH_M }}
         run: |
           set -euo pipefail
-          args=(--history .cache/tennis/cdb --accounts "$ACCOUNTS" --ash-accounts "$ASH_ACCOUNTS")
+          args=(--separate-tda --history .cache/tennis/cdb --accounts "$ACCOUNTS" --ash-accounts "$ASH_ACCOUNTS")
           if [[ "$CHECK_ONLY" == true ]]; then args+=(--check); fi
           { echo '### Raptor + API.SH'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
           code=0
           python scripts/tennis_collect.py "${args[@]}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
+      - name: Check TDA independently
+        if: always() && inputs.check_only != true
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: python -c 'from tennis_collect import check_tda; check_tda()'
       - name: Publish private quota samples
         if: always() && inputs.check_only != true
         continue-on-error: true

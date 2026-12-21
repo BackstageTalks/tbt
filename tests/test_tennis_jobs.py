@@ -401,3 +401,10 @@ def test_manual_cli_collect_isolated(monkeypatch, capsys, name):
     assert set(json.loads(capsys.readouterr().out)["accounts"]) == {name}
     assert {(p, s) for p, s, *_ in log} == {(prov, slot)}
     assert "days" not in state.data
+
+
+def test_independent_tda_alert(monkeypatch):
+    monkeypatch.setattr(tc, "State", lambda name: None)
+    monkeypatch.setattr(tc, "missed", lambda state, date: True)
+    with pytest.raises(SystemExit, match="ALERT: TDA"):
+        tc.check_tda()
