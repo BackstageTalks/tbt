@@ -823,3 +823,36 @@ def test_live_top_150_floor_even_when_short_and_legacy_flags_present(monkeypatch
         sections = select_market_sections([row("boundary", .8, odds, 3.0)], top_min_odds=1.4)
         assert bool(sections["top_daily_picks"]) == (odds >= 1.50)
         assert bool(sections["prime_picks"]) == (odds < 1.50)
+
+
+def test_primary_audit_distinguishes_unrequested_rows_from_missing_quotes():
+    from morning_prices import public_odds_report
+
+    def candidate(key, **kwargs):
+        item = row(key, .90, 1.60, 2.60, **kwargs)
+        item.pop('betting', None)
+        item.pop('match_winner_market', None)
+        item['blinq_probability'] = .80
+        return item
+
+    rows = [
+        candidate('strong'), candidate('strong'),
+        candidate('top-only', depth=.30),
+        candidate('depth', depth=.29), candidate('surface', surface2=1),
+        dict(candidate('weak', depth=.29), blinq_probability=.51),
+        dict(candidate('old'), scheduled_at='2026-09-07T07:00:00Z'),
+        dict(candidate('later'), scheduled_at='2026-09-08T12:00:00Z'),
+        dict(candidate('no-time'), scheduled_at=None),
+    ]
+    provider = _OddsProvider()
+    _, report = enrich_current_betting_day_odds(
+        provider, rows, now=datetime(2026, 9, 7, 8, tzinfo=timezone.utc), max_events=1)
+    report['ineligible_standard_first_failure']['private'] = 999
+    counts = public_odds_report(report)
+    assert counts['input_rows'] == 9 and counts['indexed_rows'] == 8
+    assert counts['outside_window_or_unscheduled'] == 2
+    assert counts['started_predictions_skipped'] == 1
+    assert counts['ineligible_standard_first_failure'] == dict(probability=1, depth=1, surface=1)
+    assert counts['eligible_candidates'] == 2 and counts['limited_out'] == 1
+    assert counts['odds_requested'] == 1 and counts['missing_event_id_skipped'] == 0
+    assert provider.called == [('strong', 1)]

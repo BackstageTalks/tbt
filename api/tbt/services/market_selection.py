@@ -880,9 +880,14 @@ def enrich_current_betting_day_odds(
     indexed = {str(row.get("event_id") or ""): deepcopy(row) for row in predictions}
     candidates = []
     started_predictions_skipped = 0
+    # Mutually exclusive first failures on the standard lane, only after
+    # both lanes declined the row. These events made no primary request here.
+    gate_skips = dict(probability=0, depth=0, surface=0)
+    outside_window = 0
     for row in indexed.values():
         scheduled = _prediction_time(row)
         if scheduled is None or not start <= scheduled < end:
+            outside_window += 1
             continue
         # Never spend quote budget or attach a fresh actionable Match Winner
         # price to an event whose scheduled start has already passed.
@@ -908,6 +913,12 @@ def enrich_current_betting_day_odds(
             )
         )
         if not (standard_candidate or top_candidate):
+            if _confidence(row) < float(candidate_min_probability):
+                gate_skips["probability"] += 1
+            elif _depth(row) < float(candidate_min_data_depth):
+                gate_skips["depth"] += 1
+            else:
+                gate_skips["surface"] += 1
             continue
         candidates.append(row)
     # Spend scarce odds calls on the strongest/data-richest predictions first.
@@ -922,7 +933,12 @@ def enrich_current_betting_day_odds(
         "start_hour": int(start_hour),
         "candidates": len(candidates),
         "eligible_candidates": eligible_candidates,
+        "input_rows": len(predictions),
+        "indexed_rows": len(indexed),
+        "outside_window_or_unscheduled": outside_window,
         "started_predictions_skipped": started_predictions_skipped,
+        "ineligible_standard_first_failure": gate_skips,
+        "missing_event_id_skipped": 0,
         "limited_out": max(0, eligible_candidates - len(candidates)),
         "max_events": int(max_events),
         "odds_requested": 0,
@@ -953,6 +969,7 @@ def enrich_current_betting_day_odds(
     for row in candidates:
         event_id = str(row.get("event_id") or "").strip()
         if not event_id:
+            report["missing_event_id_skipped"] += 1
             continue
         p1 = row.get("player1") if isinstance(row.get("player1"), dict) else {}
         p2 = row.get("player2") if isinstance(row.get("player2"), dict) else {}
