@@ -1242,7 +1242,9 @@ def main():
         report["budget_stopped"] = 1
         budget_stop_reason = str(exc)
         if auto:
-            from tbt.providers.shared_budget import SharedBudgetUnavailable
+            from tbt.providers.shared_budget import ItfDailyExhausted, SharedBudgetUnavailable
+            if isinstance(exc, ItfDailyExhausted):
+                report["itf_daily_limit_reached"] = 1
             if isinstance(exc, SharedBudgetUnavailable):
                 primary_error, primary_traceback = exc, exc.__traceback__
         if hourly_phase == "historical":

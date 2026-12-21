@@ -74,6 +74,10 @@ class SharedBudgetExhausted(RequestBudgetExceeded):
     """The shared ceiling or this purpose's allocation was reached."""
 
 
+class ItfDailyExhausted(SharedBudgetExhausted):
+    """The ITF sublimit denied this reservation, regardless of global balance."""
+
+
 def _now_slot(now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
@@ -215,7 +219,7 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
     itf_spent = _itf_spent(ledger, day, before["spent"]["history"])
     if purpose == "itf":
         if itf_spent + requested > ITF_DAILY_LIMIT:
-            raise SharedBudgetExhausted("ITF daily allocation exhausted")
+            raise ItfDailyExhausted("ITF daily allocation exhausted")
         if (not staged and history_window(instant) == "day"
                 and itf_spent + requested > ITF_UNSTAGED_DAYTIME_LIMIT):
             raise SharedBudgetExhausted("ITF daytime allocation exhausted")
@@ -438,9 +442,14 @@ class HttpReservation:
                     continue
                 if response.status_code == 429:
                     try:
-                        is_pace = response.json().get("error") == "api_rate_busy"
+                        denial = response.json()
+                        is_pace = denial.get("error") == "api_rate_busy"
                     except (ValueError, AttributeError):
+                        denial = {}
                         is_pace = False
+                    if (purpose == "cdb_auto_itf" and denial.get("error") == "api_budget_exhausted"
+                            and denial.get("reason") == "itf_daily_limit"):
+                        raise ItfDailyExhausted("ITF daily allocation exhausted")
                     if is_pace:
                         if pace_retry == 23:
                             raise SharedBudgetUnavailable("Shared API pace queue exhausted")
