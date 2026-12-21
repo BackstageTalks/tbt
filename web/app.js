@@ -3489,6 +3489,18 @@
     const reason=lcopy('Market odds unavailable','Trhový kurz nie je dostupný','Tržní kurz není dostupný');
     return `<span title="${escapeHtml(reason)}">${hubNumberHtml('N/A',reason)}</span>`;
   }
+  // A pick issued after the morning offer (≈06:00 Bratislava) was added by a
+  // later refresh. Earliest publication time of the row decides; no time, no badge.
+  function addedAfterMorning(row){
+    const times=(Array.isArray(row?.market_publications)?row.market_publications:[])
+      .map(item=>Date.parse(String(item?.issued_at||''))).filter(Number.isFinite);
+    if(!times.length)return false;
+    const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bratislava',hour:'2-digit',hourCycle:'h23'}).format(new Date(Math.min(...times))));
+    return Number.isFinite(hour)&&(hour>=7||hour<5);
+  }
+  function addedBadgeText(){
+    return lcopy('ADDED','DOPLNENÉ','DOPLNĚNO');
+  }
   function dailyHubRow(row,tab,active=false,index=0){
     const sourceTab=tab==='see_all'?String(row?._hub_source||''):tab;
     const scheduled=row?.scheduled_at||row?.date;
@@ -3505,12 +3517,15 @@
       ?`<span class="hub-time-stack"><strong>${escapeHtml(fmtTime(scheduled))}</strong><small>${escapeHtml(fmtCompactDate(scheduled))}</small><em class="hub-offer-status is-started">${escapeHtml(lcopy('STARTED','ZAČATÉ','ZAHÁJENO'))}</em></span>`
       :uncertain
       ?`<span class="hub-time-stack"><strong>${escapeHtml(fmtTime(scheduled))}</strong><small>${escapeHtml(fmtCompactDate(scheduled))}</small><em class="hub-offer-status">${escapeHtml(lcopy('TIME UNCONFIRMED','ČAS SA OVERUJE','ČAS SE OVĚŘUJE'))}</em></span>`
+      :addedAfterMorning(row)
+      ?`<span class="hub-time-stack"><strong>${escapeHtml(fmtTime(scheduled))}</strong><small>${escapeHtml(fmtCompactDate(scheduled))}</small><em class="hub-offer-status is-added">${escapeHtml(addedBadgeText())}</em></span>`
       :timeDateHtml(scheduled);
     // The mobile tournament metadata mirrors the provider-verified status.
     // The desktop time cell keeps its existing status; no clock-derived STARTED state.
     const mobileStatus=started
       ?`<span class="hub-mobile-started is-started">${escapeHtml(lcopy('STARTED','ZAČATÉ','ZAHÁJENO'))}</span>`
-      :uncertain?`<span class="hub-mobile-started is-uncertain">${escapeHtml(lcopy('CHECKING TIME','OVERUJE SA','OVĚŘUJE SE'))}</span>`:'';
+      :uncertain?`<span class="hub-mobile-started is-uncertain">${escapeHtml(lcopy('CHECKING TIME','OVERUJE SA','OVĚŘUJE SE'))}</span>`
+      :addedAfterMorning(row)?`<span class="hub-mobile-started is-added">${escapeHtml(addedBadgeText())}</span>`:'';
     const mobileTournament=mobileStatus?tournament.replace('</small>',mobileStatus+'</small>'):tournament;
     const leading=`<td class="hub-rank">${index+1}</td><td class="hub-time">${timeHtml}</td><td class="hub-tournament-cell">${mobileTournament}</td><td class="hub-match-cell">${dailyHubMatch(row)}</td>`;
     if(sourceTab==='games'||sourceTab==='sets'){

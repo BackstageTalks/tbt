@@ -59,6 +59,11 @@ body#blinqPremium #dailyHub .hub-mobile-only {display:none!important;}
     white-space:nowrap!important;letter-spacing:0!important;
   }
   body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
+  #dailyHub:not([data-tab="see_all"]) .hub-mobile-started.is-added {
+    border-color:rgba(190,200,196,.22)!important;color:#8e9a96!important;
+    background:rgba(190,200,196,.04)!important;
+  }
+  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin)
   #dailyHub:not([data-tab="see_all"]) .hub-tournament-copy small {
     display:flex!important;flex-wrap:wrap!important;gap:3px 5px!important;
     align-items:center!important;min-width:0!important;
