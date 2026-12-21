@@ -223,3 +223,21 @@ def test_full_telegram_proof_can_pass():
               "reports": [{"day": DAY.isoformat(), "parity": "verified_same_contract",
                            "member_account_render_verified": True}]}
     assert metric(s.build(artifacts(telegram=report), NOW, DAY), 10)["status"] == "PASS"
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_multiday_evidence_diagnostics_preserve_block(changed):
+    rows = ledger(1, 1)
+    original = rows[0]["market_publications"][0]
+    for days in (2, 3):
+        pub = dict(original, betting_day=(DAY - timedelta(days=days)).isoformat())
+        if changed and days == 3:
+            pub["selection_id"] = "22"
+        rows[0]["market_publications"].append(pub)
+    for _ in range(2):
+        result = metric(s.build(artifacts(ledger=rows), NOW, DAY), 6)
+        assert result["status"] == "NOT_MEASURED"
+        assert result["value"]["different_day_only"] == int(not changed)
+        assert result["value"]["different_selection_or_result"] == int(changed)
+        assert result["value"]["decided"] == 1
+        rows[0]["market_publications"].reverse()

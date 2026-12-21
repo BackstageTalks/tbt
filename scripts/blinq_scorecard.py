@@ -251,7 +251,7 @@ def issued_rows(ledger, end, as_of, *, window_days=ROLLING_DAYS, unscoped=None, 
 
 def accuracy(rows, invalid, section, as_of):
     counts, matches = Counter(), {}
-    conflict = False
+    day_conflicts, other_conflicts = set(), set()
     for row in rows:
         if row["section"] != section or row["market"] != "match_winner":
             continue
@@ -276,14 +276,22 @@ def accuracy(rows, invalid, section, as_of):
         key = (row["canonical"], row["market"])
         sig = (row["selection"], row["day"], correct)
         if key in matches and matches[key] != sig:
-            conflict = True
+            selection, _, outcome_correct = matches[key]
+            if (selection, outcome_correct) == (sig[0], sig[2]):
+                day_conflicts.add(key)
+            else:
+                other_conflicts.add(key)
         matches.setdefault(key, sig)
     wins = sum(v[2] for v in matches.values())
     days = len({v[1] for v in matches.values()})
     status, value = accuracy_state(wins, len(matches), days)
     value.update(counts)
     value["invalid_publications"] = invalid[section] + invalid["ledger"]
-    if conflict or value["invalid_publications"] or counts["invalid_outcome"]:
+    if day_conflicts or other_conflicts:
+        # Count each match once, even with multiple conflicting publications.
+        value["different_day_only"] = len(day_conflicts - other_conflicts)
+        value["different_selection_or_result"] = len(other_conflicts)
+    if day_conflicts or other_conflicts or value["invalid_publications"] or counts["invalid_outcome"]:
         return "NOT_MEASURED", value, ["conflicting or malformed published evidence"]
     # A missing settlement timestamp is not a decided observation. If a
     # sufficient sample exists but unverified decided outcomes remain, do not
