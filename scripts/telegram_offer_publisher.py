@@ -2,6 +2,7 @@
 import argparse, hashlib, json, math, os, re, subprocess, sys, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 from tbt.services.entitlements import _daily_rows
@@ -78,10 +79,16 @@ def due(v,now):
     return None
 def snapshot(dest):
     dest=Path(dest);dest.mkdir(parents=True,exist_ok=True)
-    for file in ("_tbt_bundle_manifest.json","daily_offer_snapshot.json"):
-        subprocess.run(["gh","release","download","tbt-predictions-v1","--repo","BackstageTalks/tbt-data","--pattern",file,"--dir",str(dest),"--clobber"],check=True)
-    m=(load(dest/"_tbt_bundle_manifest.json").get("files") or {}).get("daily_offer_snapshot.json") or {}
-    data=(dest/"daily_offer_snapshot.json").read_bytes()
+    # Resolve both assets against one release listing. A partial download
+    # must never borrow a missing file from an earlier polling attempt.
+    with TemporaryDirectory(dir=dest) as attempt:
+        subprocess.run(["gh", "release", "download", "tbt-predictions-v1",
+                        "--repo", "BackstageTalks/tbt-data",
+                        "--pattern", "_tbt_bundle_manifest.json",
+                        "--pattern", "daily_offer_snapshot.json",
+                        "--dir", attempt], check=True)
+        m = (load(Path(attempt) / "_tbt_bundle_manifest.json").get("files") or {}).get("daily_offer_snapshot.json") or {}
+        data = (Path(attempt) / "daily_offer_snapshot.json").read_bytes()
     if len(data)>12000000 or m.get("bytes")!=len(data) or hashlib.sha256(data).hexdigest()!=m.get("sha256"): raise RuntimeError("Verified snapshot digest mismatch")
     x=json.loads(data)
     if x.get("confirmed_only") is not True: raise RuntimeError("Unconfirmed offer")

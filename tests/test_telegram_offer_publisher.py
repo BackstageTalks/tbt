@@ -438,25 +438,37 @@ def test_scheduled_2330_survives_midnight_betting_day():
 
 
 def test_snapshot_checksum_guard(tmp_path, monkeypatch):
-    d = tmp_path
-    snap = offer()
-    def fake_run(args, **kwargs):
-        return None
+    import pytest
+    raw = json.dumps(offer()).encode()
+    name = "daily_offer_snapshot.json"
+    manifest = "_tbt_bundle_manifest.json"
+    files = {name: raw, manifest: json.dumps({"files": {name: {
+        "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}}}).encode()}
+    calls = []
+
+    def fake_run(args, *, check):
+        calls.append(args)
+        assert check and [args[i+1] for i, v in enumerate(args) if v == "--pattern"] == [manifest, name]
+        target = Path(args[args.index("--dir")+1])
+        for file, payload in files.items():
+            (target / file).write_bytes(payload)
+
     monkeypatch.setattr(tg.subprocess, "run", fake_run)
-    # The manifest is fetched first, then the snapshot. Fake both in advance.
-    raw = json.dumps(snap).encode()
-    (d / "daily_offer_snapshot.json").write_bytes(raw)
-    (d / "_tbt_bundle_manifest.json").write_text(json.dumps({"files": {"daily_offer_snapshot.json": {
-        "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}}}))
-    assert tg.snapshot(d)["confirmed_only"] is True
-    snap["confirmed_only"] = False
-    (d / "daily_offer_snapshot.json").write_text(json.dumps(snap))
-    try:
-        tg.snapshot(d)
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("Unconfirmed offer accepted")
+    assert tg.snapshot(tmp_path)["confirmed_only"] is True
+    assert len(calls) == 1
+    files[name] = b"x" * len(raw)
+    with pytest.raises(RuntimeError, match="digest mismatch"):
+        tg.snapshot(tmp_path)
+    files[name] = json.dumps({"confirmed_only": False}).encode()
+    files[manifest] = json.dumps({"files": {name: {
+        "sha256": hashlib.sha256(files[name]).hexdigest(), "bytes": len(files[name])}}}).encode()
+    with pytest.raises(RuntimeError, match="Unconfirmed"):
+        tg.snapshot(tmp_path)
+    for missing in (name, manifest):
+        (tmp_path / missing).write_bytes(files.pop(missing))
+        with pytest.raises(FileNotFoundError):
+            tg.snapshot(tmp_path)
+        files[missing] = (tmp_path / missing).read_bytes()
 
 
 def test_telegram_routes_free_to_single_configured_chat(monkeypatch, tmp_path):
