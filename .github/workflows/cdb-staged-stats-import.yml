@@ -301,6 +301,11 @@ jobs:
               .path == ".github/workflows/cdb-staged-stats-import.yml" and .display_title == $title
             ' >/dev/null
 
+      - name: Wait for an active writer before the Matchstat write
+        if: ${{ steps.request.outputs.mode == 'write' && env.MATCHSTAT_SOURCE == 'matchstat' }}
+        timeout-minutes: 43
+        run: python scripts/wait_for_cdb_writer_idle.py --max-seconds 2400 --interval-seconds 90
+
       - name: Acquire global canonical writer lock
         if: ${{ steps.request.outputs.mode == 'write' }}
         shell: bash
