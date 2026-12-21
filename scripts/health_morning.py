@@ -33,7 +33,7 @@ def shadow_recent(cards, now):
 def morning_findings(log, jobs, day):
     errors = set()
     offer = False
-    empty = False
+    empty = top_value_zero = False
     sections = ("top_daily_picks", "prime_picks", "value_picks", "ace_picks", "sg_picks", "doubles_picks")
     for job, msg in reports(log):
         if msg.startswith("BLINQ_SERVING_READBACK "):
@@ -43,8 +43,10 @@ def morning_findings(log, jobs, day):
                 continue
             # The last readback for today wins, including a recovery deployment.
             current = (data.get("status") == "verified" and data.get("stale") is False
-                       and isinstance(counts, dict))
-            empty = current and data.get("betting_day") == day and all(_count(counts.get(k)) and counts[k] == 0 for k in sections)
+                       and data.get("betting_day") == day and isinstance(counts, dict))
+            top_value_zero = current and all(
+                _count(counts.get(k)) and counts[k] == 0 for k in ("top_daily_picks", "value_picks"))
+            empty = current and all(_count(counts.get(k)) and counts[k] == 0 for k in sections)
             offer = current and any(_count(counts.get(k)) and counts[k] > 0
                                     for k in ("top_daily_picks", "value_picks"))
         if job == "pipeline" and msg.startswith("{") and "morning_memory_budget" in msg:
@@ -57,6 +59,8 @@ def morning_findings(log, jobs, day):
             errors.add("Komparátor")
     if empty:
         errors.add("ALARM: 0 tipov v dnešnej rannej ponuke vo všetkých sekciách")
+    elif top_value_zero:
+        errors.add("Dnešný feed je čerstvý, viditeľné TOP 0 a VALUE 0")
     elif not offer:
         errors.add("Chýba potvrdenie dnešnej ponuky TOP alebo VALUE")
     return errors

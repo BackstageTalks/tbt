@@ -60,3 +60,17 @@ def test_retry_routes_to_cache_only_and_never_redispatches_paid_refresh():
     recovery = workflow.split('elif [[ "$MODE" == deploy-current ]]; then',1)[1].split("elif",1)[0].split("else\n",1)[0]
     assert "scripts/pipeline.py" not in recovery
     assert "No complete current-day cached offer" in workflow
+
+
+def test_alarm_distinguishes_stale_zero_unknown_and_cross_market_authority():
+    day = "2026-12-21"
+    row = dict(betting_day="2026-12-20", stale=False,
+               visible_counts=dict(top_daily_picks=0, value_picks=0, prime_picks=3))
+    assert "čerstvý feed" in mr.alarm_reason(row, day)
+    row["betting_day"] = day
+    assert "TOP 0 a VALUE 0" in mr.alarm_reason(row, day)
+    row["visible_counts"]["top_daily_picks"] = False
+    assert "neúplné" in mr.alarm_reason(row, day)
+    row["visible_counts"]["top_daily_picks"] = 1
+    row["offer_authority_keys"] = {"value": ["other"]}
+    assert "potvrdenie" in mr.alarm_reason(row, day)
