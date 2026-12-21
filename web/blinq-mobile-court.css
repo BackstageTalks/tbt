@@ -19,9 +19,9 @@
     background:linear-gradient(rgba(2,18,13,.12),rgba(2,18,13,.32)),var(--blinq-mobile-court-bg,url("/assets/blinq_mobile_court.webp")) center bottom / cover no-repeat !important;
     opacity:1 !important;
   }
-  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled .site-header,
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .site-header,
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #mobileTabs {
-    background:rgba(3,23,17,.91) !important; backdrop-filter:blur(12px) !important; -webkit-backdrop-filter:blur(12px) !important; border-color:var(--bq-court-line,rgba(130,196,164,.28)) !important; box-shadow:none !important;
+    background:rgba(3,23,17,.91) !important; backdrop-filter:blur(12px) !important; -webkit-backdrop-filter:blur(12px) !important; border-color:var(--bq-court-line) !important; box-shadow:none !important;
   }
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-top {
     background:transparent !important;

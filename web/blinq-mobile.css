@@ -1283,6 +1283,11 @@ body#blinqPremium #resultsMembership{
 }
 
 @media(max-width:900px){
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled.blinq-admin .site-header.reference-topbar{
+    background:linear-gradient(180deg,#0b211b,#071815)!important;
+    border-bottom:1px solid rgba(170,215,190,.13)!important;
+    box-shadow:0 6px 22px rgba(0,0,0,.12)!important;
+  }
   /* The Admin toolbar keeps its public route shortcuts (no mobile bottom bar),
      but uses the same unboxed glass rail and vertical hit area as member pages. */
   body#blinqPremium#blinqPremium.bqm-enabled.blinq-admin .site-header.reference-topbar .header-top > .header-actions{
@@ -1301,5 +1306,16 @@ body#blinqPremium #resultsMembership{
   }
   body#blinqPremium#blinqPremium.bqm-enabled.blinq-admin .site-header.reference-topbar .header-top > .header-actions:not(:has(> #bqm-projects:not([hidden]))){
     flex-grow:4!important;
+  }
+}
+
+@media(max-width:600px){
+  /* Match the phone surface without relying on the member-only court layer. */
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled.blinq-admin .site-header.reference-topbar{
+    background:rgba(3,23,17,.91)!important;
+    backdrop-filter:blur(12px)!important;
+    -webkit-backdrop-filter:blur(12px)!important;
+    border-color:rgba(130,196,164,.28)!important;
+    box-shadow:none!important;
   }
 }
