@@ -89,3 +89,41 @@ def test_dated_telegram_recoveries_are_not_live_entrypoints():
     live = (ROOT / ".github/workflows/telegram-results.yml").read_text(encoding="utf-8")
     assert "telegram-20261103-deliver-request.json" not in live
     assert "types: [telegram-results-tick]" in live
+
+
+def test_confirmed_empty_queue_is_distinct_from_failed_barrier(monkeypatch, capsys):
+    import sys
+    import textwrap
+    from types import SimpleNamespace
+    import pytest
+
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    code = textwrap.dedent(workflow.split('if GH_TOKEN="$DATA_TOKEN" python - <<\'PY\'\n', 1)[1]
+                           .split("\n          PY\n", 1)[0])
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    groups = {}
+    publisher = SimpleNamespace(SECTIONS={"top": "top_daily_picks"},
+                                snapshot=lambda _: {}, select_groups=lambda *_: groups)
+    barrier = SimpleNamespace(verify_final_offer_snapshot=lambda *_: {},
+                              verify_live_publication_barrier=lambda *a, **k: {})
+    monkeypatch.setitem(sys.modules, "telegram_offer_publisher", publisher)
+    monkeypatch.setitem(sys.modules, "telegram_publication_barrier", barrier)
+    with pytest.raises(SystemExit) as exc:
+        exec(code, {})
+    assert exc.value.code == 1
+    output = capsys.readouterr().out
+    assert "verified_no_eligible_selections" in output and "MORNING_FINAL_SELECTIONS" not in output
+
+    groups["top"] = [{"identity": "private-fixture"}]
+    exec(code, {})
+    output = capsys.readouterr().out
+    assert "MORNING_FINAL_SELECTIONS" in output and "private-fixture" not in output
+    assert "MORNING_TELEGRAM_WAIT" not in output
+
+    def busy(*args, **kwargs):
+        raise RuntimeError("busy")
+
+    barrier.verify_live_publication_barrier = busy
+    with pytest.raises(RuntimeError, match="busy"):
+        exec(code, {})
+    assert "MORNING_TELEGRAM_WAIT" not in capsys.readouterr().out

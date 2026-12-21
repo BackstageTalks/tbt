@@ -131,7 +131,12 @@ jobs:
                     "free_top_pick":True,"include_started":False,
                     "max_per_section":0},now)
           if not selections:
-              raise RuntimeError("Final private offer has no future eligible selections")
+              # Only reached after both publication checks. Keep the intent
+              # queued in case a later confirmed correction becomes eligible.
+              print("MORNING_TELEGRAM_WAIT",json.dumps({
+                  "reason":"verified_no_eligible_selections","eligible_groups":0,
+              },sort_keys=True))
+              sys.exit(1)
           print("MORNING_FINAL_SELECTIONS",json.dumps(
               {k:len(v) for k,v in selections.items()},sort_keys=True))
           PY
@@ -139,7 +144,7 @@ jobs:
               echo "ready=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "Attempt $n: sealed final offer / idle writers not ready; waiting 60s"
+            echo "Attempt $n: delivery gate not satisfied; waiting 60s"
             sleep 60
           done
           echo "::notice::Still queued; handing off to a fresh workflow run"
