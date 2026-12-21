@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 from ..providers.budget import RequestBudgetExceeded
 from ..providers.native_winner import WinnerRejectReason, winner_markets
 from ..providers.odds_quality import odds_unavailable
-from .match_winner_quote import PROVENANCE_FIELDS, provenance, quote_time, oldest_time, newest_time
+from .match_winner_quote import PROVENANCE_FIELDS, aware_time, provenance, quote_time, oldest_time, newest_time
 from .price_integrity import (
     extreme_winner_price_inversion, post_start_winner_quote,
     unsubstantiated_high_confidence_winner,
@@ -1313,18 +1313,25 @@ def value_level_ok(card: dict[str, Any]) -> bool:
     return tier in TIERS and tier not in ("ITF-W", "doubles") and tier in allowed
 
 
+def _value_sr_enabled() -> bool:
+    return os.environ.get(ENV_VALUE_SERVE_RETURN, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _value_sr_minimum() -> float:
+    try:
+        return max(0.0, float(os.environ.get("TBT_VALUE_SERVE_RETURN_MIN", "0.06")))
+    except ValueError:
+        return 0.06
+
+
 def value_serve_return_ok(card: dict[str, Any]) -> bool:
     """Owner-gated VALUE filter (default OFF): publish only the side with the
     better pre-match serve+return quality. Missing stats never pass when ON."""
-    if str(os.environ.get(ENV_VALUE_SERVE_RETURN, "")).strip().lower() not in {"1", "true", "yes", "on"}:
+    if not _value_sr_enabled():
         return True
     edge = _number(card.get("serve_return_edge"))
-    try:
-        minimum = float(os.environ.get("TBT_VALUE_SERVE_RETURN_MIN", "0.06"))
-    except ValueError:
-        minimum = 0.06
     # CDB 2016-2026, balanced 1.70-2.20: |edge| >= 0.06 -> 56.5 % (n=356).
-    if edge is None or edge == 0 or abs(edge) < max(0.0, minimum):
+    if edge is None or edge == 0 or abs(edge) < _value_sr_minimum():
         return False
     p1 = card.get("player1") if isinstance(card.get("player1"), dict) else {}
     winner = str(card.get("winner_id") or "")
@@ -1795,6 +1802,23 @@ def select_market_sections(
     }
 
 
+def _private_sr_evidence(source: dict, generated_at: datetime) -> dict:
+    # Old snapshots and unavailable evidence must stay distinguishable from
+    # a model that explicitly emitted null before the match.
+    if "serve_return_edge" not in source:
+        return {}
+    created = aware_time(source.get("created_at"))
+    start = _prediction_time(source)
+    if not (created and start and generated_at.tzinfo and created <= generated_at < start):
+        return {}
+    edge = source["serve_return_edge"]
+    if edge is None:
+        return {"serve_return_edge": None}
+    if type(edge) not in (int, float) or not math.isfinite(edge):
+        return {}
+    return {"serve_return_edge": edge}
+
+
 def build_selection_candidate_snapshot(
     predictions: list[dict[str, Any]], *, generated_at: datetime,
     public_offer_day: str | None = None,
@@ -1838,6 +1862,7 @@ def build_selection_candidate_snapshot(
         if assigned.get(identity) == "value":
             reasons.append("assigned_to_value")
         rows.append({
+            **_private_sr_evidence(source, generated_at),
             "top_rejection_reasons": reasons,
             "event_id": str(source.get("event_id") or source.get("id") or ""),
             "scheduled_at": source.get("scheduled_at"),
@@ -1907,6 +1932,7 @@ def build_selection_candidate_snapshot(
         "generated_at": generated_at.astimezone(timezone.utc).isoformat(),
         "selection_policy": (sections.get("market_selection") or {}).get("selection_policy"),
         "selection_counts": (sections.get("market_selection") or {}).get("selection_counts"),
+        "value_serve_return": {"enabled": _value_sr_enabled(), "minimum": _number(_value_sr_minimum())},
         "sports_prediction_audit": sports_audit,
         "rows": rows,
         "scope": {

@@ -856,3 +856,28 @@ def test_primary_audit_distinguishes_unrequested_rows_from_missing_quotes():
     assert counts['eligible_candidates'] == 2 and counts['limited_out'] == 1
     assert counts['odds_requested'] == 1 and counts['missing_event_id_skipped'] == 0
     assert provider.called == [('strong', 1)]
+
+
+@pytest.mark.parametrize('mode,threshold,enabled,minimum', [
+    ('yes', '.081', True, .081), ('false', 'invalid', False, .06), ('on', '-1', True, 0.0),
+])
+def test_private_sr_capture_is_prematch_only(monkeypatch, mode, threshold, enabled, minimum):
+    monkeypatch.setenv('TBT_VALUE_SERVE_RETURN', mode)
+    monkeypatch.setenv('TBT_VALUE_SERVE_RETURN_MIN', threshold)
+    now = datetime(2026, 9, 7, 8, tzinfo=timezone.utc)
+    rows = [row(str(i), .72, 1.60, 2.50) for i in range(10)]
+    for item, edge in zip(rows, [-.095, 0, None, float('nan'), True, .10, .11, .13, .14]):
+        item['serve_return_edge'] = edge
+    rows[5]['scheduled_at'] = now.isoformat()
+    rows[6]['created_at'] = '2026-09-07T08:01:00Z'
+    rows[7]['created_at'] = None
+    rows[8]['scheduled_at'] = '2026-09-07T09:00:00'
+    rows[0].pop('betting')
+    from copy import deepcopy
+    original = deepcopy(rows)
+    snapshot = build_selection_candidate_snapshot(rows, generated_at=now)
+    assert rows == original
+    assert snapshot['value_serve_return'] == dict(enabled=enabled, minimum=minimum)
+    saved = snapshot['rows']
+    assert [r['serve_return_edge'] for r in saved[:3]] == [-.095, 0, None]
+    assert all('serve_return_edge' not in r for r in saved[3:])
