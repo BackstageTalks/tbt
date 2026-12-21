@@ -122,17 +122,26 @@ body#blinqPremium .admin-membership-link-row .btn{min-height:44px!important;font
 .admin-pick-body dd {margin:0;font-weight:600}
 @media(max-width:640px) {.admin-pick-body {grid-template-columns:minmax(0,1fr)}}
 
-/* #2019 part 2: plane drawing centred on both axes (the <g> offsets the path
-   bounding box to the 24×24 centre); quiet dark-green tile with a thin top
-   highlight and a short shadow. No glow, no animation. Links/levels unchanged. */
+/* Telegram group cards only: quiet glass tile and a folded paper plane.
+   Keep the inline silhouette as the fallback for forced colors. */
 html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel .tg-group-card .tg-group-icon{
   display:grid!important;place-items:center!important;padding:0!important;
-  background:linear-gradient(160deg,#1d5a45 0%,#123d30 55%,#0b2a21 100%)!important;
+  background:radial-gradient(ellipse at 30% 16%,rgba(145,250,201,.18),transparent 66%),linear-gradient(157deg,rgba(32,105,79,.75),rgba(8,38,28,.76))!important;
   border:1px solid rgba(98,214,165,.28)!important;color:#8ff0c8!important;
   box-shadow:inset 0 1px 0 rgba(214,255,236,.16),0 2px 4px rgba(0,0,0,.28)!important;
 }
 html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel .tg-group-card .tg-group-icon svg{
   display:block!important;margin:0!important;fill:#8ff0c8!important;filter:none!important;
+}
+@media not (forced-colors:active){
+  html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-group-icon svg{
+    width:22px!important;height:22px!important;
+    background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22top%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220.8%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%23f0fff8%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23a4f5d2%22%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%22wing%22%20x1%3D%220.08%22%20y1%3D%220.2%22%20x2%3D%220.88%22%20y2%3D%220.9%22%3E%3Cstop%20stop-color%3D%22%23c5f9e3%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%235abf96%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cpath%20fill%3D%22%23297f62%22%20d%3D%22M8.2%2012.9%2021.3%203.8%2011%2015l-1.6%203.5z%22%2F%3E%3Cpath%20fill%3D%22%2364c29e%22%20d%3D%22m9.4%2018.5%201.6-3.5%202.8%201.1z%22%2F%3E%3Cpath%20fill%3D%22url(%23top)%22%20d%3D%22M2.5%2010.55%2021.3%203.8%208.2%2012.9l-5.7-1.2a.6.6%200%200%201%200-1.15Z%22%2F%3E%3Cpath%20fill%3D%22url(%23wing)%22%20d%3D%22M21.3%203.8%2018%2019.23a.65.65%200%200%201-1.06.37L11%2015Z%22%2F%3E%3Cpath%20d%3D%22m8.2%2012.9%2013.1-9.1L11%2015%22%20fill%3D%22none%22%20stroke%3D%22%23f0fff8%22%20stroke-opacity%3D%22.42%22%20stroke-width%3D%22.58%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E") center/contain no-repeat;
+    filter:drop-shadow(0 1px 1px rgba(2,20,14,.60))!important;
+  }
+  html body#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-group-icon .tg-plane{
+    visibility:hidden;
+  }
 }
 
 /* Ponuka – súťaže a virtuálne výsledky */
