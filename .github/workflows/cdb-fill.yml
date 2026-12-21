@@ -28,6 +28,8 @@ jobs:
     timeout-minutes: 120
     env:
       PYTHONPATH: api:scripts
+      # Live progress: a cancelled run otherwise loses its buffered log (21 Dec).
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -108,6 +110,8 @@ jobs:
     timeout-minutes: 360
     env:
       PYTHONPATH: api:scripts
+      # Live progress: a cancelled run otherwise loses its buffered log (21 Dec).
+      PYTHONUNBUFFERED: "1"
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: BackstageTalks/tbt-data
       BLINQ_CDB_FILL_AUTO: '1'
