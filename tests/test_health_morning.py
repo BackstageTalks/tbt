@@ -47,13 +47,25 @@ def _run_line(message, job="pipeline"):
     return f"{job}\tstep\t2026-12-10T03:00:00Z {message}"
 
 
+def test_prepared_target_is_not_served_day():
+    day = "2026-12-21"
+    data = dict(target_offer_day=day, betting_day="2026-12-20", status="verified",
+                stale=False, visible_counts={"top_daily_picks": 1})
+    def findings():
+        line = _run_line("BLINQ_SERVING_READBACK " + json.dumps(data), "deploy")
+        return health.morning_findings(line, [], day)
+    assert any("Chýba potvrdenie" in e for e in findings())
+    data.update(betting_day=day, visible_counts=dict(top_daily_picks=0, value_picks=0, prime_picks=3))
+    assert any("TOP 0 a VALUE 0" in e for e in findings())
+
+
 def test_recovery_readback_uses_same_parent_and_keeps_refresh_diagnostics():
     runs = [
         {"databaseId": 2, "displayTitle": "BlinQ morning refresh 10", "status": "completed"},
         {"databaseId": 1, "displayTitle": "BlinQ morning refresh 10", "status": "completed"},
         {"databaseId": 0, "displayTitle": "BlinQ morning refresh 9", "status": "completed"},
     ]
-    offer = {"target_offer_day": "2026-12-10", "status": "verified",
+    offer = {"betting_day": "2026-12-10", "target_offer_day": "2026-12-10", "status": "verified",
              "stale": False, "visible_counts": {"top_daily_picks": 4}}
     logs = {
         1: "\n".join([_run_line("  MODE: refresh"),

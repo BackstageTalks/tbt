@@ -8,11 +8,25 @@ from urllib.request import Request, urlopen
 ZONE = ZoneInfo("Europe/Bratislava")
 
 
-def visible_offer(readback, day):
-    counts = readback.get("visible_counts") or {}
-    return (readback.get("betting_day") == day and readback.get("stale") is False
-            and any(type(counts.get(k)) is int and counts[k] > 0
-                    for k in ("top_daily_picks", "value_picks")))
+def alarm_reason(readback, day):
+    if readback.get("betting_day") != day or readback.get("stale") is not False:
+        return "chýba čerstvý feed pre dnešný deň"
+    counts = readback.get("visible_counts")
+    markets = (("top_daily_picks", "top"), ("value_picks", "value"))
+    if not isinstance(counts, dict) or not all(
+        type(counts.get(k)) is int and counts[k] >= 0 for k, _ in markets
+    ):
+        return "neúplné počty TOP a VALUE v dnešnom feede"
+    if not any(counts[k] for k, _ in markets):
+        return "dnešný feed je čerstvý, viditeľné TOP 0 a VALUE 0"
+    authority = readback.get("offer_authority_keys") or {}
+    for key, section in markets:
+        keys = authority.get(section)
+        if counts[key] and isinstance(keys, list) and any(
+            isinstance(item, str) and item.strip() for item in keys
+        ):
+            return None
+    return "chýba potvrdenie vydania pre viditeľnú sekciu TOP alebo VALUE"
 
 
 def alarm():
@@ -22,10 +36,9 @@ def alarm():
                       headers={"X-Blinq-Worker-Token": os.environ["WORKER_TOKEN"], "Cache-Control": "no-cache"})
         with urlopen(req, timeout=15) as result:
             readback = json.load(result)
-            authority = readback.get('offer_authority_keys') or {}
-            if visible_offer(readback, day) and any(authority.get(k) for k in ('top', 'value')):
+            reason = alarm_reason(readback, day)
+            if reason is None:
                 return
-        reason = "chýba aktuálny publikovaný TOP alebo Value tip"
     except (OSError, ValueError, TypeError, AttributeError):
         reason = "publikovaný feed sa nepodarilo overiť"
     # Alarm = failed workflow run. GitHub e-mails the owner about failed
