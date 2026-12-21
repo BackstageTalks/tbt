@@ -8,6 +8,7 @@
 
 ## Verification
 - Chromium on the component fixture at 390 and 1440 CSS pixels: no horizontal overflow; paper-plane background selected; forced-colors mode retained the original silhouette; category opened from the keyboard and flipped the chevron; native surface selection still worked.
+- Mobile Filtre header in Chromium at 320, 390, 600 and 900 CSS px: both short and long scope labels kept the icon 14 px from the trailing edge, with ≥8 px text clearance and <0.02 px center offset. Enter expands and flips the glyph; no overflow. At 901 and 1440 CSS px the mobile header remains hidden. Before/after close-up at 390 CSS px is in evidence.
 - Static checks: both SVGs parsed, CSS revisions changed, the application JS blob was untouched, and the Content Security Policy permits embedded image data.
 - [Before and after evidence](../../docs/evidence/2026-12-21-telegram-results/) uses synthetic data. Production, member entitlement and physical Android were not tested.
 
