@@ -169,9 +169,14 @@ def public_odds_report(report):
     from tbt.providers.native_winner import WinnerRejectReason
 
     report = report or {}
-    counts = public_counts(report, ("candidates", "eligible_candidates", "odds_requested",
+    counts = public_counts(report, ("input_rows", "indexed_rows", "outside_window_or_unscheduled",
+                                    "started_predictions_skipped", "limited_out", "missing_event_id_skipped",
+                                    "candidates", "eligible_candidates", "odds_requested",
                                     "odds_available", "odds_unavailable", "errors",
                                     "provider_call_attempts", "cache_hits", "skipped_budget"))
+    gate = "ineligible_standard_first_failure"
+    if gate in report:
+        counts[gate] = public_counts(report[gate], ("probability", "depth", "surface"))
     counts["primary_winner_reject_reasons"] = public_counts(
         report.get("primary_winner_reject_reasons"), [reason.value for reason in WinnerRejectReason])
     return counts
