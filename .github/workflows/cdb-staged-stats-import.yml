@@ -306,7 +306,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python scripts/cdb_global_writer_lock.py acquire --wait-seconds 1200
+          # Daytime prediction refreshes hold the same lock; a reviewed batch waits up to 1 h.
+          python scripts/cdb_global_writer_lock.py acquire --wait-seconds 3600
           if [[ "${{ steps.request.outputs.itf }}" == true ]]; then
             python scripts/itf_staging_auto.py window
           fi
