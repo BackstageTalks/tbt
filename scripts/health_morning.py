@@ -30,6 +30,49 @@ def shadow_recent(cards, now):
                for card in cards.values() if card.get("frozen_at"))
 
 
+def sg_freezes(cards, now):
+    """Count market captures by local freeze day, independently of base cards."""
+    zone = ZoneInfo("Europe/Bratislava")
+    today = now.astimezone(zone).date()
+    days = {(today - timedelta(days=n)).isoformat(): {"sets": 0, "games": 0}
+            for n in range(7, 0, -1)}
+    for card in cards.values():
+        evidence = card.get("sg_shadow", {})
+        if not isinstance(evidence, dict):
+            raise ValueError("Invalid SG evidence")
+        for market in ("sets", "games"):
+            if market not in evidence:
+                continue
+            row = evidence[market]
+            if row["market"] != market:
+                raise ValueError("Inconsistent SG market")
+            frozen = datetime.fromisoformat(row["frozen_at"])
+            start = datetime.fromisoformat(card["scheduled_at"])
+            if frozen.tzinfo is None or start.tzinfo is None:
+                raise ValueError("Missing SG timezone")
+            day = frozen.astimezone(zone).date().isoformat()
+            if day in days and frozen < start:
+                days[day][market] += 1
+    return days
+
+
+def shadow_findings(now):
+    try:
+        cards, etag = read_blob(_url("READ"))
+        if not etag:  # read_blob returns ({}, None) on 404.
+            raise ValueError("No stored snapshot")
+        daily = sg_freezes(cards, now)
+        recent = shadow_recent(cards, now)
+    except Exception:
+        # Never log signed URLs or turn an unreadable snapshot into zero counts.
+        print('BLINQ_SG_READBACK {"status":"unavailable"}')
+        return {"SG shadow sa nepodarilo načítať"}
+    print("BLINQ_SG_READBACK " + json.dumps({"status": "read", "daily": daily}))
+    if not recent:
+        return {"SG shadow: za posledných 26 hodín nie je uložený žiadny zápas"}
+    return set()
+
+
 def morning_findings(log, jobs, day):
     errors = set()
     offer = False
@@ -139,14 +182,7 @@ def collect(now):
         return json.loads(gh("run", "view", rid, "--json", "jobs"))["jobs"]
 
     errors = morning_group_findings(runs("data.yml", today), fetch_log, fetch_jobs, today)
-    try:
-        cards, _ = read_blob(_url("READ"))
-        # The daytime refresh (08-10) freezes these, after this 07:00 audit.
-        if not shadow_recent(cards, now):
-            errors.add("SG shadow: za posledných 26 hodín nie je uložený žiadny zápas")
-    except Exception:
-        # Keep the independent Match Status audit even when storage is unavailable.
-        errors.add("SG shadow sa nepodarilo načítať")
+    errors.update(shadow_findings(now))
     candidates = frozen = ticks = 0
     coverage = None
     for run in runs("match-status.yml", after):
