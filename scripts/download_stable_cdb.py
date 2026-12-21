@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import shutil
+import time
 from pathlib import Path
 
 from _bootstrap import ROOT  # noqa: F401
@@ -83,6 +84,33 @@ def download_stable(repository: str, tag: str, destination: Path, attempts: int 
     raise AssertionError("Unreachable")
 
 
+RATE_LIMIT_WAITS = 3
+RATE_LIMIT_SLEEP = 600   # GitHub resets the hourly token budget; 3 x 10 min covers it
+
+
+def _rate_limited(exc: BaseException) -> bool:
+    text = " ".join(str(e) for e in (exc, exc.__cause__) if e).lower()
+    return "rate limit" in text
+
+
+def download_with_rate_limit_wait(*args, waits=RATE_LIMIT_WAITS, sleep=time.sleep, **kwargs) -> dict:
+    """Shared GitHub token can run dry (75 workflows use it). Wait, don't fail.
+
+    Only a rate-limit error is waited out; every integrity failure still
+    aborts at once. Nothing is written remotely in either case.
+    """
+    for wait in range(waits + 1):
+        try:
+            report = download_stable(*args, **kwargs)
+            return {**report, "rate_limit_waits": wait}
+        except RuntimeError as exc:
+            if not _rate_limited(exc) or wait == waits:
+                raise
+            print(f"GitHub API rate limit; waiting {RATE_LIMIT_SLEEP}s ({wait + 1}/{waits})", flush=True)
+            sleep(RATE_LIMIT_SLEEP)
+    raise AssertionError("Unreachable")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--repository", required=True)
@@ -90,8 +118,10 @@ def main():
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--report", required=True, type=Path)
     p.add_argument("--optional-asset", action="append", default=[])
+    p.add_argument("--rate-limit-waits", type=int, default=0, choices=range(0, RATE_LIMIT_WAITS + 1),
+                   help="opt-in: wait up to N x 10 min for GitHub's hourly reset (daily batch jobs only)")
     args = p.parse_args()
-    report = download_stable(args.repository, args.tag, args.out, optional_assets=tuple(args.optional_asset))
+    report = download_with_rate_limit_wait(args.repository, args.tag, args.out, waits=args.rate_limit_waits, optional_assets=tuple(args.optional_asset))
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))

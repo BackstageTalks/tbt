@@ -102,7 +102,7 @@ jobs:
             gh release download "$tag" -R "$CDB_REPO" -p 'past-*.json' -D work/pool --skip-existing 2>/dev/null || true
           done
           python scripts/download_stable_cdb.py --repository "$CDB_REPO" \
-            --out work/history --report work/source-snapshot.json
+            --out work/history --report work/source-snapshot.json --rate-limit-waits 3
       - name: Collect (private raw, public aggregates only)
         env:
           IN_STRATEGY: ${{ inputs.strategy }}
@@ -167,7 +167,7 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main' && inputs.mode == 'build'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 65  # includes up to 3 x 10 min GitHub rate-limit waits
     env:
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       CDB_REPO: BackstageTalks/tbt-data
@@ -194,7 +194,7 @@ jobs:
       - name: Download one coherent checksum-verified canonical snapshot
         run: |
           python scripts/download_stable_cdb.py --repository "$CDB_REPO" \
-            --out work/history --report work/source-snapshot.json
+            --out work/history --report work/source-snapshot.json --rate-limit-waits 3
       - name: Pair and validate (NULL-only, every captured season, aggregates only)
         run: |
           set -euo pipefail
