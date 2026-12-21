@@ -42,3 +42,8 @@ def test_default_cli_does_not_wait_and_matchstat_build_opts_in():
     assert "default=0" in inspect.getsource(d.main)
     wf = (Path(__file__).resolve().parents[1] / ".github/workflows/matchstat-bulk-collect.yml").read_text()
     assert "--rate-limit-waits 3" in wf
+
+
+def test_reviewed_import_waits_an_hour_for_the_writer_lock():
+    wf = (Path(__file__).resolve().parents[1] / ".github/workflows/cdb-staged-stats-import.yml").read_text()
+    assert "acquire --wait-seconds 3600" in wf and "--wait-seconds 1200" not in wf
