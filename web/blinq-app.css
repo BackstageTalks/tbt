@@ -12084,3 +12084,12 @@ body#blinqPremium #authSubmit[data-busy="1"]{background:#0d3a30!important;border
 body#blinqPremium #authMessage[data-tone="success"]{color:#8ff0c8!important}
 body#blinqPremium #authMessage[data-tone="info"]{color:#b7cbc4!important}
 @media(prefers-reduced-motion:reduce){.auth-ring{animation-duration:2.4s}}
+
+/* Results filters and KPI captions should stay legible on the glass surface. */
+body#blinqPremium.blinq-route[data-current-route="results"] #routePanel .results-filter-field > span:first-child,
+body#blinqPremium.blinq-route[data-current-route="results"] #routePanel .metric-cards .metric-card > :is(small,span){
+  font-size:11px!important;
+  line-height:1.35!important;
+  color:#aec8bc!important;
+  overflow-wrap:anywhere;
+}

@@ -1369,6 +1369,23 @@
     const ci=membershipHierarchy.indexOf(current),ri=membershipHierarchy.indexOf(required);
     return ci>=0&&ri>=0&&ci>=ri;
   }
+  function telegramGroupDescription(description,minPlan){
+    const raw=String(description||'');
+    const known=raw.trim();
+    // Translate only the two shipped legacy descriptions at display time.
+    // Saved operator copy and the plan that gates the link are not changed.
+    if(known==='komunitná skupina s FREE'){
+      return minPlan==='rookie'
+        ? lcopy(`Community group for ${publicPlanLabel(minPlan)} members`,`Komunitná skupina pre členov ${publicPlanLabel(minPlan)}`,`Komunitní skupina pro členy ${publicPlanLabel(minPlan)}`)
+        : lcopy('BlinQ community group','Komunitná skupina BlinQ','Komunitní skupina BlinQ');
+    }
+    if(known==='prémiová skupina pre ELITE členov BlinQ komunity'){
+      return minPlan==='elite'
+        ? lcopy(`Premium group for ${publicPlanLabel(minPlan)} members`,`Prémiová skupina pre členov ${publicPlanLabel(minPlan)}`,`Prémiová skupina pro členy ${publicPlanLabel(minPlan)}`)
+        : lcopy('BlinQ premium group','Prémiová skupina BlinQ','Prémiová skupina BlinQ');
+    }
+    return publicText(raw);
+  }
   function renderTelegramGroupsPanel(){
     const host=$('telegramGroupsPanel');if(!host)return;
     const cfg=state.ui?.telegram_groups||{},groups=Array.isArray(cfg.groups)?cfg.groups.filter(row=>row&&row.enabled!==false):[];
@@ -1376,7 +1393,7 @@
     const cards=groups.map((group,index)=>{
       const minPlan=membershipHierarchy.includes(String(group.min_plan||'rookie').toLowerCase())?String(group.min_plan).toLowerCase():'rookie';
       const allowed=telegramPlanAllowed(minPlan),url=safeExternalUrl(group.url||'');
-      const title=publicText(String(group.title||`Telegram ${index+1}`)),description=publicText(String(group.description||'')),cta=publicText(String(group.cta||'Otvoriť Telegram'));
+      const title=publicText(String(group.title||`Telegram ${index+1}`)),description=telegramGroupDescription(group.description,minPlan),cta=publicText(String(group.cta||'Otvoriť Telegram'));
       const accessBadge=String(upgradePlanLabel(minPlan)||minPlan).replace(/^BlinQ\s+/i,'').toUpperCase();
       const defaultBadge=minPlan==='rookie'?'KOMUNITA':accessBadge;
       const badge=publicText(Object.prototype.hasOwnProperty.call(group,'badge')?String(group.badge||'').trim():defaultBadge);
@@ -9876,6 +9893,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const cardCount=$('resultsSeeAllCardCount');if(cardCount)cardCount.textContent=progressText;
   }
 
+  function resultNoOddsLabel(){
+    return ({
+      sk:'Bez dostupných kurzov',cz:'Bez dostupných kurzů',en:'No odds available',
+      de:'Keine Quoten verfügbar',pl:'Brak dostępnych kursów',hu:'Nincsenek elérhető oddsok'
+    })[locale]||'No odds available';
+  }
   function resultsSummary(){
     const filters=state.resultsFilters||{},rows=filteredResults(filters),category=filters.category||'all',m=localResultMetrics(rows,category,filters);
     const membership=selectedResultsMembership(filters);
@@ -9902,7 +9925,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return metricCards([
       [publicText('Record'),missingMemberRules?'—':`${m.wins}-${m.losses}-${m.voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
       [publicText('Hit rate'),m.hit==null?'—':pct(m.hit),lcopy('filtered settled sample','filtrovaná vyhodnotená vzorka','filtrovaný vyhodnocený vzorek')],
-      [publicText('Avg Odds'),m.avgOdds==null?'—':m.avgOdds.toFixed(2),m.oddsSample?lcopy(`${m.oddsSample} picks with displayed odds`,`${m.oddsSample} predikcií s kurzom`,`${m.oddsSample} predikcí s kurzem`):publicText('no odds')],
+      [publicText('Avg Odds'),m.avgOdds==null?'—':m.avgOdds.toFixed(2),m.oddsSample?lcopy(`${m.oddsSample} picks with displayed odds`,`${m.oddsSample} predikcií s kurzom`,`${m.oddsSample} predikcí s kurzem`):resultNoOddsLabel()],
       ['ROI',m.roi==null?'—':pct(m.roi),lcopy('1u per settled pick with an accepted quote','1u na každý vyhodnotený tip s platným kurzom','1u na každý vyhodnocený tip s platným kurzem')],
       [publicText('Units'),m.unitSample?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
       [publicText('Sample'),sampleValue,sampleNote],
