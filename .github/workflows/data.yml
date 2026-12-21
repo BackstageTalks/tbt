@@ -1509,6 +1509,22 @@ jobs:
           path: ${{ runner.temp }}/morning-confirmed.sha256
           retention-days: 2
 
+      - name: Identify confirmed intraday generation
+        id: intraday_receipt
+        if: (!inputs.morning_refresh && inputs.morning_parent_run_id == '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        continue-on-error: true
+        run: |
+          sha256sum api/data/feed.json | cut -d' ' -f1 > "$RUNNER_TEMP/intraday-confirmed.sha256"
+          echo "sha=$(cat "$RUNNER_TEMP/intraday-confirmed.sha256")" >> "$GITHUB_OUTPUT"
+      - name: Record intraday feed digest for the deadline watchdog
+        if: steps.intraday_receipt.outputs.sha != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: intraday-confirmed-${{ steps.intraday_receipt.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/intraday-confirmed.sha256
+          retention-days: 2
+
       - name: Capture market immediately after publication
         # The zero-provider handoff only republishes an existing candidate.
         # Never dispatch optional PropLine/odds CLV jobs from that rescue.
