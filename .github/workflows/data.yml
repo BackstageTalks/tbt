@@ -1216,7 +1216,8 @@ jobs:
     needs: pipeline
     if: ${{ always() && needs.pipeline.result != 'success' && needs.pipeline.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Allow one GitHub core quota reset plus checkout and verification.
+    timeout-minutes: 70
     permissions:
       contents: read
     env:
