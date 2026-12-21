@@ -35,6 +35,7 @@ def test_added_after_morning(issued, added):
 
 def test_badge_is_grey_and_translated():
     assert "lcopy('ADDED','DOPLNENÉ','DOPLNĚNO')" in APP
+    assert ".hub-mobile-started.is-added" in (ROOT / "web/blinq-mobile-unified-cards.css").read_text(encoding="utf-8")
     assert ".hub-offer-status.is-added" in (ROOT / "web/blinq-app.css").read_text(encoding="utf-8")
     for lang in ("de", "hu", "pl"):
-        assert "DOPLNENÉ" in json.loads((ROOT / f"web/locales/{lang}.json").read_text(encoding="utf-8"))
+        assert "ADDED" in json.loads((ROOT / f"web/locales/{lang}.json").read_text(encoding="utf-8"))
