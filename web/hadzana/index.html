@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#031314">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="BlinQ Hádzaná: pripravované predikcie výsledkov a počtu gólov.">
+  <title>Hádzaná · BlinQ</title>
+  <link rel="icon" href="/assets/blinq_favi.png?v=racket-b" type="image/png">
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #031314;
+      --panel: #0b2223;
+      --panel-hover: #123333;
+      --text: #ebf7f5;
+      --muted: #abc2be;
+      --accent: #60efc5;
+      --border: #2a514c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font: 1rem/1.5 system-ui, sans-serif;
+      color: var(--text);
+      background: radial-gradient(ellipse at 86% 0, #123f38, transparent 38rem), var(--background);
+    }
+    a { color: inherit; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .shell { width: min(68rem, 100% - 2rem); margin-inline: auto; }
+    .header { border-bottom: 1px solid var(--border); }
+    .header .shell {
+      min-height: 4rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: .5rem 1rem;
+      padding-block: .5rem;
+    }
+    .brand { font-size: 1.38rem; font-weight: 780; letter-spacing: -.05em; text-decoration: none; }
+    .brand span { color: var(--accent); }
+    .return, .markets a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+    .return { color: var(--muted); text-underline-offset: .2em; }
+    .hero { padding-block: clamp(2.5rem, 8vw, 5rem) 2rem; }
+    .label { font-size: .79rem; letter-spacing: .11em; font-weight: 750; color: var(--accent); text-transform: uppercase; }
+    h1 { font-size: clamp(2.65rem, 9vw, 5rem); letter-spacing: -.06em; line-height: 1.04; margin: .4rem 0 .7rem; }
+    h2 { font-size: clamp(1.38rem, 4vw, 1.75rem); margin: .65rem 0 .35rem; }
+    p { margin: 0; }
+    .muted { color: var(--muted); }
+    .markets { display: flex; flex-wrap: wrap; gap: .55rem; margin-block: 0 1rem; }
+    .markets a {
+      border: 1px solid var(--border);
+      border-radius: .55rem;
+      background: var(--panel);
+      padding-inline: .85rem;
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 680;
+    }
+    .markets a:hover { background: var(--panel-hover); }
+    .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      background: var(--panel);
+      scroll-margin-top: 1rem;
+      padding: clamp(1rem, 4vw, 1.65rem);
+    }
+    .card:target { border-color: var(--accent); }
+    .status { padding-top: 1rem; margin-top: 1rem; border-top: 1px solid var(--border); }
+    .status strong { display: block; margin-bottom: .2rem; }
+    footer { margin-block: 2rem; font-size: .89rem; }
+    @media (max-width: 40rem) { .cards { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="shell">
+      <a class="brand" href="/" aria-label="BlinQ, úvodná stránka">Blin<span>Q</span></a>
+      <a class="return" href="/#predictions">Späť na tenis</a>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="hero">
+      <p class="label">Pilot · Nemecká Bundesliga</p>
+      <h1>Hádzaná</h1>
+      <p class="muted">Predzápasové predikcie výsledku a celkového počtu gólov.</p>
+    </div>
+    <nav class="markets" aria-label="Sekcie hádzanej">
+      <a href="#top">TOP</a>
+      <a href="#goly-ou">Góly O/U</a>
+    </nav>
+    <div class="cards">
+      <section id="top" class="card" aria-labelledby="top-title">
+        <p class="label">Výsledok · 1X2</p>
+        <h2 id="top-title">TOP predikcie</h2>
+        <p class="muted">Výhra domácich, remíza alebo výhra hostí.</p>
+        <div class="status">
+          <strong>Zatiaľ bez predikcií</strong>
+          <p class="muted">Na zverejnenie treba overený model vrátane remíz a predzápasové kurzy.</p>
+        </div>
+      </section>
+      <section id="goly-ou" class="card" aria-labelledby="totals-title">
+        <p class="label">Súčet · Over/Under</p>
+        <h2 id="totals-title">Góly O/U</h2>
+        <p class="muted">Viac alebo menej gólov oboch tímov oproti stanovenej hranici.</p>
+        <div class="status">
+          <strong>Zatiaľ bez predikcií</strong>
+          <p class="muted">Na zverejnenie treba overený model gólov, hranicu a predzápasové kurzy pre obe strany.</p>
+        </div>
+      </section>
+    </div>
+    <footer class="muted">BlinQ · follow the data</footer>
+  </main>
+</body>
+</html>
