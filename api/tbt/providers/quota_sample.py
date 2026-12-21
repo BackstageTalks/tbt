@@ -109,7 +109,6 @@ def stage_gain(report):
 
 
 def publish():
-    import httpx
     data = {}
     for pool in POOLS:
         path = Path(os.environ["RUNNER_TEMP"]) / ("quota-" + pool + ".json")
@@ -128,13 +127,16 @@ def publish():
     if gain.exists():
         data["gain"] = json.loads(gain.read_text())
     if data:
+        import httpx
         httpx.post("https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/quota-samples",
                    headers={"X-Blinq-Worker-Token": os.environ["QUOTA_TOKEN"]},
                    json=data, timeout=8).raise_for_status()
+    else:
+        print("Private quota snapshot skipped (no observations)")
 
 
 if __name__ == "__main__":
     try:
         publish()
-    except Exception:
-        raise SystemExit("Private quota snapshot unavailable") from None
+    except Exception as exc:
+        raise SystemExit(f"Private quota snapshot unavailable ({type(exc).__name__})") from None
