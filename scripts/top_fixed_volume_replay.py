@@ -101,7 +101,7 @@ def publication_audit(ledger, through, settle_through, first=FIRST):
             day = str(pub.get("betting_day") or "")
             if not first <= day <= through or pub.get("section") != "top_daily":
                 continue
-            if pub.get("market") != "match_winner":
+            if pub.get("market") != "match_winner" or pub.get("publication_status") != "published":
                 continue
             key = pub.get("publication_key")
             if not key or key in seen:
