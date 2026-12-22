@@ -3693,7 +3693,7 @@
     return {items:items.slice(0,limit),locked:Math.max(0,items.length-limit)+(Number(ttCache?.locked)||0)};
   }
   // Every bookmaker holding a price for the pick. One bookmaker: its price; more: the mean.
-  const TT_BOOK_COLORS={'Niké SK':'#ff922b','Tipsport SK':'#459dff','Fortuna SK':'#ffda35'};
+  const TT_BOOK_COLORS={'Niké SK':'#ff922b','Tipsport SK':'#459dff','Tipsport':'#459dff','Fortuna SK':'#ffda35'};
   function ttBooks(p){
     const rows=Array.isArray(p.books)&&p.books.length?p.books:[{book:p.book,price:p.price}];
     const order=Object.keys(TT_BOOK_COLORS);
