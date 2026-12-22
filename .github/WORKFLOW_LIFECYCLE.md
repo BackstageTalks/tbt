@@ -131,4 +131,6 @@ Definitions stay in Git at 86a995736ff8eeec46d5a32410ed74ef9461eef0.
 - `nightly-data-maintenance.yml` with its request file: last real run 1 October; every scheduled run was skipped. `data.yml`, `environment-enrichment.yml` and the preflight still run its scripts, which stay. Nothing reads its `derived/nightly` output.
 - `cdb-drive-inbox-after-training.yml`: opt-in retry, off since 5 November. `match-status.yml` still starts the guarded Drive import twice a day.
 
+- `propline-nightly-closeout.yml` with its collector: on 22 December the evening board of the snapshots held all 1,494 quotes of its extra markets. Archives in `tbt-data/research/propline_closeout` stay. Its storage helpers live in `propline_archive.py`.
+
 `telegram-offer.yml` stays: it alone delivers the Admin button for a one-off send. Only its idle GitHub schedule was removed.

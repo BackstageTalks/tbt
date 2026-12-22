@@ -25,7 +25,7 @@ from datetime import timedelta
 
 import httpx
 
-import propline_nightly_closeout as n
+import propline_archive as n
 from odds_snapshot import ACCOUNT_STOPS, hourly_supplemental_keys
 
 ROOT = "research/propline-odds-snapshots"
@@ -34,7 +34,7 @@ ROOT = "research/propline-odds-snapshots"
 MARKETS = ("h2h", "player_aces", "player_double_faults", "total_aces",
            "total_games", "total_sets", "totals")
 # Once an evening, the same request also asks for the markets that only the
-# nightly closeout archived. They are kept apart, so hourly readers see no change.
+# former nightly closeout archived. They are kept apart, so hourly readers see no change.
 EVENING_MARKETS = ("spreads", "player_games_won", "total_tiebreaks", "player_break_points_won")
 EVENING_FROM = (22, 15)  # UTC
 INTERVAL = 120

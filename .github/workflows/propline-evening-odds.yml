@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: propline-nightly-closeout
+  group: propline-evening-odds
   cancel-in-progress: false
 
 jobs:
