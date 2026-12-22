@@ -3661,8 +3661,8 @@
     const match=dailyHubMatch({player1_name:p.players[0],player2_name:p.players[1],pick:player});
     const color=({'Niké SK':'#ff922b','Fortuna SK':'#ffda35','Tipsport SK':'#459dff'})[p.book]||'#91aba1';
     const odds='<span class="hub-number-stack"><strong><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:'+color+'"></span>'+Number(p.price).toFixed(2)+'</strong><small>'+escapeHtml(lcopy('Odds','Kurz','Kurz'))+'</small></span>';
-    const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>'+tournament+'</b><small><span>'+flagIconHtml('PL',true)+' POL</span><span>'+escapeHtml(lcopy('Test','Test','Test'))+'</span></small></span></span>';
-    const tag=p.group===3?'TT · TOP 3':'TT · TOP 5';
+    const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>'+tournament+'</b><small><span>'+flagIconHtml('PL',true)+' POL</span></small></span></span>';
+    const tag='TT · TOP';
     const score=p.score?p.score.join(' : '):lcopy('Detail','Detail','Detail');
     const cells=[index+1,timeDateHtml(p.start),league,match,hubPredictionHtml('tt',player,tag),odds,hubConfidenceHtml(p.probability),'<button type="button" class="hub-detail" data-tt-detail="'+p.rank+'"><span>'+escapeHtml(score)+'</span></button>'];
     const classes=['rank','time','tournament-cell','match-cell','pick','odds hub-number-cell','confidence-cell','action-cell'];
@@ -3674,7 +3674,7 @@
     box.style.cssText='max-width:min(400px,90vw);border:1px solid #296554;background:#08241f;color:#f2fffc;border-radius:18px;padding:24px';
     const outcome=p.score?p.score.join(' : '):lcopy('Pending','Čaká na výsledok','Čeká na výsledek');
     box.innerHTML='<form method="dialog"><button class="hub-detail" style="float:right" aria-label="Close">✕</button></form>';
-    for(const text of ['TT Elite Series · '+fmtTime(p.start),p.players.join(' – '),'TT · TOP '+(rank<=3?'3 / TOP 5':'5')+' · '+p.players[p.side]+' · '+(100*p.probability).toFixed(1)+'%',p.price.toFixed(2)+' · Pulse '+fmtTime(p.observed),outcome]){
+    for(const text of ['TT Elite Series · '+fmtTime(p.start),p.players.join(' – '),'TT · TOP · '+p.players[p.side]+' · '+(100*p.probability).toFixed(1)+'%',p.price.toFixed(2)+' · Pulse '+fmtTime(p.observed),outcome]){
       const line=document.createElement('p');line.textContent=text;box.append(line);
     }
     document.body.append(box);box.onclose=()=>box.remove();box.showModal();
@@ -3689,8 +3689,7 @@
         .catch(()=>{ttCache=null;ttUntil=Date.now()+15000;})
         .finally(()=>{ttPending=false;if(ttSelected&&state.route==='predictions')renderTT();});
     }
-    const board=ttCache?.items||[];
-    const items=[...board.filter(p=>p.rank<=3).map(p=>({...p,group:3})),...board.map(p=>({...p,group:5}))];
+    const items=ttCache?.items||[];
     body.innerHTML=items.map(ttRow).join('');
     empty.hidden=items.length>0;
     empty.textContent=ttPending?lcopy('Loading TT…','Načítavam TT…','Načítám TT…'):ttCache?lcopy('No TT picks today yet.','Dnes zatiaľ nemáme TT tipy.','Dnes zatím nemáme TT tipy.'):lcopy('TT unavailable.','TT sa nepodarilo načítať.','TT se nepodařilo načíst.');
