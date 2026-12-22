@@ -41,6 +41,7 @@ const state = {
 };
 const ctx = {state,escapeHtml};
 vm.createContext(ctx);
+vm.runInContext(src.match(/^  function fmtStamp\(.*$/m)[0],ctx);
 const start = src.indexOf('  function renderAdminCalibration(){');
 const end = src.indexOf('  function adminTestFilter(){',start);
 assert(start>0 && end>start, 'Admin calibration renderer not found');
