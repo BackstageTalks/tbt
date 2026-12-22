@@ -76,3 +76,39 @@ def test_baseline_absence_withdraws_and_book_choice_uses_prestart_points():
     row = {"player1": {"id": "a", "name": "Ana Kos"}, "player2": {"id": "b", "name": "Eva Mala"},
            "winner_id": "a", "scheduled_at": "2026-12-14T12:00:00+00:00"}
     assert movement_for(row, ev["1"])["bookmaker"] == "bet365"
+
+
+def test_snapshots_come_from_one_git_fetch_and_fall_back_to_rest(monkeypatch, tmp_path):
+    import gzip
+    import json
+    import subprocess
+    from tbt.services import propline_movement as pm
+
+    source = tmp_path / "source"
+    day = source / pm.ROOT / "2026-12-22"
+    day.mkdir(parents=True)
+    (day / "10-1.json.gz").write_bytes(gzip.compress(json.dumps({"started_at_utc": "a"}).encode()))
+    old = source / pm.ROOT / "2026-12-01"
+    old.mkdir()
+    (old / "10-1.json.gz").write_bytes(gzip.compress(b'{"started_at_utc": "old"}'))
+    for args in (["init", "-q"], ["config", "uploadpack.allowFilter", "true"], ["add", "."],
+                 ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+        subprocess.run(["git", "-C", str(source), *args], check=True)
+    real, seen = subprocess.run, []
+
+    def run(args, **kw):
+        seen.append(args)
+        return real([a.replace("https://github.com/o/r", source.as_uri()) for a in args], **kw)
+
+    monkeypatch.setattr(pm.subprocess, "run", run)
+    monkeypatch.setattr(pm, "_github_get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("REST used")))
+    assert pm.load_snapshots("o/r", "secret-token", ["2026-12-22", "2026-12-21"]) == [{"started_at_utc": "a"}]
+    assert "secret-token" not in str(seen)
+
+    def broken(args, **kw):
+        raise subprocess.CalledProcessError(128, args)
+
+    monkeypatch.setattr(pm.subprocess, "run", broken)
+    blob = (day / "10-1.json.gz").read_bytes()
+    monkeypatch.setattr(pm, "_github_get", lambda repo, path, token, raw: blob if raw else [{"name": "10-1.json.gz"}])
+    assert pm.load_snapshots("o/r", "secret-token", ["2026-12-22"]) == [{"started_at_utc": "a"}]

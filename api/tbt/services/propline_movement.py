@@ -10,15 +10,19 @@ in the private data repository (see ``scripts/propline_odds_snapshot.py``).
 """
 from __future__ import annotations
 
+import base64
 import gzip
 import json
 import os
 import re
+import subprocess
+import tempfile
 import unicodedata
 import urllib.error
 import urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 ROOT = "research/propline-odds-snapshots"
 BOOK_PREFERENCE = ("pinnacle", "betfair_ex_eu", "bet365", "williamhill", "unibet", "draftkings", "fanduel")
@@ -71,7 +75,29 @@ def _github_get(repo: str, path: str, token: str, raw: bool):
         raise
 
 
+def _git_snapshots(repo: str, token: str, days) -> list[dict]:
+    """All files in one Git fetch, which does not use the hourly REST allowance."""
+    auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1",
+           "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+           "GIT_CONFIG_VALUE_0": "AUTHORIZATION: basic " + auth}  # never in the arguments
+    with tempfile.TemporaryDirectory() as tmp:
+        for args in (["clone", "-q", "--depth=1", "--filter=blob:none", "--no-checkout",
+                      f"https://github.com/{repo}", tmp],
+                     ["-C", tmp, "sparse-checkout", "set", "--no-cone", *(f"/{ROOT}/{day}/" for day in days)],
+                     ["-C", tmp, "checkout", "-q"]):
+            subprocess.run(["git", *args], env=env, check=True, timeout=90, capture_output=True)
+        return [json.loads(gzip.decompress(path.read_bytes()))
+                for path in sorted(Path(tmp, ROOT).glob("*/*.json.gz"))]
+
+
 def load_snapshots(repo: str, token: str, days) -> list[dict]:
+    try:
+        files = _git_snapshots(repo, token, days)
+        if files:
+            return files
+    except (OSError, ValueError, EOFError, subprocess.SubprocessError) as exc:
+        print("PropLine odds movement: Git fetch unavailable, reading over REST:", type(exc).__name__)
     files = []
     for day in days:
         listing = _github_get(repo, f"{ROOT}/{day}", token, raw=False) or []

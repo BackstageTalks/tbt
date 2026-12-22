@@ -29,7 +29,10 @@ _CI_PREDICATE = """  deploy:
 """
 MAX_CI_GRACE = timedelta(minutes=12)
 MAX_ACTIVE_UPLOAD = timedelta(minutes=5)
+# A deploy waits for the production lock, which a prediction refresh can hold for 40 minutes.
+MAX_DEPLOY_QUEUE = timedelta(minutes=90)
 _ACTIVE = {"queued", "in_progress"}
+_WAITING = _ACTIVE | {"pending", "requested", "waiting"}
 _BAD = {"failure", "cancelled", "timed_out", "action_required", "stale", "startup_failure"}
 
 
@@ -167,6 +170,33 @@ def ancestor_verified(read, live_sha, expected_sha):
         and isinstance(base, dict) and base.get("sha") == live_sha
         and isinstance(ancestor, dict) and ancestor.get("sha") == live_sha
     )
+
+
+def queued_deploy(read, *, live_sha, expected_sha, now):
+    """CI run of this exact main commit that is still on its way to production, else None.
+
+    The limit counts from the oldest commit missing in production, so further
+    merges cannot postpone the alarm.
+    """
+    if not ancestor_verified(read, live_sha, expected_sha):
+        return None
+    commits = read(f"compare/{live_sha}...{expected_sha}?per_page=1").get("commits")
+    if not isinstance(commits, list) or not commits:
+        return None
+    oldest = _clock(commits[0]["commit"]["committer"]["date"])
+    if oldest is None or not oldest <= now < oldest + MAX_DEPLOY_QUEUE:
+        return None
+    payload = read(f"actions/workflows/ci.yml/runs?head_sha={expected_sha}&branch=main&per_page=5")
+    for run in payload.get("workflow_runs") or []:
+        if (run.get("head_sha") != expected_sha or run.get("event") not in {"push", "workflow_dispatch"}
+                or run.get("status") not in _WAITING):
+            continue
+        jobs = read(f"actions/runs/{run['id']}/jobs?per_page=100").get("jobs")
+        if isinstance(jobs, list) and not any(
+                job.get("conclusion") in _BAD or (job.get("name") == "deploy" and job.get("status") == "completed")
+                for job in jobs):
+            return run["id"]
+    return None
 
 
 def exact_deploy(read, *, repo, expected_sha, explicit_ci, now, previous_run=None):

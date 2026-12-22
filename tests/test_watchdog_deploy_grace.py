@@ -285,3 +285,40 @@ class WatchdogCliTests(TestCase):
                 finally:
                     server.shutdown()
                     server_thread.join()
+
+
+class QueuedDeployTests(TestCase):
+    """A deploy that waits for the production lock is not an incident (22 Dec 2026)."""
+    LIVE, HEAD = "a" * 40, "b" * 40
+
+    def ask(self, minutes=40, run=None, jobs=None, behind=0):
+        from datetime import datetime, timedelta, timezone
+        from scripts.watchdog_deploy_grace import queued_deploy
+        now = datetime(2026, 12, 22, 15, 50, tzinfo=timezone.utc)
+        oldest = (now - timedelta(minutes=minutes)).isoformat()
+        run = {"id": 7, "head_sha": self.HEAD, "event": "push", "status": "pending", **(run or {})}
+        jobs = [{"name": "checks", "status": "queued", "conclusion": None}] if jobs is None else jobs
+
+        def read(path):
+            if path.startswith("compare/"):
+                return {"status": "ahead", "behind_by": behind, "ahead_by": 2,
+                        "base_commit": {"sha": self.LIVE}, "merge_base_commit": {"sha": self.LIVE},
+                        "commits": [{"commit": {"committer": {"date": oldest}}}]}
+            return {"jobs": jobs} if path.endswith("jobs?per_page=100") else {"workflow_runs": [run]}
+
+        return queued_deploy(read, live_sha=self.LIVE, expected_sha=self.HEAD, now=now)
+
+    def test_waiting_deploy_is_accepted(self):
+        self.assertEqual(self.ask(), 7)
+        done = {"name": "checks", "status": "completed", "conclusion": "success"}
+        waiting = {"name": "deploy", "status": "pending", "conclusion": None}
+        self.assertEqual(self.ask(run={"status": "in_progress"}, jobs=[done, waiting]), 7)
+
+    def test_everything_else_stays_an_incident(self):
+        self.assertIsNone(self.ask(minutes=90))  # oldest missing commit, so merges cannot extend it
+        self.assertIsNone(self.ask(behind=1))
+        self.assertIsNone(self.ask(run={"status": "completed"}))
+        self.assertIsNone(self.ask(run={"head_sha": "c" * 40}))
+        self.assertIsNone(self.ask(run={"event": "pull_request"}))
+        self.assertIsNone(self.ask(jobs=[{"name": "checks", "status": "completed", "conclusion": "failure"}]))
+        self.assertIsNone(self.ask(jobs=[{"name": "deploy", "status": "completed", "conclusion": "skipped"}]))

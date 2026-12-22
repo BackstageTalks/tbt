@@ -8,6 +8,10 @@ on:
         type: choice
         options: ["3", "6", "12"]
         default: "12"
+      report:
+        description: "Also print the aggregate line-movement report (about 100 GitHub reads)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -38,7 +42,8 @@ jobs:
       # Never upload the runner's raw JSON/gzip from this public workflow.
 
   report:
-    if: needs.collect.result == 'success'
+    # Its only output is one log line, so the hourly tick must not pay for it.
+    if: needs.collect.result == 'success' && inputs.report
     needs: collect
     runs-on: ubuntu-latest
     timeout-minutes: 12
