@@ -411,3 +411,53 @@ def test_independent_tda_alert(monkeypatch):
     monkeypatch.setattr(tc, "missed", lambda state, date: True)
     with pytest.raises(SystemExit, match="ALERT: TDA"):
         tc.check_tda()
+
+
+def test_raptor_window_planner_skips_impossible_join_and_prefers_set_evidence():
+    from raptor_priority import pairable, windows
+    incomplete = row(0, day=dt.date(2026, 11, 21))
+    viable = row(1, day=dt.date(2026, 3, 21), total_sets=2, p1_set1_games=6,
+                 p1_set2_games=6, p2_set1_games=2, p2_set2_games=3)
+    assert pairable(viable, tc.full)
+    assert not pairable(row(2, p1_games_won=None), tc.full)
+    assert not pairable(dict(viable, winner="unknown"), tc.full)
+    assert not pairable(dict(viable, p=(("w1", "A Name"), viable["p"][1])), tc.full)
+    periods = windows(tc.months(NOW.date()), [incomplete, viable], tc.gaps)
+    assert [a.month for a, _ in periods] == [3, 11]
+
+
+def test_raptor_no_games_no_listing_credit():
+    def forbidden(*args):
+        raise AssertionError("unpairable cards must not use a credit")
+
+    for slot, tour in (("main", "atp"), ("B", "wta")):
+        acc = tc.Account(fake_state("nightly")[0], "raptor", slot, 30, forbidden, lambda: NOW, NOW.isoformat())
+        tc.raptor_matches(acc, [row(0, tour, p2_games_won=None)], NOW.date())
+        assert acc.c["raw_gap_cards"] == 1 and not acc.c["pairable_gap_cards"] and not acc.c["calls"]
+
+
+def test_raptor_only_spends_detail_on_consistent_round_and_rejects_conflict():
+    rows = [dict(row(i, day=dt.date(2026, 11, 21), p1_aces=1), round_name="Round of 16") for i in range(2)]
+    calls = []
+
+    def get(prov, slot, path, params):
+        calls.append(path)
+        if path == "/matches":
+            return {"data": [dict(listing(r, i), **{"round": "r16" if i else "qf"})
+                             for i, r in enumerate(rows)]}, "ok"
+        return {"data": {"match_id": 101, "winner": {"aces": 7, "double_faults": 1}}}, "ok"
+
+    acc = tc.Account(fake_state("nightly")[0], "raptor", "main", 30, get, lambda: NOW, NOW.isoformat())
+    tc.raptor_matches(acc, rows, NOW.date())
+    assert calls == ["/matches", "/matches/101/stats"]
+    assert acc.c["inconsistent_listing"] == acc.c["detail_conflict"] == 1
+    assert acc.c["candidates"] == 0
+
+
+def test_raptor_set_conflict_despite_identical_total_games():
+    from raptor_priority import consistent_listing
+    r = row(0, p1_set1_games=6, p2_set1_games=3, p1_set2_games=6, p2_set2_games=2)
+    item = listing(r, 0)
+    assert not consistent_listing(item, r, 1, "atp", "challenger")
+    item["score"] = "6-3 6-2"
+    assert consistent_listing(item, r, 1, "atp", "challenger")

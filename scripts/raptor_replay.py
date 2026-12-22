@@ -5,13 +5,15 @@ Per circuit (atp/wta), players maps Raptor player_id to CDB player_id and
 editions maps edition_id to [CDB tournament_id, year]. No name-based ID inference.
 """
 import argparse
+import datetime as dt
 import gzip
 import json
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from tennis_collect import FIELDS, SEGMENTS, gaps, index_of, pair
+from raptor_priority import consistent_listing, pairable, round_code, windows
+from tennis_collect import FIELDS, SEGMENTS, full, gaps, index_of, months, pair
 
 
 def history_rows(history):
@@ -44,8 +46,8 @@ def reasons(item, row, side, registry):
     if (not edition or not row.get("tournament_id")
             or registry.get("editions", {}).get(edition) != [str(row["tournament_id"]), row["day"].year]):
         yield "edition"
-    rnd = str(item.get("round") or "").lower()
-    if not rnd or rnd != str(row.get("round_name") or "").lower():
+    rnd = round_code(item.get("round"))
+    if not rnd or rnd != round_code(row.get("round_name")):
         yield "round"
     sets = item["score"].replace(",", " ").split()
     st = row["st"]
@@ -67,7 +69,7 @@ def fields(detail, side):
             and type(val := detail[who].get(key)) is int and val >= 0}
 
 
-def replay(pages, rows, links=None):
+def replay(pages, rows, links=None, as_of=None):
     rows = list(rows)
     index = index_of(rows)
     result = {}
@@ -76,6 +78,12 @@ def replay(pages, rows, links=None):
         c = Counter(listed=0, has_stats=0, legacy_gaps=0, legacy_fields=0, exact=0,
                     exact_details=0, new_fields=0, completed=0, matches_pages=0, stats_pages=0)
         result[slot] = c
+        if as_of:
+            targets = [row for row in rows if row["tour"] == tour and row["group"] == group
+                       and gaps(row) and pairable(row, full)]
+            eligible = {first.isoformat()[:7] for first, _ in windows(months(as_of), targets, gaps)}
+            c.update(pairable_cards=len(targets), eligible_months=len(eligible),
+                     retained_pages=0, retained_gap_fields=0, consistent_gap_fields=0)
         listings, details = defaultdict(list), defaultdict(list)
         for page in pages:
             if page["account"] != "raptor:" + slot:
@@ -84,6 +92,9 @@ def replay(pages, rows, links=None):
                 data = response.get("data")
                 if key.startswith("matches/") and isinstance(data, list):
                     c["matches_pages"] += 1
+                    keep = as_of and key.split("/")[1] in eligible
+                    if keep:
+                        c["retained_pages"] += 1
                     for item in data:
                         c["listed"] += 1
                         if not isinstance(item, dict) or type(item.get("id")) is not int:
@@ -95,6 +106,16 @@ def replay(pages, rows, links=None):
                         if item.get("has_stats") is True:
                             c["has_stats"] += 1
                             listings[item["id"]].append(item)
+                            if keep:
+                                try:
+                                    hit = pair(item, tour, group, index)
+                                    if hit and pairable(hit[0], full):
+                                        n = len(gaps(hit[0]))
+                                        c["retained_gap_fields"] += n
+                                        if n and consistent_listing(item, *hit, tour, level):
+                                            c["consistent_gap_fields"] += n
+                                except (TypeError, AttributeError, ValueError):
+                                    c["invalid_pair"] += 1
                 elif key.startswith("stats/") and isinstance(data, dict):
                     c["stats_pages"] += 1
                     if type(data.get("match_id")) is int and key == f"stats/{data['match_id']}":
@@ -171,6 +192,8 @@ def main():
     parser.add_argument("--history", type=Path, required=True)
     parser.add_argument("--day")
     parser.add_argument("--links", type=Path)
+    parser.add_argument("--as-of", type=dt.date.fromisoformat,
+                        help="also count eligible archived listing pages and gap occurrences at this cutoff")
     args = parser.parse_args()
     pages = []
     for path in sorted(args.pages.glob("*-raptor-*.json.gz")):
@@ -181,7 +204,7 @@ def main():
     rows = list(history_rows(args.history))
     if not pages or not rows:
         parser.error("Missing archive or CDB history")
-    print(json.dumps(replay(pages, rows, json.loads(args.links.read_text()) if args.links else {}), sort_keys=True))
+    print(json.dumps(replay(pages, rows, json.loads(args.links.read_text()) if args.links else {}, args.as_of), sort_keys=True))
 
 
 if __name__ == "__main__":

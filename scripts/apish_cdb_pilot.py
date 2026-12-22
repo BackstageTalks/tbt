@@ -276,7 +276,7 @@ def run(rows, key, limit, get=fetch):
             **{k: dict(v) for k, v in sorted(fills.items())}}
 
 
-def load(history, since, *, totals=False):
+def load(history, since, *, totals=False, rounds=False):
     import pyarrow.parquet as pq
     rows = []
     for path in sorted(history.glob("history-*.parquet")):
@@ -285,8 +285,15 @@ def load(history, since, *, totals=False):
             continue
         f = pq.ParquetFile(path)
         cols = [x for x in COLUMNS if x in f.schema_arrow.names]
+        if rounds and "round_name" in f.schema_arrow.names:
+            cols.append("round_name")
         for batch in f.iter_batches(batch_size=5000, columns=cols):
-            rows.extend(r for raw in batch.to_pylist() if (r := slim(raw, totals=totals)))
+            for raw in batch.to_pylist():
+                r = slim(raw, totals=totals)
+                if r:
+                    if rounds and r["group"] == "Challenger/WTA125":
+                        r["round_name"] = raw.get("round_name")
+                    rows.append(r)
     return rows
 
 
