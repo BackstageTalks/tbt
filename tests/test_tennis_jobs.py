@@ -341,10 +341,11 @@ def test_manual_cli_one_key(name, monkeypatch, capsys):
     monkeypatch.setattr(tc, "State", lambda _: state)
     monkeypatch.setattr(apish_cdb_pilot, "load", lambda *_, **kw: [row(0)])
     monkeypatch.setenv(tc.secret(prov, slot), "fake-account")
-    monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", name, "--check"])
+    monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", name, "--max-requests", "7", "--check"])
     tc.main()
     out = json.loads(capsys.readouterr().out)
     assert out["manual"] == name and out["accounts"] == 1 and out["provider_calls"] == 0
+    assert out["remaining"] == tc.DAILY and out["max_requests"] == 7
     assert not state.data
 
 
@@ -461,3 +462,34 @@ def test_raptor_set_conflict_despite_identical_total_games():
     assert not consistent_listing(item, r, 1, "atp", "challenger")
     item["score"] = "6-3 6-2"
     assert consistent_listing(item, r, 1, "atp", "challenger")
+
+
+@pytest.mark.parametrize("requested,used,expected", [(5, 0, 5), (10, 28, 2), (1, 30, 0)])
+def test_api_sh_manual_limit(requested, used, expected):
+    from test_apish_priority import eligible
+
+    state, _ = fake_state("nightly")
+    day = NOW.date().isoformat()
+    state.data["days"] = {day: {"used": {"ash:main": used}, "report": {}}}
+    log = []
+    rows = [eligible(r["id"], p1=r["p"][0], p2=r["p"][1], winner=r["winner"])
+            for r in (row(i) for i in range(8))]
+    result = tc.run(state, rows, [], provider(rows, log), lambda: NOW,
+                    manual="ash:main", max_requests=requested)
+    assert len(log) == expected
+    assert all((p, s) == ("ash", "main") for p, s, *_ in log)
+    if expected:
+        assert result["accounts"]["ash:main"]["calls"] == expected
+        assert state.data["manual"][day]["ash:main"]["reserved"] == expected
+    else:
+        assert result["status"] == "already_claimed_or_blocked"
+        assert not state.data.get("manual")
+
+
+@pytest.mark.parametrize("value", ["0", "31", "-1", "3.5", "NaN"])
+def test_manual_cli_rejects_bad_limit_before_storage(monkeypatch, value):
+    monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", "ash:main", "--max-requests", value])
+    monkeypatch.setattr(tc, "State", lambda *_: pytest.fail("storage reached with bad limit"))
+    with pytest.raises(SystemExit) as exc:
+        tc.main()
+    assert exc.value.code == 2
