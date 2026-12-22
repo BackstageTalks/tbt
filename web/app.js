@@ -3708,13 +3708,34 @@
     return ({win:lcopy('WIN','VÝHRA','VÝHRA'),loss:lcopy('LOSS','PREHRA','PREHRA'),void:lcopy('VOID','VYRADENÉ','VYŘAZENO'),pending:'Detail'})[kind];
   }
   function ttKey(p){return p.start+'|'+p.players.join('|');}
+  const TT_LEAGUE_LOGOS=new Map([
+    ['czech-liga-pro',{name:'Czech Liga Pro',file:'czech-liga-pro-v1.svg',code:'LP',country:'CZ',countryLabel:'CZE'}],
+    ['setka-cup',{name:'Setka Cup',file:'setka-cup-v1.svg',code:'SC'}],
+    ['tt-cup',{name:'TT Cup',file:'tt-cup-v1.svg',code:'TTC'}],
+    ['tt-elite-series',{name:'TT Elite Series',file:'tt-elite-series-v1.webp',code:'TT',country:'PL',countryLabel:'POL'}],
+  ]);
+  function ttLeagueVisual(p,showAdded=false){
+    // All legacy TT board rows originate in TT Elite Series. Do not assign
+    // unknown explicit competitions to Elite, or infer a league from a flag.
+    const raw=p.league??p.competition;
+    const key=raw==null?'tt-elite-series':typeof raw==='string'?raw.trim().toLowerCase().replace(/\s+/g,'-'):'';
+    const league=TT_LEAGUE_LOGOS.get(key);
+    const name=league?.name||lcopy('Table tennis','Stolný tenis','Stolní tenis');
+    const fallback='<span class="hub-logo-fallback">'+(league?.code||'TT')+'</span>';
+    const badge=league
+      ? '<span class="hub-tournament-logo has-image" aria-hidden="true"><img data-tournament-logo src="/assets/tt-leagues/'+league.file+'" alt="" loading="lazy" decoding="async">'+fallback+'</span>'
+      : '<span class="hub-tournament-logo hub-tournament-badge" aria-hidden="true">TT</span>';
+    const country=league?.country?'<span>'+flagIconHtml(league.country,true)+' '+league.countryLabel+'</span>':'';
+    const added=showAdded&&p.added===true?'<span class="hub-mobile-started is-added">'+escapeHtml(addedBadgeText())+'</span>':'';
+    return '<span class="hub-tournament hub-tournament-pro">'+badge+'<span class="hub-tournament-copy"><b>'+escapeHtml(name)+'</b>'+(country||added?'<small>'+country+added+'</small>':'')+'</span></span>';
+  }
   function ttRow(p,index){
-    const player=p.players[p.side], tournament='TT Elite Series';
+    const player=p.players[p.side];
     const match=dailyHubMatch({player1_name:p.players[0],player2_name:p.players[1],pick:player});
     const several=ttBooks(p).length>1,result=ttOutcome(p);
     const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttDots(p)+Number(p.price).toFixed(2)+'</strong><small class="tt-units is-'+result.kind+'">'+escapeHtml(result.profit!==null?(result.profit>0?'+':'')+result.profit.toFixed(2)+'u':several?lcopy('Avg odds','Priem. kurz','Prům. kurz'):lcopy('Odds','Kurz','Kurz'))+'</small></span>';
     const time=p.added===true?'<span class="hub-time-stack"><strong>'+escapeHtml(fmtTime(p.start))+'</strong><small>'+escapeHtml(fmtCompactDate(p.start))+'</small><em class="hub-offer-status is-added">'+escapeHtml(addedBadgeText())+'</em></span>':timeDateHtml(p.start);
-    const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>'+tournament+'</b><small><span>'+flagIconHtml('PL',true)+' POL</span>'+(p.added===true?'<span class="hub-mobile-started is-added">'+escapeHtml(addedBadgeText())+'</span>':'')+'</small></span></span>';
+    const league=ttLeagueVisual(p,true);
     const tag='TT';
     // The score reads from the predicted player's side, as the tip does.
     const score=p.score?[p.score[p.side],p.score[1-p.side]].join(' : '):'';
@@ -3816,7 +3837,7 @@
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
     const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
-    const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>TT Elite Series</b><small><span>'+flagIconHtml('PL',true)+' POL</span></small></span></span>';
+    const league=ttLeagueVisual(p);
     return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel('daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttDots(p)}${Number(p.price).toFixed(2)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function resultsSportTabs(){
