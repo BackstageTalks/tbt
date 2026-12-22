@@ -47,7 +47,7 @@ def split_admin(web: Path):
         resultCategoryLabel resultPickIdentity resultsAccessAllowed resultVisibleOdds resultVisibleUnits
         safeExternalUrl safeLink safePhotoUrl setRoute settledPublishedEntries showStatus state
         TT_KPI_DAYS TT_KPI_METRICS loadTT ttCard ttCardLabel ttCardName ttCards
-        ttKpiCards ttKpiFourth ttKpiValue ttMinPlan upgradePlanFeatureList upgradePlanLabel verifiedTelegramSending
+        ttKpiCards ttKpiFourth ttKpiValue ttPageOpen upgradePlanFeatureList upgradePlanLabel verifiedTelegramSending
     """.split())
     admin = re.sub(r"\bfeedGeneration\b", "getGeneration()", admin)
     route = next(line for line in public.splitlines() if "host.innerHTML=renderAdminRoute();wireAdmin();" in line)
@@ -70,6 +70,12 @@ def split_admin(web: Path):
     document.head.append(style);
     adminFlight=Promise.all([import('/admin-panel.js?v=VERSION'),import('/admin-csv-export.js?v=VERSION'),css])
       .then(([panel])=>{
+        // A page opened before a deployment would pair its old app.js with the new panel: load the new page once.
+        if(panel.adminVersion!=='VERSION'){
+          let tried='';try{tried=sessionStorage.getItem('blinq.admin.reload')||'';sessionStorage.setItem('blinq.admin.reload','VERSION');}catch{tried='VERSION';}
+          if(tried!=='VERSION'){location.reload();return;}
+          throw new Error('Admin version mismatch');
+        }
         adminUI=panel.createAdmin({BINDINGS},()=>feedGeneration);
         if(isAdminAccount() && state.route==='admin')adminUI.render($('routePanel'));
       }).catch(error=>{
@@ -93,6 +99,8 @@ def split_admin(web: Path):
                               r'\?[^>]+>(?:</script>)?', '', html, flags=re.M)
         if count != 1:
             raise ValueError(asset)
+    # Outside the hash on purpose: the constant carries it.
+    module += f"export const adminVersion='{version}';\n"
     (web / "admin-panel.js").write_text(module, encoding="utf-8")
     app.write_text(public, encoding="utf-8")
     index.write_text(html, encoding="utf-8")

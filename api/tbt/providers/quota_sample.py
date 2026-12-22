@@ -5,10 +5,7 @@ import time
 from pathlib import Path
 
 HOSTS = {"tennisapi1.p.rapidapi.com": "pro",
-         "tennis-api-atp-wta-itf.p.rapidapi.com": "matchstat",
-         "allsportsapi2.p.rapidapi.com": "allsports",
-         "tennis-live-api.p.rapidapi.com": "live",
-         "tennis-predictions-api.p.rapidapi.com": "predictions"}
+         "tennis-api-atp-wta-itf.p.rapidapi.com": "matchstat"}
 
 
 MATCHSTAT = ("Main", "B", "BT", "D", "K", "L", "M")

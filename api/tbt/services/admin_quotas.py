@@ -20,9 +20,6 @@ POOLS = {
     **{"matchstat" + k: "Matchstat " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "ash": "API.SH · Tennis Abstract",
     **{"ash" + k: "API.SH " + k for k in ("B", "BT", "D", "K", "L", "M")},
-    "allsports": "AllSportsAPI2",
-    "live": "Tennis Live API",
-    "predictions": "Tennis Predictions API",
 }
 TENNIS_BATCH = {key: 500 for key in POOLS if key.startswith("ash")}
 GROUPS = {"prop": ("PropLine", "PROPL"),

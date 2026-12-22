@@ -1297,7 +1297,7 @@
     return Object.hasOwn(memberTiers,id)?memberTiers[id]:fallback||id.toUpperCase();
   }
   function applyAccessStates(root=document){
-    $('ttNavLink')?.classList.toggle('is-tt-locked',!ttPageOpen());
+    paintTTLock();
     root.querySelectorAll?.('[data-ui-element]').forEach(node=>{
       const id=node.dataset.uiElement; const mode=elementAccess(id);
       node.classList.remove('ui-state-active','ui-state-locked','ui-state-blurred','ui-state-hidden','access-locked');
@@ -3685,9 +3685,14 @@
   function ttCard(id){return state.ui?.dashboard?.tt_hub?.tabs?.[id]||{};}
   function ttCardName(id){return ttMarkets()[id]||lcopy('Results','Výsledky','Výsledky');}
   function ttCardLabel(id){return String(ttCard(id).label||'').trim()||ttCardName(id);}
-  // The first level with access to TT at all; the cards below refine it. Unset: every level.
-  function ttMinPlan(){const plan=state.ui?.dashboard?.tt_hub?.min_plan;return membershipHierarchy.includes(plan)?plan:membershipHierarchy[0];}
-  function ttPageOpen(plan=accountPlan()){const first=membershipHierarchy.indexOf(ttMinPlan());return plan==='admin'||first<1||membershipHierarchy.indexOf(plan)>=first;}
+  // Admin → Zobrazenie turns TT on or off for each level; the card rules refine it. Unset levels are open.
+  // min_plan is the older setting "from this level up", read until the next publish.
+  function ttPageOpen(plan=accountPlan()){
+    if(plan==='admin')return true;
+    const hub=state.ui?.dashboard?.tt_hub||{},level=membershipHierarchy.includes(plan)?plan:membershipHierarchy[0];
+    if(hub.access)return hub.access[level]!==false;
+    return membershipHierarchy.indexOf(level)>=membershipHierarchy.indexOf(hub.min_plan);
+  }
   function ttRule(id,plan=accountPlan()){
     const card=ttCard(id);
     if(card.enabled===false)return 'hidden';
@@ -3699,6 +3704,11 @@
   function ttLocked(id){const rule=ttRule(id);return rule==='locked'||rule===0;}
   function ttResultsAllowed(){return ttRule('results')==='all';}
   function ttVisibleCards(){return ttCards().filter(id=>id!=='results'&&ttRule(id)!=='hidden');}
+  // Empty when no higher level has TT: then there is nothing to upgrade to.
+  function ttPageUnlockPlan(){
+    const own=membershipHierarchy.indexOf(accountPlan());
+    return membershipHierarchy.find((plan,i)=>i>own&&state.ui?.plans?.[plan]?.enabled!==false&&ttPageOpen(plan))||'';
+  }
   function ttUnlockPlan(id,index=0){
     const own=membershipHierarchy.indexOf(accountPlan());
     return membershipHierarchy.find((plan,i)=>{const rule=ttRule(id,plan);return i>own&&state.ui?.plans?.[plan]?.enabled!==false&&(rule==='all'||Number(rule)>index);})||'goat';
@@ -3891,7 +3901,9 @@
   function resultsSportTabs(){
     if(ttRule('results')==='hidden')return '';
     return '<nav class="daily-tabs results-sport-tabs" aria-label="'+escapeHtml(lcopy('Sport','Šport','Sport'))+'">'+[['results',lcopy('Tennis','Tenis','Tenis')],['resultstt','TT']].map(([id,label])=>{
-      const on=(id==='resultstt')===ttResultsOn;return '<button type="button" class="daily-hub-tab'+(on?' active':'')+'" data-results-sport="'+id+'"'+(on?' aria-current="page"':'')+'>'+escapeHtml(label)+'</button>';}).join('')+'</nav>';
+      const on=(id==='resultstt')===ttResultsOn,plan=id==='resultstt'&&!ttResultsAllowed()?ttUnlockPlan('results'):'';
+      if(plan)return '<button type="button" class="daily-hub-tab is-locked'+(on?' active':'')+'" data-upgrade-plan="'+escapeHtml(plan)+'" data-upgrade-section="'+escapeHtml(ttCardLabel('results')+' TT')+'"><span>'+escapeHtml(label)+'</span><i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i></button>';
+      return '<button type="button" class="daily-hub-tab'+(on?' active':'')+'" data-results-sport="'+id+'"'+(on?' aria-current="page"':'')+'>'+escapeHtml(label)+'</button>';}).join('')+'</nav>';
   }
   function renderTTResults(){
     if(!ttResultsAllowed()){
@@ -6108,7 +6120,7 @@
     },seconds*1000);
   }
   function renderAdminTT(){
-    const levels=membershipHierarchy,first=ttMinPlan(),below=levels.slice(0,levels.indexOf(first)),rows=ttCards().map(id=>{
+    const levels=membershipHierarchy,below=levels.filter(plan=>!ttPageOpen(plan)),rows=ttCards().map(id=>{
       const card=ttCard(id),on=card.enabled!==false,name=ttCardName(id);
       const choices=[['all',id==='results'?'ZOBRAZIŤ':'VŠETKO'],...(id==='daily'?[1,2,3,5,10].map(n=>[n,'PRVÉ '+n]):[]),['locked','ZAMKNÚŤ'],['hidden','SKRYŤ']];
       const status=id==='daily'?'Dnešné TT tipy':id==='results'?'Podstránka #resultstt':'Model pripravený, čaká na kurzy';
@@ -6122,8 +6134,7 @@
     const closed=levels.filter(plan=>!below.includes(plan)&&!resultsAccessAllowed(plan)).map(plan=>adminTierLabel(plan));
     return `<section class="admin-ux-section admin-tt-settings"><div class="admin-ux-heading"><div><small>STRÁNKA #TT</small><h2>Karty stolného tenisa</h2><p>Pre každú kartu nastav, či je na webe, ako sa volá a čo v nej vidí každý level. Prístup k tipom aj výsledkom kontroluje aj server. Zmeny sú live až po Publikovať.</p></div></div>
       ${closed.length?`<div class="admin-runtime-note"><strong>Výsledky</strong><span>Pre ${escapeHtml(closed.join(', '))} ostávajú zamknuté aj tu, kým ich nepovolíš v Zobrazenie → Prístupy a limity.</span></div>`:''}
-      <div class="admin-tt-page"><label for="adminTTMinPlan"><strong>Prístup na TT od levelu</strong><small>${below.length?`${escapeHtml(below.map(plan=>adminTierLabel(plan)).join(', '))}: celé TT vrátane výsledkov a upozornení je zamknuté.`:'TT je otvorené pre všetky levely, platia pravidlá kariet nižšie.'}</small></label>
-        <select id="adminTTMinPlan" data-admin-tt="min-plan">${levels.map((plan,i)=>`<option value="${plan}"${plan===first?' selected':''}>${i?'Od '+escapeHtml(adminTierLabel(plan)):'Všetky levely'}</option>`).join('')}</select></div>
+      <div class="admin-runtime-note" data-admin-tt-access><strong>Prístup na TT</strong><span>${below.length?`${escapeHtml(below.map(plan=>adminTierLabel(plan)).join(', '))}: celé TT vrátane výsledkov a upozornení je zamknuté.`:'TT je otvorené pre všetky levely.'} Mení sa v Zobrazenie → Prístupy a limity.</span></div>
       <div class="admin-tt-list">${rows}</div></section>`;
   }
   function renderAdminTTKpi(){
@@ -6185,20 +6196,20 @@
         <label class="admin-banner-media-url">Mobilný hero · náhľad 370×128 px · export 1110×384 px (≈2,89 : 1)<input data-simple-banner-field="mobile_image_url" value="${escapeHtml(c.mobile_image_url||'')}" placeholder="/assets/hero-mobile.webp"></label>
         </div>
         <div class="admin-banner-layout-grid span-2">
-          <section class="admin-banner-device-panel admin-banner-device-desktop" aria-label="Nastavenia PC bannera">
-            <header class="admin-banner-device-heading"><span class="admin-banner-device-icon" aria-hidden="true">▣</span><div><strong>Desktop</strong><small>Obrázok, text a sociálne odkazy</small></div><span class="admin-banner-device-tag">PC · 1440 px</span></header>
+          <details class="admin-banner-device-panel admin-banner-device-desktop" aria-label="Nastavenia PC bannera"${state.adminBannerDevices?.desktop?' open':''}>
+            <summary class="admin-banner-device-heading" data-admin-banner-device="desktop"><span class="admin-banner-device-icon" aria-hidden="true">▣</span><div><strong>Desktop</strong><small>Obrázok, text a sociálne odkazy</small></div><span class="admin-banner-device-tag">PC · 1440 px</span></summary>
           <fieldset><legend>Desktop · poloha obrázka</legend><label>Vyplnenie<select data-simple-banner-field="desktop_image_fit"><option value="cover"${String(c.desktop_image_fit??c.image_fit??'cover')!=='contain'?' selected':''}>Cover · vyplniť a orezať</option><option value="contain"${String(c.desktop_image_fit??c.image_fit??'cover')==='contain'?' selected':''}>Contain · celý obrázok</option></select></label><label>Priblíženie %<input type="number" min="100" max="200" step="5" data-simple-banner-field="desktop_image_zoom" value="${c.desktop_image_zoom==null?100:Math.max(100,Math.min(200,Number(c.desktop_image_zoom)||100))}"></label><label>X %<input type="number" min="0" max="100" step="1" data-simple-banner-field="desktop_image_x" value="${Number.isFinite(Number(c.desktop_image_x))?Number(c.desktop_image_x):50}"></label><label>Y %<input type="number" min="0" max="100" step="1" data-simple-banner-field="desktop_image_y" value="${Number.isFinite(Number(c.desktop_image_y))?Number(c.desktop_image_y):50}"></label></fieldset>
           <fieldset><legend>Desktop · text</legend><label>X %<input type="number" min="0" max="100" step="1" data-simple-banner-field="desktop_text_x" value="${Number.isFinite(Number(c.desktop_text_x))?Number(c.desktop_text_x):3}"></label><label>Y %<input type="number" min="0" max="100" step="1" data-simple-banner-field="desktop_text_y" value="${Number.isFinite(Number(c.desktop_text_y))?Number(c.desktop_text_y):50}"></label><label>Šírka %<input type="number" min="18" max="96" step="1" data-simple-banner-field="desktop_text_width" value="${Number.isFinite(Number(c.desktop_text_width))?Number(c.desktop_text_width):42}"></label></fieldset>
           <fieldset><legend>Desktop · sociálne tlačidlá</legend><label>X %<input type="number" min="0" max="100" step="1" data-simple-banner-field="desktop_social_x" value="${Number.isFinite(Number(c.desktop_social_x))?Number(c.desktop_social_x):3}"></label><label>Y %<input type="number" min="0" max="100" step="1" data-simple-banner-field="desktop_social_y" value="${Number.isFinite(Number(c.desktop_social_y))?Number(c.desktop_social_y):76}"></label><label>Písmo px<input type="number" min="7" max="22" step="1" data-simple-banner-field="desktop_social_size" value="${Number.isFinite(Number(c.desktop_social_size))?Number(c.desktop_social_size):11}"></label><label>Rozloženie<select data-simple-banner-field="desktop_social_layout"><option value="row"${String(c.desktop_social_layout||'row')==='row'?' selected':''}>Vedľa seba</option><option value="column"${String(c.desktop_social_layout||'row')==='column'?' selected':''}>Pod sebou</option></select></label></fieldset>
           <fieldset><legend>Desktop · ľavý tieň</legend><label>Intenzita (0 = vypnutý)<input type="number" min="0" max="10" step="1" data-simple-banner-field="desktop_shadow_strength" value="${c.desktop_shadow_strength==null?10:Math.max(0,Math.min(10,Number(c.desktop_shadow_strength)||0))}"></label></fieldset>
-          </section>
-          <section class="admin-banner-device-panel admin-banner-device-mobile" aria-label="Nastavenia mobilného bannera">
-            <header class="admin-banner-device-heading"><span class="admin-banner-device-icon" aria-hidden="true">▯</span><div><strong>Mobil</strong><small>Vlastné polohy a veľkosti</small></div><span class="admin-banner-device-tag">390 px</span></header>
+          </details>
+          <details class="admin-banner-device-panel admin-banner-device-mobile" aria-label="Nastavenia mobilného bannera"${state.adminBannerDevices?.mobile?' open':''}>
+            <summary class="admin-banner-device-heading" data-admin-banner-device="mobile"><span class="admin-banner-device-icon" aria-hidden="true">▯</span><div><strong>Mobil</strong><small>Vlastné polohy a veľkosti</small></div><span class="admin-banner-device-tag">390 px</span></summary>
           <fieldset><legend>Mobil · poloha obrázka</legend><label>Vyplnenie<select data-simple-banner-field="mobile_image_fit"><option value="cover"${String(c.mobile_image_fit??c.image_fit??'cover')!=='contain'?' selected':''}>Cover · vyplniť a orezať</option><option value="contain"${String(c.mobile_image_fit??c.image_fit??'cover')==='contain'?' selected':''}>Contain · celý obrázok</option></select></label><label>Priblíženie %<input type="number" min="100" max="200" step="5" data-simple-banner-field="mobile_image_zoom" value="${c.mobile_image_zoom==null?100:Math.max(100,Math.min(200,Number(c.mobile_image_zoom)||100))}"></label><label>X %<input type="number" min="0" max="100" step="1" data-simple-banner-field="mobile_image_x" value="${Number.isFinite(Number(c.mobile_image_x))?Number(c.mobile_image_x):50}"></label><label>Y %<input type="number" min="0" max="100" step="1" data-simple-banner-field="mobile_image_y" value="${Number.isFinite(Number(c.mobile_image_y))?Number(c.mobile_image_y):50}"></label></fieldset>
           <fieldset><legend>Mobil · text</legend><label>X %<input type="number" min="0" max="100" step="1" data-simple-banner-field="mobile_text_x" value="${Number.isFinite(Number(c.mobile_text_x))?Number(c.mobile_text_x):4}"></label><label>Y %<input type="number" min="0" max="100" step="1" data-simple-banner-field="mobile_text_y" value="${Number.isFinite(Number(c.mobile_text_y))?Number(c.mobile_text_y):50}"></label><label>Šírka %<input type="number" min="22" max="96" step="1" data-simple-banner-field="mobile_text_width" value="${Number.isFinite(Number(c.mobile_text_width))?Number(c.mobile_text_width):70}"></label></fieldset>
           <fieldset><legend>Mobil · sociálne tlačidlá</legend><label>X %<input type="number" min="0" max="100" step="1" data-simple-banner-field="mobile_social_x" value="${Number.isFinite(Number(c.mobile_social_x))?Number(c.mobile_social_x):4}"></label><label>Y %<input type="number" min="0" max="100" step="1" data-simple-banner-field="mobile_social_y" value="${Number.isFinite(Number(c.mobile_social_y))?Number(c.mobile_social_y):76}"></label><label>Písmo px<input type="number" min="7" max="22" step="1" data-simple-banner-field="mobile_social_size" value="${Number.isFinite(Number(c.mobile_social_size))?Number(c.mobile_social_size):10}"></label><label>Rozloženie<select data-simple-banner-field="mobile_social_layout"><option value="row"${String(c.mobile_social_layout||'row')==='row'?' selected':''}>Vedľa seba</option><option value="column"${String(c.mobile_social_layout||'row')==='column'?' selected':''}>Pod sebou</option></select></label></fieldset>
           <fieldset><legend>Mobil · ľavý tieň</legend><label>Intenzita (0 = vypnutý)<input type="number" min="0" max="10" step="1" data-simple-banner-field="mobile_shadow_strength" value="${c.mobile_shadow_strength==null?10:Math.max(0,Math.min(10,Number(c.mobile_shadow_strength)||0))}"></label></fieldset>
-          </section>
+          </details>
         </div>
         <p class="admin-banner-layout-help span-2">Rozmery sú určené podľa aktuálneho bannerového okna, nie podľa pôvodného obrázka. PC náhľad simuluje plochu 1396×203 px pri šírke stránky 1440 px (pomer ≈6,88 : 1); export 2792×406 px je verzia s dvojnásobným rozlíšením. Mobilný náhľad simuluje 370×128 px (pomer ≈2,89 : 1); export 1110×384 px je trojnásobný. Na mobiloch je výška bannera 128 px, šírka sa mení podľa zariadenia (napríklad pri šírke 360 px môže byť plocha 360×128 px), preto sa mení aj orez. Režim Cover vyplní okno s možným orezom, Contain ukáže celý obrázok s prípadnými okrajmi. Priblíženie nad 100 % vytvorí výrez a umožní viditeľný posun X/Y aj pri obrázku s rovnakým pomerom strán ako banner; dôležitý motív nechaj v bezpečnej časti. Text vložený priamo do obrázka sa môže orezať tiež — na nadpisy použi samostatné polia bannera. Polohy X/Y určujú vodorovné a zvislé umiestnenie v %; šírka textu riadi zalomenie. Výsledok over v PC aj mobilnom náhľade a na živej stránke.</p>
         <label class="admin-toggle-line admin-banner-copy-toggle span-2"><input type="checkbox" data-simple-banner-field="show_copy" ${c.show_copy!==false?'checked':''}><span>Zobraziť text nad obrázkom</span></label>
@@ -6301,14 +6312,22 @@
     return list;
   }
   function adminFilteredUsers(){return adminSortedUsers(Array.isArray(state.adminUsers)?state.adminUsers:[]).filter(adminUserMatchesFilters);}
+  const ADMIN_USERS_PAGE=20;
   function adminApplyUserFilters(){
-    const visible=new Set(adminFilteredUsers().map(u=>String(u.id)));
+    const found=adminFilteredUsers(),pages=Math.max(1,Math.ceil(found.length/ADMIN_USERS_PAGE));
+    state.adminUsersPage=Math.max(0,Math.min(pages-1,Number(state.adminUsersPage)||0));
+    const first=state.adminUsersPage*ADMIN_USERS_PAGE,visible=new Set(found.slice(first,first+ADMIN_USERS_PAGE).map(u=>String(u.id)));
     const list=$('routePanel')?.querySelector('.admin-simple-user-list');
     list?.querySelectorAll('.admin-simple-user-row[data-admin-user]').forEach(row=>{
       row.hidden=!visible.has(String(row.dataset.adminUser));
     });
-    const count=$('adminFilteredCount');if(count)count.textContent=String(visible.size);
-    const empty=$('adminUserFilterEmpty');if(empty)empty.hidden=visible.size!==0;
+    const count=$('adminFilteredCount');if(count)count.textContent=String(found.length);
+    const empty=$('adminUserFilterEmpty');if(empty)empty.hidden=found.length!==0;
+    const pager=$('adminUserPager');if(!pager)return;
+    pager.hidden=pages<2;
+    pager.querySelector('span').textContent=`${first+1}–${Math.min(found.length,first+ADMIN_USERS_PAGE)} z ${found.length}`;
+    pager.querySelector('[data-admin-users-page="-1"]').disabled=!state.adminUsersPage;
+    pager.querySelector('[data-admin-users-page="1"]').disabled=state.adminUsersPage>=pages-1;
   }
 
   function renderAdminUserEditor(user){
@@ -6524,7 +6543,7 @@ function adminActivityRows(){
       ${state.adminUsersWarning?`<div class="admin-note admin-note-warning"><strong>Profilové úložisko je v náhradnom režime</strong><span>Levely fungujú cez Firebase. Niektoré profilové zmeny môžu čakať na dostupné úložisko.</span></div>`:''}
       <div class="admin-accounts-overview"><div class="admin-simple-stats"><span><b>${users.length}</b> účtov</span><span><b>${countActive}</b> aktívnych</span>${countSuspended?`<span><b>${countSuspended}</b> pozastavených</span>`:''}</div><button class="btn btn-ghost icon-text-btn" type="button" data-admin-action="refresh-users"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 6.2A6 6 0 1 0 16 12"></path><path d="M15.5 2.8v3.8h-3.8"></path></svg><span>Obnoviť</span></button></div>${renderAdminAccountActivity()}
       <div class="admin-simple-toolbar"><label class="search-box"><span class="admin-search-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5"></circle><path d="m12.2 12.2 4 4"></path></svg></span><input id="adminUserSearch" type="search" value="${escapeHtml(f.q)}" placeholder="Hľadať e-mail, Telegram alebo UID"></label><label>Level<select id="adminUserLevelFilter">${levelOptions}</select></label><label>Stav<select id="adminUserStatusFilter">${statusOptions}</select></label><label class="admin-login-date">Posledné prihlásenie<select id="adminUserLoginDate" aria-label="Filter posledného prihlásenia">${[['','Všetky'],['today','Dnes'],['yesterday','Včera'],['3','Posledné 3 dni'],['7','Posledných 7 dní'],['30','Posledných 30 dní'],['never','Bez záznamu']].map(([value,label])=>`<option value="${value}"${f.loginDate===value?' selected':''}>${label}</option>`).join('')}</select></label><label>Vznik účtu<select id="adminUserCreatedDate">${[['','Všetky'],['today','Dnes'],['yesterday','Včera'],['3','Posledné 3 dni'],['7','Posledných 7 dní'],['30','Posledných 30 dní']].map(([value,label])=>`<option value="${value}"${(f.createdDate||'')===value?' selected':''}>${label}</option>`).join('')}</select></label><label>Zoradiť<select id="adminUserSort"><option value="email"${f.sort==='email'?' selected':''}>E-mail</option><option value="telegram"${f.sort==='telegram'?' selected':''}>Telegram</option><option value="level"${f.sort==='level'?' selected':''}>Level</option><option value="expiry"${f.sort==='expiry'?' selected':''}>Najbližšia expirácia</option><option value="last-login"${f.sort==='last-login'?' selected':''}>Posledné prihlásenie</option><option value="created"${f.sort==='created'?' selected':''}>Najnovšie účty</option></select></label><span>Zobrazených <b id="adminFilteredCount">${filtered.length}</b></span></div>
-      <div class="admin-accounts-split admin-accounts-split-v22${state.adminSelectedUser?' has-selection':' no-selection'}"><div class="admin-simple-user-table"><div class="admin-simple-user-head"><span>Používateľ</span><span>Level</span><span>Platnosť</span><span>Stav</span><span>Posledné prihlásenie</span><span>Vznik účtu</span><span></span></div><div class="admin-simple-user-list">${rows}${!state.adminUsersLoading&&users.length?`<div id="adminUserFilterEmpty" class="admin-filter-empty"${filtered.length?" hidden":""} role="status">Žiadne účty nezodpovedajú zvoleným filtrom.</div>`:""}</div></div><div class="admin-simple-user-editor-wrap">${renderAdminUserEditor(state.adminSelectedUser)}</div></div>
+      <div class="admin-accounts-split admin-accounts-split-v22${state.adminSelectedUser?' has-selection':' no-selection'}"><div class="admin-simple-user-table"><div class="admin-simple-user-head"><span>Používateľ</span><span>Level</span><span>Platnosť</span><span>Stav</span><span>Posledné prihlásenie</span><span>Vznik účtu</span><span></span></div><div class="admin-simple-user-list">${rows}${!state.adminUsersLoading&&users.length?`<div id="adminUserFilterEmpty" class="admin-filter-empty"${filtered.length?" hidden":""} role="status">Žiadne účty nezodpovedajú zvoleným filtrom.</div>`:""}</div><nav id="adminUserPager" class="admin-user-pager" aria-label="Stránky účtov" hidden><button type="button" class="btn btn-ghost" data-admin-users-page="-1">‹ Predošlé</button><span role="status"></span><button type="button" class="btn btn-ghost" data-admin-users-page="1">Ďalšie ›</button></nav></div><div class="admin-simple-user-editor-wrap">${renderAdminUserEditor(state.adminSelectedUser)}</div></div>
       <details class="admin-legacy-metrics"${state.adminTelemetryExpanded?' open':''}><summary data-admin-toggle="telemetry">Štatistiky návštevnosti · prihlásenia a obnovenia stránky <span>${state.adminTelemetryExpanded?'Zbaliť −':'Rozbaliť +'}</span></summary><div class="admin-legacy-metrics-inner">
         <div class="admin-telemetry-controls"><label>Uchovávať štatistiku <select id="adminTelemetryRetention"${!state.adminTelemetry?.settings?' disabled':''}>${[7,14,30,60,90,180,365].map(days=>`<option value="${days}"${Number(state.adminTelemetry?.settings?.retention_days||90)===days?' selected':''}>${days} dní</option>`).join('')}</select></label><button type="button" class="btn btn-ghost admin-activity-delete" data-admin-action="clear-telemetry">Zmazať históriu návštevnosti</button></div>
         ${state.adminTelemetryError?`<p class="admin-activity-notice is-error">${escapeHtml(state.adminTelemetryError)}</p>`:''}
@@ -7148,7 +7167,7 @@ function adminActivityRows(){
     };
     return `<section class="admin-display-access-panel" aria-label="Prístupy a limity účtu">
       <header><div><small>PRÍSTUPY A LIMITY · JEDNO MIESTO</small><h3>Čo môže otvoriť ${escapeHtml(levelLabel)}</h3>
-      <p>Porovnávač, výsledky, detail zápasu a história. Tieto prepínače sa už nenastavujú druhýkrát v Členstvách.</p></div></header>
+      <p>Porovnávač, výsledky, detail zápasu, stolný tenis a história. Tieto prepínače sa už nenastavujú druhýkrát v Členstvách.</p></div></header>
       ${editable?'':'<div class="admin-runtime-note">EXPIRED je uzamknutý stav, nie aktívny členský level. Pravidlá zobrazenia sú tu len na čítanie.</div>'}
       <div class="admin-display-access-grid">
         ${toggle('comparator','Porovnávač','Porovnanie hráčov a prístup k API.',comparatorEnabled)}
@@ -7162,6 +7181,7 @@ function adminActivityRows(){
           ).join('')}</select>
           <small>Časový rozsah histórie pre ${escapeHtml(levelLabel)}.</small>
         </label>
+        ${toggle('table_tennis','Stolný tenis','Stránka TT, jej výsledky a upozornenia. Karty nastavíš v TT karty.',ttPageOpen(id))}
       </div>
       <details class="admin-display-global-detail"><summary>Minimálny level sekcií detailu · platí globálne</summary>
         <p>Nezávisle od prístupu ku karte môžeš vyžadovať vyšší level pre jednotlivé sekcie.</p>
@@ -7636,6 +7656,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
 
+  function fmtStamp(value){if(!value)return '—';const t=new Date(value);return Number.isFinite(t.getTime())?t.toLocaleString('sk-SK',{dateStyle:'medium',timeStyle:'short'}):'—';}
   function renderAdminModelLab(){
     const d=state.adminModelLab, training=state.adminTraining;
     const busy=!!state.adminModelLabBusy||!!state.adminTrainingBusy;
@@ -8014,7 +8035,6 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const percent=value=>typeof value==='number'&&Number.isFinite(value)?(value*100).toFixed(1)+' %':'—';
     const score=(value,kind)=>typeof value!=='number'||!Number.isFinite(value)?'—':
       kind==='accuracy'||kind==='roc_auc'||kind==='ece_10'?percent(value):value.toFixed(4);
-    const fmtStamp=value=>{if(!value)return '—';const t=new Date(value);return Number.isFinite(t.getTime())?t.toLocaleString('sk-SK',{dateStyle:'medium',timeStyle:'short'}):'—';};
     const branch=d.research_branch_url||'https://github.com/BackstageTalks/tbt/tree/research/model-calibration';
     const link='<a href="'+escapeHtml(branch)+'" target="_blank" rel="noopener noreferrer">GitHub: kalibračná vetva ↗</a>';
     const head=`<div class="admin-ux-heading"><div><small>MODEL LAB · READ ONLY</small><h2>Kalibrácia modelu</h2><p>Automaticky aktualizovaný stav produkčného modelu a nového kandidáta. Bez zásahu do nasadenia.</p></div><button class="btn btn-ghost" type="button" data-admin-action="calibration-refresh" ${state.adminCalibrationLoading?'disabled':''}>${state.adminCalibrationLoading?'Načítavam…':'↻ Obnoviť údaje'}</button></div>`;
@@ -9245,6 +9265,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const userButton=event.target.closest('[data-admin-user]');if(userButton){state.adminSelectedUser=(state.adminUsers||[]).find(x=>String(x.id)===String(userButton.dataset.adminUser))||null;rerenderAdmin();return;}
       const quick=event.target.closest('[data-admin-user-plan]');if(quick){const input=$('adminUserPlan');if(input){const previous=input.value;input.value=quick.dataset.adminUserPlan;host.querySelectorAll('[data-admin-user-plan]').forEach(btn=>btn.classList.toggle('active',btn===quick));/* Never carry PRO/ELITE's shorter expiry into a newly selected LEGEND. */setAdminPlanDefaults(input.value,input.value!==previous);}return;}
       const expiryQuick=event.target.closest('[data-admin-expiry-days]');if(expiryQuick){adminAddDaysToExpiry(Number(expiryQuick.dataset.adminExpiryDays));return;}
+      const usersPage=event.target.closest('[data-admin-users-page]');
+      if(usersPage){state.adminUsersPage=(Number(state.adminUsersPage)||0)+Number(usersPage.dataset.adminUsersPage);adminApplyUserFilters();document.querySelector('.admin-simple-user-table')?.scrollIntoView({block:'start'});return;}
+      const bannerDevice=event.target.closest('[data-admin-banner-device]');
+      if(bannerDevice){event.preventDefault();const box=bannerDevice.parentElement,open=state.adminBannerDevices=state.adminBannerDevices||{};box.open=open[bannerDevice.dataset.adminBannerDevice]=!box.open;return;}
       if(event.target.closest('[data-admin-toggle="telemetry"]')){state.adminTelemetryExpanded=!state.adminTelemetryExpanded;rerenderAdmin();return;}
       const activityViewButton=event.target.closest('[data-admin-activity-view]');
       if(activityViewButton){
@@ -9621,8 +9645,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       else if(action==='extend-default-term'){const plan=String($('adminUserPlan')?.value||'');if(!plan){showStatus('Najprv vyber level.');return;}const cfg=state.ui?.plans?.[plan]||{};if(planIsUnlimited(plan,cfg)){setAdminPlanDefaults(plan,true);showStatus(`${adminTierLabel('rookie')} je bez časového obmedzenia.`);return;}adminAddDaysToExpiry(adminDefaultPlanDays());}
       else if(action==='delete-user'){const user=state.adminSelectedUser;if(!user)return;const confirmation=window.prompt(`Naozaj zmazať účet ${user.email||user.id}?\n\nPre potvrdenie napíš DELETE`);if(confirmation!=='DELETE')return;try{await BlinqAuth.adminDeleteUser(user.id);state.adminUsers=(state.adminUsers||[]).filter(row=>row.id!==user.id);state.adminSelectedUser=null;rerenderAdmin();adminApplyUserFilters();showStatus('Účet bol zmazaný.');}catch(error){showStatus(error.message||'Účet sa nepodarilo zmazať.');}}
       else if(action==='refresh-users'){await loadAdminUsers(true);await loadAdminAccountActivity(true);}
-      else if(action==='login-today'||action==='clear-login-date'){const f=adminUserFilterState();f.loginDate=action==='login-today'?'today':'';const input=$('adminUserLoginDate');if(input)input.value=f.loginDate;adminApplyUserFilters();}
-      else if(action==='reset-user-filters'){state.adminUserFilters={q:'',plan:'all',status:'all',sort:'email',loginDate:''};rerenderAdmin();adminApplyUserFilters();}
+      else if(action==='login-today'||action==='clear-login-date'){state.adminUsersPage=0;const f=adminUserFilterState();f.loginDate=action==='login-today'?'today':'';const input=$('adminUserLoginDate');if(input)input.value=f.loginDate;adminApplyUserFilters();}
+      else if(action==='reset-user-filters'){state.adminUsersPage=0;state.adminUserFilters={q:'',plan:'all',status:'all',sort:'email',loginDate:''};rerenderAdmin();adminApplyUserFilters();}
       else if(action==='copy-tg-nicks'){const nicks=adminFilteredUsers().map(u=>String(u.telegram_nick||'').trim()).filter(Boolean);const text=nicks.join('\n');if(!text){showStatus('V aktuálnom filtri nie sú žiadne Telegram nicky.');return;}try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);else{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}showStatus(`Skopírovaných ${nicks.length} Telegram nickov.`);}catch{showStatus('Telegram nicky sa nepodarilo skopírovať.');}}
     };
     host.onchange=async event=>{
@@ -9682,6 +9706,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(t.dataset.tgField){const cfg=state.ui.telegram_groups=state.ui.telegram_groups||{schema:1,enabled:true,groups:[]};cfg[t.dataset.tgField]=t.type==='checkbox'?t.checked:t.value;renderTelegramGroupsPanel();return;}
       if(t.dataset.tgGroupField){const card=t.closest('[data-tg-index]'),index=Number(card?.dataset.tgIndex),cfg=state.ui.telegram_groups=state.ui.telegram_groups||{schema:1,enabled:true,groups:[]},group=Array.isArray(cfg.groups)?cfg.groups[index]:null;if(group){group[t.dataset.tgGroupField]=t.type==='checkbox'?t.checked:t.value;renderTelegramGroupsPanel();}return;}
       const uf=adminUserFilterState();
+      if(String(t.id||'').startsWith('adminUser'))state.adminUsersPage=0;
       if(t.id==='adminUserLevelFilter'){uf.plan=t.value;adminApplyUserFilters();return;}
       if(t.id==='adminUserStatusFilter'){uf.status=t.value;adminApplyUserFilters();return;}
       if(t.id==='adminUserCreatedDate'){uf.createdDate=t.value;adminApplyUserFilters();return;}
@@ -9757,10 +9782,6 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
           }
           rerenderAdmin();showStatus('TT KPI pripravené. Klikni Publikovať.');return;
         }
-        if(t.dataset.adminTt==='min-plan'){
-          if(membershipHierarchy.indexOf(t.value)>0)hub.min_plan=t.value;else delete hub.min_plan;
-          rerenderAdmin();showStatus('Prístup na TT pripravený. Klikni Publikovať.');return;
-        }
         const id=t.dataset.adminTtCard;if(!ttCards().includes(id))return;
         const card=hub.tabs[id]=hub.tabs[id]||{enabled:true,label:'',plans:{}};
         if(t.dataset.adminTt==='enabled')card.enabled=t.checked;
@@ -9787,12 +9808,18 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(t.dataset.adminHubRowState){if(!membershipHierarchy.includes(state.adminPlan))return;const tab=t.dataset.adminHubTab,position=String(t.dataset.adminHubRowState),hub=state.ui.dashboard.daily_hub=state.ui.dashboard.daily_hub||{tabs:{}};hub.tabs=hub.tabs||{};const tc=hub.tabs[tab]=hub.tabs[tab]||{enabled:true,plans:{}};tc.plans=tc.plans||{};const rule=tc.plans[state.adminPlan]=tc.plans[state.adminPlan]||{};rule.row_overrides=rule.row_overrides&&typeof rule.row_overrides==='object'?rule.row_overrides:{};if(t.value==='active')delete rule.row_overrides[position];else rule.row_overrides[position]=t.value;if(state.adminPlan==='rookie')tc.plans.trial=clone(rule);renderAllUiContent();rerenderAdmin();return;}
       if(t.dataset.adminDisplayAccess!==undefined){
         const id=state.adminPlan,kind=String(t.dataset.adminDisplayAccess);
-        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_analysis','bracket_financials'].includes(kind))return;
+        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_analysis','bracket_financials','table_tennis'].includes(kind))return;
         if(kind==='results'){
           const item=elements()?.SIDEBAR_RESULTS;
           if(!item)return;
           item.access=item.access||{};item.access[id]=t.checked?'active':'locked';
           if(id==='rookie')item.access.trial=item.access[id];
+        }else if(kind==='table_tennis'){
+          state.ui.dashboard=state.ui.dashboard||{};
+          const hub=state.ui.dashboard.tt_hub=state.ui.dashboard.tt_hub||{};
+          hub.tabs=hub.tabs||{};
+          hub.access=Object.fromEntries(membershipHierarchy.map(plan=>[plan,plan===id?t.checked:ttPageOpen(plan)]));
+          delete hub.min_plan;
         }else if(kind==='bracket_financials'){
           const cfg=bracketFinancialsAccessConfig();
           cfg.plans[id]=Boolean(t.checked);
@@ -9811,7 +9838,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
           if(id==='rookie')cfg.plans.trial=Boolean(t.checked);
         }
         renderAllUiContent();rerenderAdmin();
-        showStatus(`Zobrazenie · ${adminTierLabel(id)} · ${kind} ${t.checked?'zapnutý':'vypnutý'} · klikni Publikovať.`);
+        showStatus(`Zobrazenie · ${adminTierLabel(id)} · ${t.closest('label')?.querySelector('strong')?.textContent||kind} ${t.checked?'zapnutý':'vypnutý'} · klikni Publikovať.`);
         return;
       }
       if(t.dataset.adminDisplayHistory!==undefined){
@@ -9886,7 +9913,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       renderHeroBanner();
     };
     startAdminHeroPreview();
-    const search=$('adminUserSearch');if(search)search.oninput=()=>{adminUserFilterState().q=search.value;adminApplyUserFilters();};
+    const search=$('adminUserSearch');if(search)search.oninput=()=>{adminUserFilterState().q=search.value;state.adminUsersPage=0;adminApplyUserFilters();};
     adminApplyUserFilters();
     const form=$('adminUserForm');if(form)form.onsubmit=async event=>{event.preventDefault();const user=state.adminSelectedUser;if(!user)return;const message=$('adminUserMessage');message.textContent='Ukladám…';try{
       const email=String($('adminUserEmail')?.value||'').trim(),telegram_nick=String($('adminUserTelegram')?.value||'').trim();if(!email)throw new Error('E-mail je povinný.');
@@ -10204,8 +10231,18 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const n=ttUnseen().length,name=lcopy('Table tennis','Stolný tenis','Stolní tenis');
     const label=n?name+' · '+lcopy(`updates: ${n}`,`novinky: ${n}`,`novinky: ${n}`):name;
     document.querySelectorAll('[data-tt-count]').forEach(badge=>{badge.hidden=!n;badge.textContent=n>9?'9+':String(n);});
-    $('ttNavLink')?.classList.toggle('is-tt-locked',!ttPageOpen());
     [$('ttNavLink'),$('ttNotifyButton')].forEach(node=>{if(!node)return;node.setAttribute('aria-label',label);node.dataset.navTooltip=name;});
+    paintTTLock();
+  }
+  // Without access the icon has the same padlock and "available from" hint as the Comparator.
+  function paintTTLock(){
+    const locked=!ttPageOpen(),plan=locked?ttPageUnlockPlan():'',name=lcopy('Table tennis','Stolný tenis','Stolní tenis');
+    [$('ttNavLink'),$('ttNotifyButton')].forEach(node=>{
+      if(!node)return;
+      const was=node.classList.contains('is-tt-locked');node.classList.toggle('is-tt-locked',locked);
+      if(plan){node.dataset.upgradePlan=plan;node.dataset.upgradeSection='TT';node.setAttribute('aria-label',`${name} · ${accessHintDetails(plan,'').title}`);}
+      else if(locked||was){delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.setAttribute('aria-label',locked?`${name} · ${lcopy('not available','nedostupné','nedostupné')}`:name);}
+    });
   }
   function syncTTPage(){
     const on=ttSelected&&state.route==='predictions';
@@ -10228,6 +10265,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function openTT(event){
     event?.preventDefault();event?.stopPropagation();
+    if(!ttPageOpen()){
+      const plan=ttPageUnlockPlan();
+      if(plan)showAccessHint(event?.currentTarget||$('ttNavLink'),plan,'TT',true);
+      else showStatus(lcopy('Table tennis is not available right now.','Stolný tenis teraz nie je dostupný.','Stolní tenis teď není dostupný.'));
+      return;
+    }
     if(location.hash!=='#tt')history.pushState(null,'','#tt');
     setRoute('tt',false);
   }

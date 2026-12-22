@@ -81,7 +81,7 @@ def test_width(browser,width):
     assert page.locator('[data-admin-subpanel="layout:daily"]:visible').count()==0
     for access in ("comparator", "results", "detail", "bracket_analysis"):
         assert page.locator(f'[data-admin-display-access="{access}"]').count()==1
-    assert page.locator('[data-admin-display-access]').count()==5
+    assert page.locator('[data-admin-display-access]').count()==6
     page.locator('[data-admin-subtab="layout:daily"]').click()
     assert page.locator('[data-admin-subpanel="layout:access"]:visible').count()==0
     assert page.locator('[data-admin-subpanel="layout:daily"]:visible').count()==2
@@ -117,6 +117,8 @@ def test_width(browser,width):
     assert '80 %' in panel.inner_text()
     assert page.locator('.admin-save-bar').count()==0
     assert panel.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    assert not panel.locator('select').is_visible()  # informational settings start collapsed
+    panel.locator('.q-reset summary').click()
     panel.locator('select').select_option('daily')
     panel.locator('[name=time]').fill('10:20')
     panel.locator('button').first.click()

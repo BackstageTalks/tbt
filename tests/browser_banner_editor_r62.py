@@ -113,6 +113,9 @@ def main():
             assert abs(crop['desktop']['width']/crop['desktop']['height']-1396/203)<0.03,crop
             assert crop['mobileImageFit']=='cover',crop
             assert '370×128' in crop['help'],crop
+            assert page.locator('details.admin-banner-device-panel[open]').count()==0  # collapsed by default
+            for device in ('desktop','mobile'):
+                page.locator(f'[data-admin-banner-device="{device}"]').evaluate('node=>node.click()')
             studio=page.evaluate("""() => {
               const editor=document.querySelector('.admin-banner-workbench');
               const panels=[...editor.querySelectorAll('.admin-banner-device-panel')];
