@@ -52,6 +52,8 @@ def download_stable(repository: str, tag: str, destination: Path, attempts: int 
                 extra_names=optional_assets,
                 required_names=required,
                 require_bundle_manifest=True,
+                # One request per file. By name every file also costs a release lookup.
+                pin_asset_ids=True,
             )
             if any((scratch / name).is_file() and name not in required for name in optional_assets):
                 raise RuntimeError("Optional CDB asset lacks committed checksum")

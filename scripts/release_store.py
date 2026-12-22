@@ -1,3 +1,4 @@
+import atexit
 import hashlib
 import os
 import shutil
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,6 +26,30 @@ _TRANSIENT_GH_ERROR = re.compile(
 
 _GH_TIMEOUT_SECONDS = int(os.environ.get("TBT_GH_TIMEOUT_SECONDS", "1800"))
 _URL = re.compile(r"https?://\S+")
+
+
+_GH_CALLS = Counter()
+
+
+def _count_gh(args):
+    """What this process asks of GitHub, by kind. Downloads cost lookup + file."""
+    words = [str(a) for a in args]
+    if not _GH_CALLS and os.environ.get("GITHUB_ACTIONS") == "true":
+        atexit.register(_report_gh)
+    if words[:1] == ["api"]:
+        path = next((w for w in words[1:] if w.startswith("repos/")), "")
+        kind = "file" if "/releases/assets/" in path and "PATCH" not in words and "DELETE" not in words else "api"
+        _GH_CALLS[kind] += 1
+    else:
+        _GH_CALLS["file"] += words[:2] in (["release", "download"], ["release", "upload"])
+        _GH_CALLS["lookup"] += 1
+
+
+def _report_gh():
+    # stderr: several callers parse stdout.
+    print(json.dumps({"github_requests": {"program": Path(sys.argv[0]).name,
+                                          "estimated": sum(_GH_CALLS.values()), **_GH_CALLS}},
+                     sort_keys=True), file=sys.stderr, flush=True)
 
 
 def _redact(text):
@@ -43,6 +69,7 @@ def _run_gh(args, *, max_attempts=3):
     deadline = time.monotonic() + RATE_LIMIT_MAX_WAIT
     attempt = 0
     while True:
+        _count_gh(args)
         try:
             # AUD-10: a hung gh process must not block the run forever.
             result = subprocess.run(command, capture_output=True, text=True,
@@ -313,19 +340,32 @@ class ReleaseStore:
             raise ValueError(f"Release asset {name} is empty")
         self.directory.mkdir(parents=True, exist_ok=True)
         # A partial response must never overwrite an existing verified file.
-        with tempfile.NamedTemporaryFile(
-            mode="wb", prefix=".blinq-asset-", suffix=".part",
-            dir=self.directory, delete=False,
-        ) as handle:
-            temporary = Path(handle.name)
-            result = subprocess.run(
-                [
-                    "gh", "api", "-H", "Accept: application/octet-stream",
-                    f"repos/{self.repository}/releases/assets/{asset_id}",
-                ],
-                stdout=handle,
-                stderr=subprocess.PIPE,
-            )
+        command = ["gh", "api", "-H", "Accept: application/octet-stream",
+                   f"repos/{self.repository}/releases/assets/{asset_id}"]
+        deadline = time.monotonic() + RATE_LIMIT_MAX_WAIT
+        attempt = 0
+        while True:
+            _count_gh(command[1:])
+            with tempfile.NamedTemporaryFile(
+                mode="wb", prefix=".blinq-asset-", suffix=".part",
+                dir=self.directory, delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                result = subprocess.run(command, stdout=handle, stderr=subprocess.PIPE)
+            if not result.returncode:
+                break
+            # Same bounded patience as _run_gh: outages and explicit rate limits only.
+            error = (result.stderr or b"").decode("utf-8", "replace")
+            delay = _rate_limit_delay(None, {}, error)
+            if delay is None:
+                attempt += 1
+                if attempt >= 3 or not _TRANSIENT_GH_ERROR.search(error):
+                    break
+                delay = 2 ** attempt
+            elif time.monotonic() + delay >= deadline:
+                break
+            temporary.unlink(missing_ok=True)
+            time.sleep(delay)
         try:
             if result.returncode:
                 detail = (result.stderr or b"").decode("utf-8", "replace").strip()
