@@ -63,6 +63,7 @@ def main():
             assert page.locator('[data-tt-rank] .is-added:visible').all_text_contents() == ['DOPLNENÉ'] * 2
             assert page.locator('[data-tt-rank="5"] .tt-book-dot').count() == 3
             assert '~1.75' in page.locator('[data-tt-rank="5"]').inner_text() and '~' not in page.locator('[data-tt-rank="1"]').inner_text()
+            assert page.locator('[data-tt-rank="5"] .hub-number-stack strong').evaluate("n=>{const r=document.createRange();r.selectNodeContents(n);const a=r.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.left>=b.left&&a.right<=b.right}"), width
             assert 'priem' not in page.locator('#dailyHubBody').inner_text().lower()
             for cell in page.locator('.tt-detail').all():
                 assert cell.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.right<=b.right+1&&n.scrollWidth<=n.clientWidth+1&&(!n.querySelector('.tt-outcome')||n.querySelector('.tt-outcome').scrollWidth+10<=n.clientWidth)}"), width
