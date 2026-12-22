@@ -159,3 +159,18 @@ def test_an_empty_main_list_also_tries_the_dated_route():
             return {"data": [], "hasNextPage": False} if isinstance(page, dict) else page
     assert len(rw.read_list(Empty(), "wta", date(2026, 12, 14))[1]) == 1200
     assert rw.read_list(Empty(), "wta", date(2026, 12, 14), routes=(rw.core,)) is None
+
+
+def test_nine_hundred_ranks_are_a_whole_list_but_a_missing_page_is_not():
+    class Provider(Api):
+        def get(self, kind, path, params):
+            page = super().get(kind, path, params)
+            rows = [row for row in (page["data"] if isinstance(page, dict) else page) if self.keep(row["position"])]
+            return {"data": rows, "hasNextPage": page["hasNextPage"]} if isinstance(page, dict) else rows
+    whole, holed, tied = Provider(), Provider(), Provider()
+    whole.keep, holed.keep = lambda rank: rank <= 900, lambda rank: not 501 <= rank <= 600
+    tied.keep = lambda rank: rank % 97 != 0
+    assert len(rw.read_list(whole, "atp", date(2026, 12, 14))[1]) == 900
+    assert len(rw.read_list(tied, "atp", date(2026, 12, 14))[1]) == 1188
+    with pytest.raises(ValueError, match="has gaps"):
+        rw.read_list(holed, "atp", date(2026, 12, 14))
