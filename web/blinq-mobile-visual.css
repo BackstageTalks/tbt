@@ -12,7 +12,7 @@
     width:80px!important; height:40px!important;
   }
   body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-top > .reference-navigation,
-  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions > :not(#insightBell):not(#insightShortcut):not(#topUpgradeButton):not(#profileShell) { display:none!important; }
+  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions > :not(#insightBell):not(#insightShortcut):not(#topUpgradeButton):not(#profileShell):not(#ttNotifyButton) { display:none!important; }
   body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions {
     display:flex!important; width:auto!important; gap:6px!important; margin:0!important;
   }
@@ -351,4 +351,10 @@
     font-size:11px!important;line-height:1.35!important;margin:3px 0 0!important;
     white-space:normal!important;overflow:visible!important;
   }
+}
+
+/* Below 360px five 44px targets do not fit. TT stays in the logo menu and the
+   offer tabs, and appears here once the user hides another panel icon. */
+@media(max-width:359px){
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not([data-panel-hide~="live"],[data-panel-hide~="upgrade"],[data-panel-hide~="info"]) .reference-topbar #ttNotifyButton{display:none!important}
 }

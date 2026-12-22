@@ -24,7 +24,7 @@ def books(a, b, second="Fortuna SK"):
 def test_old_and_new_rows_are_accepted():
     b = board(row(),row(2,added=True,books=books(1.62,1.58)))
     assert validate(b,NOW)==b
-    assert validate(board(*(row(i) for i in range(1,11))),NOW)
+    assert validate(board(*(row(i) for i in range(1,101))),NOW)
 
 
 @pytest.mark.parametrize("bad",[
@@ -38,4 +38,4 @@ def test_bad_rows_are_rejected(bad):
 
 def test_daily_limit():
     with pytest.raises(ValueError):
-        validate(board(*(row(i) for i in range(1,12))),NOW)
+        validate(board(*(row(i) for i in range(1,102))),NOW)

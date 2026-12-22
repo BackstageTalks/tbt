@@ -12094,3 +12094,28 @@ body#blinqPremium.blinq-route[data-current-route="results"] #routePanel .metric-
   color:#aec8bc!important;
   overflow-wrap:anywhere;
 }
+
+/* TT in the header: a navigation icon on desktop, an action icon on mobile. */
+body#blinqPremium .reference-topbar #ttNavLink{position:relative!important}
+body#blinqPremium:not(.bqm-enabled) .reference-topbar #ttNotifyButton{display:none!important}
+body#blinqPremium.bqm-enabled .reference-topbar .header-actions>#ttNotifyButton{position:relative!important;display:grid!important;place-items:center!important;color:#61ecac!important;border:0!important;background:transparent!important;box-shadow:none!important;cursor:pointer}
+body#blinqPremium .reference-topbar #ttNotifyButton svg{width:24px!important;height:24px!important;display:block!important;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+body#blinqPremium .reference-topbar .tt-notify-count{position:absolute!important;right:0;top:0;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border-radius:999px;background:#35e98c;color:#03140c;font-size:9px;font-weight:800;line-height:1}
+body#blinqPremium .reference-topbar .tt-notify-count[hidden]{display:none!important}
+/* Quick panel chosen by the user. The logo menu still uses the hidden controls. */
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="predictions"] .reference-topbar .reference-navigation [data-route="predictions"]{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="tt"] .reference-topbar :is(#ttNavLink,#ttNotifyButton){display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="results"] .reference-topbar .reference-navigation [data-route="results"]{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="bracket"] .reference-topbar .reference-navigation [data-route="bracket"]{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="compare"] .reference-topbar .reference-navigation [data-route="compare"]{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="projects"] .reference-topbar #bqm-projects{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="live"] .reference-topbar #insightShortcut{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="upgrade"] .reference-topbar #topUpgradeButton{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="info"] .reference-topbar #insightBell{display:none!important}
+.account-panel-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;min-width:min(340px,100%)}
+.account-panel-options label{display:flex;align-items:center;gap:9px;font-size:14px;color:#e6f5ef;cursor:pointer}
+.account-panel-options input{width:18px;height:18px;flex:0 0 18px;accent-color:#3ee39a}
+#accountDialog .account-push-card+.account-push-card,#accountDialog .account-modal-main-card+.account-push-card{margin-top:12px}
+.account-push-card [data-tt-notify-toggle]{width:20px;height:20px;accent-color:#3ee39a;vertical-align:middle;margin-right:6px}
+/* The phone header has no navigation icons; the bottom bar covers them. */
+body.bqm-enabled .account-panel-options label:has([data-panel-item="predictions"],[data-panel-item="results"],[data-panel-item="bracket"],[data-panel-item="compare"],[data-panel-item="projects"]){display:none}
