@@ -87,20 +87,21 @@ def main():
                     for(const data of [{odds:1.87,price_status:'priced_projection',provider_id:1,captured_at:'2026-09-26T08:00:00Z'}]){
                       const table=document.createElement('table');table.innerHTML=accessTest.dailyHubRow({...base,_hub_source:'sets',...data},tab);
                       if(!table.querySelector('.hub-odds').textContent.includes('1.87'))throw new Error('Real selection odds must remain visible');
-                      if(table.querySelector('.slovak-odds-mark'))throw new Error('An unmarked bookmaker must not gain the SK badge');
+                      if(table.querySelector('.sk-marks'))throw new Error('An unmarked bookmaker must not gain the SK badge');
                     }
                   }
                   for(const tab of ['games','see_all']){
                     const table=document.createElement('table');
                     table.innerHTML=accessTest.dailyHubRow({...base,_hub_source:'games',market:'games',selection:'Under 24.5 Games',
                       odds:1.60,price_status:'priced_projection',provider_id:5,odds_source:'pulse_sk',
-                      odds_bookmaker:'Tipsport',captured_at:'2026-09-26T08:00:00Z'},tab);
-                    const cell=table.querySelector('.hub-odds'), badge=cell.querySelector('svg.slovak-odds-mark');
-                    if(!badge||!cell.querySelector('strong').textContent.startsWith('1.60\u2009'))throw new Error('SK must remain next to the Slovak price');
-                    if(badge.getAttribute('aria-label')!=='SK · Tipsport'||badge.querySelector('title').textContent!=='Tipsport')
-                      throw new Error('SK badge must retain its bookmaker name');
-                    if(badge.querySelector('rect').getAttribute('fill')!=='none'||!badge.querySelector('rect').getAttribute('stroke')
-                       ||badge.style.verticalAlign!=='middle')throw new Error('SK badge must be outlined and vertically centered');
+                      odds_bookmaker:'Tipsport',sk_books:['n'],captured_at:'2026-09-26T08:00:00Z'},tab);
+                    document.body.append(table);
+                    const cell=table.querySelector('.hub-odds'), marks=cell.querySelector('.sk-marks');
+                    if(!marks||!cell.querySelector('strong').textContent.startsWith('1.60'))throw new Error('Dots must stay next to the price');
+                    const colors=[...marks.children].map(i=>getComputedStyle(i).backgroundColor);
+                    if(String(colors)!=='rgb(255, 146, 43),rgb(69, 157, 255)')throw new Error('Listed bookmakers need their dots: '+colors);
+                    if(/Nik|Tipsport|Fortuna/.test(cell.outerHTML))throw new Error('A bookmaker name must not reach the page');
+                    table.remove();
                   }
                 }''')
                 # Reproduce the FREE regression: the API returns one random

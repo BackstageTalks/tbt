@@ -12112,7 +12112,7 @@ body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub 
 .tt-popover>div{display:flex;justify-content:space-between;gap:20px;padding:5px 0}
 .tt-popover>div+div{border-top:1px solid rgba(120,190,165,.12)}
 .tt-popover span{color:#8ea9a0}.tt-popover strong{font-weight:800;text-align:right}
-.tt-popover i{font-style:normal;white-space:nowrap;margin-left:10px}.tt-popover i .tt-book-dot{margin-right:4px}
+.tt-popover i{font-style:normal;white-space:nowrap;margin-left:10px}.tt-popover i .tt-book-dot{margin-left:4px}
 @media(max-width:760px){
 }
 /* Admin: table tennis page cards */
@@ -12129,9 +12129,12 @@ body#blinqPremium .admin-tt-row :is(select,input[type=text]){width:100%;min-widt
 body#blinqPremium #dailyHub .tt-results-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 auto;padding:0 14px;color:#52efb6;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
 body#blinqPremium .results-sport-tabs{display:flex!important;gap:4px;margin:0 0 14px;border-bottom:1px solid rgba(120,190,165,.16)}
 body#blinqPremium .results-sport-tabs .daily-hub-tab{min-height:44px;padding:10px 18px}
-body#blinqPremium [data-tt-result] .tt-book-dot{margin-right:5px}
 body#blinqPremium #dailyHub .daily-show-more-row:has(> .tt-results-link){display:flex}
 @media(min-width:901px) and (max-width:1439px){body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):last-child{width:88px!important;padding-left:4px!important;padding-right:10px!important}body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):nth-child(6){width:104px!important}}
 @media(max-width:900px){body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail:is(.is-win,.is-loss){padding:4px 10px!important;border:1px solid!important;border-radius:9px!important}}
 body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check{display:flex;align-items:center;gap:9px;min-height:40px;font-size:13px;cursor:pointer}
 body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check input{flex:none;width:17px;height:17px;min-width:17px;margin:0;accent-color:#2df2ad}
+/* Dots of the Slovak bookmakers that list the pick, always behind the odds. On a phone they stack, so the price never moves. */
+.tt-book-dot,.sk-marks i{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
+.sk-marks{display:inline-flex;gap:3px;margin-left:5px;vertical-align:middle}
+@media(max-width:900px){.sk-marks{flex-direction:column;gap:2px;margin-left:4px}.sk-marks :is(i,.tt-book-dot){width:5px;height:5px}}

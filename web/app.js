@@ -2819,10 +2819,10 @@
     return aceLeaderHintHtml({...publication,aces_superiority_hint:selectedName||name,
       aces_superiority_player_id:'',projection_subject_id:''},player,name);
   }
-  function hubNumberHtml(value,label='',fortuna=false){
-    const keepTogether=SLOVAK_BOOKS.includes(fortuna)&&!document.body.classList.contains('blinq-admin')
+  function hubNumberHtml(value,label='',marks=''){
+    const keepTogether=marks&&!document.body.classList.contains('blinq-admin')
       ?' style="white-space:nowrap!important;overflow-wrap:normal!important"':'';
-    return `<span class="hub-number-stack"><strong${keepTogether}>${escapeHtml(value)}${fortuna?fortunaOddsMarkHtml(fortuna):''}</strong>${label?`<small>${escapeHtml(label)}</small>`:''}</span>`;
+    return `<span class="hub-number-stack"><strong${keepTogether}>${escapeHtml(value)}${skMarksHtml(marks)}</strong>${label?`<small>${escapeHtml(label)}</small>`:''}</span>`;
   }
   function hubSeeAllProjectionHtml(value,label,confidence,row){
     const n=Number(confidence),confidenceText=Number.isFinite(n)?pct(n):'—';
@@ -3124,11 +3124,11 @@
   function aceProjectionDetailHtml(row){
     const d=aceProjectionDetailData(row),match=normalize(row);
     if(!d.useful)return '';
-    const metric=(label,value,wide=false,fortuna=false)=>value===null||value===undefined||value===''?'' : `<div class="ace-detail-metric${wide?' wide':''}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(String(value))}${fortuna?fortunaOddsMarkHtml(fortuna):''}</strong></div>`;
+    const metric=(label,value,wide=false,marks='')=>value===null||value===undefined||value===''?'' : `<div class="ace-detail-metric${wide?' wide':''}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(String(value))}${skMarksHtml(marks)}</strong></div>`;
     const metrics=[];
     metrics.push(metric(d.market,lcopy('Prediction','Predikcia','Predikce')+' '+d.projection.toFixed(2),true));
     const oddsPrice=aceOfferPrice(row);
-    if(oddsPrice)metrics.push(metric(oddsPrice.label,oddsPrice.value,false,oddsPrice.fortuna));
+    if(oddsPrice)metrics.push(metric(oddsPrice.label,oddsPrice.value,false,oddsPrice.marks));
     if(Number.isFinite(d.opponentProjection)&&d.opponentProjection>0)metrics.push(metric(lcopy('Opponent prediction','Predikcia súpera','Predikce soupeře'),d.opponentProjection.toFixed(2)));
     if(Number.isFinite(d.gap)&&d.gap>0)metrics.push(metric(lcopy('Prediction gap','Rozdiel predikcie','Rozdíl predikce'),'+'+d.gap.toFixed(2)));
     if(Number.isFinite(d.confidence)&&d.confidence>0)metrics.push(metric(lcopy('Model confidence','Istota modelu','Jistota modelu'),pct(d.confidence)));
@@ -3342,10 +3342,20 @@
     }
     return Number.isFinite(computed)&&computed>=1.50&&computed<=1.70?computed:NaN;
   }
-  function fortunaOddsMarkHtml(book=''){
-    // A real Slovak price carries a small SK mark; the bookmaker is its tooltip.
-    if(SLOVAK_BOOKS.includes(book))return `&thinsp;<svg class="slovak-odds-mark" role="img" aria-label="SK · ${escapeHtml(book)}" width="20" height="12" viewBox="0 0 20 12" style="vertical-align:middle;width:clamp(15px,4.7vw,20px);height:auto"><title>${escapeHtml(book)}</title><rect x=".5" y=".5" width="19" height="11" rx="3" fill="none" stroke="#698fa9"/><text x="10" y="8.8" text-anchor="middle" font-size="8.5" font-weight="700" fill="#b9ddf7">SK</text></svg>`;
-    return '&thinsp;<svg role="img" aria-label="Fortuna SK" width="11" height="11" viewBox="0 0 12 12"><title>Fortuna SK</title><rect width="12" height="12" rx="2" fill="#e8c92f"/><path fill="#151518" d="M4 3h5v1.5H5.5V6H8v1.5H5.5V10H4z"/></svg>';
+  // Coloured dots instead of names: which Slovak bookmakers list exactly this pick.
+  const SK_MARK_COLORS={n:'#ff922b',t:'#459dff',f:'#ffda35'};
+  const SK_MARK_OF_BOOK={'Niké':'n','Tipsport':'t','Fortuna SK':'f'};
+  function skMarks(row){
+    const bet=row?.betting||{};
+    const own=SK_MARK_OF_BOOK[slovakBook(row)||slovakBook(bet)]||(String(row?.odds_source||'').toLowerCase()==='fortuna_sk'?'f':'');
+    const listed=Array.isArray(row?.sk_books)?row.sk_books:[];
+    return Object.keys(SK_MARK_COLORS).filter(mark=>mark===own||listed.includes(mark)).join('');
+  }
+  function skMarksHtml(marks=''){
+    const dots=[...String(marks||'')].filter(mark=>SK_MARK_COLORS[mark]);
+    if(!dots.length)return '';
+    const label=lcopy('Available in Slovakia: '+dots.length+' of 3','Dostupné na SK: '+dots.length+' z 3','Dostupné na SK: '+dots.length+' z 3');
+    return `<span class="sk-marks" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${dots.map(mark=>`<i style="background:${SK_MARK_COLORS[mark]}"></i>`).join('')}</span>`;
   }
   function aceOfferPrice(row){
     const market=String(row?.market||'').toLowerCase();
@@ -3366,13 +3376,13 @@
     if(Number.isFinite(provider)&&provider>=1.01&&row?.event_id
       &&(exactPlayer||flatVerifiedTotal)&&captured<scheduled
       &&(issued===null||(captured<=issued&&issued<scheduled))){
-      return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),fortuna:slovakBook(row)||fortuna};
+      return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),marks:skMarks(row)};
     }
     if(isTotal)return null;
     const frozen=verifiedFrozenMostAcesLocalOdds(row);
     const local=Number.isFinite(frozen)?frozen:localMostAcesDisplayOdds(row);
-    return Number.isFinite(local)?{value:local.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),fortuna:false}:
-      {value:'—',label:lcopy('No verified bookmaker odds','Bez overeného kurzu','Bez ověřeného kurzu'),fortuna:false};
+    return Number.isFinite(local)?{value:local.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),marks:skMarks({sk_books:row?.sk_books})}:
+      {value:'—',label:lcopy('No verified bookmaker odds','Bez overeného kurzu','Bez ověřeného kurzu'),marks:skMarks({sk_books:row?.sk_books})};
   }
   // Locally statistically grounded ACES odds: approved 1.60–1.80 range.
   // Stable event/selection hash chooses cents inside that range. These local
@@ -3478,18 +3488,18 @@
     const realOddsText=Number.isFinite(odds)&&odds>1?odds.toFixed(2):'—';
     // An exact provider O/U wins; otherwise show the local BlinQ O/U price.
     const price=aceOfferPrice(row);
-    if(price)return hubNumberHtml(price.value,price.label,price.fortuna);
+    if(price)return hubNumberHtml(price.value,price.label,price.marks);
     if(String(row?.market||'').toLowerCase()==='aces'){
       const local=row?.statistical_ace_odds==null?NaN:Number(row.statistical_ace_odds);
       const line=row?.ui_local_ace_ou_line==null?NaN:Number(row.ui_local_ace_ou_line);
       if(Number.isFinite(line)&&Number.isFinite(local)&&local>=1.60&&local<=1.80)
-        return hubNumberHtml(local.toFixed(2));
+        return hubNumberHtml(local.toFixed(2),'',skMarks(row));
       const modelBand=localAceOuModelBand(row);
       if(modelBand)
-        return hubNumberHtml(modelBand,lcopy('MODEL RANGE · No O/U price','MODELOVÉ PÁSMO · Bez O/U kurzu','MODELOVÉ PÁSMO · Bez O/U kurzu'));
+        return hubNumberHtml(modelBand,lcopy('MODEL RANGE · No O/U price','MODELOVÉ PÁSMO · Bez O/U kurzu','MODELOVÉ PÁSMO · Bez O/U kurzu'),skMarks(row));
       return hubNumberHtml('—',lcopy('No O/U price','Bez O/U kurzu','Bez O/U kurzu'));
     }
-    if(authenticLiveProjection(row))return hubNumberHtml(realOddsText,lcopy('odds','kurz','kurz'),slovakBook(row));
+    if(authenticLiveProjection(row))return hubNumberHtml(realOddsText,lcopy('odds','kurz','kurz'),skMarks(row));
     // DF/GAMES/SETS stay provider-only.
     const reason=lcopy('Market odds unavailable','Trhový kurz nie je dostupný','Tržní kurz není dostupný');
     return `<span title="${escapeHtml(reason)}">${hubNumberHtml('N/A',reason)}</span>`;
@@ -3553,7 +3563,7 @@
       return `<tr${rowClass} data-hub-event="${key}" data-hub-market="${escapeHtml(sourceTab)}">${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick,market||(sourceTab==='double_faults'?'DVOJCHYBY':'ACES'))}</td><td class="hub-odds hub-number-cell">${oddsHtml}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(projectionText,projectionUnit)}</td><td class="hub-confidence-cell">${hubConfidenceHtml(confidence,row)}</td><td class="hub-action-cell hub-mobile-only">${action}</td></tr>`;
     }
     const probability=marketProbability(row),odds=Number(row?.odds??row?.betting?.odds),pick=modelPickName(row);
-    const base=`${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick)}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(Number.isFinite(odds)?odds.toFixed(2):'—',lcopy('odds','kurz','kurz'),slovakBook(row?.betting))}</td><td class="hub-confidence-cell">${hubConfidenceHtml(probability,row)}</td>`;
+    const base=`${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick)}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(Number.isFinite(odds)?odds.toFixed(2):'—',lcopy('odds','kurz','kurz'),skMarks(row))}</td><td class="hub-confidence-cell">${hubConfidenceHtml(probability,row)}</td>`;
     if(tab==='value'){
       return `<tr${rowClass} data-hub-event="${key}">${base}<td class="hub-action-cell">${hubMatchDetailButtonHtml()}</td></tr>`;
     }
@@ -3701,11 +3711,11 @@
     return rows.slice().sort((a,b)=>order.indexOf(a.book)-order.indexOf(b.book));
   }
   function ttDot(book){
-    return '<span class="tt-book-dot" aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:'+(TT_BOOK_COLORS[book]||'#91aba1')+'"></span>';
+    return '<span class="tt-book-dot" aria-hidden="true" style="background:'+(TT_BOOK_COLORS[book]||'#91aba1')+'"></span>';
   }
   // Several bookmakers: the mean is shown as ~1.68, without naming it an average.
   function ttPrice(p){return (ttBooks(p).length>1?'~':'')+Number(p.price).toFixed(2);}
-  function ttDots(p){return ttBooks(p).map(b=>ttDot(b.book)).join('');}
+  function ttDots(p){return '<span class="sk-marks">'+ttBooks(p).map(b=>ttDot(b.book)).join('')+'</span>';}
   function ttOutcome(p){
     const settled=!p.excluded&&Array.isArray(p.score)&&p.score.length===2&&Math.max(...p.score)===3&&Math.min(...p.score)>=0&&Math.min(...p.score)<3&&Number.isFinite(p.price)&&p.price>=1.5;
     const won=settled&&p.score[p.side]===3;
@@ -3740,7 +3750,7 @@
     const player=p.players[p.side];
     const match=dailyHubMatch({player1_name:p.players[0],player2_name:p.players[1],pick:player});
     const result=ttOutcome(p);
-    const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttDots(p)+ttPrice(p)+'</strong><small>'+escapeHtml(lcopy('Odds','Kurz','Kurz'))+'</small></span>';
+    const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttPrice(p)+ttDots(p)+'</strong><small>'+escapeHtml(lcopy('Odds','Kurz','Kurz'))+'</small></span>';
     const time=p.added===true?'<span class="hub-time-stack"><strong>'+escapeHtml(fmtTime(p.start))+'</strong><small>'+escapeHtml(fmtCompactDate(p.start))+'</small><em class="hub-offer-status is-added">'+escapeHtml(addedBadgeText())+'</em></span>':timeDateHtml(p.start);
     const league=ttLeagueVisual(p,true);
     const tag='TT';
@@ -3763,7 +3773,7 @@
     const box=document.createElement('div');
     box.id='ttPopover';box.className='tt-popover';box.setAttribute('role','dialog');box.setAttribute('aria-label',p.players.join(' – '));
     box.innerHTML=line(lcopy('Start','Začiatok','Začátek'),escapeHtml(fmtTime(p.start)))+
-      line(books.length>1?lcopy('Odds','Kurzy','Kurzy'):lcopy('Odds','Kurz','Kurz'),books.map(b=>'<i>'+ttDot(b.book)+Number(b.price).toFixed(2)+'</i>').join(''))+
+      line(books.length>1?lcopy('Odds','Kurzy','Kurzy'):lcopy('Odds','Kurz','Kurz'),books.map(b=>'<i>'+Number(b.price).toFixed(2)+ttDot(b.book)+'</i>').join(''))+
       (books.length>1?line(lcopy('Odds','Kurz','Kurz'),ttPrice(p)):'')+
       line('BlinQ',(100*p.probability).toFixed(1)+' %')+
       // The score reads from the predicted player's side, as the tip does.
@@ -3871,7 +3881,7 @@
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
     const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     const league=ttLeagueVisual(p);
-    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel('daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttDots(p)}${ttPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
+    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel('daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttPrice(p)}${ttDots(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function resultsSportTabs(){
     if(ttRule('results')==='hidden')return '';
@@ -4076,17 +4086,17 @@
       badge=lcopy('PREDICTION','PREDIKCIA','PREDIKCE');confidenceClass=Number.isFinite(projectionConfidence)?confidenceBand(projectionConfidence):'medium';note=[marketLabel,sampleText].filter(Boolean).join(' · ');
     }else{
       const selectionId=String(row?.betting?.selection_id||row?.selection_id||'');
-      if(key==='prime'||key==='top_daily'){metrics=[[publicText('Odds'),Number.isFinite(odds)?odds.toFixed(2):'—'],[lcopy('History','História','Historie'),dataDepthMetric(row)],[publicText('Surface'),surfaceSampleLabel(row)],[lcopy('Form','Forma','Forma'),publicFormLabel(row,selectionId)]];}
-      else if(key==='value'){metrics=[[publicText('Odds'),Number.isFinite(odds)?odds.toFixed(2):'—'],[lcopy('History','História','Historie'),dataDepthMetric(row)],[lcopy('Market','Trh','Trh'),closeMarketLabel(row)],[publicText('Surface'),surfaceSampleLabel(row)]];}
-      else{metrics=[[publicText('Odds'),Number.isFinite(odds)?odds.toFixed(2):'—'],[lcopy('Data','Dáta','Data'),dataDepthMetric(row,false)],[publicText('Surface'),surfaceSampleLabel(row)]];}
+      if(key==='prime'||key==='top_daily'){metrics=[[publicText('Odds'),Number.isFinite(odds)?odds.toFixed(2):'—',skMarks(row)],[lcopy('History','História','Historie'),dataDepthMetric(row)],[publicText('Surface'),surfaceSampleLabel(row)],[lcopy('Form','Forma','Forma'),publicFormLabel(row,selectionId)]];}
+      else if(key==='value'){metrics=[[publicText('Odds'),Number.isFinite(odds)?odds.toFixed(2):'—',skMarks(row)],[lcopy('History','História','Historie'),dataDepthMetric(row)],[lcopy('Market','Trh','Trh'),closeMarketLabel(row)],[publicText('Surface'),surfaceSampleLabel(row)]];}
+      else{metrics=[[publicText('Odds'),Number.isFinite(odds)?odds.toFixed(2):'—',skMarks(row)],[lcopy('Data','Dáta','Data'),dataDepthMetric(row,false)],[publicText('Surface'),surfaceSampleLabel(row)]];}
       badge=probability==null?publicText('MODEL'):confidenceLabel(confidenceBand(probability));mainValue=probability==null?'—':pct(probability);confidenceClass=probability==null?'low':confidenceBand(probability);
     }
     if(acesPrice){
       metrics=metrics.filter(([label])=>label!==publicText('Odds')&&label!==lcopy('Odds','Kurz','Kurz'));
-      metrics.unshift([acesPrice.label,acesPrice.value,acesPrice.fortuna]);
+      metrics.unshift([acesPrice.label,acesPrice.value,acesPrice.marks]);
     }
     const p1Photo=playerPhotoSource(row,p1,'player1'),p2Photo=playerPhotoSource(row,p2,'player2');const avatar=(player,side)=>sideAvatarHtml(row,player,side,'player-avatar');const p1Name=p1.name||row?.player1_name||'Player 1',p2Name=p2.name||row?.player2_name||'Player 2';
-    const metricHtml=metrics.map(([label,value,fortuna])=>{const raw=String(value??'');const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}${fortuna?fortunaOddsMarkHtml(fortuna):''}</strong></span>`}).join('');
+    const metricHtml=metrics.map(([label,value,marks])=>{const raw=String(value??'');const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}${skMarksHtml(marks)}</strong></span>`}).join('');
     const footer=`<div class="card-metrics-bar match-kpi-bar">${metricHtml}</div><div class="card-link-row"><button class="card-more-link" type="button" data-route="${escapeHtml(key)}">${escapeHtml(publicText('See more →'))}</button></div>`;
     const optionalNote=note&&!compact?`<div class="market-card-note">${escapeHtml(note)}</div>`:'';
     const tournamentMeta=tournamentDisplayMeta(row);

@@ -65,6 +65,7 @@ def main():
             assert '0.80u' not in page.locator('#dailyHubBody').inner_text().lower()
             assert page.locator('[data-tt-rank] .is-added:visible').all_text_contents() == ['DOPLNENÉ'] * 2
             assert page.locator('[data-tt-rank="5"] .tt-book-dot').count() == 3
+            assert page.locator('[data-tt-rank="5"] .hub-number-stack strong').evaluate("n=>n.lastChild.classList.contains('sk-marks')")
             assert '~1.75' in page.locator('[data-tt-rank="5"]').inner_text() and '~' not in page.locator('[data-tt-rank="1"]').inner_text()
             assert page.locator('[data-tt-rank="5"] .hub-number-stack strong').evaluate("n=>{const r=document.createRange();r.selectNodeContents(n);const a=r.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.left>=b.left&&a.right<=b.right}"), width
             assert 'priem' not in page.locator('#dailyHubBody').inner_text().lower()

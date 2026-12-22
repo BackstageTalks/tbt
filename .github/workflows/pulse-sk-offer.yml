@@ -1,6 +1,7 @@
 name: BlinQ slovenské hranice na esá (PulseScore)
 # External cron owns the time: 04:50 Bratislava before the morning model, optionally once more
-# during the day. 30 attempts per Bratislava day, 500 per UTC month across all keys. No CDB, no publication.
+# during the day. One key per bookmaker: 15 calls per Bratislava day and 500 per UTC month each.
+# PULSE Tipsport, PULSE_BT Fortuna, PULSE_K Niké, PULSE_M shared backup for outages. No CDB, no publication.
 on:
   workflow_dispatch:
 permissions:
@@ -23,6 +24,7 @@ jobs:
           PULSE: ${{ secrets.PULSE }}
           PULSE_BT: ${{ secrets.PULSE_BT }}
           PULSE_K: ${{ secrets.PULSE_K }}
+          PULSE_M: ${{ secrets.PULSE_M }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       - name: Publish the private Admin quota sample
         if: always()
