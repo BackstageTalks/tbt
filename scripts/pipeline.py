@@ -1539,6 +1539,17 @@ def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, cha
         _sg_handoff_stopped(type(exc).__name__, phase, failure=True)
 
 
+def _persist_candidate_shadow(store, paths):
+    """Store the evidence. A failed upload must not discard finished predictions."""
+    try:
+        store.upload_bundle(paths)
+    except Exception as exc:
+        print(json.dumps({"warning": "candidate_shadow_not_stored",
+                          "error_type": type(exc).__name__}), flush=True)
+        return False
+    return True
+
+
 def _sg_counts(rows):
     return {market: sum(row.get("market") == market for row in rows)
             for market in ("sets", "games")}
@@ -2370,12 +2381,13 @@ def main():
                     shadow_report["generated_at_utc"] = shadow_capture_now.isoformat()
                     write_json(shadow_dir / "shadow_ledger.json", shadow_ledger)
                     write_json(shadow_dir / "shadow_report.json", clean(shadow_report))
-                    shadow_store.upload_bundle([
+                    stored = _persist_candidate_shadow(shadow_store, [
                         shadow_dir / "shadow_ledger.json",
                         shadow_dir / "shadow_report.json",
                     ])
                     print(json.dumps({
                         "shadow_evaluation": {
+                            "stored": stored,
                             "production": str(getattr(model, "version", "") or ""),
                             "challenger": challenger_version,
                             "captured": shadow_report.get("cohort", {}).get("captured", 0),

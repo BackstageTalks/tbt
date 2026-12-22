@@ -109,7 +109,30 @@ concurrency:
   # Explicit replacement markers may cancel a stale writer; ordinary writers never cancel each other.
   cancel-in-progress: false  # Never auto-cancel a run that may own a global writer lock.
 jobs:
+  writer_wait:
+    # Wait for a long CDB import here, outside tbt-production-deploy, so web
+    # deploys are not held up. Read-only and advisory: pipeline still acquires
+    # the lock itself. The job always runs, because a skipped ancestor would
+    # also skip every later job that relies on the implicit success() check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: inputs.mode == 'refresh' || inputs.mode == 'current-refresh'
+        with:
+          persist-credentials: false
+      - name: Wait for the CDB writer without holding the deploy queue
+        if: inputs.mode == 'refresh' || inputs.mode == 'current-refresh'
+        continue-on-error: true
+        timeout-minutes: 32
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: python3 scripts/cdb_global_writer_lock.py wait-free --wait-seconds 1800
+
   pipeline:
+    needs: writer_wait
     if: (github.event_name == 'push' && (contains(github.event.head_commit.message, '[refresh-now]') || contains(github.event.head_commit.message, '[data-request]'))) || github.event_name == 'workflow_dispatch'
     # Refresh/results publication mutates tbt-predictions-v1, so it must also
     # share the exact production publication lock used by CI/player deploys.
