@@ -1,7 +1,7 @@
 """Real Slovak lines (aces, more aces, double faults, sets, games) from PulseScore: bounded collector and free reader.
 
-The collector (own workflow) is the only code that calls the provider. Each bookmaker has its own key with
-its own monthly hard stop, as agreed with the provider; one shared backup key serves outages only. The model process reads the private result and prepares a pick on
+The collector (own workflow) is the only code that calls the provider. One paid key (PULSE_PRO, 30,000 calls a month)
+reads every bookmaker; the plan allows one call a minute per bookmaker, so pages are read in rounds. The model process reads the private result and prepares a pick on
 an offered line only; nothing here invents a line, a side or a price.
 """
 from collections import defaultdict
@@ -16,10 +16,11 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK", "doxxbet-sk": "DOXXbet"}
-KEYS = {"nike-sk": "PULSE_K", "tipsport": "PULSE", "fortuna-sk": "PULSE_BT"}  # the bookmakers read; BOOKS names old prices too
-BACKUP = "PULSE_M"
+READ = ("nike-sk", "tipsport", "fortuna-sk")  # the bookmakers read; BOOKS names old prices too
+KEY = "PULSE_PRO"
 MARKS = {"nike-sk": "n", "tipsport": "t", "fortuna-sk": "f"}  # public dots, never the names
-MONTH_PLAN, PAGES = 500, 5  # calls per key and UTC month, the only stop (owner 2026-12-22); pages per scan
+MONTH_PLAN, PAGES = 30_000, 5  # calls per UTC month, the only stop; pages per bookmaker in one scan
+GAP = 61  # seconds between two calls to one bookmaker (STARTER: 1 request a minute per bookmaker)
 SOURCE, PROVIDER_ID = "pulse_sk", 5
 MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
 MIN_PROBABILITY = 0.60
@@ -157,11 +158,8 @@ def compact(book, events, captured):
 
 
 def usage(data, month):
-    """{alias: calls} of this UTC month."""
-    stored = data.get("usage")
-    if stored is None:  # Before one key per bookmaker all keys shared one count: charge it to each of them.
-        return {**dict.fromkeys(KEYS.values(), int(data.get("months", {}).get(month, 0))), BACKUP: 0}
-    return {alias: int(stored.get(alias, {}).get(month, 0)) for alias in (*KEYS.values(), BACKUP)}
+    """Calls of the paid key in this UTC month. Counts of the former free keys do not belong to it."""
+    return int((data.get("usage") or {}).get(KEY, {}).get(month, 0))
 
 
 def fetch(book, page, key):
@@ -173,109 +171,99 @@ def fetch(book, page, key):
     return json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)
 
 
-def configured_keys(env):
-    keys = {}
-    for alias in (*KEYS.values(), BACKUP):
-        value = env.get(alias, "").strip()
-        if value and value not in keys.values():
-            keys[alias] = value
-    return keys
-
-
-def outage(error):
-    """The backup key replaces an unreachable or refused key, never a used up limit (HTTP 429)."""
+def repeatable(error):
+    """One more try after a full pause: the minute limit, an outage or an unreadable answer. Never a refused key."""
     if isinstance(error, HTTPError):
-        return error.code in (401, 403, 500, 502, 503, 504)
-    return isinstance(error, (URLError, TimeoutError, ConnectionError))
+        return error.code in (429, 500, 502, 503, 504)
+    return True
 
 
-def collect(state, now, get=None, pause=None, keys=None, clock=None):
+def collect(state, now, get=None, pause=None, key=None, clock=None):
     pause = pause or time.sleep
     get = get or fetch
-    keys = configured_keys(os.environ) if keys is None else keys
-    if not any(alias in keys for alias in KEYS.values()):
-        raise ValueError("No bookmaker PulseScore credential configured")
+    key = (os.environ.get(KEY, "") if key is None else key).strip()
+    if not key:
+        raise ValueError(f"No {KEY} credential configured")
     utc = now.astimezone(timezone.utc)
     month = utc.strftime("%Y-%m")
     before = usage(state.data, month)
-    caps = {alias: max(0, min(MONTH_PLAN - used, PAGES * (len(KEYS) if alias == BACKUP else 1))) if alias in keys else 0
-            for alias, used in before.items()}
-    spent = dict.fromkeys(before, 0)
+    cap = max(0, min(MONTH_PLAN - before, 2 * PAGES * len(READ)))
+    if not cap:
+        return {"status": "plan_reserved", "used_this_month": before, "calls": 0}
 
     def charge(calls):
-        state.data["usage"] = {alias: {month: used + calls[alias]} for alias, used in before.items()}
+        state.data["usage"] = {KEY: {month: before + calls}}
         for old in ("months", "daily_calls", "runs"):
             state.data.pop(old, None)
         state.save()
 
-    def busiest():
-        return max(before[alias] + spent[alias] for alias in KEYS.values())
+    charge(cap)  # A crash leaves the whole reservation charged.
+    calls, successful_pages, last, refreshed = 0, 0, {}, set()
+    events, status = {book: [] for book in READ}, dict.fromkeys(READ, "ok")
+    waiting = list(READ)
 
-    if not any(caps[alias] for alias in KEYS.values()):
-        if "usage" not in state.data:
-            charge(spent)
-        return {"status": "plan_reserved", "used_this_month": busiest(), "calls": 0}
-    charge(caps)  # A crash leaves the whole reservation charged.
-    offer, report, switches = [], {}, []
-    markets = {name: [] for name in SECTIONS}
-    refreshed = set()
-    successful_pages = 0
-    for book, own in KEYS.items():
-        alias, events, status = own, [], "ok" if own in keys else "no_key"
-        for page in range(1, PAGES + 1) if status == "ok" else ():
-            payload = None
-            while payload is None:
-                if spent[alias] >= caps[alias]:
-                    status = "run_cap" if status == "ok" else status
-                    break
-                if clock is not None:
-                    current = clock()
-                    if current.astimezone(timezone.utc).month != utc.month:
-                        status = "period_changed"
-                        break
-                spent[alias] += 1
-                try:
-                    candidate = get(book, page, keys[alias])
-                    if not isinstance(candidate["events"], list) or not all(isinstance(row, dict) for row in candidate["events"]):
-                        raise ValueError("Invalid PulseScore events page")
-                    payload, status = candidate, "ok"
-                except (URLError, OSError, ValueError, KeyError, TypeError) as error:
-                    status = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
-                    if isinstance(error, HTTPError):
-                        error.close()
-                    if alias == BACKUP or BACKUP not in keys or not outage(error):
-                        break
-                    switches.append({"from": alias, "to": BACKUP, "reason": status})
-                    alias = BACKUP
-                pause(1.3)
+    def read(book, page):
+        """The page or None; the status says why."""
+        nonlocal calls
+        for attempt in (0, 1):
+            if calls >= cap:
+                status[book] = "run_cap"
+                return None
+            if book in last and (wait := GAP - (time.monotonic() - last[book])) > 0:
+                pause(wait)
+            if clock is not None and clock().astimezone(timezone.utc).month != utc.month:
+                status[book] = "period_changed"
+                return None
+            calls += 1
+            last[book] = time.monotonic()
+            try:
+                payload = get(book, page, key)
+                if not isinstance(payload["events"], list) or not all(isinstance(row, dict) for row in payload["events"]):
+                    raise ValueError("Invalid PulseScore events page")
+                status[book] = "ok"
+                return payload
+            except (URLError, OSError, ValueError, KeyError, TypeError) as error:
+                status[book] = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
+                if isinstance(error, HTTPError):
+                    error.close()
+                if not repeatable(error):
+                    return None
+        return None
+
+    # Page 1 of every bookmaker, then page 2 and so on: one pause serves all three.
+    for page in range(1, PAGES + 1):
+        for book in list(waiting):
+            payload = read(book, page)
             if payload is None:
-                break
-            events += payload["events"]
+                waiting.remove(book)
+                continue
+            events[book] += payload["events"]
             successful_pages += 1
             refreshed.add(book)
             if not payload.get("hasNextPage"):
-                break
-        else:
-            status = "page_cap" if status == "ok" else status
-        rows = compact(book, events, now)
+                waiting.remove(book)
+            elif page == PAGES:
+                status[book] = "page_cap"
+    offer, report, markets = [], {}, {name: [] for name in SECTIONS}
+    for book in READ:
+        rows = compact(book, events[book], now)
         offer += rows
-        for name, matches in sections(book, events, now).items():
+        for name, matches in sections(book, events[book], now).items():
             markets[name] += matches
-        report[book] = {"status": status, "events": len(events), "events_with_aces": sum("lines" in row for row in rows),
+        report[book] = {"status": status[book], "events": len(events[book]), "events_with_aces": sum("lines" in row for row in rows),
                         "lines": sum(len(row.get("lines") or []) for row in rows)}
     coverage = {book: row["status"] for book, row in report.items()}
     if successful_pages:
         # A partial scan must not refresh (or claim to have read) unseen bookmakers.
         # Keep still-eligible lines from unseen books under their original row timestamps.
-        retained = [row for row in load_offer(state, now) if row.get("book") in KEYS and row["book"] not in refreshed]
+        retained = [row for row in load_offer(state, now) if row.get("book") in READ and row["book"] not in refreshed]
         state.data["offer"] = {"captured_at": now.isoformat(), "events": offer + retained,
                                "coverage": coverage}
-    charge(spent)
+    charge(calls)
     result = {"status": "partial" if any(status != "ok" for status in coverage.values()) else "ok",
-              "calls": sum(spent.values()), "calls_by_key": spent, "successful_pages": successful_pages,
-              "used_this_month": busiest(), "books": report,
-              "matches_by_section": {name: len(matches) for name, matches in markets.items()},
-              "key_switches": switches}
+              "calls": calls, "successful_pages": successful_pages,
+              "used_this_month": before + calls, "books": report,
+              "matches_by_section": {name: len(matches) for name, matches in markets.items()}}
     if not successful_pages:
         result["status"] = "unavailable"
         return result
@@ -624,11 +612,10 @@ def quota_sample(result, now):
 
 def main():
     from tennis_state import State
-    keys = configured_keys(os.environ)
-    if not keys:
-        raise SystemExit("No PulseScore secret is configured")
+    if not os.environ.get(KEY, "").strip():
+        raise SystemExit(f"Secret {KEY} is not configured")
     now = datetime.now(timezone.utc)
-    result = collect(State("pulse-sk"), now, keys=keys, clock=lambda: datetime.now(timezone.utc))
+    result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc))
     if result["calls"] and os.getenv("RUNNER_TEMP"):
         from tbt.providers.quota_sample import _stage
         _stage("pulse", quota_sample(result, now))
