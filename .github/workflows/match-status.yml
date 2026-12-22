@@ -53,7 +53,8 @@ jobs:
         # Reuse the existing externally scheduled 30-minute match-status clock.
         # Result evaluation is read-only; no second provider/API budget.
         # Only dispatch after a successful match-status worker read-back.
-        if: success() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        # Paused with the Telegram offer (owner, 22 Dec 2026); set the variable to 'true' to resume.
+        if: success() && vars.BLINQ_TELEGRAM_ACTIVE == 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
