@@ -11,7 +11,7 @@ on:
       books:
         description: Bookmakers separated by commas
         type: string
-        default: bet365,onexbet,tipsport,betclic,betathome,tipwin-de,mozzart,ps3838,betfair-sb
+        default: bet365,onexbet,betclic,betathome,tipwin-de,mozzart,ps3838,betfair-sb
       pages:
         description: Pages of 30 matches per bookmaker, 1 to 300 (one a minute)
         type: string

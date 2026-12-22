@@ -25,14 +25,15 @@ def row(i):
             "metrics": {"aces": {"home": 3, "away": 0}, "Secret Name": 1}, "markets": [{"canonicalMarket": "MATCH_RESULT"}]}
 
 
-def run(store, books, pages, get, feed="results"):
+def run(store, books, pages, get, feed="results", **extra):
     clock = [0.0]
     waits = []
 
     def pause(seconds):
         waits.append(seconds)
         clock[0] += seconds
-    return pr.collect(store, NOW, books, feed, pages, get=get, pause=pause, key="k", tick=lambda: clock[0]), waits
+    return pr.collect(store, NOW, books, feed, pages, get=get, pause=pause, key="k", tick=lambda: clock[0],
+                      **{"clock": lambda: NOW, **extra}), waits
 
 
 def test_reads_to_the_last_page_one_call_a_minute_and_archives_everything():
@@ -60,9 +61,35 @@ def test_unknown_prefix_costs_one_call_and_others_continue():
     assert result["calls"] == 2 and result["books"]["mozzart"]["status"] == "HTTP_404" and result["status"] == "ok"
 
 
-def test_shared_bookmaker_is_only_probed():
-    result, _ = run(Store(), ["tipsport"], 300, lambda b, f, p, k: {"results": [row(p)], "hasNextPage": True})
-    assert result["calls"] == 2 and result["books"]["tipsport"]["status"] == "page_cap"
+def test_bookmakers_of_the_offer_are_not_read():
+    assert not set(pr.BOOKS) & {"nike-sk", "tipsport", "fortuna-sk"}
+
+
+def test_shared_plan_counts_the_offer_calls():
+    result, _ = run(Store(), ["bet365"], 5, lambda b, f, p, k: {"results": [row(p)], "hasNextPage": True},
+                    other=pr.MONTH_PLAN - 2)
+    assert result["calls"] == 2 and result["books"]["bet365"]["status"] == "run_cap"
+
+
+def test_new_month_stops_and_saves_what_was_read():
+    times = iter([NOW, NOW, datetime(2027, 1, 1, tzinfo=timezone.utc)])
+    store = Store()
+    result, _ = run(store, ["bet365"], 5, lambda b, f, p, k: {"results": [row(p)], "hasNextPage": True},
+                    clock=lambda: next(times))
+    assert result["calls"] == 2 and result["books"]["bet365"]["status"] == "time_cap" and len(store.files) == 1
+
+
+def test_deadline_leaves_time_to_save():
+    def get(book, feed, page, key):
+        get.n += 1
+        if get.n % 2:
+            raise HTTPError("u", 429, "busy", {}, None)
+        return {"results": [row(page)], "hasNextPage": True}
+    get.n = 0
+    store = Store()
+    result, waits = run(store, ["bet365"], 300, get)
+    assert sum(waits) <= pr.DEADLINE + pr.GAP and result["books"]["bet365"]["status"] == "time_cap"
+    assert sum(len(f["pages"]) for f in store.files.values()) == result["books"]["bet365"]["rows"]
 
 
 def test_month_cap_stops_before_any_call():

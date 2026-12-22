@@ -153,7 +153,7 @@ def test_web_accepts_only_named_slovak_books_and_the_key_stays_in_one_workflow()
     assert "const SLOVAK_BOOKS=['Niké','Tipsport','Fortuna SK','DOXXbet'];" in web
     assert "source==='pulse_sk'&&id===5" in web and "skMarksHtml(marks)" in web
     users = [p.name for p in (root / ".github/workflows").glob("*.yml") if "secrets.PULSE" in p.read_text(encoding="utf-8")]
-    assert users == ["pulse-sk-offer.yml"]
+    assert users == ["pulse-results.yml", "pulse-sk-offer.yml"]  # both manual or external cron only
 
 
 def test_each_section_gets_its_open_markets_from_the_same_response():

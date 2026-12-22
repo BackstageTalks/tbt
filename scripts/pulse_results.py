@@ -14,18 +14,18 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from pulse_sk_offer import GAP, KEY, _clock, repeatable
+from pulse_sk_offer import GAP, KEY, MONTH_PLAN, _clock, repeatable, usage
 
 # Bookmaker: API prefix. An unknown prefix answers 404 and the bookmaker is dropped after one call.
-BOOKS = {"bet365": "v3/bet365", "onexbet": "onexbet", "tipsport": "tipsport", "betclic": "betclic",
+# Niké, Tipsport and Fortuna stay out: the offer and TTBT need their one call a minute.
+BOOKS = {"bet365": "v3/bet365", "onexbet": "onexbet", "betclic": "betclic",
          "betathome": "betathome", "tipwin-de": "tipwin-de", "mozzart": "mozzart", "ps3838": "ps3838",
          "betfair-sb": "betfair-sb"}
 FEEDS = {"results": "results?sport=tennis&", "events": "tennis/events?"}
 MONTH_CAP = 8_000   # of the 30,000 shared with the Slovak offer and TTBT
 MAX_PAGES = 300     # per bookmaker and run: about five hours at one call a minute
 CHUNK = 10          # pages in one private file
-SHARED = {"tipsport"}  # also read by the offer: a short probe only, so the offer keeps its minute
-SHARED_PAGES = 2
+DEADLINE = 320 * 60  # seconds; the job ends at 355 minutes and the last pages must still be saved
 
 
 def fetch(book, feed, page, key):
@@ -68,18 +68,21 @@ def summary(rows):
             "fields": dict(names.most_common(120)), "markets": dict(markets.most_common(40))}
 
 
-def collect(state, now, books, feed, pages, get=None, pause=time.sleep, key=None, tick=time.monotonic):
+def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep, key=None,
+            tick=time.monotonic, clock=None):
+    """`other` = calls the offer collector already took from the same paid plan this month."""
     get = get or fetch
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    began = tick()
     key = (os.environ.get(KEY, "") if key is None else key).strip()
     if not key:
         raise ValueError(f"No {KEY} credential configured")
     unknown = set(books) - set(BOOKS)
     if unknown or not books or feed not in FEEDS or not 1 <= pages <= MAX_PAGES:
         raise ValueError(f"Invalid request {sorted(unknown)} {feed} {pages}")
-    limit = {book: min(pages, SHARED_PAGES) if book in SHARED else pages for book in books}
     month = now.astimezone(timezone.utc).strftime("%Y-%m")
     before = int((state.data.get("usage") or {}).get(month, 0))
-    cap = min(MONTH_CAP - before, 2 * sum(limit.values()))
+    cap = min(MONTH_CAP - before, MONTH_PLAN - other - before, 2 * pages * len(books))
     if cap <= 0:
         return {"status": "month_cap", "calls": 0, "used_this_month": before, "books": {}}
 
@@ -107,6 +110,9 @@ def collect(state, now, books, feed, pages, get=None, pause=time.sleep, key=None
                 return None
             if book in last and (wait := GAP - (tick() - last[book])) > 0:
                 pause(wait)
+            if tick() - began > DEADLINE or clock().astimezone(timezone.utc).strftime("%Y-%m") != month:
+                status[book] = "time_cap"
+                return None
             calls += 1
             last[book] = tick()
             try:
@@ -137,7 +143,7 @@ def collect(state, now, books, feed, pages, get=None, pause=time.sleep, key=None
                 flush(book)
             if not found or not payload.get("hasNextPage"):
                 waiting.remove(book)
-            elif page >= limit[book]:
+            elif page == pages:
                 status[book] = "page_cap"
                 waiting.remove(book)
         if not waiting:
@@ -159,7 +165,9 @@ def main():
     args.add_argument("--pages", type=int, default=1)
     args = args.parse_args()
     books = list(dict.fromkeys(book.strip() for book in args.books.split(",") if book.strip()))
-    result = collect(State("pulse-results"), datetime.now(timezone.utc), books, args.feed, args.pages)
+    now = datetime.now(timezone.utc)
+    other = usage(State("pulse-sk").data, now.strftime("%Y-%m"))
+    result = collect(State("pulse-results"), now, books, args.feed, args.pages, other=other)
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts and field names only
     if result["status"] == "unavailable":
         raise SystemExit("No bookmaker could be read")
