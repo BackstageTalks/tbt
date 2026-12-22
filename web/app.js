@@ -3654,6 +3654,49 @@
     if(tab==='see_all'&&String(ent.display_state||'').toLowerCase()==='blurred')return 0;
     return dailyHubRenderLayout(tab,cfg,plan,tab===state.dailyHubTab&&state.dailyHubExpanded).visibleUnlocked;
   }
+  // TT is a separate, member-only board. Never change the tennis feed or KPI scope.
+  let ttSelected=location.hash==='#tt', ttPending=false, ttCache=null, ttUntil=0;
+  function ttRow(p,index){
+    const player=p.players[p.side], tournament='TT Elite Series';
+    const match=dailyHubMatch({player1_name:p.players[0],player2_name:p.players[1],pick:player});
+    const color=({'Niké SK':'#ff922b','Fortuna SK':'#ffda35','Tipsport SK':'#459dff'})[p.book]||'#91aba1';
+    const odds='<span class="hub-number-stack"><strong><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:'+color+'"></span>'+Number(p.price).toFixed(2)+'</strong><small>'+escapeHtml(lcopy('Odds','Kurz','Kurz'))+'</small></span>';
+    const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>'+tournament+'</b><small><span>'+flagIconHtml('PL',true)+' POL</span><span>'+escapeHtml(lcopy('Test','Test','Test'))+'</span></small></span></span>';
+    const tag=p.group===3?'TT · TOP 3':'TT · TOP 5';
+    const score=p.score?p.score.join(' : '):lcopy('Detail','Detail','Detail');
+    const cells=[index+1,timeDateHtml(p.start),league,match,hubPredictionHtml('tt',player,tag),odds,hubConfidenceHtml(p.probability),'<button type="button" class="hub-detail" data-tt-detail="'+p.rank+'"><span>'+escapeHtml(score)+'</span></button>'];
+    const classes=['rank','time','tournament-cell','match-cell','pick','odds hub-number-cell','confidence-cell','action-cell'];
+    return '<tr data-tt-rank="'+p.rank+'">'+cells.map((v,i)=>'<td class="hub-'+classes[i]+'" data-label="'+escapeHtml(dailyHubColumns('value')[i])+'">'+v+'</td>').join('')+'</tr>';
+  }
+  function ttDetails(rank){
+    const p=ttCache?.items?.find(r=>r.rank===rank);if(!p)return;
+    const box=document.createElement('dialog');
+    box.style.cssText='max-width:min(400px,90vw);border:1px solid #296554;background:#08241f;color:#f2fffc;border-radius:18px;padding:24px';
+    const outcome=p.score?p.score.join(' : '):lcopy('Pending','Čaká na výsledok','Čeká na výsledek');
+    box.innerHTML='<form method="dialog"><button class="hub-detail" style="float:right" aria-label="Close">✕</button></form>';
+    for(const text of ['TT Elite Series · '+fmtTime(p.start),p.players.join(' – '),'TT · TOP '+(rank<=3?'3 / TOP 5':'5')+' · '+p.players[p.side]+' · '+(100*p.probability).toFixed(1)+'%',p.price.toFixed(2)+' · Pulse '+fmtTime(p.observed),outcome]){
+      const line=document.createElement('p');line.textContent=text;box.append(line);
+    }
+    document.body.append(box);box.onclose=()=>box.remove();box.showModal();
+  }
+  function renderTT(){
+    const labels=dailyHubColumns('value'),keys=dailyHubColumnKeys('value');
+    $('dailyHubHead').innerHTML='<tr>'+labels.map((v,i)=>'<th class="hub-head-'+keys[i]+'">'+escapeHtml(v)+'</th>').join('')+'</tr>';
+    const empty=$('dailyHubEmpty'),body=$('dailyHubBody');
+    if(Date.now()>=ttUntil&&!ttPending){
+      ttPending=true;
+      BlinqAuth.ttBoard().then(data=>{ttCache=data;ttUntil=Date.now()+60000;})
+        .catch(()=>{ttCache=null;ttUntil=Date.now()+15000;})
+        .finally(()=>{ttPending=false;if(ttSelected&&state.route==='predictions')renderTT();});
+    }
+    const board=ttCache?.items||[];
+    const items=[...board.filter(p=>p.rank<=3).map(p=>({...p,group:3})),...board.map(p=>({...p,group:5}))];
+    body.innerHTML=items.map(ttRow).join('');
+    empty.hidden=items.length>0;
+    empty.textContent=ttPending?lcopy('Loading TT…','Načítavam TT…','Načítám TT…'):ttCache?lcopy('No TT picks today yet.','Dnes zatiaľ nemáme TT tipy.','Dnes zatím nemáme TT tipy.'):lcopy('TT unavailable.','TT sa nepodarilo načítať.','TT se nepodařilo načíst.');
+  }
+  setInterval(()=>{if(ttSelected&&state.route==='predictions'&&!document.hidden&&!$('appShell').hidden)renderTT();},60000);
+
   function renderDailyHub(){
     const host=$('dailyHub'); if(!host)return; wireDailyHub();
     const cfg=dailyHubConfig(); host.hidden=cfg.enabled===false; if(host.hidden)return;
@@ -3675,6 +3718,16 @@
       const accessAttrs=locked?` data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="${escapeHtml(dailyHubTabLabel(tab))}" title="${escapeHtml(lcopy(`Available from ${requiredLabel}`,`Dostupné od ${requiredLabel}`,`Dostupné od ${requiredLabel}`))}"`:'';
       return `<button type="button" role="tab" aria-selected="${tab===state.dailyHubTab?'true':'false'}" class="daily-hub-tab${tab===state.dailyHubTab?' active':''}${coming?' is-coming':''}${locked?' is-locked':''}" data-daily-hub-tab="${tab}"${accessAttrs}><span class="daily-hub-tab-copy"><span>${escapeHtml(dailyHubTabLabel(tab))}</span></span>${locked?'<i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i>':''}${count}</button>`;
     }).join('');
+    const button=document.createElement('button');
+    button.type='button';button.className='daily-hub-tab';button.textContent='TT';
+    button.setAttribute('role','tab');button.dataset.dailyHubTab='tt';
+    if(ttSelected){
+      rail.querySelectorAll('.active').forEach(el=>{el.classList.remove('active');el.setAttribute('aria-selected','false');});
+      button.classList.add('active');
+    }
+    button.setAttribute('aria-selected',String(ttSelected));
+    const anchor=rail.querySelector('[data-daily-hub-tab="value"]')||rail.querySelector('[data-daily-hub-tab="daily"]');
+    if(anchor)anchor.after(button);else rail.append(button);
     rail.scrollLeft=railScroll;
     const navButton=$('dailyHubMoreTabs');
     if(navButton){
@@ -3688,6 +3741,13 @@
     const tab=state.dailyHubTab; host.dataset.tab=tab; host.dataset.plan=plan;
     const empty=$('dailyHubEmpty'),head=$('dailyHubHead'),body=$('dailyHubBody'),expand=$('dailyHubExpand');
     const tournamentSelect=$('dailyHubTournamentFilter');
+    if(ttSelected){
+      host.dataset.tab='daily';
+      if(expand)expand.hidden=true;
+      if(tournamentSelect)tournamentSelect.parentElement.hidden=true;
+      const insight=$('dailyHubInsightBoard');if(insight)insight.hidden=true;
+      renderTT();return;
+    }
     if(dailyHubIsComingSoon(tab)){
       head.innerHTML=''; body.innerHTML='';
       if(empty){empty.hidden=false;empty.innerHTML=`<div class="coming-soon-board"><span>${escapeHtml(dailyHubTabLabel(tab))}</span><strong>COMING SOON</strong><p>Modul je pripravený v rozhraní. Dáta zapojíme po validácii modelu.</p></div>`;}
@@ -4054,6 +4114,8 @@
     hub.onclick=event=>{
       const target=event.target instanceof Element?event.target:null;
       if(!target)return;
+      const ttDetail=target.closest('[data-tt-detail]');
+      if(ttDetail){ttDetails(Number(ttDetail.dataset.ttDetail));return;}
       if(target.closest('#dailyHubMoreTabs')){
         const rail=$('dailyHubTabs');
         if(!rail)return;
@@ -4077,7 +4139,11 @@
         if(tab.dataset.upgradePlan&&accountPlan()!=='elite'){
           showAccessHint(tab,tab.dataset.upgradePlan,tab.dataset.upgradeSection||'SEE ALL',true);return;
         }
-        state.dailyHubTab=tab.dataset.dailyHubTab;state.dailyHubExpanded=false;renderDailyHub();
+        const nextTT=tab.dataset.dailyHubTab==='tt';
+        if(ttSelected!==nextTT)history.pushState(null,'',nextTT?'#tt':'#predictions');
+        ttSelected=nextTT;
+        if(!nextTT)state.dailyHubTab=tab.dataset.dailyHubTab;
+        state.dailyHubExpanded=false;renderDailyHub();
         $('dailyHubTabs')?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
         return;
       }
@@ -4113,7 +4179,7 @@
     };
   }
 
-  function setRoute(route,push=true){ if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(location.hash==='#results')history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin') state.previewPlan=null; const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routeMeta[route]; const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); if(push&&location.hash!==`#${route}`) history.pushState(null,'',`#${route}`); window.BlinqUI.routeChanged(route,push); updateLanguageLinks(); document.title=`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
+  function setRoute(route,push=true){ ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');if(route==='tt')route='predictions'; if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(location.hash==='#results')history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin') state.previewPlan=null; const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routeMeta[route]; const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); if(push&&location.hash!==`#${route}`) history.pushState(null,'',`#${route}`); window.BlinqUI.routeChanged(route,push); updateLanguageLinks(); document.title=`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
 
   function metricCards(items){ return `<div class="metric-cards">${items.map(([label,value,note])=>`<div class="metric-card"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong><span>${escapeHtml(note||'')}</span></div>`).join('')}</div>`; }
   function issuedMarketPublications(row){
