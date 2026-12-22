@@ -342,7 +342,7 @@ body#blinqPremium .hub-logo-code.single small{display:none!important}
 body#blinqPremium .account-profile-head{grid-template-columns:auto minmax(0,1fr) auto!important;align-items:center!important}
 body#blinqPremium .account-profile-head-actions{display:grid!important;gap:10px!important;justify-items:end!important}
 body#blinqPremium .account-head-buttons{display:flex!important;gap:8px!important;flex-wrap:wrap!important;justify-content:flex-end!important}
-body#blinqPremium .account-profile-head h2,body#blinqPremium .account-access-card h2{font-size:24px!important;line-height:1.1!important}
+body#blinqPremium .account-profile-head h2,body#blinqPremium .account-access-card h2{font-size:24px!important;line-height:1.1!important;overflow-wrap:anywhere!important}
 body#blinqPremium .account-profile-head p,body#blinqPremium .account-access-status{font-size:13px!important}
 body#blinqPremium .account-card-kicker{font-size:11px!important}
 body#blinqPremium .account-profile-form{grid-template-columns:minmax(0,1fr) 190px!important;gap:14px!important}
@@ -12049,6 +12049,7 @@ html body#blinqPremium .site-footer-minimal .footer-locale:has(#footerLocale:foc
     flex-direction:row!important;align-items:center!important;justify-content:flex-end!important;
   }
 }
+.admin-table-wrap {max-width:100%;overflow-x:auto}
 .admin-bracket-select {display:flex;gap:.6rem;align-items:center;margin:.8rem 0}
 .admin-bracket-kpis {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.6rem;margin:.6rem 0 1rem}
 .admin-bracket-kpis .admin-kpi {padding:.6rem .8rem;border:1px solid rgba(255,255,255,.08);border-radius:10px}
