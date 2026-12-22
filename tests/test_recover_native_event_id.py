@@ -306,3 +306,18 @@ def test_identity_audit_reuses_existing_native_statistics_eligibility_without_ca
     assert '"bp_only_eligible_rows"' in source
     assert '"provider_requests": 0' in source
     assert '"cdb_writes": 0' in source
+
+
+def test_rejected_ids_are_counted_once_without_leaking_or_accepting_claims():
+    from scripts.download_tennis_history import _statistics_candidates
+    rows = [Match(str(i), provider_payload=raw) for i, raw in enumerate([
+        {}, {"id": "hist-js:atp:private"}, {"id": "private"},
+        {"eventId": 76543, "_tbt_event_identity": {"event_id": 76544}},
+    ])]
+    selected, plan = _statistics_candidates(
+        rows, date(2025, 1, 1), date(2025, 12, 31), targeted=True)
+    assert not selected
+    assert plan["skipped"] == {"missing_or_conflicting_event_id": 4}
+    assert plan["rejected_event_id_reasons"] == {
+        "absent": 1, "historical_hist_js": 1, "other_unusable": 1, "conflicting_numeric": 1}
+    assert "private" not in str(plan) and "7654" not in str(plan)
