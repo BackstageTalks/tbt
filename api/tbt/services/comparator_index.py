@@ -59,6 +59,17 @@ def cache_serving_index(artifact, directory):
     return path
 
 
+def index_core(path):
+    """Model, source and cutoff of a cached index, without loading any player."""
+    from contextlib import closing
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        metadata = {key: _decode(value) for key, value in
+                    db.execute("SELECT key,value FROM metadata WHERE key IN ('schema','core')")}
+    if metadata.get("schema") != INDEX_SCHEMA or not isinstance(metadata.get("core"), dict):
+        raise ComparatorIndexError("cached serving index schema mismatch")
+    return metadata["core"]
+
+
 def verify_serving_index(artifact, path):
     descriptor = artifact.get("serving_index") or {}
     if not descriptor.get("sha256") or file_digest(path) != descriptor["sha256"]:

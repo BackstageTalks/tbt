@@ -927,6 +927,26 @@ def _remote_daily_offer_snapshot(repository):
         return read_json(Path(directory) / "daily_offer_snapshot.json", None)
 
 
+def _published_comparator(repository, directory, *, model_version, cutoff):
+    """Today's comparator of this champion, if a checksum-verified one is published.
+
+    It only uses matches before ``cutoff`` (UTC midnight), so an hourly rebuild
+    repeats the same replay. The workflow still reads it back independently.
+    """
+    from tbt.services.comparator_index import INDEX_ASSET, index_core
+    try:
+        store = ReleaseStore(repository, "tbt-predictions-v1", directory)
+        names = ("comparator.json.gz", INDEX_ASSET)
+        store.download(extra_names=names, required_names=names, require_bundle_manifest=True)
+        core = index_core(directory / INDEX_ASSET)
+        if (model_version and (core.get("model") or {}).get("model_version") == model_version
+                and core.get("cutoff_utc") == cutoff.isoformat()):
+            return {"model": core["model"], "source": core.get("source") or {}, "reused": True}
+    except Exception as exc:  # optional shortcut: build it as before
+        print(json.dumps({"comparator_reuse": "unavailable", "error_type": type(exc).__name__}), flush=True)
+    return None
+
+
 def _publish_predictions(
     store, ledger, predictions, matches, model, report, upcoming,
     *, odds_report=None, ace_picks=None, ace_report=None, ace_winner_picks=None,
@@ -1283,7 +1303,7 @@ def _publish_predictions(
     ]
     if archive_ready and not morning_refresh:
         bundle.append(candidate_month_path)
-    if isinstance(comparator_artifact, dict):
+    if isinstance(comparator_artifact, dict) and not comparator_artifact.get("reused"):
         from tbt.services.comparator_index import cache_serving_index
         comparator_path = store.directory / "comparator.json.gz"
         try:
@@ -2304,7 +2324,10 @@ def main():
         )
         comparator_artifact = None
         try:
-            comparator_artifact = build_serving_artifact(
+            comparator_artifact = _published_comparator(
+                args.data_repository, cache / "comparator-today",
+                model_version=str(getattr(model, "version", "") or ""), cutoff=prediction_context["cutoff"],
+            ) or build_serving_artifact(
                 model,
                 matches,
                 now=prediction_now,
@@ -2318,7 +2341,7 @@ def main():
             )
             print(json.dumps({
                 "comparator_artifact": {
-                    "status": "ready",
+                    "status": "reused_today" if comparator_artifact.get("reused") else "ready",
                     "model_version": comparator_artifact["model"]["model_version"],
                     "players": comparator_artifact["source"]["players"],
                     "canonical_matches_replayed": comparator_artifact["source"]["canonical_matches_replayed"],
