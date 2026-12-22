@@ -160,6 +160,8 @@ def test_auto_publishes_once_and_verifies_independent_mock_release(monkeypatch, 
     monkeypatch.setattr(downloader, "ReleaseStore", Store)
     monkeypatch.setattr(downloader, "RapidTennisClient", Provider)
     monkeypatch.setattr(downloader, "settings", replace(downloader.settings, rapidapi_key="test"))
+    # Night runs may add a history backfill; test_history_backfill covers it.
+    monkeypatch.setattr(downloader, "provider_history_phase", lambda _now: "day")
     for expected in (1, 0):
         monkeypatch.setattr("sys.argv", ["download", "--mode", "statistics", "--targeted-statistics",
                             "--publish", "--max-requests", "600", "--history-dir", str(local),
