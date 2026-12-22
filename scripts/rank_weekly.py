@@ -67,14 +67,38 @@ def parse(rows):
     return days.pop(), out
 
 
-def read_list(client, tour, day):
+def core(tour, day, page):
+    """The main list; it says itself whether another page follows."""
+    return f"/{tour}/ranking/singles", {"filter": f"RankingDate:{day}", "pageSize": PAGE, "pageNo": page}
+
+
+def dated(tour, day, page):
+    """The dated snapshot. On 22 December 2026 it ended at exactly 900 players for both tours."""
+    return f"/ranking/{tour}", {"group": "singles", "date": day.strftime("%d.%m.%Y"), "page": page, "limit": PAGE}
+
+
+def read_list(client, tour, day, routes=(core, dated)):
     """The whole singles list valid on `day`, or None when the provider has none."""
-    listed, rows, size = None, {}, None
+    refused = []
+    for route in routes:
+        try:
+            found = read_route(client, tour, day, route)
+        except ValueError as exc:
+            refused.append(f"{route.__name__}: {exc}")
+            continue
+        if found:
+            return found
+    if refused:
+        raise ValueError("; ".join(refused))
+    return None
+
+
+def read_route(client, tour, day, route):
+    listed, rows, size, seen = None, {}, None, []
     for page in range(1, MAX_PAGES + 1):
-        payload = client.get("ranking", f"/ranking/{tour}", {
-            "group": "singles", "date": day.strftime("%d.%m.%Y"), "page": page, "limit": PAGE})
+        payload = client.get("ranking", *route(tour, day, page))
         if not isinstance(payload, list) and not (isinstance(payload, dict) and isinstance(payload.get("data"), list)):
-            raise ValueError("unreadable ranking page")  # never the end of a list
+            raise ValueError(f"unreadable ranking page after {seen}")  # never the end of a list
         found = rows_of(payload)
         if not found:
             break
@@ -85,17 +109,23 @@ def read_list(client, tour, day):
         for row in parsed:
             if rows.setdefault(row[0], row)[3] != row[3]:
                 raise ValueError("one player with two ranks")
+        seen.append(f"{len(found)}:{min(row[3] for row in parsed)}-{max(row[3] for row in parsed)}")
         size = size or len(found)
-        if len(found) < size or len(rows) == before:
+        if len(rows) == before:
+            break
+        if isinstance(payload, dict) and isinstance(payload.get("hasNextPage"), bool):
+            if not payload["hasNextPage"]:
+                break
+        elif len(found) < size:
             break
     else:
         raise ValueError("ranking list has too many pages")
     if listed is None:
         return None
     if listed > day:
-        raise ValueError("ranking list from the future")
+        raise ValueError(f"ranking list from the future ({listed})")
     if len(rows) < MIN_ROWS:
-        raise ValueError(f"ranking list has only {len(rows)} players")
+        raise ValueError(f"ranking list has only {len(rows)} players, pages {seen}")
     return listed, sorted(rows.values(), key=lambda row: (row[3], row[0]))
 
 
