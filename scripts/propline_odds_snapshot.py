@@ -26,7 +26,6 @@ import httpx
 
 import propline_nightly_closeout as n
 from odds_snapshot import ACCOUNT_STOPS, hourly_supplemental_keys
-from propline_stats_harvest import reset_window
 
 ROOT = "research/propline-odds-snapshots"
 # Without "markets" the provider returns match winner only. All of these together
@@ -35,7 +34,12 @@ MARKETS = ("h2h", "player_aces", "player_double_faults", "total_aces",
            "total_games", "total_sets", "totals")
 INTERVAL = 120
 MAX_SNAPSHOTS = 3600 // INTERVAL
-RESERVE = 50      # leave room for the night harvest on every key
+RESERVE = 50      # leave room for the other PropLine jobs on every key
+
+
+def reset_window(t):
+    """Provider daily reset at 00:00 UTC: keep 23:55-00:05 UTC untouched."""
+    return (t.hour == 23 and t.minute >= 55) or (t.hour == 0 and t.minute < 5)
 
 
 def quotes(payload):

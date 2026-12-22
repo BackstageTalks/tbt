@@ -12,10 +12,9 @@ HOSTS = {"tennisapi1.p.rapidapi.com": "pro",
 
 
 MATCHSTAT = ("Main", "B", "BT", "D", "K", "L", "M")
-# Public configuration names only. TDA retains the existing tdb storage IDs.
+# Public configuration names only.
 TENNIS_ACCOUNTS = {
-    name + ("_" + slot if slot else ""): pool + slot
-    for name, pool in (("raptor:RAPIDAPI_KEY", "raptor"), ("ASH", "ash"), ("TDA", "tdb"))
+    "ASH" + ("_" + slot if slot else ""): "ash" + slot
     for slot in ("", *MATCHSTAT[1:])
 }
 POOLS = (*HOSTS.values(), "pulse", "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
@@ -28,8 +27,6 @@ def observe(source, response, *, account=None):
             return
         if source in HOSTS and "network_stream" not in response.extensions:
             return
-        if source == "raptor" and account in MATCHSTAT:
-            source = "raptor:RAPIDAPI_KEY" + ("" if account == "Main" else "_" + account)
         pool = TENNIS_ACCOUNTS.get(source, HOSTS.get(source, source))
         if pool == "matchstat":
             if account not in MATCHSTAT:

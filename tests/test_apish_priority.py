@@ -74,11 +74,11 @@ def test_live_selection_uses_totals_and_respects_existing_reservations():
     state.data["ash_next"] = {"main": {"2": ["Adam Brown", 500]}}
     calls = []
 
-    def get(provider, slot, path, params):
+    def get(slot, path, params):
         calls.append(params)
         return {"player": {"name": params["player"]}, "matches": []}, "ok"
 
-    acc = tc.Account(state, "ash", "main", 1, get, lambda: NOW, NOW.date().isoformat(), pause=0)
+    acc = tc.Account(state, "main", 1, get, lambda: NOW, NOW.date().isoformat(), pause=0)
     tc.ash_history(acc, [first, second], "atp")
     assert len(calls) == 1 and calls[0]["player"] == "John Smith" and "offset" not in calls[0]
     assert acc.c["calls"] == 1 and acc.c["first_pages"] == 1
