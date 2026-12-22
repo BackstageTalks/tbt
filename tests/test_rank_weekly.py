@@ -31,12 +31,15 @@ class Api:
     def get(self, kind, path, params):
         if len(self.calls) >= self.limit:
             raise Stop("all_keys_stopped")
-        self.calls.append((path, params["date"], params["page"]))
-        day = min(rw.parse_day(params["date"]), self.newest)
-        first = (params["page"] - 1) * self.cap
-        return [{"date": f"{day}T00:00:00.000Z", "position": n, "pts": 5000 - n,
+        asked = rw.parse_day(params["filter"].split(":")[1]) if "filter" in params else rw.parse_day(params["date"])
+        page = params.get("pageNo") or params["page"]
+        self.calls.append((path, str(asked), page))
+        day = min(asked, self.newest)
+        first = (page - 1) * self.cap
+        rows = [{"date": f"{day}T00:00:00.000Z", "position": n, "pts": 5000 - n,
                  "player": {"id": 10_000 + n, "name": f"Player {n}", "countryAcr": "SVK"}}
                 for n in range(first + 1, min(first + self.cap, 1200) + 1)]
+        return {"data": rows, "hasNextPage": first + self.cap < 1200} if "filter" in params else rows
 
 
 @pytest.mark.parametrize("cap", [500, 100, 400])
@@ -49,11 +52,11 @@ def test_a_list_is_complete_whatever_page_size_the_provider_allows(cap):
 def test_newest_first_each_list_once_and_a_late_monday_is_asked_again():
     state, api = Store(), Api()
     report = rw.collect(state, api, TODAY, 80)
-    assert api.calls[0][1] == "21.12.2026" and report["waiting"] == ["wta:2026-12-21", "atp:2026-12-21"]
+    assert api.calls[0][1] == "2026-12-21" and report["waiting"] == ["wta:2026-12-21", "atp:2026-12-21"]
     assert report["newest"] == {"atp": "2026-12-14", "wta": "2026-12-14"} and report["left"] == 2
     assert len(state.files) == 28 + 13 and not report["errors"]
     calls = Api(newest=TODAY)
-    assert rw.collect(state, calls, TODAY, 80)["left"] == 0 and {day for _, day, _ in calls.calls} == {"21.12.2026"}
+    assert rw.collect(state, calls, TODAY, 80)["left"] == 0 and {day for _, day, _ in calls.calls} == {"2026-12-21"}
     assert len(state.files) == 28 + 13 + 2
     idle = Api()
     assert rw.collect(state, idle, date(2026, 12, 26), 80)["left"] == 0 and not idle.calls
@@ -87,10 +90,13 @@ def test_unclear_rows_are_refused(change, message):
 def test_a_short_list_or_a_future_list_is_never_stored():
     class Short(Api):
         def get(self, *args):
-            return super().get(*args)[:90]
+            page = super().get(*args)
+            return {"data": page["data"][:90], "hasNextPage": False} if isinstance(page, dict) else page[:90]
+
     class Future(Api):
         def get(self, kind, path, params):
-            return super().get(kind, path, {**params, "date": "28.12.2026"})
+            return super().get(kind, path, {**params, **({"filter": "RankingDate:2026-12-28"} if "filter" in params else {"date": "28.12.2026"})})
+
     state = Store()
     for api in (Short(), Future(newest=date(2027, 1, 4))):
         assert rw.collect(state, api, TODAY, 1)["errors"]
@@ -106,10 +112,11 @@ def test_a_failed_later_page_never_ends_a_list(broken):
     class Broken(Api):
         def get(self, kind, path, params):
             rows = super().get(kind, path, params)
-            return broken if params["page"] == 3 else rows
+            return broken if (params.get("pageNo") or params["page"]) == 3 else rows
     state = Store()
     report = rw.collect(state, Broken(cap=500), TODAY, 1)
-    assert list(report["errors"].values()) == ["unreadable ranking page"] and not state.files and report["left"] == 41 + 2
+    error, = report["errors"].values()
+    assert error.count("unreadable ranking page") == 2 and not state.files and report["left"] == 41 + 2
 
 
 def test_an_interrupted_run_is_repeated_without_harm():
@@ -133,3 +140,13 @@ def test_an_interrupted_run_is_repeated_without_harm():
     assert len(files) == 1
     report = rw.collect(State("rank-weekly", api=github, sleep=lambda _: None), Api(newest=TODAY), TODAY, 2)
     assert not report["errors"] and len(report["new_lists"]) == 2 and len(files) == 3
+
+
+def test_the_dated_route_serves_when_the_main_list_is_cut():
+    class Cut(Api):
+        def get(self, kind, path, params):
+            page = super().get(kind, path, params)
+            return {"data": page["data"][:300], "hasNextPage": False} if isinstance(page, dict) else page
+    api = Cut()
+    listed, rows = rw.read_list(api, "atp", date(2026, 12, 14))
+    assert len(rows) == 1200 and [path for path, _, _ in api.calls] == ["/atp/ranking/singles"] + ["/ranking/atp"] * 3
