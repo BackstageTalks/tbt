@@ -4040,6 +4040,8 @@ def push_config(req):
         cfg = webpush_config()
         return response({**cfg, "eligible": bool(eligible),
                          "offer_notifications_ready": bool(eligible and cfg["enabled"] and offer_push.enabled()),
+                         "tt_notifications_ready": bool(eligible and cfg["enabled"]
+                             and str(account.get("status")).lower() in ("active", "lifetime")),
                          "match_reminders": match_reminders.readiness() if eligible else {"ready": False}})
     except AuthUnavailable:
         return response({"error": "auth_unavailable"}, 503)
@@ -5712,6 +5714,38 @@ def internal_tennis_raw_cache(req):
         return response({"error": "private_cache_unavailable"}, 503)
 
 
+def _notify_added_tt(board):
+    """Best effort: a push problem must never block the published board."""
+    from tbt.services import tt_push
+    try:
+        if not webpush_config()["enabled"]:
+            return
+        prefs = _reminder_table(PUSH_TABLE)
+
+        def recheck(row):
+            from tbt.services.auth import firebase_get_user
+            current = _get_subscription_row(prefs, tt_push.PARTITION, row["RowKey"])
+            if not current or dict(current) != dict(row):
+                return None
+            user = firebase_get_user(settings, current["user_id"])
+            if (not user or not user.get("email_verified") or user.get("firebase_disabled")
+                    or is_suspended(user)):
+                return None
+            account = public_account(user, cfg=settings, profile=_profile_for(user, required=True))
+            if str(account.get("status")).lower() not in ("active", "lifetime"):
+                return None
+            return _clean_subscription(_subscription_from_row(current))
+
+        result = tt_push.drain(
+            _reminder_table(offer_push.TABLE), board, now=datetime.now(timezone.utc),
+            recipients=lambda: prefs.query_entities(query_filter="PartitionKey eq 'tt'"),
+            recheck=recheck, send=offer_push.transport)
+        if result["attempts"]:
+            logging.info("TT added notices: %s", result)
+    except Exception:
+        logging.warning("TT added notices unavailable", exc_info=False)
+
+
 @app.route(route="v1/tt-board", methods=["GET","POST"])
 def tt_board(req):
     from tbt.services.tt_board import publisher, snapshot
@@ -5726,9 +5760,11 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
-            if len(req.get_body())>512000:
+            if len(req.get_body())>3000000:
                 return response({"error":"invalid_request"},413)
-            return response(snapshot(req.get_json()))
+            stored = snapshot(req.get_json())
+            _notify_added_tt(stored)
+            return response(stored)
         user = _verified_user(req)
         if not user:
             return response({"error":"unauthorized"},401)

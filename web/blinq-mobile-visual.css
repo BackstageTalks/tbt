@@ -12,7 +12,7 @@
     width:80px!important; height:40px!important;
   }
   body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-top > .reference-navigation,
-  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions > :not(#insightBell):not(#insightShortcut):not(#topUpgradeButton):not(#profileShell) { display:none!important; }
+  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions > :not(#insightBell):not(#insightShortcut):not(#topUpgradeButton):not(#profileShell):not(#ttNotifyButton) { display:none!important; }
   body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions {
     display:flex!important; width:auto!important; gap:6px!important; margin:0!important;
   }

@@ -12094,3 +12094,10 @@ body#blinqPremium.blinq-route[data-current-route="results"] #routePanel .metric-
   color:#aec8bc!important;
   overflow-wrap:anywhere;
 }
+
+/* TT notices: header icon shown only while they are on for this device. */
+body#blinqPremium .reference-topbar #ttNotifyButton[hidden]{display:none!important}
+body#blinqPremium .reference-topbar .header-actions>#ttNotifyButton:not([hidden]){position:relative!important;display:grid!important;place-items:center!important;color:#61ecac!important;border:0!important;background:transparent!important;box-shadow:none!important;cursor:pointer}
+body#blinqPremium .reference-topbar #ttNotifyButton svg{width:24px!important;height:24px!important;display:block!important;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+body#blinqPremium .reference-topbar #ttNotifyCount{position:absolute;right:2px;top:2px;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border-radius:999px;background:#35e98c;color:#03140c;font-size:9px;font-weight:800;line-height:1}
+body#blinqPremium .reference-topbar #ttNotifyCount[hidden]{display:none!important}

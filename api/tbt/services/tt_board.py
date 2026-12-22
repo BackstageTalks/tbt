@@ -8,7 +8,7 @@ TZ = ZoneInfo("Europe/Bratislava")
 ISSUER = "https://token.actions.githubusercontent.com"
 AUDIENCE = "blinq-tt-board-v1"
 BOOKS = ("Niké SK","Fortuna SK","Tipsport SK")
-MAX_DAILY = 10
+MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filters
 
 
 def valid_books(row):

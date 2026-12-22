@@ -3708,6 +3708,7 @@
     }
     const items=ttCache?.items||[];
     body.innerHTML=items.map(ttRow).join('');
+    if(ttCache&&ttNotifyOn)ttMarkSeen();
     empty.hidden=items.length>0;
     empty.textContent=ttPending?lcopy('Loading TT…','Načítavam TT…','Načítám TT…'):ttCache?lcopy('No TT picks today yet.','Dnes zatiaľ nemáme TT tipy.','Dnes zatím nemáme TT tipy.'):lcopy('TT unavailable.','TT sa nepodarilo načítať.','TT se nepodařilo načíst.');
   }
@@ -9762,14 +9763,14 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const detail=String(p.description||'').trim();
       return `<article class="account-modal-plan plan-${escapeHtml(id)}${current?' is-current':''}${unavailable?' is-unavailable-plan':''}"${unavailable?' aria-disabled="true"':''}>${planAvatarHtml(id,p)}<div class="account-modal-plan-copy">${planEyebrowHtml(p)}<strong>${escapeHtml(publicPlanLabel(id,p.card_title||p.label||id.toUpperCase()))}</strong>${detail?`<span>${escapeHtml(membershipCopy(detail))}</span>`:''}</div>${action}</article>`;
     }).join('');
-    return `<div class="account-modal-head"><div><h2 id="accountDialogTitle">Tvoj BlinQ účet</h2><p>Spravuj profil, prístup a členskú úroveň na jednom mieste.</p></div></div>
+    return `<div class="account-modal-head"><div><h2 id="accountDialogTitle">${escapeHtml(lcopy('Profile and settings','Profil a nastavenia','Profil a nastavení'))}</h2><p>${escapeHtml(lcopy('Profile, membership and notifications in one place.','Profil, členstvo a notifikácie na jednom mieste.','Profil, členství a notifikace na jednom místě.'))}</p></div></div>
       <div class="account-modal-security" aria-label="Zabezpečenie účtu"><button id="accountModalPassword" type="button" class="btn btn-ghost">Obnoviť heslo</button><button id="accountModalSignOut" type="button" class="btn btn-ghost account-signout-button">Odhlásiť sa</button></div>
       <form id="accountModalProfileForm" class="account-modal-main-card account-modal-main-card-v3">
         <div class="account-modal-access"><div class="account-modal-avatar" id="accountModalAvatar">${escapeHtml(accountAvatarFallback(a))}</div><div class="account-access-copy"><small>AKTUÁLNY PRÍSTUP</small><strong>${escapeHtml(planLabel)}</strong><span class="account-access-status"><i></i>${escapeHtml(status==='lifetime'?'Aktívny · doživotne':status==='active'?'Aktívny':expiry)}</span></div></div>
         <div class="account-profile-facts account-profile-facts-v3"><span class="account-email-fact"><small>Registrovaný e-mail</small><strong>${escapeHtml(a.email||'—')}</strong><b class="account-verified ${verified?'is-verified':'needs-verification'}">${verified?'✓ E-mail overený':'! E-mail neoverený'}</b></span><span><small>Telegram nick</small><strong>${escapeHtml(tg||'Nenastavený')}</strong></span><span><small>Úroveň</small><strong>${escapeHtml(planLabel)}</strong></span><span><small>Platnosť prístupu</small><strong>${escapeHtml(expiry)}</strong></span></div>
         <div class="account-profile-editor"><label class="account-inline-field account-inline-telegram"><span>${adminTelegramIcon()} Telegram nick</span><input id="accountModalTelegram" maxlength="33" value="${escapeHtml(tg)}" placeholder="@username"></label><button class="btn btn-primary account-profile-save" type="submit">Uložiť profil</button><p id="accountModalMessage" class="form-message account-inline-message"></p></div>
       </form>
-      ${matchReminderCard()}<div class="account-modal-plans"><div class="account-modal-section-title"><div><h3>Vyber si svoju úroveň</h3></div></div>${plans}</div>`;
+      ${ttNotifyCard()}${matchReminderCard()}<div class="account-modal-plans"><div class="account-modal-section-title"><div><h3>Vyber si svoju úroveň</h3></div></div>${plans}</div>`;
   }
   async function reactivateFreeMembership(messageNode=null){
     const node=messageNode||$('accountModalMessage')||$('accountProfileMessage');
@@ -9866,6 +9867,72 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     }catch{status.textContent=t[9];}
     paint();
   }
+  // TT notices: one push per added match, one switch per device. The header icon
+  // exists only while this device has them on.
+  const TT_NOTIFY_KEY='blinq.tt.notify',TT_SEEN_KEY='blinq.tt.seen';
+  let ttNotifyOn=false,ttNotifyUntil=0,ttNotifyBusy=false,ttNotifySynced=false;
+  function ttStored(key){try{return localStorage.getItem(key);}catch{return null;}}
+  function ttStore(key,value){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}
+  function ttNotifyCard(){
+    const title=lcopy('Table tennis (TT)','Stolný tenis (TT)','Stolní tenis (TT)');
+    return `<article class="account-push-card" data-tt-notify aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('A notification for every match added to the TT offer during the day. Works with the app closed.','Upozornenie na každý zápas doplnený do TT ponuky počas dňa. Aj pri zatvorenej appke.','Upozornění na každý zápas doplněný do TT nabídky během dne. I při zavřené aplikaci.'))}</p><small>${escapeHtml(lcopy('The lock screen shows the match and start time, never the pick.','Na zamknutej obrazovke je len zápas a čas, nikdy nie tip.','Na zamčené obrazovce je jen zápas a čas, nikdy ne tip.'))}</small></div><div class="account-push-actions"><label><input type="checkbox" role="switch" data-tt-notify-toggle disabled> ${escapeHtml(lcopy('Added TT matches','Doplnené TT zápasy','Doplněné TT zápasy'))}</label><span data-tt-notify-status role="status" aria-live="polite"></span></div></article>`;
+  }
+  async function wireTTNotify(card){
+    if(!card)return;
+    const t=reminderText(),toggle=card.querySelector('[data-tt-notify-toggle]'),status=card.querySelector('[data-tt-notify-status]');
+    if(isIOSWithoutHomeScreen()){status.textContent=reminderIOS[locale]||reminderIOS.en;return;}
+    if(!pushSupported()){status.textContent=t[6];return;}
+    let cfg=null,sub=null,on=false;
+    try{
+      cfg=await BlinqAuth.pushConfig();sub=await localPushSubscription();
+      on=Boolean(sub)&&(await BlinqAuth.pushPreferences(sub.endpoint)).tt===true&&Notification.permission==='granted';
+      setTTNotify(on);
+      status.textContent=cfg?.tt_notifications_ready?(Notification.permission==='denied'?t[7]:''):lcopy('Notifications are not available for this account yet.','Upozornenia zatiaľ nie sú pre tento účet dostupné.','Upozornění zatím nejsou pro tento účet dostupná.');
+    }catch{status.textContent=t[9];return;}
+    toggle.checked=on;toggle.disabled=!on&&!cfg?.tt_notifications_ready;
+    toggle.onchange=async()=>{
+      const next=toggle.checked;toggle.disabled=true;status.textContent='';
+      try{
+        if(next){
+          sub=await browserPushEndpoint(cfg);
+          await BlinqAuth.pushSubscribe(sub.toJSON(),{channel:'tt'});
+          ttMarkSeen();
+        }else if(sub)await BlinqAuth.pushUnsubscribe(sub.endpoint,'tt');
+        on=next;setTTNotify(on);
+      }catch(error){status.textContent=error.message==='device_permission'?t[7]:t[9];}
+      finally{toggle.checked=on;toggle.disabled=false;}
+    };
+  }
+  function ttAdded(){
+    return (ttCache?.items||[]).filter(p=>p.added===true&&!p.score&&!p.excluded&&Date.parse(p.start)>Date.now()).map(p=>p.start+'|'+p.players.join('|'));
+  }
+  function ttUnseen(){
+    let seen=[];try{seen=JSON.parse(ttStored(TT_SEEN_KEY)||'[]');}catch{}
+    return ttAdded().filter(key=>!Array.isArray(seen)||!seen.includes(key));
+  }
+  function ttMarkSeen(){if(ttCache)ttStore(TT_SEEN_KEY,JSON.stringify(ttAdded()));paintTTNotify();}
+  function setTTNotify(on){ttNotifyOn=on;ttStore(TT_NOTIFY_KEY,on?'1':null);paintTTNotify();if(on)refreshTTNotify();}
+  function paintTTNotify(){
+    const button=$('ttNotifyButton'),badge=$('ttNotifyCount');if(!button||!badge)return;
+    const n=ttNotifyOn?ttUnseen().length:0;
+    button.hidden=!ttNotifyOn;button.classList.toggle('has-unread',n>0);
+    badge.hidden=!n;badge.textContent=n>9?'9+':String(n);
+    button.setAttribute('aria-label',n?lcopy(`TT, new matches: ${n}`,`TT, nové zápasy: ${n}`,`TT, nové zápasy: ${n}`):lcopy('TT notifications','TT upozornenia','TT upozornění'));
+  }
+  async function refreshTTNotify(){
+    if(!ttNotifyOn||ttNotifyBusy||document.hidden||$('appShell')?.hidden||Date.now()<ttNotifyUntil)return;
+    ttNotifyBusy=true;ttNotifyUntil=Date.now()+300000;
+    try{
+      if(!ttNotifySynced){
+        // The stored flag is only a hint; the server and this browser decide.
+        const sub=pushSupported()?await localPushSubscription():null;
+        ttNotifySynced=true;
+        if(!sub||Notification.permission!=='granted'||(await BlinqAuth.pushPreferences(sub.endpoint)).tt!==true){setTTNotify(false);return;}
+      }
+      ttCache=await BlinqAuth.ttBoard();ttUntil=Date.now()+60000;
+    }catch{ttNotifySynced=false;}
+    finally{ttNotifyBusy=false;paintTTNotify();}
+  }
   function openReminderDeepLink(){
     const url=new URL(location.href), id=url.searchParams.get('blinq_match');
     if(id===null)return;
@@ -9884,6 +9951,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const out=$('accountModalSignOut');if(out)out.onclick=()=>{d.close();signOutCurrentSession();};
     if(!d.open)d.showModal();
     wireMatchReminders(host.querySelector('[data-match-reminders]'));
+    wireTTNotify(host.querySelector('[data-tt-notify]'));
   }
   function renderAccountPage(){
     const a=state.feed?.account||{},status=String(a.status||'expired').toLowerCase(),plan=accountPlan(),planLabel=accountTierLabel(plan,a);
@@ -9895,7 +9963,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       <form id="accountProfileForm" class="account-profile-form account-profile-form-v676"><label><span class="telegram-label">${adminTelegramIcon()} Telegram</span><input id="accountTelegramNick" maxlength="33" value="${escapeHtml(a.telegram_nick||'')}" placeholder="@username"></label><button class="btn btn-primary" type="submit">Uložiť profil</button><p class="form-message" id="accountProfileMessage"></p></form></article>
       <article class="account-access-card"><div class="account-access-top"><span class="account-card-kicker">AKTUÁLNY PRÍSTUP</span>${planAvatarHtml(plan,state.ui?.plans?.[plan]||{})}</div><h2>${escapeHtml(planLabel)}</h2><p class="account-access-status">${escapeHtml(status==='trial'?'Bronze Trial':status==='lifetime'?'Doživotný':status==='active'?'Aktívny':'Expirovaný')}</p><div class="account-facts"><span><small>Prístup</small><strong>${escapeHtml(expiry)}</strong></span><span><small>Člen od</small><strong>${escapeHtml(a.created_at?fmtDate(a.created_at):'—')}</strong></span><span><small>Zabezpečenie</small><strong>${verified?'E-mail overený':'Vyžaduje overenie'}</strong></span></div><div class="account-access-actions"><button class="btn btn-ghost" id="accountPasswordReset" type="button">Obnoviť heslo</button><button class="btn btn-ghost account-signout" id="accountSignOut" type="button">Odhlásiť sa</button></div></article>
       <article class="account-push-card${pushEligible?'':' is-locked'}"><div><span class="account-card-kicker">LIVE & INFO PUSH</span><h2>Okamžité upozornenia</h2><p>${pushEligible?'Dostaneš systémovú notifikáciu aj keď BlinQ práve nemáš otvorený.':'INFO push je dostupný pre aktívne členstvo; LIVE sa riadi nastaveným minimálnym levelom.'}</p></div><div class="account-push-actions"><button class="btn ${pushEligible?'btn-primary':'btn-ghost'}" id="accountPushToggle" type="button" ${pushEligible?'':'disabled'}>Skontrolovať push</button><span id="accountPushStatus">${pushEligible?'Kontrolujem stav…':'Dostupné pre aktívne členstvo'}</span></div></article>
-      ${matchReminderCard()}
+      ${ttNotifyCard()}${matchReminderCard()}
     </section><section class="account-membership-page"><div class="account-membership-heading"><div><small>BLINQ ČLENSTVO</small><h2>Plány</h2></div></div>${renderPlanCardsForAccount()}</section>`;
   }
   function base64UrlToUint8Array(value){
@@ -9949,6 +10017,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const logout=$('accountSignOut');if(logout)logout.onclick=signOutCurrentSession;
     const pushToggle=$('accountPushToggle');if(pushToggle&&!pushToggle.disabled){pushToggle.onclick=toggleBrowserPush;refreshPushControl();}
     wireMatchReminders($('routePanel')?.querySelector('[data-match-reminders]'));
+    wireTTNotify($('routePanel')?.querySelector('[data-tt-notify]'));
     document.querySelectorAll('[data-goat-request]').forEach(button=>button.onclick=()=>{const nick=String(state.feed?.account?.telegram_nick||'').trim();const input=$('accountTelegramNick');const message=$('accountProfileMessage');if(!nick){if(message)message.textContent=lcopy('Add your Telegram nickname first, save the profile, then request Diamond access.','Najprv doplň Telegram prezývku, ulož profil a potom požiadaj o Diamond prístup.','Nejdřív doplň Telegram přezdívku, ulož profil a potom požádej o Diamond přístup.');input?.focus();return;}if(message)message.textContent=lcopy(`Diamond is invite-only. Your Telegram ${nick.startsWith('@')?nick:`@${nick}`} is saved.`,`Diamond je iba na pozvánku. Telegram ${nick.startsWith('@')?nick:`@${nick}`} máš uložený.`,`Diamond je pouze na pozvánku. Telegram ${nick.startsWith('@')?nick:`@${nick}`} máš uložený.`);});
   }
   function primeTableRows(){ return rankedPredictions(); }
@@ -11016,6 +11085,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       :undefined).catch(()=>{});
     // A disconnected OS push service must not hold up an explicit logout.
     await Promise.race([stopPushForThisDevice,new Promise(resolve=>setTimeout(resolve,1000))]);
+    ttNotifySynced=false;ttNotifyUntil=0;setTTNotify(false);
     try{await BlinqAuth.signOut();}finally{auth('login');}
   }
   function closeProfileMenu(){
@@ -11475,6 +11545,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     document.addEventListener('click',e=>{const menu=$('profileMenu');if(menu&&!menu.hidden&&!menu.contains(e.target)&&!$('profileShell')?.contains(e.target))closeProfileMenu();});
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('profileMenu')?.hidden){closeProfileMenu();$('profileButton')?.focus();}});
     $('headerLogoutButton').onclick=signOutCurrentSession;$('upgradeDialogClose').onclick=()=>$('upgradeDialog').close();$('upgradeDialog').addEventListener('click',e=>{if(e.target===$('upgradeDialog'))$('upgradeDialog').close()});
+    if($('ttNotifyButton')){
+      $('ttNotifyButton').onclick=()=>{if(location.hash!=='#tt')history.pushState(null,'','#tt');setRoute('tt',false);$('dailyHub')?.scrollIntoView({block:'start'});};
+      ttNotifyOn=ttStored(TT_NOTIFY_KEY)==='1';paintTTNotify();
+      setInterval(refreshTTNotify,30000);document.addEventListener('visibilitychange',refreshTTNotify);
+    }
     if($('insightBell'))$('insightBell').onclick=()=>{const node=$('insightBell');if(node?.dataset.upgradePlan){showAccessHint(node,node.dataset.upgradePlan,node.dataset.upgradeSection||'Premium Info',true);return;}toggleInsightChannel('info');};
     if($('insightShortcut'))$('insightShortcut').onclick=event=>{const node=$('insightShortcut');if(node?.dataset.upgradePlan){showAccessHint(node,node.dataset.upgradePlan,node.dataset.upgradeSection||'Comeback LIVE',true);return;}toggleInsightChannel('live');};
     document.querySelectorAll('[data-open-insights]').forEach(node=>node.addEventListener('click',()=>setInsightDrawer(true,'info')));
