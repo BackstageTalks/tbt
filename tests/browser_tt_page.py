@@ -165,22 +165,46 @@ def main():
                 'results': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}}
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
-            # One setting opens TT from a level up; below it the cards, results and the icon are locked.
-            page.evaluate("()=>{countTest.state.adminTab='ttpage';document.querySelector('#routePanel').innerHTML=countTest.renderAdminRoute();countTest.wireAdmin();}")
-            page.locator('#adminTTMinPlan').select_option('legend')
-            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.min_plan") == 'legend'
-            assert 'Gold' in page.locator('.admin-tt-page small').inner_text()
+            # Zobrazenie switches TT for one level; an older "from Platinum up" setting becomes separate switches.
+            # Without access the cards, results and the icon are locked.
+            open_admin = "([tab,plan])=>{const h=countTest,s=h.state;s.adminTab=tab;s.adminLayoutView='access';s.adminPlan=plan;document.querySelector('#routePanel').innerHTML=h.renderAdminRoute();h.wireAdmin();}"
+            switch = page.locator('[data-admin-display-access=table_tennis]')
+            page.evaluate("()=>{countTest.state.ui.dashboard.tt_hub.min_plan='legend';}")
+            page.evaluate(open_admin, ['layout', 'elite'])
+            assert not switch.is_checked()
+            switch.check()
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.access") == {'rookie': False, 'pro': False, 'elite': True, 'legend': True, 'goat': True}
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.min_plan") is None
+            assert switch.is_checked()
+            switch.uncheck()
+            shot('admin-access')
+            page.evaluate(open_admin, ['layout', 'legend'])
+            assert switch.is_checked()
+            page.evaluate(open_admin, ['ttpage', 'elite'])
+            assert 'Gold' in page.locator('[data-admin-tt-access]').inner_text()
             assert page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=elite]').is_disabled()
             assert page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=legend]').is_enabled()
             shot('admin-level')
             page.evaluate("""()=>{countTest.state.feed.account={status:'active',plan:'elite'};window.openBoard=BlinqAuth.ttBoard;
               BlinqAuth.ttBoard=async()=>{const b=await openBoard();return {...b,items:[],locked:b.items.length};};
-              const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
+              const now=Date.now;Date.now=()=>now()+61000;document.body.classList.remove('blinq-admin');countTest.setRoute('predictions');}""")
+            # The icon behaves like the Comparator: a padlock and the first level with access, no navigation.
+            # Below 360 px both icons are hidden and only the logo menu opens TT, through the same link.
+            icon = next((n for n in (page.locator('#ttNavLink'), page.locator('#ttNotifyButton')) if n.is_visible()), None)
+            assert icon or width < 360
+            page.wait_for_function("document.querySelector('#ttNavLink').dataset.upgradePlan==='legend'&&document.querySelector('#ttNotifyButton').dataset.upgradePlan==='legend'")
+            assert not icon or icon.locator('.comparator-access-lock').is_visible()
+            icon.click() if icon else page.evaluate("document.querySelector('#ttNavLink').click()")
+            assert page.locator('#accessHint').is_visible() and 'PLATINUM' in page.locator('#accessHint').inner_text().upper()
+            assert page.evaluate("location.hash") != '#tt' and not page.evaluate("document.body.classList.contains('blinq-tt')")
+            shot('icon-locked')
+            # A direct link still shows only locked rows.
+            page.evaluate("countTest.setRoute('tt')")
             page.wait_for_function("document.querySelectorAll('#dailyHubBody .hub-row-locked').length>0&&!document.querySelector('[data-tt-rank]')")
             page.wait_for_function("document.querySelector('#ttNavLink').classList.contains('is-tt-locked')")
             assert page.locator('#ttNavLink .comparator-access-lock').is_visible() == page.locator('#ttNavLink').is_visible()
             shot('page-locked')
-            page.evaluate("()=>{BlinqAuth.ttBoard=openBoard;delete countTest.state.ui.dashboard.tt_hub.min_plan;}")
+            page.evaluate("()=>{BlinqAuth.ttBoard=openBoard;delete countTest.state.ui.dashboard.tt_hub.access;}")
 
             # A member sees two of five rows, three locks and no results.
             page.evaluate("""()=>{countTest.state.feed.account={status:'active',plan:'elite'};const all=BlinqAuth.ttBoard;

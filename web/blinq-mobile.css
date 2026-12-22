@@ -1227,7 +1227,8 @@ body#blinqPremium .site-header .mobile-icon-nav > a[data-route="compare"]{
   position:relative!important;overflow:visible!important;
 }
 body#blinqPremium .site-header .reference-navigation .comparator-access-lock,
-body#blinqPremium .site-header .mobile-icon-nav .comparator-access-lock{
+body#blinqPremium .site-header .mobile-icon-nav .comparator-access-lock,
+body#blinqPremium .site-header #ttNotifyButton .comparator-access-lock{
   display:none!important;position:absolute!important;
   top:-1px!important;right:-3px!important;bottom:auto!important;left:auto!important;
   width:15px!important;height:15px!important;min-width:15px!important;min-height:15px!important;
@@ -1238,11 +1239,13 @@ body#blinqPremium .site-header .mobile-icon-nav .comparator-access-lock{
   box-shadow:0 0 0 1px #061712!important;opacity:1!important;
 }
 body#blinqPremium .site-header .reference-navigation a:is(.comparator-nav-locked,.is-tt-locked) > .comparator-access-lock,
-body#blinqPremium .site-header .mobile-icon-nav a.comparator-nav-locked > .comparator-access-lock{
+body#blinqPremium .site-header .mobile-icon-nav a.comparator-nav-locked > .comparator-access-lock,
+body#blinqPremium .site-header #ttNotifyButton.is-tt-locked > .comparator-access-lock{
   display:grid!important;
 }
 body#blinqPremium .site-header .reference-navigation[data-icon-navigation="1"] a.nav-icon-link:is(.nav-icon-compare,#ttNavLink) > .comparator-access-lock > svg,
-body#blinqPremium .site-header .mobile-icon-nav a.mobile-icon-link[data-route="compare"] > .comparator-access-lock > svg{
+body#blinqPremium .site-header .mobile-icon-nav a.mobile-icon-link[data-route="compare"] > .comparator-access-lock > svg,
+body#blinqPremium .site-header #ttNotifyButton > .comparator-access-lock > svg{
   display:block!important;width:12px!important;height:12px!important;
   min-width:12px!important;min-height:12px!important;max-width:12px!important;max-height:12px!important;
   stroke:currentColor!important;stroke-width:1.6!important;
