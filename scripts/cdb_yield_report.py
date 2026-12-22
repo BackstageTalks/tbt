@@ -22,7 +22,7 @@ CODE = os.getenv("GITHUB_REPOSITORY", "BackstageTalks/tbt")
 ARCHIVE = "research/cdb-yield"
 # Every API that has a daily job of its own: (name, workflow file).
 JOBS = (("TennisAPI", "cdb-fill.yml"), ("TennisAPI predikcie", "data.yml"), ("Matchstat", "matchstat-daily.yml"),
-        ("API.SH", "tennis-nightly.yml"), ("PropLine uzávierka", "propline-nightly-closeout.yml"),
+        ("API.SH", "tennis-nightly.yml"),
         ("Kurzy T-24", "odds-t24-capture.yml"))
 OK_STOPS = {None, "", "run_cap_reached", "day_cap_reached", "daily_cap_reached", "all_done"}
 

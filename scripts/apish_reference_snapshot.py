@@ -149,7 +149,7 @@ def active_coverage(history, boards):
 
 def store(path, obj):
     """Create-only archive; an existing snapshot of the same day is never replaced."""
-    import propline_nightly_closeout as n
+    import propline_archive as n
     if n.github(path, optional=True):
         return "exists"
     raw = gzip.compress(json.dumps(obj, separators=(",", ":"), sort_keys=True).encode(), mtime=0)

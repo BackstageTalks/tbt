@@ -30,7 +30,7 @@ SOURCE_URL = API + ODDS_PATH + "?" + urlencode(QUERY)
 DFS = frozenset(("dabble", "sleeper", "prizepicks", "underdog",
                  "parlayplay", "draftkings_pick6"))
 MIN_REMAINING = 10
-# Reserve 200 for shared nightly closeout plus 50 overlapping-call headroom.
+# Reserve 200 for the other shared jobs plus 50 overlapping-call headroom.
 EVENT_DETAIL_MIN_REMAINING = 250
 MAX_RESPONSE = 20_000_000
 MILESTONE = re.compile(r"^([1-9][0-9]*)\s*\+\s*aces$", re.I)
