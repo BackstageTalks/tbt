@@ -61,6 +61,13 @@ def test_other_weeks_need_the_same_event_name(match_factory):
     assert [m.match_id for m in twins([second_week, qualifying, elsewhere, next_year])] == ["4"]
     assert twins.skipped == 2 and [row["match_id"] for row in twins.review] == ["3"]
 
+    # A challenger lasts one week; the next edition is another match.
+    first = replace(legacy, tournament="Oeiras CH", tournament_level="challenger")
+    following = replace(native, tournament="Oeiras 2, Portugal", scheduled_at=start + timedelta(8))
+    sunday = replace(following, match_id="5", scheduled_at=start - timedelta(1))
+    twins = backfill.LegacyTwinFilter([first])
+    assert [m.match_id for m in twins([following, sunday])] == ["1"] and twins.skipped == 1
+
 
 def test_event_stored_under_another_year_is_not_added_again(match_factory):
     when = datetime(2022, 1, 3, 12, tzinfo=timezone.utc)

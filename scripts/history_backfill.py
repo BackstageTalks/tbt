@@ -104,9 +104,13 @@ class LegacyTwinFilter:
             if not -9 <= days <= 14:
                 continue
             same_week = match.scheduled_at.isocalendar()[:2] == legacy.scheduled_at.isocalendar()[:2]
-            # Futures last one week and return to the same venue the week after,
-            # where the same two players may well meet again.
-            if not same_week and "futures" in str(legacy.tournament_level).lower():
+            # One-week events return to the same venue the week after, where the
+            # same players may meet again. Only qualifying and events of two
+            # weeks can lie outside the ISO week of the legacy date.
+            level = str(legacy.tournament_level).lower()
+            long_event = "slam" in level or "1000" in level
+            if not same_week and ("futures" in level or not (
+                    (-9 if "slam" in level else -4) <= days <= (14 if long_event else 0))):
                 continue
             same = _same_match(match, legacy)
             if same and (same_week or _event_words(match) & _event_words(legacy)):
