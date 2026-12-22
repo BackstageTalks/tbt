@@ -7636,6 +7636,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
 
+  function fmtStamp(value){if(!value)return '—';const t=new Date(value);return Number.isFinite(t.getTime())?t.toLocaleString('sk-SK',{dateStyle:'medium',timeStyle:'short'}):'—';}
   function renderAdminModelLab(){
     const d=state.adminModelLab, training=state.adminTraining;
     const busy=!!state.adminModelLabBusy||!!state.adminTrainingBusy;
@@ -8014,7 +8015,6 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const percent=value=>typeof value==='number'&&Number.isFinite(value)?(value*100).toFixed(1)+' %':'—';
     const score=(value,kind)=>typeof value!=='number'||!Number.isFinite(value)?'—':
       kind==='accuracy'||kind==='roc_auc'||kind==='ece_10'?percent(value):value.toFixed(4);
-    const fmtStamp=value=>{if(!value)return '—';const t=new Date(value);return Number.isFinite(t.getTime())?t.toLocaleString('sk-SK',{dateStyle:'medium',timeStyle:'short'}):'—';};
     const branch=d.research_branch_url||'https://github.com/BackstageTalks/tbt/tree/research/model-calibration';
     const link='<a href="'+escapeHtml(branch)+'" target="_blank" rel="noopener noreferrer">GitHub: kalibračná vetva ↗</a>';
     const head=`<div class="admin-ux-heading"><div><small>MODEL LAB · READ ONLY</small><h2>Kalibrácia modelu</h2><p>Automaticky aktualizovaný stav produkčného modelu a nového kandidáta. Bez zásahu do nasadenia.</p></div><button class="btn btn-ghost" type="button" data-admin-action="calibration-refresh" ${state.adminCalibrationLoading?'disabled':''}>${state.adminCalibrationLoading?'Načítavam…':'↻ Obnoviť údaje'}</button></div>`;
