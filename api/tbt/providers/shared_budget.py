@@ -217,9 +217,8 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
     before = _summary(buckets, slot)
     day = _provider_day_start_slot(slot)
     itf_spent = _itf_spent(ledger, day, before["spent"]["history"])
-    if purpose == "itf":
-        if itf_spent + requested > ITF_DAILY_LIMIT:
-            raise ItfDailyExhausted("ITF daily allocation exhausted")
+    itf_request = purpose == "itf"
+    if itf_request:
         if (not staged and history_window(instant) == "day"
                 and itf_spent + requested > ITF_UNSTAGED_DAYTIME_LIMIT):
             raise SharedBudgetExhausted("ITF daytime allocation exhausted")
@@ -241,6 +240,9 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
     if (before["global_remaining"] < requested
             or before["remaining"][purpose] < requested):
         raise SharedBudgetExhausted("Shared Tennis API budget exhausted")
+    # Only the isolated ITF limit permits switching to another history task.
+    if itf_request and itf_spent > ITF_DAILY_LIMIT:
+        raise ItfDailyExhausted("ITF daily allocation exhausted")
     if not buckets or buckets[-1][0] != slot:
         buckets.append([slot, 0, 0, 0, 0])
     buckets[-1][PURPOSE_INDEX[purpose]] += requested

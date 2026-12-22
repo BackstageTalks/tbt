@@ -69,3 +69,18 @@ def run_client(monkeypatch, handler, expected, itf=True):
 ])
 def test_unconfirmed_denial_still_stops(monkeypatch, itf, body):
     run_client(monkeypatch, lambda req: httpx.Response(429, json=body), budget.SharedBudgetExhausted, itf)
+
+
+@pytest.mark.parametrize("remaining", [0, 1199])
+def test_only_isolated_itf_denial_is_recoverable(remaining):
+    night = datetime(2026, 12, 21, 0, 5, tzinfo=timezone.utc)
+    evening = night.replace(hour=21)
+    ledger = None
+    for requests in (3000, 3000, 3000):
+        ledger, _ = budget.calculate(ledger, "itf", requests, now=night, staged=True)
+    for count in (3000, 2500 - remaining):
+        ledger, state = budget.calculate(ledger, "refresh", count, now=evening)
+    assert state["global_remaining"] == remaining
+    with pytest.raises(budget.SharedBudgetExhausted) as exc:
+        budget.calculate(ledger, "itf", 1, now=evening, staged=True)
+    assert type(exc.value) is (budget.ItfDailyExhausted if remaining else budget.SharedBudgetExhausted)
