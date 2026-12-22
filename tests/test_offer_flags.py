@@ -33,10 +33,10 @@ def test_offer_flag_validation_and_env():
         offer_flags._validate("TBT_TOP_LOW_ODDS_FLOOR", 1.6)
     with pytest.raises(ValueError):
         offer_flags._validate("TBT_UNKNOWN", True)
-    env = offer_flags.as_env({"TBT_VALUE_SERVE_RETURN": {"value": True},
+    env = offer_flags.as_env({"TBT_DF_ATP_WTA_ENABLED": {"value": True},
                               "TBT_TOP_LOW_ODDS_FLOOR": {"value": 1.4},
                               "TBT_VALUE_LEVELS": {"value": "ATP"}})
-    assert env == {"TBT_VALUE_SERVE_RETURN": "true", "TBT_TOP_LOW_ODDS_FLOOR": "1.4",
+    assert env == {"TBT_DF_ATP_WTA_ENABLED": "true", "TBT_TOP_LOW_ODDS_FLOOR": "1.4",
                    "TBT_VALUE_LEVELS": "ATP"}
 
 

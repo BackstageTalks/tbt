@@ -1273,9 +1273,6 @@ def _top_quality_rank(card: dict[str, Any]) -> tuple:
             _selection_identity(card))
 
 
-ENV_VALUE_SERVE_RETURN = "TBT_VALUE_SERVE_RETURN"
-
-
 def _low_odds_fill_floor() -> float | None:
     """Conditional TOP fill below 1.50. The admin 'Ponuka' key
     TBT_TOP_LOW_ODDS_FILL wins; TBT_TOP_LOW_ODDS_FLOOR is the workflow default."""
@@ -1311,25 +1308,6 @@ def value_level_ok(card: dict[str, Any]) -> bool:
         return False
     tier = tier_of(card)
     return tier in TIERS and tier not in ("ITF-W", "doubles") and tier in allowed
-
-
-def value_serve_return_ok(card: dict[str, Any]) -> bool:
-    """Owner-gated VALUE filter (default OFF): publish only the side with the
-    better pre-match serve+return quality. Missing stats never pass when ON."""
-    if str(os.environ.get(ENV_VALUE_SERVE_RETURN, "")).strip().lower() not in {"1", "true", "yes", "on"}:
-        return True
-    edge = _number(card.get("serve_return_edge"))
-    try:
-        minimum = float(os.environ.get("TBT_VALUE_SERVE_RETURN_MIN", "0.06"))
-    except ValueError:
-        minimum = 0.06
-    # CDB 2016-2026, balanced 1.70-2.20: |edge| >= 0.06 -> 56.5 % (n=356).
-    if edge is None or edge == 0 or abs(edge) < max(0.0, minimum):
-        return False
-    p1 = card.get("player1") if isinstance(card.get("player1"), dict) else {}
-    winner = str(card.get("winner_id") or "")
-    picks_p1 = winner and winner == str(p1.get("id") or "")
-    return (edge > 0) == bool(picks_p1)
 
 
 def _rank_full_slate_top(core: list[dict[str, Any]], backup: list[dict[str, Any]],
@@ -1452,7 +1430,6 @@ def select_market_sections(
     value_min_edge: float = VALUE_MIN_EDGE,
     value_min_expected_value: float = VALUE_MIN_EXPECTED_VALUE,
     value_limit: int | None = -1,
-    _shadow_2266: bool = False,
     _legacy_low_odds_shadow: bool = False,
     section_priority: tuple[str, ...] = SECTION_PRIORITY,
     ace_picks: list[dict[str, Any]] | None = None,
@@ -1530,7 +1507,6 @@ def select_market_sections(
                 min_surface_matches=value_min_surface_matches,
             )
             and _is_close_odds_value(value_card)
-            and (_shadow_2266 or value_serve_return_ok(value_card))
             and value_level_ok(value_card)
         ):
             value_qualified.append(value_card)

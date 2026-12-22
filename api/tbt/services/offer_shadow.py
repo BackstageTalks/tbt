@@ -2,7 +2,7 @@
 
 Every betting day the pipeline re-runs the normal selector on a deep copy of
 the same pre-start slate with the admin 'Ponuka' exclusions opened up (all
-Value competitions, Value without the serve+return filter, TOP low-odds fill).
+Value competitions, TOP low-odds fill).
 Each virtual pick is tagged with its category and whether the LIVE rules
 would have published it. The first capture per day is frozen; results are
 settled read-only from canonical completed matches. Nothing here touches the
@@ -23,10 +23,9 @@ MIN_LEAD_SECONDS = 600
 SECTIONS = {"top": "top_daily_picks", "value": "value_picks"}
 ALL_LEVELS = "ATP,WTA,Challenger,WTA 125,ITF-M,ITF-W"
 VARIANTS: dict[str, dict[str, str]] = {
-    # Value in every competition, live serve+return rule kept.
-    "value_all_levels": {"TBT_VALUE_LEVELS": ALL_LEVELS},
-    # Value in every competition without the serve+return filter.
-    "value_all_no_sr": {"TBT_VALUE_LEVELS": ALL_LEVELS, "TBT_VALUE_SERVE_RETURN": "false"},
+    # Value in every competition. The key is kept so its settled history continues.
+    # The older "value_all_levels" captures used a filter that no longer exists.
+    "value_all_no_sr": {"TBT_VALUE_LEVELS": ALL_LEVELS},
     # Legacy research only. Live TOP has a hard floor at 1.50.
     "top_low_odds": {"TBT_TOP_LOW_ODDS_FLOOR": "1.40", "TBT_TOP_MIN_PICKS": "10"},
     # 30.11. "Istota": 1.40-1.60, odds shortened since opening, model >= market
@@ -49,8 +48,8 @@ SECTION_LABELS = {"top": "TOP", "value": "Value", "most_aces": "Viac es",
 # 10.10-22.11). 1.0 = raw model already calibrated.
 CALIBRATION_SLOPES = {"Challenger": 0.80, "UTR": 0.85, "unknown": 0.90}
 VARIANT_LABELS = {
-    "value_all_levels": "Value · všetky súťaže",
-    "value_all_no_sr": "Value · bez podania+príjmu",
+    "value_all_levels": "Value · staré pravidlo (do 22. 12. 2026)",
+    "value_all_no_sr": "Value · všetky súťaže",
     "top_low_odds": "TOP · kurz od 1,40",
     "top_istota": "TOP · Istota (1,40–1,60 + pohyb kurzu + model ≥ trh)",
     "top_market_guard": "TOP · favorit trhu + rozdiel model−trh ≤ 15 b.",
