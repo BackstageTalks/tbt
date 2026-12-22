@@ -463,7 +463,9 @@
     return node==null?String(fallback??''):String(node);
   }
   function uiCopyTemplate(path,fallback='',values={}){
-    let text=uiCopy(path,fallback);for(const [key,value] of Object.entries(values||{}))text=text.replaceAll(`{${key}}`,String(value));return text;
+    // The de/pl/hu catalogs hold the template itself: translate before the values go in.
+    let text=uiCopy(path,fallback);if(['de','pl','hu'].includes(locale))text=publicText(text);
+    for(const [key,value] of Object.entries(values||{}))text=text.replaceAll(`{${key}}`,String(value));return text;
   }
   function applyEditableUiCopy(){
     const eyebrow=$('bootEyebrow'),bootStatus=$('bootStatus');

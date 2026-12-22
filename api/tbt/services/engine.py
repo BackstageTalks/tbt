@@ -650,6 +650,26 @@ def _void_projection_publication(publication, match, now, reason):
     publication.pop("excluded_reason", None)
 
 
+def _retired_aces_line_crossed(publication, match, void_reason):
+    """A crossed player Aces line is final even if the match then ends early.
+
+    Same rule as the live match-status settlement: explicit retirement only,
+    never a walkover, an inferred incomplete score or missing statistics.
+    """
+    if (void_reason != "retired" or publication.get("market") != "aces"
+            or str(publication.get("price_contract") or "").strip().lower() != "player_total_ou"
+            or str(publication.get("ou_side") or "").strip().lower() not in {"over", "under"}):
+        return False
+    side = {str(match.player1_id): "p1", str(match.player2_id): "p2"}.get(
+        str(publication.get("selection_id") or ""))
+    stats = match.stats if isinstance(match.stats, dict) else {}
+    try:
+        actual, line = float(stats.get(f"{side}_aces")), float(publication.get("market_line"))
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(actual) and math.isfinite(line) and line >= 0 and actual > line
+
+
 def _settle_projection_publications(row, match, now):
     """Grade frozen Aces/Most Aces/DF publications against actual counts.
 
@@ -680,7 +700,8 @@ def _settle_projection_publications(row, match, now):
         if issued.tzinfo is None or issued >= match.scheduled_at:
             publication["excluded_reason"] = "invalid_issued_at" if issued.tzinfo is None else "issued_after_actual_start"
             continue
-        if void_reason:
+        line_crossed = _retired_aces_line_crossed(publication, match, void_reason)
+        if void_reason and not line_crossed:
             _void_projection_publication(publication, match, now, void_reason)
             continue
         selection_id = str(publication.get("selection_id") or "")
@@ -752,7 +773,8 @@ def _settle_projection_publications(row, match, now):
             "status": status,
             "correct": correct,
             "actual_count": actual,
-            "opponent_actual_count": opponent_actual,
+            # Unknown stays null: NaN is not JSON and never equals the stored value.
+            "opponent_actual_count": opponent_actual if np.isfinite(opponent_actual) else None,
             "projection": publication.get("projection"),
             "opponent_projection": publication.get("opponent_projection"),
             "projection_scope": publication.get("projection_scope") or "player",
@@ -763,12 +785,15 @@ def _settle_projection_publications(row, match, now):
         }
         if market == "most_aces" and status == "void":
             settled["reason"] = "aces_equal"
+        if line_crossed:
+            settled["reason"] = "retired_after_ou_decided"
+            settled["retirement_line_decided"] = True
         if price_units:
             settled.update(price_units)
         if existing is not None and (
             existing.get("status") != status
             or existing.get("actual_count") != actual
-            or existing.get("opponent_actual_count") != opponent_actual
+            or existing.get("opponent_actual_count") != settled["opponent_actual_count"]
         ):
             settled["corrected_at"] = now.isoformat()
         publication["result"] = settled
