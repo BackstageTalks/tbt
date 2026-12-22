@@ -3,8 +3,8 @@
 ## Čo a prečo
 - Vlastník 22. 12. 2026: Pulse potvrdil jeden kľúč na každú stávkovú a jednu spoločnú zálohu.
   `PULSE` Tipsport, `PULSE_BT` Fortuna, `PULSE_K` Niké, `PULSE_M` záloha.
-- Každý kľúč má vlastný limit: 500 volaní za mesiac UTC a 15 za bratislavský deň, s rezervou na každé ďalšie ráno.
-- Záloha len pri výpadku alebo odmietnutom kľúči, nikdy pri HTTP 429. Najviac 150 mesačne, lebo ju používa aj stolný tenis (300).
+- Každý kľúč má vlastný tvrdý stop 500 volaní za mesiac UTC. Rezervy ani denný strop nie sú (vlastník 22. 12.).
+- Záloha len pri výpadku alebo odmietnutom kľúči, nikdy pri HTTP 429.
 - DOXXbet nemá vlastný kľúč, preto sa už nečíta. Staršie ceny z neho ostávajú platné.
 - Doterajší spoločný súčet sa pri prvom behu započíta každému kľúču.
 - Namiesto značky SK sú pri kurze bodky stávkových, ktoré presne ten istý tip ponúkajú (trh, hráč, hranica, strana),
@@ -15,4 +15,4 @@
 Offline testy kľúčov, limitov, zálohy a bodiek, prehliadač 320 až 1440 px a skúška na uloženej ponuke z 22. 12. bez volania API.
 
 ## Návrat
-Revert PR. Pred ďalším zberom preniesť `usage` v `pulse-sk-state` do pôvodných polí `months` a `daily_calls`.
+Revert PR. Pred ďalším zberom preniesť `usage` v `pulse-sk-state` do pôvodných poľa `months`.

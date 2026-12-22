@@ -1,14 +1,12 @@
 """Real Slovak lines (aces, more aces, double faults, sets, games) from PulseScore: bounded collector and free reader.
 
 The collector (own workflow) is the only code that calls the provider. Each bookmaker has its own key with
-its own daily and monthly budget, as agreed with the provider; one shared backup key serves outages only. The model process reads the private result and prepares a pick on
+its own monthly hard stop, as agreed with the provider; one shared backup key serves outages only. The model process reads the private result and prepares a pick on
 an offered line only; nothing here invents a line, a side or a price.
 """
 from collections import defaultdict
 from copy import deepcopy
-from zoneinfo import ZoneInfo
 from datetime import datetime, timedelta, timezone
-import calendar
 import gzip
 import json
 import math
@@ -21,9 +19,7 @@ BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK",
 KEYS = {"nike-sk": "PULSE_K", "tipsport": "PULSE", "fortuna-sk": "PULSE_BT"}  # the bookmakers read; BOOKS names old prices too
 BACKUP = "PULSE_M"
 MARKS = {"nike-sk": "n", "tipsport": "t", "fortuna-sk": "f"}  # public dots, never the names
-MONTH_PLAN, DAY_CAP, PAGES = 500, 15, 5  # per key; one scan of a bookmaker takes at most PAGES calls
-BACKUP_MONTH = 150  # table tennis shares the backup key and may take 300 of its 500
-LOCAL = ZoneInfo("Europe/Bratislava")
+MONTH_PLAN, PAGES = 500, 5  # calls per key and UTC month, the only stop (owner 2026-12-22); pages per scan
 SOURCE, PROVIDER_ID = "pulse_sk", 5
 MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
 MIN_PROBABILITY = 0.60
@@ -160,27 +156,12 @@ def compact(book, events, captured):
     return kept
 
 
-def usage(data, local_day, month):
-    """{alias: {"month", "day"}} counted for this UTC month and this Bratislava day."""
+def usage(data, month):
+    """{alias: calls} of this UTC month."""
     stored = data.get("usage")
     if stored is None:  # Before one key per bookmaker all keys shared one count: charge it to each of them.
-        old = {"month": int(data.get("months", {}).get(month, 0)), "day": int(data.get("daily_calls", {}).get(local_day, 0))}
-        return {alias: dict(old) for alias in KEYS.values()} | {BACKUP: {"month": 0, "day": 0}}
-    return {alias: {"month": int(stored.get(alias, {}).get("months", {}).get(month, 0)),
-                    "day": int(stored.get(alias, {}).get("days", {}).get(local_day, 0))} for alias in (*KEYS.values(), BACKUP)}
-
-
-def allowance(alias, used, today, utc):
-    """Calls one key may spend in this run. Every key keeps a full scan for each morning still ahead."""
-    if alias == BACKUP:
-        return max(0, min(DAY_CAP - today, BACKUP_MONTH - used))
-    local = utc.astimezone(LOCAL)
-    # A local midnight before UTC rollover must not spend tomorrow's reserve.
-    before_scan = (local.hour, local.minute) < (4, 45)
-    remaining = calendar.monthrange(utc.year, utc.month)[1] - utc.day
-    if local.date() == utc.date() and before_scan:
-        remaining += 1
-    return max(0, min(DAY_CAP - today - (PAGES if before_scan else 0), MONTH_PLAN - used - PAGES * remaining, PAGES))
+        return {**dict.fromkeys(KEYS.values(), int(data.get("months", {}).get(month, 0))), BACKUP: 0}
+    return {alias: int(stored.get(alias, {}).get(month, 0)) for alias in (*KEYS.values(), BACKUP)}
 
 
 def fetch(book, page, key):
@@ -215,21 +196,20 @@ def collect(state, now, get=None, pause=None, keys=None, clock=None):
     if not any(alias in keys for alias in KEYS.values()):
         raise ValueError("No bookmaker PulseScore credential configured")
     utc = now.astimezone(timezone.utc)
-    local_day = utc.astimezone(LOCAL).date()
-    month, day = utc.strftime("%Y-%m"), local_day.isoformat()
-    before = usage(state.data, day, month)
-    caps = {alias: allowance(alias, row["month"], row["day"], utc) if alias in keys else 0 for alias, row in before.items()}
+    month = utc.strftime("%Y-%m")
+    before = usage(state.data, month)
+    caps = {alias: max(0, min(MONTH_PLAN - used, PAGES * (len(KEYS) if alias == BACKUP else 1))) if alias in keys else 0
+            for alias, used in before.items()}
     spent = dict.fromkeys(before, 0)
 
     def charge(calls):
-        state.data["usage"] = {alias: {"months": {month: row["month"] + calls[alias]}, "days": {day: row["day"] + calls[alias]}}
-                               for alias, row in before.items()}
+        state.data["usage"] = {alias: {month: used + calls[alias]} for alias, used in before.items()}
         for old in ("months", "daily_calls", "runs"):
             state.data.pop(old, None)
         state.save()
 
     def busiest():
-        return max(before[alias]["month"] + spent[alias] for alias in KEYS.values())
+        return max(before[alias] + spent[alias] for alias in KEYS.values())
 
     if not any(caps[alias] for alias in KEYS.values()):
         if "usage" not in state.data:
@@ -250,7 +230,7 @@ def collect(state, now, get=None, pause=None, keys=None, clock=None):
                     break
                 if clock is not None:
                     current = clock()
-                    if current.astimezone(LOCAL).date() != local_day or current.astimezone(timezone.utc).month != utc.month:
+                    if current.astimezone(timezone.utc).month != utc.month:
                         status = "period_changed"
                         break
                 spent[alias] += 1

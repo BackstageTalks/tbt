@@ -100,32 +100,24 @@ class Store:
 KEYS = {alias: alias for alias in ("PULSE", "PULSE_BT", "PULSE_K", "PULSE_M")}
 
 
-def test_collector_books_calls_first_and_protects_future_mornings():
+def test_collector_books_calls_before_reading():
     store = Store()
     pages = {"nike-sk": [event(market())], "tipsport": HTTPError("", 400, "", {}, None)}
 
     def get(book, page, key):
-        assert store.saves[0]["usage"]["PULSE_K"] == {"months": {"2026-11": 5}, "days": {"2026-11-30": 5}}
+        assert store.saves[0]["usage"]["PULSE_K"] == {"2026-11": 5}
         if isinstance(pages.get(book), Exception):
             raise pages[book]
         return {"events": pages.get(book, []), "hasNextPage": book == "fortuna-sk"}
 
     result = sk.collect(store, NOW, get, pause=lambda _: None, keys=KEYS)
     assert (result["calls"], result["calls_by_key"]) == (7, {"PULSE_K": 1, "PULSE": 1, "PULSE_BT": 5, "PULSE_M": 0})
-    assert store.data["usage"]["PULSE_BT"]["months"] == {"2026-11": 5} and result["used_this_month"] == 5
+    assert store.data["usage"]["PULSE_BT"] == {"2026-11": 5} and result["used_this_month"] == 5
     assert result["books"]["tipsport"]["status"] == "HTTP_400" and result["books"]["nike-sk"]["lines"] == 1
     assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
     assert sk.load_offer(store, NOW + timedelta(hours=9)) == [] == sk.load_offer(Store(), NOW)
-
-    day = datetime(2026, 12, 10, 5, tzinfo=timezone.utc)
-    assert sk.allowance("PULSE", 200, 0, day) == 5
-    assert sk.allowance("PULSE", 200, 11, day) == 4
-    assert sk.allowance("PULSE", 200, 6, day.replace(hour=0)) == 4  # the scan of this morning is still ahead
-    assert sk.allowance("PULSE", 395, 0, day) == 0
-    assert sk.allowance("PULSE", 395, 0, day + timedelta(days=1)) == 5
-    assert [sk.allowance("PULSE_M", used, 0, day) for used in (0, 145, 150)] == [15, 5, 0]
 
 
 def test_marks_name_every_bookmaker_with_the_exact_pick():

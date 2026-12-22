@@ -1,6 +1,6 @@
 name: BlinQ slovenské hranice na esá (PulseScore)
 # External cron owns the time: 04:50 Bratislava before the morning model, optionally once more
-# during the day. One key per bookmaker: 15 calls per Bratislava day and 500 per UTC month each.
+# during the day. One key per bookmaker: 500 calls per UTC month each, no other stop.
 # PULSE Tipsport, PULSE_BT Fortuna, PULSE_K Niké, PULSE_M shared backup for outages. No CDB, no publication.
 on:
   workflow_dispatch:

@@ -29,7 +29,7 @@ def run(state, get, now=NOW, keys=KEYS, **extra):
 
 
 def month(state, alias):
-    return sum(state.data["usage"][alias]["months"].values())
+    return sum(state.data["usage"][alias].values())
 
 
 def test_each_bookmaker_reads_with_its_own_key():
@@ -80,16 +80,16 @@ def test_a_used_up_limit_never_takes_the_backup():
     assert state.data["offer"] == before and not state.archived
 
 
-def test_total_outage_keeps_the_last_offer_and_the_backup_limit():
+def test_total_outage_keeps_the_last_offer_and_the_backup_stop():
     def get(book, page, key):
         raise URLError("offline")
 
     state = Store()
     result = run(state, get)
     assert result["status"] == "unavailable" and result["calls"] == 6 and month(state, "PULSE_M") == 3
-    state.data["usage"]["PULSE_M"] = {"months": {"2026-12": sk.BACKUP_MONTH}, "days": {}}
+    state.data["usage"]["PULSE_M"] = {"2026-12": 500}
     assert run(state, get)["calls"] == 3
-    assert month(state, "PULSE_M") == sk.BACKUP_MONTH
+    assert month(state, "PULSE_M") == 500
 
 
 def test_page_failure_midway_continues_on_the_backup():
@@ -107,13 +107,16 @@ def test_page_failure_midway_continues_on_the_backup():
     assert result["books"]["tipsport"]["status"] == "ok"
 
 
-def test_daily_cap_and_crash_per_key():
+def test_the_month_is_the_only_stop_and_a_crash_stays_charged():
     def get(*args):
         return {"events": [], "hasNextPage": True}
 
-    state = Store()
-    assert [run(state, get)["calls"] for _ in range(4)] == [15, 15, 15, 0]
-    assert {alias: month(state, alias) for alias in KEYS} == {"PULSE_K": 15, "PULSE": 15, "PULSE_BT": 15, "PULSE_M": 0}
+    state = Store(usage={"PULSE_K": {"2026-12": 488}})
+    assert [run(state, get)["calls"] for _ in range(4)] == [15, 15, 12, 10]
+    assert month(state, "PULSE_K") == 500 and month(state, "PULSE") == 20
+    state.data["usage"] = {alias: {"2026-12": 500} for alias in KEYS}
+    assert run(state, get)["status"] == "plan_reserved"
+    assert run(state, get, now=NOW + timedelta(days=13))["calls"] == 15  # a new month starts from zero
 
     def crash(*args):
         raise RuntimeError("interrupted")
@@ -127,29 +130,15 @@ def test_daily_cap_and_crash_per_key():
 def test_shared_count_from_before_is_charged_to_every_key():
     state = Store(months={"2026-12": 37}, daily_calls={"2026-12-19": 13})
     result = run(state, lambda *args: {"events": [], "hasNextPage": True})
-    assert result["calls"] == 6 and "months" not in state.data and "daily_calls" not in state.data
-    assert {month(state, alias) for alias in sk.KEYS.values()} == {39} and month(state, "PULSE_M") == 0
+    assert result["calls"] == 15 and "months" not in state.data and "daily_calls" not in state.data
+    assert {month(state, alias) for alias in sk.KEYS.values()} == {42} and month(state, "PULSE_M") == 0
 
 
-def test_local_midnight_month_change_and_rollover():
-    state = Store()
-    for instant in ("2026-12-31T22:59", "2026-12-31T23:00", "2027-01-01T00:01"):
-        run(state, lambda *args: {"events": []}, now=datetime.fromisoformat(instant + "+00:00"))
-    assert state.data["usage"]["PULSE"] == {"months": {"2027-01": 1}, "days": {"2027-01-01": 2}}
-
-    start = NOW.replace(hour=22, minute=59)
+def test_month_change_stops_a_running_scan():
+    start = NOW.replace(day=31, hour=23, minute=59)
     times = iter([start] + [start + timedelta(minutes=1)] * 9)
     result = run(Store(), lambda *args: {"events": []}, now=start, clock=lambda: next(times))
     assert result["calls"] == 1 and result["books"]["tipsport"]["status"] == "period_changed"
-
-
-def test_a_normal_month_fits_the_plan():
-    """Three full scans a day, every day, stay within 500 calls per key."""
-    state, now = Store(), datetime(2027, 1, 1, 4, tzinfo=timezone.utc)
-    for day in range(31):
-        for hours in (0, 6, 12):
-            run(state, lambda *args: {"events": [], "hasNextPage": True}, now=now + timedelta(days=day, hours=hours))
-    assert month(state, "PULSE") == 465
 
 
 def test_workflow_entry_point_offline(monkeypatch, capsys):
@@ -170,6 +159,6 @@ def test_workflow_entry_point_offline(monkeypatch, capsys):
             return NOW
 
     monkeypatch.setattr(sk, "datetime", Fixed)
-    for expected in [15, 15, 15, 0]:
+    for expected in [15, 15]:
         sk.main()
         assert sk.json.loads(capsys.readouterr().out)["calls"] == expected
