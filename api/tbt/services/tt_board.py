@@ -27,7 +27,7 @@ def betting_day(moment):
 def validate_cards(hub):
     """Admin settings of the TT page: dashboard.tt_hub.tabs."""
     tabs = hub.get("tabs") if isinstance(hub,dict) else None
-    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card"} or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
+    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card","min_plan"} or hub.get("min_plan",PLANS[0]) not in PLANS or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
         raise ValueError("Invalid TT page configuration")
     cards,captions = hub.get("kpi_cards"),hub.get("kpi_captions")
     if cards is not None and not (isinstance(cards,list) and len(cards)==4 and all(
@@ -55,7 +55,13 @@ def card_rule(ui,card,plan):
     row = (hub.get("tabs") or {}).get(card) or {}
     if row.get("enabled",True) is False:
         return "hidden"
-    return "all" if plan=="admin" else (row.get("plans") or {}).get(plan,"all")
+    if plan=="admin":
+        return "all"
+    rule = (row.get("plans") or {}).get(plan,"all")
+    first = hub.get("min_plan")
+    if first in PLANS and (plan not in PLANS or PLANS.index(plan)<PLANS.index(first)):
+        return "hidden" if rule=="hidden" else "locked"    # TT opens from a higher level
+    return rule
 
 
 def limited(board,rule):

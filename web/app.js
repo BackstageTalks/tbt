@@ -1297,6 +1297,7 @@
     return Object.hasOwn(memberTiers,id)?memberTiers[id]:fallback||id.toUpperCase();
   }
   function applyAccessStates(root=document){
+    $('ttNavLink')?.classList.toggle('is-tt-locked',!ttPageOpen());
     root.querySelectorAll?.('[data-ui-element]').forEach(node=>{
       const id=node.dataset.uiElement; const mode=elementAccess(id);
       node.classList.remove('ui-state-active','ui-state-locked','ui-state-blurred','ui-state-hidden','access-locked');
@@ -3684,10 +3685,14 @@
   function ttCard(id){return state.ui?.dashboard?.tt_hub?.tabs?.[id]||{};}
   function ttCardName(id){return ttMarkets()[id]||lcopy('Results','Výsledky','Výsledky');}
   function ttCardLabel(id){return String(ttCard(id).label||'').trim()||ttCardName(id);}
+  // The first level with access to TT at all; the cards below refine it. Unset: every level.
+  function ttMinPlan(){const plan=state.ui?.dashboard?.tt_hub?.min_plan;return membershipHierarchy.includes(plan)?plan:membershipHierarchy[0];}
+  function ttPageOpen(plan=accountPlan()){const first=membershipHierarchy.indexOf(ttMinPlan());return plan==='admin'||first<1||membershipHierarchy.indexOf(plan)>=first;}
   function ttRule(id,plan=accountPlan()){
     const card=ttCard(id);
     if(card.enabled===false)return 'hidden';
     if(plan==='admin')return 'all';
+    if(!ttPageOpen(plan))return card.plans?.[plan]==='hidden'?'hidden':'locked';
     if(id==='results'&&!resultsAccessAllowed(plan))return card.plans?.[plan]==='hidden'?'hidden':'locked';
     return card.plans?.[plan]??'all';
   }
@@ -6103,7 +6108,7 @@
     },seconds*1000);
   }
   function renderAdminTT(){
-    const levels=membershipHierarchy,rows=ttCards().map(id=>{
+    const levels=membershipHierarchy,first=ttMinPlan(),below=levels.slice(0,levels.indexOf(first)),rows=ttCards().map(id=>{
       const card=ttCard(id),on=card.enabled!==false,name=ttCardName(id);
       const choices=[['all',id==='results'?'ZOBRAZIŤ':'VŠETKO'],...(id==='daily'?[1,2,3,5,10].map(n=>[n,'PRVÉ '+n]):[]),['locked','ZAMKNÚŤ'],['hidden','SKRYŤ']];
       const status=id==='daily'?'Dnešné TT tipy':id==='results'?'Podstránka #resultstt':'Model pripravený, čaká na kurzy';
@@ -6111,12 +6116,14 @@
         <div class="admin-tt-name"><strong>${escapeHtml(name)}</strong><small>${status}</small></div>
         <label class="admin-switch-compact"><input type="checkbox" data-admin-tt="enabled" data-admin-tt-card="${id}" ${on?'checked':''}><span>Na webe</span></label>
         <label><span>Názov na webe</span><input type="text" maxlength="24" data-admin-tt="label" data-admin-tt-card="${id}" value="${escapeHtml(card.label||'')}" placeholder="${escapeHtml(name)}"></label>
-        ${levels.map(plan=>{const value=String(card.plans?.[plan]??'all');return `<label><span>${escapeHtml(adminTierLabel(plan))}</span><select data-admin-tt="plan" data-admin-tt-card="${id}" data-admin-tt-plan="${plan}" ${on?'':'disabled'}>${choices.map(([v,label])=>`<option value="${v}"${String(v)===value?' selected':''}>${label}</option>`).join('')}</select></label>`;}).join('')}
+        ${levels.map(plan=>{const value=below.includes(plan)&&card.plans?.[plan]!=='hidden'?'locked':String(card.plans?.[plan]??'all');return `<label><span>${escapeHtml(adminTierLabel(plan))}</span><select data-admin-tt="plan" data-admin-tt-card="${id}" data-admin-tt-plan="${plan}" ${on&&!below.includes(plan)?'':'disabled'}>${choices.map(([v,label])=>`<option value="${v}"${String(v)===value?' selected':''}>${label}</option>`).join('')}</select></label>`;}).join('')}
       </div>`;
     }).join('');
-    const closed=levels.filter(plan=>!resultsAccessAllowed(plan)).map(plan=>adminTierLabel(plan));
+    const closed=levels.filter(plan=>!below.includes(plan)&&!resultsAccessAllowed(plan)).map(plan=>adminTierLabel(plan));
     return `<section class="admin-ux-section admin-tt-settings"><div class="admin-ux-heading"><div><small>STRÁNKA #TT</small><h2>Karty stolného tenisa</h2><p>Pre každú kartu nastav, či je na webe, ako sa volá a čo v nej vidí každý level. Prístup k tipom aj výsledkom kontroluje aj server. Zmeny sú live až po Publikovať.</p></div></div>
       ${closed.length?`<div class="admin-runtime-note"><strong>Výsledky</strong><span>Pre ${escapeHtml(closed.join(', '))} ostávajú zamknuté aj tu, kým ich nepovolíš v Zobrazenie → Prístupy a limity.</span></div>`:''}
+      <div class="admin-tt-page"><label for="adminTTMinPlan"><strong>Prístup na TT od levelu</strong><small>${below.length?`${escapeHtml(below.map(plan=>adminTierLabel(plan)).join(', '))}: celé TT vrátane výsledkov a upozornení je zamknuté.`:'TT je otvorené pre všetky levely, platia pravidlá kariet nižšie.'}</small></label>
+        <select id="adminTTMinPlan" data-admin-tt="min-plan">${levels.map((plan,i)=>`<option value="${plan}"${plan===first?' selected':''}>${i?'Od '+escapeHtml(adminTierLabel(plan)):'Všetky levely'}</option>`).join('')}</select></div>
       <div class="admin-tt-list">${rows}</div></section>`;
   }
   function renderAdminTTKpi(){
@@ -9750,6 +9757,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
           }
           rerenderAdmin();showStatus('TT KPI pripravené. Klikni Publikovať.');return;
         }
+        if(t.dataset.adminTt==='min-plan'){
+          if(membershipHierarchy.indexOf(t.value)>0)hub.min_plan=t.value;else delete hub.min_plan;
+          rerenderAdmin();showStatus('Prístup na TT pripravený. Klikni Publikovať.');return;
+        }
         const id=t.dataset.adminTtCard;if(!ttCards().includes(id))return;
         const card=hub.tabs[id]=hub.tabs[id]||{enabled:true,label:'',plans:{}};
         if(t.dataset.adminTt==='enabled')card.enabled=t.checked;
@@ -10193,6 +10204,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const n=ttUnseen().length,name=lcopy('Table tennis','Stolný tenis','Stolní tenis');
     const label=n?name+' · '+lcopy(`updates: ${n}`,`novinky: ${n}`,`novinky: ${n}`):name;
     document.querySelectorAll('[data-tt-count]').forEach(badge=>{badge.hidden=!n;badge.textContent=n>9?'9+':String(n);});
+    $('ttNavLink')?.classList.toggle('is-tt-locked',!ttPageOpen());
     [$('ttNavLink'),$('ttNotifyButton')].forEach(node=>{if(!node)return;node.setAttribute('aria-label',label);node.dataset.navTooltip=name;});
   }
   function syncTTPage(){

@@ -165,6 +165,23 @@ def main():
                 'results': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}}
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
+            # One setting opens TT from a level up; below it the cards, results and the icon are locked.
+            page.evaluate("()=>{countTest.state.adminTab='ttpage';document.querySelector('#routePanel').innerHTML=countTest.renderAdminRoute();countTest.wireAdmin();}")
+            page.locator('#adminTTMinPlan').select_option('legend')
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.min_plan") == 'legend'
+            assert 'Gold' in page.locator('.admin-tt-page small').inner_text()
+            assert page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=elite]').is_disabled()
+            assert page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=legend]').is_enabled()
+            shot('admin-level')
+            page.evaluate("""()=>{countTest.state.feed.account={status:'active',plan:'elite'};window.openBoard=BlinqAuth.ttBoard;
+              BlinqAuth.ttBoard=async()=>{const b=await openBoard();return {...b,items:[],locked:b.items.length};};
+              const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
+            page.wait_for_function("document.querySelectorAll('#dailyHubBody .hub-row-locked').length>0&&!document.querySelector('[data-tt-rank]')")
+            page.wait_for_function("document.querySelector('#ttNavLink').classList.contains('is-tt-locked')")
+            assert page.locator('#ttNavLink .comparator-access-lock').is_visible() == page.locator('#ttNavLink').is_visible()
+            shot('page-locked')
+            page.evaluate("()=>{BlinqAuth.ttBoard=openBoard;delete countTest.state.ui.dashboard.tt_hub.min_plan;}")
+
             # A member sees two of five rows, three locks and no results.
             page.evaluate("""()=>{countTest.state.feed.account={status:'active',plan:'elite'};const all=BlinqAuth.ttBoard;
               BlinqAuth.ttBoard=async()=>{const b=await all();return {...b,items:b.items.slice(0,2),locked:3};};
