@@ -18,7 +18,8 @@ from tennis_state import State, StateError
 
 # The last pinned list of each tour is read again once: it proves both sources agree.
 FIRST = {"atp": date(2026, 6, 8), "wta": date(2026, 9, 21)}
-PAGE, MAX_PAGES, MIN_ROWS = 500, 30, 1000
+PAGE, MAX_PAGES = 500, 30
+MIN_ROWS = 800  # the provider lists ranks 1 to 900 of each tour (run 51198915037)
 SETTLE = timedelta(days=4)  # a Monday without a new list (second week of a Slam) is final after this
 
 
@@ -73,7 +74,7 @@ def core(tour, day, page):
 
 
 def dated(tour, day, page):
-    """The dated snapshot. On 22 December 2026 it ended at exactly 900 players for both tours."""
+    """The dated snapshot, the same list by another route."""
     return f"/ranking/{tour}", {"group": "singles", "date": day.strftime("%d.%m.%Y"), "page": page, "limit": PAGE}
 
 
@@ -126,6 +127,9 @@ def read_route(client, tour, day, route):
         raise ValueError(f"ranking list from the future ({listed})")
     if len(rows) < MIN_ROWS:
         raise ValueError(f"ranking list has only {len(rows)} players, pages {seen}")
+    ranks = sorted(row[3] for row in rows.values())
+    if ranks[0] != 1 or max(after - before for before, after in zip(ranks, ranks[1:])) > 10 or ranks[-1] > len(ranks) + 25:
+        raise ValueError(f"ranking list has gaps, pages {seen}")  # ties leave small gaps only
     return listed, sorted(rows.values(), key=lambda row: (row[3], row[0]))
 
 
