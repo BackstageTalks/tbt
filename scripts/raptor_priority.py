@@ -47,10 +47,14 @@ def consistent_listing(item, row, side, tour, level):
     """Reject contrary evidence before buying a detail. This is not a write gate."""
     event = item.get("tournament") or {}
     rnd = round_code(row.get("round_name"))
+    # Some two-round qualifying draws call Q1 a semifinal. Only the
+    # importer can resolve this from independent peer matches.
+    stage = round_code(item.get("round"))
+    tentative = (stage, rnd) == ("q_sf", "q1")
     if (not isinstance(event, dict) or event.get("level", level) != level
             or event.get("circuit", tour) != tour
             or item.get("score_status", "completed") != "completed"
-            or (rnd and round_code(item.get("round")) != rnd)):
+            or (rnd and stage != rnd and not tentative)):
         return False
     import re
     pairs = str(item.get("score") or "").replace(",", " ").split()

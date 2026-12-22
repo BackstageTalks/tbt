@@ -24,12 +24,14 @@ def history_rows(history):
         if path.name < "history-2024.parquet":
             continue
         table = pq.ParquetFile(path)
-        cols = [k for k in (*COLUMNS, "round_name") if k in table.schema_arrow.names]
+        cols = [k for k in (*COLUMNS, "round_name", "surface") if k in table.schema_arrow.names]
         for batch in table.iter_batches(columns=cols):
             for raw in batch.to_pylist():
                 row = slim(raw)
                 if row and row["group"] == SEGMENTS["main"][2]:
-                    yield dict(row, tournament_id=raw.get("tournament_id"), round_name=raw.get("round_name"))
+                    yield dict(row, tournament_id=raw.get("tournament_id"), round_name=raw.get("round_name"),
+                               tournament=raw.get("tournament"), surface=raw.get("surface"),
+                               status=raw.get("status"), partition=path.stem[-4:])
 
 
 def reasons(item, row, side, registry):
