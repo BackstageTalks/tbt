@@ -41,7 +41,10 @@ for m in d.itertuples():
     p1, p2, w = str(m.player1_id), str(m.player2_id), str(m.winner_id)
     pc = json.loads(m.provider_context_json) if isinstance(m.provider_context_json, str) else {}
     st = json.loads(m.stats_json) if isinstance(m.stats_json, str) else {}
-    mh = (pc.get("_tbt_market_history") or {}).get("opening") or {}
+    history = pc.get("_tbt_market_history") or {}
+    # Prices without a verified quote time are no pre-match opening odds.
+    timed = history.get("price_kind") == "historical_open_close"
+    mh = (history.get("opening") or {}) if timed else {}
     o1, o2 = mh.get("player1_odds"), mh.get("player2_odds")
     if L and w in (p1, p2) and o1 and o2:
         fav_p1 = o1 < o2; fo = min(o1, o2)
