@@ -126,7 +126,8 @@ def _memory_checkpoint(phase: str) -> int:
 # (10,518 MiB, run 46801318871), so a peak-based gate skipped them every morning.
 # point_handoff only streams staged history to a blob; gate it on real free
 # memory like the other post-offer phases, not on the earlier process peak.
-_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536, "point_handoff": 1536}
+_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536, "point_handoff": 1536,
+                    "settlement_backfill": 1536}
 
 
 def _read_int_file(path: Path) -> int | None:
@@ -1001,8 +1002,10 @@ def _publish_predictions(
     if morning_refresh and settlement_backfill_attempts is not None:
         count = settlement_safeguard.void_unresolved(
             records, now, settlement_backfill_attempts, morning_refresh=morning_refresh
-        )
-        print(json.dumps({"settlement_safeguard": {"void_unresolved": count}}), flush=True)
+        ) if settlement_safeguard.AUTO_VOID else 0
+        print(json.dumps({"settlement_safeguard": {
+            "void_unresolved": count, "auto_void": settlement_safeguard.AUTO_VOID,
+            "failed_lookups": len(settlement_backfill_attempts.failures)}}), flush=True)
     feed_upcoming = list(upcoming) + list(doubles_upcoming or [])
     feed = serving_feed(records, model, matches, report, feed_upcoming, now)
     # Market presentation fields are derived from current odds-backed predictions
@@ -2214,9 +2217,11 @@ def main():
             # ordinary reconciliation still gets priority before 72h VOID.
             settlement_backfill_attempts = settlement_safeguard.deferred_attempts(prediction_ledger, now)
         try:
-            if not _optional_allowed("settlement_statistics"):
-                raise MemoryError("morning memory budget")
+            # The targeted lookup needs little memory, so it checks free memory. The
+            # whole-history ACES/DF index below keeps the stricter peak limit.
             if args.morning_refresh:
+                if not _optional_allowed("settlement_backfill"):
+                    raise MemoryError("morning memory budget")
                 settlement_backfill_evidence, settlement_backfill_attempts, targeted_report = (
                     settlement_safeguard.collect(provider, prediction_ledger, matches, now)
                 )
@@ -2231,6 +2236,8 @@ def main():
                 )
                 print(json.dumps({"ace_df_settlement_backfill": ace_backfill_report}), flush=True)
                 recent_ledger = prediction_ledger
+            if not _optional_allowed("settlement_statistics"):
+                raise MemoryError("morning memory budget")
             # Existing recent ACES/DF enrichment remains intact.
             ace_df_settlement_stats_report = _enrich_pending_ace_df_settlement_stats(
                 provider, recent_ledger, matches, now=now
