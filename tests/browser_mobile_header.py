@@ -669,7 +669,7 @@ def main():
                 root_text=page.locator('#bqm-dialog nav').inner_text()
                 assert 'Môj účet' in root_text,(width,root_text)
                 assert not page.locator('#bqm-account-panel').is_visible()
-                for unwanted in ('Profil a členstvo', 'Odhlásiť sa', 'Jazyk'):
+                for unwanted in ('Profil a nastavenia', 'Odhlásiť sa', 'Jazyk'):
                     assert unwanted not in root_text,(width,root_text)
                 page.get_by_role('button',name='Zavrieť menu',exact=True).click()
                 page.wait_for_function("document.querySelector('.header-top > .brand').getAttribute('aria-expanded')==='false'")
@@ -702,7 +702,7 @@ def main():
                 assert page.locator('#profileButton').get_attribute('aria-expanded')=='true'
                 menu_box=page.locator('#bqm-dialog').bounding_box()
                 assert menu_box and menu_box['y'] >= 0 and menu_box['y']+menu_box['height'] <= 850,(width,menu_box)
-                for label in ('Profil a členstvo', 'Odhlásiť sa', 'Upgrade', 'Komunita', 'Jazyk'):
+                for label in ('Profil a nastavenia', 'Odhlásiť sa', 'Upgrade', 'Komunita', 'Jazyk'):
                     assert page.locator('#bqm-account-panel').get_by_role('button',name=label,exact=True).is_visible(),(width,label)
                 if width == 1440:
                     account_box=page.locator('#bqm-dialog').bounding_box()
