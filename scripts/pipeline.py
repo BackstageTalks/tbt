@@ -1781,7 +1781,8 @@ def main():
             parser.error("No run-bound independently backed-up candidate release target")
         # Keep Model Lab's current candidate untouched. Store each new candidate
         # under an immutable per-run tag until separately reviewed.
-        candidate = ReleaseStore(args.data_repository, training_certificate["candidate_tag"], model_dir)
+        candidate = ReleaseStore(args.data_repository, training_certificate["candidate_tag"], model_dir,
+                                 draft=True)
         candidate_assets = candidate._asset_names()
         if frozen and candidate_assets:
             parser.error("Reserved immutable per-run candidate already contains assets; refusing overwrite")
@@ -1942,8 +1943,14 @@ def main():
                 raise RuntimeError("Serving champion changed during frozen fit; refusing candidate publication")
             if candidate._asset_names():
                 raise RuntimeError("Frozen candidate release already contains assets; refusing overwrite")
-        candidate.upload_bundle([model_dir / "model.joblib", model_dir / "training_report.json",
-                                 promotion_history_path])
+        candidate_files = [model_dir / "model.joblib", model_dir / "training_report.json",
+                           promotion_history_path]
+        candidate.upload_bundle(candidate_files)
+        # Seal the release only now, with every file in place.
+        from guarded_candidate_backup import publish_verified_draft, sha as asset_sha
+        publish_verified_draft(training_certificate["candidate_tag"], {
+            path.name: asset_sha(path)
+            for path in [*candidate_files, model_dir / candidate.BUNDLE_MANIFEST]})
         print(json.dumps(decision, indent=2))
         if args.promote:
             if deferred:

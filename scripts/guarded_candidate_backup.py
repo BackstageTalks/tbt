@@ -291,6 +291,41 @@ def upload_immutable_backup(tag, rows, stage):
     _upload_one_immutable(tag, manifest, committed)
     _check_remote_backup_assets(tag, committed, complete=True)
 
+
+
+def publish_verified_draft(tag, expected):
+    """Seal a fully uploaded draft, then prove the public assets by SHA-256.
+
+    tbt-data locks releases on publication, so nothing can be added later:
+    every file must be uploaded and checked while the release is still a draft.
+    ``expected`` maps each asset name to its SHA-256.
+    """
+    if not expected:
+        raise RuntimeError("Refusing to publish an empty immutable release")
+    last = None
+    for attempt in range(5):
+        try:
+            state = json.loads(run("gh", "release", "view", tag, "-R", REPO,
+                                   "--json", "isDraft,assets"))
+            assets = state.get("assets") or []
+            found = {a.get("name"): a.get("digest") for a in assets}
+            wanted = {name: "sha256:" + digest for name, digest in expected.items()}
+            if len(found) != len(assets) or found != wanted:
+                raise ValueError("Release assets differ from verified files: " + tag)
+            if state.get("isDraft") is False:
+                return
+            run("gh", "release", "edit", tag, "-R", REPO,
+                "--draft=false", "--latest=false")
+            last = RuntimeError("Release is still a draft after publication: " + tag)
+        except RuntimeError as exc:
+            # Publication may have succeeded despite the error; re-read first.
+            if not _TRANSIENT_UPLOAD.search(str(exc)):
+                raise
+            last = exc
+        time.sleep(min(2 ** (attempt + 1), 16))
+    raise last
+
+
 def download_immutable_backup(tag, rows, stage, restore):
     """Read every asset remotely; retry transport failures, never integrity errors.
 
@@ -374,7 +409,7 @@ def prepare():
         probe.returncode != 0 and "404" not in probe.stderr and
         "not found" not in probe.stderr.lower()):
         raise RuntimeError("Backup tag already exists or its state cannot be established")
-    run("gh", "release", "create", tag, "-R", REPO, "--latest=false",
+    run("gh", "release", "create", tag, "-R", REPO, "--draft", "--latest=false",
         "--title", "BlinQ immutable complete per-run training backup",
         "--notes", "Verified independent remote input readback required before any candidate fit.")
     upload_immutable_backup(tag, rows, stage)
@@ -398,6 +433,8 @@ def prepare():
         raise RuntimeError("Champion isolated restoration/prediction parity failed")
     ensure_unchanged(rows)
     verify_job_identity()
+    publish_verified_draft(tag, {**{row["asset"]: row["sha256"] for row in rows},
+                                 ASSET_MANIFEST: sha(stage / ASSET_MANIFEST)})
 
     cert = {"schema": 1, "status": "VERIFIED_FULL_INPUTS_AND_ISOLATED_RESTORE",
             "created_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -415,8 +452,8 @@ def prepare():
     CERT.write_text(json.dumps(cert, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     validate_certificate()
     # The per-run release is reserved under the same global writer lock.
-    # It must be empty until the fitter has independently reacquired that
-    # lock for publication; no release may be created during lock-free fit.
+    # It must stay an empty DRAFT until the fitter has independently reacquired
+    # that lock for publication: a published release can no longer take files.
     candidate_tag = cert["candidate_tag"]
     candidate_probe = subprocess.run(
         ["gh", "release", "view", candidate_tag, "-R", REPO],
@@ -427,7 +464,7 @@ def prepare():
     ):
         raise RuntimeError("Candidate immutable release already exists or state unknown")
     run("gh", "release", "create", candidate_tag, "-R", REPO,
-        "--latest=false", "--title", "BlinQ frozen candidate pending verified fit",
+        "--draft", "--latest=false", "--title", "BlinQ frozen candidate pending verified fit",
         "--notes", "Empty reservation; never publish without re-acquiring CDB global writer lock.")
     if _remote_backup_assets(candidate_tag):
         raise RuntimeError("Reserved candidate release must be empty")
