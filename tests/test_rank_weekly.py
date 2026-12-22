@@ -6,6 +6,7 @@ import pytest
 import _bootstrap  # noqa: F401
 import rank_weekly as rw
 from matchstat_bulk_collect import Stop
+from tennis_state import State, StateError
 
 TODAY = date(2026, 12, 22)
 
@@ -98,3 +99,37 @@ def test_a_short_list_or_a_future_list_is_never_stored():
 
 def test_integer_is_strict():
     assert [rw.integer(v) for v in ("1,250", 7, 7.0, 7.5, True, None, "-3", "12a")] == [1250, 7, 7, None, None, None, None, None]
+
+
+@pytest.mark.parametrize("broken", [None, {"error": "x"}, "text"])
+def test_a_failed_later_page_never_ends_a_list(broken):
+    class Broken(Api):
+        def get(self, kind, path, params):
+            rows = super().get(kind, path, params)
+            return broken if params["page"] == 3 else rows
+    state = Store()
+    report = rw.collect(state, Broken(cap=500), TODAY, 1)
+    assert list(report["errors"].values()) == ["unreadable ranking page"] and not state.files and report["left"] == 41 + 2
+
+
+def test_an_interrupted_run_is_repeated_without_harm():
+    """The file was written, its checkpoint was not: the real store accepts the identical file."""
+    files = {}
+
+    def github(method, path, body=None):
+        if path == "":
+            return 200, {"private": True}
+        if method == "PUT" and (path not in files or body.get("sha") == files[path]["sha"]):
+            import base64
+            from tennis_state import blob_sha
+            files[path] = {"sha": blob_sha(base64.b64decode(body["content"])), "content": body["content"], "encoding": "base64"}
+            return 201, {}
+        return (422, {}) if method == "PUT" else (200, files[path]) if path in files else (404, {})
+
+    first = State("rank-weekly", api=github, sleep=lambda _: None)
+    first.save = lambda: (_ for _ in ()).throw(StateError("state not saved"))
+    with pytest.raises(StateError):
+        rw.collect(first, Api(newest=TODAY), TODAY, 1)
+    assert len(files) == 1
+    report = rw.collect(State("rank-weekly", api=github, sleep=lambda _: None), Api(newest=TODAY), TODAY, 2)
+    assert not report["errors"] and len(report["new_lists"]) == 2 and len(files) == 3

@@ -14,6 +14,7 @@ import re
 
 import _bootstrap  # noqa: F401
 from matchstat_bulk_collect import Client, KeyPool, Stop, accounts, rows_of
+from tennis_state import State, StateError
 
 # The last pinned list of each tour is read again once: it proves both sources agree.
 FIRST = {"atp": date(2026, 6, 8), "wta": date(2026, 9, 21)}
@@ -72,6 +73,8 @@ def read_list(client, tour, day):
     for page in range(1, MAX_PAGES + 1):
         payload = client.get("ranking", f"/ranking/{tour}", {
             "group": "singles", "date": day.strftime("%d.%m.%Y"), "page": page, "limit": PAGE})
+        if not isinstance(payload, list) and not (isinstance(payload, dict) and isinstance(payload.get("data"), list)):
+            raise ValueError("unreadable ranking page")  # never the end of a list
         found = rows_of(payload)
         if not found:
             break
@@ -117,10 +120,14 @@ def collect(state, client, today, weeks):
             continue
         listed, rows = found
         if f"{tour}:{listed}" not in stored:
-            state.archive(f"rank-weekly/{tour}-{listed}", {
-                "schema": 1, "source": "matchstat", "tour": tour, "date": str(listed),
-                "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "columns": ["player_id", "name", "country", "rank", "points"], "rows": rows})
+            # No capture time inside: after an interrupted run the same list gives the same file.
+            try:
+                state.archive(f"rank-weekly/{tour}-{listed}", {
+                    "schema": 1, "source": "matchstat", "tour": tour, "date": str(listed),
+                    "columns": ["player_id", "name", "country", "rank", "points"], "rows": rows})
+            except StateError as exc:
+                report["errors"][key] = str(exc)
+                continue
             stored[f"{tour}:{listed}"] = report["new_lists"][f"{tour}:{listed}"] = len(rows)
         if listed == day or day + SETTLE <= today:
             checked[key] = str(listed)
@@ -133,7 +140,6 @@ def collect(state, client, today, weeks):
 
 
 def main():
-    from tennis_state import State
     ap = argparse.ArgumentParser()
     ap.add_argument("--weeks", type=int, default=80, help="lists to read at most in this run")
     ap.add_argument("--max-requests", type=int, default=50, help="calls per key")
