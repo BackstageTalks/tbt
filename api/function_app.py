@@ -5760,7 +5760,7 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
-            if len(req.get_body())>3000000:
+            if len(req.get_body())>5000000:
                 return response({"error":"invalid_request"},413)
             stored = snapshot(req.get_json())
             _notify_added_tt(stored)
