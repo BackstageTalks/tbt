@@ -97,22 +97,18 @@ class Store:
         self.saves.append(deepcopy(self.data))
 
 
-KEYS = {alias: alias for alias in ("PULSE", "PULSE_BT", "PULSE_K", "PULSE_M")}
-
-
 def test_collector_books_calls_before_reading():
     store = Store()
     pages = {"nike-sk": [event(market())], "tipsport": HTTPError("", 400, "", {}, None)}
 
     def get(book, page, key):
-        assert store.saves[0]["usage"]["PULSE_K"] == {"2026-11": 5}
+        assert store.saves[0]["usage"] == {"PULSE_PRO": {"2026-11": 30}}
         if isinstance(pages.get(book), Exception):
             raise pages[book]
         return {"events": pages.get(book, []), "hasNextPage": book == "fortuna-sk"}
 
-    result = sk.collect(store, NOW, get, pause=lambda _: None, keys=KEYS)
-    assert (result["calls"], result["calls_by_key"]) == (7, {"PULSE_K": 1, "PULSE": 1, "PULSE_BT": 5, "PULSE_M": 0})
-    assert store.data["usage"]["PULSE_BT"] == {"2026-11": 5} and result["used_this_month"] == 5
+    result = sk.collect(store, NOW, get, pause=lambda _: None, key="paid")
+    assert result["calls"] == result["used_this_month"] == 7 and store.data["usage"] == {"PULSE_PRO": {"2026-11": 7}}
     assert result["books"]["tipsport"]["status"] == "HTTP_400" and result["books"]["nike-sk"]["lines"] == 1
     assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
@@ -171,7 +167,7 @@ def test_each_section_gets_its_open_markets_from_the_same_response():
 def test_failed_archive_keeps_the_offer_for_the_model():
     store = Store()
     store.archive = lambda *_: (_ for _ in ()).throw(RuntimeError("storage"))
-    result = sk.collect(store, NOW, lambda book, page, key: {"events": [event(market())]}, pause=lambda _: None, keys=KEYS)
+    result = sk.collect(store, NOW, lambda book, page, key: {"events": [event(market())]}, pause=lambda _: None, key="paid")
     assert result["archive"] == "RuntimeError" and len(sk.load_offer(store, NOW)) == 3
 
 
@@ -185,7 +181,7 @@ def test_admin_shows_the_monthly_count_until_the_next_month(table):
         return next(row for row in q.report(at)["pools"] if row["id"] == "pulse")
 
     later = card(now + timedelta(hours=10))
-    assert (later["plan"], later["used"], later["left"], later["state"]) == (500, 18, 482, "Posledné meranie")
+    assert (later["plan"], later["used"], later["left"], later["state"]) == (30000, 18, 29982, "Posledné meranie")
     assert later["reset"] == later["period"]["end"] == "2027-01-01T00:00:00+00:00"
     assert card(datetime(2027, 1, 1, tzinfo=timezone.utc))["state"].startswith("Pred obnovou")
     broken = sk.quota_sample({**result, "books": {"nike-sk": {"status": "HTTP_401"}}}, now)
@@ -308,8 +304,8 @@ def test_a_rate_limit_stops_one_book_and_keeps_it_under_its_own_time():
             if book == failing:
                 raise HTTPError("", code, "", {}, None)
             return {"events": [], "hasNextPage": False}
-        result = sk.collect(store, NOW, get, pause=lambda _: None, keys=KEYS)
-        assert calls == list(sk.KEYS.items()) and result["status"] == "partial"
+        result = sk.collect(store, NOW, get, pause=lambda _: None, key="paid")
+        assert [book for book, _ in calls] == [b for b in sk.READ for _ in range(2 if (b, code) == (failing, 429) else 1)] and result["status"] == "partial"
         offer_now = sk.load_offer(store, NOW)
         assert [(row["book"], row["captured_at"]) for row in offer_now] == [(failing, (NOW - age).isoformat())]
         assert sk.load_offer(store, NOW + timedelta(hours=6, minutes=1)) == []
