@@ -10,7 +10,8 @@ const monitor = fs.readFileSync('.github/workflows/model-calibration-monitor.yml
 assert.match(css,/\.admin-calibration-gates strong\{[^}]*min-width:58px;[^}]*white-space:nowrap/);
 assert.match(pipeline,/Synchronize freshly audited shadow and retrain readiness to Admin/);
 assert.match(pipeline,/--readiness-file \.cache\/tbt\/model-readiness\/readiness\.json/);
-assert.match(monitor,/\.github\/workflows\/data\.yml/);
+// Edits of data.yml no longer start a full CDB scan.
+assert.doesNotMatch(monitor,/\.github\/workflows\/data\.yml/);
 const escapeHtml = value => String(value).replaceAll('&','&amp;')
   .replaceAll('<','&lt;').replaceAll('>','&gt;')
   .replaceAll('"','&quot;').replaceAll("'",'&#39;');

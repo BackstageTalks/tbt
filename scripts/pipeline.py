@@ -1640,7 +1640,7 @@ def main():
     # Immutable local snapshot was already downloaded and remotely read back
     # under the writer lock. Do not overwrite it with a newer mutable CDB tag.
     if not frozen:
-        history_store.download()
+        history_store.download(pin_asset_ids=True)  # half the GitHub requests
     matches = load_partitions(history_dir)
     matches, history_safety = sanitize_history_identities(matches)
     _memory_checkpoint("history_loaded")
