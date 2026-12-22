@@ -37,7 +37,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 from release_store import ReleaseStore
 from date_window import history_window
 from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
-from history_backfill import PROBE_DAYS, LegacyTwinFilter, next_block, split_years
+from history_backfill import PROBE_DAYS, REQUEST_RESERVE, LegacyTwinFilter, next_block, split_years
 from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
 from audit_statistics_inventory import _quality_ready, statistics_value_change
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
@@ -1197,7 +1197,18 @@ def main():
                 paid_statistics = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count)
             itf_denied = False
+            # Crons backfill at night only: the daytime writer lock belongs to
+            # predictions. The owner may start one daytime block by hand.
+            block = next_block(progress["completed_days"]) if auto else None
+            phases = {"night"} | ({"day"} if os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true" else set())
+            backfill_due = bool(block) and provider_history_phase(clock) in phases
+            queue_done = True
             for match in paid_statistics:
+                if (backfill_due and allocation > REQUEST_RESERVE
+                        and provider.request_count >= allocation - REQUEST_RESERVE):
+                    # A calendar day costs six calls and may prove statistics already paid for.
+                    queue_done = False
+                    break
                 if itf_denied and match_is_itf_like(match):
                     report["itf_after_denial_skipped"] += 1
                     continue
@@ -1295,12 +1306,8 @@ def main():
             checkpoint(changed, True)
             if auto:
                 # Reached only when no quota or provider error ended the queue.
-                report["eligible_queue_empty"] = int(not itf_denied)
-                block = next_block(progress["completed_days"])
-                # Crons backfill at night only: the daytime writer lock belongs to
-                # predictions. The owner may start one daytime block by hand.
-                phases = {"night"} | ({"day"} if os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true" else set())
-                if (block and not itf_denied
+                report["eligible_queue_empty"] = int(queue_done and not itf_denied)
+                if (backfill_due and not itf_denied
                         and provider_history_phase(datetime.now(timezone.utc)) in phases):
                     near, rest = split_years(matches, block)
                     twins = LegacyTwinFilter(near, elsewhere=rest, provider_id=_provider_event_id)
@@ -1308,14 +1315,16 @@ def main():
                     before, days_before = len(matches), len(progress["completed_days"])
                     calls_before = provider.request_count
 
-                    def save_days(years, publish):
+                    def save_days(years, _publish):
+                        # One release write per block: every write costs dozens of GitHub requests.
                         progress_pending[0] = True
+                        pending_years.update(years)
                         matches[:] = rest + near
                         # Undecided pairs stay out of the CDB but remain on record.
                         review = {row["match_id"]: row for row in progress.get("backfill_review", [])}
                         review.update((row["match_id"], row) for row in twins.review)
                         progress["backfill_review"] = list(review.values())
-                        checkpoint(years, publish)
+                        progress.setdefault("legacy_event_links", {}).update(twins.links)
 
                     try:
                         download_days(
@@ -1332,10 +1341,11 @@ def main():
                         report["backfill_days"] = len(progress["completed_days"]) - days_before
                         report["backfill_new_matches"] = len(matches) - before
                         report["backfill_legacy_twins_skipped"] = twins.skipped
+                        report["backfill_legacy_links"] = len(twins.links)
                         report["backfill_review"] = len(twins.review)
                         report["backfill_known_events_skipped"] = twins.known_skipped
                         report["backfill_requests"] = provider.request_count - calls_before
-                    checkpoint(set(), True)
+                    checkpoint(set(pending_years), True)
     except RequestBudgetExceeded as exc:
         budget_stop_reason = _record_budget_stop(report, exc)
         if auto:
