@@ -6,3 +6,4 @@
 **Board:** the daily bound is 100 rows (was 10) and the publish body limit 5 MB, because TTBT now adds every match that passes its filters.
 **Tests:** `tests/test_tt_push.py`, `tests/browser_tt_notify.py` (390 and 1440 px), related push, reminder and TT tests. `browser_mobile_header.py` fails at 320 px on main as well.
 **Not verified:** a real device delivery. **Rollback:** revert; stored `tt` subscriptions stay unused.
+**Narrow phones:** below 360 px the TT header icon shows only after another icon is hidden, so every control keeps 44 px.

@@ -501,7 +501,7 @@ def main():
                             }));
                     }''')
                     assert [item['id'] for item in styles]==[
-                        'predictions','results','bracket','compare','bqm-projects','insightBell',
+                        'predictions','ttNavLink','results','bracket','compare','bqm-projects','insightBell',
                     ],(width,styles)
                     assert next(item for item in styles if item['id']=='bracket')['width']>0,(width,styles)
                     assert all(x['width']<=42 and x['height']<=42 and x['border']=='0px' for x in styles),(width,styles)
@@ -601,7 +601,7 @@ def main():
                     };
                     const header=view(document.querySelector('.site-header .header-top'));
                     const nav=[...document.querySelectorAll('.header-top .reference-navigation .nav-icon-link')]
-                        .map(n=>({route:n.dataset.route,...view(n)}));
+                        .map(n=>({route:n.dataset.route||n.id,...view(n)}));
                     const actions=['#bqm-projects','#insightShortcut','#topUpgradeButton','#insightBell','#profileButton']
                         .map(s=>({selector:s,...view(document.querySelector(s))}));
                     const all=[...nav,...actions].filter(n=>n.visible).sort((a,b)=>a.left-b.left);
@@ -610,7 +610,7 @@ def main():
                     return {header,nav,actions,overlap,outside,viewport:innerWidth};
                 }""")
                 assert [item['route'] for item in admin_layout['nav'] if item['visible']]==[
-                    'predictions','results','compare',
+                    'predictions','ttNavLink','results','compare',
                 ],(width,'admin navigation differs from the required routes',admin_layout)
                 # Entitlement / group availability is authoritative; any control
                 # that is not hidden must keep its public-header presence.
