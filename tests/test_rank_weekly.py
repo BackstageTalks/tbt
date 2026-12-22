@@ -150,3 +150,12 @@ def test_the_dated_route_serves_when_the_main_list_is_cut():
     api = Cut()
     listed, rows = rw.read_list(api, "atp", date(2026, 12, 14))
     assert len(rows) == 1200 and [path for path, _, _ in api.calls] == ["/atp/ranking/singles"] + ["/ranking/atp"] * 3
+
+
+def test_an_empty_main_list_also_tries_the_dated_route():
+    class Empty(Api):
+        def get(self, kind, path, params):
+            page = super().get(kind, path, params)
+            return {"data": [], "hasNextPage": False} if isinstance(page, dict) else page
+    assert len(rw.read_list(Empty(), "wta", date(2026, 12, 14))[1]) == 1200
+    assert rw.read_list(Empty(), "wta", date(2026, 12, 14), routes=(rw.core,)) is None

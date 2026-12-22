@@ -82,10 +82,15 @@ def read_list(client, tour, day, routes=(core, dated)):
     refused = []
     for route in routes:
         try:
-            return read_route(client, tour, day, route)
+            found = read_route(client, tour, day, route)
         except ValueError as exc:
             refused.append(f"{route.__name__}: {exc}")
-    raise ValueError("; ".join(refused))
+            continue
+        if found:
+            return found
+    if refused:
+        raise ValueError("; ".join(refused))
+    return None
 
 
 def read_route(client, tour, day, route):
