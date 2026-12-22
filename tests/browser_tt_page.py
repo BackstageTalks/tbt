@@ -31,7 +31,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, executable_path=browser_path())
         folder = os.getenv('BLINQ_SHOTS')
-        for width in (320, 390, 768, 1440):
+        for width in (320, 390, 768, 1000, 1440):
             page = browser.new_page(viewport=dict(width=width, height=950))
             page.route("**/*", route_request)
             errors = []
@@ -63,7 +63,7 @@ def main():
             assert page.locator('[data-tt-rank] .is-added:visible').all_text_contents() == ['DOPLNENÉ'] * 2
             assert page.locator('[data-tt-rank="5"] .tt-book-dot').count() == 2
             for cell in page.locator('.tt-detail').all():
-                assert cell.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.right<=b.right+1&&n.scrollWidth<=n.clientWidth+1}"), width
+                assert cell.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.right<=b.right+1&&n.scrollWidth<=n.clientWidth+1&&(!n.querySelector('.tt-outcome')||n.querySelector('.tt-outcome').scrollWidth+10<=n.clientWidth)}"), width
             kpi = page.locator('#dashboardKpis').inner_text()
             assert '50.0%' in kpi and '-10.0%' in kpi, kpi
             shot('offer')

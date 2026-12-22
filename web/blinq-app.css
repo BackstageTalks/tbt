@@ -12155,3 +12155,4 @@ body#blinqPremium .results-sport-tabs{display:flex!important;gap:4px;margin:0 0 
 body#blinqPremium .results-sport-tabs .daily-hub-tab{min-height:44px;padding:10px 18px}
 body#blinqPremium [data-tt-result] .tt-book-dot{margin-right:5px}
 body#blinqPremium #dailyHub .daily-show-more-row:has(> .tt-results-link){display:flex}
+@media(min-width:901px) and (max-width:1439px){body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):last-child{width:88px!important;padding-left:4px!important;padding-right:10px!important}}
