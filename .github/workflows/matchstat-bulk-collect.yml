@@ -96,11 +96,7 @@ jobs:
         if: inputs.mode == 'collect' && inputs.strategy != 'draws'
         run: |
           set -euo pipefail
-          mkdir -p work/pool
-          for tag in $(gh api "repos/$CDB_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("blinq-matchstat-raw-")) | .tag_name'); do
-            gh release download "$tag" -R "$CDB_REPO" -p 'draws-*.json' -D work/pool --skip-existing 2>/dev/null || true
-            gh release download "$tag" -R "$CDB_REPO" -p 'past-*.json' -D work/pool --skip-existing 2>/dev/null || true
-          done
+          python scripts/matchstat_private_pool.py restore work/pool
           python scripts/download_stable_cdb.py --repository "$CDB_REPO" \
             --out work/history --report work/source-snapshot.json --rate-limit-waits 3
       - name: Collect (private raw, public aggregates only)
@@ -144,10 +140,13 @@ jobs:
             exit 0
           fi
           tag="blinq-matchstat-raw-$(date -u +%Y%m%d)-${GITHUB_RUN_ID}"
+          shopt -s nullglob
           gh release create "$tag" -R "$CDB_REPO" --title "$tag" \
-            --notes "Private Matchstat raw capture (#2160)" work/report.json work/state.json work/raw/*.json 2>/dev/null \
-            || gh release create "$tag" -R "$CDB_REPO" --title "$tag" \
-              --notes "Private Matchstat raw capture (#2160)" work/report.json work/state.json
+            --notes "Private Matchstat raw capture (#2160)" work/report.json work/state.json work/raw/*.json
+          if [[ -d work/pool ]]; then
+            python scripts/matchstat_private_pool.py pack work/pool
+            gh release upload "$tag" -R "$CDB_REPO" work/matchstat-pool-v1.zip
+          fi
           jq 'del(.shapes)' work/report.json >> "$GITHUB_STEP_SUMMARY"
       - name: Save private quota observations
         if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
@@ -185,11 +184,7 @@ jobs:
       - name: Download all private raw draws (no API calls)
         run: |
           set -euo pipefail
-          mkdir -p work/raw
-          for tag in $(gh api "repos/$CDB_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | startswith("blinq-matchstat-raw-")) | .tag_name'); do
-            gh release download "$tag" -R "$CDB_REPO" -p 'draws-*.json' -D work/raw --skip-existing 2>/dev/null || true
-            gh release download "$tag" -R "$CDB_REPO" -p 'past-*.json' -D work/raw --skip-existing 2>/dev/null || true
-          done
+          python scripts/matchstat_private_pool.py restore work/raw
           ls work/raw | wc -l
       - name: Download one coherent checksum-verified canonical snapshot
         run: |
