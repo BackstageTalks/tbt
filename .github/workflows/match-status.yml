@@ -268,21 +268,6 @@ jobs:
             -f events_per_run=12
           clv_check_slot_submission "$workflow" "$slot"
 
-      - name: Dispatch hourly consensus Match Winner CLV snapshot
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          source scripts/clv_hourly_dispatch.sh
-          workflow=the-odds-clv.yml
-          slot="$(clv_unused_hourly_slot "$workflow")"
-          [[ -n "$slot" ]] || exit 0
-          gh workflow run the-odds-clv.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f reason=hourly
-          clv_check_slot_submission "$workflow" "$slot"
-
   retry-bracket-prices:
     needs: match-status
     concurrency:
