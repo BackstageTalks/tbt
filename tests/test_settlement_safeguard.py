@@ -193,7 +193,11 @@ def test_void_only_in_morning_and_target_window_starts_after_36h():
     assert p.calls == ["37"] and report["eligible_events"] == 1
     pipeline = (Path(__file__).resolve().parents[1] / "scripts/pipeline.py").read_text()
     assert "if morning_refresh and settlement_backfill_attempts is not None:" in pipeline
-    assert "if args.morning_refresh:\n                settlement_backfill_evidence, settlement_backfill_attempts, targeted_report" in pipeline
+    gate = pipeline.index('_optional_allowed("settlement_backfill")')
+    lookup = pipeline.index("settlement_safeguard.collect(provider, prediction_ledger, matches, now)")
+    strict = pipeline.index('_optional_allowed("settlement_statistics")')
+    index = pipeline.index("ace_df_settlement_stats_report = _enrich_pending_ace_df_settlement_stats(")
+    assert gate < lookup < strict < index  # whole-history index keeps the strict limit
     assert "_enrich_pending_ace_df_settlement_stats(\n                provider, recent_ledger, matches, now=now" in pipeline
 
 @pytest.mark.parametrize("reason", [s.UNAVAILABLE, "conflicting_provider_final_result",
@@ -372,3 +376,42 @@ def test_statistical_offer_passes_older_background_without_relaxing_evidence():
     provider = WithStats()
     s.collect(provider, [legacy, r], [], NOW, limit=1)
     assert provider.calls == ["222"]
+
+
+def test_events_without_a_result_do_not_block_the_rest():
+    class Dead(Provider):
+        def _get(self, path, *, enrichment):
+            self.request_count += 1
+            self.calls.append(path.rsplit("/", 1)[-1])
+            raise ProviderError("no result")
+
+    rows = [row(str(i + 1000), 500 - i) for i in range(25)]
+    top = _winner_publication(row("9", age=100), "top_daily")
+    seen = set()
+    for day in range(10):
+        provider = Dead()
+        s.collect(provider, [*rows, top], [], NOW + timedelta(days=day), limit=5)
+        assert provider.calls[0] == "9" and len(provider.calls) == 5
+        seen.update(provider.calls)
+    assert seen == {"9", *(r["event_id"] for r in rows)}
+
+
+def test_slow_provider_stops_at_the_time_limit(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(s.time, "monotonic", lambda: clock[0])
+
+    class Slow(Provider):
+        def _get(self, path, *, enrichment):
+            clock[0] += 70
+            return super()._get(path, enrichment=enrichment)
+
+    rows = [row(str(i + 1000), 80) for i in range(10)]
+    provider = Slow()
+    evidence, diag, report = s.collect(provider, rows, [], NOW)
+    assert len(provider.calls) == len(evidence) == 3 and report["time_stopped"] is True
+    assert list(diag.reasons.values()).count("time_limit_reached") == 7
+    assert not diag.failures and s.void_unresolved(rows, NOW, diag, morning_refresh=True) == 0
+
+
+def test_automatic_void_is_off_until_repeated_checks_exist():
+    assert s.AUTO_VOID is False

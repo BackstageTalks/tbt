@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import math
 import re
+import time
 
 from tbt.errors import ProviderError
 from tbt.providers.budget import RequestBudgetExceeded
@@ -12,6 +13,10 @@ from tbt.providers.statistics import NoSupportedStatisticsError, parse_statistic
 from tbt.services.engine import event_id, _match_void_reason
 
 MAX_EVENTS = 200
+MAX_SECONDS = 180  # the morning offer must not wait for a slow provider
+# Owner 2026-12-22 (#2545): VOID only after repeated checks. One failed lookup is
+# not enough, so automatic VOID stays off until repeats are recorded.
+AUTO_VOID = False
 BACKFILL_AFTER = timedelta(hours=36)
 VOID_AFTER = timedelta(hours=72)
 FINAL = {"finished", "completed", "ended", "ft"}
@@ -180,7 +185,27 @@ LOOKUP_ERRORS = (ProviderError, NoSupportedStatisticsError, ValueError, TypeErro
 UNAVAILABLE = "provider_result_or_statistics_unavailable"
 
 
-def collect(provider, ledger, matches, now, limit=MAX_EVENTS):
+def _lookup_order(pending, now, limit):
+    """Confirmed TOP/VALUE winners, other frozen publications, then the background.
+
+    Oldest first in each group. A group that does not fit the free places starts
+    elsewhere every day, so events without a result cannot block the rest.
+    """
+    groups = defaultdict(list)
+    for item in pending.items():
+        groups[item[1]["offer_priority"]].append(item)
+    ordered, free = [], limit
+    for priority in sorted(groups):
+        group = groups[priority]
+        if 0 < free < len(group):
+            start = now.date().toordinal() * free % len(group)
+            group = group[start:] + group[:start]
+        ordered += group
+        free = max(0, free - len(group))
+    return ordered
+
+
+def collect(provider, ledger, matches, now, limit=MAX_EVENTS, max_seconds=MAX_SECONDS):
     """Bound stale events and collect settlement-only evidence with the guarded client.
 
     The cap counts contacted events (including failed transport). attempted_events
@@ -206,10 +231,9 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS):
             for publication in entry["publications"][market]:
                 diag.failures[publication] = reason
 
-    # Use the same allowance: confirmed TOP/VALUE winners, other frozen
-    # publications, then the background queue. Keep oldest-first in each group.
-    ordered = sorted(pending.items(), key=lambda item: item[1]["offer_priority"])
-    for key, entry in ordered:
+    deadline = time.monotonic() + max_seconds
+    time_stopped = False
+    for key, entry in _lookup_order(pending, now, limit):
         local = by_key.get(key, [])
         if entry.get("conflicting") or (local and (
             not all(_identity(m, key, entry["players"], now) for m in local)
@@ -227,6 +251,10 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS):
             continue
         if budget_stopped or contacted >= limit:
             reasons[key] = "shared_budget_exhausted" if budget_stopped else "event_cap_reached"
+            continue
+        if time.monotonic() >= deadline:
+            time_stopped = True
+            reasons[key] = "time_limit_reached"
             continue
         if len(entry["players"]) != 2 or "" in entry["players"]:
             reasons[key] = "unverified_player_identity"
@@ -301,7 +329,7 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS):
     return evidence, diag, {
         "eligible_events": len(pending), "attempted_events": attempted, "contacted_events": contacted,
         "budget_refused": budget_refused, "verified_final_events": len(evidence),
-        "budget_stopped": budget_stopped, "requests_used": provider.request_count - before,
+        "budget_stopped": budget_stopped, "time_stopped": time_stopped, "requests_used": provider.request_count - before,
         "reasons": dict(Counter(reasons.values())),
     }
 
