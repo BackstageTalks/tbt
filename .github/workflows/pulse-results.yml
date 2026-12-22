@@ -1,0 +1,40 @@
+name: BlinQ Pulse výsledky a zahraničné kurzy (PulseScore)
+# Manual or external cron. Private archive in tbt-data only: no CDB, no publication, no model input.
+on:
+  workflow_dispatch:
+    inputs:
+      feed:
+        description: Finished matches (30 days) or upcoming prices
+        type: choice
+        options: [results, events]
+        default: results
+      books:
+        description: Bookmakers separated by commas
+        type: string
+        default: bet365,onexbet,tipsport,betclic,betathome,tipwin-de,mozzart,ps3838,betfair-sb
+      pages:
+        description: Pages of 30 matches per bookmaker, 1 to 300 (one a minute)
+        type: string
+        default: '1'
+permissions:
+  contents: read
+concurrency:
+  group: pulse-results
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python scripts/pulse_results.py --feed "$FEED" --books "$BOOKS" --pages "$PAGES"
+        env:
+          PYTHONPATH: api:scripts
+          FEED: ${{ inputs.feed }}
+          BOOKS: ${{ inputs.books }}
+          PAGES: ${{ inputs.pages }}
+          PULSE_PRO: ${{ secrets.PULSE_PRO }}
+          TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}

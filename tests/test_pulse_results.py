@@ -1,0 +1,76 @@
+from datetime import datetime, timezone
+from urllib.error import HTTPError
+
+import pytest
+
+import pulse_results as pr
+
+NOW = datetime(2026, 12, 22, 21, tzinfo=timezone.utc)
+
+
+class Store:
+    def __init__(self, used=0):
+        self.data, self.files, self.saves = {"usage": {"2026-12": used}}, {}, []
+
+    def save(self):
+        self.saves.append(self.data["usage"]["2026-12"])
+
+    def archive(self, name, obj):
+        assert name not in self.files
+        self.files[name] = obj
+
+
+def row(i):
+    return {"eventId": str(i), "startTime": "2026-12-01T10:00:00Z", "league": "ITF M15 Test", "home": "Secret Name",
+            "metrics": {"aces": {"home": 3, "away": 0}, "Secret Name": 1}, "markets": [{"canonicalMarket": "MATCH_RESULT"}]}
+
+
+def run(store, books, pages, get, feed="results"):
+    clock = [0.0]
+    waits = []
+
+    def pause(seconds):
+        waits.append(seconds)
+        clock[0] += seconds
+    return pr.collect(store, NOW, books, feed, pages, get=get, pause=pause, key="k", tick=lambda: clock[0]), waits
+
+
+def test_reads_to_the_last_page_one_call_a_minute_and_archives_everything():
+    store = Store()
+    result, waits = run(store, ["bet365", "onexbet"], 300,
+                        lambda b, f, p, k: {"results": [row(p)], "total": 12, "hasNextPage": p < 12})
+    assert result["calls"] == 24 and store.saves == [1200, 24]
+    assert waits == [pr.GAP] * 11  # both bookmakers share each pause
+    assert sum(len(page["rows"]) for f in store.files.values() for page in f["pages"]) == 24
+    assert result["books"]["bet365"]["files"] == 2 and result["books"]["bet365"]["itf"] == 12
+
+
+def test_log_has_field_names_but_no_players():
+    result, _ = run(Store(), ["bet365"], 1, lambda b, f, p, k: {"results": [row(1)]})
+    assert result["books"]["bet365"]["fields"]["metrics.aces.home"] == 1
+    assert "Secret" not in str(result)
+
+
+def test_unknown_prefix_costs_one_call_and_others_continue():
+    def get(book, feed, page, key):
+        if book == "mozzart":
+            raise HTTPError("u", 404, "no", {}, None)
+        return {"results": [row(1)], "hasNextPage": False}
+    result, _ = run(Store(), ["mozzart", "bet365"], 5, get)
+    assert result["calls"] == 2 and result["books"]["mozzart"]["status"] == "HTTP_404" and result["status"] == "ok"
+
+
+def test_shared_bookmaker_is_only_probed():
+    result, _ = run(Store(), ["tipsport"], 300, lambda b, f, p, k: {"results": [row(p)], "hasNextPage": True})
+    assert result["calls"] == 2 and result["books"]["tipsport"]["status"] == "page_cap"
+
+
+def test_month_cap_stops_before_any_call():
+    result, _ = run(Store(pr.MONTH_CAP), ["bet365"], 1, lambda *a: pytest.fail("called"))
+    assert result == {"status": "month_cap", "calls": 0, "used_this_month": pr.MONTH_CAP, "books": {}}
+
+
+@pytest.mark.parametrize("books,pages", [(["x"], 1), ([], 1), (["bet365"], 0), (["bet365"], 301)])
+def test_invalid_request_is_refused(books, pages):
+    with pytest.raises(ValueError):
+        run(Store(), books, pages, lambda *a: pytest.fail("called"))
