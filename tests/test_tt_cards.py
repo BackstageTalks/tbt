@@ -34,7 +34,7 @@ def test_results_do_not_reveal_open_picks_of_a_limited_plan():
 @pytest.mark.parametrize("hub", [
     [], {"tabs": {"x": {}}}, {"tabs": {}, "x": 1}, {"tabs": {"daily": {"enabled": 1}}}, {"tabs": {"daily": {"label": "x" * 25}}},
     {"tabs": {"daily": {"plans": {"rookie": True}}}}, {"tabs": {"daily": {"plans": {"rookie": 101}}}},
-    {"tabs": {"value": {"plans": {"rookie": 3}}}}, {"tabs": {"daily": {"plans": {"rookie": "x"}}}}, {"tabs": {"daily": {"plans": {"vip": "all"}}}}])
+    {"tabs": {"points": {"plans": {"rookie": 3}}}}, {"tabs": {"daily": {"plans": {"rookie": "x"}}}}, {"tabs": {"daily": {"plans": {"vip": "all"}}}}])
 def test_invalid(hub):
     with pytest.raises(ValueError):
         validate_cards(hub)

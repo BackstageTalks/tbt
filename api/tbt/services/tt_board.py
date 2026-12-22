@@ -11,7 +11,7 @@ BOOKS = ("Niké SK","Fortuna SK","Tipsport SK")
 MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filters
 
 
-CARDS = ("daily","prime","value","ace","ace_winner","double_faults","doubles","games","sets","see_all","results")
+CARDS = ("daily","sets","points","first_points","handicap","first_handicap","results")
 PLANS = ("rookie","pro","elite","legend","goat")
 
 

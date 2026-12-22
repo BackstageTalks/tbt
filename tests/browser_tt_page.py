@@ -55,7 +55,8 @@ def main():
             page.evaluate("document.querySelector('#ttNavLink').click()")
             page.wait_for_selector('[data-tt-rank="5"]')
             assert page.url.endswith('#tt') and page.title() == 'Stolný tenis · BlinQ'
-            assert page.evaluate(names) == home
+            cards = ['TOP', 'SETY', 'BODY', 'BODY 1. SET', 'HANDICAP', 'HANDICAP 1. SET']
+            assert page.evaluate(names) == cards
             assert page.locator('#dashboardHero').is_visible() and page.locator('#dashboardKpis').is_visible()
             assert page.locator('.tt-detail.is-win').inner_text().split() == ['VÝHRA', '3', ':', '1']
             assert page.locator('.tt-detail.is-loss').inner_text().split() == ['PREHRA', '0', ':', '3']
@@ -78,7 +79,7 @@ def main():
             text = bubble.inner_text()
             assert '1.80' in text and '1.70' in text and '1.75' in text and 'Niké' not in bubble.inner_html()
             page.keyboard.press('Escape')
-            page.locator('[data-tt-view=ace]').evaluate('n=>n.click()')
+            page.locator('[data-tt-view=points]').evaluate('n=>n.click()')
             assert 'pripravujeme' in page.locator('#dailyHubEmpty').inner_text() and not page.locator('[data-tt-rank]').count()
             page.locator('[data-tt-view=daily]').evaluate('n=>n.click()')
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
@@ -108,18 +109,18 @@ def main():
             page.evaluate("""()=>{const h=countTest,s=h.state;s.feed.account={status:'active',plan:'goat',is_admin:true,role:'admin'};s.adminTab='ttpage';
               document.body.classList.remove('blinq-home');document.body.classList.add('blinq-admin');s.route='admin';
               const host=document.querySelector('#routePanel');host.hidden=false;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}""")
-            assert page.locator('[data-admin-tt-row]').count() == len(home) + 1
+            assert page.locator('[data-admin-tt-row]').count() == len(cards) + 1
             shot('admin')
             page.locator('[data-admin-tt=label][data-admin-tt-card=daily]').fill('TOP 2')
             page.locator('[data-admin-tt=label][data-admin-tt-card=daily]').press('Tab')
-            page.locator('[data-admin-tt=enabled][data-admin-tt-card=doubles]').uncheck()
+            page.locator('[data-admin-tt=enabled][data-admin-tt-card=handicap]').uncheck()
             page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=elite]').select_option('2')
-            page.locator('[data-admin-tt-card=value][data-admin-tt-plan=elite]').select_option('locked')
-            page.locator('[data-admin-tt-card=ace][data-admin-tt-plan=elite]').select_option('hidden')
+            page.locator('[data-admin-tt-card=sets][data-admin-tt-plan=elite]').select_option('locked')
+            page.locator('[data-admin-tt-card=points][data-admin-tt-plan=elite]').select_option('hidden')
             page.locator('[data-admin-tt-card=results][data-admin-tt-plan=elite]').select_option('locked')
             assert page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs") == {
-                'daily': {'enabled': True, 'label': 'TOP 2', 'plans': {'elite': 2}}, 'doubles': {'enabled': False, 'label': '', 'plans': {}},
-                'value': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}, 'ace': {'enabled': True, 'label': '', 'plans': {'elite': 'hidden'}},
+                'daily': {'enabled': True, 'label': 'TOP 2', 'plans': {'elite': 2}}, 'handicap': {'enabled': False, 'label': '', 'plans': {}},
+                'sets': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}, 'points': {'enabled': True, 'label': '', 'plans': {'elite': 'hidden'}},
                 'results': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}}
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
@@ -129,8 +130,8 @@ def main():
               const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
             page.wait_for_function("document.querySelectorAll('#dailyHubBody .hub-row-locked').length===3&&document.querySelectorAll('[data-tt-rank]').length===2")
             tabs = page.evaluate(names)
-            assert tabs[0].startswith('TOP 2') and len(tabs) == len(home) - 2
-            assert page.locator('[data-tt-view=value].is-locked').count() == 1 and not page.locator('[data-tt-view=ace]').count()
+            assert tabs[0].startswith('TOP 2') and len(tabs) == len(cards) - 2
+            assert page.locator('[data-tt-view=sets].is-locked').count() == 1 and not page.locator('[data-tt-view=points]').count()
             assert '%' not in page.locator('#dashboardKpis').inner_text()
             shot('locked')
             page.evaluate("countTest.setRoute('resultstt')")

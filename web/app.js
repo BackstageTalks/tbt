@@ -782,6 +782,9 @@
     // config is still published. Existing plan rules remain untouched.
     const sourceTabs=state.uiSource?.dashboard?.daily_hub?.tabs||{},liveHub=state.ui.dashboard?.daily_hub;
     if(liveHub){liveHub.tabs=liveHub.tabs||{};['prime','top','doubles','double_faults','sets'].forEach(tab=>{if(!liveHub.tabs[tab]&&sourceTabs[tab])liveHub.tabs[tab]=clone(sourceTabs[tab]);});}
+    // Cards of the first TT page version (tennis names) are no longer valid for publishing.
+    const ttTabs=state.ui.dashboard?.tt_hub?.tabs;
+    if(ttTabs)Object.keys(ttTabs).forEach(id=>{if(!ttCards().includes(id))delete ttTabs[id];});
     const sourceSections=state.uiSource?.dashboard?.sections||{},liveSections=state.ui.dashboard?.sections;
     state.ui.elements=state.ui.elements||{};
     state.ui.market_rules=state.ui.market_rules||{};
@@ -3663,11 +3666,12 @@
   let ttResultsOn=location.hash==='#resultstt', ttResultsPage=0;
   function ttVisible(){return ttSelected&&state.route==='predictions';}
   function ttResultsVisible(){return ttResultsOn&&state.route==='results';}
-  // The TT page mirrors the home cards. Admin → Stolný tenis sets names, cards and levels
+  // TT has its own markets in the home layout. Only TOP has priced picks so far. Admin → Stolný tenis sets names, cards and levels
   // in dashboard.tt_hub; the API enforces the same rule: 'all', 'locked', 'hidden' or a row count.
-  function ttCards(){return [...orderedDailyHubTabs(),'results'];}
+  function ttMarkets(){return {daily:'TOP',sets:lcopy('SETS','SETY','SETY'),points:lcopy('POINTS','BODY','BODY'),first_points:lcopy('POINTS SET 1','BODY 1. SET','BODY 1. SET'),handicap:'HANDICAP',first_handicap:lcopy('HANDICAP SET 1','HANDICAP 1. SET','HANDICAP 1. SET')};}
+  function ttCards(){return [...Object.keys(ttMarkets()),'results'];}
   function ttCard(id){return state.ui?.dashboard?.tt_hub?.tabs?.[id]||{};}
-  function ttCardName(id){return id==='results'?lcopy('Results','Výsledky','Výsledky'):dailyHubTabLabel(id);}
+  function ttCardName(id){return ttMarkets()[id]||lcopy('Results','Výsledky','Výsledky');}
   function ttCardLabel(id){return String(ttCard(id).label||'').trim()||ttCardName(id);}
   function ttRule(id,plan=accountPlan()){
     const card=ttCard(id);
@@ -3805,7 +3809,7 @@
     if(ttCache)ttMarkSeen();
     empty.hidden=items.length+locked>0;
     empty.textContent=ttPending?lcopy('Loading TT…','Načítavam TT…','Načítám TT…')
-      :ttView!=='daily'?lcopy('This card is being prepared.','Túto kartu pripravujeme.','Tuto kartu připravujeme.')
+      :ttView!=='daily'?lcopy('No odds for this market yet. The card is being prepared.','Pre tento trh zatiaľ nemáme kurzy. Kartu pripravujeme.','Pro tento trh zatím nemáme kurzy. Kartu připravujeme.')
       :ttCache?lcopy('No TT picks today yet.','Dnes zatiaľ nemáme TT tipy.','Dnes zatím nemáme TT tipy.'):lcopy('TT unavailable.','TT sa nepodarilo načítať.','TT se nepodařilo načíst.');
   }
   // Same table, tags, cards and pager as the tennis results.
@@ -6020,7 +6024,7 @@
     const levels=membershipHierarchy,rows=ttCards().map(id=>{
       const card=ttCard(id),on=card.enabled!==false,name=ttCardName(id);
       const choices=[['all',id==='results'?'ZOBRAZIŤ':'VŠETKO'],...(id==='daily'?[1,2,3,5,10].map(n=>[n,'PRVÉ '+n]):[]),['locked','ZAMKNÚŤ'],['hidden','SKRYŤ']];
-      const status=id==='daily'?'Dnešné TT tipy':id==='results'?'Podstránka #resultstt':'Zatiaľ bez TT dát';
+      const status=id==='daily'?'Dnešné TT tipy':id==='results'?'Podstránka #resultstt':'Model pripravený, čaká na kurzy';
       return `<div class="admin-tt-row${on?'':' is-off'}" data-admin-tt-row="${id}">
         <div class="admin-tt-name"><strong>${escapeHtml(name)}</strong><small>${status}</small></div>
         <label class="admin-switch-compact"><input type="checkbox" data-admin-tt="enabled" data-admin-tt-card="${id}" ${on?'checked':''}><span>Na webe</span></label>
