@@ -42,7 +42,7 @@ from audit_statistics_inventory import _quality_ready, statistics_value_change
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
 from statistics_availability_circuit import DaytimeItfEmptyProbe, StatisticsAvailabilityCircuit
 from adaptive_verified_prior import read_prior
-from recover_native_event_id import candidate_days, recover_day, identity_gap_inventory
+from recover_native_event_id import candidate_days, recover_day, identity_gap_inventory, rejected_event_id_reason
 
 # Initial priorities use recent independently read-back CDB yield:
 # WTA 2021: 100 paid calls, 1,310 exact persisted CDB NULL-only cells
@@ -476,6 +476,7 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
 
     candidates = []
     skipped = Counter()
+    rejected_ids = Counter()
     eligibility_by_cohort = defaultdict(Counter)
     for match in in_window:
         stats = match.stats if isinstance(match.stats, dict) else {}
@@ -488,6 +489,7 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
             continue
         if targeted:
             if event_id(match) is None:
+                rejected_ids[rejected_event_id_reason(match)] += 1
                 skipped["missing_or_conflicting_event_id"] += 1
                 eligibility_by_cohort[cohort]["missing_or_conflicting_event_id"] += 1
                 continue
@@ -577,6 +579,7 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
         "recent_focus_years": [2024, 2025, 2026] if historical_high_yield else [],
         "planned_recent_baseline_share_if_all_families_available": 0.7 if historical_high_yield else None,
         "skipped": dict(skipped),
+        "rejected_event_id_reasons": dict(rejected_ids),
         "eligibility_by_tour_year": {
             cohort: dict(counts) for cohort, counts in sorted(eligibility_by_cohort.items())
         } if targeted else {},
