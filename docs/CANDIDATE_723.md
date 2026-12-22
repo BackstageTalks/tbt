@@ -28,4 +28,5 @@ Zjednodušené overenie na tabuľke do 10. 10. 2026: len stromy a Platt kalibrá
 
 - Test ostáva rovnaký ako pri 7.2.1: iba dni, ktoré produkčný model nevidel.
 - Profil sa nikdy sám nepovýši do produkcie. Nasadenie schvaľuje vlastník.
+- Medzivýpočty vstupov sa zahodia, len keď sa zmení kód, z ktorého sa počítajú, nie pri každej zmene aplikácie.
 - Medzivýpočty vstupov zdieľa so 7.2.1, lebo vstupy sú rovnaké.

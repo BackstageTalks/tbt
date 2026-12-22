@@ -1819,8 +1819,12 @@ def main():
             from verified_training_frame import load as load_verified_frame
             verified_frame = load_verified_frame(
                 args.verified_feature_cache, args.training_profile, matches)
+        # Hand over the only reference: ~1m match objects take most of the 16 GB
+        # runner, and the fit drops the ones outside its learning window.
+        history_rows, frame_rows = [matches], [verified_frame]
+        del matches, verified_frame
         result = train_from_matches(
-            matches,
+            history_rows.pop(),
             production_model=champion,
             promotion_history=promotion_history,
             atp_leaderboards=atp_leaderboards,
@@ -1828,7 +1832,7 @@ def main():
             wta_rank_history=wta_rank_history,
             wta_season_stats=wta_season_stats,
             training_profile=args.training_profile,
-            verified_frame=verified_frame,
+            verified_frame=frame_rows.pop(),
         )
         report = clean(result.report)
         report["rank_feature_input_bundle"] = clean(rank_feature_input_report)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+import gc
 import hashlib
 import json
 from typing import Iterable
@@ -1075,6 +1076,16 @@ def train_from_matches(
                     {str(m.match_id) for m in matches}):
             raise ValueError("Verified point-in-time frame/source mismatch")
     _training_progress("point_in_time_feature_replay", len(frame))
+    replay_rows = len(frame)
+    if training_profile in RESEARCH_PROFILES and replay_rows >= min_matches:
+        # Older matches already shaped the replayed features and are never fitted.
+        # Release them now: they cost minutes of lookups and most of the memory.
+        frame = _candidate_learning_window(frame, training_profile)
+        verified_frame = None
+        wanted = set(frame["match_id"])
+        matches = [m for m in matches if m.match_id in wanted]
+        gc.collect()
+        _training_progress("learning_window", len(frame))
     frame, atp_leaderboard_coverage = _augment_atp_leaderboard_features(
         frame, matches, atp_leaderboards, inplace=True
     )
@@ -1090,11 +1101,11 @@ def train_from_matches(
 
     _training_progress("auxiliary_features_complete", len(frame))
     if (
-        len(frame)
+        replay_rows
         < min_matches
     ):
         raise ValueError(
-            f"Only {len(frame)} completed "
+            f"Only {replay_rows} completed "
             "matches available; at least "
             f"{min_matches} are required"
         )
@@ -1116,8 +1127,6 @@ def train_from_matches(
     frame['tournament'] = frame.match_id.map(lambda key: source[key].tournament or 'unknown')
     frame['history_band'] = frame.data_depth.map(lambda value: history_band(round(float(value) * 50)))
     frame['surface_history_band'] = frame.surface_history_count.map(history_band)
-    replay_rows = len(frame)
-    frame = _candidate_learning_window(frame, training_profile)
 
     # -------------------------------------------------
     # Strict out-of-time evaluation. The smooth candidate reclaims history

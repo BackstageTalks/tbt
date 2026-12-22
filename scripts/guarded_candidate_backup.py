@@ -130,14 +130,48 @@ def download_sources():
         (metadata / name).write_text(
             json.dumps(obj, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
 
-    code_root = BASE / "training-backup/source-code"
+    return champion.version, count, complete["model.joblib"]["sha256"], ranking.report
+
+
+SOURCE_ARCHIVE = "training-backup/source-code/blinq-git-source.tar.gz"
+
+
+def asset_name(relative_path):
+    return "frozen__" + relative_path.replace("/", "__")
+
+
+def archive_source():
+    code_root = (BASE / SOURCE_ARCHIVE).parent
     code_root.mkdir(parents=True, exist_ok=True)
     source_tar = code_root / "blinq-git-source.tar.gz"
     run("git", "archive", "--format=tar.gz", "-o", str(source_tar),
         os.environ["GITHUB_SHA"])
     if source_tar.stat().st_size < 1000:
         raise RuntimeError("Source archive is unexpectedly small")
-    return champion.version, count, complete["model.joblib"]["sha256"], ranking.report
+    return source_tar
+
+
+def reserve_backup_release(tag, archive):
+    """Open the draft and store one real file before the slow downloads.
+
+    A storage or permission problem then stops the run in seconds, not after
+    the whole history has been read.
+    """
+    # Strict never-clobber: a retry uses a fresh tag with its run attempt.
+    # A partially uploaded release is never accepted as completed.
+    probe = subprocess.run(["gh", "release", "view", tag, "-R", REPO],
+                           capture_output=True, text=True)
+    if probe.returncode == 0 or (
+        probe.returncode != 0 and "404" not in probe.stderr and
+        "not found" not in probe.stderr.lower()):
+        raise RuntimeError("Backup tag already exists or its state cannot be established")
+    run("gh", "release", "create", tag, "-R", REPO, "--draft", "--latest=false",
+        "--title", "BlinQ immutable complete per-run training backup",
+        "--notes", "Verified independent remote input readback required before any candidate fit.")
+    with tempfile.TemporaryDirectory(prefix="first-asset-") as scratch:
+        first = Path(scratch) / asset_name(SOURCE_ARCHIVE)
+        shutil.copyfile(archive, first)
+        _upload_one_immutable(tag, first, {first.name: first.stat().st_size})
 
 
 def inventory():
@@ -149,7 +183,7 @@ def inventory():
             raise RuntimeError(f"Required input directory absent: {folder}")
         for file in sorted(x for x in base.rglob("*") if x.is_file()):
             rel = file.relative_to(BASE).as_posix()
-            asset = "frozen__" + rel.replace("/", "__")
+            asset = asset_name(rel)
             if not re.fullmatch(r"[A-Za-z0-9_.-]+", asset):
                 raise RuntimeError("Unsafe training backup asset name")
             if len(asset) > 230 or asset in used:
@@ -372,11 +406,12 @@ def prepare():
     verify_job_identity()
     if CERT.exists():
         raise RuntimeError("Refusing previously generated certificate")
+    tag = ("blinq-full-training-backup-" + os.environ["GITHUB_RUN_ID"] +
+           "-" + os.environ["GITHUB_RUN_ATTEMPT"])
+    reserve_backup_release(tag, archive_source())
     version, matches, champion_digest, ranking_report = download_sources()
     rows = inventory()
     ensure_unchanged(rows)
-    tag = ("blinq-full-training-backup-" + os.environ["GITHUB_RUN_ID"] +
-           "-" + os.environ["GITHUB_RUN_ATTEMPT"])
     stage = BASE / "training-backup/staging"
     restore = BASE / "training-backup/independent-readback"
     if stage.exists() or restore.exists():
@@ -401,17 +436,6 @@ def prepare():
         json.dumps(manifest, indent=2, sort_keys=True, default=str) + "\n",
         encoding="utf-8")
 
-    # Strict never-clobber: a retry uses a fresh tag with its run attempt.
-    # A partially uploaded release is never accepted as completed.
-    probe = subprocess.run(["gh", "release", "view", tag, "-R", REPO],
-                           capture_output=True, text=True)
-    if probe.returncode == 0 or (
-        probe.returncode != 0 and "404" not in probe.stderr and
-        "not found" not in probe.stderr.lower()):
-        raise RuntimeError("Backup tag already exists or its state cannot be established")
-    run("gh", "release", "create", tag, "-R", REPO, "--draft", "--latest=false",
-        "--title", "BlinQ immutable complete per-run training backup",
-        "--notes", "Verified independent remote input readback required before any candidate fit.")
     upload_immutable_backup(tag, rows, stage)
 
     download_immutable_backup(tag, rows, stage, restore)

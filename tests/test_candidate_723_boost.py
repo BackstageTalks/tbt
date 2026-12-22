@@ -78,3 +78,40 @@ def test_profile_is_known_everywhere_and_never_promotes_itself():
         assert f'"{profile}"' in read("scripts/train_candidate.py")
     assert "default: top-7.2.1" in workflow
     assert "--promote" not in workflow.replace("No --promote", "")
+
+
+def test_only_window_matches_get_lookups_and_values_are_unchanged(monkeypatch):
+    """Dropping older rows before the rank lookups must not change any value."""
+    from tbt.schemas import MatchRecord
+    days = pd.date_range("2021-12-20", periods=60, tz="UTC").repeat(60)
+    matches = [MatchRecord(
+        match_id=f"m{i}", tour="atp" if i % 2 else "wta", scheduled_at=day.to_pydatetime(),
+        player1_id=str(i % 41 + 1), player2_id=str((i + 7) % 41 + 1),
+        player1_name=f"P{i % 41 + 1}", player2_name=f"P{(i + 7) % 41 + 1}",
+        winner_id=str((i % 41 if i % 3 else (i + 7) % 41) + 1), surface="hard")
+        for i, day in enumerate(days)]
+    original, looked_up, seen = training._augment_feature_columns, [], {}
+
+    def spy(frame, rows, provider, names, fields, *, extractor, inplace=False):
+        looked_up.append((len(frame), len(list(rows))))
+        return original(frame, rows, object(), names, fields, inplace=inplace,
+                        extractor=lambda _, m: {n: len(m.match_id) + m.scheduled_at.day for n in names})
+
+    def stop(frame, *args, **kwargs):
+        seen["frame"] = frame
+        raise RuntimeError("stop before fit")
+    monkeypatch.setattr(training, "_augment_feature_columns", spy)
+    monkeypatch.setattr(training, "_candidate_time_partitions", stop)
+
+    def run():
+        with pytest.raises(RuntimeError, match="stop before fit"):
+            training.train_from_matches(list(matches), training_profile=PROFILE)
+        return seen.pop("frame")
+    fast = run()
+    in_window = sum(m.scheduled_at.year >= 2022 for m in matches)
+    assert looked_up and all(pair == (in_window, in_window) for pair in looked_up)
+    # The previous order: look everything up, cut the window at the very end.
+    cut = training._candidate_learning_window
+    monkeypatch.setattr(training, "_candidate_learning_window", lambda frame, profile: frame)
+    slow = cut(run(), PROFILE)
+    pd.testing.assert_frame_equal(fast, slow, check_exact=True)
