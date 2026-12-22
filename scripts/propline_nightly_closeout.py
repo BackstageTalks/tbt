@@ -92,7 +92,9 @@ def github(path, method="GET", content=None, optional=False):
         except urllib.error.HTTPError as exc:
             if optional and exc.code == 404:
                 return None
-            if exc.code not in (429, 500, 502, 503, 504) or attempt == 3:
+            # 409: another writer moved the branch, nothing was stored. The repeated
+            # body is identical, so GitHub still refuses to replace a newer file.
+            if exc.code not in (409, 429, 500, 502, 503, 504) or attempt == 3:
                 raise RuntimeError("GitHub persistence HTTP " + str(exc.code)) from None
         except (urllib.error.URLError, TimeoutError):
             if attempt == 3:

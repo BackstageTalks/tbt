@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -121,12 +122,27 @@ def build_readiness(
     }
 
 
+HISTORY_DOWNLOAD_ATTEMPTS = 3
+HISTORY_RETRY_SECONDS = 90
+
+
 def _load_history(repository: str):
     # The frozen-candidate workflow keeps its frozen CDB in .cache/tbt/history
     # and later re-verifies it byte-for-byte; a fresh scan must not overwrite it.
     history_dir = ROOT / os.environ.get("TBT_READINESS_HISTORY_DIR", ".cache/tbt/history")
     store = ReleaseStore(repository, "tbt-data-v1", history_dir)
-    store.download()
+    for attempt in range(1, HISTORY_DOWNLOAD_ATTEMPTS + 1):
+        try:
+            store.download()
+            break
+        except RuntimeError as exc:
+            # A CDB writer replaces the assets one by one, so a reader can see a
+            # mixed bundle. Each attempt re-reads and verifies the whole bundle;
+            # a lasting mismatch and every other error still fail closed.
+            if "checksum mismatch" not in str(exc) or attempt == HISTORY_DOWNLOAD_ATTEMPTS:
+                raise
+            print(f"CDB is being published; retrying in {HISTORY_RETRY_SECONDS}s", flush=True)
+            time.sleep(HISTORY_RETRY_SECONDS)
     matches = load_partitions(history_dir)
     matches, safety = sanitize_history_identities(matches)
     if safety.get("quarantined_rows"):
