@@ -481,14 +481,17 @@ def strict_history(payload, pid, index, evidence, conflicts, counts, *, observe=
 
 
 def ash_history(acc, rows, tour):
-    """Match history for the players with most CDB gaps, 500 per page."""
-    from apish_cdb_pilot import choose
+    """Re-rank open main-tour pages after each reserved chunk."""
+    from apish_priority import Planner
     rows = [r for r in rows if r["tour"] == tour]
     index, evidence, conflicts = defaultdict(list), {}, set()
     for r in rows:
         for pid, _ in r["p"]:
             index[pid].append(r)
     more = acc.state.data.setdefault("ash_next", {}).setdefault(acc.slot, {})
+
+    cursors = acc.state.data.setdefault("ash_page_yield", {}).setdefault(acc.slot, {})
+    planner = Planner(rows, cursors)
 
     def request(pid, name, offset):
         params = {"player": name, "tour": tour, "limit": 500, **({"offset": offset} if offset else {}),
@@ -502,7 +505,16 @@ def ash_history(acc, rows, tour):
             if not full(name) or full(name) != full((data.get("player") or {}).get("name")):
                 acc.c["wrong_player"] += 1
                 return
-            strict_history(data, pid, index, evidence, conflicts, acc.c)
+            matched = set()
+
+            def record(mid, values, raw):
+                matched.add(mid)
+                planner.record(mid, values, raw)
+
+            strict_history(data, pid, index, evidence, conflicts, acc.c, observe=record)
+            kind = "continuation" if offset else "first"
+            acc.c[kind + "_pages"] += 1
+            acc.c[kind + "_target_matches"] += planner.observe(pid, data, matched)
             acc.c["usable"] = len(evidence) - len(conflicts)
             acc.c["candidates"] = sum(n for mid, (_,n) in evidence.items() if mid not in conflicts)
             acc.c["conflicts"] = len(conflicts)
@@ -511,12 +523,16 @@ def ash_history(acc, rows, tour):
                 more[pid] = [name, nxt]
         return f"history/{tour}/{pid}/{offset}", "matches", params, handle
 
-    queue = [(pid, name, 0) for pid, name, _ in choose(rows, 4000)]
     while acc.room:
-        batch = [request(pid, *rest) for pid, rest in more.items()] + [request(*q) for q in queue]
-        batch = [r for r in batch if acc.open(r[0])]
-        if not batch or not acc.send(batch):
+        candidates = []
+        for pid, name in planner.names.items():
+            name, offset = more.get(pid, (name, 0))
+            if acc.open(f"history/{tour}/{pid}/{offset}"):
+                candidates.append((pid, name, offset))
+        chosen = planner.pick(candidates, min(CHUNK, acc.room))
+        if not chosen or not acc.send([request(*q) for q in chosen]):
             break
+    planner.report(acc.c)
 
 
 def ash_profiles(acc, rows, have):
@@ -659,7 +675,7 @@ def main():
     if len({os.environ[n].strip() for n in names}) != len(names):
         raise SystemExit("two accounts share one key")
     from apish_cdb_pilot import load
-    rows = load(a.history, 2015)
+    rows = load(a.history, 2015, totals=True)
     if not rows:
         raise SystemExit("no CDB rows")
     state = State("nightly")

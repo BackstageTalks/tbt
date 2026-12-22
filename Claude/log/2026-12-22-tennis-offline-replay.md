@@ -28,7 +28,7 @@ Across the 30 archived history responses (30 original attempts), the batch simul
 
 Zero overwrites and zero additional fields on simulated repeat. These are isolated archive proposals. A full multi-run archive may introduce more vetoes. No production readback attributable to this PR.
 
-Main-tour ATP only on current CDB, first archived occurrence credited once after global vetoes. Fifteen first pages contributed 758 fields / 191 completions, versus 56 / 14 from fifteen continuations, ten of which yielded zero. No WTA history sample. The offline ranking discounts recent empty responses and targets both players. Future queue yield remains unverified. Keep live selection unchanged.
+Main-tour ATP only on current CDB, first archived occurrence credited once after global vetoes. Fifteen first pages contributed 758 fields / 191 completions, versus 56 / 14 from fifteen continuations, ten of which yielded zero. No WTA history sample. The offline ranking discounts recent empty responses and targets both players. Future queue yield remains unverified. The follow-up below wires this planner into the collector.
 
 ## Raptor
 
@@ -36,4 +36,23 @@ Main had 26 list pages and four details. Of 2512 ATP challenger listings, 2485 h
 
 ## Tests and rollback
 
-67 passed locally with python -m pytest -q tests/test_{apish_priority,apish_replay,raptor_replay,apish_cdb_batch,apish_cdb_pilot,tennis_jobs}.py under Bash and the above PYTHONPATH. Live workflow execution unverified. Revert this PR to restore the inline TDA check and remove replay tooling. No data restoration required.
+67 passed locally with python -m pytest -q tests/test_{apish_priority,apish_replay,raptor_replay,apish_cdb_batch,apish_cdb_pilot,tennis_jobs}.py under Bash and the above PYTHONPATH. Live workflow execution unverified. Revert this PR to restore the previous queue, inline TDA check and remove replay tooling. No data restoration required.
+
+## Follow-up requested by owner — API.SH selection at unchanged cost
+
+The collector now ranks open ATP and WTA main-tour requests together with their respective continuations, independently per account. It prices each distinct match once within a chunk, requires six existing non-total fields and score evidence, includes missing denominators and discounts inherited offsets and consecutive pages without fresh target matches. A descending page bounds the next page by the oldest observed date plus the pairing window. Existing request reservations, limits, payment cooldown and import gates remain unchanged. The two main_tour_proposed counters measure local batch proposals before cross-run checks and readback. They can fall when copies conflict.
+
+Run scripts/apish_budget_replay.py with the same arguments as above and --budget N. Compare only whole archived chunks. The first cursor per player is assumed available, later pages require an observed next_offset. The pool excludes unarchived players and unreturned requests. Selection uses CDB gaps before viewing the selected response. Snapshots can differ from collection-time CDB. Equal response counts approximate equal credits for successful history requests. No WTA yield sample was available.
+
+| ATP archive | Responses selected / available | Old fields → new | Old complete → new |
+|---|---:|---:|---:|
+| 18–20 Dec pooled | 30 / 89 | 2398 → 3522 | 607 → 889 |
+| 50302158474 | 20 / 30 | 1718 → 2242 | 433 → 566 |
+| 50471924700 | 19 / 29 | 698 → 952 | 178 → 246 |
+| 50608791051 | 20 / 30 | 1268 → 1556 | 321 → 393 |
+| 50772208230 current | 20 / 30 | 736 → 810 | 185 → 204 |
+| 50772208230 earlier approximation | 20 / 30 | 744 → 818 | 187 → 206 |
+
+The first four comparisons use the same 12 digest-verified prewrite partitions from 50637888797-1. The pooled run compares the original first 30 responses against a wider candidate set, so its improvement is not a forecast. Do not sum overlapping samples. A local transport stub with nightly state 0b62a3f4c80b031ae96775b237171346af3de069 selected 30 distinct names per tour at cap 30. No provider or production write. Live marginal gain awaits scheduled collection and independent readback.
+
+74 local tests passed including tests/test_apish_budget_replay.py. Both collection workflows now run the queue tests. Reverting the follow-up commit restores the original selector. Existing ash_next and seen entries remain compatible and ash_page_yield is ignored by the original code.

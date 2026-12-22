@@ -1,10 +1,11 @@
-"""Offline API.SH baseline yield and proposed main-tour queue. No provider or CDB writes.
+"""API.SH main-tour request planner and offline baseline replay.
 
 Use a pre-import history snapshot. Credit each confirmed match to the first
 archived response in input order after applying all duplicate vetoes. A response
 is not a provider attempt (timeouts and refusals may have no archive).
 """
 import argparse
+import datetime as dt
 import gzip
 import json
 import re
@@ -24,38 +25,124 @@ def missing(stats):
     return {k for k in TARGET if stats.get(k) is None}
 
 
+def eligible(row):
+    st = row["st"]
+    if (row["group"] != "main tour" or not missing(st)
+            or sum(st.get(k) is not None for k in CONFIRM) < batch.MIN_AGREEING):
+        return False
+    a, b = row["p"]
+    if (a[0] == b[0] or row["winner"] not in (a[0], b[0])
+            or any(pid in ("", "None", "nan") for pid in (a[0], b[0]))
+            or not full(a[1]) or not full(b[1]) or full(a[1]) == full(b[1])):
+        return False
+    sets = st.get("total_sets")
+    return sets in (2, 3, 4, 5) and all(
+        st.get(f"p{i}_set{n}_games") is not None for i in (1, 2) for n in range(1, int(sets)+1))
+
+
+class Planner:
+    """One tour. Estimate distinct two-sided completions before spending a credit."""
+
+    def __init__(self, rows, cursors=None):
+        self.cursors = {} if cursors is None else cursors
+        self.covered = set()
+        self.targets = defaultdict(dict)
+        self.names = {}
+        self.stats = {}
+        self.observed = {}
+        self.veto = set()
+        self.proposals = {}
+        newest = {}
+        for row in rows:
+            if not eligible(row):
+                continue
+            mid, day = row["id"], row["day"]
+            self.stats[mid] = row["st"]
+            for pid, name in row["p"]:
+                self.targets[pid][mid] = (day, len(missing(row["st"])))
+                if pid not in newest or day > newest[pid]:
+                    newest[pid] = day
+                    self.names[pid] = name
+
+    def record(self, mid, values, raw):
+        """Measure local batch-eligible targets, retracting conflicting copies."""
+        if mid not in self.stats or mid in self.veto:
+            return
+        expanded = dict(values)
+        for side, player in enumerate(raw, 1):
+            expanded[f"p{side}_service_points_total"] = player["serve_points"]
+            expanded[f"p{3-side}_return_points_total"] = player["serve_points"]
+        if self.observed.setdefault(mid, expanded) != expanded:
+            self.veto.add(mid)
+            self.proposals.pop(mid, None)
+            return
+        new = batch.additions(expanded, self.stats[mid])
+        if new:
+            self.proposals[mid] = (len(new), missing(self.stats[mid]) <= new.keys())
+
+    def report(self, counts):
+        counts["main_tour_proposed_fields"] = sum(n for n, _ in self.proposals.values())
+        counts["main_tour_proposed_completions"] = sum(done for _, done in self.proposals.values())
+
+    def observe(self, pid, data, matched_ids):
+        hits = self.targets.get(pid, {}).keys() & set(matched_ids)
+        fresh = len(hits - self.covered)
+        self.covered.update(hits)
+        previous = self.cursors.pop(pid, {})
+        nxt = data.get("next_offset")
+        if type(nxt) is int and nxt > 0 and data.get("matches"):
+            dates = [str(m.get("date", ""))[:10] for m in data["matches"] if isinstance(m, dict)]
+            ordered = (len(dates) == len(data["matches"]) and dates == sorted(dates, reverse=True)
+                       and all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in dates))
+            # Match the asymmetric date window in strict_history.
+            try:
+                through = (dt.date.fromisoformat(dates[-1]) + dt.timedelta(days=16)).isoformat() if ordered else None
+            except (ValueError, OverflowError):
+                through = None
+            self.cursors[pid] = {"offset": nxt, "through": through,
+                                 "zeros": 0 if fresh else min(2, previous.get("zeros", 0) + 1)}
+        return fresh
+
+    def pick(self, candidates, limit):
+        # A first page is capped at 500. For inherited offsets without date
+        # evidence, discount uncertain coverage instead of assuming exact CDB ranks.
+        pool = {}
+        for pid, name, offset in candidates:
+            if pid not in self.targets or full(name) != full(self.names[pid]):
+                continue
+            cursor = self.cursors.get(pid, {})
+            if cursor.get("offset") != offset:
+                cursor = {}
+            cutoff = cursor.get("through")
+            penalty = 1 + cursor.get("zeros", 0) + (offset // 500 if not cutoff else 0)
+            goals = {mid: n for mid, (day, n) in self.targets[pid].items()
+                     if mid not in self.covered and (not cutoff or day.isoformat() <= cutoff)}
+            if goals:
+                pool[pid] = ((pid, name, offset), goals, penalty)
+        selected = []
+        while pool and len(selected) < limit:
+            def score(pid):
+                (_, _, offset), goals, penalty = pool[pid]
+                return (-min(500, len(goals)) / penalty, -sum(goals.values()) / penalty, offset, pid)
+
+            request, goals, _ = pool.pop(min(pool, key=score))
+            selected.append(request)
+            # Avoid buying both opponents for the same opportunities in one chunk.
+            for pid in list(pool):
+                other = pool[pid][1]
+                for mid in other.keys() & goals.keys():
+                    del other[mid]
+                if not other:
+                    del pool[pid]
+        return selected
+
+
 def priority(rows, recent, limit):
-    """Rank possible two-player completions, discounting the last two zero-yield pages.
-
-    A row needs enough existing non-total fields for the production agreement
-    gate. The source must still prove the actual values and pairing separately.
-    """
-    opportunities, fields = Counter(), Counter()
-    seen = set()
-    for row in rows:
-        st = row["st"]
-        gaps = missing(st)
-        if (row["group"] != "main tour" or not gaps or row["id"] in seen
-                or sum(st.get(k) is not None for k in CONFIRM) < batch.MIN_AGREEING):
-            continue
-        a, b = row["p"]
-        if (a[0] == b[0] or row["winner"] not in (a[0], b[0])
-                or not full(a[1]) or not full(b[1]) or full(a[1]) == full(b[1])):
-            continue
-        sets = st.get("total_sets")
-        if sets not in (2, 3, 4, 5) or any(
-                st.get(f"p{i}_set{n}_games") is None for i in (1, 2) for n in range(1, int(sets)+1)):
-            continue
-        seen.add(row["id"])
-        for pid, _ in row["p"]:
-            opportunities[pid] += 1
-            fields[pid] += len(gaps)
-
-    def order(pid):
-        zeros = list(recent.get(pid, ()))[-2:].count(0)
-        return (-opportunities[pid] / (1 + zeros), -fields[pid], pid)
-
-    return sorted(opportunities, key=order)[:limit]
+    planner = Planner(rows)
+    for pid, history in recent.items():
+        planner.cursors[pid] = {"zeros": list(history)[-2:].count(0), "offset": 0}
+    candidates = [(pid, name, 0) for pid, name in planner.names.items()]
+    return [pid for pid, _, _ in planner.pick(candidates, limit)]
 
 
 def replay(rows, pages, limit=30):
@@ -124,19 +211,7 @@ def replay(rows, pages, limit=30):
 
 
 def local_rows(history):
-    """pilot.slim omits totals, so preserve those before evaluating NULLs."""
-    import pyarrow.parquet as pq
-    for path in sorted(history.glob("history-*.parquet")):
-        if not re.fullmatch(r"history-\d{4}\.parquet", path.name) or int(path.stem[-4:]) < 2015:
-            continue
-        file = pq.ParquetFile(path)
-        for part in file.iter_batches(batch_size=5000, columns=list(pilot.COLUMNS)):
-            for raw in part.to_pylist():
-                row = pilot.slim(raw)
-                if row:
-                    stats = pilot.stats_of(raw)
-                    row["st"].update({k: stats[k] for k in batch.COUNT_FIELDS if k in stats})
-                    yield row
+    yield from pilot.load(history, 2015, totals=True)
 
 
 def local_pages(directory):
