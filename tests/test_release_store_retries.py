@@ -94,7 +94,7 @@ def test_stale_tag_manifest_404_recovers_from_fresh_release_asset_id(
 
     binary_calls = []
 
-    def fake_run(cmd, *, stdout, stderr):
+    def fake_run(cmd, *, stdout, stderr, timeout):
         binary_calls.append(cmd)
         stdout.write(manifest)
         return subprocess.CompletedProcess(cmd, 0, None, b"")
@@ -127,7 +127,7 @@ def test_stale_release_fallback_rejects_incomplete_binary(monkeypatch, tmp_path)
             "state": "uploaded", "size": 1024,
         }]])
 
-    def fake_run(cmd, *, stdout, stderr):
+    def fake_run(cmd, *, stdout, stderr, timeout):
         stdout.write(b'{"id": 583341386}')  # API metadata, not asset bytes
         return subprocess.CompletedProcess(cmd, 0, None, b"")
 
@@ -206,7 +206,7 @@ def test_upload_checkpoint_recovers_stale_remote_manifest_asset(monkeypatch, tmp
             }]])
         raise AssertionError(args)
 
-    def fake_run(cmd, *, stdout, stderr):
+    def fake_run(cmd, *, stdout, stderr, timeout):
         assert str(cmd[-1]).endswith("/assets/583400001")
         stdout.write(manifest)
         return subprocess.CompletedProcess(cmd, 0, None, b"")
