@@ -1,4 +1,5 @@
-"""Offline Raptor workflow contract. No GitHub or provider requests."""
+"""Offline Raptor and API.SH workflow contracts. No GitHub or provider requests."""
+import pytest
 import json
 import os
 from pathlib import Path
@@ -26,15 +27,17 @@ def test_only_real_history_collection_enables_import():
     assert "uses: ./.github/workflows/raptor-cdb-import.yml" in NIGHT
 
 
-def test_empty_batch_never_releases_or_dispatches(tmp_path):
-    build = dedent(IMPORT.split("run: |\n", 1)[1].split("      - name:", 1)[0])
+@pytest.mark.parametrize("provider", ["raptor", "apish"])
+def test_empty_batch_never_releases_or_dispatches(tmp_path, provider):
+    workflow = (ROOT / f"{provider}-cdb-import.yml").read_text()
+    build = dedent(workflow.split("run: |\n", 1)[1].split("      - name:", 1)[0])
     env = dict(os.environ, GITHUB_STEP_SUMMARY=str(tmp_path / "summary"), DATA_REPO="private",
-               GITHUB_ENV=str(tmp_path / "env"), GITHUB_RUN_ID="11", GITHUB_RUN_ATTEMPT="1")
+               GITHUB_ENV=str(tmp_path / "env"), GITHUB_RUN_ID="11", GITHUB_RUN_ATTEMPT="1", COLLECTION_RUN="")
     subprocess.run(["bash", "-c", "gh(){ exit 99; }; python(){ :; };\n" + build],
                    cwd=tmp_path, env=env, check=True)
     assert "nothing new" in (tmp_path / "summary").read_text()
     assert not (tmp_path / "env").exists()
-    assert "if: env.TAG != ''" in IMPORT
+    assert "if: env.TAG != ''" in workflow
 
 
 def test_raptor_uses_existing_guarded_writer():
@@ -49,8 +52,10 @@ def test_raptor_uses_existing_guarded_writer():
         assert guard in WRITER
 
 
-def test_failed_dry_run_blocks_write_and_success_binds_run_id(tmp_path):
-    dispatch = dedent(IMPORT.split("run: |\n", 2)[2].split("      - name:", 1)[0])
+@pytest.mark.parametrize("provider", ["raptor", "apish"])
+def test_failed_dry_run_blocks_write_and_success_binds_run_id(tmp_path, provider):
+    workflow = (ROOT / f"{provider}-cdb-import.yml").read_text()
+    dispatch = dedent(workflow.split("run: |\n", 2)[2].split("      - name:", 1)[0])
     mocks = r"""
 sleep(){ :; }
 gh(){

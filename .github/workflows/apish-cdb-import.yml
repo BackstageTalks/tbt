@@ -1,10 +1,20 @@
 name: BlinQ API.SH archive to CDB (build, guarded dry-run, write)
 
-# Uses only pages that tennis-nightly.yml already archived; no provider call.
+# Uses only previously archived history pages; no provider call.
 # The CDB write goes only through cdb-staged-stats-import.yml with its own dry-run proof,
 # global writer lock, immutable backup and read-back.
 on:
   workflow_dispatch:
+    inputs:
+      collection_run:
+        description: Optional history collection run ID (blank rechecks all archived matches)
+        type: string
+        required: false
+        default: ''
+  workflow_call:
+    secrets:
+      TBT_DATA_GH_TOKEN:
+        required: true
 
 permissions:
   contents: read
@@ -34,15 +44,19 @@ jobs:
       - name: Build the private batch (no provider call)
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          COLLECTION_RUN: ${{ inputs.collection_run || '' }}
         run: |
           set -euo pipefail
           mkdir -p work
+          test ! -e work/matchstat-batch.json
           python scripts/download_stable_cdb.py --repository "$DATA_REPO" --out work/history --report work/source.json
           { echo '### API.SH → CDB'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
-          python scripts/apish_cdb_batch.py --history work/history --out work/matchstat-batch.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python scripts/apish_cdb_batch.py --collection-run "$COLLECTION_RUN" --history work/history --out work/matchstat-batch.json | tee -a "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           if [[ -f work/matchstat-batch.json ]]; then
-            tag="blinq-matchstat-apish-$GITHUB_RUN_ID"
+            jq -e '.source == "apish_history_v1" and (.rows | type == "array" and length > 0)' work/matchstat-batch.json >/dev/null
+            gh api "repos/$DATA_REPO" | jq -e '.private == true' >/dev/null
+            tag="blinq-matchstat-apish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
             gh release create "$tag" -R "$DATA_REPO" --title "$tag" \
               --notes "Private API.SH history NULL-only batch" work/matchstat-batch.json
             echo "TAG=$tag" >> "$GITHUB_ENV"
@@ -57,17 +71,22 @@ jobs:
         run: |
           set -euo pipefail
           dispatch_and_wait() {  # workflow file, exact run title, then -f key=value...
+            set -e
             local wf="$1" title="$2"; shift 2
             local since; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            [[ "$(gh api "repos/$REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || {
+              echo "::error::main changed before $wf dispatch" >&2
+              exit 1
+            }
             gh workflow run "$wf" -R "$REPO" --ref main "$@" >&2
             local id=""
             for _ in $(seq 1 30); do
               sleep 10
-              id="$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=5" \
-                --jq "[.workflow_runs[] | select(.created_at >= \"$since\" and .display_title == \"$title\")] | sort_by(.created_at) | first | .id // empty")"
+              id="$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=100" \
+                --jq "[.workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .created_at >= \"$since\" and .display_title == \"$title\")] | sort_by(.created_at) | first | .id // empty")"
               [[ -n "$id" ]] && break
             done
-            [[ -n "$id" ]] || { echo "::error::$wf run did not start"; exit 1; }
+            [[ -n "$id" ]] || { echo "::error::$wf run did not start" >&2; exit 1; }
             echo "$wf run $id" >&2
             while :; do
               sleep 30
@@ -75,7 +94,7 @@ jobs:
               [[ "$status" == completed ]] && break
             done
             echo "- $wf: [$id](https://github.com/$REPO/actions/runs/$id) → $conclusion" >> "$GITHUB_STEP_SUMMARY"
-            [[ "$conclusion" == success ]] || { echo "::error::$wf $id $conclusion"; exit 1; }
+            [[ "$conclusion" == success ]] || { echo "::error::$wf $id $conclusion" >&2; exit 1; }
             echo "$id"
           }
 
@@ -84,3 +103,6 @@ jobs:
           dispatch_and_wait cdb-staged-stats-import.yml "Matchstat write $SHA" "${batch[@]}" \
             -f matchstat_mode=write -f matchstat_dry_run="$dry_id" >/dev/null
           echo "- CDB write verified by the guarded import" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report guarded import failure
+        if: failure()
+        run: echo "::error::API.SH import failed. Check the last confirmed stage and private readback before retrying."

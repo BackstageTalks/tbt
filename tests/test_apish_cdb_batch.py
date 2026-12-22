@@ -44,3 +44,22 @@ def test_a_malformed_archived_answer_does_not_block_valid_matches():
         {"player": {"name": "John Smith"}}, {"player": {"name": "John Smith"}, "matches": None}, [], {"matches": []}))]
     evidence, _, counts = batch.pair(broken + pages(None, src(opponent="text"), src()), [cdb("m", SCORE)])
     assert set(evidence) == {"m"} and (counts["rejected_pages"], counts["rejected_matches"]) == (4, 1)
+
+
+def test_selected_history_still_vetoed_by_other_runs():
+    import pytest
+    fresh = dict(pages(src())[0], _archive_run="22")
+    other = dict(pages(src(stats=dict(A, aces=1)))[0], _archive_run="21")
+    rows = [cdb("m", SCORE)]
+    assert batch.pair([fresh], rows, collection_run="22")[0].keys() == {"m"}
+    assert batch.pair([fresh, other], rows, collection_run="22")[1] == {"m"}
+    empty = dict(pages()[0], _archive_run="22")
+    assert not batch.pair([other, empty], rows, collection_run="22")[0]
+    with pytest.raises(ValueError):
+        batch.pair([other], rows, collection_run="22")
+
+
+def test_malformed_existing_values_do_not_confirm_a_match():
+    values = batch.pair(pages(src()), [cdb("m", SCORE)])[0]["m"][0]
+    for bad in (float("nan"), True, "5"):
+        assert batch.additions(values, dict(values, p1_aces=bad)) is None

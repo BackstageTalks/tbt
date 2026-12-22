@@ -7,10 +7,12 @@ none differs. Output has the schema that the guarded staged-stats import verifie
 import argparse
 import gzip
 import json
+import math
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from cdb_matchstat_batch import APISH_SCHEMA, COUNT_FIELDS, OTHER_COUNTS, RATE_FIELDS, digest, preflight
+from cdb_matchstat_batch import APISH_SCHEMA, COUNT_FIELDS, OTHER_COUNTS, RATE_FIELDS, digest, preflight, unique_object
 
 APPROVED = COUNT_FIELDS | OTHER_COUNTS | RATE_FIELDS
 MIN_AGREEING = 6
@@ -27,13 +29,14 @@ def with_totals(derive):
 def additions(values, stats):
     """Approved missing values of one match, or None when the CDB does not confirm the source."""
     known = [key for key in values if stats.get(key) is not None]
-    if any(abs(stats[key] - values[key]) > 1e-8 for key in known) or sum(
+    if any(type(stats[key]) not in (int, float) or not math.isfinite(stats[key])
+           or abs(stats[key] - values[key]) > 1e-8 for key in known) or sum(
             key not in COUNT_FIELDS for key in known) < MIN_AGREEING:
         return None
     return {key: value for key, value in sorted(values.items()) if stats.get(key) is None and key in APPROVED}
 
 
-def pair(pages, rows):
+def pair(pages, rows, *, collection_run=None):
     """({match_id: values}, conflicting ids, counts) over every archived page."""
     import apish_cdb_pilot
     from tennis_collect import strict_history
@@ -42,9 +45,13 @@ def pair(pages, rows):
         for pid, _ in row["p"]:
             index[row["tour"]][pid].append(row)
     evidence, conflicts, counts = {}, set(), Counter()
+    selected = set()
     original, apish_cdb_pilot.derive = apish_cdb_pilot.derive, with_totals(apish_cdb_pilot.derive)
     try:
         for page in pages:
+            include = collection_run and page.get("_archive_run") == collection_run
+            if include:
+                counts["selected_pages"] += 1
             for request, data in page["responses"].items():
                 kind, tour, pid, _ = (request.split("/") + [""] * 4)[:4]
                 if kind != "history" or tour not in ("atp", "wta"):
@@ -56,18 +63,24 @@ def pair(pages, rows):
                     continue
                 for match in data["matches"]:
                     try:
-                        strict_history(dict(data, matches=[match]), pid, index[tour], evidence, conflicts, counts)
+                        strict_history(dict(data, matches=[match]), pid, index[tour], evidence, conflicts, counts,
+                                       observe=(lambda mid, *_: selected.add(mid)) if include else None)
                     except (KeyError, TypeError, ValueError, AttributeError):
                         counts["rejected_matches"] += 1
     finally:
         apish_cdb_pilot.derive = original
+    if collection_run:
+        if not counts["selected_pages"]:
+            raise ValueError("Selected API.SH collection not found")
+        evidence = {mid: record for mid, record in evidence.items() if mid in selected}
+        conflicts.intersection_update(selected)
     return evidence, conflicts, counts
 
 
-def build(pages, history, since=2015):
+def build(pages, history, since=2015, *, collection_run=None):
     import pyarrow.parquet as pq
     from apish_cdb_pilot import load, stats_of
-    evidence, conflicts, counts = pair(pages, load(history, since))
+    evidence, conflicts, counts = pair(pages, load(history, since), collection_run=collection_run)
     staged, digests, report = [], {}, Counter(matched=len(evidence), conflicts=len(conflicts), rejected_pages=counts["rejected_pages"],
                                      rejected_matches=counts["rejected_matches"])
     for path in sorted(history.glob("history-*.parquet")):
@@ -92,25 +105,45 @@ def build(pages, history, since=2015):
 def archived_pages():
     """Every stored API.SH response page, from private tbt-data only."""
     import base64
-    from tennis_state import ROOT, State, github
+    from tennis_state import ROOT, State, github, blob_sha
     State("nightly")  # proves that the repository is private
-    status, listing = github("GET", f"/contents/{ROOT}/pages")
-    if status != 200 or len(listing) >= 1000:
-        raise RuntimeError("archive listing unavailable or truncated")
-    for item in listing:
-        if "-ash-" in item["name"]:
-            status, blob = github("GET", "/git/blobs/" + item["sha"])
-            if status != 200:
-                raise RuntimeError("archived page unavailable")
-            yield json.loads(gzip.decompress(base64.b64decode(blob["content"])))
+    # Traverse one immutable Git tree, without the Contents API 1000-file limit.
+    tree = "main"
+    for part in [*ROOT.split("/"), "pages", None]:
+        status, data = github("GET", "/git/trees/" + tree)
+        if status != 200 or data.get("truncated") is not False:
+            raise RuntimeError("API.SH archive listing unavailable or truncated")
+        if part:
+            tree, = [e["sha"] for e in data["tree"] if e["path"] == part and e["type"] == "tree"]
+    for entry in data["tree"]:
+        match = re.search(r"-ash-(main|B)-[0-9]+[.]json[.]gz$", entry["path"])
+        if not match:
+            continue
+        status, blob = github("GET", "/git/blobs/" + entry["sha"])
+        if status != 200:
+            raise RuntimeError("API.SH archive page unavailable")
+        raw = base64.b64decode(blob["content"])
+        if blob_sha(raw) != entry["sha"]:
+            raise RuntimeError("API.SH archive integrity mismatch")
+        page = json.loads(gzip.decompress(raw), object_pairs_hook=unique_object)
+        tour = "atp" if match[1] == "main" else "wta"
+        if (page.get("account") != "ash:" + match[1] or not isinstance(page.get("responses"), dict)
+                or any(not key.startswith(f"history/{tour}/") for key in page["responses"])):
+            raise ValueError("Unexpected history page account or tour")
+        yield dict(page, _archive_run=entry["path"].split("-ash-", 1)[0].rsplit("-", 1)[-1])
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--history", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--collection-run", default="", help="Limit proposals to one archived run. All copies can veto.")
     args = parser.parse_args()
-    batch, report = build(archived_pages(), args.history)
+    if args.collection_run and not re.fullmatch(r"[1-9][0-9]{0,18}", args.collection_run):
+        parser.error("Expected a numeric collection run ID")
+    if args.out.exists():
+        raise ValueError("Refusing to reuse a batch path")
+    batch, report = build(archived_pages(), args.history, collection_run=args.collection_run)
     if batch["rows"]:
         args.out.write_text(json.dumps(batch, sort_keys=True), encoding="utf-8")
         preflight(args.out, digest(args.out), args.history)
