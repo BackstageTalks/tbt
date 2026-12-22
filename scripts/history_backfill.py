@@ -67,8 +67,14 @@ def add_missing(existing, incoming):
     has_score = any(value is not None and "set" in name for name, value in stats.items())
     added = {} if has_score else {name: value for name, value in (incoming.stats or {}).items()
                                   if value is not None and stats.get(name) is None}
-    facts = facts_from_event(incoming.provider_payload)
-    new_facts = facts if facts and FACTS_KEY not in payload else None
+    sets = [(incoming.stats or {}).get(f"{side}_sets_won") for side in ("p1", "p2")]
+    if None not in sets and sets[0] != sets[1] and (
+            (sets[0] > sets[1]) != (existing.winner_id == existing.player1_id)):
+        return False  # The provider's score contradicts its own winner.
+    kept = payload.get(FACTS_KEY) or {}
+    new_facts = {**(facts_from_event(incoming.provider_payload) or {}), **kept}
+    if new_facts == kept:
+        new_facts = None
     if not added and not new_facts:
         return False
     existing.stats = {**stats, **added}

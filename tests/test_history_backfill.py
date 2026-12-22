@@ -257,3 +257,15 @@ def test_rescanned_partition_is_listed_for_the_independent_readback(monkeypatch,
     expected = json.loads((tmp_path / "statistics_expected.json").read_bytes())
     assert expected["years"] == [row.scheduled_at.year]
     assert load_partitions(tmp_path)[0].stats == {"p1_set1_games": 6.0}
+
+
+def test_rescan_completes_partial_facts_and_refuses_a_score_against_the_winner(match_factory):
+    base = match_factory("a", "1", "2", "1")
+    partial = replace(base, stats={}, provider_payload={"_tbt_match_facts": {"schema": 1, "season_id": 5}})
+    fresh = _finished(replace(base, stats={"p1_sets_won": 2.0, "p2_sets_won": 0.0}), "10")
+    assert backfill.add_missing(partial, fresh) and not backfill.add_missing(partial, fresh)
+    assert partial.provider_payload["_tbt_match_facts"]["season_id"] == 5
+    assert partial.provider_payload["_tbt_match_facts"]["set_seconds"] == [1800, 1900]
+    empty = replace(base, stats={}, provider_payload={})
+    wrong = _finished(replace(base, stats={"p1_sets_won": 0.0, "p2_sets_won": 2.0}), "10")
+    assert not backfill.add_missing(empty, wrong) and empty.stats == {} and empty.provider_payload == {}
