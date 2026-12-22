@@ -5765,7 +5765,7 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
-            if len(req.get_body())>8000000:
+            if len(req.get_body())>12000000:  # a year of full days is about 11.3 MB
                 return response({"error":"invalid_request"},413)
             stored = snapshot(req.get_json())
             _notify_added_tt(stored)

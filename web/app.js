@@ -4769,7 +4769,7 @@
     return {limited,options:hours?[today,...limited]:[today,['all',publicText('All time')],...presets,['custom',lcopy('Custom range','Vlastné obdobie','Vlastní období')]]};
   }
   function resultsRangeButton(filters){
-    return `<div class="results-filter-field results-range-field"><span>Od – do</span><button id="resultsDateRange" type="button" aria-haspopup="dialog">${filters.dateFrom?escapeHtml(shortRangeDate(filters.dateFrom)+' – '+shortRangeDate(filters.dateTo||filters.dateFrom)):'Vybrať obdobie'} <span aria-hidden="true">▦</span></button><input id="resultsDateFrom" type="hidden" value="${escapeHtml(filters.dateFrom||'')}"><input id="resultsDateTo" type="hidden" value="${escapeHtml(filters.dateTo||'')}"></div>`;
+    return `<div class="results-filter-field results-range-field"><span>Od – do</span><button id="resultsDateRange" type="button" aria-haspopup="dialog" title="${escapeHtml(lcopy('Selected dates run from 06:00 to 06:00 Europe/Bratislava','Vybrané dátumy sa počítajú od 06:00 do 06:00 Europe/Bratislava','Vybraná data se počítají od 06:00 do 06:00 Europe/Bratislava'))}">${filters.dateFrom?escapeHtml(shortRangeDate(filters.dateFrom)+' – '+shortRangeDate(filters.dateTo||filters.dateFrom)):'Vybrať obdobie'} <span aria-hidden="true">▦</span></button><input id="resultsDateFrom" type="hidden" value="${escapeHtml(filters.dateFrom||'')}"><input id="resultsDateTo" type="hidden" value="${escapeHtml(filters.dateTo||'')}"></div>`;
   }
   function renderResultsFilters(){
     const rows=state.feed.results||[],filters=state.resultsFilters||{},hours=resultsHistoryHours();
