@@ -188,7 +188,10 @@ def test_concurrent_commit_is_retried_but_changed_state_is_not():
 
 
 def test_ash_purposes_each_on_its_own_key():
-    rows = [row(i, tour, "main tour") for i, tour in ((0, "atp"), (1, "wta"))]
+    rows = [row(i, tour, "main tour", total_sets=2, p1_set1_games=6, p2_set1_games=2,
+                p1_set2_games=6, p2_set2_games=3, p1_aces=2, p2_aces=3,
+                p1_double_faults=1, p2_double_faults=1, p1_first_serve_win=.5, p2_first_serve_win=.6)
+            for i, tour in ((0, "atp"), (1, "wta"))]
     log, files = [], {}
 
     def get(prov, slot, path, params):
@@ -336,7 +339,7 @@ def test_manual_cli_one_key(name, monkeypatch, capsys):
     state, _ = fake_state("nightly")
     prov, slot = tc.MANUAL[name]
     monkeypatch.setattr(tc, "State", lambda _: state)
-    monkeypatch.setattr(apish_cdb_pilot, "load", lambda *_: [row(0)])
+    monkeypatch.setattr(apish_cdb_pilot, "load", lambda *_, **kw: [row(0)])
     monkeypatch.setenv(tc.secret(prov, slot), "fake-account")
     monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", name, "--check"])
     tc.main()
@@ -392,7 +395,7 @@ def test_manual_cli_collect_isolated(monkeypatch, capsys, name):
     log = []
     prov, slot = tc.MANUAL[name]
     monkeypatch.setattr(tc, "State", lambda _: state)
-    monkeypatch.setattr(apish_cdb_pilot, "load", lambda *_: [row(0)])
+    monkeypatch.setattr(apish_cdb_pilot, "load", lambda *_, **kw: [row(0)])
     monkeypatch.setenv(tc.secret(prov, slot), "fake-account")
     monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", name])
     run = tc.run
@@ -401,3 +404,10 @@ def test_manual_cli_collect_isolated(monkeypatch, capsys, name):
     assert set(json.loads(capsys.readouterr().out)["accounts"]) == {name}
     assert {(p, s) for p, s, *_ in log} == {(prov, slot)}
     assert "days" not in state.data
+
+
+def test_independent_tda_alert(monkeypatch):
+    monkeypatch.setattr(tc, "State", lambda name: None)
+    monkeypatch.setattr(tc, "missed", lambda state, date: True)
+    with pytest.raises(SystemExit, match="ALERT: TDA"):
+        tc.check_tda()

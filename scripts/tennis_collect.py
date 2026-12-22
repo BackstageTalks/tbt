@@ -411,7 +411,7 @@ def raptor_list(acc, today, path, circuit):
 
 # ---- API.SH ------------------------------------------------------------------
 
-def strict_history(payload, pid, index, evidence, conflicts, counts):
+def strict_history(payload, pid, index, evidence, conflicts, counts, *, observe=None):
     """Audit per match. A conflicting duplicate vetoes the entire match."""
     from apish_cdb_pilot import derive
     player = full((payload.get("player") or {}).get("name"))
@@ -424,6 +424,7 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
         me, them = m.get("stats"), m.get("opponent_stats")
         mine = derive(me, them)
         if not mine:
+            counts["invalid_counts"] += 1
             continue
         try:
             day = dt.date.fromisoformat(str(m.get("date"))[:10])
@@ -431,6 +432,7 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
             continue
         tokens = str(m.get("score") or "").split()
         if not 2 <= len(tokens) <= 5 or not all(re.fullmatch(r"[0-7]-[0-7](?:\(\d+\))?", t) for t in tokens):
+            counts["score_format"] += 1
             continue
         sets = [(int(t[0]), int(t[2])) for t in tokens]
         if any(sorted(pair) not in ([0,6],[1,6],[2,6],[3,6],[4,6],[5,7],[6,7]) for pair in sets):
@@ -442,6 +444,7 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
         if not opponent or player == opponent:
             continue
         hits = []
+        oriented = False
         for r in index.get(pid, ()):
             if not -3 <= (r["day"] - day).days <= 16:
                 continue
@@ -452,16 +455,20 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
             st = r["st"]
             if r["p"][0][0] == r["p"][1][0] or r["winner"] != r["p"][w-1][0]:
                 continue
+            oriented = True
             if st.get("total_sets") != len(sets):
                 continue
             if all(st.get(f"p{j}_set{n}_games") == games for n,pair in enumerate(sets,1)
                    for j,games in zip((w,3-w),pair)):
                 hits.append((r,i))
         if len(hits) != 1:
+            counts["ambiguous" if hits else "score_mismatch" if oriented else "identity_or_window"] += 1
             continue
         r,i = hits[0]
         mid, st = r["id"], r["st"]
         values = {f"p{j}_{k}": v for j,d in ((i,mine),(3-i,derive(them,me))) for k,v in d.items()}
+        if observe is not None:
+            observe(mid, values, (me, them) if i == 1 else (them, me))
         if mid in evidence:
             counts["duplicate"] += 1
             if evidence[mid][0] != values:
@@ -474,14 +481,17 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
 
 
 def ash_history(acc, rows, tour):
-    """Match history for the players with most CDB gaps, 500 per page."""
-    from apish_cdb_pilot import choose
+    """Re-rank open main-tour pages after each reserved chunk."""
+    from apish_priority import Planner
     rows = [r for r in rows if r["tour"] == tour]
     index, evidence, conflicts = defaultdict(list), {}, set()
     for r in rows:
         for pid, _ in r["p"]:
             index[pid].append(r)
     more = acc.state.data.setdefault("ash_next", {}).setdefault(acc.slot, {})
+
+    cursors = acc.state.data.setdefault("ash_page_yield", {}).setdefault(acc.slot, {})
+    planner = Planner(rows, cursors)
 
     def request(pid, name, offset):
         params = {"player": name, "tour": tour, "limit": 500, **({"offset": offset} if offset else {}),
@@ -495,7 +505,16 @@ def ash_history(acc, rows, tour):
             if not full(name) or full(name) != full((data.get("player") or {}).get("name")):
                 acc.c["wrong_player"] += 1
                 return
-            strict_history(data, pid, index, evidence, conflicts, acc.c)
+            matched = set()
+
+            def record(mid, values, raw):
+                matched.add(mid)
+                planner.record(mid, values, raw)
+
+            strict_history(data, pid, index, evidence, conflicts, acc.c, observe=record)
+            kind = "continuation" if offset else "first"
+            acc.c[kind + "_pages"] += 1
+            acc.c[kind + "_target_matches"] += planner.observe(pid, data, matched)
             acc.c["usable"] = len(evidence) - len(conflicts)
             acc.c["candidates"] = sum(n for mid, (_,n) in evidence.items() if mid not in conflicts)
             acc.c["conflicts"] = len(conflicts)
@@ -504,12 +523,16 @@ def ash_history(acc, rows, tour):
                 more[pid] = [name, nxt]
         return f"history/{tour}/{pid}/{offset}", "matches", params, handle
 
-    queue = [(pid, name, 0) for pid, name, _ in choose(rows, 4000)]
     while acc.room:
-        batch = [request(pid, *rest) for pid, rest in more.items()] + [request(*q) for q in queue]
-        batch = [r for r in batch if acc.open(r[0])]
-        if not batch or not acc.send(batch):
+        candidates = []
+        for pid, name in planner.names.items():
+            name, offset = more.get(pid, (name, 0))
+            if acc.open(f"history/{tour}/{pid}/{offset}"):
+                candidates.append((pid, name, offset))
+        chosen = planner.pick(candidates, min(CHUNK, acc.room))
+        if not chosen or not acc.send([request(*q) for q in chosen]):
             break
+    planner.report(acc.c)
 
 
 def ash_profiles(acc, rows, have):
@@ -626,8 +649,14 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
     return {"status": "failed" if any(v["outcome"] == "failure" for v in report.values()) else "ok", "accounts": report}
 
 
+def check_tda():
+    if missed(State("tda"), dt.datetime.now(TZ).date().isoformat()):
+        raise SystemExit("ALERT: TDA audit has no finished report since yesterday")
+
+
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--separate-tda", action="store_true", help="workflow runs check_tda in a separate step")
     p.add_argument("--manual", choices=sorted(MANUAL))
     p.add_argument("--history", type=Path)
     p.add_argument("--accounts", default=",".join(SLOTS))
@@ -646,7 +675,7 @@ def main():
     if len({os.environ[n].strip() for n in names}) != len(names):
         raise SystemExit("two accounts share one key")
     from apish_cdb_pilot import load
-    rows = load(a.history, 2015)
+    rows = load(a.history, 2015, totals=True)
     if not rows:
         raise SystemExit("no CDB rows")
     state = State("nightly")
@@ -663,11 +692,11 @@ def main():
         from apish_player_profiles import archived
         have = archived()
     result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, manual=a.manual, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
-    print(json.dumps(result, indent=1, sort_keys=True))
+    print(json.dumps(result, indent=1, sort_keys=True), flush=True)
     if result["status"] == "failed":
         raise SystemExit("nightly collection: " + result["status"])
-    if not a.manual and missed(State("tda"), now.date().isoformat()):
-        raise SystemExit("ALERT: TDA audit has no finished report since yesterday")
+    if not a.manual and not a.separate_tda:
+        check_tda()
 
 
 if __name__ == "__main__":
