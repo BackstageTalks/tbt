@@ -5710,3 +5710,34 @@ def internal_tennis_raw_cache(req):
     except Exception:
         logging.exception("Private Tennis API raw cache unavailable")
         return response({"error": "private_cache_unavailable"}, 503)
+
+
+@app.route(route="v1/tt-board", methods=["GET","POST"])
+def tt_board(req):
+    from tbt.services.tt_board import publisher, snapshot
+    try:
+        if req.method=="POST":
+            token = req.headers.get("X-TTBT-Identity","")
+            if not token or len(token)>10000:
+                return response({"error":"invalid_request"},403)
+            try:
+                allowed = publisher(token)
+            except Exception:
+                allowed = False
+            if not allowed:
+                return response({"error":"forbidden"},403)
+            if len(req.get_body())>12000:
+                return response({"error":"invalid_request"},413)
+            return response(snapshot(req.get_json()))
+        user = _verified_user(req)
+        if not user:
+            return response({"error":"unauthorized"},401)
+        if not user.get("email_verified") or is_suspended(user):
+            return response({"error":"forbidden"},403)
+        account = public_account(user,cfg=settings,profile=_profile_for(user))
+        if str(account.get("status")).lower() not in ("active","lifetime"):
+            return response({"items":[]})
+        return response(snapshot())
+    except Exception:
+        logging.warning("TT board unavailable")
+        return response({"error":"tt_unavailable"},503)
