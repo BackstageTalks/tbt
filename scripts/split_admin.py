@@ -46,7 +46,8 @@ def split_admin(web: Path):
         renderInsightDrawer renderMonthlyPerformance renderTelegramGroupsPanel restoreAdminDraft
         resultCategoryLabel resultPickIdentity resultsAccessAllowed resultVisibleOdds resultVisibleUnits
         safeExternalUrl safeLink safePhotoUrl setRoute settledPublishedEntries showStatus state
-        TT_KPI_DAYS ttCard ttCardLabel ttCardName ttCards ttKpiDays upgradePlanFeatureList upgradePlanLabel verifiedTelegramSending
+        TT_KPI_DAYS TT_KPI_METRICS loadTT ttCard ttCardLabel ttCardName ttCards
+        ttKpiCards ttKpiFourth ttKpiValue upgradePlanFeatureList upgradePlanLabel verifiedTelegramSending
     """.split())
     admin = re.sub(r"\bfeedGeneration\b", "getGeneration()", admin)
     route = next(line for line in public.splitlines() if "host.innerHTML=renderAdminRoute();wireAdmin();" in line)

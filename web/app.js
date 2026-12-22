@@ -3786,13 +3786,34 @@
     return ttResultsCache.items.filter(p=>{const key=ttBettingDay(p);return key>=first&&key<=last;});
   }
   const TT_KPI_DAYS=['3','7','14','30','180','365','all'];
-  function ttKpiDays(){const v=String(state.ui?.dashboard?.tt_hub?.kpi_days||'');return TT_KPI_DAYS.includes(v)?v:'30';}
+  const TT_KPI_METRICS={today_picks:'Dnešné predikcie',success:'Úspešnosť',avg_odds:'Priemerný kurz',roi:'ROI',units:'Yield (jednotky)'};
+  // Four cards as on the home page: metric, period and caption come from Admin → TT KPI.
+  function ttKpiCards(){
+    const hub=state.ui?.dashboard?.tt_hub||{},days=TT_KPI_DAYS.includes(hub.kpi_days)?hub.kpi_days:'30';
+    return ['today_picks','success','avg_odds','roi'].map((metric,i)=>{
+      const row=hub.kpi_cards?.[i]||{},own=Object.hasOwn(TT_KPI_METRICS,row.metric)?row.metric:metric;
+      return {metric:own,period:own==='today_picks'?'today':['auto',...TT_KPI_DAYS].includes(row.period)?row.period:days,caption:hub.kpi_captions?.[i]!==false};
+    });
+  }
+  function ttKpiFourth(){return state.ui?.dashboard?.tt_hub?.fourth_card!==false;}
   // A level with a shorter results history gets its own period and caption.
-  function ttKpiWindow(){
-    const v=ttKpiDays(),days=ttResultsCache?.hours?Math.ceil(ttResultsCache.hours/24):0;
+  function ttKpiWindow(v){
+    const days=ttResultsCache?.hours?Math.ceil(ttResultsCache.hours/24):0;
     return days&&(v==='all'||Number(v)>days)?String(days):v;
   }
   function ttKpiLabel(v){return v==='1'?lcopy('Today','Dnes','Dnes'):v==='all'?lcopy('All time','Celé obdobie','Celé období'):lcopy('Last '+v+' days','Za '+v+' dní','Za '+v+' dní');}
+  function ttKpiValue({metric,period,caption}){
+    const label={today_picks:lcopy('TODAY PREDICTIONS','DNEŠNÉ PREDIKCIE','DNEŠNÍ PREDIKCE'),success:lcopy('HIT RATE','ÚSPEŠNOSŤ','ÚSPĚŠNOST'),avg_odds:lcopy('AVERAGE ODDS','PRIEMERNÝ KURZ','PRŮMĚRNÝ KURZ'),roi:'ROI',units:'YIELD'}[metric];
+    if(metric==='today_picks')return {label,value:ttCache?String(ttOffer().items.length+ttOffer().locked):'—',note:''};
+    const field={success:'hit',avg_odds:'avg',roi:'roi',units:'profit'}[metric];
+    // Automatic picks the period with the highest value, as the tennis cards do.
+    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(ttKpiWindow))].map(v=>({v,m:ttSummary(ttPeriod(v))})).filter(x=>x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
+    if(!best)return {label,value:'—',note:''};
+    const {m,v}=best,sign=x=>x>0?'+':'';
+    const value={success:(100*m.hit).toFixed(1)+'%',avg_odds:m.avg.toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
+    const extra={success:m.wins+' – '+(m.n-m.wins),roi:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric]||'';
+    return {label,value,note:[extra,caption?ttKpiLabel(v):''].filter(Boolean).join(' · ')};
+  }
   function ttSummary(items){
     const bets=items.map(p=>({p,...ttOutcome(p)})).filter(x=>x.profit!==null),n=bets.length,wins=bets.filter(x=>x.kind==='win').length,profit=bets.reduce((a,x)=>a+x.profit,0);
     return {n,wins,profit,hit:n?wins/n:null,roi:n?profit/n:null,avg:n?bets.reduce((a,x)=>a+x.p.price,0)/n:null};
@@ -3807,18 +3828,14 @@
     catch{ttCache=null;ttUntil=Date.now()+15000;}
     await results;
     ttPending=false;
-    if(ttVisible())renderTT();else if(ttResultsVisible())renderRoute('results');
+    if(ttVisible())renderTT();else if(ttResultsVisible())renderRoute('results');else if(state.route==='admin'&&state.adminTab==='ttkpi')rerenderAdmin();
   }
   function renderTTKpis(){
     const host=$('dashboardKpis');if(!host)return;
-    const m=ttSummary(ttPeriod(ttKpiWindow())),period=ttKpiLabel(ttKpiWindow());
     const svg=body=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#35efa0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';
-    const board=svg('<path d="M5 20V11M10 20V6M15 20v-8M20 20V3"/>'),target=svg('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M17 7l3-3M17 4h3v3"/>'),chart=svg('<path d="M4 18l5-5 4 3 7-9"/><path d="M15 7h5v5"/>');
-    host.dataset.kpiCount='4';
-    host.innerHTML=[[board,lcopy('TODAY PREDICTIONS','DNEŠNÉ PREDIKCIE','DNEŠNÍ PREDIKCE'),ttCache?String(ttOffer().items.length+ttOffer().locked):'—',''],
-      [target,lcopy('HIT RATE','ÚSPEŠNOSŤ','ÚSPĚŠNOST'),m.n?(100*m.hit).toFixed(1)+'%':'—',m.n?m.wins+' – '+(m.n-m.wins)+' · '+period:''],
-      [chart,lcopy('AVERAGE ODDS','PRIEMERNÝ KURZ','PRŮMĚRNÝ KURZ'),m.n?m.avg.toFixed(2):'—',m.n?period:''],
-      [chart,'ROI',m.n?(m.roi>0?'+':'')+(100*m.roi).toFixed(1)+'%':'—',m.n?(m.profit>0?'+':'')+m.profit.toFixed(2)+'u · '+period:'']]
+    const cards=ttKpiCards().slice(0,ttKpiFourth()?4:3),board=svg('<path d="M5 20V11M10 20V6M15 20v-8M20 20V3"/>'),target=svg('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M17 7l3-3M17 4h3v3"/>'),chart=svg('<path d="M4 18l5-5 4 3 7-9"/><path d="M15 7h5v5"/>');
+    host.dataset.kpiCount=String(cards.length);
+    host.innerHTML=cards.map(card=>{const v=ttKpiValue(card);return [{today_picks:board,success:target}[card.metric]||chart,v.label,v.value,v.note];})
       .map(([icon,label,value,note])=>`<article class="dashboard-kpi"><span>${icon}</span><div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong>${note?`<p>${escapeHtml(note)}</p>`:''}</div></article>`).join('');
   }
   function renderTTTabs(){
@@ -5859,8 +5876,10 @@
       ['Účty & prístupy',[
         ['accounts','Účty','Úprava účtu a aktivita · samostatné uloženie'],
         ['levels','Členstvá','Plány, expirácie a politika neaktivity · Publikovať'],
-        ['layout','Zobrazenie','Prístupy, denné riadky a poradie · Publikovať'],
-        ['ttpage','Stolný tenis','Karty, názvy a prístupy stránky TT · Publikovať']]],
+        ['layout','Zobrazenie','Prístupy, denné riadky a poradie · Publikovať']]],
+      ['Stolný tenis',[
+        ['ttpage','TT karty','Karty, názvy a prístupy stránky TT · Publikovať'],
+        ['ttkpi','TT KPI','Štyri ukazovatele nad ponukou TT · Publikovať']]],
       ['Obsah & komunita',[
         ['insights','INFO & LIVE','Správy, publikum a história · samostatné operácie'],
         ['projects','Projektové skupiny','Členovia, žiadosti a skupinové INFO · samostatné operácie'],
@@ -6088,8 +6107,24 @@
     const closed=levels.filter(plan=>!resultsAccessAllowed(plan)).map(plan=>adminTierLabel(plan));
     return `<section class="admin-ux-section admin-tt-settings"><div class="admin-ux-heading"><div><small>STRÁNKA #TT</small><h2>Karty stolného tenisa</h2><p>Pre každú kartu nastav, či je na webe, ako sa volá a čo v nej vidí každý level. Prístup k tipom aj výsledkom kontroluje aj server. Zmeny sú live až po Publikovať.</p></div></div>
       ${closed.length?`<div class="admin-runtime-note"><strong>Výsledky</strong><span>Pre ${escapeHtml(closed.join(', '))} ostávajú zamknuté aj tu, kým ich nepovolíš v Zobrazenie → Prístupy a limity.</span></div>`:''}
-      <div class="admin-tt-row admin-tt-kpi"><div class="admin-tt-name"><strong>KPI</strong><small>Úspešnosť, kurz a ROI z výsledkov TT</small></div><label><span>Obdobie KPI</span><select data-admin-tt="kpi">${TT_KPI_DAYS.map(v=>`<option value="${v}"${v===ttKpiDays()?' selected':''}>${v==='all'?'Celé dostupné obdobie':v+' dní'}</option>`).join('')}</select></label></div>
       <div class="admin-tt-list">${rows}</div></section>`;
+  }
+  function renderAdminTTKpi(){
+    loadTT();
+    const fourth=ttKpiFourth(),names={auto:'Automaticky – najvyššia hodnota',all:'Celé dostupné obdobie',today:'Dnes – aktuálne'};
+    const slots=ttKpiCards().map((card,i)=>{
+      const view=ttKpiValue(card),periods=card.metric==='today_picks'?['today']:['auto',...TT_KPI_DAYS],off=i===3&&!fourth;
+      return `<div class="admin-dashboard-slot${off?' is-hidden-public':''}" data-admin-tt-slot="${i}"><strong>Karta ${i+1}${off?' · skrytá na stránke':''}</strong>
+        <label><span>Ukazovateľ</span><select data-admin-tt="kpi-metric" data-admin-tt-index="${i}">${Object.entries(TT_KPI_METRICS).map(([id,label])=>`<option value="${id}"${id===card.metric?' selected':''}>${escapeHtml(label)}</option>`).join('')}</select></label>
+        <div class="admin-dashboard-period-field"><label><span>Obdobie</span><select data-admin-tt="kpi-period" data-admin-tt-index="${i}" ${periods.length===1?'disabled':''}>${periods.map(v=>`<option value="${v}"${v===card.period?' selected':''}>${escapeHtml(names[v]||v+' dní')}</option>`).join('')}</select></label>
+        <label class="admin-kpi-period-toggle"><input type="checkbox" data-admin-tt="kpi-caption" data-admin-tt-index="${i}" ${card.caption?'checked':''}> Zobraziť obdobie pod kartou</label></div>
+        <div class="admin-dashboard-slot-preview" aria-live="polite"><span>Náhľad hodnoty</span><strong>${escapeHtml(view.value)}</strong>${view.note?`<small>${escapeHtml(view.note)}</small>`:''}</div></div>`;
+    }).join('');
+    return `<section class="admin-ux-section admin-dashboard-setting"><div class="admin-detail-access-card admin-dashboard-setting-card">
+      <header><div><small>STRÁNKA #TT</small><h3>KPI stolného tenisa</h3><p>Štyri karty nad ponukou TT. Počítajú sa iba z vyhodnotených TT tipov, nezávisle od tenisu.</p></div></header>
+      <div class="admin-dashboard-kpi-switches"><label class="admin-inline-check"><input type="checkbox" data-admin-tt="kpi-fourth" ${fourth?'checked':''}> Zobraziť štvrtú kartu (PC aj mobil)</label></div>
+      <div class="admin-dashboard-slot-list">${slots}</div>
+      <small class="admin-detail-help">Level s kratšou históriou výsledkov vidí hodnotu za svoje obdobie. Level bez prístupu k výsledkom TT vidí pomlčku. Zmeny sú live až po Publikovať.</small></div></section>`;
   }
   function renderAdminBanners(){
     const heroIds=[1,2,3,4,5].map(i=>`HERO_BANNER_${i}`);
@@ -8207,7 +8242,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return [...saved,...ids.filter(id=>!saved.includes(id))];
   }
   function moveAdminTab(source,target){
-    const ids=['accounts','projects','levels','dashboard','testresults','dataexport','monthlyresults','bracketreport','layout','ttpage','banners','telegram','tgbot','insights','calibration','system','api'];
+    const ids=['accounts','projects','levels','dashboard','testresults','dataexport','monthlyresults','bracketreport','layout','ttpage','ttkpi','banners','telegram','tgbot','insights','calibration','system','api'];
     const ordered=orderedAdminTabs(ids),from=ordered.indexOf(source),to=ordered.indexOf(target);
     if(from<0||to<0||from===to)return false;
     ordered.splice(from,1);ordered.splice(to,0,source);
@@ -8537,10 +8572,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
   function renderAdminRoute(){
-    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['ttpage','Stolný tenis','Karty · názvy · levely'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
+    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['ttpage','TT karty','Karty · názvy · levely'],['ttkpi','TT KPI','4 karty · obdobia'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
     const valid=tabs.map(row=>row[0]);if(!valid.includes(state.adminTab))state.adminTab='accounts';
-    const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,bracketreport:renderAdminBracketReport,layout:renderAdminLayout,ttpage:renderAdminTT,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),api:()=>'<blinq-quotas tabindex="-1">Načítavam kvóty…</blinq-quotas>',system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
-    const info={ttpage:['Stolný tenis','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
+    const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,bracketreport:renderAdminBracketReport,layout:renderAdminLayout,ttpage:renderAdminTT,ttkpi:renderAdminTTKpi,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),api:()=>'<blinq-quotas tabindex="-1">Načítavam kvóty…</blinq-quotas>',system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
+    const info={ttkpi:['TT KPI','Ukazovatele a obdobia nad ponukou stolného tenisa.'],ttpage:['TT karty','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
     let contextual='';
     if(state.adminTab==='api'||state.adminTab==='accounts')contextual='';
     else if(state.adminTab==='projects')contextual='<div class="admin-account-direct-note"><span></span>Projektové operácie majú vlastné uloženie · bez globálneho Publikovať</div>';
@@ -8564,7 +8599,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const accountsTab=state.adminTab==='accounts';
     const guideMap=state.adminGuideOpen?adminGuideHtml():'';
     const guideButton='<button type="button" data-admin-guide-toggle aria-label="Nápoveda: kde čo nastavím" aria-expanded="'+Boolean(state.adminGuideOpen)+'"'+(state.adminGuideOpen?' aria-controls="adminGuidePanel"':'')+'>Nápoveda</button>';
-    const adminGroups=[['Prevádzka',['system','api','calibration']],['Ponuka a model',['offer','pickdiagnostics','shadow','testresults','dashboard']],['Obsah',['layout','ttpage','banners','telegram','tgbot','insights']],['Členovia',['accounts','levels','projects']],['Reporty',['monthlyresults','bracketreport','dataexport']]];
+    const adminGroups=[['Prevádzka',['system','api','calibration']],['Ponuka a model',['offer','pickdiagnostics','shadow','testresults','dashboard']],['Stolný tenis',['ttpage','ttkpi']],['Obsah',['layout','banners','telegram','tgbot','insights']],['Členovia',['accounts','levels','projects']],['Reporty',['monthlyresults','bracketreport','dataexport']]];
     const groupOf=id=>(adminGroups.find(g=>g[1].includes(id))||['Ostatné'])[0];
     const userOrder=orderedAdminTabs(valid);
     const groupedOrder=editable?userOrder:[...adminGroups.map(g=>g[0]),'Ostatné'].flatMap(g=>userOrder.filter(id=>groupOf(id)===g));
@@ -9694,7 +9729,17 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       }
       if(t.dataset.adminTt){
         const dash=state.ui.dashboard=state.ui.dashboard||{},hub=dash.tt_hub=dash.tt_hub||{};hub.tabs=hub.tabs||{};
-        if(t.dataset.adminTt==='kpi'){hub.kpi_days=t.value;rerenderAdmin();showStatus('Stolný tenis · obdobie KPI pripravené. Klikni Publikovať.');return;}
+        if(t.dataset.adminTt.startsWith('kpi-')){
+          const cards=ttKpiCards(),i=Number(t.dataset.adminTtIndex),kind=t.dataset.adminTt.slice(4);
+          if(kind==='fourth')hub.fourth_card=t.checked;
+          else if(kind==='caption')hub.kpi_captions=cards.map((c,n)=>n===i?t.checked:c.caption);
+          else {
+            const card=cards[i];card[kind]=t.value;
+            if(card.metric==='today_picks')card.period='today';else if(card.period==='today')card.period='30';
+            hub.kpi_cards=cards.map(({metric,period})=>({metric,period}));
+          }
+          rerenderAdmin();showStatus('TT KPI pripravené. Klikni Publikovať.');return;
+        }
         const id=t.dataset.adminTtCard;if(!ttCards().includes(id))return;
         const card=hub.tabs[id]=hub.tabs[id]||{enabled:true,label:'',plans:{}};
         if(t.dataset.adminTt==='enabled')card.enabled=t.checked;

@@ -41,6 +41,15 @@ def test_betting_day_runs_from_six_to_six():
         validate_cards({"tabs": {}, "kpi_days": "5"})
 
 
+def test_kpi_cards():
+    cards = [{"metric": "today_picks", "period": "today"}] + [{"metric": m, "period": p} for m, p in (("success", "7"), ("units", "auto"), ("roi", "all"))]
+    validate_cards({"tabs": {}, "kpi_cards": cards, "kpi_captions": [True, False, True, True], "fourth_card": False})
+    for bad in ({"kpi_cards": cards[:3]}, {"kpi_cards": cards[:3] + [{"metric": "roi", "period": "5"}]}, {"kpi_cards": cards[1:] + [{"metric": "today_picks", "period": "7"}]},
+                {"kpi_captions": [1, 1, 1, 1]}, {"fourth_card": "no"}):
+        with pytest.raises(ValueError):
+            validate_cards({"tabs": {}, **bad})
+
+
 @pytest.mark.parametrize("hub", [
     [], {"tabs": {"x": {}}}, {"tabs": {}, "x": 1}, {"tabs": {"daily": {"enabled": 1}}}, {"tabs": {"daily": {"label": "x" * 25}}},
     {"tabs": {"daily": {"plans": {"rookie": True}}}}, {"tabs": {"daily": {"plans": {"rookie": 101}}}},

@@ -14,6 +14,7 @@ MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filt
 CARDS = ("daily","sets","points","first_points","handicap","first_handicap","results")
 PLANS = ("rookie","pro","elite","legend","goat")
 KPI_DAYS = ("3","7","14","30","180","365","all")
+KPI_METRICS = ("today_picks","success","avg_odds","roi","units")
 KEEP_DAYS = 366
 DAY_START = 6  # the offer and results count betting days, 06:00 to 06:00 Bratislava
 
@@ -26,8 +27,16 @@ def betting_day(moment):
 def validate_cards(hub):
     """Admin settings of the TT page: dashboard.tt_hub.tabs."""
     tabs = hub.get("tabs") if isinstance(hub,dict) else None
-    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days"} or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
+    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card"} or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
         raise ValueError("Invalid TT page configuration")
+    cards,captions = hub.get("kpi_cards"),hub.get("kpi_captions")
+    if cards is not None and not (isinstance(cards,list) and len(cards)==4 and all(
+            isinstance(c,dict) and set(c)=={"metric","period"} and c["metric"] in KPI_METRICS
+            and c["period"] in (("today",) if c["metric"]=="today_picks" else ("auto",*KPI_DAYS)) for c in cards)):
+        raise ValueError("Invalid TT KPI cards")
+    if (captions is not None and not (isinstance(captions,list) and len(captions)==4 and all(type(c) is bool for c in captions))
+            or type(hub.get("fourth_card",True)) is not bool):
+        raise ValueError("Invalid TT KPI display")
     for card,row in tabs.items():
         if (not isinstance(row,dict) or not set(row)<={"enabled","label","plans"}
                 or type(row.get("enabled",True)) is not bool
