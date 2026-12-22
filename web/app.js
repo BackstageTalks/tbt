@@ -3704,9 +3704,10 @@
   function ttLocked(id){const rule=ttRule(id);return rule==='locked'||rule===0;}
   function ttResultsAllowed(){return ttRule('results')==='all';}
   function ttVisibleCards(){return ttCards().filter(id=>id!=='results'&&ttRule(id)!=='hidden');}
+  // Empty when no higher level has TT: then there is nothing to upgrade to.
   function ttPageUnlockPlan(){
     const own=membershipHierarchy.indexOf(accountPlan());
-    return membershipHierarchy.find((plan,i)=>i>own&&state.ui?.plans?.[plan]?.enabled!==false&&ttPageOpen(plan))||'goat';
+    return membershipHierarchy.find((plan,i)=>i>own&&state.ui?.plans?.[plan]?.enabled!==false&&ttPageOpen(plan))||'';
   }
   function ttUnlockPlan(id,index=0){
     const own=membershipHierarchy.indexOf(accountPlan());
@@ -10226,8 +10227,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     [$('ttNavLink'),$('ttNotifyButton')].forEach(node=>{
       if(!node)return;
       const was=node.classList.contains('is-tt-locked');node.classList.toggle('is-tt-locked',locked);
-      if(locked){node.dataset.upgradePlan=plan;node.dataset.upgradeSection='TT';node.setAttribute('aria-label',`${name} · ${accessHintDetails(plan,'').title}`);}
-      else if(was){delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.setAttribute('aria-label',name);}
+      if(plan){node.dataset.upgradePlan=plan;node.dataset.upgradeSection='TT';node.setAttribute('aria-label',`${name} · ${accessHintDetails(plan,'').title}`);}
+      else if(locked||was){delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.setAttribute('aria-label',locked?`${name} · ${lcopy('not available','nedostupné','nedostupné')}`:name);}
     });
   }
   function syncTTPage(){
@@ -10251,7 +10252,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function openTT(event){
     event?.preventDefault();event?.stopPropagation();
-    if(!ttPageOpen()){showAccessHint(event?.currentTarget||$('ttNavLink'),ttPageUnlockPlan(),'TT',true);return;}
+    if(!ttPageOpen()){
+      const plan=ttPageUnlockPlan();
+      if(plan)showAccessHint(event?.currentTarget||$('ttNavLink'),plan,'TT',true);
+      else showStatus(lcopy('Table tennis is not available right now.','Stolný tenis teraz nie je dostupný.','Stolní tenis teď není dostupný.'));
+      return;
+    }
     if(location.hash!=='#tt')history.pushState(null,'','#tt');
     setRoute('tt',false);
   }

@@ -198,6 +198,10 @@ def main():
             assert page.locator('#accessHint').is_visible() and 'PLATINUM' in page.locator('#accessHint').inner_text().upper()
             assert page.evaluate("location.hash") != '#tt' and not page.evaluate("document.body.classList.contains('blinq-tt')")
             shot('icon-locked')
+            # No level above has TT: no upgrade is offered.
+            page.evaluate("()=>{const h=countTest.state.ui.dashboard.tt_hub;window.ttAccess=h.access;h.access={rookie:true,pro:true,elite:false,legend:false,goat:false};document.querySelector('#accessHint').hidden=true;document.querySelector('#ttNavLink').click();}")
+            assert not page.locator('#accessHint').is_visible() and page.evaluate("location.hash") != '#tt'
+            page.evaluate("()=>{countTest.state.ui.dashboard.tt_hub.access=ttAccess;}")
             # A direct link still shows only locked rows.
             page.evaluate("countTest.setRoute('tt')")
             page.wait_for_function("document.querySelectorAll('#dailyHubBody .hub-row-locked').length>0&&!document.querySelector('[data-tt-rank]')")
