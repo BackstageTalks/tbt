@@ -129,7 +129,7 @@ jobs:
         timeout-minutes: 32
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
-        run: python3 scripts/cdb_global_writer_lock.py wait-free --wait-seconds 1800
+        run: python3 scripts/cdb_writer_wait.py --wait-seconds 1800
 
   pipeline:
     needs: writer_wait

@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 import cdb_global_writer_lock as lock
+import cdb_writer_wait as wait_script
 import pipeline
 
 ROOT = Path(__file__).parents[1]
@@ -22,8 +23,8 @@ def clock(monkeypatch):
 
 
 def test_waits_until_long_import_releases(clock, monkeypatch):
-    monkeypatch.setattr(lock, "_remote_lock", lambda *a, **k: {"object": {}} if clock[0] < 1500 else None)
-    assert lock.wait_until_free("r", wait_seconds=1800) == "free"
+    monkeypatch.setattr(wait_script, "_remote_lock", lambda *a, **k: {"object": {}} if clock[0] < 1500 else None)
+    assert wait_script.wait_until_free("r", wait_seconds=1800) == "free"
     assert clock[0] == 1500
 
 
@@ -35,14 +36,14 @@ def test_wait_is_bounded_and_read_only(clock, monkeypatch):
         return {"object": {"sha": "x"}}
 
     monkeypatch.setattr(lock, "_api", api)
-    assert lock.wait_until_free("r", wait_seconds=1800) == "busy"
+    assert wait_script.wait_until_free("r", wait_seconds=1800) == "busy"
     assert clock[0] <= 1800
     assert set(calls) == {"GET"} and len(calls) <= 31
 
 
 def test_unreadable_lock_hands_over_to_acquire(clock, monkeypatch):
-    monkeypatch.setattr(lock, "_remote_lock", Mock(side_effect=lock.GitHubRateLimitError("limit")))
-    assert lock.wait_until_free("r", wait_seconds=1800) == "unknown"
+    monkeypatch.setattr(wait_script, "_remote_lock", Mock(side_effect=lock.GitHubRateLimitError("limit")))
+    assert wait_script.wait_until_free("r", wait_seconds=1800) == "unknown"
     assert clock[0] == 0
 
 

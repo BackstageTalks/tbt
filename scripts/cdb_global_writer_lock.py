@@ -217,26 +217,6 @@ def acquire(repository: str, state_file: Path, *, wait_seconds: int = 1800,
         return state
 
 
-def wait_until_free(repository: str, *, wait_seconds: int, interval_seconds: int = 60) -> str:
-    """Read-only wait before a job joins the production deploy queue.
-
-    Never creates, verifies or removes a lock. Advisory only: the caller still
-    has to acquire the lock, so an unreadable state just hands over to that step.
-    """
-    deadline = time.monotonic() + max(0, wait_seconds)
-    while True:
-        try:
-            # A long rate-limit pause belongs to acquire, not to this check.
-            remote = _remote_lock(repository, retry_deadline=time.monotonic())
-        except (RuntimeError, ValueError, OSError):
-            return "unknown"
-        if remote is None:
-            return "free"
-        if time.monotonic() + interval_seconds > deadline:
-            return "busy"
-        time.sleep(interval_seconds)
-
-
 def verify(repository: str, state_file: Path, *, retry_deadline: float | None = None) -> dict:
     if not state_file.is_file():
         raise RuntimeError("Canonical CDB mutation blocked: global writer lock not acquired")
@@ -260,7 +240,7 @@ def release(repository: str, state_file: Path, *, if_held: bool = False) -> None
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=("acquire", "verify", "release", "wait-free"))
+    p.add_argument("action", choices=("acquire", "verify", "release"))
     p.add_argument("--repository", default=os.environ.get("TBT_DATA_REPOSITORY", DEFAULT_REPOSITORY))
     p.add_argument("--state-file", type=Path, default=Path(DEFAULT_STATE))
     p.add_argument("--wait-seconds", type=int, default=1800)
@@ -270,9 +250,6 @@ def main() -> None:
         raise SystemExit("CDB global lock repository must be BackstageTalks/tbt-data")
     if args.action == "acquire":
         acquire(args.repository, args.state_file, wait_seconds=args.wait_seconds)
-    elif args.action == "wait-free":
-        print(json.dumps({"cdb_writer_prewait": wait_until_free(
-            args.repository, wait_seconds=args.wait_seconds)}), flush=True)
     elif args.action == "verify":
         verify(args.repository, args.state_file)
         print("CDB global writer ownership verified", flush=True)
