@@ -204,3 +204,29 @@ def test_failed_preparation_keeps_the_last_good_archive_and_its_receipt(monkeypa
         app.run()
     assert report.ADMIN_ERROR in capsys.readouterr().out
     assert (app.archive, app.rev, len(app.posts)) == (good, rev, 1)
+
+
+def test_latest_published_fill_sets_daily_stop_even_when_clean(monkeypatch):
+    earlier = {"id": 8, "published_at": "2026-12-18T19:00:00Z",
+               "tag_name": "blinq-cdb-fill-auto-earlier"}
+    evening = {"id": 7, "published_at": "2026-12-18T21:05:00Z",
+               "tag_name": "blinq-cdb-fill-auto-evening"}
+    for releases, expected in [([evening, earlier], "itf_limit"), ([earlier, evening], "itf_limit"),
+                                ([evening, earlier], None)]:
+        app = _workflow_boundary(monkeypatch)
+        monkeypatch.setattr(report, "day_releases", lambda day: releases)
+        monkeypatch.setattr(report, "asset", lambda release, name: {
+            "used_calls": 87 if release == evening else 100,
+            "budget_stop_reason": expected if release == evening else "Per-run request limit exhausted",
+        })
+        app.run()
+        row = app.archive["providers"]["TennisAPI dopĺňanie"]
+        assert row["stop"] == expected
+        assert row["calls"] == 187
+        assert "_release_order" not in row
+
+
+def test_itf_skip_is_not_reported_as_global_stop():
+    row = {"itf_daily_limit_reached": 1, "budget_denial": {"reason": "itf_daily_limit"}}
+    assert report.fill_gain([row])["stop"] == "itf_daily_limit (ITF only)"
+    assert report.fill_gain([row, {}])["stop"] is None

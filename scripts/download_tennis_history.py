@@ -21,7 +21,8 @@ from tbt.data.history_snapshot import (
 )
 from tbt.data.history_safety import sanitize_history_identities, quarantine_budget, merge_trusted_history_batch
 from tbt.providers.budget import RequestBudgetExceeded
-from tbt.providers.quota_clock import daytime_history_cutoff, history_window as provider_history_phase
+from tbt.providers.shared_budget import ItfDailyExhausted, SharedBudgetExhausted, SharedBudgetUnavailable
+from tbt.providers.quota_clock import daytime_history_cutoff, provider_day_start, history_window as provider_history_phase
 from tbt.providers.rapidapi import RapidTennisClient
 from tbt.tour_scope import match_is_250_plus, match_is_250_plus_or_native_itf, match_is_itf_like
 from tbt.services.statistics_enrichment import StatisticsEnricher
@@ -618,6 +619,39 @@ def _extras_candidates(matches, start, end):
 
 
 
+def _only_itf_denied(exc, match, now):
+    """The remaining queue still uses the normal reservation on every call."""
+    if not isinstance(exc, ItfDailyExhausted) or not match_is_itf_like(match):
+        return False
+    denial = getattr(exc, "denial", None)
+    if not isinstance(denial, dict) or denial.get("reason") != "itf_daily_limit":
+        return False
+    if type(denial.get("itf_remaining")) is not int or denial["itf_remaining"] != 0:
+        return False
+    if not all(type(denial.get(k)) is int and denial[k] > 0
+               for k in ("global_remaining", "purpose_remaining")):
+        return False
+    if denial["purpose_remaining"] != denial["global_remaining"]:
+        return False
+    try:
+        measured = datetime.fromisoformat(denial["observed_at_utc"].replace("Z", "+00:00"))
+    except (AttributeError, KeyError, ValueError):
+        return False
+    return (measured.utcoffset() == timedelta(0) and abs(now - measured) <= timedelta(seconds=60)
+            and provider_day_start(measured) == provider_day_start(now)
+            and provider_history_phase(measured) == provider_history_phase(now) == "day")
+
+
+def _record_budget_stop(report, exc):
+    report["budget_stopped"] = 1
+    if isinstance(exc, SharedBudgetExhausted):
+        if "budget_denial" in report:
+            report["prior_itf_denial"] = report["budget_denial"]
+        report["budget_denial"] = exc.denial
+        return exc.denial["reason"]
+    return str(exc)
+
+
 def auto_statistics_order(candidates, prediction_players, now, request_count=None):
     from collections import deque
     def within_day(match):
@@ -1150,7 +1184,11 @@ def main():
                 players = _feed_player_ids(read_json(Path(os.environ["CDB_FILL_FEED"]), {}))
                 paid_statistics = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count)
+            itf_denied = False
             for match in paid_statistics:
+                if itf_denied and match_is_itf_like(match):
+                    report["itf_after_denial_skipped"] += 1
+                    continue
                 if daytime_itf_probe is not None and daytime_itf_probe.defer(match):
                     # No attempt, no write, no new cooldown marker: this row
                     # remains eligible on the next natural run.
@@ -1172,9 +1210,14 @@ def main():
                     if statistics_adaptive_queue is not None:
                         statistics_adaptive_queue.record(match, provider.request_count - requests_before, {})
                     break
-                except RequestBudgetExceeded:
+                except RequestBudgetExceeded as exc:
                     if statistics_adaptive_queue is not None:
                         statistics_adaptive_queue.record(match, provider.request_count - requests_before, {})
+                    if auto and _only_itf_denied(exc, match, datetime.now(timezone.utc)):
+                        report["budget_denial"] = exc.denial
+                        report["itf_daily_limit_reached"] = 1
+                        itf_denied = True
+                        continue
                     raise
                 if endpoint_calls(STATS) > prior_stats_calls:
                     endpoint_gains.setdefault(STATS, Counter()).update(paid_units(stats_before, match.stats or {}))
@@ -1239,17 +1282,15 @@ def main():
                     break
             checkpoint(changed, True)
     except RequestBudgetExceeded as exc:
-        report["budget_stopped"] = 1
-        budget_stop_reason = str(exc)
+        budget_stop_reason = _record_budget_stop(report, exc)
         if auto:
-            from tbt.providers.shared_budget import ItfDailyExhausted, SharedBudgetUnavailable
             if isinstance(exc, ItfDailyExhausted):
                 report["itf_daily_limit_reached"] = 1
             if isinstance(exc, SharedBudgetUnavailable):
                 primary_error, primary_traceback = exc, exc.__traceback__
         if hourly_phase == "historical":
             report["historical_batch_cap_stop"] = int(str(exc) == "Per-run request limit exhausted")
-        print(str(exc), flush=True)
+        print(budget_stop_reason, flush=True)
     except Exception as exc:
         # Preserve the real provider/parser failure even if best-effort
         # checkpoint/report/cleanup work also fails. Secondary failures are

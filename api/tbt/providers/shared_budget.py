@@ -70,8 +70,46 @@ class SharedBudgetUnavailable(RequestBudgetExceeded):
         self.reason = reason if isinstance(reason, str) and reason in self._SAFE_REASONS else "unreadable"
 
 
+def _denial(reason="unknown", global_remaining=None, purpose_remaining=None,
+            itf_remaining=None, observed_at_utc=None):
+    return dict(reason=reason, global_remaining=global_remaining,
+                purpose_remaining=purpose_remaining, itf_remaining=itf_remaining,
+                observed_at_utc=observed_at_utc)
+
+
+def _read_denial(body):
+    """Project only known values from the authenticated reservation response."""
+    reason = body.get("reason")
+    if body.get("error") != "api_budget_exhausted" or reason not in (
+        "global_limit", "purpose_limit", "itf_daily_limit", "itf_daytime_limit",
+        "protected_window", "night_limit", "night_reserve", "daytime_limit", "rollover",
+    ):
+        return _denial()
+    try:
+        measured = datetime.fromisoformat(body["observed_at_utc"])
+        if measured.utcoffset() != timedelta(0):
+            return _denial()
+    except (KeyError, TypeError, ValueError):
+        return _denial()
+    if reason == "rollover":
+        return _denial(reason, observed_at_utc=measured.isoformat())
+    fields = ("global_remaining", "purpose_remaining", "itf_remaining")
+    balances = [body.get(key) for key in fields]
+    if any(type(n) is not int or not 0 <= n <= cap for n, cap in
+           zip(balances, (GLOBAL_CEILING, GLOBAL_CEILING, ITF_DAILY_LIMIT))):
+        return _denial()
+    if (reason == "itf_daily_limit" and
+            (balances[2] != 0 or balances[0] == 0 or balances[1] != balances[0])):
+        return _denial()
+    return _denial(reason, *balances, observed_at_utc=measured.isoformat())
+
+
 class SharedBudgetExhausted(RequestBudgetExceeded):
     """The shared ceiling or this purpose's allocation was reached."""
+
+    def __init__(self, *args, denial=None):
+        super().__init__(*args)
+        self.denial = denial or _denial()
 
 
 class ItfDailyExhausted(SharedBudgetExhausted):
@@ -207,7 +245,8 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
     if instant.tzinfo is None:
         raise ValueError("Budget times must be timezone-aware")
     if rollover_pause(instant):
-        raise SharedBudgetExhausted(rollover_pause_message())
+        raise SharedBudgetExhausted(rollover_pause_message(), denial=_denial(
+            "rollover", observed_at_utc=instant.astimezone(timezone.utc).isoformat()))
     if purpose not in {*PURPOSE_CAPS, "itf"}:
         raise ValueError("Unknown budget purpose")
     if isinstance(requested, bool) or not isinstance(requested, int) or not 1 <= requested <= 3000:
@@ -217,32 +256,44 @@ def calculate(ledger: dict | None, purpose: str, requested: int = 1,
     before = _summary(buckets, slot)
     day = _provider_day_start_slot(slot)
     itf_spent = _itf_spent(ledger, day, before["spent"]["history"])
+    # Capture the decision input before speculative ITF accounting. Never read
+    # a later balance or reuse the last successful reservation for a denial.
+    allocation = "history" if purpose == "itf" else purpose
+    balances = (before["global_remaining"], before["remaining"][allocation],
+                max(0, ITF_DAILY_LIMIT - itf_spent), instant.astimezone(timezone.utc).isoformat())
+
+    def denied(reason, message):
+        if before["global_remaining"] < requested:
+            reason = "global_limit"
+        error = ItfDailyExhausted if reason == "itf_daily_limit" else SharedBudgetExhausted
+        return error(message, denial=_denial(reason, *balances))
+
     itf_request = purpose == "itf"
     if itf_request:
         if (not staged and history_window(instant) == "day"
                 and itf_spent + requested > ITF_UNSTAGED_DAYTIME_LIMIT):
-            raise SharedBudgetExhausted("ITF daytime allocation exhausted")
+            raise denied("itf_daytime_limit", "ITF daytime allocation exhausted")
         itf_spent += requested
         purpose = "history"
     if purpose == "history":
         phase = history_window(instant)
         if phase == "protected":
-            raise SharedBudgetExhausted("Historical collection is outside its permitted window")
+            raise denied("protected_window", "Historical collection is outside its permitted window")
         if staged and phase == "day" and before["global_spent"] + requested > daytime_collection_ceiling(instant):
-            raise SharedBudgetExhausted("Daytime history hourly allocation exhausted")
+            raise denied("daytime_limit", "Daytime history hourly allocation exhausted")
         if phase == "night" and before["spent"]["history"] + requested > NIGHT_HISTORY_CAP:
             # The same ETag transaction guards every history caller, including
             # ITF, retries and separate workflow invocations in this provider day.
-            raise SharedBudgetExhausted("Night history allocation exhausted")
+            raise denied("night_limit", "Night history allocation exhausted")
         if phase == "night" and before["global_remaining"] - requested < DAYTIME_PROTECTED_REQUESTS:
             # Other purposes may already have spent tonight; still leave the day its share.
-            raise SharedBudgetExhausted("Night history must leave the daytime allocation")
+            raise denied("night_reserve", "Night history must leave the daytime allocation")
     if (before["global_remaining"] < requested
             or before["remaining"][purpose] < requested):
-        raise SharedBudgetExhausted("Shared Tennis API budget exhausted")
+        raise denied("purpose_limit", "Shared Tennis API budget exhausted")
     # Only the isolated ITF limit permits switching to another history task.
     if itf_request and itf_spent > ITF_DAILY_LIMIT:
-        raise ItfDailyExhausted("ITF daily allocation exhausted")
+        raise denied("itf_daily_limit", "ITF daily allocation exhausted")
     if not buckets or buckets[-1][0] != slot:
         buckets.append([slot, 0, 0, 0, 0])
     buckets[-1][PURPOSE_INDEX[purpose]] += requested
@@ -449,9 +500,9 @@ class HttpReservation:
                     except (ValueError, AttributeError):
                         denial = {}
                         is_pace = False
-                    if (purpose == "cdb_auto_itf" and denial.get("error") == "api_budget_exhausted"
-                            and denial.get("reason") == "itf_daily_limit"):
-                        raise ItfDailyExhausted("ITF daily allocation exhausted")
+                    detail = _read_denial(denial)
+                    if purpose == "cdb_auto_itf" and detail["reason"] == "itf_daily_limit":
+                        raise ItfDailyExhausted("ITF daily allocation exhausted", denial=detail)
                     if is_pace:
                         if pace_retry == 23:
                             raise SharedBudgetUnavailable("Shared API pace queue exhausted")
@@ -461,7 +512,7 @@ class HttpReservation:
                             delay = 0.18
                         time.sleep(max(0.02, min(delay, 0.5)))
                         continue
-                    raise SharedBudgetExhausted("Shared Tennis API budget exhausted")
+                    raise SharedBudgetExhausted("Shared Tennis API budget exhausted", denial=detail)
                 break
             if response.status_code != 200:
                 raise SharedBudgetUnavailable("Shared API budget verification failed")

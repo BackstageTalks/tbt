@@ -155,7 +155,6 @@ from tbt.providers.shared_budget import (
     PROVIDER_RESERVE,
     GLOBAL_CEILING,
     SharedBudgetExhausted,
-    ItfDailyExhausted,
     SharedBudgetUnavailable,
 )
 from tbt.providers.shared_rate import SharedRateBusy, SharedRateUnavailable
@@ -2669,7 +2668,7 @@ def internal_api_budget_reserve(req):
         except Exception:
             logging.error("Shared API budget status unavailable: reason=unreadable")
             return response({"error":"api_budget_unavailable","reason":"unreadable"},503)
-    auto_itf = False
+    staged = False
     try:
         data=req.get_json()
         if not isinstance(data,dict):
@@ -2682,13 +2681,12 @@ def internal_api_budget_reserve(req):
             purpose = purpose.removeprefix("cdb_auto_")
         if purpose not in {"live","match","refresh","history","itf"} or type(count) is not int or count != 1:
             return response({"error":"invalid_budget_request"},400)
-        auto_itf = staged and purpose == "itf"
         result=reserve_shared_api_budget(purpose,count, paced=True, **({"staged": True} if staged else {}))
         return response({"ok":True,"budget":result})
     except SharedBudgetExhausted as exc:
         body = {"error": "api_budget_exhausted"}
-        if auto_itf and isinstance(exc, ItfDailyExhausted):
-            body["reason"] = "itf_daily_limit"
+        if staged:
+            body.update(exc.denial)
         return response(body, 429)
     except SharedRateBusy as exc:
         out = response({"error":"api_rate_busy"},429)

@@ -88,8 +88,18 @@ def asset(release, name):
 
 
 def fill_gain(summaries):
+    # Release enumeration order is not chronological. A clean final run
+    # must also clear an earlier run's stop reason.
     total = Counter()
+    latest = None
+    stop = None
     for row in summaries:
+        order = row.get("_release_order", ())
+        if latest is None or order >= latest:
+            latest = order
+            stop = row.get("budget_stop_reason")
+            if not stop and row.get("itf_daily_limit_reached") and (row.get("budget_denial") or {}).get("reason") == "itf_daily_limit":
+                stop = "itf_daily_limit (ITF only)"
         value = row.get("statistics_data_value") or {}
         total["calls"] += int(row.get("used_calls") or 0)
         total["matches"] += int(row.get("enriched") or 0)
@@ -98,12 +108,7 @@ def fill_gain(summaries):
         # Counted from the persisted partitions after the write, not from the response.
         total["fields"] += sum((row.get("persisted_new_values_by_field") or {}).values())
         total["ready"] += int(value.get("new_quality_ready_rows") or 0)
-    return dict(total, stop=_last(row.get("budget_stop_reason") for row in summaries))
-
-
-def _last(values):
-    kept = [value for value in values if value]
-    return kept[-1] if kept else None
+    return dict(total, stop=stop)
 
 
 def harvest(days, day):
@@ -361,7 +366,8 @@ def main():
     for release in day_releases(day):
         tag = release["tag_name"]
         if tag.startswith("blinq-cdb-fill-auto-"):
-            fills.append(asset(release, "summary.json"))
+            published = datetime.fromisoformat(release["published_at"].replace("Z", "+00:00"))
+            fills.append(dict(asset(release, "summary.json"), _release_order=(published, release["id"])))
         elif tag.startswith("blinq-cdb-staged-stats-evidence-"):
             staged.append((staged_provider(tag), asset(release, "batch.json")))
         elif tag.startswith("blinq-matchstat-raw-"):
