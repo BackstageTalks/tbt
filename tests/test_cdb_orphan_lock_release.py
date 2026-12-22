@@ -112,3 +112,42 @@ def test_rate_reset_after_twenty_minutes_rechecks_owner(monkeypatch):
     with pytest.raises(RuntimeError, match="changed"):
         L.release_orphan(L.DEFAULT_REPOSITORY)
     assert now[0] == 2201
+
+
+def test_manifest_rate_wait_refreshes_release(monkeypatch):
+    from types import SimpleNamespace
+    data = b'{"files":{"data":{"sha256":"abc","bytes":2}}}'
+    downloads = []
+    deleted = []
+    waits = []
+    def api(repo, endpoint, method="GET", **kw):
+        if method == "DELETE":
+            deleted.append(kw["delete_state"]["tag_sha"])
+        if endpoint.startswith("git/tags/"):
+            return {"message": "owner=" + OWNER}
+        return {"assets": [dict(id=1+len(downloads), name="_tbt_bundle_manifest.json",
+                                digest="sha256:" + L.hashlib.sha256(data).hexdigest()),
+                           dict(name="data", size=2, digest="sha256:abc")]}
+    def run(cmd, **kw):
+        downloads.append(cmd[-1].split("/")[-1])
+        if len(downloads) == 1:
+            return SimpleNamespace(returncode=1, stderr=b"", stdout=(
+                b"HTTP/2 403 Forbidden\r\nRetry-After: 80\r\nX-RateLimit-Remaining: 0\r\n\r\n"))
+        return SimpleNamespace(returncode=0, stdout=b"HTTP/2 200 OK\r\n\r\n" + data)
+    monkeypatch.setattr(L, "_api", api)
+    monkeypatch.setattr(L, "_remote_lock", lambda *a, **k: None if deleted else {"object": {"sha": "abc"}})
+    monkeypatch.setattr(L.time, "sleep", waits.append)
+    monkeypatch.setattr(L.subprocess, "run", run)
+    L.release_orphan(L.DEFAULT_REPOSITORY)
+    assert (downloads, waits, deleted) == (["1", "2"], [80], ["abc"])
+
+
+@pytest.mark.parametrize("error", [b"HTTP/2 403 Forbidden\n\npermission denied",
+                                   b"HTTP/2 429\nRetry-After: 5000\n\nrate limit exceeded"])
+def test_manifest_no_retry_for_permissions_or_excessive_wait(monkeypatch, error):
+    from types import SimpleNamespace
+    meta = dict(id=1, name="_tbt_bundle_manifest.json")
+    monkeypatch.setattr(L, "_api", lambda *a, **k: {"assets": [meta]})
+    monkeypatch.setattr(L.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        returncode=1, stdout=error, stderr=b""))
+    assert not L._bundle_consistent(L.DEFAULT_REPOSITORY, retry_deadline=L.time.monotonic()+3900)[0]

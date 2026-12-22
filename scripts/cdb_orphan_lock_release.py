@@ -11,7 +11,12 @@ import json
 import time
 import subprocess
 
-from cdb_global_writer_lock import DEFAULT_REPOSITORY, _api, _owner, _remote_lock
+from cdb_global_writer_lock import (DEFAULT_REPOSITORY, _api, _owner, _remote_lock,
+                                    _rate_limit_delay, _split_http_response)
+
+
+class _ManifestThrottled(Exception):
+    pass
 
 
 def _bundle_consistent(repository: str, *, retry_deadline: float) -> tuple[bool, str]:
@@ -22,14 +27,20 @@ def _bundle_consistent(repository: str, *, retry_deadline: float) -> tuple[bool,
     if not meta:
         return False, "bundle manifest asset missing"
     raw = subprocess.run(
-        ["gh", "api", "-H", "Accept: application/octet-stream",
+        ["gh", "api", "--include", "-H", "Accept: application/octet-stream",
          f"repos/{repository}/releases/assets/{meta['id']}"],
         capture_output=True, timeout=60)
+    # latin-1 preserves every response byte for the manifest digest.
+    status, headers, body = _split_http_response(raw.stdout.decode("latin-1"))
     if raw.returncode:
-        return False, "bundle manifest unreadable"
-    if meta.get("digest") != "sha256:" + hashlib.sha256(raw.stdout).hexdigest():
+        delay = _rate_limit_delay(status, headers, raw.stderr.decode("utf-8", "replace") + body)
+        if delay is None or time.monotonic() + delay >= retry_deadline:
+            return False, "bundle manifest unreadable"
+        raise _ManifestThrottled(delay)
+    payload = body.encode("latin-1")
+    if meta.get("digest") != "sha256:" + hashlib.sha256(payload).hexdigest():
         return False, "bundle manifest digest mismatch"
-    files = json.loads(raw.stdout).get("files")
+    files = json.loads(payload).get("files")
     items = files.items() if isinstance(files, dict) else [(f.get("name"), f) for f in files or []]
     checked = 0
     for name, info in items:
@@ -65,7 +76,20 @@ def release_orphan(repository: str) -> str:
     tag = _api(repository, f"git/tags/{sha}", retry_deadline=deadline) if sha else {}
     if tag.get("message") != f"owner={owner}":
         return "lock held by another run; untouched"
-    ok, detail = _bundle_consistent(repository, retry_deadline=deadline)
+    while True:
+        try:
+            ok, detail = _bundle_consistent(repository, retry_deadline=deadline)
+            break
+        except _ManifestThrottled as exc:
+            delay = exc.args[0]
+            print(f"Manifest rate limit; waiting {delay}s", flush=True)
+            time.sleep(delay)
+            current = _remote_lock(repository, retry_deadline=deadline)
+            if not current or current.get("object", {}).get("sha") != sha:
+                raise RuntimeError("CDB lock changed during manifest retry")
+            if time.monotonic() >= deadline:
+                raise RuntimeError("CDB recovery deadline exceeded")
+            # Restart from release metadata, never mix generations.
     if not ok:
         raise RuntimeError("Orphaned own CDB lock kept: bundle inconsistent (" + detail + ")")
     current = _remote_lock(repository, retry_deadline=deadline)
