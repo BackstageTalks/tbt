@@ -18,5 +18,12 @@ disable all other settings until the new API is deployed.
 Unchanged: model, probability, odds, 3 % gap, depth, surface, competitions,
 TOP, LOCKS, KPI, issued picks, CDB, provider requests.
 
+Tests on 35074c29 (Python 3.11, PYTHONPATH=api:scripts):
+- `pytest tests --ignore=tests/legacy -n 2`: 8388 passed, 4 skipped, 1 failed.
+  The failure was test_cdb_dedup_restore_write.py, not touched here. Alone it
+  passed 34 of 34 in three runs. Cause of the single failure not established.
+- GitHub CI `checks` passed on the same commit.
+- Not verified: effect in production. Needs a natural refresh after deployment.
+
 Risk: weaker VALUE picks without serve and return data can qualify.
 Rollback: revert this PR. The saved Admin value was not deleted.
