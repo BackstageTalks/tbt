@@ -1237,11 +1237,11 @@ body#blinqPremium .site-header .mobile-icon-nav .comparator-access-lock{
   border:1px solid rgba(239,195,90,.8)!important;border-radius:4px!important;
   box-shadow:0 0 0 1px #061712!important;opacity:1!important;
 }
-body#blinqPremium .site-header .reference-navigation a.comparator-nav-locked > .comparator-access-lock,
+body#blinqPremium .site-header .reference-navigation a:is(.comparator-nav-locked,.is-tt-locked) > .comparator-access-lock,
 body#blinqPremium .site-header .mobile-icon-nav a.comparator-nav-locked > .comparator-access-lock{
   display:grid!important;
 }
-body#blinqPremium .site-header .reference-navigation[data-icon-navigation="1"] a.nav-icon-link.nav-icon-compare > .comparator-access-lock > svg,
+body#blinqPremium .site-header .reference-navigation[data-icon-navigation="1"] a.nav-icon-link:is(.nav-icon-compare,#ttNavLink) > .comparator-access-lock > svg,
 body#blinqPremium .site-header .mobile-icon-nav a.mobile-icon-link[data-route="compare"] > .comparator-access-lock > svg{
   display:block!important;width:12px!important;height:12px!important;
   min-width:12px!important;min-height:12px!important;max-width:12px!important;max-height:12px!important;

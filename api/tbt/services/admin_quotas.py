@@ -383,7 +383,8 @@ def report(now):
             if reset and now >= reset:
                 left = used = None
         elif pool == "pulse":
-            policy = ("Jeden kľúč · 500 volaní mesačne zdarma · najviac 12 na zber, 480 mesačne · "
+            policy = ("Jeden kľúč na stávkovú a spoločná záloha pre výpadok · tvrdý stop 500 volaní mesačne na kľúč · "
+                      "zobrazený je najvyťaženejší kľúč · "
                       "čerpanie počíta BlinQ, poskytovateľ mesačný zostatok neposiela")
         elif pool == "prop":
             policy = f"Predvolená rezerva LIVE · {MIN_PROVIDER_REMAINING}"

@@ -1123,6 +1123,13 @@ def _publish_predictions(
     # Historical ledger, snapshots and REAL betting ROI stay untouched.
     feed, indicative_audit = annotate_feed_indicative_odds(feed)
     feed["indicative_odds_audit"] = indicative_audit
+    try:  # Coloured dots: which Slovak bookmakers list the pick. Display only, no provider call.
+        from pulse_sk_offer import mark_books
+        from tennis_state import State
+        print(json.dumps({"sk_marks": mark_books(feed, prior_feed, State("pulse-sk").data.get("offer") or {},
+                                                 datetime.now(timezone.utc))}), flush=True)
+    except Exception as exc:
+        print(json.dumps({"sk_marks": "unavailable:" + type(exc).__name__}), flush=True)
     write_json(store.directory / "ledger.json", records)
     write_json(store.directory / "feed.json", feed)
     write_json(store.directory / "daily_offer_snapshot.json", snapshot)

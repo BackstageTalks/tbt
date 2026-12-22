@@ -15,6 +15,17 @@ def test_rules():
     assert card_rule(UI, "results", "admin") == "hidden" and card_rule(None, "daily", "rookie") == "all"
 
 
+def test_one_level_opens_the_whole_page():
+    hub = {"tabs": {"daily": {"plans": {"rookie": "hidden", "legend": 3}}}, "min_plan": "elite"}
+    validate_cards(hub)
+    ui = {"dashboard": {"tt_hub": hub}}
+    assert [card_rule(ui, "daily", p) for p in ("rookie", "pro", "elite", "legend", "goat", "admin", "expired")] == [
+        "hidden", "locked", "all", 3, "all", "all", "locked"]
+    assert [card_rule(ui, "results", p) for p in ("pro", "elite")] == ["locked", "all"]
+    with pytest.raises(ValueError):
+        validate_cards({**hub, "min_plan": "gold"})
+
+
 def test_offer_never_sends_locked_rows():
     assert limited(BOARD, "all") is BOARD
     assert limited(BOARD, 1) == {**BOARD, "items": [{"rank": 1}], "locked": 2}

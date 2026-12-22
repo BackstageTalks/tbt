@@ -65,6 +65,7 @@ def main():
             assert '0.80u' not in page.locator('#dailyHubBody').inner_text().lower()
             assert page.locator('[data-tt-rank] .is-added:visible').all_text_contents() == ['DOPLNENÉ'] * 2
             assert page.locator('[data-tt-rank="5"] .tt-book-dot').count() == 3
+            assert page.locator('[data-tt-rank="5"] .hub-number-stack strong').evaluate("n=>n.lastChild.classList.contains('sk-marks')")
             assert '~1.75' in page.locator('[data-tt-rank="5"]').inner_text() and '~' not in page.locator('[data-tt-rank="1"]').inner_text()
             assert page.locator('[data-tt-rank="5"] .hub-number-stack strong').evaluate("n=>{const r=document.createRange();r.selectNodeContents(n);const a=r.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.left>=b.left&&a.right<=b.right}"), width
             assert 'priem' not in page.locator('#dailyHubBody').inner_text().lower()
@@ -163,6 +164,23 @@ def main():
                 'sets': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}, 'points': {'enabled': True, 'label': '', 'plans': {'elite': 'hidden'}},
                 'results': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}}
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+
+            # One setting opens TT from a level up; below it the cards, results and the icon are locked.
+            page.evaluate("()=>{countTest.state.adminTab='ttpage';document.querySelector('#routePanel').innerHTML=countTest.renderAdminRoute();countTest.wireAdmin();}")
+            page.locator('#adminTTMinPlan').select_option('legend')
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.min_plan") == 'legend'
+            assert 'Gold' in page.locator('.admin-tt-page small').inner_text()
+            assert page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=elite]').is_disabled()
+            assert page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=legend]').is_enabled()
+            shot('admin-level')
+            page.evaluate("""()=>{countTest.state.feed.account={status:'active',plan:'elite'};window.openBoard=BlinqAuth.ttBoard;
+              BlinqAuth.ttBoard=async()=>{const b=await openBoard();return {...b,items:[],locked:b.items.length};};
+              const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
+            page.wait_for_function("document.querySelectorAll('#dailyHubBody .hub-row-locked').length>0&&!document.querySelector('[data-tt-rank]')")
+            page.wait_for_function("document.querySelector('#ttNavLink').classList.contains('is-tt-locked')")
+            assert page.locator('#ttNavLink .comparator-access-lock').is_visible() == page.locator('#ttNavLink').is_visible()
+            shot('page-locked')
+            page.evaluate("()=>{BlinqAuth.ttBoard=openBoard;delete countTest.state.ui.dashboard.tt_hub.min_plan;}")
 
             # A member sees two of five rows, three locks and no results.
             page.evaluate("""()=>{countTest.state.feed.account={status:'active',plan:'elite'};const all=BlinqAuth.ttBoard;
