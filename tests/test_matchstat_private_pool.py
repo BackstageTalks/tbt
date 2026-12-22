@@ -52,8 +52,14 @@ def test_cache_pinned_by_raw_assets(tmp_path, monkeypatch):
     del files[B]
     pool.restore(files, cache, tmp_path / "single")
     assert not (tmp_path / "single" / B).exists()
-    with pytest.raises(RuntimeError, match="digest mismatch"):
-        pool.restore(files, dict(cache, digest="bad"), tmp_path / "tampered")
+    def cold(*args):
+        if args[0] == "api":
+            return '{"resources":{"core":{"remaining":5000}}}'
+        assert args[-2:] == ("-p", A)
+        (tmp_path / "tampered" / A).write_bytes(b"new")
+    monkeypatch.setattr(pool, "gh", cold)
+    pool.restore(files, dict(cache, digest="bad"), tmp_path / "tampered")
+    assert (tmp_path / "tampered" / A).read_bytes() == b"new"
 
 
 def test_low_budget_stops_before_file_requests(tmp_path, monkeypatch):
@@ -98,3 +104,17 @@ def test_full_incident_scale_cache_uses_one_asset_get(tmp_path, monkeypatch):
     pool.restore(*pool.inventory([dict(tag_name=TAG, assets=assets)]), tmp_path / "out")
     assert len(calls) == 1
     assert len(list((tmp_path / "out").iterdir())) == 2004
+
+
+def test_concurrent_budget_drain_blocks_next_batch(tmp_path, monkeypatch):
+    remaining = iter([5000, 100])
+    downloads = []
+    def gh(*args):
+        if args[0] == "api":
+            return json.dumps({"resources": {"core": {"remaining": next(remaining)}}})
+        downloads.append(args.count("-p"))
+    monkeypatch.setattr(pool, "gh", gh)
+    files = {f"past-wta-{i}-2026.json": (TAG, meta(A, b"x")) for i in range(101)}
+    with pytest.raises(RuntimeError, match="headroom"):
+        pool.restore(files, None, tmp_path)
+    assert downloads == [100]
