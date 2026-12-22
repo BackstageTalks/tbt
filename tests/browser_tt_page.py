@@ -145,8 +145,19 @@ def main():
             page.locator('[data-admin-tt-card=sets][data-admin-tt-plan=elite]').select_option('locked')
             page.locator('[data-admin-tt-card=points][data-admin-tt-plan=elite]').select_option('hidden')
             page.locator('[data-admin-tt-card=results][data-admin-tt-plan=elite]').select_option('locked')
-            page.locator('[data-admin-tt=kpi]').select_option('7')
-            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.kpi_days") == '7'
+            headings = page.locator('.admin-nav-groupname').all_text_contents()
+            assert 'Stolný tenis' in headings, headings
+            page.evaluate("()=>{countTest.state.adminTab='ttkpi';document.querySelector('#routePanel').innerHTML=countTest.renderAdminRoute();countTest.wireAdmin();}")
+            page.wait_for_function("document.querySelector('[data-admin-tt-slot=\"1\"] .admin-dashboard-slot-preview strong')?.textContent==='50.0%'")
+            page.locator('[data-admin-tt=kpi-metric][data-admin-tt-index="2"]').select_option('units')
+            page.locator('[data-admin-tt=kpi-period][data-admin-tt-index="1"]').select_option('7')
+            page.locator('[data-admin-tt=kpi-period][data-admin-tt-index="3"]').select_option('auto')
+            page.locator('[data-admin-tt=kpi-caption][data-admin-tt-index="3"]').uncheck()
+            shot('kpi')
+            page.locator('[data-admin-tt=kpi-fourth]').uncheck()
+            hub = page.evaluate("countTest.state.ui.dashboard.tt_hub")
+            assert hub['kpi_cards'] == [{'metric': 'today_picks', 'period': 'today'}, {'metric': 'success', 'period': '7'}, {'metric': 'units', 'period': '30'}, {'metric': 'roi', 'period': 'auto'}]
+            assert hub['kpi_captions'] == [True, True, True, False] and hub['fourth_card'] is False
             assert page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs") == {
                 'daily': {'enabled': True, 'label': 'TOP 2', 'plans': {'elite': 2}}, 'handicap': {'enabled': False, 'label': '', 'plans': {}},
                 'sets': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}, 'points': {'enabled': True, 'label': '', 'plans': {'elite': 'hidden'}},
@@ -167,6 +178,7 @@ def main():
             page.evaluate("""()=>{countTest.state.ui.dashboard.tt_hub.tabs.results.plans.elite='all';const all=BlinqAuth.ttResults;
               BlinqAuth.ttResults=async()=>({...await all(),hours:24});const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
             page.wait_for_function("/· Dnes/.test(document.querySelector('#dashboardKpis').textContent)")
+            assert page.locator('#dashboardKpis .dashboard-kpi').count() == 3 and 'YIELD' in page.locator('#dashboardKpis').inner_text()
             page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs.results.plans.elite='locked'")
             page.evaluate("countTest.setRoute('resultstt')")
             assert not page.locator('[data-tt-result]').count() and 'členstva' in page.locator('#routePanel').inner_text()

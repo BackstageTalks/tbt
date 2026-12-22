@@ -12118,7 +12118,6 @@ body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub 
 /* Admin: table tennis page cards */
 body#blinqPremium .admin-tt-list{display:grid;gap:10px;margin-top:14px}
 body#blinqPremium .admin-tt-row{display:grid;grid-template-columns:minmax(110px,1.1fr) auto minmax(120px,1.2fr) repeat(5,minmax(92px,1fr));gap:10px;align-items:end;padding:12px 14px;border:1px solid #1d4438;border-radius:12px;background:#061a17}
-body#blinqPremium .admin-tt-kpi{grid-template-columns:minmax(160px,1fr) minmax(160px,240px);justify-content:start;margin-top:14px}
 body#blinqPremium .admin-tt-row.is-off{opacity:.62}
 body#blinqPremium .admin-tt-row>*{min-width:0}
 body#blinqPremium .admin-tt-row label:not(.admin-switch-compact){display:grid;gap:5px}
