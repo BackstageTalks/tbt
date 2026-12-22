@@ -11,7 +11,7 @@ from hashlib import sha256
 import time
 
 from .offer_push import TABLE, HEX_DIGEST, _get, _record_result, _try_create, _utc
-from .tt_board import TZ
+from .tt_board import TZ, betting_day
 
 PARTITION = "tt"
 MAX_SECONDS = 12
@@ -42,7 +42,7 @@ def payload(day, row):
 def drain(table, board, *, now, recipients, recheck, send, clock=None):
     clock = clock or (lambda: datetime.now(timezone.utc))
     day, rows = board.get("day"), due(board, now)
-    if day != now.astimezone(TZ).date().isoformat() or not rows:
+    if day != betting_day(now).isoformat() or not rows:
         return {"attempts": 0}
     counts, deadline = Counter(attempts=0, accepted=0, ambiguous=0), time.monotonic() + MAX_SECONDS
     access = {}
