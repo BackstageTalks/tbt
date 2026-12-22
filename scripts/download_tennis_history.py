@@ -37,6 +37,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 from release_store import ReleaseStore
 from date_window import history_window
 from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
+from history_backfill import PROBE_DAYS, LegacyTwinFilter, next_block, split_years
 from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
 from audit_statistics_inventory import _quality_ready, statistics_value_change
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
@@ -132,7 +133,8 @@ def _merge_completed_rows(matches, completed_rows, provider_years, quarantine=No
     return affected_years
 
 
-def download_days(provider, matches, progress, start, end, checkpoint, quarantine=None):
+def download_days(provider, matches, progress, start, end, checkpoint, quarantine=None,
+                  *, accept=None, keep_going=None):
     """Newest first. Mark a day complete only after BOTH tours succeed."""
     done = set(progress.get("completed_days", []))
     current = list(matches.values()) if isinstance(matches, dict) else list(matches)
@@ -178,6 +180,8 @@ def download_days(provider, matches, progress, start, end, checkpoint, quarantin
                     quarantine.extend(provider_events)
                     provider_events.clear()
             completed_rows = [match for match in rows if match.is_completed]
+            if accept is not None:
+                completed_rows = accept(completed_rows)
             affected_years = set()
             if completed_rows:
                 affected_years = _merge_completed_rows(
@@ -189,6 +193,8 @@ def download_days(provider, matches, progress, start, end, checkpoint, quarantin
             checkpoint(affected_years, count % 7 == 0)
             print(json.dumps({"completed_day": day.isoformat(), "rows": len(rows),
                               "requests": provider.request_count}), flush=True)
+            if keep_going is not None and not keep_going(count, len(matches)):
+                return
         day -= timedelta(days=1)
 
 
@@ -893,8 +899,10 @@ def main():
     pending_years = set()
     pending_removals = set()
 
+    progress_pending = [False]  # Backfilled days without a match still count as collected.
+
     def checkpoint(years, publish=False):
-        if auto and not (years or pending_years or pending_removals):
+        if auto and not (years or pending_years or pending_removals or progress_pending[0]):
             return
         pending_years.update(years)
         for year in sorted(years):
@@ -932,6 +940,7 @@ def main():
                 store.upload_bundle(bundle)
             pending_years.clear()
             pending_removals.clear()
+            progress_pending[0] = False
 
     if hourly_phase in {"primary", "fallback"} and os.getenv("BLINQ_API_AUTOFILL_STOP_AT_UTC"):
         from historical_statistics_cohorts import deadline
@@ -1284,6 +1293,42 @@ def main():
                     }, sort_keys=True), flush=True)
                     break
             checkpoint(changed, True)
+            if auto:
+                # Reached only when no quota or provider error ended the queue.
+                report["eligible_queue_empty"] = int(not itf_denied)
+                block = next_block(progress["completed_days"])
+                # Night only: the daytime writer lock belongs to predictions.
+                if (block and not itf_denied
+                        and provider_history_phase(datetime.now(timezone.utc)) == "night"):
+                    near, rest = split_years(matches, block)
+                    twins = LegacyTwinFilter(near, elsewhere=rest, provider_id=_provider_event_id)
+                    near_before = len(near)
+                    before, days_before = len(matches), len(progress["completed_days"])
+                    calls_before = provider.request_count
+
+                    def save_days(years, publish):
+                        progress_pending[0] = True
+                        matches[:] = rest + near
+                        checkpoint(years, publish)
+
+                    try:
+                        download_days(
+                            provider, near, progress, *block, save_days, provider_quarantine,
+                            accept=twins,
+                            keep_going=lambda days, total: days < PROBE_DAYS or total > near_before)
+                    except RequestBudgetExceeded:
+                        raise
+                    except ProviderError as exc:
+                        # The day stays open; verified statistics must still be read back.
+                        report["backfill_provider_error"] = 1
+                        print(json.dumps({"backfill_stopped": type(exc).__name__}), flush=True)
+                    finally:
+                        report["backfill_days"] = len(progress["completed_days"]) - days_before
+                        report["backfill_new_matches"] = len(matches) - before
+                        report["backfill_legacy_twins_skipped"] = twins.skipped
+                        report["backfill_known_events_skipped"] = twins.known_skipped
+                        report["backfill_requests"] = provider.request_count - calls_before
+                    checkpoint(set(), True)
     except RequestBudgetExceeded as exc:
         budget_stop_reason = _record_budget_stop(report, exc)
         if auto:
