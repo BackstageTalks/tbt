@@ -1,7 +1,9 @@
 """Both collectors must invoke the same guarded archive-only import."""
 import json
+import os
 from pathlib import Path
 import subprocess
+from textwrap import dedent
 
 import pytest
 
@@ -27,9 +29,8 @@ def test_history_gate(workflow):
     assert "!cancelled() && inputs.check_only == false" in job
     assert "needs.collect.outputs.apish_ready == 'true'" in job
     assert "uses: ./.github/workflows/apish-cdb-import.yml" in job
-    if workflow == "tennis-nightly":
-        assert "needs: [collect, raptor-import]" in job
-        assert text.index("apish_ready=$ash") < text.index("Check TDA independently")
+    assert "needs: collect" in job
+    assert "RAPIDAPI_KEY" not in text and "raptor-" not in text
 
 
 def test_guarded_archive_import():
@@ -40,3 +41,41 @@ def test_guarded_archive_import():
     assert IMPORT.index("matchstat_mode=dry-run") < IMPORT.index('matchstat_dry_run="$dry_id"')
     assert "import_cdb_staged_stats.py" not in IMPORT
     assert "cdb-staged-stats-import.yml" in IMPORT
+
+
+def test_empty_batch_never_releases_or_dispatches(tmp_path):
+    build = dedent(IMPORT.split("run: |\n", 1)[1].split("      - name:", 1)[0])
+    env = dict(os.environ, GITHUB_STEP_SUMMARY=str(tmp_path / "summary"), DATA_REPO="private",
+               GITHUB_ENV=str(tmp_path / "env"), GITHUB_RUN_ID="11", GITHUB_RUN_ATTEMPT="1", COLLECTION_RUN="")
+    subprocess.run(["bash", "-c", "gh(){ exit 99; }; python(){ :; };\n" + build],
+                   cwd=tmp_path, env=env, check=True)
+    assert "nothing new" in (tmp_path / "summary").read_text()
+    assert not (tmp_path / "env").exists()
+
+
+def test_failed_dry_run_blocks_write_and_success_binds_run_id(tmp_path):
+    dispatch = dedent(IMPORT.split("run: |\n", 2)[2].split("      - name:", 1)[0])
+    mocks = r"""
+sleep(){ :; }
+gh(){
+  case "$1 $2" in
+    "api repos/test/commits/main") echo abc ;;
+    "workflow run") echo "$*" >> calls ;;
+    "api repos/test/actions/workflows/"*) echo 123 ;;
+    "api repos/test/actions/runs/123") echo "completed $RESULT" ;;
+    *) exit 99 ;;
+  esac
+}
+"""
+    for result in ("failure", "success"):
+        env = dict(os.environ, GITHUB_STEP_SUMMARY=str(tmp_path / "summary"), REPO="test",
+                   GITHUB_SHA="abc", TAG="test", SHA="d" * 64, RESULT=result)
+        (tmp_path / "calls").write_text("")
+        proc = subprocess.run(["bash", "-c", mocks + dispatch], cwd=tmp_path, env=env)
+        calls = (tmp_path / "calls").read_text().splitlines()
+        assert "matchstat_mode=dry-run" in calls[0]
+        if result == "failure":
+            assert proc.returncode != 0 and len(calls) == 1
+        else:
+            assert proc.returncode == 0 and len(calls) == 2
+            assert "matchstat_mode=write -f matchstat_dry_run=123" in calls[1]

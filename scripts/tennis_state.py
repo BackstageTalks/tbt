@@ -107,12 +107,3 @@ class State:
                      for name, item in entries.items() if name == account)
         return manual + sum((row["used"] if row["used"] is not None else row["reserved"]).get(account, 0)
                    for day, row in self.data.get("days", {}).items() if first <= day <= today)
-
-
-def missed(state, today):
-    """True when a job that ran in the last 4 days has no finished report since yesterday."""
-    from datetime import date, timedelta
-    recent, yesterday = ((date.fromisoformat(today) - timedelta(days=n)).isoformat() for n in (4, 1))
-    days = state.data.get("days", {})
-    return (any(d >= recent for d in days)
-            and not any(d >= yesterday and row.get("used") is not None for d, row in days.items()))

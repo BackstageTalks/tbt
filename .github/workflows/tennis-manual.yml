@@ -1,19 +1,12 @@
-name: BlinQ TennisRaptor + API.SH · ručný výber kľúča
+name: BlinQ API.SH · ručný výber kľúča
 on:
   workflow_dispatch:
     inputs:
       account:
-        description: Služba a kľúč (API.SH K a L nemajú nakonfigurovaný zber)
+        description: Kľúč API.SH (K a L nemajú nakonfigurovaný zber)
         required: true
         type: choice
         options:
-          - 'raptor:main'
-          - 'raptor:B'
-          - 'raptor:BT'
-          - 'raptor:D'
-          - 'raptor:K'
-          - 'raptor:L'
-          - 'raptor:M'
           - 'ash:main'
           - 'ash:B'
           - 'ash:BT'
@@ -59,13 +52,6 @@ jobs:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           BLINQ_QUOTA_SAMPLE: '1'
-          RAPIDAPI_KEY: ${{ inputs.account == 'raptor:main' && secrets.RAPIDAPI_KEY || '' }}
-          RAPIDAPI_KEY_B: ${{ inputs.account == 'raptor:B' && secrets.RAPIDAPI_KEY_B || '' }}
-          RAPIDAPI_KEY_BT: ${{ inputs.account == 'raptor:BT' && secrets.RAPIDAPI_KEY_BT || '' }}
-          RAPIDAPI_KEY_D: ${{ inputs.account == 'raptor:D' && secrets.RAPIDAPI_KEY_D || '' }}
-          RAPIDAPI_KEY_K: ${{ inputs.account == 'raptor:K' && secrets.RAPIDAPI_KEY_K || '' }}
-          RAPIDAPI_KEY_L: ${{ inputs.account == 'raptor:L' && secrets.RAPIDAPI_KEY_L || '' }}
-          RAPIDAPI_KEY_M: ${{ inputs.account == 'raptor:M' && secrets.RAPIDAPI_KEY_M || '' }}
           ASH: ${{ inputs.account == 'ash:main' && secrets.ASH || '' }}
           ASH_B: ${{ inputs.account == 'ash:B' && secrets.ASH_B || '' }}
           ASH_BT: ${{ inputs.account == 'ash:BT' && secrets.ASH_BT || '' }}
@@ -75,7 +61,7 @@ jobs:
           set -euo pipefail
           args=(--history .cache/tennis/cdb --manual "$ACCOUNT")
           if [[ "$CHECK_ONLY" != false ]]; then args+=(--check); fi
-          { echo '### Raptor + API.SH'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### API.SH'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
           code=0
           python scripts/tennis_collect.py "${args[@]}" | tee .cache/tennis/collection.json | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
           echo '```' >> "$GITHUB_STEP_SUMMARY"
