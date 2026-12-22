@@ -5721,6 +5721,9 @@ def _notify_added_tt(board):
         if not webpush_config()["enabled"]:
             return
         prefs = _reminder_table(PUSH_TABLE)
+        from tbt.services.entitlements import effective_plan
+        from tbt.services.tt_board import card_rule
+        ui = load_runtime_ui_config()
 
         def recheck(row):
             from tbt.services.auth import firebase_get_user
@@ -5733,6 +5736,8 @@ def _notify_added_tt(board):
                 return None
             account = public_account(user, cfg=settings, profile=_profile_for(user, required=True))
             if str(account.get("status")).lower() not in ("active", "lifetime"):
+                return None
+            if card_rule(ui, "daily", effective_plan(account)) in ("hidden", "locked", 0):
                 return None
             return _clean_subscription(_subscription_from_row(current))
 
@@ -5773,17 +5778,17 @@ def tt_board(req):
         account = public_account(user,cfg=settings,profile=_profile_for(user))
         if str(account.get("status")).lower() not in ("active","lifetime"):
             return response({"items":[]})
+        from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
+        from tbt.services.tt_board import card_rule, limited, results_view
+        plan = effective_plan(account)
+        ui = load_runtime_ui_config()
+        offer = card_rule(ui,"daily",plan)
         if (req.params or {}).get("results")=="1":
-            from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
-            from tbt.services.tt_board import results_view
-            from datetime import datetime as clock, timezone as zone
-            plan = effective_plan(account)
-            ui = load_runtime_ui_config()
             hours = _results_history_hours(ui,plan)
-            if not _results_access_allowed(ui,plan) or hours==0:
+            if not _results_access_allowed(ui,plan) or hours==0 or card_rule(ui,"results",plan)!="all":
                 return response({"error":"results_access_denied"},403)
-            return response(results_view(snapshot(results=True),clock.now(zone.utc),hours))
-        return response(snapshot())
+            return response(results_view(snapshot(results=True),datetime.now(timezone.utc),hours,offer=="all"))
+        return response(limited(snapshot(),offer))
     except Exception:
         logging.warning("TT board unavailable")
         return response({"error":"tt_unavailable"},503)

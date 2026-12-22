@@ -11,6 +11,45 @@ BOOKS = ("Niké SK","Fortuna SK","Tipsport SK")
 MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filters
 
 
+CARDS = ("daily","prime","value","ace","ace_winner","double_faults","doubles","games","sets","see_all","results")
+PLANS = ("rookie","pro","elite","legend","goat")
+
+
+def validate_cards(hub):
+    """Admin settings of the TT page: dashboard.tt_hub.tabs."""
+    tabs = hub.get("tabs") if isinstance(hub,dict) else None
+    if not isinstance(tabs,dict) or set(hub)!={"tabs"} or not set(tabs)<=set(CARDS):
+        raise ValueError("Invalid TT page configuration")
+    for card,row in tabs.items():
+        if (not isinstance(row,dict) or not set(row)<={"enabled","label","plans"}
+                or type(row.get("enabled",True)) is not bool
+                or not isinstance(row.get("label",""),str) or len(row.get("label",""))>24
+                or not isinstance(row.get("plans",{}),dict) or not set(row.get("plans",{}))<=set(PLANS)):
+            raise ValueError(f"Invalid TT card: {card}")
+        for rule in row.get("plans",{}).values():
+            if not (rule in ("all","locked","hidden") if isinstance(rule,str)
+                    else card=="daily" and type(rule) is int and 0<=rule<=MAX_DAILY):
+                raise ValueError(f"Invalid TT card access: {card}")
+
+
+def card_rule(ui,card,plan):
+    """'all', 'locked', 'hidden' or a number of rows. Unset cards are open."""
+    hub = ((ui or {}).get("dashboard") or {}).get("tt_hub") or {}
+    row = (hub.get("tabs") or {}).get(card) or {}
+    if row.get("enabled",True) is False:
+        return "hidden"
+    return "all" if plan=="admin" else (row.get("plans") or {}).get(plan,"all")
+
+
+def limited(board,rule):
+    """Today's offer cut to the rule; the reader learns only how many rows are locked."""
+    if rule=="all":
+        return board
+    items = board.get("items") or []
+    n = rule if type(rule) is int else 0
+    return {**board,"items":items[:n],"locked":0 if rule=="hidden" else len(items[n:])}
+
+
 def valid_books(row):
     """Optional list of every matched bookmaker. The row price is their mean."""
     books = row.get("books")
@@ -78,7 +117,7 @@ def validate_day(board, now):
     return board
 
 
-def results_view(board,now,hours):
+def results_view(board,now,hours,open_rows=True):
     today = now.astimezone(TZ).date()
     cutoff = now-timedelta(hours=hours) if hours is not None else None
     days = dict(board.get("history",{}))
@@ -89,6 +128,8 @@ def results_view(board,now,hours):
         if not 0<=(today-date.fromisoformat(day)).days<90:
             continue
         for r in items:
+            if not open_rows and r["score"] is None and not r.get("excluded"):
+                continue
             if cutoff is None or datetime.fromisoformat(r["start"])>=cutoff:
                 rows.append(r)
     return dict(items=sorted(rows,key=lambda r:r["start"],reverse=True),

@@ -1513,6 +1513,9 @@ def validate_ui_config(payload: object) -> dict:
     for plan_id in ("trial", "rookie", "pro", "elite", "legend", "goat"):
         if str(results_windows.get(plan_id) or "").lower() not in allowed_result_windows:
             raise ValueError(f"Invalid results history window for {plan_id}")
+    if "tt_hub" in dashboard:
+        from .tt_board import validate_cards
+        validate_cards(dashboard["tt_hub"])
     daily_hub = dashboard.get("daily_hub") or {}
     if not isinstance(daily_hub, dict) or not isinstance(daily_hub.get("enabled"), bool):
         raise ValueError("Invalid Daily Picks hub configuration")
