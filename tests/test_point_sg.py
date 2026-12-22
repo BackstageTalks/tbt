@@ -74,3 +74,46 @@ def test_no_mutation_and_rolling_comparison(monkeypatch):
     point = next(r for r in grouped if (r["model"],r["level"],r["market"])==("point","ATP","games"))
     assert point["push"]==1 and point["yield"]==0 and point["hit"] is None
     assert point["per_day"]==pytest.approx(1/90)
+
+
+@pytest.mark.parametrize("market,line,direction", [("sets", 2.5, "under"), ("games", 20.5, "over")])
+def test_slovak_shadow_requires_same_private_market_pair(market, line, direction):
+    from pulse_sk_offer import compact, price_totals, shadow_totals
+    card, row, primary = inputs(market)
+    raw = {"eventId": "external", "home": "A", "away": "B", "startTime": START,
+           "updatedAt": NOW.isoformat(), "markets": [{
+               "canonicalMarket": "TOTAL_" + market.upper(), "period": "FULL_TIME",
+               "isActive": True, "marketId": "contract",
+               "selections": [{"canonicalOutcome": side, "line": line, "odds": price, "isActive": True}
+                              for side, price in (("OVER", 1.8), ("UNDER", 1.9))]}]}
+    event, = compact("nike-sk", [raw], NOW)
+    linked = {"1": [(event, {0: 0, 1: 1})]}
+    row.update(selection_id=f"{market}:{direction}", reference_projection=line,
+               projection=line + (1 if direction == "over" else -0.5), projection_direction=direction)
+    (priced,), _ = price_totals([row], linked, NOW)
+    before = deepcopy(priced)
+    original = {"1": {market: {"bookmaker": "Other", "payload": primary}}}
+    def staged(links):
+        return json.loads(json.dumps(shadow_totals([priced], links, original)))["1"][market]
+    proof = staged(linked)
+    result = sg.freeze(card, priced, primary, proof, .6, NOW)
+    assert result["source"] == "pulse_sk" and result["bookmaker"] == "Niké"
+    assert result["current"]["side"] == direction
+    assert {q["side"]: q["odds"] for q in result["board"]} == {"over": 1.8, "under": 1.9}
+    assert priced == before and "pulse_sk" not in original["1"][market]
+    assert sg.freeze(card, priced, primary, staged({}), .6, NOW) is None
+    for field in ("odds_bookmaker", "odds_provider_event_id", "odds_market_id", "captured_at",
+                  "provider_id", "odds_scheduled_at", "reference_projection", "selection_id"):
+        assert sg.freeze(card, dict(priced, **{field: None}), primary, proof, .6, NOW) is None
+    assert sg.freeze(card, dict(priced, odds=priced["odds"]+.0001), primary, proof, .6, NOW) is None
+    for other in ({"under": None}, {"over": float("nan")}, {"line": line+1},
+                  {"market_id": "wrong"}, {"conflict": True}):
+        broken = deepcopy(linked)
+        broken["1"][0][0][market][0].update(other)
+        assert sg.freeze(card, priced, primary, staged(broken), .6, NOW) is None
+    split = deepcopy(linked)
+    lines = split["1"][0][0][market]
+    lines.append(dict(lines[0], market_id="other"))
+    del lines[0]["over"]
+    del lines[1]["under"]
+    assert sg.freeze(card, priced, primary, staged(split), .6, NOW) is None

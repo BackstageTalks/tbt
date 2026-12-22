@@ -61,12 +61,12 @@ def test_freeze_distinguishes_unpriced_sk_and_other_rejections():
     base = {"event_id": "private", "market": "sets", "player1": {"id": "a"},
             "player2": {"id": "b"}, "scheduled_at": card["scheduled_at"],
             "captured_at": now.isoformat(), "odds": 1.8, "price_status": "priced_projection"}
-    rows = [dict(base, odds=None), dict(base, odds_source="pulse_sk"),
+    rows = [dict(base, odds=None), dict(base, odds_source="pulse_sk", provider_id=5), dict(base, odds_source="unknown"),
             dict(base, odds_source="rapidapi", provider_id=2)]
     counts = _freeze_sg({"key": card}, (rows, rows, {}, {}, {"sets": .6}), now)
     assert counts["sets"]["unpriced"] == 1
     assert counts["sets"]["unsupported_source"] == 1
-    assert counts["sets"]["contract_rejected"] == 1
+    assert counts["sets"]["contract_rejected"] == 2
     assert counts["sets"]["prepared"] == 0
     assert "sg_shadow" not in card
 
