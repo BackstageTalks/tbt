@@ -51,6 +51,11 @@ def stage(upcoming, predictions, history, sg, weather, digest):
               [r for r in fresh if r.get("event_id") in events],
               {k: v for k, v in primary.items() if k in events},
               {k: v for k, v in alternatives.items() if k in events}, floors)
+        print("BLINQ_SG_HANDOFF " + json.dumps({
+            m: {"offered": sum(row.get("market") == m for row in offer),
+                "matched_event": sum(row.get("market") == m for row in sg[0])}
+            for m in ("sets", "games")
+        }))
     header = {"fixtures": [m.to_storage_dict() for m in fixtures],
               "predictions": rows,
               "sg": sg, "weather": weather, "digest": digest}
