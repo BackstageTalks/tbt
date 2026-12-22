@@ -351,7 +351,12 @@ class ReleaseStore:
                 dir=self.directory, delete=False,
             ) as handle:
                 temporary = Path(handle.name)
-                result = subprocess.run(command, stdout=handle, stderr=subprocess.PIPE)
+                try:
+                    # AUD-10: a hung download must not block the run forever.
+                    result = subprocess.run(command, stdout=handle, stderr=subprocess.PIPE,
+                                            timeout=_GH_TIMEOUT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    result = subprocess.CompletedProcess(command, 124, None, b"gh operation timed out")
             if not result.returncode:
                 break
             # Same bounded patience as _run_gh: outages and explicit rate limits only.

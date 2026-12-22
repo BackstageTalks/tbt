@@ -45,6 +45,11 @@ def github(monkeypatch, tmp_path):
             return done()
         path = next(a for a in args if a.startswith("repos/"))
         if "/releases/assets/" in path:
+            assert kwargs["timeout"] == release_store._GH_TIMEOUT_SECONDS
+            if errors and errors[0] is None:
+                errors.pop(0)
+                stdout.write(b"partial")
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"])
             if errors:
                 return subprocess.CompletedProcess(command, 1, None, errors.pop(0))
             stdout.write(files[names[int(path.rsplit("/", 1)[1]) - 1]])
@@ -69,7 +74,7 @@ def test_full_read_needs_one_request_per_file(github, tmp_path):
     assert len(calls) <= len(files) + 8
 
 
-@pytest.mark.parametrize("message, survives", [(b"gh: HTTP 502", True), (b"gh: API rate limit exceeded (HTTP 403)", True),
+@pytest.mark.parametrize("message, survives", [(None, True), (b"gh: HTTP 502", True), (b"gh: API rate limit exceeded (HTTP 403)", True),
                                                (b"gh: Not Found (HTTP 404)", False)])
 def test_read_by_id_keeps_the_same_patience(github, tmp_path, message, survives):
     files, _, errors = github
