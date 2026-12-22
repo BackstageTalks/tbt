@@ -21,7 +21,8 @@ def main():
             page.evaluate("""() => {BlinqAuth.ttBoard=async()=>({items:Array.from({length:5},(_,i)=>({
                 players:['Adam Novák','Karol Malý'],side:i%2,start:new Date(Date.now()+3600000).toISOString(),
                 observed:new Date().toISOString(),book:['Niké SK','Fortuna SK','Tipsport SK'][i%3],
-                price:1.55+i/20,rank:i+1,probability:.68-i/100}))})}""")
+                price:1.55+i/20,rank:i+1,probability:.68-i/100,...(i<3?{}:{added:true}),
+                ...(i===4?{books:[{book:'Fortuna SK',price:1.70},{book:'Niké SK',price:1.80}]}:{})}))})}""")
             hub=page.locator('#dailyHub')
             folder=os.getenv('BLINQ_SHOTS')
             if folder and os.getenv('TT_BEFORE'):
@@ -33,6 +34,9 @@ def main():
             assert page.locator('[data-tt-rank] .hub-pick small').all_text_contents()==['TT']*5
             assert 'TEST' not in page.locator('#dailyHubBody').inner_text().upper()
             assert 'Niké' not in hub.inner_html()
+            assert page.locator('[data-tt-rank] .is-added:visible').all_text_contents()==['DOPLNENÉ']*2
+            assert [page.locator(f'[data-tt-rank="{r}"] .tt-book-dot').count() for r in (1,5)]==[1,2]
+            assert '1.75' in page.locator('[data-tt-rank="5"]').inner_text()
             page.locator('[data-tt-detail="1"]').first.click(timeout=2000)
             assert 'Niké' not in page.locator('dialog[open]').inner_html()
             page.keyboard.press('Escape')
