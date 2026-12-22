@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable
 
+from .current_rank_snapshots import extend_history, snapshot_rows
 from .player_identity import load_crosswalk
 
 logger = logging.getLogger(__name__)
@@ -340,6 +341,20 @@ class WTARankHistory:
         if crosswalk_path:
             mapping.update(load_crosswalk(crosswalk_path))
         return cls(rows, canonical_to_sackmann=mapping)
+
+    def extend_with_current(self, snapshots: object) -> int:
+        """Continue after the pinned archive with dated current ranking lists."""
+        rows = []
+        for row in snapshot_rows(snapshots, "wta", _norm_name):
+            sackmann_id = self._canonical_to_sackmann.get(row["player_id"])
+            if sackmann_id:
+                rows.append((f"id:{sackmann_id}", row))
+            if row["name_is_unique"]:
+                rows.append((f"name:{_norm_name(row['name'])}", row))
+        return extend_history(self, rows)
+
+    def latest_date(self):
+        return max((days[-1] for days in self._dates.values() if days), default=None)
 
     def _lookup_key(self, player_id: object, player_name: object) -> str:
         canonical_id = str(player_id or "").strip()

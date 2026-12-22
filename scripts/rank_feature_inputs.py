@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tarfile
+from datetime import datetime, timezone
 from typing import Iterable
 
 from release_store import ReleaseStore, gh
@@ -294,6 +295,23 @@ def load_rank_feature_inputs(
         supplement_csvs=(wta_supplement,),
     )
 
+    # The pinned archives end on a fixed date. Continue them with the dated
+    # weekly copies of the provider list; older dates are never rewritten.
+    snapshots = json.loads(profile_path.read_text(encoding="utf-8")).get("ranking_snapshots")
+    current = {}
+    if snapshots:
+        today = datetime.now(timezone.utc).date()
+        for tour, history in (("atp", atp), ("wta", wta)):
+            archive_end = history.latest_date()
+            added = history.extend_with_current(snapshots)
+            latest = history.latest_date()
+            current[tour] = {
+                "archive_end": archive_end.isoformat() if archive_end else None,
+                "rows_added": added,
+                "latest_date": latest.isoformat() if latest else None,
+                "age_days": (today - latest).days if latest else None,
+            }
+
     report = {
         "schema": 1,
         "status": "verified",
@@ -311,6 +329,7 @@ def load_rank_feature_inputs(
             "source_max_date": supplement_audit.get("source", {}).get("source_max_date"),
             "policy": "extension-only; never overwrites pinned historical snapshots",
         },
+        "current_ranking_lists": current,
         "wta_crosswalk": {
             "canonical_players": crosswalk_report.get("canonical_players"),
             "resolved": crosswalk_report.get("resolved"),
