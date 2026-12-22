@@ -155,6 +155,15 @@ class PropLineClient:
                     raise
                 self.key, self.remaining = self.fallback_keys.pop(0), None
 
+    def _observe(self, response) -> None:
+        """Quota headers for the Admin card of the account in use. Best effort, no extra request."""
+        from ..providers.quota_sample import observe
+        suffix = next((s for s, key in supplemental_keys(os.environ) if key == self.key), None)
+        if suffix is None and self.key == (os.environ.get("PROPL") or "").strip():
+            suffix = ""
+        if suffix is not None:
+            observe("prop" + suffix, response)
+
     def _get_once(self, path: str, params: dict | None = None) -> Any:
         if self.calls >= self.max_calls:
             raise RuntimeError("PropLine local request cap reached")
@@ -169,6 +178,7 @@ class PropLineClient:
         self.calls += 1
         try:
             with urllib.request.urlopen(req, timeout=20) as response:
+                self._observe(response)
                 remaining = response.headers.get("X-Daily-Remaining")
                 if remaining is None:
                     raise RuntimeError("PropLine quota header unavailable")
@@ -177,6 +187,7 @@ class PropLineClient:
                     raise RuntimeError("PropLine quota reserve reached")
                 return json.load(response)
         except urllib.error.HTTPError as exc:
+            self._observe(exc)
             remaining = exc.headers.get("X-Daily-Remaining")
             if remaining is not None:
                 self.remaining = int(remaining)

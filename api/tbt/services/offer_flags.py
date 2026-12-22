@@ -74,7 +74,7 @@ FLAGS: list[dict] = [
      "help": "TOP len ak model neverí o viac než toto ako kurz (napr. 0,15). 0 = vypnuté. Audit 25.11.: nad 0,15 vyhralo 43 %.", "default": 0},
     {"key": "TBT_TOP_EMERGENCY_FILL", "type": "bool", "group": "TOP",
      "label": "TOP: núdzové doplnenie",
-     "help": "Ak ani po doplnení od 1,40 nie je dosť TOP tipov, doplní najlepšie zostávajúce.",
+     "help": "Výnimka: ak je TOP tipov menej než minimum, doplní najlepšie zostávajúce s kurzom od 1,50.",
      "default": False},
     {"key": "TBT_ACES_REAL_LINE_STRICT", "type": "bool", "group": "Esá",
      "label": "Esá: len reálne hranice",

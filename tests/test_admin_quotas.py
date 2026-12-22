@@ -353,3 +353,25 @@ def test_daily_audit_receipt_is_given_only_for_the_stored_content(table, monkeyp
         with pytest.raises(RuntimeError, match="not stored"):
             sender.publish(other)
     assert json.loads(q.read(table, "last-audit")["sample"]) == first
+
+
+def test_propline_client_reports_the_account_in_use(tmp_path, monkeypatch):
+    """The production account had no reading since 15 Dec 2026: its client never reported."""
+    import io
+    from tbt.services import propline_live as live
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("BLINQ_QUOTA_SAMPLE", "1")
+    monkeypatch.setenv("PROPL", "main-key")
+    monkeypatch.setenv("PROPL_M", "m-key")
+
+    class Answer(io.BytesIO):
+        status, headers = 200, {"X-Daily-Limit": "1000", "X-Daily-Remaining": "640"}
+    monkeypatch.setattr(live.urllib.request, "urlopen", lambda *a, **k: Answer(b"[]"))
+    for key, pool in (("main-key", "prop"), ("m-key", "propM")):
+        assert live.PropLineClient(key, max_calls=1).get("/x") == []
+        sample = json.loads((tmp_path / f"quota-{pool}.json").read_text())
+        assert (sample["limit"], sample["left"], sample["status"]) == (1000, 640, 200)
+        q.check_sample(sample, pool)
+    live.PropLineClient("unknown", max_calls=1).get("/x")
+    assert len(list(tmp_path.iterdir())) == 2
+    assert not {"allsports", "live", "predictions"} & q.POOLS.keys()

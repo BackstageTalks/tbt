@@ -12138,3 +12138,15 @@ body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check 
 .tt-book-dot,.sk-marks i{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
 .sk-marks{display:inline-flex;gap:3px;margin-left:5px;vertical-align:middle}
 @media(max-width:900px){.sk-marks{flex-direction:column;gap:2px;margin-left:4px}.sk-marks :is(i,.tt-book-dot){width:5px;height:5px}}
+
+/* Admin: accounts by 20 and collapsed banner devices. */
+body#blinqPremium.blinq-admin .admin-user-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 4px}
+body#blinqPremium.blinq-admin .admin-user-pager[hidden]{display:none}
+body#blinqPremium.blinq-admin .admin-user-pager .btn{min-height:44px}
+body#blinqPremium.blinq-admin .admin-user-pager .btn:disabled{opacity:.4;cursor:default}
+body#blinqPremium.blinq-admin .admin-user-pager span{font-variant-numeric:tabular-nums;color:#a9c5bb;font-size:13px}
+body#blinqPremium.blinq-admin details.admin-banner-device-panel:not([open])>:not(summary){display:none!important}
+body#blinqPremium.blinq-admin summary.admin-banner-device-heading{cursor:pointer;list-style:none;min-height:44px}
+body#blinqPremium.blinq-admin summary.admin-banner-device-heading::-webkit-details-marker{display:none}
+body#blinqPremium.blinq-admin summary.admin-banner-device-heading::after{content:"Rozbaliť +";margin-left:auto;color:#5fe3b0;font-size:12px;font-weight:700;white-space:nowrap}
+body#blinqPremium.blinq-admin details[open]>summary.admin-banner-device-heading::after{content:"Zbaliť −"}
