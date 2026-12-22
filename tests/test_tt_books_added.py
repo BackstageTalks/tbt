@@ -39,3 +39,10 @@ def test_bad_rows_are_rejected(bad):
 def test_daily_limit():
     with pytest.raises(ValueError):
         validate(board(*(row(i) for i in range(1,102))),NOW)
+
+
+def test_lowest_price():
+    low = {**row(),"price":1.40}
+    assert validate(board(low),NOW)
+    with pytest.raises(ValueError):
+        validate(board({**low,"price":1.39}),NOW)

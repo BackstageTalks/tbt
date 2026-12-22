@@ -3732,7 +3732,7 @@
   function ttPrice(p){return (ttBooks(p).length>1?'~':'')+Number(p.price).toFixed(2);}
   function ttDots(p){return '<span class="sk-marks">'+ttBooks(p).map(b=>ttDot(b.book)).join('')+'</span>';}
   function ttOutcome(p){
-    const settled=!p.excluded&&Array.isArray(p.score)&&p.score.length===2&&Math.max(...p.score)===3&&Math.min(...p.score)>=0&&Math.min(...p.score)<3&&Number.isFinite(p.price)&&p.price>=1.5;
+    const settled=!p.excluded&&Array.isArray(p.score)&&p.score.length===2&&Math.max(...p.score)===3&&Math.min(...p.score)>=0&&Math.min(...p.score)<3&&Number.isFinite(p.price)&&p.price>=1.4;
     const won=settled&&p.score[p.side]===3;
     return {kind:p.excluded?'void':!settled?'pending':won?'win':'loss',profit:settled?(won?p.price-1:-1):null};
   }

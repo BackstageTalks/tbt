@@ -146,7 +146,7 @@ def validate_day(board, now):
             or not seen<start or seen>stamp or r["rank"]!=n or r["side"] not in (0,1)
             or not isinstance(r["players"],list) or len(r["players"])!=2
             or not all(isinstance(p,str) and 0<len(p)<=100 for p in r["players"])
-            or not .5<=r["probability"]<=1 or not isfinite(r["price"]) or r["price"]<1.5
+            or not .5<=r["probability"]<=1 or not isfinite(r["price"]) or r["price"]<1.4
             or r["book"] not in BOOKS or not valid_books(r)
             or (r["score"] is not None and sorted(r["score"]) not in ([0,3],[1,3],[2,3]))):
             raise ValueError("row")
