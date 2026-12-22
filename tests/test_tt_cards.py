@@ -1,0 +1,40 @@
+"""Admin access rules of the TT page: validation and the server side cut."""
+import pytest
+from datetime import datetime, timezone
+from tbt.services.tt_board import card_rule, limited, results_view, validate_cards
+
+UI = {"dashboard": {"tt_hub": {"tabs": {
+    "daily": {"enabled": True, "label": "TOP", "plans": {"rookie": 1, "pro": "locked", "elite": "hidden"}},
+    "results": {"enabled": False}}}}}
+BOARD = {"day": "2026-12-22", "items": [{"rank": 1}, {"rank": 2}, {"rank": 3}]}
+
+
+def test_rules():
+    validate_cards(UI["dashboard"]["tt_hub"])
+    assert [card_rule(UI, "daily", p) for p in ("rookie", "pro", "elite", "goat", "admin")] == [1, "locked", "hidden", "all", "all"]
+    assert card_rule(UI, "results", "admin") == "hidden" and card_rule(None, "daily", "rookie") == "all"
+
+
+def test_offer_never_sends_locked_rows():
+    assert limited(BOARD, "all") is BOARD
+    assert limited(BOARD, 1) == {**BOARD, "items": [{"rank": 1}], "locked": 2}
+    assert limited(BOARD, "locked") == {**BOARD, "items": [], "locked": 3}
+    assert limited(BOARD, "hidden") == {**BOARD, "items": [], "locked": 0}
+    assert limited({"items": []}, 0) == {"items": [], "locked": 0}
+
+
+def test_results_do_not_reveal_open_picks_of_a_limited_plan():
+    now = datetime(2026, 12, 22, 12, tzinfo=timezone.utc)
+    row = lambda score, **o: {"start": "2026-12-22T10:00:00+00:00", "score": score, **o}
+    board = {"day": "2026-12-22", "items": [row([3, 1]), row(None), row(None, excluded=True)]}
+    assert len(results_view(board, now, None)["items"]) == 3
+    assert len(results_view(board, now, None, False)["items"]) == 2
+
+
+@pytest.mark.parametrize("hub", [
+    [], {"tabs": {"x": {}}}, {"tabs": {}, "x": 1}, {"tabs": {"daily": {"enabled": 1}}}, {"tabs": {"daily": {"label": "x" * 25}}},
+    {"tabs": {"daily": {"plans": {"rookie": True}}}}, {"tabs": {"daily": {"plans": {"rookie": 101}}}},
+    {"tabs": {"value": {"plans": {"rookie": 3}}}}, {"tabs": {"daily": {"plans": {"rookie": "x"}}}}, {"tabs": {"daily": {"plans": {"vip": "all"}}}}])
+def test_invalid(hub):
+    with pytest.raises(ValueError):
+        validate_cards(hub)
