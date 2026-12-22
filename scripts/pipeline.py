@@ -1512,6 +1512,30 @@ def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, cha
         print(json.dumps({"warning": "point_model_shadow_failed", "error_type": type(exc).__name__}), flush=True)
 
 
+def _sg_counts(rows):
+    return {market: sum(row.get("market") == market for row in rows)
+            for market in ("sets", "games")}
+
+
+def _sg_selection_counts(report, tier, live, shadow):
+    # Only the two known keys and validated counters can enter the public log.
+    def count(market):
+        value = (report.get("candidate_cards") or {}).get(market)
+        return value if type(value) is int and value >= 0 else None
+
+    return {
+        "candidates": {m: count(m) for m in ("sets", "games")},
+        "passed_confidence_before_pause": _sg_counts(tier),
+        "suspended": {m: report.get(m + "_suspended") is True
+                      if type(report.get(m + "_suspended")) is bool else None
+                      for m in ("sets", "games")},
+        "live_before_pricing": _sg_counts(live),
+        "shadow_only_pool": _sg_counts(shadow),
+        "price_rejected": None,
+        "value_rejected": None,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Offline BlinQ training and prediction publication")
     parser.add_argument("mode", choices=["train", "refresh", "current-refresh", "backtest"])
@@ -2713,6 +2737,7 @@ def main():
         # Suspended SETS/GAMES selections are shadow-only: priced with the
         # published cards, then split off before any feed or publication.
         sg_shadow_only = list((sg_report or {}).pop("shadow_only_candidates", []) or [])
+        sg_counts = _sg_selection_counts(sg_report or {}, tier_sg, sg_picks, sg_shadow_only)
         projection_odds_report["discovery"] = projection_discovery_report
         # Aces line-first candidate (PR #1798): virtual Shadow-testing rows only.
         # Reuses already captured Prop-Line offers and the RapidAPI cache
@@ -2953,7 +2978,10 @@ def main():
                     if local is not None:
                         selected_aces.append(local)
             ace_picks = selected_aces
+            before_price = _sg_counts(sg_picks)
             sg_picks = [row for row in sg_picks if publishable_api_price(row)]
+            priced = _sg_counts(sg_picks)
+            sg_counts["price_rejected"] = {m: before_price[m] - priced[m] for m in priced}
             # Value gate: publish SETS/GAMES only where the model sees more than
             # the bookmaker (direction probability x real odds > 1).
             def sg_has_value(row):
@@ -2963,6 +2991,8 @@ def main():
                     return False
             sg_value_dropped = sum(not sg_has_value(row) for row in sg_picks)
             sg_picks = [row for row in sg_picks if sg_has_value(row)]
+            after_value = _sg_counts(sg_picks)
+            sg_counts["value_rejected"] = {m: priced[m] - after_value[m] for m in priced}
             projection_odds_report["sg_value_gate_dropped"] = sg_value_dropped
         # Ten per independent category, sorted by validated projection
         # confidence and evidence, NOT simply by the highest bookmaker price.
@@ -2980,7 +3010,10 @@ def main():
             return [row for _, row in chosen]
 
         ace_picks = priced_first_ten(ace_picks)
+        sg_counts["before_limit"] = _sg_counts(sg_picks)
         sg_picks = priced_first_ten(sg_picks)
+        sg_counts["after_limit"] = _sg_counts(sg_picks)
+        print("BLINQ_SG_SELECTION " + json.dumps(sg_counts))
         projection_odds_report["published_priced_cards"] = {
             metric: sum(
                 row.get("market") == metric
