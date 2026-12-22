@@ -38,3 +38,12 @@ def test_verified_archive_api_can_read_current_betting_day_but_not_future():
     assert '"issued_picks_not_all_settled"' in report
     assert 'post["audience"]="elite"' in report
     assert "outside_07_local_window" not in report
+
+
+def test_telegram_checks_are_paused_by_one_switch():
+    import yaml
+    status = yaml.safe_load((ROOT / ".github/workflows/match-status.yml").read_text())
+    step = next(s for s in status["jobs"]["match-status"]["steps"] if "telegram-results.yml" in s.get("run", ""))
+    parity = yaml.safe_load((ROOT / ".github/workflows/telegram-web-historical-parity.yml").read_text())
+    for condition in (step["if"], parity["jobs"]["audit"]["if"]):
+        assert "vars.BLINQ_TELEGRAM_ACTIVE == 'true'" in condition

@@ -19,7 +19,10 @@ concurrency:
 
 jobs:
   audit:
-    if: github.repository == 'BackstageTalks/tbt'
+    # Paused with the Telegram offer (owner, 22 Dec 2026). A manual run still works.
+    if: >-
+      github.repository == 'BackstageTalks/tbt' &&
+      (github.event_name != 'schedule' || vars.BLINQ_TELEGRAM_ACTIVE == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 22
     env:
