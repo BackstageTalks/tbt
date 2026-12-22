@@ -3725,7 +3725,7 @@
   window.addEventListener('resize',closeTTDetails);
   function ttWindows(){return [1,7,30,90].filter(n=>ttResultsCache?.hours==null||n*24<=ttResultsCache.hours);}
   function ttPeriod(days){
-    const day=ttResultsCache?.day;if(!day)return [];
+    const day=resultsAccessAllowed()?ttResultsCache?.day:'';if(!day)return [];
     const first=new Date(Date.parse(day+'T00:00:00Z')-(days-1)*86400000).toISOString().slice(0,10);
     return ttResultsCache.items.filter(p=>bratislavaBettingDayKey(Date.parse(p.start),0)>=first);
   }
@@ -3740,7 +3740,8 @@
   async function loadTT(){
     if(ttPending||Date.now()<ttUntil)return;
     ttPending=true;
-    const results=resultsAccessAllowed()?BlinqAuth.ttResults().then(data=>{ttResultsCache=data;ttResultsDenied=false;},error=>{ttResultsDenied=error?.status===403;}):Promise.resolve(ttResultsDenied=true);
+    const results=resultsAccessAllowed()?BlinqAuth.ttResults().then(data=>{ttResultsCache=data;ttResultsDenied=false;},error=>{ttResultsDenied=error?.status===403;if(ttResultsDenied)ttResultsCache=null;}):Promise.resolve();
+    if(!resultsAccessAllowed()){ttResultsDenied=true;ttResultsCache=null;}
     try{ttCache=await BlinqAuth.ttBoard();ttUntil=Date.now()+60000;}
     catch{ttCache=null;ttUntil=Date.now()+15000;}
     await results;
@@ -11098,6 +11099,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     $('upgradeDialogClose')?.focus({preventScroll:true});
   }
   function clearPrivateWorkspaceState(){
+    ttCache=null;ttResultsCache=null;ttResultsDenied=false;ttUntil=0;ttNotifyUntil=0;
     document.querySelector('blinq-quotas')?.remove();
     state.adminBracket=null;state.adminBracketError='';state.adminBracketLoading=false;
     // Rendered Results HTML contains private member data; discard on sign-out.

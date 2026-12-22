@@ -87,6 +87,12 @@ def main():
             page.locator('[data-tt-period]').select_option('1')
             assert page.locator('[data-tt-rank]').count() == 3
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+            # Losing results access removes the cached history and its KPIs.
+            page.evaluate("""()=>{const deny=async()=>{const e=new Error('x');e.status=403;throw e;};window.keep=BlinqAuth.ttResults;BlinqAuth.ttResults=deny;
+              const now=Date.now;Date.now=()=>now()+61000;document.querySelector('[data-tt-view=results]').click();}""")
+            page.wait_for_function("!document.querySelector('[data-tt-rank]')&&/členstva/.test(document.querySelector('#dailyHubEmpty').textContent)")
+            assert '%' not in page.locator('#dashboardKpis').inner_text()
+            page.evaluate("BlinqAuth.ttResults=window.keep;document.querySelector('[data-tt-view=offer]').click()")
             page.evaluate("document.querySelector('.reference-navigation [data-route=predictions]').click()")
             assert page.locator('#dashboardHero').is_visible() and not page.locator('[data-tt-rank]').count()
             assert page.evaluate(names) == tabs
