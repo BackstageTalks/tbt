@@ -10649,6 +10649,66 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       feed.entitlements||{},feed.member_result_rules||{}
     ]);
   }
+  let resultsSport='tennis', ttDays=30;
+  function sportSwitcher(){
+    return '<div class="daily-tabs" style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid #22433b" role="group" aria-label="Šport">'+
+      ['tennis','tt'].map(id=>'<button type="button" class="daily-hub-tab'+(resultsSport===id?' active':'')+'" style="padding:12px 20px;color:'+(resultsSport===id?'#52efb6':'#b8cec7')+';border-bottom:2px solid '+(resultsSport===id?'#52efb6':'transparent')+'" data-sport-results="'+id+'" aria-pressed="'+(resultsSport===id)+'">'+(id==='tt'?'TT':lcopy('Tennis','Tenis','Tenis'))+'</button>').join('')+'</div>';
+  }
+  function ttOutcomes(items){
+    const rows=items.map(p=>{
+      const settled=!p.excluded&&Array.isArray(p.score)&&p.score.length===2&&Math.max(...p.score)===3&&Math.min(...p.score)>=0&&Math.min(...p.score)<3&&Number.isFinite(p.price)&&p.price>=1.5;
+      const won=settled&&p.score[p.side]===3;
+      return {...p,won,profit:settled?(won?p.price-1:-1):null};
+    });
+    const bets=rows.filter(p=>p.profit!==null),n=bets.length,wins=bets.filter(p=>p.won).length;
+    const profit=bets.reduce((a,p)=>a+p.profit,0);
+    return {rows,n,wins,profit,hit:n?wins/n:null,roi:n?profit/n:null,avg:n?bets.reduce((a,p)=>a+p.price,0)/n:null,
+      pending:rows.filter(p=>!p.excluded&&p.profit===null).length};
+  }
+  function ttResultRow(p){
+    const kind=p.excluded?'void':p.profit===null?'pending':p.won?'win':'loss';
+    const cls=p.profit===null?'unit-excluded':p.won?'correct':'wrong';
+    const label=({win:'Výhra',loss:'Prehra',pending:'Čaká',void:'Vyradené'})[kind];
+    const color=({'Niké SK':'#ff922b','Fortuna SK':'#ffda35','Tipsport SK':'#459dff'})[p.book]||'#91aba1';
+    const player=i=>'<span class="results-opponent '+(i===p.side?'is-pick':'is-opponent')+'"><strong>'+escapeHtml(p.players[i])+'</strong>'+(i===p.side?'<i class="results-pick-mark">TIP</i>':'')+'</span>';
+    return '<tr class="results-card-row result-'+kind+'"><td class="result-date">'+escapeHtml(fmtResultDate(p.start))+'<small>'+escapeHtml(fmtTime(p.start))+'</small></td>'+
+      '<td class="result-category"><b>TT</b></td><td class="result-tournament">TT Elite Series</td>'+
+      '<td class="result-match"><div class="results-match-player">'+player(0)+'</div><div class="results-match-sub">'+player(1)+'</div></td>'+
+      '<td class="result-prediction"><strong>'+escapeHtml(p.players[p.side])+'</strong></td><td class="result-confidence">'+(100*p.probability).toFixed(1)+' %</td>'+
+      '<td class="result-odds is-quoted"><span style="color:'+color+'">●</span> '+p.price.toFixed(2)+'</td>'+
+      '<td class="result-status"><b class="'+cls+'">'+label+'</b><small style="display:block">'+(p.score?escapeHtml(p.score.join(' : ')):'')+'</small></td>'+
+      '<td class="result-units '+cls+'">'+(p.profit===null?'—':(p.won?'+':'')+p.profit.toFixed(2)+'u')+'</td></tr>';
+  }
+  async function loadTTResults(host){
+    try{
+      const data=await BlinqAuth.ttResults();
+      if(!host.isConnected)return;
+      const windows=[1,7,30,90].filter(n=>data.hours==null||n*24<=data.hours);
+      if(!windows.includes(ttDays))ttDays=windows.at(-1)||1;
+      function paint(){
+        const first=new Date(Date.parse(data.day+'T00:00:00Z')-(ttDays-1)*86400000).toISOString().slice(0,10);
+        const m=ttOutcomes(data.items.filter(p=>bratislavaBettingDayKey(Date.parse(p.start),0)>=first));
+        const percent=x=>x==null?'—':(100*x).toFixed(2)+' %';
+        const cards=metricCards([
+          ['Bilancia',m.wins+' – '+(m.n-m.wins),'Výhry – prehry'],
+          ['Úspešnosť',percent(m.hit),'Vyhodnotené tipy'],
+          ['Priemerný kurz',m.avg==null?'—':m.avg.toFixed(2),'Pri uložení tipu'],
+          ['ROI',percent(m.roi),'Vklad 1u na tip'],
+          ['Zisk',m.n?(m.profit>0?'+':'')+m.profit.toFixed(2)+'u':'—','Vyhodnotené tipy'],
+          ['Vyhodnotené',String(m.n),'Čaká na výsledok · '+m.pending]]);
+        const options=windows.map(n=>'<option value="'+n+'" '+(n===ttDays?'selected':'')+'>'+(n===1?'Dnes':n+' dní')+'</option>').join('');
+        host.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px"><strong>TT Elite Series</strong><select aria-label="Obdobie TT" style="max-width:145px;background:#08241f;color:#e4fff6;border:1px solid #285244;border-radius:10px;padding:9px 16px">'+options+'</select></div>'+cards+
+          (m.rows.length?'<div class="route-sub results-section-head results-section-clean"><div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead><tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th>BlinQ %</th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr></thead><tbody>'+m.rows.map(ttResultRow).join('')+'</tbody></table></div></div>':'<div class="state-card">V tomto období zatiaľ nie sú tipy TT.</div>');
+        host.querySelector('select').onchange=e=>{ttDays=Number(e.target.value);paint();};
+      }
+      paint();
+    }catch{
+      if(!host.isConnected)return;
+      host.innerHTML='<div class="state-card">Výsledky TT sa nepodarilo načítať. <button class="ux-state-action">Skúsiť znova</button></div>';
+      host.querySelector('button').onclick=()=>loadTTResults(host);
+    }
+  }
+
   function renderResultsRouteContent(){
     const feed=state.feed||{},rows=feed.results;
     // The verified server revision is required for memoization. Ad-hoc demo
@@ -10720,6 +10780,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(route==='ace') body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('Aces / Double Faults'))}</strong><span>${escapeHtml(lcopy(`Top ${Number(state.ui?.market_rules?.ace?.limit)||10} point-in-time count projections from stored event statistics. Projection score is not a calibrated win probability; odds/ROI stay blank until a verified price source exists.`,`Top ${Number(state.ui?.market_rules?.ace?.limit)||10} point-in-time predikcií z uložených štatistík zápasov. Skóre predikcie nie je kalibrovaná pravdepodobnosť výhry; kurz/ROI ostávajú prázdne, kým nebude dostupný overený zdroj kurzov.`,`Top ${Number(state.ui?.market_rules?.ace?.limit)||10} point-in-time predikcí z uložených statistik zápasů. Skóre predikce není kalibrovaná pravděpodobnost výhry; kurz/ROI zůstávají prázdné, dokud nebude dostupný ověřený zdroj kurzů.`))}</span></div>${detailCards(marketRows('ace'),'ace')}`;
     else if(route==='sg') body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('Sets / Games'))}</strong><span>${escapeHtml(lcopy('Point-in-time projections from structured historical set/game scores. Sets use long-match probability; Games use projected total versus the ATP/WTA best-of baseline. No odds/ROI are inferred yet.','Point-in-time predikcie zo štruktúrovaných historických skóre setov/hier. Sety používajú pravdepodobnosť dlhého zápasu; hry používajú projektovaný celkový počet oproti ATP/WTA baseline. Kurz/ROI sa zatiaľ neodvodzujú.','Point-in-time predikce ze strukturovaných historických skóre setů/her. Sety používají pravděpodobnost dlouhého zápasu; hry používají projektovaný celkový počet oproti ATP/WTA baseline. Kurz/ROI se zatím neodvozují.'))}</span></div>${detailCards(marketRows('sg'),'sg')}`;
     else if(route==='doubles') body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('Doubles model'))}</strong><span>${escapeHtml(lcopy('Separate pair/team model only. Pair identity, pair history, individual strength, surface form and pair chemistry stay isolated from singles probabilities.','Iba samostatný model dvojíc/tímov. Identita dvojice, spoločná história, individuálna sila, forma na povrchu a súhra zostávajú oddelené od pravdepodobností dvojhry.','Pouze samostatný model dvojic/týmů. Identita dvojice, společná historie, individuální síla, forma na povrchu a souhra zůstávají oddělené od pravděpodobností dvouhry.'))}</span></div>${detailCards(marketRows('doubles'),'doubles')}`;
+    else if(route==='results'&&resultsSport==='tt'&&resultsAccessAllowed()){
+      body='<div id="ttResults" aria-live="polite">Načítavam výsledky TT…</div>';
+    }
     else if(route==='results'){
       const needsFull=resultsWindowNeedsFullHistory(),needsToday=resultsWindowNeedsTodayOnly();
       const error=needsFull?fullResultsError:(needsToday?todayResultsError:recentResultsError);
@@ -10751,7 +10814,15 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(route==='account') body=renderAccountPage();
     else if(['how_blinq_works','methodology','model_data','faq','responsible_use','terms','privacy','cookies'].includes(route)) body=renderSiteContentPage(route);
     else body=`<div class="static-copy"><p>${escapeHtml(lcopy('This section is available in the BlinQ workspace.','Táto sekcia je dostupná v BlinQ.','Tato sekce je dostupná v BlinQ.'))}</p></div>`;
-    host.innerHTML=`<div class="route-card route-card-clean">${body}</div>`; if(route!=='admin')translatePublicDom(host); window.BlinqUI.prepareRoute(host); if(route==='results')wireResultsFilters(); if(route==='account')wireAccountPage();  applyAccessStates(host);
+    if(route==='results'&&resultsAccessAllowed())body=sportSwitcher()+body;
+    host.innerHTML=`<div class="route-card route-card-clean">${body}</div>`;
+    if(route==='results'){
+      host.querySelectorAll('[data-sport-results]').forEach(button=>button.onclick=()=>{
+        resultsSport=button.dataset.sportResults;renderRoute('results');
+      });
+      if($('ttResults'))loadTTResults($('ttResults'));
+    }
+    if(route!=='admin')translatePublicDom(host); window.BlinqUI.prepareRoute(host); if(route==='results'&&resultsSport==='tennis')wireResultsFilters(); if(route==='account')wireAccountPage();  applyAccessStates(host);
   }
 
   let accessHintTimer=0,accessHintHoverTimer=0,accessHintTarget=null,accessHintPinnedByClick=false,upgradeReturnTarget=null,upgradeReturnTargetOverride=null;

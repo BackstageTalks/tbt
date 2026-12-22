@@ -5726,7 +5726,7 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
-            if len(req.get_body())>12000:
+            if len(req.get_body())>512000:
                 return response({"error":"invalid_request"},413)
             return response(snapshot(req.get_json()))
         user = _verified_user(req)
@@ -5737,6 +5737,16 @@ def tt_board(req):
         account = public_account(user,cfg=settings,profile=_profile_for(user))
         if str(account.get("status")).lower() not in ("active","lifetime"):
             return response({"items":[]})
+        if (req.params or {}).get("results")=="1":
+            from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
+            from tbt.services.tt_board import results_view
+            from datetime import datetime as clock, timezone as zone
+            plan = effective_plan(account)
+            ui = load_runtime_ui_config()
+            hours = _results_history_hours(ui,plan)
+            if not _results_access_allowed(ui,plan) or hours==0:
+                return response({"error":"results_access_denied"},403)
+            return response(results_view(snapshot(results=True),clock.now(zone.utc),hours))
         return response(snapshot())
     except Exception:
         logging.warning("TT board unavailable")
