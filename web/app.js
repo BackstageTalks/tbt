@@ -782,6 +782,9 @@
     // config is still published. Existing plan rules remain untouched.
     const sourceTabs=state.uiSource?.dashboard?.daily_hub?.tabs||{},liveHub=state.ui.dashboard?.daily_hub;
     if(liveHub){liveHub.tabs=liveHub.tabs||{};['prime','top','doubles','double_faults','sets'].forEach(tab=>{if(!liveHub.tabs[tab]&&sourceTabs[tab])liveHub.tabs[tab]=clone(sourceTabs[tab]);});}
+    // Cards of the first TT page version (tennis names) are no longer valid for publishing.
+    const ttTabs=state.ui.dashboard?.tt_hub?.tabs;
+    if(ttTabs)Object.keys(ttTabs).forEach(id=>{if(!ttCards().includes(id))delete ttTabs[id];});
     const sourceSections=state.uiSource?.dashboard?.sections||{},liveSections=state.ui.dashboard?.sections;
     state.ui.elements=state.ui.elements||{};
     state.ui.market_rules=state.ui.market_rules||{};
@@ -3658,16 +3661,18 @@
   }
   // TT is a separate, member-only board. Never change the tennis feed or KPI scope.
   let ttSelected=location.hash==='#tt', ttPending=false, ttCache=null, ttUntil=0;
-  let ttView='daily', ttResultsCache=null, ttResultsDenied=false, ttDays=30, ttPageOn=null;
+  let ttView='daily', ttResultsCache=null, ttResultsDenied=false, ttPageOn=null;
   // #resultstt is the table tennis view of the Results route.
   let ttResultsOn=location.hash==='#resultstt', ttResultsPage=0;
+  let ttFilters={category:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
   function ttVisible(){return ttSelected&&state.route==='predictions';}
   function ttResultsVisible(){return ttResultsOn&&state.route==='results';}
-  // The TT page mirrors the home cards. Admin → Stolný tenis sets names, cards and levels
+  // TT has its own markets in the home layout. Only TOP has priced picks so far. Admin → Stolný tenis sets names, cards and levels
   // in dashboard.tt_hub; the API enforces the same rule: 'all', 'locked', 'hidden' or a row count.
-  function ttCards(){return [...orderedDailyHubTabs(),'results'];}
+  function ttMarkets(){return {daily:'TOP',sets:lcopy('SETS','SETY','SETY'),points:lcopy('POINTS','BODY','BODY'),first_points:lcopy('POINTS SET 1','BODY 1. SET','BODY 1. SET'),handicap:'HANDICAP',first_handicap:lcopy('HANDICAP SET 1','HANDICAP 1. SET','HANDICAP 1. SET')};}
+  function ttCards(){return [...Object.keys(ttMarkets()),'results'];}
   function ttCard(id){return state.ui?.dashboard?.tt_hub?.tabs?.[id]||{};}
-  function ttCardName(id){return id==='results'?lcopy('Results','Výsledky','Výsledky'):dailyHubTabLabel(id);}
+  function ttCardName(id){return ttMarkets()[id]||lcopy('Results','Výsledky','Výsledky');}
   function ttCardLabel(id){return String(ttCard(id).label||'').trim()||ttCardName(id);}
   function ttRule(id,plan=accountPlan()){
     const card=ttCard(id);
@@ -3689,7 +3694,7 @@
     return {items:items.slice(0,limit),locked:Math.max(0,items.length-limit)+(Number(ttCache?.locked)||0)};
   }
   // Every bookmaker holding a price for the pick. One bookmaker: its price; more: the mean.
-  const TT_BOOK_COLORS={'Niké SK':'#ff922b','Tipsport SK':'#459dff','Fortuna SK':'#ffda35'};
+  const TT_BOOK_COLORS={'Niké SK':'#ff922b','Tipsport SK':'#459dff','Tipsport':'#459dff','Fortuna SK':'#ffda35'};
   function ttBooks(p){
     const rows=Array.isArray(p.books)&&p.books.length?p.books:[{book:p.book,price:p.price}];
     const order=Object.keys(TT_BOOK_COLORS);
@@ -3698,6 +3703,8 @@
   function ttDot(book){
     return '<span class="tt-book-dot" aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:'+(TT_BOOK_COLORS[book]||'#91aba1')+'"></span>';
   }
+  // Several bookmakers: the mean is shown as ~1.68, without naming it an average.
+  function ttPrice(p){return (ttBooks(p).length>1?'~':'')+Number(p.price).toFixed(2);}
   function ttDots(p){return ttBooks(p).map(b=>ttDot(b.book)).join('');}
   function ttOutcome(p){
     const settled=!p.excluded&&Array.isArray(p.score)&&p.score.length===2&&Math.max(...p.score)===3&&Math.min(...p.score)>=0&&Math.min(...p.score)<3&&Number.isFinite(p.price)&&p.price>=1.5;
@@ -3732,15 +3739,14 @@
   function ttRow(p,index){
     const player=p.players[p.side];
     const match=dailyHubMatch({player1_name:p.players[0],player2_name:p.players[1],pick:player});
-    const several=ttBooks(p).length>1,result=ttOutcome(p);
-    const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttDots(p)+Number(p.price).toFixed(2)+'</strong><small class="tt-units is-'+result.kind+'">'+escapeHtml(result.profit!==null?(result.profit>0?'+':'')+result.profit.toFixed(2)+'u':several?lcopy('Avg odds','Priem. kurz','Prům. kurz'):lcopy('Odds','Kurz','Kurz'))+'</small></span>';
+    const result=ttOutcome(p);
+    const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttDots(p)+ttPrice(p)+'</strong><small>'+escapeHtml(lcopy('Odds','Kurz','Kurz'))+'</small></span>';
     const time=p.added===true?'<span class="hub-time-stack"><strong>'+escapeHtml(fmtTime(p.start))+'</strong><small>'+escapeHtml(fmtCompactDate(p.start))+'</small><em class="hub-offer-status is-added">'+escapeHtml(addedBadgeText())+'</em></span>':timeDateHtml(p.start);
     const league=ttLeagueVisual(p,true);
     const tag='TT';
-    // The score reads from the predicted player's side, as the tip does.
-    const score=p.score?[p.score[p.side],p.score[1-p.side]].join(' : '):'';
-    const outcome='<span class="tt-outcome is-'+result.kind+'"><b>'+escapeHtml(ttOutcomeLabel(result.kind))+'</b>'+(result.profit===null?'':'<small>'+escapeHtml(score)+'</small>')+'</span>';
-    const cells=[index+1,time,league,match,hubPredictionHtml('tt',player,tag),odds,hubConfidenceHtml(p.probability),'<button type="button" class="hub-detail tt-detail is-'+result.kind+'" aria-haspopup="dialog" aria-expanded="false" data-tt-detail="'+escapeHtml(ttKey(p))+'">'+outcome+'</button>'];
+    // The colour shows how the pick ended; score and units are in the detail.
+    const detail=lcopy('Detail','Detail','Detail'),name=result.kind==='pending'?detail:detail+' · '+ttOutcomeLabel(result.kind);
+    const cells=[index+1,time,league,match,hubPredictionHtml('tt',player,tag),odds,hubConfidenceHtml(p.probability),'<button type="button" class="hub-detail tt-detail is-'+result.kind+'" aria-haspopup="dialog" aria-expanded="false" aria-label="'+escapeHtml(name)+'" data-tt-detail="'+escapeHtml(ttKey(p))+'">'+detail+'</button>'];
     const classes=['rank','time','tournament-cell','match-cell','pick','odds hub-number-cell','confidence-cell','action-cell'];
     return '<tr data-tt-rank="'+p.rank+'">'+cells.map((v,i)=>'<td class="hub-'+classes[i]+'" data-label="'+escapeHtml(dailyHubColumns('value')[i])+'">'+v+'</td>').join('')+'</tr>';
   }
@@ -3753,15 +3759,16 @@
   function ttDetails(button){
     const open=button.getAttribute('aria-expanded')==='true';closeTTDetails();if(open)return;
     const p=ttItems().find(r=>ttKey(r)===button.dataset.ttDetail);if(!p)return;
-    const result=ttOutcome(p),books=ttBooks(p),line=(label,value)=>'<div><span>'+escapeHtml(label)+'</span><strong>'+value+'</strong></div>';
+    const result=ttOutcome(p),books=ttBooks(p),line=(label,value,tone='')=>'<div><span>'+escapeHtml(label)+'</span><strong'+(tone?' class="is-'+tone+'"':'')+'>'+value+'</strong></div>';
     const box=document.createElement('div');
     box.id='ttPopover';box.className='tt-popover';box.setAttribute('role','dialog');box.setAttribute('aria-label',p.players.join(' – '));
     box.innerHTML=line(lcopy('Start','Začiatok','Začátek'),escapeHtml(fmtTime(p.start)))+
       line(books.length>1?lcopy('Odds','Kurzy','Kurzy'):lcopy('Odds','Kurz','Kurz'),books.map(b=>'<i>'+ttDot(b.book)+Number(b.price).toFixed(2)+'</i>').join(''))+
-      (books.length>1?line(lcopy('Average','Priemer','Průměr'),Number(p.price).toFixed(2)):'')+
-      line(lcopy('Odds captured','Kurz zachytený','Kurz zachycen'),escapeHtml(fmtTime(p.observed)))+
+      (books.length>1?line(lcopy('Odds','Kurz','Kurz'),ttPrice(p)):'')+
       line('BlinQ',(100*p.probability).toFixed(1)+' %')+
-      line(lcopy('Result','Výsledok','Výsledek'),p.score?escapeHtml(p.players[p.side].split(' ').at(-1)+' '+[p.score[p.side],p.score[1-p.side]].join(' : ')):escapeHtml(result.kind==='void'?lcopy('Void','Vyradené','Vyřazeno'):lcopy('Pending','Čaká','Čeká')));
+      // The score reads from the predicted player's side, as the tip does.
+      line(lcopy('Result','Výsledok','Výsledek'),p.score?escapeHtml(p.players[p.side].split(' ').at(-1)+' '+[p.score[p.side],p.score[1-p.side]].join(' : ')):escapeHtml(result.kind==='void'?lcopy('Void','Vyradené','Vyřazeno'):lcopy('Pending','Čaká','Čeká')),result.profit===null?'':result.kind)+
+      (result.profit===null?'':line(lcopy('Units','Jednotky','Jednotky'),(result.profit>0?'+':'')+result.profit.toFixed(2)+'u',result.kind));
     document.body.append(box);button.setAttribute('aria-expanded','true');
     const at=button.getBoundingClientRect(),w=box.offsetWidth,h=box.offsetHeight,below=at.bottom+8+h<=innerHeight-8;
     box.style.left=Math.max(8,Math.min(at.right-w,innerWidth-w-8))+scrollX+'px';
@@ -3770,12 +3777,22 @@
   document.addEventListener('click',event=>{if($('ttPopover')&&!event.target.closest?.('#ttPopover,[data-tt-detail]'))closeTTDetails();});
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeTTDetails();});
   window.addEventListener('resize',closeTTDetails);
-  function ttWindows(){return [1,7,30,90].filter(n=>ttResultsCache?.hours==null||n*24<=ttResultsCache.hours);}
-  function ttPeriod(days){
+  function ttBettingDay(p){return bratislavaBettingDayKey(Date.parse(p.start),6);}
+  // Betting days of a results window, or of the KPI period set in Admin.
+  function ttPeriod(window,from='',to=''){
     const day=ttResultsAllowed()?ttResultsCache?.day:'';if(!day)return [];
-    const first=new Date(Date.parse(day+'T00:00:00Z')-(days-1)*86400000).toISOString().slice(0,10);
-    return ttResultsCache.items.filter(p=>bratislavaBettingDayKey(Date.parse(p.start),0)>=first);
+    if(window==='custom'&&!from)window='all';
+    const first=window==='custom'?from:window==='all'?'':dateOnlyAddDays(day,1-(window==='today'?1:Number(window))),last=window==='custom'?(to||from):day;
+    return ttResultsCache.items.filter(p=>{const key=ttBettingDay(p);return key>=first&&key<=last;});
   }
+  const TT_KPI_DAYS=['3','7','14','30','180','365','all'];
+  function ttKpiDays(){const v=String(state.ui?.dashboard?.tt_hub?.kpi_days||'');return TT_KPI_DAYS.includes(v)?v:'30';}
+  // A level with a shorter results history gets its own period and caption.
+  function ttKpiWindow(){
+    const v=ttKpiDays(),days=ttResultsCache?.hours?Math.ceil(ttResultsCache.hours/24):0;
+    return days&&(v==='all'||Number(v)>days)?String(days):v;
+  }
+  function ttKpiLabel(v){return v==='1'?lcopy('Today','Dnes','Dnes'):v==='all'?lcopy('All time','Celé obdobie','Celé období'):lcopy('Last '+v+' days','Za '+v+' dní','Za '+v+' dní');}
   function ttSummary(items){
     const bets=items.map(p=>({p,...ttOutcome(p)})).filter(x=>x.profit!==null),n=bets.length,wins=bets.filter(x=>x.kind==='win').length,profit=bets.reduce((a,x)=>a+x.profit,0);
     return {n,wins,profit,hit:n?wins/n:null,roi:n?profit/n:null,avg:n?bets.reduce((a,x)=>a+x.p.price,0)/n:null};
@@ -3790,12 +3807,11 @@
     catch{ttCache=null;ttUntil=Date.now()+15000;}
     await results;
     ttPending=false;
-    const windows=ttWindows();if(!windows.includes(ttDays))ttDays=windows.at(-1)||1;
     if(ttVisible())renderTT();else if(ttResultsVisible())renderRoute('results');
   }
   function renderTTKpis(){
     const host=$('dashboardKpis');if(!host)return;
-    const m=ttSummary(ttPeriod(ttDays)),period=ttDays===1?lcopy('Today','Dnes','Dnes'):lcopy('Last '+ttDays+' days','Za '+ttDays+' dní','Za '+ttDays+' dní');
+    const m=ttSummary(ttPeriod(ttKpiWindow())),period=ttKpiLabel(ttKpiWindow());
     const svg=body=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#35efa0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';
     const board=svg('<path d="M5 20V11M10 20V6M15 20v-8M20 20V3"/>'),target=svg('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M17 7l3-3M17 4h3v3"/>'),chart=svg('<path d="M4 18l5-5 4 3 7-9"/><path d="M15 7h5v5"/>');
     host.dataset.kpiCount='4';
@@ -3826,7 +3842,7 @@
     if(ttCache)ttMarkSeen();
     empty.hidden=items.length+locked>0;
     empty.textContent=ttPending?lcopy('Loading TT…','Načítavam TT…','Načítám TT…')
-      :ttView!=='daily'?lcopy('This card is being prepared.','Túto kartu pripravujeme.','Tuto kartu připravujeme.')
+      :ttView!=='daily'?lcopy('No odds for this market yet. The card is being prepared.','Pre tento trh zatiaľ nemáme kurzy. Kartu pripravujeme.','Pro tento trh zatím nemáme kurzy. Kartu připravujeme.')
       :ttCache?lcopy('No TT picks today yet.','Dnes zatiaľ nemáme TT tipy.','Dnes zatím nemáme TT tipy.'):lcopy('TT unavailable.','TT sa nepodarilo načítať.','TT se nepodařilo načíst.');
   }
   // Same table, tags, cards and pager as the tennis results.
@@ -3838,7 +3854,7 @@
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
     const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     const league=ttLeagueVisual(p);
-    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel('daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttDots(p)}${Number(p.price).toFixed(2)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
+    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel('daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttDots(p)}${ttPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function resultsSportTabs(){
     if(ttRule('results')==='hidden')return '';
@@ -3852,10 +3868,23 @@
     }
     loadTT();
     if(!ttResultsCache)return '<div class="state-card" role="status">'+escapeHtml(ttPending?lcopy('Loading results…','Načítavam výsledky…','Načítám výsledky…'):lcopy('Results unavailable.','Výsledky sa nepodarilo načítať.','Výsledky se nepodařilo načíst.'))+'</div>';
-    const windows=ttWindows();if(!windows.includes(ttDays))ttDays=windows.at(-1)||1;
-    const name=n=>n===1?lcopy('Today','Dnes','Dnes'):lcopy(n+' days',n+' dní',n+' dní');
-    const rows=ttPeriod(ttDays),m=ttSummary(rows),pending=rows.filter(p=>ttOutcome(p).kind==='pending').length,voids=rows.length-m.n-pending;
-    const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml(name(ttDays))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683"><label class="results-filter-field"><span>${escapeHtml(publicText('Period'))}</span><span class="select-shell"><select data-tt-period>${windows.map(n=>`<option value="${n}"${n===ttDays?' selected':''}>${escapeHtml(name(n))}</option>`).join('')}</select><i aria-hidden="true"></i></span></label></div></section>`;
+    const f=ttFilters,hours=ttResultsCache.hours,{options}=resultsPeriodOptions(hours);
+    if(!options.some(([v])=>v===f.window))Object.assign(f,{window:options.at(-1)[0]==='custom'?'30':options.at(-1)[0],dateFrom:'',dateTo:''});
+    f.membership=selectedResultsMembership(f);
+    const markets=Object.entries(ttMarkets()).filter(([id])=>ttRule(id)!=='hidden'),memberships=resultsMembershipOptions();
+    if(!markets.some(([id])=>id===f.category))f.category='all';
+    // Rows a level sees under its current TOP rule: the first ranks of each day.
+    const rule=f.membership?ttRule('daily',f.membership):'all',limit=rule==='all'?Infinity:Number(rule)||0;
+    const rows=ttPeriod(f.window,f.dateFrom,f.dateTo).filter(p=>['all','daily'].includes(f.category)&&p.rank<=limit);
+    const m=ttSummary(rows),pending=rows.filter(p=>ttOutcome(p).kind==='pending').length,voids=rows.length-m.n-pending;
+    const option=(v,l,on)=>`<option value="${escapeHtml(v)}"${v===on?' selected':''}>${escapeHtml(l)}</option>`;
+    const field=(label,id,body)=>`<label class="results-filter-field${id==='ttMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
+    const periodLabel=options.find(([v])=>v===f.window)[1];
+    const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',f.category==='all'?'':ttCardLabel(f.category),periodLabel].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
+      field(publicText('Category'),'ttCategory',option('all',resultOfferLabel('all'),f.category)+markets.map(([id])=>option(id,ttCardLabel(id),f.category)).join(''))}${
+      field(lcopy('Competition','Súťaž','Soutěž'),'ttCompetition',option('elite','TT Elite Series','elite'))}${
+      field(publicText('Period'),'ttWindow',options.map(([v,l])=>option(v,l,f.window)).join(''))}${hours?'':resultsRangeButton(f)}${
+      memberships.length?field(lcopy('Membership','Členstvo','Členství'),'ttMembership',memberships.map(([v,l])=>option(v,l,f.membership)).join('')):''}</div></section>`;
     const cards=metricCards([
       [publicText('Record'),`${m.wins}-${m.n-m.wins}-${voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
       [publicText('Hit rate'),m.n?pct(m.hit):'—',lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')],
@@ -3874,9 +3903,13 @@
   function wireTTResults(host){
     host.querySelectorAll('[data-results-sport]').forEach(node=>{node.onclick=()=>{const id=node.dataset.resultsSport;if((id==='resultstt')!==ttResultsOn)setRoute(id);};});
     if(!ttResultsOn)return;
-    const period=host.querySelector('[data-tt-period]'),toggle=host.querySelector('[data-tt-filter-toggle]');
-    if(period)period.onchange=()=>{ttDays=Number(period.value);ttResultsPage=0;renderRoute('results');};
-    if(toggle)toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(toggle.closest('.results-filter-shell').classList.toggle('is-open')));
+    const toggle=host.querySelector('[data-tt-filter-toggle]'),shell=()=>document.querySelector('.results-filter-shell');
+    const redraw=()=>{const open=shell()?.classList.contains('is-open');ttResultsPage=0;renderRoute('results');if(open){shell()?.classList.add('is-open');shell()?.querySelector('[data-tt-filter-toggle]')?.setAttribute('aria-expanded','true');}};
+    if(toggle)toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(shell().classList.toggle('is-open')));
+    [['ttCategory','category'],['ttMembership','membership']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{ttFilters[key]=el.value;redraw();$(id)?.focus({preventScroll:true});};});
+    const period=$('ttWindow'),range=$('resultsDateRange');
+    if(period)period.onchange=()=>{Object.assign(ttFilters,{window:period.value,dateFrom:'',dateTo:''});redraw();if(ttFilters.window==='custom')openResultsRange(redraw,ttFilters);};
+    if(range)range.onclick=()=>openResultsRange(redraw,ttFilters);
     host.querySelectorAll('[data-tt-page]').forEach(node=>{node.onclick=()=>{ttResultsPage+=Number(node.dataset.ttPage);renderRoute('results');$('routePanel').scrollIntoView({block:'start'});};});
   }
   setInterval(()=>{if(ttVisible()&&!document.hidden&&!$('appShell').hidden)renderTT();},60000);
@@ -4727,6 +4760,17 @@
       default: return surface.replaceAll('_',' ');
     }
   }
+  // Every period counts whole betting days, 06:00 to 06:00. Today is the current one.
+  // Presets are derived from the Admin results_history_hours limit: Today and
+  // every preset not exceeding the limit (no locked entries).
+  function resultsPeriodOptions(hours){
+    const presets=[['2',lcopy('48 hours','48 hodín','48 hodin')],['3',lcopy('3 days','3 dni','3 dny')],['7',publicText('7 days')],['10',lcopy('10 days','10 dní','10 dní')],['14',lcopy('14 days','14 dní','14 dní')],['30',publicText('30 days')],['90',publicText('90 days')],['365',lcopy('365 days','365 dní','365 dní')]];
+    const today=['today',lcopy('Today','Dnes','Dnes')],limited=hours?presets.filter(([v])=>Number(v)*24<=hours):[];
+    return {limited,options:hours?[today,...limited]:[today,['all',publicText('All time')],...presets,['custom',lcopy('Custom range','Vlastné obdobie','Vlastní období')]]};
+  }
+  function resultsRangeButton(filters){
+    return `<div class="results-filter-field results-range-field"><span>Od – do</span><button id="resultsDateRange" type="button" aria-haspopup="dialog" title="${escapeHtml(lcopy('Selected dates run from 06:00 to 06:00 Europe/Bratislava','Vybrané dátumy sa počítajú od 06:00 do 06:00 Europe/Bratislava','Vybraná data se počítají od 06:00 do 06:00 Europe/Bratislava'))}">${filters.dateFrom?escapeHtml(shortRangeDate(filters.dateFrom)+' – '+shortRangeDate(filters.dateTo||filters.dateFrom)):'Vybrať obdobie'} <span aria-hidden="true">▦</span></button><input id="resultsDateFrom" type="hidden" value="${escapeHtml(filters.dateFrom||'')}"><input id="resultsDateTo" type="hidden" value="${escapeHtml(filters.dateTo||'')}"></div>`;
+  }
   function renderResultsFilters(){
     const rows=state.feed.results||[],filters=state.resultsFilters||{},hours=resultsHistoryHours();
     filters.category=normalizedResultsCategory(filters.category||'all');
@@ -4735,14 +4779,7 @@
     const tours=[...new Set(rows.map(r=>String(r?.tour||'').toUpperCase()).filter(Boolean))].sort();
     const surfaces=[...new Set(rows.map(r=>{const v=String(r?.surface||'').toLowerCase();return v==='indoor_hard'?'hard':v;}).filter(v=>v&&v!=='unknown'))].sort();
     const option=(value,label,selected)=>`<option value="${escapeHtml(value)}"${value===selected?' selected':''}>${escapeHtml(label)}</option>`;
-    // Period presets are derived from the Admin results_history_hours limit:
-    // Today + every preset not exceeding the limit (no locked entries).
-    const allPeriodOptions=[['1',publicText('24 hours')],['2',lcopy('48 hours','48 hodín','48 hodin')],['3',lcopy('3 days','3 dni','3 dny')],['7',publicText('7 days')],['10',lcopy('10 days','10 dní','10 dní')],['14',lcopy('14 days','14 dní','14 dní')],['30',publicText('30 days')],['90',publicText('90 days')],['365',lcopy('365 days','365 dní','365 dní')]];
-    const todayOption=['today',lcopy('Today','Dnes','Dnes')];
-    const limitedPresets=hours?allPeriodOptions.filter(([v])=>Number(v)*24<=hours):[];
-    const periodOptions=hours
-      ?[todayOption,...limitedPresets]
-      :[todayOption,['all',publicText('All time')],...allPeriodOptions,['custom',lcopy('Custom range','Vlastné obdobie','Vlastní období')]];
+    const {options:periodOptions,limited:limitedPresets}=resultsPeriodOptions(hours);
     const maxAllowedWindow=limitedPresets.length?limitedPresets[limitedPresets.length-1][0]:'today';
     if(!periodOptions.some(([value])=>value===String(state.resultsFilters.window||''))){
       state.resultsFilters.window=hours?maxAllowedWindow:'30';
@@ -4763,7 +4800,7 @@
       <label class="results-filter-field"><span>${escapeHtml(publicText('Tour'))}</span><span class="select-shell"><select id="resultsTour">${option('',publicText('All Tours'),filters.tour||'')}${tours.map(v=>option(v,v,filters.tour||'')).join('')}</select><i aria-hidden="true"></i></span></label>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Surface'))}</span><span class="select-shell"><select id="resultsSurface">${option('',publicText('All Surfaces'),filters.surface||'')}${surfaces.map(v=>option(v,resultsSurfaceLabel(v),filters.surface||'')).join('')}</select><i aria-hidden="true"></i></span></label>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Period'))}</span><span class="select-shell"><select id="resultsWindow">${periodOptions.map(([v,l])=>option(v,l,filters.window||periodOptions[0][0])).join('')}</select><i aria-hidden="true"></i></span></label>
-      ${hours?'':`<div class="results-filter-field results-range-field"><span>Od – do</span><button id="resultsDateRange" type="button" aria-haspopup="dialog">${filters.dateFrom?escapeHtml(shortRangeDate(filters.dateFrom)+' – '+shortRangeDate(filters.dateTo||filters.dateFrom)):'Vybrať obdobie'} <span aria-hidden="true">▦</span></button><input id="resultsDateFrom" type="hidden" value="${escapeHtml(filters.dateFrom||'')}"><input id="resultsDateTo" type="hidden" value="${escapeHtml(filters.dateTo||'')}"></div><label class="results-betting-day-toggle" title="${escapeHtml(lcopy('Selected dates run from 06:00 to 06:00 Europe/Bratislava','Vybrané dátumy sa počítajú od 06:00 do 06:00 Europe/Bratislava','Vybraná data se počítají od 06:00 do 06:00 Europe/Bratislava'))}"><input id="resultsBettingDay" type="checkbox" ${filters.bettingDay!==false?'checked':''}><span><strong>Betting day</strong><small>06:00–06:00</small></span></label>`}
+      ${hours?'':resultsRangeButton(filters)}
       ${memberships.length?`<label class="results-filter-field results-membership-field"><span>${escapeHtml(lcopy('Membership','Členstvo','Členství'))}</span><span class="select-shell"><select id="resultsMembership">${memberships.map(([value,label])=>option(value,label,filters.membership)).join('')}</select><i aria-hidden="true"></i></span></label>`:''}
       </div>
     </section>`;
@@ -5602,17 +5639,17 @@
   }
 
 
-  function openResultsRange(onApply){
+  function openResultsRange(onApply,filters=state.resultsFilters){
     $('resultsRangeDialog')?.remove();
     const dialog=document.createElement('dialog');
     dialog.id='resultsRangeDialog';dialog.setAttribute('aria-label','Vybrať obdobie výsledkov');
-    let from=state.resultsFilters.dateFrom||'',to=state.resultsFilters.dateTo||'';
-    let month=(from||bratislavaBettingDayKey(Date.now(),0)).slice(0,7);
+    let from=filters.dateFrom||'',to=filters.dateTo||'';
+    let month=(from||bratislavaBettingDayKey(Date.now(),6)).slice(0,7);
     const pretty=shortRangeDate;
     function draw(){
       const [y,m]=month.split('-').map(Number),first=new Date(Date.UTC(y,m-1,1)),count=new Date(Date.UTC(y,m,0)).getUTCDate(),offset=(first.getUTCDay()+6)%7;
       const title=new Intl.DateTimeFormat('sk-SK',{month:'long',year:'numeric',timeZone:'UTC'}).format(first);
-      const today=bratislavaBettingDayKey(Date.now(),0);
+      const today=bratislavaBettingDayKey(Date.now(),6);
       const days=Array.from({length:offset},()=>'<span></span>').join('')+Array.from({length:count},(_,i)=>{
         const value=month+'-'+String(i+1).padStart(2,'0');
         return `<button type="button" data-range-day="${value}" aria-label="${pretty(value)}${value===today?' · Dnes':''}" ${value===today?'aria-current="date"':''} aria-pressed="${value===from||value===to}" class="${value===today?'range-today ':''}${value===from||value===to?'range-edge':from&&to&&value>from&&value<to?'range-inside':''}">${i+1}</button>`;
@@ -5621,8 +5658,8 @@
       dialog.querySelector('[data-range-close]').onclick=()=>dialog.close();
       dialog.querySelectorAll('[data-month]').forEach(button=>button.onclick=()=>{const next=new Date(Date.UTC(y,m-1+Number(button.dataset.month),1));month=next.toISOString().slice(0,7);draw();dialog.querySelector('[data-month="'+button.dataset.month+'"]')?.focus();});
       dialog.querySelectorAll('[data-range-day]').forEach(button=>button.onclick=()=>{const value=button.dataset.rangeDay;if(!from||to||value<from){from=value;to='';}else to=value;draw();dialog.querySelector('[data-range-day="'+value+'"]')?.focus();});
-      dialog.querySelector('[data-range-apply]').onclick=()=>{state.resultsFilters.dateFrom=from;state.resultsFilters.dateTo=to||from;state.resultsFilters.window='custom';dialog.close();onApply();$('resultsDateRange')?.focus();};
-      dialog.querySelector('[data-range-clear]').onclick=()=>{state.resultsFilters.dateFrom='';state.resultsFilters.dateTo='';state.resultsFilters.window='all';dialog.close();onApply();$('resultsDateRange')?.focus();};
+      dialog.querySelector('[data-range-apply]').onclick=()=>{filters.dateFrom=from;filters.dateTo=to||from;filters.window='custom';dialog.close();onApply();$('resultsDateRange')?.focus();};
+      dialog.querySelector('[data-range-clear]').onclick=()=>{filters.dateFrom='';filters.dateTo='';filters.window='all';dialog.close();onApply();$('resultsDateRange')?.focus();};
     }
     dialog.addEventListener('close',()=>dialog.remove());
     document.body.append(dialog);draw();dialog.showModal();
@@ -5732,10 +5769,9 @@
       };
     }
     const range=$('resultsDateRange');if(range)range.onclick=()=>openResultsRange(rerender);
-    const from=$('resultsDateFrom'),to=$('resultsDateTo'),bettingDay=$('resultsBettingDay');
+    const from=$('resultsDateFrom'),to=$('resultsDateTo');
     if(from)from.onchange=()=>{state.resultsFilters.dateFrom=from.value||'';if(state.resultsFilters.dateTo&&state.resultsFilters.dateFrom>state.resultsFilters.dateTo)state.resultsFilters.dateTo=state.resultsFilters.dateFrom;state.resultsFilters.window='custom';rerender();};
     if(to)to.onchange=()=>{state.resultsFilters.dateTo=to.value||'';if(state.resultsFilters.dateFrom&&state.resultsFilters.dateTo<state.resultsFilters.dateFrom)state.resultsFilters.dateFrom=state.resultsFilters.dateTo;state.resultsFilters.window='custom';rerender();};
-    if(bettingDay)bettingDay.onchange=()=>{state.resultsFilters.bettingDay=Boolean(bettingDay.checked);rerender();};
     const clear=$('resultsDateClear');if(clear)clear.onclick=()=>{state.resultsFilters.dateFrom='';state.resultsFilters.dateTo='';state.resultsFilters.window='all';rerender();};
     const monthly=monthlyPerformanceState();
     const updateMonthly=(field,value)=>{monthly[field]=value;renderRoute('results');};
@@ -6041,7 +6077,7 @@
     const levels=membershipHierarchy,rows=ttCards().map(id=>{
       const card=ttCard(id),on=card.enabled!==false,name=ttCardName(id);
       const choices=[['all',id==='results'?'ZOBRAZIŤ':'VŠETKO'],...(id==='daily'?[1,2,3,5,10].map(n=>[n,'PRVÉ '+n]):[]),['locked','ZAMKNÚŤ'],['hidden','SKRYŤ']];
-      const status=id==='daily'?'Dnešné TT tipy':id==='results'?'Podstránka #resultstt':'Zatiaľ bez TT dát';
+      const status=id==='daily'?'Dnešné TT tipy':id==='results'?'Podstránka #resultstt':'Model pripravený, čaká na kurzy';
       return `<div class="admin-tt-row${on?'':' is-off'}" data-admin-tt-row="${id}">
         <div class="admin-tt-name"><strong>${escapeHtml(name)}</strong><small>${status}</small></div>
         <label class="admin-switch-compact"><input type="checkbox" data-admin-tt="enabled" data-admin-tt-card="${id}" ${on?'checked':''}><span>Na webe</span></label>
@@ -6052,6 +6088,7 @@
     const closed=levels.filter(plan=>!resultsAccessAllowed(plan)).map(plan=>adminTierLabel(plan));
     return `<section class="admin-ux-section admin-tt-settings"><div class="admin-ux-heading"><div><small>STRÁNKA #TT</small><h2>Karty stolného tenisa</h2><p>Pre každú kartu nastav, či je na webe, ako sa volá a čo v nej vidí každý level. Prístup k tipom aj výsledkom kontroluje aj server. Zmeny sú live až po Publikovať.</p></div></div>
       ${closed.length?`<div class="admin-runtime-note"><strong>Výsledky</strong><span>Pre ${escapeHtml(closed.join(', '))} ostávajú zamknuté aj tu, kým ich nepovolíš v Zobrazenie → Prístupy a limity.</span></div>`:''}
+      <div class="admin-tt-row admin-tt-kpi"><div class="admin-tt-name"><strong>KPI</strong><small>Úspešnosť, kurz a ROI z výsledkov TT</small></div><label><span>Obdobie KPI</span><select data-admin-tt="kpi">${TT_KPI_DAYS.map(v=>`<option value="${v}"${v===ttKpiDays()?' selected':''}>${v==='all'?'Celé dostupné obdobie':v+' dní'}</option>`).join('')}</select></label></div>
       <div class="admin-tt-list">${rows}</div></section>`;
   }
   function renderAdminBanners(){
@@ -9656,8 +9693,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         return;
       }
       if(t.dataset.adminTt){
-        const id=t.dataset.adminTtCard;if(!ttCards().includes(id))return;
         const dash=state.ui.dashboard=state.ui.dashboard||{},hub=dash.tt_hub=dash.tt_hub||{};hub.tabs=hub.tabs||{};
+        if(t.dataset.adminTt==='kpi'){hub.kpi_days=t.value;rerenderAdmin();showStatus('Stolný tenis · obdobie KPI pripravené. Klikni Publikovať.');return;}
+        const id=t.dataset.adminTtCard;if(!ttCards().includes(id))return;
         const card=hub.tabs[id]=hub.tabs[id]||{enabled:true,label:'',plans:{}};
         if(t.dataset.adminTt==='enabled')card.enabled=t.checked;
         else if(t.dataset.adminTt==='label')card.label=t.value.trim().slice(0,24);
@@ -11213,7 +11251,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     $('upgradeDialogClose')?.focus({preventScroll:true});
   }
   function clearPrivateWorkspaceState(){
-    ttCache=null;ttResultsCache=null;ttResultsDenied=false;ttUntil=0;ttNotifyUntil=0;
+    ttCache=null;ttResultsCache=null;ttResultsDenied=false;ttUntil=0;ttNotifyUntil=0;ttFilters={category:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
     document.querySelector('blinq-quotas')?.remove();
     state.adminBracket=null;state.adminBracketError='';state.adminBracketLoading=false;
     // Rendered Results HTML contains private member data; discard on sign-out.

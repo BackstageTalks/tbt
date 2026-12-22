@@ -80,9 +80,9 @@ def main():
             result = page.evaluate("""() => {
                 const t=bettingDayTest,s=t.state;
                 const betting=t.filteredResults().map(row=>row.event_id);
-                const checked=document.querySelector('#resultsBettingDay')?.checked;
+                const checked=document.querySelector('#resultsBettingDay')===null&&!document.querySelector('#resultsWindow option[value="1"]');
                 const sample=[...document.querySelectorAll('.metric-card')].at(-1)?.textContent||'';
-                document.querySelector('#resultsBettingDay').click();
+                s.resultsFilters.bettingDay=false;
                 const midnight=t.filteredResults().map(row=>row.event_id);
                 return {betting,midnight,checked,sample,state:s.resultsFilters.bettingDay};
             }""")

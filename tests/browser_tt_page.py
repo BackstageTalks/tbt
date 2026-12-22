@@ -9,21 +9,21 @@ def route_request(route):
         return static_route(route)
     source = (WEB / 'app.js').read_text(encoding='utf-8')
     route.fulfill(content_type='application/javascript', body=source.replace(
-        '  boot();', '  window.countTest={state,renderDailyHub,setRoute,renderAdminRoute,wireAdmin};\n  boot();'))
+        '  boot();', '  window.countTest={bratislavaBettingDayKey,state,renderDailyHub,setRoute,renderAdminRoute,wireAdmin};\n  boot();'))
 
 
 MOCK = """() => {document.querySelectorAll('dialog[open]').forEach(d=>d.close());
   document.querySelector('#bootSplash')?.remove();document.querySelector('#cookieConsent')?.remove();
   document.querySelector('#appShell').hidden=false;countTest.state.route='predictions';document.body.classList.add('blinq-home');}"""
 DATA = """() => {
-  const day=new Date(Date.now()+3600000).toISOString().slice(0,10);
-  const row=(i,o={})=>({players:['Adam Novák '+i,'Karol Malý'],side:i%2,rank:i+1,start:new Date(Date.now()+(i+1)*600000).toISOString(),
+  const day=countTest.bratislavaBettingDayKey(Date.now(),6),base=Date.parse(day+'T10:00:00Z');
+  const row=(i,o={})=>({players:['Adam Novák '+i,'Karol Malý'],side:i%2,rank:i+1,start:new Date(base+i*600000).toISOString(),
     observed:new Date(Date.now()-600000).toISOString(),book:'Niké SK',price:1.8,probability:.68,score:null,...o});
   const today=[row(0,{score:[3,1]}),row(1,{score:[3,0]}),row(2),row(3,{added:true}),
-    row(4,{added:true,book:'Fortuna SK',price:1.75,books:[{book:'Fortuna SK',price:1.7},{book:'Niké SK',price:1.8}]})];
-  const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],side:0,score:i%2?[3,2]:[1,3],start:new Date(Date.now()-(3+i%20)*86400000).toISOString()}));
+    row(4,{added:true,book:'Fortuna SK',price:1.75,books:[{book:'Fortuna SK',price:1.7},{book:'Niké SK',price:1.8},{book:'Tipsport',price:1.75}]})];
+  const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],side:0,score:i%2?[3,2]:[1,3],start:new Date(base-(3+i%20)*86400000).toISOString()}));
   BlinqAuth.ttBoard=async()=>({day,items:today});
-  BlinqAuth.ttResults=async()=>({day,hours:null,items:[...today,...old,row(9,{players:['Zrušený','X'],excluded:true})]});}"""
+  BlinqAuth.ttResults=async()=>({day,hours:null,items:[row(6,{players:['Nočný','Zápas'],start:new Date(base+16*3600000).toISOString()}),...today,...old,row(9,{players:['Zrušený','X'],excluded:true})]});}"""
 
 
 def main():
@@ -31,7 +31,7 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, executable_path=browser_path())
         folder = os.getenv('BLINQ_SHOTS')
-        for width in (320, 390, 768, 1440):
+        for width in (320, 390, 768, 1000, 1440):
             page = browser.new_page(viewport=dict(width=width, height=950))
             page.route("**/*", route_request)
             errors = []
@@ -55,18 +55,25 @@ def main():
             page.evaluate("document.querySelector('#ttNavLink').click()")
             page.wait_for_selector('[data-tt-rank="5"]')
             assert page.url.endswith('#tt') and page.title() == 'Stolný tenis · BlinQ'
-            assert page.evaluate(names) == home
+            cards = ['TOP', 'SETY', 'BODY', 'BODY 1. SET', 'HANDICAP', 'HANDICAP 1. SET']
+            assert page.evaluate(names) == cards
             assert page.locator('#dashboardHero').is_visible() and page.locator('#dashboardKpis').is_visible()
-            assert page.locator('.tt-detail.is-win').inner_text().split() == ['VÝHRA', '3', ':', '1']
-            assert page.locator('.tt-detail.is-loss').inner_text().split() == ['PREHRA', '0', ':', '3']
+            assert {t.strip().lower() for t in page.locator('.tt-detail').all_inner_texts()} == {'detail'}
+            assert [page.locator(f'.tt-detail.is-{k}').get_attribute('aria-label') for k in ('win', 'loss')] == ['Detail · VÝHRA', 'Detail · PREHRA']
+            colours = page.evaluate("['win','loss','pending'].map(k=>getComputedStyle(document.querySelector('.tt-detail.is-'+k)).color)")
+            assert colours == ['rgb(97, 238, 176)', 'rgb(255, 144, 144)', 'rgb(169, 194, 185)'], (width, colours)
+            assert '0.80u' not in page.locator('#dailyHubBody').inner_text().lower()
             assert page.locator('[data-tt-rank] .is-added:visible').all_text_contents() == ['DOPLNENÉ'] * 2
-            assert page.locator('[data-tt-rank="5"] .tt-book-dot').count() == 2
+            assert page.locator('[data-tt-rank="5"] .tt-book-dot').count() == 3
+            assert '~1.75' in page.locator('[data-tt-rank="5"]').inner_text() and '~' not in page.locator('[data-tt-rank="1"]').inner_text()
+            assert page.locator('[data-tt-rank="5"] .hub-number-stack strong').evaluate("n=>{const r=document.createRange();r.selectNodeContents(n);const a=r.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.left>=b.left&&a.right<=b.right}"), width
+            assert 'priem' not in page.locator('#dailyHubBody').inner_text().lower()
             for cell in page.locator('.tt-detail').all():
                 assert cell.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.right<=b.right+1&&n.scrollWidth<=n.clientWidth+1}"), width
             kpi = page.locator('#dashboardKpis').inner_text()
             assert '50.0%' in kpi and '-10.0%' in kpi, kpi
             shot('offer')
-            for rank in (1, 5):
+            for rank in (1, 2, 5):
                 button = page.locator(f'[data-tt-rank="{rank}"] [data-tt-detail]')
                 button.scroll_into_view_if_needed()
                 button.click()
@@ -75,10 +82,18 @@ def main():
                 assert b['x'] >= 0 and b['x'] + b['width'] <= width and b['height'] < 330
                 gap = b['y'] - (a['y'] + a['height']) if b['y'] > a['y'] else a['y'] - (b['y'] + b['height'])
                 assert 0 <= gap <= 12, (width, rank, a, b)
+                if rank < 5:
+                    kind, score, units = [('win', '3 : 1', '+0.80u'), ('loss', '0 : 3', '-1.00u')][rank - 1]
+                    toned = bubble.locator(f'strong.is-{kind}').all_inner_texts()
+                    assert toned[0].endswith(score) and toned[1] == units, toned
+                    assert 'zachyten' not in bubble.inner_text()
+                    if folder:
+                        page.screenshot(path=f'{folder}/tt-detail{rank}-{width}.png')
+                    page.keyboard.press('Escape')
             text = bubble.inner_text()
             assert '1.80' in text and '1.70' in text and '1.75' in text and 'Niké' not in bubble.inner_html()
             page.keyboard.press('Escape')
-            page.locator('[data-tt-view=ace]').evaluate('n=>n.click()')
+            page.locator('[data-tt-view=points]').evaluate('n=>n.click()')
             assert 'pripravujeme' in page.locator('#dailyHubEmpty').inner_text() and not page.locator('[data-tt-rank]').count()
             page.locator('[data-tt-view=daily]').evaluate('n=>n.click()')
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
@@ -86,16 +101,29 @@ def main():
             # Results: a subpage of the Results route in the same table.
             page.locator('.tt-results-link').click()
             page.wait_for_selector('[data-tt-result]')
-            assert page.url.endswith('#resultstt') and page.locator('[data-tt-result]').count() == 50
-            assert page.locator('[data-results-sport].active').inner_text().strip() == 'TT'
+            assert page.url.endswith('#resultstt') and page.locator('[data-results-sport].active').inner_text().strip() == 'TT'
+            # Today is the betting day; the late night pick before 06:00 belongs to it.
+            assert page.locator('[data-tt-result]').count() == 7 and page.locator('.result-pending').count() == 4
             assert 'Niké' not in page.locator('#routePanel').inner_html()
-            shot('results')
-            page.locator('[data-tt-page="1"]').click()
-            assert page.locator('[data-tt-result]').count() == 16
+            assert page.locator('#ttWindow option').evaluate_all('o=>o.map(x=>x.value)') == ['today', 'all', '2', '3', '7', '10', '14', '30', '90', '365', 'custom']
+            assert page.locator('.results-betting-day-toggle').count() == 0
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()
-            page.locator('[data-tt-period]').select_option('1')
-            assert page.locator('[data-tt-result]').count() == 6 and page.locator('.result-pending').count() == 3
+            page.locator('#ttWindow').select_option('30')
+            assert page.locator('[data-tt-result]').count() == 50
+            page.evaluate("document.querySelectorAll('.results-filter-shell:not(.is-open)').forEach(n=>n.classList.add('keep'))")
+            shot('results')
+            page.locator('[data-tt-page="1"]').click()
+            assert page.locator('[data-tt-result]').count() == 17
+            if page.locator('[data-tt-filter-toggle]').is_visible():
+                page.locator('[data-tt-filter-toggle]').click()
+            page.locator('#ttCategory').select_option('points')
+            assert page.locator('[data-tt-result]').count() == 0
+            page.locator('#ttCategory').select_option('daily')
+            page.locator('#resultsDateRange').click()
+            page.locator('#resultsRangeDialog [aria-current=date]').click()
+            page.locator('#resultsRangeDialog [data-range-apply]').click()
+            assert page.locator('[data-tt-result]').count() == 7 and page.locator('#ttWindow').input_value() == 'custom'
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             page.locator('[data-results-sport=results]').click()
             assert page.url.endswith('#results') and not page.locator('[data-tt-result]').count()
@@ -108,18 +136,20 @@ def main():
             page.evaluate("""()=>{const h=countTest,s=h.state;s.feed.account={status:'active',plan:'goat',is_admin:true,role:'admin'};s.adminTab='ttpage';
               document.body.classList.remove('blinq-home');document.body.classList.add('blinq-admin');s.route='admin';
               const host=document.querySelector('#routePanel');host.hidden=false;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}""")
-            assert page.locator('[data-admin-tt-row]').count() == len(home) + 1
+            assert page.locator('[data-admin-tt-row]').count() == len(cards) + 1
             shot('admin')
             page.locator('[data-admin-tt=label][data-admin-tt-card=daily]').fill('TOP 2')
             page.locator('[data-admin-tt=label][data-admin-tt-card=daily]').press('Tab')
-            page.locator('[data-admin-tt=enabled][data-admin-tt-card=doubles]').uncheck()
+            page.locator('[data-admin-tt=enabled][data-admin-tt-card=handicap]').uncheck()
             page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=elite]').select_option('2')
-            page.locator('[data-admin-tt-card=value][data-admin-tt-plan=elite]').select_option('locked')
-            page.locator('[data-admin-tt-card=ace][data-admin-tt-plan=elite]').select_option('hidden')
+            page.locator('[data-admin-tt-card=sets][data-admin-tt-plan=elite]').select_option('locked')
+            page.locator('[data-admin-tt-card=points][data-admin-tt-plan=elite]').select_option('hidden')
             page.locator('[data-admin-tt-card=results][data-admin-tt-plan=elite]').select_option('locked')
+            page.locator('[data-admin-tt=kpi]').select_option('7')
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.kpi_days") == '7'
             assert page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs") == {
-                'daily': {'enabled': True, 'label': 'TOP 2', 'plans': {'elite': 2}}, 'doubles': {'enabled': False, 'label': '', 'plans': {}},
-                'value': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}, 'ace': {'enabled': True, 'label': '', 'plans': {'elite': 'hidden'}},
+                'daily': {'enabled': True, 'label': 'TOP 2', 'plans': {'elite': 2}}, 'handicap': {'enabled': False, 'label': '', 'plans': {}},
+                'sets': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}, 'points': {'enabled': True, 'label': '', 'plans': {'elite': 'hidden'}},
                 'results': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}}
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
@@ -129,10 +159,15 @@ def main():
               const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
             page.wait_for_function("document.querySelectorAll('#dailyHubBody .hub-row-locked').length===3&&document.querySelectorAll('[data-tt-rank]').length===2")
             tabs = page.evaluate(names)
-            assert tabs[0].startswith('TOP 2') and len(tabs) == len(home) - 2
-            assert page.locator('[data-tt-view=value].is-locked').count() == 1 and not page.locator('[data-tt-view=ace]').count()
+            assert tabs[0].startswith('TOP 2') and len(tabs) == len(cards) - 2
+            assert page.locator('[data-tt-view=sets].is-locked').count() == 1 and not page.locator('[data-tt-view=points]').count()
             assert '%' not in page.locator('#dashboardKpis').inner_text()
             shot('locked')
+            # A level with one day of history does not get a 7 day caption.
+            page.evaluate("""()=>{countTest.state.ui.dashboard.tt_hub.tabs.results.plans.elite='all';const all=BlinqAuth.ttResults;
+              BlinqAuth.ttResults=async()=>({...await all(),hours:24});const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
+            page.wait_for_function("/· Dnes/.test(document.querySelector('#dashboardKpis').textContent)")
+            page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs.results.plans.elite='locked'")
             page.evaluate("countTest.setRoute('resultstt')")
             assert not page.locator('[data-tt-result]').count() and 'členstva' in page.locator('#routePanel').inner_text()
             page.evaluate("document.querySelector('.reference-navigation [data-route=predictions]').click()")
