@@ -29,6 +29,7 @@ def _named(match, first, second, when):
 def test_legacy_twin_is_skipped_only_for_same_week_tour_and_pair(match_factory):
     monday = datetime(2022, 1, 3, 12, tzinfo=timezone.utc)
     legacy = _named(match_factory("hist-js:atp:1", "9", "8", "9"), "Félix  Einig", "Pedro Iamachkine", monday)
+    legacy = replace(legacy, tournament_level="itf futures")
     twins = backfill.LegacyTwinFilter([legacy])
     same = _named(match_factory("1", "1", "2", "2"), "P. Iamachkine", "Felix Einig", monday + timedelta(3))
     later = replace(same, match_id="2", scheduled_at=monday + timedelta(8))
