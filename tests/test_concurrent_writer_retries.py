@@ -1,14 +1,11 @@
 import importlib.util
 import io
-import sys
 from pathlib import Path
 from urllib.error import HTTPError
 
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-import model_promotion_readiness as readiness
 
 
 @pytest.fixture
@@ -50,32 +47,3 @@ def test_lasting_conflict_and_refusals_still_fail(closeout, monkeypatch, codes, 
     with pytest.raises(RuntimeError, match=f"HTTP {codes[0]}"):
         closeout.github("x", "PUT", b"body")
     assert len(sent) == calls
-
-
-@pytest.mark.parametrize("errors,calls,ok", [
-    (["Release bundle checksum mismatch for history-2022.parquet"], 2, True),
-    (["Release bundle checksum mismatch for history-2022.parquet"] * 3, 3, False),
-    (["GitHub release lookup failed: HTTP 403"], 1, False),
-])
-def test_history_download_waits_only_for_a_publication_in_progress(monkeypatch, errors, calls, ok):
-    pending, seen, waits = list(errors), [], []
-
-    class Store:
-        def __init__(self, *_args):
-            pass
-
-        def download(self):
-            seen.append(1)
-            if pending:
-                raise RuntimeError(pending.pop(0))
-
-    monkeypatch.setattr(readiness, "ReleaseStore", Store)
-    monkeypatch.setattr(readiness.time, "sleep", waits.append)
-    monkeypatch.setattr(readiness, "load_partitions", lambda _path: ["match"])
-    monkeypatch.setattr(readiness, "sanitize_history_identities", lambda rows: (rows, {}))
-    if ok:
-        assert readiness._load_history("private/repo") == ["match"]
-    else:
-        with pytest.raises(RuntimeError):
-            readiness._load_history("private/repo")
-    assert len(seen) == calls and len(waits) == calls - 1

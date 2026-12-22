@@ -8,12 +8,12 @@
 - **Riziko:** najbližší beh prepočíta aj staršie tipy, ktoré ešte majú zápas so štatistikami v histórii. Pri skrečiach nad čiarou sa VOID zmení na výhru alebo prehru a posunie sa ROI es. Vydané tipy, kurzy a čiary sa nemenia. Na produkcii neoverené.
 - **Návrat:** revert PR.
 
-## Súbežný zápis: nestratiť zaplatené kurzy a nečítať CDB uprostred publikovania
+## Súbežný zápis: nestratiť zaplatené kurzy
 
 - **PropLine kurzy:** beh 50987005449 (22. 12. 2026, 06:06 UTC) skončil na `GitHub persistence HTTP 409`. Iný zápis posunul vetvu `tbt-data`, už stiahnuté kurzy sa neuložili. 409 sa teraz opakuje v rovnakom limite 4 pokusov, ako to už robí `odds_snapshot.py`. Telo je rovnaké, novší súbor sa neprepíše.
-- **Pripravenosť modelu:** beh 51133487095 čítal CDB počas jej zápisu a spadol na `checksum mismatch for history-2022.parquet`. Teraz počká 90 s a celý balík overí znova, najviac trikrát. Trvalý nesúlad aj ostatné chyby ďalej končia červeným behom.
+- **Pripravenosť modelu:** súbežné čítanie CDB rieši PR #2585, tu sa nemení.
 - **Dôkaz:** `tests/test_concurrent_writer_retries.py`, offline. Bez volania poskytovateľov, bez zápisu do CDB. Na produkcii neoverené.
-- **Riziko:** kontrola pripravenosti môže trvať o 3 minúty dlhšie. **Návrat:** revert PR.
+- **Návrat:** revert PR.
 
 ## Kontrola účtov a preklady členstva (22. 12. 2026)
 
