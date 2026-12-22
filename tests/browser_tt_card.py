@@ -30,7 +30,7 @@ def main():
             page.locator('[data-daily-hub-tab=value] + [data-daily-hub-tab=tt]').click(timeout=4000)
             page.wait_for_selector('[data-tt-rank="5"]',timeout=4000)
             assert page.locator('[data-tt-rank]').count()==5
-            assert page.locator('[data-tt-rank] .hub-pick small').all_text_contents()==['TT · TOP']*5
+            assert page.locator('[data-tt-rank] .hub-pick small').all_text_contents()==['TT']*5
             assert 'TEST' not in page.locator('#dailyHubBody').inner_text().upper()
             assert 'Niké' not in hub.inner_html()
             page.locator('[data-tt-detail="1"]').first.click(timeout=2000)
