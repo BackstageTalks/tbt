@@ -258,8 +258,14 @@ def months(today):
 
 
 def raptor_matches(acc, rows, today):
+    from raptor_priority import consistent_listing, pairable, windows
     tour, level, group = SEGMENTS[acc.slot]
+    optimize = acc.slot in ("main", "B")
     mine = [r for r in rows if r["tour"] == tour and r["group"] == group and gaps(r)]
+    if optimize:
+        acc.c["raw_gap_cards"] = len(mine)
+        mine = [r for r in mine if pairable(r, full)]
+        acc.c["pairable_gap_cards"] = len(mine)
     by_id, index = {str(r["id"]): r for r in mine}, index_of(r for r in rows if r["tour"] == tour)
     work = acc.state.data.setdefault("raptor", {}).setdefault(acc.slot, {"queue": {}, "windows": {}})
     # 18 Dec 2026: the first run closed months after a 503. Reopen them.
@@ -282,6 +288,8 @@ def raptor_matches(acc, rows, today):
             ready = [(mid, v) for mid, v in work["queue"].items() if f"stats/{mid}" not in acc.later]
             if not ready:
                 break
+            if optimize:
+                ready.sort(key=lambda job: -len(gaps(by_id[job[1][0]])) if job[1][0] in by_id else 0)
             for mid, (cdb, side) in ready[:min(acc.room, CHUNK)]:
                 item = work["queue"].pop(mid)
                 row = by_id.get(cdb)
@@ -294,11 +302,18 @@ def raptor_matches(acc, rows, today):
                     if not isinstance(stats, dict) or str(stats.get("match_id")) != mid:
                         acc.c["wrong_or_empty_stats"] += 1
                         return
+                    if optimize and stats.get("source_derived") is True:
+                        acc.c["derived_detail"] += 1
+                        return
                     new = 0
                     for who, s in (("winner", side), ("loser", 3 - side)):
                         for f in FIELDS:
                             v = (stats.get(who) or {}).get(f)
-                            new += type(v) is int and v >= 0 and row["st"].get(f"p{s}_{f}") is None
+                            old = row["st"].get(f"p{s}_{f}")
+                            if optimize and old is not None and v is not None and old != v:
+                                acc.c["detail_conflict"] += 1
+                                return
+                            new += type(v) is int and v >= 0 and old is None
                     acc.c["usable"] += bool(new)
                     acc.c["candidates"] += new
                 taken[mid] = item
@@ -313,7 +328,8 @@ def raptor_matches(acc, rows, today):
                 break
 
     details()
-    for first, last in months(today):
+    periods = windows(months(today), mine, gaps) if optimize else months(today)
+    for first, last in periods:
         if not acc.room:
             break
         key = first.isoformat()[:7]
@@ -322,7 +338,7 @@ def raptor_matches(acc, rows, today):
         wait = 3 if recent else 30 if win.get("incomplete") else 10**6
         if win.get("done") and (today - dt.date.fromisoformat(win["done"])).days < wait:
             continue
-        if not any(first <= r["day"] <= last + dt.timedelta(days=16) for r in mine):
+        if not optimize and not any(first <= r["day"] <= last + dt.timedelta(days=16) for r in mine):
             continue  # nothing to fill there, do not spend a call
         if win.get("done") or win.get("to") is None:
             win = {"start": today.isoformat(), "to": last.isoformat(), "cursor": None}
@@ -344,13 +360,20 @@ def raptor_matches(acc, rows, today):
                     win = {"done": today.isoformat(), "incomplete": True}
                     return
                 acc.c["listed"] += len(listed)
+                with_stats = sum(isinstance(x, dict) and x.get("has_stats") is True for x in listed)
+                acc.c["has_stats"] += with_stats
                 work["listed"] = work.get("listed", 0) + len(listed)
-                work["with_stats"] = work.get("with_stats", 0) + sum(
-                    isinstance(x, dict) and x.get("has_stats") is True for x in listed)
+                work["with_stats"] = work.get("with_stats", 0) + with_stats
                 for item in listed:
                     if not isinstance(item, dict) or type(item.get("id")) is not int or item.get("has_stats") is not True:
                         continue
                     hit = pair(item, tour, group, index)
+                    if hit and optimize:
+                        if str(hit[0]["id"]) not in by_id:
+                            continue
+                        if not consistent_listing(item, *hit, tour, level):
+                            acc.c["inconsistent_listing"] += 1
+                            continue
                     if hit and gaps(hit[0]) and f"stats/{item['id']}" not in acc.seen:
                         work["queue"][str(item["id"])] = [str(hit[0]["id"]), hit[1]]
                         acc.c["matched_gaps"] += 1
@@ -675,7 +698,7 @@ def main():
     if len({os.environ[n].strip() for n in names}) != len(names):
         raise SystemExit("two accounts share one key")
     from apish_cdb_pilot import load
-    rows = load(a.history, 2015, totals=True)
+    rows = load(a.history, 2015, totals=True, rounds=True)
     if not rows:
         raise SystemExit("no CDB rows")
     state = State("nightly")

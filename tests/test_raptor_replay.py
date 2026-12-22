@@ -62,3 +62,14 @@ def test_complete_card_still_audited(sample):
     report = replay(pages, [row], links)["main"]
     assert report["existing_agree"] == 4 and report["reject_missing_set_score"] == 1
     assert report["new_fields"] == report["exact"] == 0
+
+
+def test_listing_filter_measures_pages_separately_from_writes(sample):
+    pages, row, _, _, _ = sample
+    responses = pages[0]["responses"]
+    responses["matches/2026-01/x/"] = responses.pop("matches/x")
+    responses["matches/2025-08/x/"] = {"data": []}
+    report = replay(pages, [row], as_of=dt.date(2026, 1, 21))["main"]
+    assert report["matches_pages"] == 2 and report["retained_pages"] == 1
+    assert report["retained_gap_fields"] == report["consistent_gap_fields"] == 3
+    assert not report["new_fields"]
