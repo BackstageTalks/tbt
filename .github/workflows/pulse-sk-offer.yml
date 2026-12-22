@@ -12,7 +12,7 @@ jobs:
   collect:
     if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40  # fifteen pages, each with one retry a minute later and a 40-second network limit
     steps:
       - uses: actions/checkout@v4
         with:
