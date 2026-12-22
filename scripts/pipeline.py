@@ -1498,7 +1498,7 @@ def _late_point_shadow(now, morning):
     return True
 
 
-def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history, sg_context=None, weather=None):
+def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history, sg_context=None, weather=None, sk_links=None):
     if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() != "true":
         return _sg_handoff_stopped("disabled", "configuration")
     if not _optional_allowed("point_handoff"):
@@ -1519,6 +1519,10 @@ def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, cha
                     raise ValueError("Frozen candidate unavailable")
         rows = predictions if champion_sha == MODEL_SHA else challenger_predictions
         phase = "transfer"
+        if sg_context and sk_links:
+            from pulse_sk_offer import shadow_totals
+            offer, fresh, primary, alternatives, floors = sg_context
+            sg_context = (offer, fresh, primary, shadow_totals(fresh, sk_links, alternatives), floors)
         stage(upcoming, rows, history, sg_context, weather, MODEL_SHA)
         if not sg_context:
             _sg_handoff_stopped("no_sg_context", "transfer")
@@ -2114,6 +2118,7 @@ def main():
     tier_picks = []
     tier_projections = []
     sg_shadow_only = []
+    sk_links = {}
     sg_report = None
     doubles_picks = []
     doubles_report = None
@@ -3230,7 +3235,7 @@ def main():
                                    projection_market_cache, prop_market_payloads,
                                    {**(sg_report or {}).get("adaptive_confidence_floor", {}),
                                     **(sg_report or {}).get("shadow_confidence_floor", {})})
-                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather)
+                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather, sk_links=sk_links)
     elif _late_point_shadow(datetime.now(timezone.utc), args.morning_refresh):
         # Offer rows keep their morning quote; this run freezes its own fresh ones.
         _point_shadow_after_offer(upcoming, predictions, challenger_predictions, model_dir / "model.joblib",
@@ -3239,7 +3244,7 @@ def main():
                                    projection_market_cache, prop_market_payloads,
                                    {**(sg_report or {}).get("adaptive_confidence_floor", {}),
                                     **(sg_report or {}).get("shadow_confidence_floor", {})})
-                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather={})
+                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather={}, sk_links=sk_links)
     refresh_report = {
         "paired_market_shadow_status": paired_market_shadow_status,
         "row_quarantine": {"count": len(row_quarantine), "rows": row_quarantine},

@@ -485,6 +485,35 @@ def price_totals(sg_picks, links, now):
     return rows, {"priced": priced}
 
 
+def shadow_totals(fresh, links, alternatives):
+    """Pass only a unique compact market from the already matched private offer."""
+    out = dict(alternatives)
+    for row in fresh:
+        if row.get("odds_source") != SOURCE or row.get("market") not in ("games", "sets"):
+            continue
+        eid, metric = str(row.get("event_id")), row["market"]
+        matches = [(event, line) for event, _ in links.get(eid, ())
+                   if BOOKS.get(event.get("book")) == row.get("odds_bookmaker")
+                   and event.get("event_id") == row.get("odds_provider_event_id")
+                   and event.get("captured_at") == row.get("captured_at")
+                   and event.get("scheduled_at") == row.get("odds_scheduled_at")
+                   for line in event.get(metric) or []
+                   if line.get("line") == row.get("market_line")
+                   and line.get("market_id") == row.get("odds_market_id")]
+        if len(matches) != 1:
+            continue
+        event, line = matches[0]
+        if event.get("book") not in BOOKS or line.get("player") is not None or line.get("conflict"):
+            continue
+        proof = dict(event_id=eid, market=metric, bookmaker=BOOKS[event["book"]],
+                     provider_event=event["event_id"], captured_at=event["captured_at"],
+                     scheduled_at=event["scheduled_at"], quote=dict(line))
+        markets = dict(out.get(eid) or {})
+        markets[metric] = dict(markets.get(metric) or {}, pulse_sk=proof)
+        out[eid] = markets
+    return out
+
+
 def price_most_aces(cards, links, now):
     """The model's player on the real three-way market instead of BlinQ's own price."""
     rows, priced, low = [], 0, 0

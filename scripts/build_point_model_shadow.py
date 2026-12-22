@@ -123,7 +123,7 @@ def _freeze_sg(cards, sg_context, frozen):
                 # Classify only after the authoritative freeze has rejected the row.
                 if row.get("price_status") != "priced_projection" or not row.get("odds"):
                     counter["unpriced"] += 1
-                elif row.get("odds_source") not in ("rapidapi", "propline"):
+                elif row.get("odds_source") not in ("rapidapi", "propline", "pulse_sk"):
                     counter["unsupported_source"] += 1
                 else:
                     counter["contract_rejected"] += 1
