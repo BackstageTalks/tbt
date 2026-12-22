@@ -12,6 +12,10 @@ on:
       dry_run:
         type: boolean
         default: false
+      backfill_now:
+        description: Owner-requested daytime block of missing history days (lane auto)
+        type: boolean
+        default: false
   repository_dispatch:
     types: [blinq-cdb-fill-tick]
 permissions:
@@ -46,7 +50,7 @@ jobs:
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
           manual = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
           data = event.get("inputs" if manual else "client_payload") or {}
-          if not isinstance(data, dict) or set(data) - {"lane", "max_requests", "dry_run"}:
+          if not isinstance(data, dict) or set(data) - {"lane", "max_requests", "dry_run", "backfill_now"}:
               raise SystemExit("Invalid cdb-fill input names")
           lane = data.get("lane", "atp_wta")
           cap = data.get("max_requests", 1000)
@@ -115,6 +119,7 @@ jobs:
       GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       TBT_DATA_REPOSITORY: BackstageTalks/tbt-data
       BLINQ_CDB_FILL_AUTO: '1'
+      BLINQ_HISTORY_BACKFILL_NOW: ${{ inputs.backfill_now && 'true' || 'false' }}
       BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
       BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
       BLINQ_SHARED_API_BUDGET_PURPOSE: history

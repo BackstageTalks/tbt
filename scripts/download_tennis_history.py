@@ -1297,9 +1297,11 @@ def main():
                 # Reached only when no quota or provider error ended the queue.
                 report["eligible_queue_empty"] = int(not itf_denied)
                 block = next_block(progress["completed_days"])
-                # Night only: the daytime writer lock belongs to predictions.
+                # Crons backfill at night only: the daytime writer lock belongs to
+                # predictions. The owner may start one daytime block by hand.
+                phases = {"night"} | ({"day"} if os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true" else set())
                 if (block and not itf_denied
-                        and provider_history_phase(datetime.now(timezone.utc)) == "night"):
+                        and provider_history_phase(datetime.now(timezone.utc)) in phases):
                     near, rest = split_years(matches, block)
                     twins = LegacyTwinFilter(near, elsewhere=rest, provider_id=_provider_event_id)
                     near_before = len(near)

@@ -54,7 +54,7 @@ def test_event_stored_under_another_year_is_not_added_again(match_factory):
     assert keep.known_skipped == 2
 
 
-@pytest.mark.parametrize("scenario", ["night", "day", "empty", "quota", "provider"])
+@pytest.mark.parametrize("scenario", ["night", "day", "manual", "empty", "quota", "provider"])
 def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_factory, tmp_path, scenario):
     legacy = _named(match_factory("hist-js:atp:1", "9", "8", "9"), "Ann Twin", "Bob Pair",
                     datetime(2022, 5, 16, 12, tzinfo=timezone.utc))
@@ -69,6 +69,7 @@ def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_fac
         "BLINQ_SHARED_API_BUDGET_URL": "https://quota.example.test/reserve",
     }.items():
         monkeypatch.setenv(key, value)
+    monkeypatch.setenv("BLINQ_HISTORY_BACKFILL_NOW", "true" if scenario == "manual" else "false")
     uploads = []
 
     class Store:
@@ -104,7 +105,7 @@ def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_fac
     monkeypatch.setattr(downloader, "ReleaseStore", Store)
     monkeypatch.setattr(downloader, "RapidTennisClient", Provider)
     monkeypatch.setattr(downloader, "provider_history_phase",
-                        lambda _now: "day" if scenario == "day" else "night")
+                        lambda _now: "day" if scenario in {"day", "manual"} else "night")
     monkeypatch.setattr(downloader, "settings", replace(downloader.settings, rapidapi_key="test"))
     monkeypatch.setattr("sys.argv", ["download", "--mode", "statistics", "--targeted-statistics",
                         "--publish", "--max-requests", "600", "--history-dir", str(tmp_path),
@@ -118,7 +119,7 @@ def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_fac
     if scenario == "day":
         assert not uploads and "backfill_days" not in report and report["used_calls"] == 0
         return
-    expected_days = {"night": backfill.DAYS_PER_RUN, "empty": backfill.PROBE_DAYS}.get(scenario, 2)
+    expected_days = {"night": backfill.DAYS_PER_RUN, "manual": backfill.DAYS_PER_RUN, "empty": backfill.PROBE_DAYS}.get(scenario, 2)
     assert report["backfill_days"] == len(done) == expected_days
     assert "download_progress.json" in uploads[-1]
     if scenario == "empty":
