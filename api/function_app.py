@@ -5718,7 +5718,7 @@ def tt_board(req):
     try:
         if req.method=="POST":
             token = req.headers.get("X-TTBT-Identity","")
-            if not token or len(token)>10000 or len(req.get_body())>12000:
+            if not token or len(token)>10000:
                 return response({"error":"invalid_request"},403)
             try:
                 allowed = publisher(token)
@@ -5726,6 +5726,8 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
+            if len(req.get_body())>12000:
+                return response({"error":"invalid_request"},413)
             return response(snapshot(req.get_json()))
         user = _verified_user(req)
         if not user:
