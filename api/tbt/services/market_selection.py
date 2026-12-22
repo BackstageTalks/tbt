@@ -102,7 +102,7 @@ VALUE_MIN_PROBABILITY = PUBLICATION_MIN_PROBABILITY
 VALUE_MIN_DATA_DEPTH = 0.50
 VALUE_MIN_SURFACE_MATCHES = 3
 VALUE_MIN_ODDS = 1.80  # exclusive; exactly 1.80 remains TOP
-VALUE_MAX_ODDS_DIFFERENCE = 0.03  # owner 2026-12-20: VALUE = coin flips only
+VALUE_MAX_ODDS_DIFFERENCE = 0.05  # owner 2026-12-22: 5 % at most (3 % left VALUE mostly empty)
 VALUE_MIN_EDGE = 0.0  # compatibility only; not used for qualification
 VALUE_MIN_EXPECTED_VALUE = -1.0  # compatibility only; not used for qualification
 VALUE_LIMIT: int | None = 3  # owner 2026-12-20
