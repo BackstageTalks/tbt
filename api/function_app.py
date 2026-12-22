@@ -2668,6 +2668,7 @@ def internal_api_budget_reserve(req):
         except Exception:
             logging.error("Shared API budget status unavailable: reason=unreadable")
             return response({"error":"api_budget_unavailable","reason":"unreadable"},503)
+    staged = False
     try:
         data=req.get_json()
         if not isinstance(data,dict):
@@ -2682,8 +2683,11 @@ def internal_api_budget_reserve(req):
             return response({"error":"invalid_budget_request"},400)
         result=reserve_shared_api_budget(purpose,count, paced=True, **({"staged": True} if staged else {}))
         return response({"ok":True,"budget":result})
-    except SharedBudgetExhausted:
-        return response({"error":"api_budget_exhausted"},429)
+    except SharedBudgetExhausted as exc:
+        body = {"error": "api_budget_exhausted"}
+        if staged:
+            body.update(exc.denial)
+        return response(body, 429)
     except SharedRateBusy as exc:
         out = response({"error":"api_rate_busy"},429)
         out.headers["Retry-After"] = str(max(0.02, min(exc.retry_after_seconds, 0.5)))
