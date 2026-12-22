@@ -33,8 +33,11 @@ def test_legacy_twin_is_skipped_only_for_same_week_tour_and_pair(match_factory):
     same = _named(match_factory("1", "1", "2", "2"), "P. Iamachkine", "Felix Einig", monday + timedelta(3))
     later = replace(same, match_id="2", scheduled_at=monday + timedelta(8))
     other = replace(same, match_id="3", player2_name="Someone Else")
+    twins.provider_id = lambda match: {"1": "501"}.get(match.match_id)
     assert [m.match_id for m in twins([same, later, other])] == ["2", "3"]
     assert twins.skipped == 1
+    # The legacy row has no statistics: remember the proven event and that the order is reversed.
+    assert twins.links == {"hist-js:atp:1": ["501", 0]}
 
     # Another player with the same surname, or another winner, is not a proven twin.
     relative = replace(same, match_id="4", player2_name="Oskar Einig")
@@ -42,6 +45,20 @@ def test_legacy_twin_is_skipped_only_for_same_week_tour_and_pair(match_factory):
     assert twins([relative, reversed_result]) == [] and twins.skipped == 1
     assert [(row["match_id"], row["legacy_ids"]) for row in twins.review] == [
         ("4", ["hist-js:atp:1"]), ("5", ["hist-js:atp:1"])]
+
+
+def test_other_weeks_need_the_same_event_name(match_factory):
+    start = datetime(2018, 7, 2, 12, tzinfo=timezone.utc)
+    legacy = replace(_named(match_factory("hist-js:atp:7", "9", "8", "9"), "Ann One", "Bob Two", start),
+                     tournament="Wimbledon", tournament_level="grand slam")
+    twins = backfill.LegacyTwinFilter([legacy])
+    native = _named(match_factory("1", "1", "2", "1"), "Ann One", "Bob Two", start + timedelta(9))
+    second_week = replace(native, tournament="Wimbledon, London, Great Britain")
+    qualifying = replace(second_week, match_id="2", scheduled_at=start - timedelta(6))
+    elsewhere = replace(native, match_id="3", tournament="Bastad, Sweden")
+    next_year = replace(second_week, match_id="4", scheduled_at=start + timedelta(300))
+    assert [m.match_id for m in twins([second_week, qualifying, elsewhere, next_year])] == ["4"]
+    assert twins.skipped == 2 and [row["match_id"] for row in twins.review] == ["3"]
 
 
 def test_event_stored_under_another_year_is_not_added_again(match_factory):
@@ -122,6 +139,7 @@ def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_fac
     expected_days = {"night": backfill.DAYS_PER_RUN, "manual": backfill.DAYS_PER_RUN, "empty": backfill.PROBE_DAYS}.get(scenario, 2)
     assert report["backfill_days"] == len(done) == expected_days
     assert "download_progress.json" in uploads[-1]
+    assert len(uploads) == 1  # The whole block is one release write.
     if scenario == "empty":
         assert stored == {"hist-js:atp:1", "hist-js:atp:2"} and report["backfill_new_matches"] == 0
         return

@@ -10,9 +10,10 @@ from datetime import date, timedelta, timezone
 import re
 import unicodedata
 
-BACKFILL_START = date(2021, 1, 1)
+BACKFILL_START = date(2016, 1, 1)
 BACKFILL_END = date(2022, 5, 19)  # Later days are recorded as collected.
-DAYS_PER_RUN = 40
+DAYS_PER_RUN = 80
+REQUEST_RESERVE = 600  # Kept from the statistics queue; a day costs about six calls.
 PROBE_DAYS = 10  # Stop the run if this many days bring no new match.
 
 
@@ -35,8 +36,15 @@ def _key(match):
     names = [_tokens(match.player1_name), _tokens(match.player2_name)]
     if not all(names) or names[0][-1] == names[1][-1]:
         return None
-    return (str(match.tour).lower(), tuple(match.scheduled_at.isocalendar()[:2]),
-            frozenset(name[-1] for name in names))
+    return str(match.tour).lower(), frozenset(name[-1] for name in names)
+
+
+_COMMON = frozenset("atp wta itf challenger singles men women main draw qualifying open cup "
+                    "tournament championships the de la of m w".split())
+
+
+def _event_words(match):
+    return {word for word in _tokens(match.tournament) if word not in _COMMON}
 
 
 def _players(match):
@@ -68,9 +76,11 @@ class LegacyTwinFilter:
     """Skip a native match the CDB already holds as a legacy hist-js row.
 
     Legacy rows carry another player ID namespace, so the canonical merge
-    cannot recognise them and would store the same match twice. Legacy rows of
-    this period are one-week futures dated on the Monday, so one ISO week holds
-    the whole event. A pair that agrees by surname only is kept for review.
+    cannot recognise them and would store the same match twice. They are dated
+    on the first day of the event: qualifying is played before it and a long
+    event runs into a second week. Inside the same ISO week, compatible names
+    and the same winner are enough. Outside it the event name must agree too.
+    A pair that stays undecided is listed for review and not stored.
     """
 
     def __init__(self, matches, *, elsewhere=(), provider_id=lambda _match: None):
@@ -85,6 +95,22 @@ class LegacyTwinFilter:
                 self.legacy.setdefault(key, []).append(match)
         self.skipped = 0
         self.review = []
+        self.links = {}  # legacy row without statistics -> [event ID, same player order]
+
+    def _verdict(self, match):
+        undecided = []
+        for legacy in self.legacy.get(_key(match), ()):
+            days = (match.scheduled_at.date() - legacy.scheduled_at.date()).days
+            if not -9 <= days <= 14:
+                continue
+            same_week = match.scheduled_at.isocalendar()[:2] == legacy.scheduled_at.isocalendar()[:2]
+            same = _same_match(match, legacy)
+            if same and (same_week or _event_words(match) & _event_words(legacy)):
+                return legacy, []
+            futures = "futures" in str(legacy.tournament_level).lower()
+            if same_week or (same and not futures):
+                undecided.append(legacy)
+        return None, undecided
 
     def __call__(self, rows):
         fresh = [match for match in rows
@@ -92,14 +118,17 @@ class LegacyTwinFilter:
         self.known_skipped += len(rows) - len(fresh)
         kept = []
         for match in fresh:
-            candidates = self.legacy.get(_key(match), ())
-            if not candidates:
-                kept.append(match)
-            elif any(_same_match(match, legacy) for legacy in candidates):
+            twin, undecided = self._verdict(match)
+            event = str(self.provider_id(match) or "")
+            if twin is not None:
                 self.skipped += 1
-            else:
-                self.review.append({"match_id": str(match.match_id),
-                                    "event_id": str(self.provider_id(match) or ""),
+                if event and (twin.stats or {}).get("p1_service_points_won") is None:
+                    first = _tokens(match.player1_name)[-1] == _tokens(twin.player1_name)[-1]
+                    self.links[str(twin.match_id)] = [event, int(first)]
+            elif undecided:
+                self.review.append({"match_id": str(match.match_id), "event_id": event,
                                     "day": match.scheduled_at.date().isoformat(),
-                                    "legacy_ids": [str(row.match_id) for row in candidates]})
+                                    "legacy_ids": [str(row.match_id) for row in undecided]})
+            else:
+                kept.append(match)
         return kept
