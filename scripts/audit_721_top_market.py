@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 from audit_711_top_value_shadow import evaluate, exact_issued_winner_quotes
+from tbt.services.training_profiles import RESEARCH_VERSION_PREFIXES
 
 MIN_MATCHED_TOP = 100
 MIN_PER_TOUR = 30
@@ -36,9 +37,9 @@ def evaluate_721(ledger, shadow, evidence, *, now=None):
             or not (frozen_verified or active_verified)):
         raise ValueError("Candidate immutable release evidence missing")
     champion, candidate = evidence.get("champion_version"), evidence.get("candidate_version")
-    if (not isinstance(candidate, str) or not candidate.startswith(("v7.2.1-", "v7.2.2-"))
+    if (not isinstance(candidate, str) or not candidate.startswith(RESEARCH_VERSION_PREFIXES)
             or not isinstance(champion, str) or not champion):
-        raise ValueError("Exact v7.2.1 or v7.2.2/champion model versions required")
+        raise ValueError("Exact research candidate/champion model versions required")
     frozen, exclusions = exact_issued_top(ledger)
     from tbt.services.frozen_721_research import exclude_repeated_events
     cohort = [r for r in shadow if r.get("production_model_version") == champion

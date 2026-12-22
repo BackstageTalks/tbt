@@ -7903,7 +7903,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       '<p role="status">'+preflightText+'</p>'+tourSummary('atp')+tourSummary('wta')+'</article>'+
       '<article class="admin-calibration-panel"><small>FÁZA 2 · KANDIDÁT / SHADOW</small><h3>2 · Natrénovať a aktivovať kandidáta</h3>'+
       '<p>Chránený tréning zmrazí overené vstupy, otestuje modely ATP/WTA proti championovi a uloží kandidáta. Shadow sa aktivuje automaticky len pri splnení ďalších offline kvalitatívnych brán.</p>'+
-      '<p><strong>Nový tréning 7.2.1 / 7.2.2: zápasy od 1. 1. 2024 (UTC).</strong> Staršia história slúži na výpočet predzápasových vstupov. Dni z obdobia 2024+ sa chronologicky rozdelia: 70 % učenie, 15 % kalibrácia a 15 % test. Skutočné obdobia a počty uvádza report tréningu; už použité testovacie zápasy nie sú novým nezávislým overením. Toto nastavenie nemení už aktívny model.</p>'+
+      '<p><strong>Nový tréning 7.2.1 / 7.2.2: zápasy od 1. 1. 2024 (UTC).</strong> Staršia história slúži na výpočet predzápasových vstupov. Dni z obdobia 2024+ sa chronologicky rozdelia: 70 % učenie, 15 % kalibrácia a 15 % test. Skutočné obdobia a počty uvádza report tréningu; už použité testovacie zápasy nie sú novým nezávislým overením. <strong>7.2.3</strong> sa učí od 1. 1. 2022 a kalibruje len na 60 dňoch pred testom. Toto nastavenie nemení už aktívny model.</p>'+
       '<p>Profil presnosti používa existujúcu tréningovú implementáciu. Lepší výsledok musí potvrdiť nezávislý report; produkcia sa nemení.</p>'+
       '<button type="button" class="btn btn-primary" data-admin-action="training-start" '+(canTrain?'':'disabled')+'>'+(['failure','timed_out','cancelled'].includes(trainRun?.conclusion)?'Zopakovať tréning a kontroly':'Natrénovať a spustiť shadow')+'</button>'+
       (!canTrain?'<p role="status">'+escapeHtml(!preflightFresh?'Najprv dokonči prípravu dát v kroku 1.':d?.can_start===false?d.reason:training?.reason||'Čaká sa na overený stav.')+'</p>':'')+
@@ -8002,6 +8002,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const selected=state.adminTrainingProfile||'top-7.2.1';
     const options=[['top-7.2.1','BlinQ 7.2.1 · aktuálna priorita',false],
       ['accuracy-7.2.2','BlinQ 7.2.2 · až po overenom championovi',!nextUnlocked],
+      ['boost-7.2.3','BlinQ 7.2.3 · väčší model, dáta od 2022',false],
       ['standard','Štandardný model (bez auto-shadow)',false]];
     return '<label>Profil kandidáta <select id="admin-training-profile" '+(disabled?'disabled':'')+'>'+options.map(([value,label,locked])=>
       '<option value="'+value+'" '+(value===selected?'selected':'')+(locked?' disabled':'')+'>'+label+'</option>').join('')+'</select></label>';
@@ -8013,7 +8014,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const profile=selectedProfile||state.adminTrainingProfile||'top-7.2.1';
     state.adminTrainingBusy=true;state.adminTrainingMessage='';rerenderAdmin();
     try{
-      const result=await BlinqAuth.adminModelTraining(start?{profile,auto_shadow:['top-7.2.1','accuracy-7.2.2'].includes(profile)}:undefined);
+      const result=await BlinqAuth.adminModelTraining(start?{profile,auto_shadow:profile!=='standard'}:undefined);
       if(generation!==feedGeneration)return;
       if(start){
         state.adminTrainingMessage=result.message||'Tréning bol uložený do ochrannej fronty.';
@@ -8097,7 +8098,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       &&String(offline.candidate_sha256)==='7ac60b0b671091a7f620cca80a7c558b417e20c9448f577878625447e565c141'
       &&String(offline.production_version||'')===String(d.production_version||''));
     const shadowModel711=model711&&String(d.candidate_version||'')===String(offline.candidate_version||'');
-    const shadowCandidateName=shadowModel711?'BlinQ 7.1.1':shadow722?'BlinQ 7.2.2':shadowVersion||'—';
+    const shadowCandidateName=shadowModel711?'BlinQ 7.1.1':shadow722?'BlinQ 7.2.2':/^v7\.2\.3-/.test(shadowVersion)?'BlinQ 7.2.3':shadowVersion||'—';
     const newCandidateTitle=model711?'BlinQ 7.1.1':'Nový kandidát na aktuálnej CDB';
     const productionVersion=String(d.production_version||'');
     const productionName=/^v7\.2\.1(?:-|$)/.test(productionVersion)?'BlinQ 7.2.1':productionVersion||'—';
@@ -9532,7 +9533,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
             showStatus('Tréning zatiaľ blokuje ochranná fronta. Obnov stav.');return;
           }
           const profile=document.getElementById('admin-training-profile')?.value||state.adminTrainingProfile||'top-7.2.1';
-          if(!['standard','top-7.2.1','accuracy-7.2.2'].includes(profile))return;
+          if(!['standard','top-7.2.1','accuracy-7.2.2','boost-7.2.3'].includes(profile))return;
           if(!await confirmAdminModelOperation('Spustiť chránený tréning nového kandidáta? '+(profile==='standard'?'Model sa uloží bez auto-shadow.':'Shadow aktivácia sa vykoná iba po úspešných nezávislých kontrolách.')+' Produkčný champion zostane nezmenený.'))return;
           loadAdminTraining(true,profile);return;
         }
@@ -9594,7 +9595,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(action==='training-refresh'){loadAdminTraining();return;}
       if(action==='training-start'){
         const profile=document.getElementById('admin-training-profile')?.value||state.adminTrainingProfile||'top-7.2.1';
-        const label=profile==='accuracy-7.2.2'?'7.2.2':profile==='top-7.2.1'?'7.2.1':'štandardný';
+        const label={'top-7.2.1':'7.2.1','accuracy-7.2.2':'7.2.2','boost-7.2.3':'7.2.3'}[profile]||'štandardný';
         if(!await confirmAdminModelOperation('Natrénovať kandidáta '+label+'? '+(profile==='standard'?'Model sa uloží bez aktivácie.':'Po úspešných nezávislých kontrolách sa aktivuje iba v shadow.')+' Produkčný champion sa nemení.'))return;
         loadAdminTraining(true,profile);return;
       }

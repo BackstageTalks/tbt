@@ -15,8 +15,9 @@ import pandas as pd
 
 from guarded_candidate_backup import validate_certificate
 from tbt.services.data_quality import audit_history
+from tbt.services.training_profiles import TRAINING_PROFILES
 
-PROFILES = {"standard", "top-7.2.1", "accuracy-7.2.2"}
+PROFILES = TRAINING_PROFILES
 REQUIRED = {"match_id", "scheduled_at", "target", "tour_atp"}
 
 

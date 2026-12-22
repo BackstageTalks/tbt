@@ -21,6 +21,7 @@ from tbt.data.history_safety import sanitize_history_identities
 from tbt.models.feature_builder import FEATURE_NAMES, FeatureBuilder
 from tbt.services.data_quality import audit_history
 from tbt.services.training import _enforce_rank_provenance, _verified_rank_provenance
+from tbt.services.training_profiles import RESEARCH_PROFILES, TRAINING_PROFILES
 
 FORBIDDEN_MODEL_FEATURES = {
     "target", "winner_id", "result_winner_id", "is_correct", "status",
@@ -69,13 +70,13 @@ def audit(history_dir: Path, *, training_profile: str = "standard",
         if (m.player1_rank is not None or m.player2_rank is not None)
         and not _verified_rank_provenance(m)
     ]
-    if training_profile not in {"standard", "top-7.2.1", "accuracy-7.2.2"}:
+    if training_profile not in TRAINING_PROFILES:
         raise ValueError("Unknown training profile")
     def new_builder():
         return FeatureBuilder(
-            independent_serve_return=training_profile in {"top-7.2.1", "accuracy-7.2.2"},
-            independent_direct_rates=training_profile in {"top-7.2.1", "accuracy-7.2.2"},
-            point_weighted_quality=training_profile in {"top-7.2.1", "accuracy-7.2.2"},
+            independent_serve_return=training_profile in RESEARCH_PROFILES,
+            independent_direct_rates=training_profile in RESEARCH_PROFILES,
+            point_weighted_quality=training_profile in RESEARCH_PROFILES,
         )
 
     checkpoint_dir = os.environ.get("TBT_FEATURE_CHECKPOINT_DIR", "").strip()
@@ -163,7 +164,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--history-dir", default=".cache/tbt/history")
     parser.add_argument("--report", default=".cache/tbt/production/leakage_audit_report.json")
-    parser.add_argument("--training-profile", choices=("standard", "top-7.2.1", "accuracy-7.2.2"),
+    parser.add_argument("--training-profile", choices=sorted(TRAINING_PROFILES),
                         default="standard")
     parser.add_argument("--feature-cache", type=Path)
     args = parser.parse_args()

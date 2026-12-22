@@ -96,6 +96,7 @@ from tbt.services.market_selection import (
     extract_match_winner_odds,
 )
 from tbt.services.training import refit_serving_model, train_from_matches
+from tbt.services.training_profiles import RESEARCH_PROFILES, TRAINING_PROFILES
 from tbt.services.backtest_service import walk_forward_backtest
 from tbt.services.shadow_evaluation import update_shadow_ledger, build_shadow_report
 
@@ -1617,7 +1618,7 @@ def main():
         help="Prepare the upcoming local betting day before 06:00 and wait until 06:01 to publish",
     )
     parser.add_argument("--promote", action="store_true")
-    parser.add_argument("--training-profile", choices=["standard", "top-7.2.1", "accuracy-7.2.2"], default="standard")
+    parser.add_argument("--training-profile", choices=sorted(TRAINING_PROFILES), default="standard")
     parser.add_argument("--verified-feature-cache", default=None,
                         help="Same-run SHA-sealed frame produced by the protected leakage audit")
     parser.add_argument("--frozen-backed-compute", action="store_true",
@@ -1850,7 +1851,7 @@ def main():
                 eligible = False
                 gate_reasons.append("reused_holdout_fingerprint")
 
-        if args.training_profile in {"top-7.2.1", "accuracy-7.2.2"}:
+        if args.training_profile in RESEARCH_PROFILES:
             eligible = False
             gate_reasons.append("top_market_validation_required")
 

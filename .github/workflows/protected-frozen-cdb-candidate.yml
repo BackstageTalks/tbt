@@ -13,7 +13,7 @@ on:
       training_profile:
         description: Candidate probability optimization profile
         type: choice
-        options: [standard, top-7.2.1, accuracy-7.2.2]
+        options: [standard, top-7.2.1, accuracy-7.2.2, boost-7.2.3]
         default: top-7.2.1
       auto_shadow:
         description: Only for explicit Model Factory phase 2; never promotes production
@@ -109,7 +109,8 @@ jobs:
             tests/test_721_evidence_recalibration.py \
             tests/test_candidate_721_tour_calibration.py \
             tests/test_candidate_722_accuracy.py \
-            tests/test_candidate_learning_window.py
+            tests/test_candidate_learning_window.py \
+            tests/test_candidate_723_boost.py
       - name: Acquire global private canonical writer lock
         run: |
           set -euo pipefail
@@ -129,11 +130,14 @@ jobs:
           set -euo pipefail
           # Missing/stale checkpoints only mean a full replay; content is
           # validated by config fingerprint + full prefix SHA-256 per year.
+          # 7.2.3 trains on the same features as 7.2.1, so it shares that cache.
+          checkpoints="$BLINQ_TRAINING_PROFILE"
+          if [ "$checkpoints" = "boost-7.2.3" ]; then checkpoints="top-7.2.1"; fi
           mkdir -p .cache/tbt/feature-checkpoints
           gh release download tbt-feature-checkpoints-v1 -R BackstageTalks/tbt-data \
-            -p "feature-checkpoints-${BLINQ_TRAINING_PROFILE}.tar" -D .cache/tbt || exit 0
-          tar -xf ".cache/tbt/feature-checkpoints-${BLINQ_TRAINING_PROFILE}.tar" -C .cache/tbt/feature-checkpoints
-          rm -f ".cache/tbt/feature-checkpoints-${BLINQ_TRAINING_PROFILE}.tar"
+            -p "feature-checkpoints-${checkpoints}.tar" -D .cache/tbt || exit 0
+          tar -xf ".cache/tbt/feature-checkpoints-${checkpoints}.tar" -C .cache/tbt/feature-checkpoints
+          rm -f ".cache/tbt/feature-checkpoints-${checkpoints}.tar"
       - name: Audit frozen training history for identity and point-in-time leakage
         run: |
           set -euo pipefail
@@ -239,14 +243,17 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
+          # 7.2.3 trains on the same features as 7.2.1, so it shares that cache.
+          checkpoints="$BLINQ_TRAINING_PROFILE"
+          if [ "$checkpoints" = "boost-7.2.3" ]; then checkpoints="top-7.2.1"; fi
           test -f .cache/tbt/feature-checkpoints/manifest.json
-          tar -cf "feature-checkpoints-${BLINQ_TRAINING_PROFILE}.tar" -C .cache/tbt/feature-checkpoints .
+          tar -cf "feature-checkpoints-${checkpoints}.tar" -C .cache/tbt/feature-checkpoints .
           gh release view tbt-feature-checkpoints-v1 -R BackstageTalks/tbt-data >/dev/null 2>&1 || \
             gh release create tbt-feature-checkpoints-v1 -R BackstageTalks/tbt-data \
               --title "Training feature checkpoints (cache, safe to delete)" \
               --notes "Speed-up cache for point-in-time feature replay. Deleting it only forces a full replay."
           gh release upload tbt-feature-checkpoints-v1 -R BackstageTalks/tbt-data \
-            "feature-checkpoints-${BLINQ_TRAINING_PROFILE}.tar" --clobber
+            "feature-checkpoints-${checkpoints}.tar" --clobber
       - name: Persist non-sensitive run proof as GitHub artifact
         if: always()
         uses: actions/upload-artifact@v4

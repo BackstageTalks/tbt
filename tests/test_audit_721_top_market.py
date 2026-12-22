@@ -149,7 +149,7 @@ def test_active_722_uses_only_exact_pair_and_keeps_market_guards():
 
 def test_unsupported_candidate_family_still_rejected():
     evidence = frozen_evidence()
-    evidence["candidate_version"] = "v7.2.3-unverified"
+    evidence["candidate_version"] = "v7.9.9-unverified"
     with pytest.raises(ValueError, match="model versions"):
         evaluate_721([issued_row()], [shadow()], evidence)
 

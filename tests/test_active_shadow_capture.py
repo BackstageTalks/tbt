@@ -5,7 +5,7 @@ from test_settle_frozen_721_shadow import fixture
 from active_shadow_capture import update_active_shadow
 
 
-@pytest.mark.parametrize("version", ["v7.2.1-test", "v7.2.2-test"])
+@pytest.mark.parametrize("version", ["v7.2.1-test", "v7.2.2-test", "v7.2.3-test"])
 def test_active_721_resolves_verified_alias_once_and_retains_711(version):
     now, payload, match = fixture()
     row = dict(payload['rows'][0], challenger_model_version=version)
