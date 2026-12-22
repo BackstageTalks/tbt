@@ -27,8 +27,11 @@ def betting_day(moment):
 def validate_cards(hub):
     """Admin settings of the TT page: dashboard.tt_hub.tabs."""
     tabs = hub.get("tabs") if isinstance(hub,dict) else None
-    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card","min_plan"} or hub.get("min_plan",PLANS[0]) not in PLANS or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
+    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card","min_plan","access"} or hub.get("min_plan",PLANS[0]) not in PLANS or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
         raise ValueError("Invalid TT page configuration")
+    access = hub.get("access",{})
+    if not isinstance(access,dict) or not set(access)<=set(PLANS) or any(type(v) is not bool for v in access.values()):
+        raise ValueError("Invalid TT page access")
     cards,captions = hub.get("kpi_cards"),hub.get("kpi_captions")
     if cards is not None and not (isinstance(cards,list) and len(cards)==4 and all(
             isinstance(c,dict) and set(c)=={"metric","period"} and c["metric"] in KPI_METRICS
@@ -49,6 +52,17 @@ def validate_cards(hub):
                 raise ValueError(f"Invalid TT card access: {card}")
 
 
+def page_open(hub,plan):
+    """Admin → Zobrazenie: TT on or off for each level. Unset levels are open."""
+    if plan=="admin":
+        return True
+    level = plan if plan in PLANS else PLANS[0]
+    if "access" in hub:
+        return (hub["access"] or {}).get(level,True) is True
+    first = hub.get("min_plan")    # the older setting "from this level up", until the next publish
+    return first not in PLANS or PLANS.index(level)>=PLANS.index(first)
+
+
 def card_rule(ui,card,plan):
     """'all', 'locked', 'hidden' or a number of rows. Unset cards are open."""
     hub = ((ui or {}).get("dashboard") or {}).get("tt_hub") or {}
@@ -58,9 +72,8 @@ def card_rule(ui,card,plan):
     if plan=="admin":
         return "all"
     rule = (row.get("plans") or {}).get(plan,"all")
-    first = hub.get("min_plan")
-    if first in PLANS and (plan not in PLANS or PLANS.index(plan)<PLANS.index(first)):
-        return "hidden" if rule=="hidden" else "locked"    # TT opens from a higher level
+    if not page_open(hub,plan):
+        return "hidden" if rule=="hidden" else "locked"
     return rule
 
 

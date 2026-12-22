@@ -26,6 +26,20 @@ def test_one_level_opens_the_whole_page():
         validate_cards({**hub, "min_plan": "gold"})
 
 
+def test_each_level_is_switched_on_its_own():
+    hub = {"tabs": {"daily": {"plans": {"pro": "hidden", "legend": 3}}}, "min_plan": "goat",
+           "access": {"rookie": False, "pro": False, "elite": True, "legend": True, "goat": False}}
+    validate_cards(hub)
+    ui = {"dashboard": {"tt_hub": hub}}  # the switches replace the older "from this level up"
+    assert [card_rule(ui, "daily", p) for p in ("rookie", "pro", "elite", "legend", "goat", "admin", "expired")] == [
+        "locked", "hidden", "all", 3, "locked", "all", "locked"]
+    assert [card_rule(ui, "results", p) for p in ("rookie", "elite", "goat")] == ["locked", "all", "locked"]
+    assert card_rule({"dashboard": {"tt_hub": {"tabs": {}, "access": {"goat": False}}}}, "daily", "pro") == "all"
+    for bad in ({"gold": True}, {"pro": 1}, {"pro": "true"}, []):
+        with pytest.raises(ValueError):
+            validate_cards({**hub, "access": bad})
+
+
 def test_offer_never_sends_locked_rows():
     assert limited(BOARD, "all") is BOARD
     assert limited(BOARD, 1) == {**BOARD, "items": [{"rank": 1}], "locked": 2}

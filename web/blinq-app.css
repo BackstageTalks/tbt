@@ -12078,7 +12078,7 @@ body#blinqPremium.blinq-route[data-current-route="results"] #routePanel .metric-
 body#blinqPremium .reference-topbar #ttNavLink{position:relative!important}
 body#blinqPremium:not(.bqm-enabled) .reference-topbar #ttNotifyButton{display:none!important}
 body#blinqPremium.bqm-enabled .reference-topbar .header-actions>#ttNotifyButton{position:relative!important;display:grid!important;place-items:center!important;color:#61ecac!important;border:0!important;background:transparent!important;box-shadow:none!important;cursor:pointer}
-body#blinqPremium .reference-topbar #ttNotifyButton svg{width:24px!important;height:24px!important;display:block!important;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+body#blinqPremium .reference-topbar #ttNotifyButton>svg{width:24px!important;height:24px!important;display:block!important;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 body#blinqPremium .reference-topbar .tt-notify-count{position:absolute!important;right:0;top:0;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border-radius:999px;background:#35e98c;color:#03140c;font-size:9px;font-weight:800;line-height:1}
 body#blinqPremium .reference-topbar .tt-notify-count[hidden]{display:none!important}
 /* Quick panel chosen by the user. The logo menu still uses the hidden controls. */
@@ -12138,7 +12138,3 @@ body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check 
 .tt-book-dot,.sk-marks i{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
 .sk-marks{display:inline-flex;gap:3px;margin-left:5px;vertical-align:middle}
 @media(max-width:900px){.sk-marks{flex-direction:column;gap:2px;margin-left:4px}.sk-marks :is(i,.tt-book-dot){width:5px;height:5px}}
-body#blinqPremium .admin-tt-page{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:14px;border:1px solid #2f7a5f;border-radius:14px;background:rgba(18,60,48,.35)}
-body#blinqPremium .admin-tt-page label{display:grid;gap:4px;flex:1 1 260px}
-body#blinqPremium .admin-tt-page small{font-size:12px;color:#8ea9a0}
-body#blinqPremium .admin-tt-page select{flex:0 1 220px;min-height:44px;padding:6px 10px;border:1px solid #285244;border-radius:9px;background:#08241f;color:#e4fff6;font-size:16px}
