@@ -1478,20 +1478,38 @@ def _require_training_backup_gate(*, read_only_frozen: bool = False) -> dict:
         ) from exc
 
 
+def _sg_handoff_stopped(reason, phase, *, failure=False):
+    # Preserve the existing failure fields. Never include paths or row data.
+    record = {"BLINQ_SG_HANDOFF": {"phase": phase, "reason": reason}}
+    if failure:
+        record.update(warning="point_model_shadow_failed", error_type=reason)
+    else:
+        record["notice"] = "Point shadow handoff skipped"
+    print(json.dumps(record), flush=True)
+
+
 def _late_point_shadow(now, morning):
     """The morning run has no room for the frozen candidate (challenger_load is
     memory-gated), so the first daytime refreshes hand over its predictions.
     Cards freeze once per match and only before its start (point_shadow_blob)."""
-    if morning or not 8 <= now.astimezone(ZoneInfo("Europe/Bratislava")).hour <= 10:
+    if morning:
+        return False
+    if not 8 <= now.astimezone(ZoneInfo("Europe/Bratislava")).hour <= 10:
+        _sg_handoff_stopped("outside_window", "daytime")
         return False
     available = _available_mib()
-    return available is not None and available >= _HEADROOM_PHASES["point_handoff"]
+    if available is None or available < _HEADROOM_PHASES["point_handoff"]:
+        _sg_handoff_stopped("memory_unavailable" if available is None else "low_memory", "daytime")
+        return False
+    return True
 
 
 def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history, sg_context=None, weather=None):
-    if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() != "true" or not _optional_allowed("point_handoff"):
-        print("::notice::Point shadow handoff skipped")
-        return
+    if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() != "true":
+        return _sg_handoff_stopped("disabled", "configuration")
+    if not _optional_allowed("point_handoff"):
+        return _sg_handoff_stopped("memory_gate", "morning")
+    phase = "champion"
     try:
         from hashlib import file_digest
         from point_shadow_job import stage
@@ -1500,16 +1518,18 @@ def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, cha
             champion_sha = file_digest(source, "sha256").hexdigest()
         if champion_sha != MODEL_SHA:
             if not challenger_predictions:
-                print(json.dumps({"warning": "point_model_shadow_failed",
-                                  "error_type": "MissingCandidatePredictions"}), flush=True)
-                return
+                return _sg_handoff_stopped("MissingCandidatePredictions", "candidate", failure=True)
+            phase = "candidate"
             with candidate_path.open("rb") as source:
                 if file_digest(source, "sha256").hexdigest() != MODEL_SHA:
                     raise ValueError("Frozen candidate unavailable")
         rows = predictions if champion_sha == MODEL_SHA else challenger_predictions
+        phase = "transfer"
         stage(upcoming, rows, history, sg_context, weather, MODEL_SHA)
+        if not sg_context:
+            _sg_handoff_stopped("no_sg_context", "transfer")
     except Exception as exc:
-        print(json.dumps({"warning": "point_model_shadow_failed", "error_type": type(exc).__name__}), flush=True)
+        _sg_handoff_stopped(type(exc).__name__, phase, failure=True)
 
 
 def _sg_counts(rows):

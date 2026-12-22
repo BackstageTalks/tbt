@@ -94,7 +94,7 @@ def _freeze_sg(cards, sg_context, frozen):
     if not sg_context:
         return None
     counts = {m: dict(offered=0, no_card=0, no_receipt=0, no_floor=0,
-                      contract_rejected=0, started=0, prepared=0) for m in ("sets", "games")}
+                      unpriced=0, unsupported_source=0, contract_rejected=0, started=0, prepared=0) for m in ("sets", "games")}
     from tbt.services.point_sg import freeze
     offer, fresh, primary, alternatives, floors = sg_context
     def receipt_key(row):
@@ -120,7 +120,13 @@ def _freeze_sg(cards, sg_context, frozen):
                             floors[market], frozen)
             completed = datetime.now(timezone.utc)
             if not result:
-                counter["contract_rejected"] += 1
+                # Classify only after the authoritative freeze has rejected the row.
+                if row.get("price_status") != "priced_projection" or not row.get("odds"):
+                    counter["unpriced"] += 1
+                elif row.get("odds_source") not in ("rapidapi", "propline"):
+                    counter["unsupported_source"] += 1
+                else:
+                    counter["contract_rejected"] += 1
             elif completed >= timestamp(card["scheduled_at"]):
                 counter["started"] += 1
             else:
