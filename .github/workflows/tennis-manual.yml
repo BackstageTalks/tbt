@@ -1,19 +1,12 @@
-name: BlinQ TennisRaptor + API.SH · ručný výber kľúča
+name: BlinQ API.SH · ručný výber kľúča
 on:
   workflow_dispatch:
     inputs:
       account:
-        description: Služba a kľúč (API.SH K a L nemajú nakonfigurovaný zber)
+        description: Kľúč API.SH (K a L nemajú nakonfigurovaný zber)
         required: true
         type: choice
         options:
-          - 'raptor:main'
-          - 'raptor:B'
-          - 'raptor:BT'
-          - 'raptor:D'
-          - 'raptor:K'
-          - 'raptor:L'
-          - 'raptor:M'
           - 'ash:main'
           - 'ash:B'
           - 'ash:BT'
@@ -30,6 +23,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
+    outputs:
+      apish_ready: ${{ steps.collect.outputs.apish_ready }}
     if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 80
@@ -45,24 +40,18 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install --quiet pytest 'pandas>=2.1,<3' 'pyarrow>=15,<24' 'httpx>=0.27,<1'
       - name: Offline tests
-        run: python -m pytest -q tests/test_tennis_jobs.py tests/test_apish_priority.py tests/test_apish_budget_replay.py
+        run: python -m pytest -q tests/test_tennis_jobs.py tests/test_apish_priority.py tests/test_apish_budget_replay.py tests/test_apish_import_workflow.py tests/test_apish_cdb_batch.py
       - name: Download hash-verified CDB (read-only)
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
         run: python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/tennis/cdb --report .cache/tennis/source.json
       - name: Collect
+        id: collect
         env:
           CHECK_ONLY: ${{ inputs.check_only }}
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           BLINQ_QUOTA_SAMPLE: '1'
-          RAPIDAPI_KEY: ${{ inputs.account == 'raptor:main' && secrets.RAPIDAPI_KEY || '' }}
-          RAPIDAPI_KEY_B: ${{ inputs.account == 'raptor:B' && secrets.RAPIDAPI_KEY_B || '' }}
-          RAPIDAPI_KEY_BT: ${{ inputs.account == 'raptor:BT' && secrets.RAPIDAPI_KEY_BT || '' }}
-          RAPIDAPI_KEY_D: ${{ inputs.account == 'raptor:D' && secrets.RAPIDAPI_KEY_D || '' }}
-          RAPIDAPI_KEY_K: ${{ inputs.account == 'raptor:K' && secrets.RAPIDAPI_KEY_K || '' }}
-          RAPIDAPI_KEY_L: ${{ inputs.account == 'raptor:L' && secrets.RAPIDAPI_KEY_L || '' }}
-          RAPIDAPI_KEY_M: ${{ inputs.account == 'raptor:M' && secrets.RAPIDAPI_KEY_M || '' }}
           ASH: ${{ inputs.account == 'ash:main' && secrets.ASH || '' }}
           ASH_B: ${{ inputs.account == 'ash:B' && secrets.ASH_B || '' }}
           ASH_BT: ${{ inputs.account == 'ash:BT' && secrets.ASH_BT || '' }}
@@ -72,10 +61,19 @@ jobs:
           set -euo pipefail
           args=(--history .cache/tennis/cdb --manual "$ACCOUNT")
           if [[ "$CHECK_ONLY" != false ]]; then args+=(--check); fi
-          { echo '### Raptor + API.SH'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### API.SH'; echo '```json'; } >> "$GITHUB_STEP_SUMMARY"
           code=0
-          python scripts/tennis_collect.py "${args[@]}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
+          python scripts/tennis_collect.py "${args[@]}" | tee .cache/tennis/collection.json | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+          # A failed unrelated account must not hide a completed history archive.
+          ash="$(jq -er '
+            if (.status == "ok" or .status == "failed") and
+              any((.accounts | objects | to_entries[]);
+                (.key == "ash:main" or .key == "ash:B") and
+                ((.value.calls > 0 and .value.outcome == "data") or .value.outcome == "no_new_data"))
+            then "true" else "false" end
+          ' .cache/tennis/collection.json)"
+          echo "apish_ready=$ash" >> "$GITHUB_OUTPUT"
           exit "$code"
       - name: Publish private quota samples
         if: always() && inputs.check_only == false
@@ -83,3 +81,16 @@ jobs:
         env:
           QUOTA_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
         run: python -m tbt.providers.quota_sample
+
+  apish-import:
+    needs: collect
+    if: >-
+      !cancelled() && inputs.check_only == false &&
+      needs.collect.outputs.apish_ready == 'true' &&
+      github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/apish-cdb-import.yml
+    secrets:
+      TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}

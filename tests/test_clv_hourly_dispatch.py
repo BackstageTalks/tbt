@@ -12,13 +12,13 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "match-status.yml"
 PROPLINE = "propline-clv-pilot.yml"
-THE_ODDS = "the-odds-clv.yml"
+OTHER = "another-collector.yml"
 
 
 @pytest.fixture
 def runner(tmp_path):
     job = yaml.safe_load(WORKFLOW.read_text())["jobs"]["dispatch-hourly-clv"]
-    steps = dict(zip((PROPLINE, THE_ODDS), (s["run"] for s in job["steps"] if "run" in s)))
+    steps = dict(zip((PROPLINE,), (s["run"] for s in job["steps"] if "run" in s)))
     bin_path = tmp_path / "bin"
     bin_path.mkdir()
     state_path = tmp_path / "state.json"
@@ -61,7 +61,7 @@ if args[:2] == ["api", "-X"]:
 assert args[:2] == ["workflow", "run"]
 workflow = args[2]
 assert args[3:7] == ["--repo", "owner/repo", "--ref", "main"]
-expected = "events_per_run=12" if workflow == "propline-clv-pilot.yml" else "reason=hourly"
+expected = "events_per_run=12"
 assert args[7:] == ["-f", expected]
 state["dispatches"].append(workflow)
 if not state.get("hide_submission"):
@@ -116,41 +116,41 @@ def test_outside_opening_window_never_looks_up_or_dispatches(runner, minute):
 
 
 @pytest.mark.parametrize("status", ["queued", "in_progress", "success", "failure", "cancelled", "skipped"])
-def test_every_visible_dispatch_claims_its_provider_but_not_the_other_provider(runner, status):
+def test_every_visible_dispatch_claims_its_own_slot_only(runner, status):
     result, state = runner(PROPLINE, runs={PROPLINE: status})
     assert result.returncode == 0, result.stderr
     assert not state["dispatches"]
-    result, state = runner(THE_ODDS)
+    result, state = runner(PROPLINE, runs={OTHER: status})
     assert result.returncode == 0, result.stderr
-    assert state["dispatches"] == [THE_ODDS]
+    assert state["dispatches"] == [PROPLINE]
 
 
 @pytest.mark.parametrize("error", ["lookup_failure", "malformed_response"])
 def test_unverifiable_history_fails_closed(runner, error):
-    result, state = runner(THE_ODDS, **{error: True})
+    result, state = runner(PROPLINE, **{error: True})
     assert result.returncode != 0
     assert not state["dispatches"]
 
 
 @pytest.mark.parametrize("changed", ["2026-12-05T23 20", "2026-12-06T00 00"])
 def test_window_or_utc_hour_change_during_lookup_does_not_dispatch(runner, changed):
-    result, state = runner(THE_ODDS, clocks=["2026-12-05T23 19", changed], slot="2026-12-05T23")
+    result, state = runner(PROPLINE, clocks=["2026-12-05T23 19", changed], slot="2026-12-05T23")
     assert result.returncode == 0, result.stderr
     assert not state["dispatches"]
 
 
 def test_new_utc_day_uses_its_own_hour(runner):
-    result, state = runner(THE_ODDS, clocks=["2026-12-06T00 00"], slot="2026-12-06T00")
+    result, state = runner(PROPLINE, clocks=["2026-12-06T00 00"], slot="2026-12-06T00")
     assert result.returncode == 0, result.stderr
-    assert state["dispatches"] == [THE_ODDS]
+    assert state["dispatches"] == [PROPLINE]
 
 
 def test_unconfirmed_dispatch_is_not_retried_or_called_a_capture(runner):
-    result, state = runner(THE_ODDS, hide_submission=True)
+    result, state = runner(PROPLINE, hide_submission=True)
     assert result.returncode != 0
     assert "not yet independently visible" in result.stderr
     assert "capture not yet verified" not in result.stdout
-    assert state["dispatches"] == [THE_ODDS]
+    assert state["dispatches"] == [PROPLINE]
 
 
 def test_only_the_hourly_job_changes_the_scheduler_not_collectors_or_publication():

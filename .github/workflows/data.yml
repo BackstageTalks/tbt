@@ -1216,7 +1216,8 @@ jobs:
     needs: pipeline
     if: ${{ always() && needs.pipeline.result != 'success' && needs.pipeline.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Allow one GitHub core quota reset plus checkout and verification.
+    timeout-minutes: 70
     permissions:
       contents: read
     env:
@@ -1536,8 +1537,6 @@ jobs:
         run: |
           gh workflow run propline-clv-pilot.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f events_per_run=12
-          gh workflow run the-odds-clv.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f reason=publication
 
       # An automatic recovery must NOT report green without publishing. The
       # parent handoff job below handles stale ordinary refreshes; the bounded

@@ -8232,24 +8232,6 @@ body#blinqPremium.blinq-admin .admin-live-result-row .admin-insight-row-actions{
 body#blinqPremium.blinq-route .results-filter-bar.results-filter-bar-v683{
   grid-template-columns:repeat(7,minmax(0,1fr))!important;
 }
-body#blinqPremium.blinq-route .results-betting-day-toggle{
-  display:flex!important;align-items:center!important;gap:9px!important;min-width:0!important;
-  height:42px!important;align-self:end!important;padding:0 10px!important;margin:0!important;
-  border:1px solid rgba(54,115,90,.72)!important;border-radius:9px!important;
-  background:rgba(6,23,19,.9)!important;color:#dcebe5!important;cursor:pointer!important;
-}
-body#blinqPremium.blinq-route .results-betting-day-toggle input{
-  width:16px!important;height:16px!important;min-width:16px!important;margin:0!important;accent-color:#3be99b!important;
-}
-body#blinqPremium.blinq-route .results-betting-day-toggle>span{
-  display:grid!important;gap:1px!important;min-width:0!important;line-height:1.05!important;
-}
-body#blinqPremium.blinq-route .results-betting-day-toggle strong{
-  color:#dcebe5!important;font-size:9px!important;font-weight:850!important;white-space:nowrap!important;
-}
-body#blinqPremium.blinq-route .results-betting-day-toggle small{
-  color:#6f9184!important;font-size:7px!important;font-weight:700!important;white-space:nowrap!important;
-}
 
 @media(max-width:900px){
   html,body#blinqPremium{min-height:100dvh!important}
@@ -8359,9 +8341,6 @@ body#blinqPremium.blinq-route .results-betting-day-toggle small{
 
   body#blinqPremium.blinq-route:not(.blinq-admin) .results-filter-bar.results-filter-bar-v683{
     grid-template-columns:repeat(2,minmax(0,1fr))!important;padding:10px!important;
-  }
-  body#blinqPremium.blinq-route:not(.blinq-admin) .results-betting-day-toggle{
-    grid-column:1/-1!important;height:38px!important;justify-self:stretch!important;
   }
 }
 
@@ -12119,3 +12098,47 @@ body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="info"
 .account-push-card [data-tt-notify-toggle]{width:20px;height:20px;accent-color:#3ee39a;vertical-align:middle;margin-right:6px}
 /* The phone header has no navigation icons; the bottom bar covers them. */
 body.bqm-enabled .account-panel-options label:has([data-panel-item="predictions"],[data-panel-item="results"],[data-panel-item="bracket"],[data-panel-item="compare"],[data-panel-item="projects"]){display:none}
+
+/* Table tennis page: the home layout with its banner; KPIs show TT results. */
+body#blinqPremium.blinq-tt #dailyHub .daily-meta{display:none!important}
+body#blinqPremium #dailyHub .tt-detail{width:auto!important;min-width:0!important;max-width:100%!important;height:auto!important;min-height:34px!important;padding:6px 7px!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail:is(.is-pending,.is-void){color:#a9c2b9!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-win{border-color:rgba(69,237,165,.38)!important;background:rgba(69,237,165,.07)!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-win{color:#61eeb0!important}
+.tt-popover strong.is-win{color:#61eeb0}.tt-popover strong.is-loss{color:#ff9090}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-loss{border-color:rgba(255,120,120,.34)!important;background:rgba(255,120,120,.06)!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-loss{color:#ff9090!important}
+.tt-popover{position:absolute;z-index:120;min-width:196px;max-width:calc(100vw - 16px);padding:10px 14px;border:1px solid #296554;border-radius:13px;background:#08241f;color:#eafff6;box-shadow:0 16px 38px rgba(0,0,0,.45);font-size:12.5px}
+.tt-popover>div{display:flex;justify-content:space-between;gap:20px;padding:5px 0}
+.tt-popover>div+div{border-top:1px solid rgba(120,190,165,.12)}
+.tt-popover span{color:#8ea9a0}.tt-popover strong{font-weight:800;text-align:right}
+.tt-popover i{font-style:normal;white-space:nowrap;margin-left:10px}.tt-popover i .tt-book-dot{margin-left:4px}
+@media(max-width:760px){
+}
+/* Admin: table tennis page cards */
+body#blinqPremium .admin-tt-list{display:grid;gap:10px;margin-top:14px}
+body#blinqPremium .admin-tt-row{display:grid;grid-template-columns:minmax(110px,1.1fr) auto minmax(120px,1.2fr) repeat(5,minmax(92px,1fr));gap:10px;align-items:end;padding:12px 14px;border:1px solid #1d4438;border-radius:12px;background:#061a17}
+body#blinqPremium .admin-tt-row.is-off{opacity:.62}
+body#blinqPremium .admin-tt-row>*{min-width:0}
+body#blinqPremium .admin-tt-row label:not(.admin-switch-compact){display:grid;gap:5px}
+body#blinqPremium .admin-tt-row label>span,body#blinqPremium .admin-tt-name small{font-size:11px;color:#8ea9a0}
+body#blinqPremium .admin-tt-name{display:grid;gap:4px}
+body#blinqPremium .admin-tt-row :is(select,input[type=text]){width:100%;min-width:0;min-height:40px;padding:6px 8px;border:1px solid #285244;border-radius:9px;background:#08241f;color:#e4fff6;font-size:12px}
+@media(max-width:1180px){body#blinqPremium .admin-tt-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){body#blinqPremium .admin-tt-row{grid-template-columns:repeat(2,minmax(0,1fr))}body#blinqPremium .admin-tt-row :is(select,input[type=text]){font-size:16px;min-height:44px}}
+body#blinqPremium #dailyHub .tt-results-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 auto;padding:0 14px;color:#52efb6;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
+body#blinqPremium .results-sport-tabs{display:flex!important;gap:4px;margin:0 0 14px;border-bottom:1px solid rgba(120,190,165,.16)}
+body#blinqPremium .results-sport-tabs .daily-hub-tab{min-height:44px;padding:10px 18px}
+body#blinqPremium #dailyHub .daily-show-more-row:has(> .tt-results-link){display:flex}
+@media(min-width:901px) and (max-width:1439px){body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):last-child{width:88px!important;padding-left:4px!important;padding-right:10px!important}body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):nth-child(6){width:104px!important}}
+@media(max-width:900px){body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail:is(.is-win,.is-loss){padding:4px 10px!important;border:1px solid!important;border-radius:9px!important}}
+body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check{display:flex;align-items:center;gap:9px;min-height:40px;font-size:13px;cursor:pointer}
+body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check input{flex:none;width:17px;height:17px;min-width:17px;margin:0;accent-color:#2df2ad}
+/* Dots of the Slovak bookmakers that list the pick, always behind the odds. On a phone they stack, so the price never moves. */
+.tt-book-dot,.sk-marks i{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
+.sk-marks{display:inline-flex;gap:3px;margin-left:5px;vertical-align:middle}
+@media(max-width:900px){.sk-marks{flex-direction:column;gap:2px;margin-left:4px}.sk-marks :is(i,.tt-book-dot){width:5px;height:5px}}
+body#blinqPremium .admin-tt-page{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:14px;border:1px solid #2f7a5f;border-radius:14px;background:rgba(18,60,48,.35)}
+body#blinqPremium .admin-tt-page label{display:grid;gap:4px;flex:1 1 260px}
+body#blinqPremium .admin-tt-page small{font-size:12px;color:#8ea9a0}
+body#blinqPremium .admin-tt-page select{flex:0 1 220px;min-height:44px;padding:6px 10px;border:1px solid #285244;border-radius:9px;background:#08241f;color:#e4fff6;font-size:16px}

@@ -22,7 +22,7 @@ const tableStart=source.indexOf('  function projectionOddsHtml(');
 const tableEnd=source.indexOf('  function dailyHubRow(',tableStart);
 const cardStart=source.indexOf('  function marketPreviewCard(');
 const cardEnd=source.indexOf('  function renderMarketSection(',cardStart);
-const appContext={lcopy:(_en,sk)=>sk,firstFinite:Number,acePlaceholderOdds:()=>false,localAceOuModelBand:()=>null,hubNumberHtml:(value,label,fortuna)=>[value,label,fortuna]};
+const appContext={lcopy:(_en,sk)=>sk,firstFinite:Number,acePlaceholderOdds:()=>false,localAceOuModelBand:()=>null,escapeHtml:String,hubNumberHtml:(value,label,marks)=>[value,label,marks]};
 vm.createContext(appContext);
 const localWinnerStart=source.indexOf('  function authenticAceWinnerProjection(');
 const localWinnerEnd=source.indexOf('  function authenticMarketSectionRow(',localWinnerStart);
@@ -34,29 +34,34 @@ const stats={market:'most_aces', event_id:'fixture-example', selection_id:'P1',
  price_status:'priced_projection',price_contract:'player_superiority',
  odds_source:'blinq_statistical',odds:1.64,statistical_more_aces_odds:1.64};
 const unchanged=JSON.stringify(stats);
-assert.deepEqual(appContext.projectionOddsHtml(stats),['—','Bez overeného kurzu',false]);
+assert.deepEqual(appContext.projectionOddsHtml(stats),['—','Bez overeného kurzu','']);
 assert.equal(JSON.stringify(stats),unchanged);
-assert.deepEqual(appContext.projectionOddsHtml({...stats,price_status:'projection_only',odds:null}),['—','Bez overeného kurzu',false]);
+assert.deepEqual(appContext.projectionOddsHtml({...stats,price_status:'projection_only',odds:null}),['—','Bez overeného kurzu','']);
 const exact={...stats,odds_source:'fortuna_sk',provider_id:4,odds_bookmaker:'Fortuna SK',
  odds_contract_version:'most_aces_fortuna_v1',odds_provider_event_id:'ufo:mtch:test',
  odds_market_name:'Zápas: Viac es',captured_at:'2026-12-06T12:55:00Z',
  issued_at:'2026-12-06T13:00:00Z',odds:1.87};
-assert.deepEqual(appContext.projectionOddsHtml(exact),['1.87','Kurz',true]);
+assert.deepEqual(appContext.projectionOddsHtml(exact),['1.87','Kurz','f']);
 for(const changes of [{captured_at:exact.scheduled_at},{captured_at:'2026-12-06T13:00:01Z'},{selection_id:'other'},
  {odds_market_name:'1. set: Viac es'},{odds_market_name:'Zápas: Počet es'},{odds_bookmaker:'Unknown'}]){
- assert.deepEqual(appContext.projectionOddsHtml({...exact,...changes}),['—','Bez overeného kurzu',false]);
+ assert.deepEqual(appContext.projectionOddsHtml({...exact,...changes}),['—','Bez overeného kurzu','']);
 }
-assert.deepEqual(appContext.projectionOddsHtml({...exact,odds_source:'rapidapi',provider_id:1}),['1.87','Kurz',false]);
+assert.deepEqual(appContext.projectionOddsHtml({...exact,odds_source:'rapidapi',provider_id:1}),['1.87','Kurz','']);
 const local={...stats,projection_model:'ace-count-projection-v4',projection_confidence:.70,
  projection:8,opponent_projection:5,price_basis:'blinq_user_most_aces_confidence_band_v1',
  odds_contract_version:'most_aces_local_statistical_v1'};
-assert.deepEqual(appContext.projectionOddsHtml(local),['1.64','Kurz',false]);
+assert.deepEqual(appContext.projectionOddsHtml(local),['1.64','Kurz','']);
 const localSignal={...local,price_status:'projection_only',odds:null,odds_source:null,
  ace_winner_source:'issued_aces_signal_only',statistical_more_aces_price_basis:'blinq_user_most_aces_confidence_band_v1'};
-assert.deepEqual(appContext.projectionOddsHtml(localSignal),['1.64','Kurz',false]);
+assert.deepEqual(appContext.projectionOddsHtml(localSignal),['1.64','Kurz','']);
 assert.deepEqual(appContext.projectionOddsHtml({...localSignal,statistical_more_aces_odds:1.55}),
- ['—','Bez overeného kurzu',false]);
-assert.match(appContext.fortunaOddsMarkHtml(),/<svg role="img" aria-label="Fortuna SK" width="11"/);
+ ['—','Bez overeného kurzu','']);
+const dots=appContext.skMarksHtml(appContext.skMarks({sk_books:['f','n','x'],betting:{odds_source:'pulse_sk',provider_id:5,odds_bookmaker:'Tipsport'}}));
+assert.deepEqual(dots.match(/#[0-9a-f]{6}/g),['#ff922b','#459dff','#ffda35']);
+assert.match(dots,/aria-label="Dostupné na SK: 3 z 3"/);
+assert.doesNotMatch(dots,/Nik|Tipsport|Fortuna/); // names never reach the page
+assert.equal(appContext.skMarksHtml(appContext.skMarks({})),'');
+assert.deepEqual(appContext.projectionOddsHtml({...local,sk_books:['t']}),['1.64','Kurz','t']);
 assert.match(source.slice(cardStart,cardEnd),/acesPrice=aceOfferPrice\(row\)/);
 const total={...exact,market:'aces',price_contract:'player_total_ou',
  odds_contract_version:'ace_df_real_api_v1',market_line:6.5,ou_side:'under',
@@ -64,10 +69,10 @@ const total={...exact,market:'aces',price_contract:'player_total_ou',
  odds_over_option_id:'o',odds_under_option_id:'u',odds_scheduled_at:exact.scheduled_at,
  odds_pair:{over:1.9,under:1.87},
  odds_source_url:'https://www.ifortuna.sk/stavkovanie/tenis/atp/test-tour/test-match'};
-assert.deepEqual(appContext.projectionOddsHtml(total),['1.87','Kurz',true]);
+assert.deepEqual(appContext.projectionOddsHtml(total),['1.87','Kurz','f']);
 const {player1,player2,...flatTotal}=total;
 const propline={...flatTotal,odds_source:'propline',provider_id:2,odds_bookmaker:'Example Book',odds:2.125};
-assert.deepEqual(appContext.projectionOddsHtml(propline),['2.13','Kurz',false]);
+assert.deepEqual(appContext.projectionOddsHtml(propline),['2.13','Kurz','']);
 assert.deepEqual(appContext.projectionOddsHtml({...propline,captured_at:propline.scheduled_at}),
  ['—','Bez O/U kurzu',undefined]);
 assert.deepEqual(appContext.projectionOddsHtml(flatTotal),['—','Bez O/U kurzu',undefined]);

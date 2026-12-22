@@ -1,0 +1,9 @@
+# Automatic API.SH history import
+
+Owner request after the first optimized run 51024701694. Both nightly and manual history collectors now call the existing API.SH archive importer for completed ATP or WTA history reports. Configuration checks, prior claims, non-history reports and payment cooldown alone do not enable it. TDA or an unrelated provider can still signal failure separately. The nightly import builds from a fresh snapshot after Raptor finishes or skips. This avoids two simultaneous builds pinned to the same changing partition.
+
+Scheduled imports reconsider all archived history, including previously failed imports. Standalone dispatch can restrict proposals to one numeric collection run while preserving vetoes from every archived copy. The importer validates the private Git tree, blob hashes and account/tour before evaluating data. The guarded writer requires a nonempty immutable batch, matching main revision, successful digest-bound rehearsal, writer lock, canonical year pins, existing-value preservation, prewrite backup, independent readback and repeat-stage verification. No change to collection credits or cadence.
+
+123 targeted tests passed locally including both providers' mocked empty batch and failed dry-run paths, history account selection, copy conflicts, duplicate and NULL-only gates. Offline attribution for 30 ATP credits showed 10,208 proposed fields with 548 also supported by older pages. This estimate needs production verification. No WTA history credits were observed.
+
+Changed main or stale partition pins abort the dispatch or write. The next eligible harvest retries remaining NULLs. Revert this PR to restore standalone import only. For a persisted error reconcile the exact immutable prewrite release with subsequent changes under the shared lock and verify readback. Do not overwrite subsequent updates.

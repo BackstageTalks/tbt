@@ -22,9 +22,8 @@ CODE = os.getenv("GITHUB_REPOSITORY", "BackstageTalks/tbt")
 ARCHIVE = "research/cdb-yield"
 # Every API that has a daily job of its own: (name, workflow file).
 JOBS = (("TennisAPI", "cdb-fill.yml"), ("TennisAPI predikcie", "data.yml"), ("Matchstat", "matchstat-daily.yml"),
-        ("Raptor + API.SH", "tennis-nightly.yml"), ("TDA", "tda-cdb-audit.yml"),
-        ("PropLine štatistiky", "propline-stats-harvest.yml"), ("PropLine uzávierka", "propline-nightly-closeout.yml"),
-        ("The Odds", "odds-t24-capture.yml"))
+        ("API.SH", "tennis-nightly.yml"), ("PropLine uzávierka", "propline-nightly-closeout.yml"),
+        ("Kurzy T-24", "odds-t24-capture.yml"))
 OK_STOPS = {None, "", "run_cap_reached", "day_cap_reached", "daily_cap_reached", "all_done"}
 
 
@@ -88,8 +87,18 @@ def asset(release, name):
 
 
 def fill_gain(summaries):
+    # Release enumeration order is not chronological. A clean final run
+    # must also clear an earlier run's stop reason.
     total = Counter()
+    latest = None
+    stop = None
     for row in summaries:
+        order = row.get("_release_order", ())
+        if latest is None or order >= latest:
+            latest = order
+            stop = row.get("budget_stop_reason")
+            if not stop and row.get("itf_daily_limit_reached") and (row.get("budget_denial") or {}).get("reason") == "itf_daily_limit":
+                stop = "itf_daily_limit (ITF only)"
         value = row.get("statistics_data_value") or {}
         total["calls"] += int(row.get("used_calls") or 0)
         total["matches"] += int(row.get("enriched") or 0)
@@ -98,12 +107,7 @@ def fill_gain(summaries):
         # Counted from the persisted partitions after the write, not from the response.
         total["fields"] += sum((row.get("persisted_new_values_by_field") or {}).values())
         total["ready"] += int(value.get("new_quality_ready_rows") or 0)
-    return dict(total, stop=_last(row.get("budget_stop_reason") for row in summaries))
-
-
-def _last(values):
-    kept = [value for value in values if value]
-    return kept[-1] if kept else None
+    return dict(total, stop=stop)
 
 
 def harvest(days, day):
@@ -113,8 +117,9 @@ def harvest(days, day):
         return {}, {"bez uloženého výsledku"}
     rows, problems = {}, set()
     for name, report in sorted((entry.get("report") or {}).items()):
-        provider = name.split(":")[0] if ":" in name else "TDA"
-        row = rows.setdefault(provider, Counter())
+        if not name.startswith("ash:"):
+            continue  # Sources retired on 22 Dec 2026 remain in older private state.
+        row = rows.setdefault("API.SH", Counter())
         for key, source in (("calls", "calls"), ("candidates", "candidates"), ("conflicts", "conflicts")):
             row[key] += int(report.get(source) or 0)
         if report.get("not_configured"):
@@ -149,7 +154,7 @@ def job_problems(runs):
     return problems
 
 
-def build(day, runs, fills, staged, raws, nightly, tda):
+def build(day, runs, fills, staged, raws, nightly):
     """staged: [(provider, evidence report)] of guarded NULL-only imports."""
     problems = job_problems(runs)
     table = {"TennisAPI dopĺňanie": fill_gain(fills)}
@@ -161,14 +166,12 @@ def build(day, runs, fills, staged, raws, nightly, tda):
         row = table.setdefault(provider, {})
         row["fields"] = row.get("fields", 0) + int(evidence.get("added_stat_values") or 0)
         row["matches"] = row.get("matches", 0) + int(evidence.get("matched_rows") or 0)
-    for label, days in (("Raptor + API.SH", nightly), ("TDA", tda)):
-        rows, issues = harvest(days, day)
-        for name, row in rows.items():
-            table[{"raptor": "Raptor", "ash": "API.SH"}.get(name, name)] = dict(row, archive_only=True)
-        problems |= {f"{label}: {text}" if "bez ulož" in text else text for text in issues}
-    for name in ("Raptor", "API.SH"):
-        if name in table and not table[name].get("calls"):
+    rows, issues = harvest(nightly, day)
+    for name, row in rows.items():
+        table[name] = dict(row, archive_only=True)
+        if not row.get("calls"):
             problems.add(f"{name}: 0 volaní")
+    problems |= {f"API.SH: {text}" if "bez ulož" in text else text for text in issues}
     return {"schema": 1, "day": day.isoformat(), "providers": table, "problems": sorted(problems)}
 
 
@@ -187,7 +190,7 @@ def usage(day):
     return [totals["paid_attempts"], data]
 
 
-def admin_audit(report, attempts, raws, nightly, tda, now):
+def admin_audit(report, attempts, raws, nightly, now):
     """Per-key counts for the Admin cards. None = not measured."""
     day = date.fromisoformat(report["day"])
     start, end = bounds(day)
@@ -205,14 +208,10 @@ def admin_audit(report, attempts, raws, nightly, tda, now):
             calls["matchstat" + ("" if key == "primary" else key)] += int(state.get("requests") or 0)
     for pool, count in calls.items():
         put(pool, count, shared=table.get("Matchstat", {}).get("fields", 0))
-    for days in (nightly, tda):
-        for name, row in (((days or {}).get(report["day"]) or {}).get("report") or {}).items():
-            if row.get("not_configured"):
-                continue
-            provider, _, slot = name.partition(":") if ":" in name else ("tdb", "", name.removeprefix("TDA").lstrip("_"))
-            count = int(row.get("calls") or 0)
-            filled = int(row.get("http_200") or 0) - int(row.get("empty_responses") or 0) if "http_200" in row else None
-            put(provider + ("" if slot == "main" else slot), count, filled, 0)  # archive only, never written
+    for name, row in (((nightly or {}).get(report["day"]) or {}).get("report") or {}).items():
+        provider, _, slot = name.partition(":")
+        if provider == "ash" and not row.get("not_configured"):
+            put("ash" + ("" if slot == "main" else slot), int(row.get("calls") or 0), None, 0)  # collection only archives
     return {"at": int(now.timestamp()), "start": int(start.timestamp()), "end": int(end.timestamp()), "pools": pools}
 
 
@@ -356,17 +355,18 @@ def main():
         # A legacy archive (or a failed preparation) has no exact request.
         # Repair it from existing GitHub evidence only; never run collectors.
         print(f"{day}: rebuilding Admin delivery payload from archived evidence")
-    nightly, tda = State("nightly").data.get("days"), State("tda").data.get("days")  # also proves the repo is private
+    nightly = State("nightly").data.get("days")  # also proves the repo is private
     fills, staged, raws = [], [], []
     for release in day_releases(day):
         tag = release["tag_name"]
         if tag.startswith("blinq-cdb-fill-auto-"):
-            fills.append(asset(release, "summary.json"))
+            published = datetime.fromisoformat(release["published_at"].replace("Z", "+00:00"))
+            fills.append(dict(asset(release, "summary.json"), _release_order=(published, release["id"])))
         elif tag.startswith("blinq-cdb-staged-stats-evidence-"):
             staged.append((staged_provider(tag), asset(release, "batch.json")))
         elif tag.startswith("blinq-matchstat-raw-"):
             raws.append(asset(release, "report.json"))
-    report = build(day, day_runs(day), fills, staged, raws, nightly, tda)
+    report = build(day, day_runs(day), fills, staged, raws, nightly)
     fresh = set(report["problems"])
     if day.weekday() != 6:  # The Sunday report repeats everything still open.
         fresh -= previous(day - timedelta(days=1)) or set()
@@ -376,7 +376,7 @@ def main():
         should_deliver = day == last_closed(prep_now)
         if should_deliver:
             try:
-                audit = admin_audit(report, usage(day), raws, nightly, tda, prep_now)
+                audit = admin_audit(report, usage(day), raws, nightly, prep_now)
                 report["admin_delivery"] = {"audit": audit, "sha256": audit_digest(audit)}
             except Exception as exc:
                 error = exc

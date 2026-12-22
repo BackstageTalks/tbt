@@ -2668,6 +2668,7 @@ def internal_api_budget_reserve(req):
         except Exception:
             logging.error("Shared API budget status unavailable: reason=unreadable")
             return response({"error":"api_budget_unavailable","reason":"unreadable"},503)
+    staged = False
     try:
         data=req.get_json()
         if not isinstance(data,dict):
@@ -2682,8 +2683,11 @@ def internal_api_budget_reserve(req):
             return response({"error":"invalid_budget_request"},400)
         result=reserve_shared_api_budget(purpose,count, paced=True, **({"staged": True} if staged else {}))
         return response({"ok":True,"budget":result})
-    except SharedBudgetExhausted:
-        return response({"error":"api_budget_exhausted"},429)
+    except SharedBudgetExhausted as exc:
+        body = {"error": "api_budget_exhausted"}
+        if staged:
+            body.update(exc.denial)
+        return response(body, 429)
     except SharedRateBusy as exc:
         out = response({"error":"api_rate_busy"},429)
         out.headers["Retry-After"] = str(max(0.02, min(exc.retry_after_seconds, 0.5)))
@@ -5721,6 +5725,9 @@ def _notify_added_tt(board):
         if not webpush_config()["enabled"]:
             return
         prefs = _reminder_table(PUSH_TABLE)
+        from tbt.services.entitlements import effective_plan
+        from tbt.services.tt_board import card_rule
+        ui = load_runtime_ui_config()
 
         def recheck(row):
             from tbt.services.auth import firebase_get_user
@@ -5733,6 +5740,8 @@ def _notify_added_tt(board):
                 return None
             account = public_account(user, cfg=settings, profile=_profile_for(user, required=True))
             if str(account.get("status")).lower() not in ("active", "lifetime"):
+                return None
+            if card_rule(ui, "daily", effective_plan(account)) in ("hidden", "locked", 0):
                 return None
             return _clean_subscription(_subscription_from_row(current))
 
@@ -5760,7 +5769,7 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
-            if len(req.get_body())>5000000:
+            if len(req.get_body())>12000000:  # a year of full days is about 11.3 MB
                 return response({"error":"invalid_request"},413)
             stored = snapshot(req.get_json())
             _notify_added_tt(stored)
@@ -5773,17 +5782,17 @@ def tt_board(req):
         account = public_account(user,cfg=settings,profile=_profile_for(user))
         if str(account.get("status")).lower() not in ("active","lifetime"):
             return response({"items":[]})
+        from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
+        from tbt.services.tt_board import card_rule, limited, results_view
+        plan = effective_plan(account)
+        ui = load_runtime_ui_config()
+        offer = card_rule(ui,"daily",plan)
         if (req.params or {}).get("results")=="1":
-            from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
-            from tbt.services.tt_board import results_view
-            from datetime import datetime as clock, timezone as zone
-            plan = effective_plan(account)
-            ui = load_runtime_ui_config()
             hours = _results_history_hours(ui,plan)
-            if not _results_access_allowed(ui,plan) or hours==0:
+            if not _results_access_allowed(ui,plan) or hours==0 or card_rule(ui,"results",plan)!="all":
                 return response({"error":"results_access_denied"},403)
-            return response(results_view(snapshot(results=True),clock.now(zone.utc),hours))
-        return response(snapshot())
+            return response(results_view(snapshot(results=True),datetime.now(timezone.utc),hours,offer=="all"))
+        return response(limited(snapshot(),offer))
     except Exception:
         logging.warning("TT board unavailable")
         return response({"error":"tt_unavailable"},503)

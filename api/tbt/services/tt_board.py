@@ -7,8 +7,70 @@ import json
 TZ = ZoneInfo("Europe/Bratislava")
 ISSUER = "https://token.actions.githubusercontent.com"
 AUDIENCE = "blinq-tt-board-v1"
-BOOKS = ("Niké SK","Fortuna SK","Tipsport SK")
+BOOKS = ("Niké SK","Fortuna SK","Tipsport SK","Tipsport")
 MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filters
+
+
+CARDS = ("daily","sets","points","first_points","handicap","first_handicap","results")
+PLANS = ("rookie","pro","elite","legend","goat")
+KPI_DAYS = ("3","7","14","30","180","365","all")
+KPI_METRICS = ("today_picks","success","avg_odds","roi","units")
+KEEP_DAYS = 366
+DAY_START = 6  # the offer and results count betting days, 06:00 to 06:00 Bratislava
+
+
+def betting_day(moment):
+    local = moment.astimezone(TZ)
+    return local.date()-timedelta(days=local.hour<DAY_START)
+
+
+def validate_cards(hub):
+    """Admin settings of the TT page: dashboard.tt_hub.tabs."""
+    tabs = hub.get("tabs") if isinstance(hub,dict) else None
+    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card","min_plan"} or hub.get("min_plan",PLANS[0]) not in PLANS or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
+        raise ValueError("Invalid TT page configuration")
+    cards,captions = hub.get("kpi_cards"),hub.get("kpi_captions")
+    if cards is not None and not (isinstance(cards,list) and len(cards)==4 and all(
+            isinstance(c,dict) and set(c)=={"metric","period"} and c["metric"] in KPI_METRICS
+            and c["period"] in (("today",) if c["metric"]=="today_picks" else ("auto",*KPI_DAYS)) for c in cards)):
+        raise ValueError("Invalid TT KPI cards")
+    if (captions is not None and not (isinstance(captions,list) and len(captions)==4 and all(type(c) is bool for c in captions))
+            or type(hub.get("fourth_card",True)) is not bool):
+        raise ValueError("Invalid TT KPI display")
+    for card,row in tabs.items():
+        if (not isinstance(row,dict) or not set(row)<={"enabled","label","plans"}
+                or type(row.get("enabled",True)) is not bool
+                or not isinstance(row.get("label",""),str) or len(row.get("label",""))>24
+                or not isinstance(row.get("plans",{}),dict) or not set(row.get("plans",{}))<=set(PLANS)):
+            raise ValueError(f"Invalid TT card: {card}")
+        for rule in row.get("plans",{}).values():
+            if not (rule in ("all","locked","hidden") if isinstance(rule,str)
+                    else card=="daily" and type(rule) is int and 0<=rule<=MAX_DAILY):
+                raise ValueError(f"Invalid TT card access: {card}")
+
+
+def card_rule(ui,card,plan):
+    """'all', 'locked', 'hidden' or a number of rows. Unset cards are open."""
+    hub = ((ui or {}).get("dashboard") or {}).get("tt_hub") or {}
+    row = (hub.get("tabs") or {}).get(card) or {}
+    if row.get("enabled",True) is False:
+        return "hidden"
+    if plan=="admin":
+        return "all"
+    rule = (row.get("plans") or {}).get(plan,"all")
+    first = hub.get("min_plan")
+    if first in PLANS and (plan not in PLANS or PLANS.index(plan)<PLANS.index(first)):
+        return "hidden" if rule=="hidden" else "locked"    # TT opens from a higher level
+    return rule
+
+
+def limited(board,rule):
+    """Today's offer cut to the rule; the reader learns only how many rows are locked."""
+    if rule=="all":
+        return board
+    items = board.get("items") or []
+    n = rule if type(rule) is int else 0
+    return {**board,"items":items[:n],"locked":0 if rule=="hidden" else len(items[n:])}
 
 
 def valid_books(row):
@@ -43,13 +105,13 @@ def validate(board, now):
     if not isinstance(board,dict):
         raise ValueError("type")
     history = board.get("history",{})
-    if not isinstance(history,dict) or len(history)>89:
+    if not isinstance(history,dict) or len(history)>=KEEP_DAYS:
         raise ValueError("history")
     current = date.fromisoformat(board["day"])
-    if current!=now.astimezone(TZ).date():
+    if current!=betting_day(now):
         raise ValueError("day")
     for day,items in history.items():
-        if not 1<=(current-date.fromisoformat(day)).days<90:
+        if not 1<=(current-date.fromisoformat(day)).days<KEEP_DAYS:
             raise ValueError("outside window")
         validate_day(dict(day=day,items=items,generated=board["generated"]),now)
     validate_day({k:v for k,v in board.items() if k!="history"},now)
@@ -67,7 +129,7 @@ def validate_day(board, now):
             raise ValueError("fields")
         start = datetime.fromisoformat(r["start"])
         seen = datetime.fromisoformat(r["observed"])
-        if (type(r.get("excluded",False)) is not bool or type(r.get("added",False)) is not bool or start.tzinfo is None or seen.tzinfo is None or start.astimezone(TZ).date().isoformat()!=board["day"]
+        if (type(r.get("excluded",False)) is not bool or type(r.get("added",False)) is not bool or start.tzinfo is None or seen.tzinfo is None or betting_day(start).isoformat()!=board["day"]
             or not seen<start or seen>stamp or r["rank"]!=n or r["side"] not in (0,1)
             or not isinstance(r["players"],list) or len(r["players"])!=2
             or not all(isinstance(p,str) and 0<len(p)<=100 for p in r["players"])
@@ -78,19 +140,20 @@ def validate_day(board, now):
     return board
 
 
-def results_view(board,now,hours):
-    today = now.astimezone(TZ).date()
-    cutoff = now-timedelta(hours=hours) if hours is not None else None
+def results_view(board,now,hours,open_rows=True):
+    today = betting_day(now)
+    keep = KEEP_DAYS if hours is None else max(1,-(-hours//24))
     days = dict(board.get("history",{}))
     if board.get("day"):
         days[board["day"]] = board["items"]
     rows = []
     for day,items in days.items():
-        if not 0<=(today-date.fromisoformat(day)).days<90:
+        if not 0<=(today-date.fromisoformat(day)).days<keep:
             continue
         for r in items:
-            if cutoff is None or datetime.fromisoformat(r["start"])>=cutoff:
-                rows.append(r)
+            if not open_rows and r["score"] is None and not r.get("excluded"):
+                continue
+            rows.append(r)
     return dict(items=sorted(rows,key=lambda r:r["start"],reverse=True),
                 generated=board.get("generated"),day=str(today),hours=hours)
 
@@ -117,6 +180,6 @@ def snapshot(incoming=None, *, results=False):
         return snapshot(results=True)
     if results:
         return old or {"items":[]}
-    if old is None or old["day"]!=now.astimezone(TZ).date().isoformat():
+    if old is None or old["day"]!=betting_day(now).isoformat():
         return {"items":[]}
     return validate_day({k:v for k,v in old.items() if k!="history"},now)

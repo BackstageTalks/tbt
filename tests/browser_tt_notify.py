@@ -18,7 +18,7 @@ MOCK = """() => {document.querySelectorAll('dialog[open]').forEach(d=>d.close())
   BlinqAuth.pushUnsubscribe=async(e,c)=>{calls.push(['off',c]);window.tt=false;};
   window.board=n=>({items:Array.from({length:n},(_,i)=>({players:['Adam Novák '+i,'Karol Malý'],side:0,rank:i+1,
     start:new Date(Date.now()+3600000*(i+1)).toISOString(),observed:new Date().toISOString(),book:'Niké SK',price:1.7,probability:.66,score:null,added:i>0}))});
-  BlinqAuth.ttBoard=async()=>board(3);}"""
+  BlinqAuth.ttBoard=async()=>board(3);BlinqAuth.ttResults=async()=>({day:new Date().toISOString().slice(0,10),items:[]});}"""
 
 
 def main():
@@ -32,6 +32,7 @@ def main():
             page.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
             page.evaluate(MOCK)
             page.evaluate(SCENARIO, 'elite')
+            page.evaluate("countTest.state.feed.account.email='test@example.com'")
             icon = page.locator('#ttNotifyButton' if width < 760 else '#ttNavLink')
             badge = icon.locator('[data-tt-count]')
             assert icon.is_visible() and not badge.is_visible()
@@ -44,12 +45,16 @@ def main():
             page.wait_for_function("!document.querySelector('#accountDialog [data-tt-notify-toggle]').disabled")
             toggle.check()
             page.wait_for_function("window.tt===true")
+            # One pick is already known, two added ones and a result are news.
+            page.evaluate("""async()=>{const b=board(3);b.items[0].score=[3,1];BlinqAuth.ttBoard=async()=>b;
+              const k=b.items[0];localStorage.setItem('blinq.tt.seen',JSON.stringify([k.start+'|'+k.players.join('|')]));}""")
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
             folder = os.getenv('BLINQ_SHOTS')
             if folder:
                 page.locator('#accountDialog [data-tt-notify]').scroll_into_view_if_needed()
                 page.screenshot(path=f'{folder}/settings-{width}.png')
             page.evaluate("document.querySelector('#accountDialog').close()")
-            page.wait_for_function("[...document.querySelectorAll('[data-tt-count]')].every(b=>b.textContent==='2'&&!b.hidden)")
+            page.wait_for_function("[...document.querySelectorAll('[data-tt-count]')].every(b=>b.textContent==='3'&&!b.hidden)")
             assert icon.is_visible()
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             box = icon.bounding_box()
