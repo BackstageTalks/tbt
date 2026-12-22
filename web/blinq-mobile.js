@@ -217,6 +217,10 @@
         document.querySelector('.reference-navigation [data-route="predictions"]')?.click();
       }));
       section(uiText('Predictions', 'Predikcie', 'Predikce'), 'predictions');
+      nav.append(button(uiText('Table tennis', 'Stolný tenis', 'Stolní tenis'), () => {
+        closeMenu();
+        byId('ttNavLink')?.click();
+      }));
       const compareLocked = document.querySelector('.reference-navigation [data-route="compare"]')?.classList.contains('comparator-nav-locked');
       nav.append(button(uiText('Compare', 'Porovnávač', 'Porovnávač') + (compareLocked ? ' 🔒' : ''), () => {
         closeMenu();
@@ -277,7 +281,7 @@
         if (!available(source)) return;
         accountPanel.append(button(label, () => finish(resolve())));
       }
-      accountAction(uiText('Profile and membership', 'Profil a členstvo', 'Profil a členství'), () => byId('profileAccountLink'));
+      accountAction(uiText('Profile and settings', 'Profil a nastavenia', 'Profil a nastavení'), () => byId('profileAccountLink'));
       accountAction('Upgrade', () => byId('topUpgradeButton'));
       if (available(byId('telegramGroupsPanel'))) accountPanel.append(button(uiText('Community', 'Komunita', 'Komunita'), () => render('community')));
       accountPanel.append(button(uiText('Language', 'Jazyk', 'Jazyk'), () => render('language')));
