@@ -207,3 +207,53 @@ def test_rescan_fills_gaps_and_never_replaces(match_factory):
     assert changed.stats == {} and "_tbt_match_facts" not in changed.provider_payload
     assert progress["fact_days"] == ["2025-03-03"] and years == {base.scheduled_at.year}
     assert counts == {"days": 1, "events": 4, "filled": 2, "unknown": 1}
+
+
+def test_rescanned_partition_is_listed_for_the_independent_readback(monkeypatch, match_factory, tmp_path):
+    row = replace(match_factory("a", "1", "2", "1"), stats={},
+                  provider_payload={"id": "10", "_tbt_provider_event_id": "10"})
+    sync_year_partition([row], tmp_path, row.scheduled_at.year)
+    feed = tmp_path / "feed.json"
+    feed.write_text('{"upcoming":[]}')
+    for key, value in {"CDB_FILL_FEED": str(feed), "BLINQ_CDB_FILL_AUTO": "1",
+                       "BLINQ_SHARED_API_BUDGET_PURPOSE": "history",
+                       "BLINQ_SHARED_API_BUDGET_URL": "https://quota.example.test/reserve"}.items():
+        monkeypatch.setenv(key, value)
+
+    class Store:
+        def __init__(self, *_):
+            pass
+
+        def download(self):
+            pass
+
+        def upload_bundle(self, paths, **_):
+            pass
+
+    class Provider:
+        def __init__(self, **_):
+            self.client = SimpleNamespace(close=lambda: None)
+            self.request_count = 0
+            self._shared_reservation = SimpleNamespace(reservations=0, last_budget=None)
+
+    def fill(_provider, matches, _days, _progress, *, provider_id, years, counts):
+        matches[0].stats = {"p1_set1_games": 6.0}
+        years.add(matches[0].scheduled_at.year)
+        counts.update(days=1, filled=1)
+
+    monkeypatch.setattr(downloader, "ReleaseStore", Store)
+    monkeypatch.setattr(downloader, "RapidTennisClient", Provider)
+    monkeypatch.setattr(downloader, "rescan_days", fill)
+    monkeypatch.setattr(downloader, "next_task", lambda *_: ("rescan", [date(2025, 1, 2)]))
+    monkeypatch.setattr(downloader, "provider_history_phase", lambda _now: "night")
+    # The stored row itself must not enter the statistics queue here.
+    monkeypatch.setattr(downloader, "_statistics_candidates",
+                        lambda *_a, **_k: ([], {"candidate_rows": 0, "already_quality_ready": 0}))
+    monkeypatch.setattr(downloader, "settings", replace(downloader.settings, rapidapi_key="test"))
+    monkeypatch.setattr("sys.argv", ["download", "--mode", "statistics", "--targeted-statistics", "--publish",
+                        "--max-requests", "600", "--history-dir", str(tmp_path), "--start", "2020-01-01",
+                        "--data-repository", "test/private"])
+    downloader.main()
+    expected = json.loads((tmp_path / "statistics_expected.json").read_bytes())
+    assert expected["years"] == [row.scheduled_at.year]
+    assert load_partitions(tmp_path)[0].stats == {"p1_set1_games": 6.0}

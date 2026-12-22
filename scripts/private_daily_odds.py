@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private store of the paid daily odds lists: one archive per collection run.
+"""Private store of the paid daily odds lists: one immutable release per collection run.
 
 save: pack a collection into tbt-data and read it back before the job ends.
 load: unpack every stored archive for the guarded NULL-only import.
@@ -17,7 +17,7 @@ import tarfile
 import tempfile
 
 REPO = "BackstageTalks/tbt-data"
-TAG = "tennisapi-daily-odds-v1"
+TAG = "tennisapi-daily-odds-v1-"  # + run ID; a published release accepts no further asset
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}\.json\.gz")
 ASSET = re.compile(r"daily-odds-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}-\d+\.tar")
 MAX_BYTES = 256 * 1024 * 1024
@@ -57,9 +57,9 @@ def unpack(archive_path, out):
     return len(members)
 
 
-def exists():
-    return subprocess.run(["gh", "api", f"repos/{REPO}/releases/tags/{TAG}"],
-                          capture_output=True).returncode == 0
+def stored_tags():
+    pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{REPO}/git/matching-refs/tags/{TAG}"))
+    return sorted(ref["ref"].removeprefix("refs/tags/") for page in pages for ref in page)
 
 
 def save(source, run_id):
@@ -71,13 +71,12 @@ def save(source, run_id):
         first, last = pack(source, packed)
         named = packed.with_name(f"daily-odds-{first}-{last}-{run_id}.tar")
         packed.rename(named)
-        if not exists():
-            gh("release", "create", TAG, "-R", REPO, "--target", "main", "--prerelease",
-               "--title", "TennisAPI daily odds lists (private)",
-               "--notes", "Opening and last stored prices without a quote time. Research and guarded import only.")
-        gh("release", "upload", TAG, str(named), "-R", REPO)
+        tag = f"{TAG}{run_id}"
+        gh("release", "create", tag, str(named), "-R", REPO, "--target", "main", "--prerelease",
+           "--title", f"TennisAPI daily odds {first} to {last} (private)",
+           "--notes", "Opening and last stored prices without a quote time. Research and guarded import only.")
         back = Path(folder) / "back"
-        gh("release", "download", TAG, "-R", REPO, "-p", named.name, "-D", str(back))
+        gh("release", "download", tag, "-R", REPO, "-p", named.name, "-D", str(back))
         digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (named, back / named.name)}
         if len(digests) != 1:
             raise SystemExit("Stored archive differs from the collection")
@@ -86,16 +85,16 @@ def save(source, run_id):
 
 def load(out):
     require_private()
-    if not exists():
-        print(json.dumps({"archives": 0, "days": 0}))
-        return
-    with tempfile.TemporaryDirectory() as folder:
-        gh("release", "download", TAG, "-R", REPO, "-D", folder)
-        archives = sorted(Path(folder).iterdir())
-        if any(not ASSET.fullmatch(path.name) for path in archives):
-            raise SystemExit("Unexpected asset in the odds store")
-        days = sum(unpack(path, out) for path in archives)
-    print(json.dumps({"archives": len(archives), "days": days}))
+    days = archives = 0
+    for tag in stored_tags():
+        with tempfile.TemporaryDirectory() as folder:
+            gh("release", "download", tag, "-R", REPO, "-D", folder)
+            for path in sorted(Path(folder).iterdir()):
+                if not ASSET.fullmatch(path.name):
+                    raise SystemExit("Unexpected asset in the odds store")
+                days += unpack(path, out)
+                archives += 1
+    print(json.dumps({"archives": archives, "days": days}))
 
 
 def main():

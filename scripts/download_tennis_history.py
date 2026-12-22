@@ -1323,6 +1323,8 @@ def main():
                     finally:
                         report.update({"rescan_" + name: value for name, value in counts.items()})
                         report["rescan_requests"] = provider.request_count - calls_before
+                    # The independent readback compares these partitions with the release too.
+                    statistics_changed_years.update(pending_years)
                     checkpoint(set(pending_years), True)
                 elif backfill_due:
                     near, rest = split_years(matches, block)
@@ -1365,6 +1367,7 @@ def main():
                         report["backfill_review"] = len(twins.review)
                         report["backfill_known_events_skipped"] = twins.known_skipped
                         report["backfill_requests"] = provider.request_count - calls_before
+                    statistics_changed_years.update(pending_years)
                     checkpoint(set(pending_years), True)
     except RequestBudgetExceeded as exc:
         budget_stop_reason = _record_budget_stop(report, exc)
@@ -1386,6 +1389,8 @@ def main():
         try:
             # Includes partial statistics/history batches on a budget stop
             # or parser/provider error.
+            if auto:
+                statistics_changed_years.update(pending_years)
             checkpoint(set(pending_years), True)
         except Exception as exc:
             report["checkpoint_failed"] = 1
