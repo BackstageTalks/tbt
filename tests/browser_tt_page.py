@@ -87,15 +87,15 @@ def main():
             page.locator('.tt-results-link').click()
             page.wait_for_selector('[data-tt-result]')
             assert page.url.endswith('#resultstt') and page.locator('[data-tt-result]').count() == 50
-            assert page.locator('[data-results-sport].active').inner_text().strip().lower() == 'stolný tenis'
+            assert page.locator('[data-results-sport].active').inner_text().strip() == 'TT'
             assert 'Niké' not in page.locator('#routePanel').inner_html()
             shot('results')
             page.locator('[data-tt-page="1"]').click()
-            assert page.locator('[data-tt-result]').count() == 13
+            assert page.locator('[data-tt-result]').count() == 16
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()
             page.locator('[data-tt-period]').select_option('1')
-            assert page.locator('[data-tt-result]').count() == 3
+            assert page.locator('[data-tt-result]').count() == 6 and page.locator('.result-pending').count() == 3
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             page.locator('[data-results-sport=results]').click()
             assert page.url.endswith('#results') and not page.locator('[data-tt-result]').count()

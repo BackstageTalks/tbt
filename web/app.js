@@ -3813,15 +3813,15 @@
     const outcome=ttOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void';
     const side=i=>'<strong>'+escapeHtml(p.players[i])+'</strong>'+(i===p.side?'<i class="results-pick-mark" aria-label="Predikovaný hráč">TIP</i>':'');
     const who=i=>sideAvatarHtml({},{name:p.players[i]},'player'+(i+1),'hub-avatar')+side(i),state=i=>i===p.side?' is-pick':' is-opponent';
-    const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):'○ VOID';
+    const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
-    const units=outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
+    const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>TT Elite Series</b><small><span>'+flagIconHtml('PL',true)+' POL</span></small></span></span>';
     return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel('daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttDots(p)}${Number(p.price).toFixed(2)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function resultsSportTabs(){
     if(ttRule('results')==='hidden')return '';
-    return '<nav class="daily-tabs results-sport-tabs" aria-label="'+escapeHtml(lcopy('Sport','Šport','Sport'))+'">'+[['results',lcopy('Tennis','Tenis','Tenis')],['resultstt',lcopy('Table tennis','Stolný tenis','Stolní tenis')]].map(([id,label])=>{
+    return '<nav class="daily-tabs results-sport-tabs" aria-label="'+escapeHtml(lcopy('Sport','Šport','Sport'))+'">'+[['results',lcopy('Tennis','Tenis','Tenis')],['resultstt','TT']].map(([id,label])=>{
       const on=(id==='resultstt')===ttResultsOn;return '<button type="button" class="daily-hub-tab'+(on?' active':'')+'" data-results-sport="'+id+'"'+(on?' aria-current="page"':'')+'>'+escapeHtml(label)+'</button>';}).join('')+'</nav>';
   }
   function renderTTResults(){
@@ -3833,7 +3833,7 @@
     if(!ttResultsCache)return '<div class="state-card" role="status">'+escapeHtml(ttPending?lcopy('Loading results…','Načítavam výsledky…','Načítám výsledky…'):lcopy('Results unavailable.','Výsledky sa nepodarilo načítať.','Výsledky se nepodařilo načíst.'))+'</div>';
     const windows=ttWindows();if(!windows.includes(ttDays))ttDays=windows.at(-1)||1;
     const name=n=>n===1?lcopy('Today','Dnes','Dnes'):lcopy(n+' days',n+' dní',n+' dní');
-    const rows=ttPeriod(ttDays).filter(p=>ttOutcome(p).kind!=='pending'),m=ttSummary(rows),voids=rows.length-m.n;
+    const rows=ttPeriod(ttDays),m=ttSummary(rows),pending=rows.filter(p=>ttOutcome(p).kind==='pending').length,voids=rows.length-m.n-pending;
     const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml(name(ttDays))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683"><label class="results-filter-field"><span>${escapeHtml(publicText('Period'))}</span><span class="select-shell"><select data-tt-period>${windows.map(n=>`<option value="${n}"${n===ttDays?' selected':''}>${escapeHtml(name(n))}</option>`).join('')}</select><i aria-hidden="true"></i></span></label></div></section>`;
     const cards=metricCards([
       [publicText('Record'),`${m.wins}-${m.n-m.wins}-${voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
@@ -3841,8 +3841,8 @@
       [publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')],
       ['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled pick','1u na každý vyhodnotený tip','1u na každý vyhodnocený tip')],
       [publicText('Units'),m.n?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
-      [publicText('Sample'),String(m.n),lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')]]);
-    if(!rows.length)return filters+cards+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No settled TT picks in this period.','V tomto období nie sú vyhodnotené TT tipy.','V tomto období nejsou vyhodnocené TT tipy.'))+'</div></div>';
+      [publicText('Sample'),String(m.n),pending?lcopy('pending','čaká na výsledok','čeká na výsledek')+' · '+pending:lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')]]);
+    if(!rows.length)return filters+cards+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No TT picks in this period.','V tomto období nie sú TT tipy.','V tomto období nejsou TT tipy.'))+'</div></div>';
     const pages=Math.ceil(rows.length/50);ttResultsPage=Math.max(0,Math.min(ttResultsPage,pages-1));
     const start=ttResultsPage*50,shown=rows.slice(start,start+50);
     const head='<tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th>BlinQ %</th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr>';
