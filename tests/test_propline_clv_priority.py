@@ -53,7 +53,8 @@ def test_clv_routing_uses_hourly_propline_only():
     assert "GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}" in propline
     assert "  push:" not in propline
     assert "workflow_dispatch:" in propline
-    assert "if: needs.collect.result == 'success'" in propline
+    assert "if: needs.collect.result == 'success' && inputs.report" in propline
+    assert "report=true" not in status + data  # the hourly tick only collects
 
 
 def test_propline_picker_orders_top_then_value_then_other_blinq_offer():

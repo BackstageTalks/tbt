@@ -120,3 +120,11 @@ historical workflow and for current references on tbt and tbt-data main.
 - `cdb-orphan-lock-recovery.yml`: manual-only, exact abandoned run 47691501983 attempt 1; the run is terminal and the current lock reference no longer matches the pinned SHA. The existing recovery script and its tests remain. Never restore an old pin for a new incident.
 
 No recurring scheduler, reusable CDB writer, model or serving code changes. Historical workflow definitions remain available at bbbf6e6b6994dcada4d23849d1673dc6f415f965. Review full local dependency search on both repositories, external scheduler inventory and CI before merge; connector search alone is not exhaustive. Restore via revert if required.
+
+## Retired idle entrypoints (2026-12-22)
+
+- `ace-results-mayo-readback.yml`: 706 runs in 30 days, all skipped. Its jobs only accept two merged November branches or a commit tag nobody uses.
+- `viac-es-odds-probe.yml` with its script and test: a one-time 8 November probe that still started after every morning offer (28 real runs in 30 days, no stored output, no consumer).
+- `propline_nightly_cdb.py` with its test and `import_oct12_three_cdb_and_sidecar.py`: the writer of the retired PropLine night statistics and a finished one-off October import. No workflow calls either.
+
+Definitions stay in Git at 86a995736ff8eeec46d5a32410ed74ef9461eef0.

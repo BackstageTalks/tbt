@@ -210,10 +210,14 @@ def capture(due, lead, batch, cache):
 
 
 def wait_for_offer():
+    from issued_replay_aggregate import UnresolvedTransaction
     for attempt in range(5):
         try:
             return confirmed_offer()
-        except UnconfirmedOffer:
+        except (UnconfirmedOffer, UnresolvedTransaction) as exc:
+            # A swap lasts minutes. One that never ends must stay a red run.
+            if attempt == 4 and isinstance(exc, UnresolvedTransaction):
+                raise
             if attempt < 4:
                 time.sleep(60)
     reason = "Skipped closing capture: offer still unconfirmed after 5 checks."

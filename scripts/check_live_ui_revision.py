@@ -19,14 +19,15 @@ import sys
 import time
 import tempfile
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 if __package__:
     from scripts.web_deploy_contract import ENTRYPOINTS, asset_references, stamp_html
-    from scripts.watchdog_deploy_grace import explicit_main_push_deploy, read_api, wait_for_exact_deploy
+    from scripts.watchdog_deploy_grace import explicit_main_push_deploy, queued_deploy, read_api, wait_for_exact_deploy
 else:
     from web_deploy_contract import ENTRYPOINTS, asset_references, stamp_html
-    from watchdog_deploy_grace import explicit_main_push_deploy, read_api, wait_for_exact_deploy
+    from watchdog_deploy_grace import explicit_main_push_deploy, queued_deploy, read_api, wait_for_exact_deploy
 
 FRONTEND_FILES = (
     "app.js",
@@ -376,6 +377,16 @@ def try_exact_deploy_grace(args, live_sha):
     )
 
 
+def deploy_still_queued(args, live_sha):
+    """Return the CI run that will replace a verified, merely older release."""
+    expected = subprocess.check_output(
+        ["git", "-C", str(args.web.resolve().parent), "rev-parse", "HEAD"], text=True, timeout=10).strip()
+    started = time.monotonic()
+    read = read_api(os.getenv("GITHUB_REPOSITORY", ""), os.getenv("BLINQ_WATCHDOG_GITHUB_TOKEN", ""),
+                    lambda: 30 - (time.monotonic() - started))
+    return queued_deploy(read, live_sha=live_sha, expected_sha=expected, now=datetime.now(timezone.utc))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--web", type=Path, default=Path("web"))
@@ -418,6 +429,15 @@ def main() -> int:
         if status == "current":
             print("PASS: full live release verified after the exact deployment", flush=True)
             return 0
+        if status == "stale" and args.await_exact_deploy:
+            try:
+                run = deploy_still_queued(args, stale_shas[0])
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
+                print(f"Deploy queue state unavailable: {type(exc).__name__}", flush=True)
+            else:
+                if run:
+                    print(f"::notice::Production serves intact {stale_shas[0][:8]}; its successor waits in CI run {run}", flush=True)
+                    return 3
         if status == "stale":
             print(f"BLINQ_WATCHDOG_STALE_VERIFIED {stale_shas[0]}", flush=True)
             print("FAIL: verified serving release is behind or differs from current checkout", file=sys.stderr)

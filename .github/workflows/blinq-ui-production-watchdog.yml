@@ -68,6 +68,8 @@ jobs:
           case "$status" in
             0) kind=current ;;
             2) kind=stale ;;
+            # Intact older release and a deploy in the queue: no incident, none closed.
+            3) kind=queued; status=0 ;;
             *) kind=unverified ;;
           esac
           printf 'kind=%s\n' "$kind" >> "$GITHUB_OUTPUT"
@@ -102,7 +104,7 @@ jobs:
           exit 1
 
       - name: Close resolved drift incident
-        if: steps.live.outcome == 'success'
+        if: steps.live.outcome == 'success' && steps.live.outputs.kind == 'current'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

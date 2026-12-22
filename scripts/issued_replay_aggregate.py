@@ -34,6 +34,10 @@ class AuditUnavailable(Exception):
     """Fixed diagnostic only; never prints provider/tool response bodies."""
 
 
+class UnresolvedTransaction(AuditUnavailable):
+    """A publication is being swapped in, or was left half done."""
+
+
 def command(args, *, missing=False):
     result = subprocess.run(["gh", *args], stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, timeout=150, check=False)
@@ -74,7 +78,7 @@ def assets():
         raise AuditUnavailable("Unexpected prediction release")
     if any(str(x.get("name") or "").startswith(("blinq-candidate-", "blinq-rollback-", "blinq-txn-"))
            for x in entries if isinstance(x, dict)):
-        raise AuditUnavailable("Prediction release has unresolved transaction state")
+        raise UnresolvedTransaction("Prediction release has unresolved transaction state")
     pinned = {}
     for entry in entries:
         name = entry.get("name") if isinstance(entry, dict) else None
