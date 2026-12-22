@@ -736,6 +736,10 @@ jobs:
             else
               echo "::warning::Admin offer flags unavailable; using GitHub Variables"
             fi
+            # An older API or cached flags may still send 'false' = every price source.
+            for k in TBT_GAMES_SUSPENDED TBT_SETS_SUSPENDED; do
+              if [[ "${!k:-}" != true ]]; then export "$k=sk"; fi
+            done
             python scripts/pipeline.py "${args[@]}"
           fi
 
