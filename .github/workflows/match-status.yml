@@ -37,8 +37,16 @@ jobs:
           set -euo pipefail
           test -n "$BLINQ_LIVE_WORKER_TOKEN" || { echo 'Missing BLINQ_LIVE_WORKER_TOKEN GitHub secret'; exit 1; }
           base="${BLINQ_BASE_URL%/}"
-          curl --fail-with-body --silent --show-error             --retry 0 --max-time 120             -X POST             -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN"             "$base/api/v1/internal/match-status-worker"
-          echo
+          # Public repository: the response carries issued member picks. Print counters only.
+          status=0
+          curl --fail-with-body --silent --show-error --retry 0 --max-time 120 \
+            -X POST -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN" \
+            -o "$RUNNER_TEMP/match-status.json" \
+            "$base/api/v1/internal/match-status-worker" || status=$?
+          jq -c 'with_entries(select(.key == "provider_errors" or (.value | type | IN("number", "boolean", "string"))))' \
+            "$RUNNER_TEMP/match-status.json" 2>/dev/null || echo "Match status response is not a JSON object"
+          rm -f "$RUNNER_TEMP/match-status.json"
+          (( status == 0 )) || exit "$status"
           # A 503 with provider_errors now fails this job rather than reporting an empty PASS.
 
       - name: Dispatch completed Telegram ELITE results check after settlement
@@ -187,6 +195,7 @@ jobs:
         # Reuse the governed external 30-minute clock, even when match-status
         # reconciliation fails. Never consume tennis API quota or write to CDB.
         if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        continue-on-error: true  # the next ten-minute tick repeats it
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
