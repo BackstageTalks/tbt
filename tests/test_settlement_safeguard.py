@@ -319,7 +319,7 @@ def test_frozen_top_value_settlement_precedes_old_background_under_same_cap():
     top = _winner_publication(row("333", age=100), "top_daily")
     provider = Provider()
     evidence, diag, report = s.collect(provider, [stale, legacy, top, value], [], NOW, limit=2)
-    assert provider.calls == ["222", "333"]
+    assert sorted(provider.calls) == ["222", "333"]  # the day decides who starts
     assert report["requests_used"] == 2
     assert set(evidence) == {"222", "333"}
     assert diag.reasons["111"] == "event_cap_reached"
@@ -378,39 +378,77 @@ def test_statistical_offer_passes_older_background_without_relaxing_evidence():
     assert provider.calls == ["222"]
 
 
-def test_events_without_a_result_do_not_block_the_rest():
-    class Dead(Provider):
-        def _get(self, path, *, enrichment):
+class Slow(Provider):
+    """Every call takes 70 s; `dead` events never return a result."""
+
+    def __init__(self, clock, dead=True):
+        super().__init__()
+        self.clock, self.dead = clock, dead
+
+    def _get(self, path, *, enrichment):
+        self.clock[0] += 70
+        if self.dead:
             self.request_count += 1
             self.calls.append(path.rsplit("/", 1)[-1])
             raise ProviderError("no result")
+        return super()._get(path, enrichment=enrichment)
 
-    rows = [row(str(i + 1000), 500 - i) for i in range(25)]
+
+@pytest.fixture
+def clock(monkeypatch):
+    value = [0.0]
+    monkeypatch.setattr(s.time, "monotonic", lambda: value[0])
+    return value
+
+
+@pytest.mark.parametrize("limit, per_day", [(2, 2), (200, 3)])
+def test_events_without_a_result_do_not_block_the_rest(clock, limit, per_day):
+    # Cut by the event cap and, second case, only by the time limit.
+    rows = [row(str(i + 1000), 500 - i) for i in range(10)]
     top = _winner_publication(row("9", age=100), "top_daily")
     seen = set()
-    for day in range(10):
-        provider = Dead()
-        s.collect(provider, [*rows, top], [], NOW + timedelta(days=day), limit=5)
-        assert provider.calls[0] == "9" and len(provider.calls) == 5
+    for day in range(30):
+        provider = Slow(clock)
+        s.collect(provider, [*rows, top], [], NOW + timedelta(days=day), limit=limit)
+        assert provider.calls[0] == "9" and len(provider.calls) == per_day
         seen.update(provider.calls)
     assert seen == {"9", *(r["event_id"] for r in rows)}
 
 
-def test_slow_provider_stops_at_the_time_limit(monkeypatch):
-    clock = [0.0]
-    monkeypatch.setattr(s.time, "monotonic", lambda: clock[0])
-
-    class Slow(Provider):
-        def _get(self, path, *, enrichment):
-            clock[0] += 70
-            return super()._get(path, enrichment=enrichment)
-
+def test_slow_provider_stops_at_the_time_limit(clock):
     rows = [row(str(i + 1000), 80) for i in range(10)]
-    provider = Slow()
+    provider = Slow(clock, dead=False)
     evidence, diag, report = s.collect(provider, rows, [], NOW)
     assert len(provider.calls) == len(evidence) == 3 and report["time_stopped"] is True
     assert list(diag.reasons.values()).count("time_limit_reached") == 7
     assert not diag.failures and s.void_unresolved(rows, NOW, diag, morning_refresh=True) == 0
+
+
+def test_statistics_do_not_start_after_the_time_limit(clock):
+    r = row(age=80)
+    r["market_publications"] = [_market(r, "aces", "aces:123")]
+    provider = Slow(clock, dead=False)  # has no event_statistics: a call would fail
+    _, diag, report = s.collect(provider, [r], [], NOW, max_seconds=60)
+    assert report["time_stopped"] is True and diag.reasons == {"123": "time_limit_reached"}
+    assert not diag.failures
+
+
+def test_rate_limit_ends_the_lookup_without_waiting(monkeypatch):
+    import httpx
+    from tbt.config import Settings
+    from tbt.providers import rapidapi
+
+    waits = []
+    monkeypatch.setattr(rapidapi.time, "sleep", waits.append)
+    provider = rapidapi.RapidTennisClient(Settings(rapidapi_key="synthetic"), request_budget=lambda *a, **k: None)
+    provider.client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(429, headers={"Retry-After": "3600"})))
+    provider.retry_attempts = 3
+    rows = [row(str(i + 1000), 80) for i in range(4)]
+    _, diag, report = s.collect(provider, rows, [], NOW)
+    assert report["rate_limited"] is True and report["requests_used"] == 1
+    assert set(diag.reasons.values()) == {"provider_rate_limited"} and not diag.failures
+    assert provider.retry_attempts == 3 and sum(waits) < 5
 
 
 def test_automatic_void_is_off_until_repeated_checks_exist():

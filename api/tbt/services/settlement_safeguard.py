@@ -4,6 +4,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import math
+import random
 import re
 import time
 
@@ -185,27 +186,44 @@ LOOKUP_ERRORS = (ProviderError, NoSupportedStatisticsError, ValueError, TypeErro
 UNAVAILABLE = "provider_result_or_statistics_unavailable"
 
 
-def _lookup_order(pending, now, limit):
+def _is_rate_limit(exc):
+    return isinstance(exc, ProviderError) and "HTTP 429" in str(exc)
+
+
+def _lookup_order(pending, now):
     """Confirmed TOP/VALUE winners, other frozen publications, then the background.
 
-    Oldest first in each group. A group that does not fit the free places starts
-    elsewhere every day, so events without a result cannot block the rest.
+    Each group keeps its time order but starts at another event every day. The
+    event cap or the time limit can cut any group, so events without a result
+    must not take the first places every morning.
     """
     groups = defaultdict(list)
     for item in pending.items():
         groups[item[1]["offer_priority"]].append(item)
-    ordered, free = [], limit
+    day, ordered = now.date().isoformat(), []
     for priority in sorted(groups):
         group = groups[priority]
-        if 0 < free < len(group):
-            start = now.date().toordinal() * free % len(group)
-            group = group[start:] + group[:start]
-        ordered += group
-        free = max(0, free - len(group))
+        start = random.Random(f"{day}:{priority}").randrange(len(group))
+        ordered += group[start:] + group[:start]
     return ordered
 
 
 def collect(provider, ledger, matches, now, limit=MAX_EVENTS, max_seconds=MAX_SECONDS):
+    """One attempt per call: retry waits could hold the offer past the time limit.
+
+    A failed event is simply asked again on a later morning.
+    """
+    retries = getattr(provider, "retry_attempts", None)
+    if retries is not None:
+        provider.retry_attempts = 1
+    try:
+        return _collect(provider, ledger, matches, now, limit, max_seconds)
+    finally:
+        if retries is not None:
+            provider.retry_attempts = retries
+
+
+def _collect(provider, ledger, matches, now, limit, max_seconds):
     """Bound stale events and collect settlement-only evidence with the guarded client.
 
     The cap counts contacted events (including failed transport). attempted_events
@@ -232,8 +250,8 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS, max_seconds=MAX_SE
                 diag.failures[publication] = reason
 
     deadline = time.monotonic() + max_seconds
-    time_stopped = False
-    for key, entry in _lookup_order(pending, now, limit):
+    time_stopped = rate_limited = False
+    for key, entry in _lookup_order(pending, now):
         local = by_key.get(key, [])
         if entry.get("conflicting") or (local and (
             not all(_identity(m, key, entry["players"], now) for m in local)
@@ -251,6 +269,9 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS, max_seconds=MAX_SE
             continue
         if budget_stopped or contacted >= limit:
             reasons[key] = "shared_budget_exhausted" if budget_stopped else "event_cap_reached"
+            continue
+        if rate_limited:
+            reasons[key] = "provider_rate_limited"
             continue
         if time.monotonic() >= deadline:
             time_stopped = True
@@ -289,7 +310,10 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS, max_seconds=MAX_SE
             if returned_call:
                 record(entry, unresolved_detail, UNAVAILABLE)
             needed = _needs_stats(match, markets)
-            if needed:
+            if needed and time.monotonic() >= deadline:
+                time_stopped = True
+                reasons[key] = "time_limit_reached"
+            elif needed:
                 stats_before = provider.request_count
                 stats_markets = {m for m in markets if STATS.get(m, set()) & needed}
                 try:
@@ -305,8 +329,11 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS, max_seconds=MAX_SE
                         record(entry, {m for m in stats_markets if STATS[m] & missing}, UNAVAILABLE)
                 except RequestBudgetExceeded:
                     raise
-                except LOOKUP_ERRORS:
-                    if provider.request_count > stats_before:
+                except LOOKUP_ERRORS as exc:
+                    if _is_rate_limit(exc):
+                        rate_limited = True
+                        reasons[key] = "provider_rate_limited"
+                    elif provider.request_count > stats_before:
                         record(entry, stats_markets, UNAVAILABLE)
                     else:
                         reasons[key] = "settlement_backfill_deferred"
@@ -317,8 +344,11 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS, max_seconds=MAX_SE
             budget_stopped = True
             budget_refused += 1
             reasons[key] = "shared_budget_exhausted"
-        except LOOKUP_ERRORS:
-            if provider.request_count > event_before:
+        except LOOKUP_ERRORS as exc:
+            if _is_rate_limit(exc):
+                rate_limited = True
+                reasons[key] = "provider_rate_limited"
+            elif provider.request_count > event_before:
                 record(entry, detail_needed, UNAVAILABLE)
                 reasons[key] = UNAVAILABLE
             else:
@@ -329,7 +359,8 @@ def collect(provider, ledger, matches, now, limit=MAX_EVENTS, max_seconds=MAX_SE
     return evidence, diag, {
         "eligible_events": len(pending), "attempted_events": attempted, "contacted_events": contacted,
         "budget_refused": budget_refused, "verified_final_events": len(evidence),
-        "budget_stopped": budget_stopped, "time_stopped": time_stopped, "requests_used": provider.request_count - before,
+        "budget_stopped": budget_stopped, "time_stopped": time_stopped,
+        "rate_limited": rate_limited, "requests_used": provider.request_count - before,
         "reasons": dict(Counter(reasons.values())),
     }
 

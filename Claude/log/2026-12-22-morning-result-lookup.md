@@ -8,9 +8,10 @@ morning runs checked from 20 to 22 December. Its gate allows a 10 GiB peak, but 
 - The lookup now needs 1.5 GiB of free memory, like the other light morning steps. With less it is skipped and
   the offer continues. The ACES/DF index over the whole history keeps the old peak limit, so it stays skipped
   in the morning; daytime runs do that work.
-- At most 180 seconds, besides the existing 200 events and the shared budget.
-- TOP and VALUE winners still go first, then other issued picks. A group larger than the free places starts
-  elsewhere each day, so events without a result cannot take the same places every morning.
+- At most about 180 seconds, besides the existing 200 events and the shared budget. The limit is checked before
+  every call. Each call gets one attempt, so no retry wait can hold the offer. HTTP 429 ends the lookup for the day.
+- TOP and VALUE winners still go first, then other issued picks. Each group starts at
+  another event every day, so events without a result cannot take the same places every morning.
 - Automatic VOID is off (`AUTO_VOID`). It needed one failed lookup after 72 hours; the owner wants repeated
   checks first (#2545). The run prints how many lookups failed.
 
