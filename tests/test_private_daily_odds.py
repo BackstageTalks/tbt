@@ -40,7 +40,7 @@ def test_unexpected_members_are_refused(tmp_path, name):
 def test_public_repository_and_empty_collection_are_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "gh", lambda *_args: '{"visibility": "PUBLIC"}')
     with pytest.raises(SystemExit):
-        store.save(tmp_path, "1")
+        store.save(tmp_path, "1-1")
     with pytest.raises(SystemExit):
         store.pack(tmp_path, tmp_path / "days.tar")
 
@@ -65,13 +65,13 @@ def test_each_run_gets_its_own_release_and_load_reads_them_all(tmp_path, monkeyp
         return ""
 
     monkeypatch.setattr(store, "gh", gh)
-    for run, day in (("11", "2023-01-01"), ("12", "2023-01-02")):
+    for run, day in (("11-1", "2023-01-01"), ("11-2", "2023-01-02")):
         _day(tmp_path / run, day, run)
         store.save(tmp_path / run, run)
-    assert set(releases) == {"tennisapi-daily-odds-v1-11", "tennisapi-daily-odds-v1-12"}
+    assert set(releases) == {"tennisapi-daily-odds-v1-11-1", "tennisapi-daily-odds-v1-11-2"}
     store.load(tmp_path / "out" / "daily")
     assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"archives": 2, "days": 2}
-    assert set(load_bulk(tmp_path / "out")) == {"11", "12"}
+    assert set(load_bulk(tmp_path / "out")) == {"11-1", "11-2"}
 
 
 @pytest.mark.parametrize("folder, policy", [("daily", "research_only_quote_time_unknown"),

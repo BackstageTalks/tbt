@@ -17,9 +17,9 @@ import tarfile
 import tempfile
 
 REPO = "BackstageTalks/tbt-data"
-TAG = "tennisapi-daily-odds-v1-"  # + run ID; a published release accepts no further asset
+TAG = "tennisapi-daily-odds-v1-"  # + run ID and attempt; a published release accepts no further asset
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}\.json\.gz")
-ASSET = re.compile(r"daily-odds-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}-\d+\.tar")
+ASSET = re.compile(r"daily-odds-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}-\d+-\d+\.tar")
 MAX_BYTES = 256 * 1024 * 1024
 
 
@@ -64,7 +64,7 @@ def stored_tags():
 
 def save(source, run_id):
     require_private()
-    if not str(run_id).isdigit():
+    if not re.fullmatch(r"\d+-\d+", str(run_id)):  # run and attempt: a rerun stores its own copy
         raise SystemExit("Invalid run ID")
     with tempfile.TemporaryDirectory() as folder:
         packed = Path(folder) / "days.tar"

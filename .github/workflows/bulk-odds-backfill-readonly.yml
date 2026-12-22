@@ -72,7 +72,7 @@ jobs:
         if: always() && hashFiles('.cache/bulk-odds/*.json.gz') != ''
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
-        run: python scripts/private_daily_odds.py save --dir .cache/bulk-odds --run-id "$GITHUB_RUN_ID"
+        run: python scripts/private_daily_odds.py save --dir .cache/bulk-odds --run-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
 
       - name: Archive private TennisAPI usage
