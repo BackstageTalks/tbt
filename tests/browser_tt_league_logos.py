@@ -7,11 +7,11 @@ from browser_runtime_r43 import ORIGIN, WEB, browser_path, static_route, sync_pl
 
 
 LEAGUES = [
-    ("  Czech Liga Pro  ", "Czech Liga Pro", "czech-liga-pro-v1.svg"),
-    ("setka-cup", "Setka Cup", "setka-cup-v1.svg"),
-    ("TT Cup", "TT Cup", "tt-cup-v1.svg"),
-    ("tt-elite-series", "TT Elite Series", "tt-elite-series-v1.webp"),
-    (None, "TT Elite Series", "tt-elite-series-v1.webp"),
+    ("  Czech Liga Pro  ", "Czech Liga Pro", "czech-liga-pro-v2.webp"),
+    ("setka-cup", "Setka Cup", "setka-cup-v2.webp"),
+    ("TT Cup", "TT Cup", "tt-cup-v2.webp"),
+    ("tt-elite-series", "TT Elite Series", "tt-elite-series-v2.webp"),
+    (None, "TT Elite Series", "tt-elite-series-v2.webp"),
     ("TT Cup Elite", "Stolný tenis", None),
     ("https://not-a-logo.example/image.svg", "Stolný tenis", None),
 ]
@@ -51,7 +51,7 @@ def route_request(route, before=False, broken=False):
         assert source.count(original) == 1
         source = source.replace(original, "  window.ttLogosTest={state,setRoute};\n" + original)
         route.fulfill(content_type="application/javascript", body=source)
-    elif broken and path == ASSETS + "czech-liga-pro-v1.svg":
+    elif broken and path == ASSETS + "czech-liga-pro-v2.webp":
         route.fulfill(status=404, content_type="text/plain", body="synthetic 404")
     else:
         static_route(route)

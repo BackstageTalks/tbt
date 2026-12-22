@@ -3709,10 +3709,10 @@
   }
   function ttKey(p){return p.start+'|'+p.players.join('|');}
   const TT_LEAGUE_LOGOS=new Map([
-    ['czech-liga-pro',{name:'Czech Liga Pro',file:'czech-liga-pro-v1.svg',code:'LP',country:'CZ',countryLabel:'CZE'}],
-    ['setka-cup',{name:'Setka Cup',file:'setka-cup-v1.svg',code:'SC'}],
-    ['tt-cup',{name:'TT Cup',file:'tt-cup-v1.svg',code:'TTC'}],
-    ['tt-elite-series',{name:'TT Elite Series',file:'tt-elite-series-v1.webp',code:'TT',country:'PL',countryLabel:'POL'}],
+    ['czech-liga-pro',{name:'Czech Liga Pro',file:'czech-liga-pro-v2.webp',code:'LP',country:'CZ',countryLabel:'CZE'}],
+    ['setka-cup',{name:'Setka Cup',file:'setka-cup-v2.webp',code:'SC'}],
+    ['tt-cup',{name:'TT Cup',file:'tt-cup-v2.webp',code:'TTC'}],
+    ['tt-elite-series',{name:'TT Elite Series',file:'tt-elite-series-v2.webp',code:'TT',country:'PL',countryLabel:'POL'}],
   ]);
   function ttLeagueVisual(p,showAdded=false){
     // All legacy TT board rows originate in TT Elite Series. Do not assign
