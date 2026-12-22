@@ -36,6 +36,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 
 from release_store import ReleaseStore
 from date_window import history_window
+from empty_event_order import EmptyEventOrder
 from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
 from history_backfill import PROBE_DAYS, REQUEST_RESERVE, LegacyTwinFilter, next_task, rescan_days, split_years
 from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
@@ -978,6 +979,7 @@ def main():
     identity_recovered_expected = {}
     identity_changed_years = set()
     enricher = None
+    empty_events = None
     budget_stop_reason = None
     primary_error = None
     primary_traceback = None
@@ -1196,7 +1198,9 @@ def main():
                 players = _feed_player_ids(read_json(Path(os.environ["CDB_FILL_FEED"]), {}))
                 paid_statistics = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count)
+                paid_statistics = EmptyEventOrder(paid_statistics, matches, clock)
             itf_denied = False
+            empty_events = paid_statistics if auto else None
             # Crons backfill at night only: the daytime writer lock belongs to
             # predictions. The owner may start one daytime block by hand.
             task, block = next_task(progress, clock.date()) if auto else (None, None)
@@ -1204,8 +1208,10 @@ def main():
             backfill_due = bool(block) and provider_history_phase(clock) in phases
             queue_done = True
             for match in paid_statistics:
-                if (backfill_due and allocation > REQUEST_RESERVE
-                        and provider.request_count >= allocation - REQUEST_RESERVE):
+                # New days are worth more than events known to have no statistics.
+                if backfill_due and (empty_events.deferred_asked or (
+                        allocation > REQUEST_RESERVE
+                        and provider.request_count >= allocation - REQUEST_RESERVE)):
                     # A calendar day costs six calls and may prove statistics already paid for.
                     queue_done = False
                     break
@@ -1403,6 +1409,9 @@ def main():
         if args.mode in {"statistics", "extras"}:
             report["itf_enrichment_max"] = itf_budget.maximum
             report["itf_enrichment_paid_requests"] = itf_budget.requests
+        if auto and empty_events is not None:
+            report["empty_events_deferred"] = empty_events.deferred
+            report["empty_events_asked_last"] = empty_events.deferred_asked
         report["existing_cdb_conflict_rows_preserved"] = int(
             history_safety.get("quarantined_rows") or 0
         )
