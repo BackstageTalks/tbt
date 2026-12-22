@@ -1,7 +1,6 @@
 name: BlinQ slovenské hranice na esá (PulseScore)
 # External cron owns the time: 04:50 Bratislava before the morning model, optionally once more
-# during the day. One key per bookmaker: 500 calls per UTC month each, no other stop.
-# PULSE Tipsport, PULSE_BT Fortuna, PULSE_K Niké, PULSE_M shared backup for outages. No CDB, no publication.
+# during the day. One paid key, PULSE_PRO: 30,000 calls a month, one a minute per bookmaker. No CDB, no publication.
 on:
   workflow_dispatch:
 permissions:
@@ -13,7 +12,7 @@ jobs:
   collect:
     if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 40  # fifteen pages, each with one retry a minute later and a 40-second network limit
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,10 +20,7 @@ jobs:
       - run: python scripts/pulse_sk_offer.py
         env:
           PYTHONPATH: api:scripts
-          PULSE: ${{ secrets.PULSE }}
-          PULSE_BT: ${{ secrets.PULSE_BT }}
-          PULSE_K: ${{ secrets.PULSE_K }}
-          PULSE_M: ${{ secrets.PULSE_M }}
+          PULSE_PRO: ${{ secrets.PULSE_PRO }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       - name: Publish the private Admin quota sample
         if: always()
