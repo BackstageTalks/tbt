@@ -20,7 +20,7 @@ DATA = """() => {
   const row=(i,o={})=>({players:['Adam Novák '+i,'Karol Malý'],side:i%2,rank:i+1,start:new Date(Date.now()+(i+1)*600000).toISOString(),
     observed:new Date(Date.now()-600000).toISOString(),book:'Niké SK',price:1.8,probability:.68,score:null,...o});
   const today=[row(0,{score:[3,1]}),row(1,{score:[3,0]}),row(2),row(3,{added:true}),
-    row(4,{added:true,book:'Fortuna SK',price:1.75,books:[{book:'Fortuna SK',price:1.7},{book:'Niké SK',price:1.8}]})];
+    row(4,{added:true,book:'Fortuna SK',price:1.75,books:[{book:'Fortuna SK',price:1.7},{book:'Niké SK',price:1.8},{book:'Tipsport',price:1.75}]})];
   const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],side:0,score:i%2?[3,2]:[1,3],start:new Date(Date.now()-(3+i%20)*86400000).toISOString()}));
   BlinqAuth.ttBoard=async()=>({day,items:today});
   BlinqAuth.ttResults=async()=>({day,hours:null,items:[...today,...old,row(9,{players:['Zrušený','X'],excluded:true})]});}"""
@@ -61,7 +61,9 @@ def main():
             assert page.locator('.tt-detail.is-win').inner_text().split() == ['VÝHRA', '3', ':', '1']
             assert page.locator('.tt-detail.is-loss').inner_text().split() == ['PREHRA', '0', ':', '3']
             assert page.locator('[data-tt-rank] .is-added:visible').all_text_contents() == ['DOPLNENÉ'] * 2
-            assert page.locator('[data-tt-rank="5"] .tt-book-dot').count() == 2
+            assert page.locator('[data-tt-rank="5"] .tt-book-dot').count() == 3
+            assert '~1.75' in page.locator('[data-tt-rank="5"]').inner_text() and '~' not in page.locator('[data-tt-rank="1"]').inner_text()
+            assert 'priem' not in page.locator('#dailyHubBody').inner_text().lower()
             for cell in page.locator('.tt-detail').all():
                 assert cell.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.right<=b.right+1&&n.scrollWidth<=n.clientWidth+1&&(!n.querySelector('.tt-outcome')||n.querySelector('.tt-outcome').scrollWidth+10<=n.clientWidth)}"), width
             kpi = page.locator('#dashboardKpis').inner_text()

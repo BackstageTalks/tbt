@@ -3702,6 +3702,8 @@
   function ttDot(book){
     return '<span class="tt-book-dot" aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:'+(TT_BOOK_COLORS[book]||'#91aba1')+'"></span>';
   }
+  // Several bookmakers: the mean is shown as ~1.68, without naming it an average.
+  function ttPrice(p){return (ttBooks(p).length>1?'~':'')+Number(p.price).toFixed(2);}
   function ttDots(p){return ttBooks(p).map(b=>ttDot(b.book)).join('');}
   function ttOutcome(p){
     const settled=!p.excluded&&Array.isArray(p.score)&&p.score.length===2&&Math.max(...p.score)===3&&Math.min(...p.score)>=0&&Math.min(...p.score)<3&&Number.isFinite(p.price)&&p.price>=1.5;
@@ -3715,8 +3717,8 @@
   function ttRow(p,index){
     const player=p.players[p.side], tournament='TT Elite Series';
     const match=dailyHubMatch({player1_name:p.players[0],player2_name:p.players[1],pick:player});
-    const several=ttBooks(p).length>1,result=ttOutcome(p);
-    const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttDots(p)+Number(p.price).toFixed(2)+'</strong><small class="tt-units is-'+result.kind+'">'+escapeHtml(result.profit!==null?(result.profit>0?'+':'')+result.profit.toFixed(2)+'u':several?lcopy('Avg odds','Priem. kurz','Prům. kurz'):lcopy('Odds','Kurz','Kurz'))+'</small></span>';
+    const result=ttOutcome(p);
+    const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttDots(p)+ttPrice(p)+'</strong><small class="tt-units is-'+result.kind+'">'+escapeHtml(result.profit!==null?(result.profit>0?'+':'')+result.profit.toFixed(2)+'u':lcopy('Odds','Kurz','Kurz'))+'</small></span>';
     const time=p.added===true?'<span class="hub-time-stack"><strong>'+escapeHtml(fmtTime(p.start))+'</strong><small>'+escapeHtml(fmtCompactDate(p.start))+'</small><em class="hub-offer-status is-added">'+escapeHtml(addedBadgeText())+'</em></span>':timeDateHtml(p.start);
     const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>'+tournament+'</b><small><span>'+flagIconHtml('PL',true)+' POL</span>'+(p.added===true?'<span class="hub-mobile-started is-added">'+escapeHtml(addedBadgeText())+'</span>':'')+'</small></span></span>';
     const tag='TT';
@@ -3741,7 +3743,7 @@
     box.id='ttPopover';box.className='tt-popover';box.setAttribute('role','dialog');box.setAttribute('aria-label',p.players.join(' – '));
     box.innerHTML=line(lcopy('Start','Začiatok','Začátek'),escapeHtml(fmtTime(p.start)))+
       line(books.length>1?lcopy('Odds','Kurzy','Kurzy'):lcopy('Odds','Kurz','Kurz'),books.map(b=>'<i>'+ttDot(b.book)+Number(b.price).toFixed(2)+'</i>').join(''))+
-      (books.length>1?line(lcopy('Average','Priemer','Průměr'),Number(p.price).toFixed(2)):'')+
+      (books.length>1?line(lcopy('Odds','Kurz','Kurz'),ttPrice(p)):'')+
       line(lcopy('Odds captured','Kurz zachytený','Kurz zachycen'),escapeHtml(fmtTime(p.observed)))+
       line('BlinQ',(100*p.probability).toFixed(1)+' %')+
       line(lcopy('Result','Výsledok','Výsledek'),p.score?escapeHtml(p.players[p.side].split(' ').at(-1)+' '+[p.score[p.side],p.score[1-p.side]].join(' : ')):escapeHtml(result.kind==='void'?lcopy('Void','Vyradené','Vyřazeno'):lcopy('Pending','Čaká','Čeká')));
@@ -3821,7 +3823,7 @@
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
     const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>TT Elite Series</b><small><span>'+flagIconHtml('PL',true)+' POL</span></small></span></span>';
-    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel('daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttDots(p)}${Number(p.price).toFixed(2)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
+    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel('daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttDots(p)}${ttPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function resultsSportTabs(){
     if(ttRule('results')==='hidden')return '';
