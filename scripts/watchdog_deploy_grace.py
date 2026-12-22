@@ -191,6 +191,9 @@ def queued_deploy(read, *, live_sha, expected_sha, now):
         if (run.get("head_sha") != expected_sha or run.get("event") not in {"push", "workflow_dispatch"}
                 or run.get("status") not in _WAITING):
             continue
+        message = str((run.get("head_commit") or {}).get("message") or "").casefold()
+        if run["event"] == "push" and "[audit-only]" in message:
+            continue  # ci.yml never deploys it
         jobs = read(f"actions/runs/{run['id']}/jobs?per_page=100").get("jobs")
         if isinstance(jobs, list) and not any(
                 job.get("conclusion") in _BAD or (job.get("name") == "deploy" and job.get("status") == "completed")

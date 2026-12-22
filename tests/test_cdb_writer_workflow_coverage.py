@@ -19,7 +19,6 @@ WRITERS = (
     "drive-pbpx-canonical-enrichment.yml",
     "kaggle-hwaitt-history-enrichment.yml",
     "kaggle-wta-2016-2017-odds.yml",
-    "nightly-data-maintenance.yml",
     "offline-uploaded-history-enrichment.yml",
     "offline-uploaded-odds.yml",
     "research-source-finalize.yml",

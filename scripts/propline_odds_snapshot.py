@@ -7,7 +7,8 @@ One workflow run loops for about an hour and writes ONE gzip file to tbt-data:
     research/propline-odds-snapshots/<UTC day>/<HH>-<run>.json.gz
 
 The file holds event metadata, the first full state of the hour and then only
-changed quotes (event, book, market, outcome, point -> price, seen_at). From
+changed quotes (event, book, market, outcome, point -> price, seen_at). The 22:00
+UTC file also has one ``evening`` board with handicaps and rare markets. From
 these files we build our own closing lines (CLV) and intraday line movement
 without paid history endpoints. Read-only: no CDB, picks or UI are touched.
 """
@@ -32,6 +33,10 @@ ROOT = "research/propline-odds-snapshots"
 # are still one request. Handicaps are left out: large and not predicted.
 MARKETS = ("h2h", "player_aces", "player_double_faults", "total_aces",
            "total_games", "total_sets", "totals")
+# Once an evening, the same request also asks for the markets that only the
+# nightly closeout archived. They are kept apart, so hourly readers see no change.
+EVENING_MARKETS = ("spreads", "player_games_won", "total_tiebreaks", "player_break_points_won")
+EVENING_FROM = (22, 15)  # UTC
 INTERVAL = 120
 MAX_SNAPSHOTS = 3600 // INTERVAL
 RESERVE = 50      # leave room for the other PropLine jobs on every key
@@ -68,6 +73,12 @@ def quotes(payload):
                            str(o["description"]) if o.get("description") and m.get("key") != "h2h" else None)
                     flat[key] = o.get("price")
     return meta, flat
+
+
+def evening_due(started, now, out):
+    """Two attempts at most: an unusable reply must not cost the hourly series."""
+    return (started.hour == EVENING_FROM[0] and (now.hour, now.minute) >= EVENING_FROM
+            and "evening" not in out and out.get("evening_attempts", 0) < 2)
 
 
 def row(quote, price, seen):
@@ -138,8 +149,12 @@ def main():
                 out["stop"] = "limits"
                 break
             out["attempts"][k] = out["attempts"].get(k, 0) + 1
+            evening = evening_due(start, t, out)
+            if evening:
+                out["evening_attempts"] = out.get("evening_attempts", 0) + 1
+            markets = MARKETS + EVENING_MARKETS if evening else MARKETS
             try:
-                r = client.get(n.API + "/sports/tennis/odds", params={"markets": ",".join(MARKETS)},
+                r = client.get(n.API + "/sports/tennis/odds", params={"markets": ",".join(markets)},
                                headers={"X-API-Key": keys[k], "Accept": "application/json",
                                         "Accept-Encoding": "gzip"})
                 n.observe_quota("prop" + k, r)
@@ -157,6 +172,10 @@ def main():
                                      "events": len(meta), "quotes": len(flat)})
             if ok:
                 out["events"].update(meta)
+                if evening:
+                    extra = {q: flat.pop(q) for q in list(flat) if q[2] in EVENING_MARKETS}
+                    if extra:
+                        out["evening"] = {"at": seen, "rows": [row(q, price, seen) for q, price in extra.items()]}
                 first = not out["base"]
                 for q, price in flat.items():
                     if first:
@@ -186,6 +205,7 @@ def main():
     archive_bytes = store(path, out) if any(s["ok"] for s in out["snapshots"]) else 0
     print(json.dumps({"path": path, "events": len(out["events"]), "base": len(out["base"]),
                       "changes": len(out["changes"]), "attempts": out["attempts"],
+                      "evening_by_market": dict(Counter(q[2] for q in out.get("evening", {}).get("rows", []))),
                       "base_by_market": dict(Counter(q[2] for q in out["base"])),
                       "remaining": left, "archive_bytes": archive_bytes}), flush=True)
     if not any(s["ok"] for s in out["snapshots"]) and not all(

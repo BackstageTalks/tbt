@@ -128,3 +128,7 @@ No recurring scheduler, reusable CDB writer, model or serving code changes. Hist
 - `propline_nightly_cdb.py` with its test and `import_oct12_three_cdb_and_sidecar.py`: the writer of the retired PropLine night statistics and a finished one-off October import. No workflow calls either.
 
 Definitions stay in Git at 86a995736ff8eeec46d5a32410ed74ef9461eef0.
+- `nightly-data-maintenance.yml` with its request file: last real run 1 October; every scheduled run was skipped. `data.yml`, `environment-enrichment.yml` and the preflight still run its scripts, which stay. Nothing reads its `derived/nightly` output.
+- `cdb-drive-inbox-after-training.yml`: opt-in retry, off since 5 November. `match-status.yml` still starts the guarded Drive import twice a day.
+
+`telegram-offer.yml` stays: it alone delivers the Admin button for a one-off send. Only its idle GitHub schedule was removed.
