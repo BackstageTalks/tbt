@@ -81,6 +81,10 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/download_c041_bulk_odds.py --out .cache/bulk-odds-src
+          # A pull request replays only the pinned archive, which must stay a no-op.
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            python scripts/private_daily_odds.py load --dir .cache/bulk-odds-src/daily
+          fi
 
       - name: Download one coherent checksum-verified canonical snapshot
         shell: bash

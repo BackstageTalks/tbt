@@ -37,7 +37,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 from release_store import ReleaseStore
 from date_window import history_window
 from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
-from history_backfill import PROBE_DAYS, REQUEST_RESERVE, LegacyTwinFilter, next_block, split_years
+from history_backfill import PROBE_DAYS, REQUEST_RESERVE, LegacyTwinFilter, next_task, rescan_days, split_years
 from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
 from audit_statistics_inventory import _quality_ready, statistics_value_change
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
@@ -1199,7 +1199,7 @@ def main():
             itf_denied = False
             # Crons backfill at night only: the daytime writer lock belongs to
             # predictions. The owner may start one daytime block by hand.
-            block = next_block(progress["completed_days"]) if auto else None
+            task, block = next_task(progress, clock.date()) if auto else (None, None)
             phases = {"night"} | ({"day"} if os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true" else set())
             backfill_due = bool(block) and provider_history_phase(clock) in phases
             queue_done = True
@@ -1307,11 +1307,30 @@ def main():
             if auto:
                 # Reached only when no quota or provider error ended the queue.
                 report["eligible_queue_empty"] = int(queue_done and not itf_denied)
-                if (backfill_due and not itf_denied
-                        and provider_history_phase(datetime.now(timezone.utc)) in phases):
+                backfill_due = (backfill_due and not itf_denied
+                                and provider_history_phase(datetime.now(timezone.utc)) in phases)
+                if backfill_due and task == "rescan":
+                    calls_before, counts = provider.request_count, {}
+                    progress_pending[0] = True
+                    try:
+                        rescan_days(provider, matches, block, progress, years=pending_years,
+                                    provider_id=_provider_event_id, counts=counts)
+                    except RequestBudgetExceeded:
+                        raise
+                    except ProviderError as exc:
+                        report["backfill_provider_error"] = 1
+                        print(json.dumps({"rescan_stopped": type(exc).__name__}), flush=True)
+                    finally:
+                        report.update({"rescan_" + name: value for name, value in counts.items()})
+                        report["rescan_requests"] = provider.request_count - calls_before
+                    # The independent readback compares these partitions with the release too.
+                    statistics_changed_years.update(pending_years)
+                    checkpoint(set(pending_years), True)
+                elif backfill_due:
                     near, rest = split_years(matches, block)
                     twins = LegacyTwinFilter(near, elsewhere=rest, provider_id=_provider_event_id)
                     near_before = len(near)
+                    days_done = set(progress["completed_days"])
                     before, days_before = len(matches), len(progress["completed_days"])
                     calls_before = provider.request_count
 
@@ -1324,6 +1343,9 @@ def main():
                         review = {row["match_id"]: row for row in progress.get("backfill_review", [])}
                         review.update((row["match_id"], row) for row in twins.review)
                         progress["backfill_review"] = list(review.values())
+                        fact_days = set(progress.get("fact_days", [])) | (
+                            set(progress["completed_days"]) - days_done)
+                        progress["fact_days"] = sorted(fact_days)
                         progress.setdefault("legacy_event_links", {}).update(twins.links)
 
                     try:
@@ -1345,6 +1367,7 @@ def main():
                         report["backfill_review"] = len(twins.review)
                         report["backfill_known_events_skipped"] = twins.known_skipped
                         report["backfill_requests"] = provider.request_count - calls_before
+                    statistics_changed_years.update(pending_years)
                     checkpoint(set(pending_years), True)
     except RequestBudgetExceeded as exc:
         budget_stop_reason = _record_budget_stop(report, exc)
@@ -1366,6 +1389,8 @@ def main():
         try:
             # Includes partial statistics/history batches on a budget stop
             # or parser/provider error.
+            if auto:
+                statistics_changed_years.update(pending_years)
             checkpoint(set(pending_years), True)
         except Exception as exc:
             report["checkpoint_failed"] = 1

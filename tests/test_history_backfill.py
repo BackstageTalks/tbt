@@ -95,6 +95,7 @@ def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_fac
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("BLINQ_HISTORY_BACKFILL_NOW", "true" if scenario == "manual" else "false")
+    monkeypatch.setattr(backfill, "next_rescan", lambda *_args, **_kwargs: [])
     uploads = []
 
     class Store:
@@ -156,3 +157,115 @@ def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_fac
     if scenario in {"quota", "provider"}:
         assert "2022-05-17" not in done  # An unfinished day is asked again.
     assert bool(report.get("backfill_provider_error")) == (scenario == "provider")
+
+
+def test_recent_rescans_come_first_then_new_days_then_older_rescans():
+    today = date(2025, 1, 4)
+    task, days = backfill.next_task({}, today)
+    assert task == "rescan" and days == [date(2025, 1, 3), date(2025, 1, 2), date(2025, 1, 1)]
+    recent = {"fact_days": _days(date(2025, 1, 1), date(2025, 1, 3))}
+    assert backfill.next_task(recent, today) == ("collect", backfill.next_block([]))
+    everything = {**recent, "completed_days": _days(backfill.BACKFILL_START, backfill.BACKFILL_END)}
+    task, days = backfill.next_task(everything, today)
+    assert task == "rescan" and days[0] == date(2024, 12, 31) and len(days) == backfill.DAYS_PER_RUN
+    everything["fact_days"] = _days(backfill.BACKFILL_START, date(2025, 1, 3))
+    assert backfill.next_task(everything, today) == (None, None)
+
+
+def _finished(match, event):
+    return replace(match, provider_payload={
+        "id": event, "_tbt_provider_event_id": event, "status": {"type": "finished", "code": 100},
+        "homeScore": {"period1": 6, "period2": 6}, "awayScore": {"period1": 1, "period2": 2},
+        "time": {"period1": 1800, "period2": 1900}})
+
+
+def test_rescan_fills_gaps_and_never_replaces(match_factory):
+    ident = lambda match: (match.provider_payload or {}).get("_tbt_provider_event_id")
+    base = match_factory("a", "1", "2", "1")
+    empty = replace(base, stats={"p1_aces": 4.0}, provider_payload={"_tbt_provider_event_id": "10"})
+    scored = replace(base, match_id="b", stats={"p1_set1_games": 7.0}, provider_payload={"_tbt_provider_event_id": "11"})
+    changed = replace(base, match_id="c", stats={}, provider_payload={"_tbt_provider_event_id": "12"})
+    fresh = {"p1_set1_games": 6.0, "p2_set1_games": 1.0, "p1_aces": 9.0}
+    rows = [_finished(replace(base.swapped(), stats={"p2_set1_games": 6.0, "p1_set1_games": 1.0, "p2_aces": 9.0}), "10"),
+            _finished(replace(base, stats=fresh), "11"),
+            _finished(replace(base, stats=fresh, winner_id="2"), "12"),
+            _finished(replace(base, stats=fresh), "13")]
+
+    class Provider:
+        def matches_for_day(self, tour, day, historical):
+            if day.day == 2:
+                raise RequestBudgetExceeded("stop")
+            return rows if tour == "atp" else []
+
+    progress, years, counts = {}, set(), {}
+    with pytest.raises(RequestBudgetExceeded):
+        backfill.rescan_days(Provider(), [empty, scored, changed], [date(2025, 3, 3), date(2025, 3, 2)], progress,
+                             provider_id=ident, years=years, counts=counts)
+    assert empty.stats == {"p1_aces": 4.0, "p1_set1_games": 6.0, "p2_set1_games": 1.0}
+    assert empty.provider_payload["_tbt_match_facts"]["set_seconds"] == [1800, 1900]
+    assert scored.stats == {"p1_set1_games": 7.0} and "_tbt_match_facts" in scored.provider_payload
+    assert changed.stats == {} and "_tbt_match_facts" not in changed.provider_payload
+    assert progress["fact_days"] == ["2025-03-03"] and years == {base.scheduled_at.year}
+    assert counts == {"days": 1, "events": 4, "filled": 2, "unknown": 1}
+
+
+def test_rescanned_partition_is_listed_for_the_independent_readback(monkeypatch, match_factory, tmp_path):
+    row = replace(match_factory("a", "1", "2", "1"), stats={},
+                  provider_payload={"id": "10", "_tbt_provider_event_id": "10"})
+    sync_year_partition([row], tmp_path, row.scheduled_at.year)
+    feed = tmp_path / "feed.json"
+    feed.write_text('{"upcoming":[]}')
+    for key, value in {"CDB_FILL_FEED": str(feed), "BLINQ_CDB_FILL_AUTO": "1",
+                       "BLINQ_SHARED_API_BUDGET_PURPOSE": "history",
+                       "BLINQ_SHARED_API_BUDGET_URL": "https://quota.example.test/reserve"}.items():
+        monkeypatch.setenv(key, value)
+
+    class Store:
+        def __init__(self, *_):
+            pass
+
+        def download(self):
+            pass
+
+        def upload_bundle(self, paths, **_):
+            pass
+
+    class Provider:
+        def __init__(self, **_):
+            self.client = SimpleNamespace(close=lambda: None)
+            self.request_count = 0
+            self._shared_reservation = SimpleNamespace(reservations=0, last_budget=None)
+
+    def fill(_provider, matches, _days, _progress, *, provider_id, years, counts):
+        matches[0].stats = {"p1_set1_games": 6.0}
+        years.add(matches[0].scheduled_at.year)
+        counts.update(days=1, filled=1)
+
+    monkeypatch.setattr(downloader, "ReleaseStore", Store)
+    monkeypatch.setattr(downloader, "RapidTennisClient", Provider)
+    monkeypatch.setattr(downloader, "rescan_days", fill)
+    monkeypatch.setattr(downloader, "next_task", lambda *_: ("rescan", [date(2025, 1, 2)]))
+    monkeypatch.setattr(downloader, "provider_history_phase", lambda _now: "night")
+    # The stored row itself must not enter the statistics queue here.
+    monkeypatch.setattr(downloader, "_statistics_candidates",
+                        lambda *_a, **_k: ([], {"candidate_rows": 0, "already_quality_ready": 0}))
+    monkeypatch.setattr(downloader, "settings", replace(downloader.settings, rapidapi_key="test"))
+    monkeypatch.setattr("sys.argv", ["download", "--mode", "statistics", "--targeted-statistics", "--publish",
+                        "--max-requests", "600", "--history-dir", str(tmp_path), "--start", "2020-01-01",
+                        "--data-repository", "test/private"])
+    downloader.main()
+    expected = json.loads((tmp_path / "statistics_expected.json").read_bytes())
+    assert expected["years"] == [row.scheduled_at.year]
+    assert load_partitions(tmp_path)[0].stats == {"p1_set1_games": 6.0}
+
+
+def test_rescan_completes_partial_facts_and_refuses_a_score_against_the_winner(match_factory):
+    base = match_factory("a", "1", "2", "1")
+    partial = replace(base, stats={}, provider_payload={"_tbt_match_facts": {"schema": 1, "season_id": 5}})
+    fresh = _finished(replace(base, stats={"p1_sets_won": 2.0, "p2_sets_won": 0.0}), "10")
+    assert backfill.add_missing(partial, fresh) and not backfill.add_missing(partial, fresh)
+    assert partial.provider_payload["_tbt_match_facts"]["season_id"] == 5
+    assert partial.provider_payload["_tbt_match_facts"]["set_seconds"] == [1800, 1900]
+    empty = replace(base, stats={}, provider_payload={})
+    wrong = _finished(replace(base, stats={"p1_sets_won": 0.0, "p2_sets_won": 2.0}), "10")
+    assert not backfill.add_missing(empty, wrong) and empty.stats == {} and empty.provider_payload == {}

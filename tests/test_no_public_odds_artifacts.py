@@ -28,6 +28,8 @@ def test_no_workflow_uploads_odds_artifacts():
     assert not offenders, offenders
 
 
-def test_bulk_odds_backfill_refuses_paid_run():
+def test_bulk_odds_backfill_stores_privately():
     wf = (ROOT / ".github/workflows/bulk-odds-backfill-readonly.yml").read_text(encoding="utf-8")
     assert wf.index("Refuse paid run without private persistence") < wf.index("backfill_daily_bulk_odds.py")
+    assert wf.index("backfill_daily_bulk_odds.py") < wf.index("private_daily_odds.py save")
+    assert "upload-artifact" not in wf

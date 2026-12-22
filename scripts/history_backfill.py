@@ -10,10 +10,13 @@ from datetime import date, timedelta, timezone
 import re
 import unicodedata
 
+from tbt.data.match_facts import KEY as FACTS_KEY, facts_from_event
+
 BACKFILL_START = date(2016, 1, 1)
 BACKFILL_END = date(2022, 5, 19)  # Later days are recorded as collected.
 DAYS_PER_RUN = 80
 REQUEST_RESERVE = 600  # Kept from the statistics queue; a day costs about six calls.
+RESCAN_FIRST = date(2025, 1, 1)
 PROBE_DAYS = 10  # Stop the run if this many days bring no new match.
 
 
@@ -25,6 +28,90 @@ def next_block(completed_days, *, start=BACKFILL_START, end=BACKFILL_END, limit=
             days.append(day)
         day -= timedelta(days=1)
     return (days[-1], days[0]) if days else None
+
+
+def next_rescan(progress, today, *, oldest=BACKFILL_START, limit=DAYS_PER_RUN):
+    """Days collected before the event facts were kept, newest first."""
+    done = set(progress.get("fact_days", []))
+    collected = set(progress.get("completed_days", []))
+    days, day = [], today - timedelta(days=1)
+    while day >= oldest and len(days) < limit:
+        name = day.isoformat()
+        if name not in done and (day > BACKFILL_END or name in collected):
+            days.append(day)
+        day -= timedelta(days=1)
+    return days
+
+
+def next_task(progress, today):
+    """Recent rescans first: they serve current players. Then new days, then the rest."""
+    recent = next_rescan(progress, today, oldest=RESCAN_FIRST)
+    if recent:
+        return "rescan", recent
+    block = next_block(progress.get("completed_days", []))
+    if block:
+        return "collect", block
+    older = next_rescan(progress, today)
+    return ("rescan", older) if older else (None, None)
+
+
+def add_missing(existing, incoming):
+    """Fill only empty score values and facts of the same event; True when changed."""
+    if (existing.scheduled_at != incoming.scheduled_at or existing.winner_id != incoming.winner_id
+            or {existing.player1_id, existing.player2_id} != {incoming.player1_id, incoming.player2_id}):
+        return False
+    if existing.player1_id != incoming.player1_id:
+        incoming = incoming.swapped()
+    stats, payload = existing.stats or {}, existing.provider_payload or {}
+    # A score is taken whole or not at all, never mixed from two sources.
+    has_score = any(value is not None and "set" in name for name, value in stats.items())
+    added = {} if has_score else {name: value for name, value in (incoming.stats or {}).items()
+                                  if value is not None and stats.get(name) is None}
+    sets = [(incoming.stats or {}).get(f"{side}_sets_won") for side in ("p1", "p2")]
+    if None not in sets and sets[0] != sets[1] and (
+            (sets[0] > sets[1]) != (existing.winner_id == existing.player1_id)):
+        return False  # The provider's score contradicts its own winner.
+    kept = payload.get(FACTS_KEY) or {}
+    new_facts = {**(facts_from_event(incoming.provider_payload) or {}), **kept}
+    if new_facts == kept:
+        new_facts = None
+    if not added and not new_facts:
+        return False
+    existing.stats = {**stats, **added}
+    if new_facts:
+        existing.provider_payload = {**payload, FACTS_KEY: new_facts}
+    return True
+
+
+def rescan_days(provider, matches, days, progress, *, provider_id, years, counts):
+    """Re-read collected days; fill empty scores and facts, never replace or add a match.
+
+    ``years`` and ``counts`` are updated in place, so a quota stop loses nothing.
+    """
+    by_event, repeated = {}, set()
+    for match in matches:
+        event = str(provider_id(match) or "")
+        if event:
+            (repeated.add(event) if event in by_event else by_event.__setitem__(event, match))
+    done = set(progress.get("fact_days", []))
+    counts.update(days=0, events=0, filled=0, unknown=0)
+    try:
+        for day in days:
+            rows = [row for tour in ("atp", "wta")
+                    for row in provider.matches_for_day(tour, day, historical=True)]
+            for row in rows:
+                event = str(provider_id(row) or "")
+                known = None if event in repeated else by_event.get(event)
+                counts["events"] += 1
+                if known is None:
+                    counts["unknown"] += 1
+                elif row.is_completed and add_missing(known, row):
+                    counts["filled"] += 1
+                    years.add(known.scheduled_at.astimezone(timezone.utc).year)
+            done.add(day.isoformat())
+            counts["days"] += 1
+    finally:
+        progress["fact_days"] = sorted(done)
 
 
 def _tokens(name):

@@ -59,15 +59,20 @@ jobs:
           [[ "$MAX" =~ ^[0-9]+$ ]] && (( 10#$MAX >= 1 && 10#$MAX <= 1200 ))
           test -n "$RAPIDAPI_KEY" && test -n "$BLINQ_SHARED_API_BUDGET_TOKEN"
       - name: Refuse paid run without private persistence
-        run: |
-          echo "::error::Disabled: results were only kept as a PUBLIC artifact. Re-enable after output goes to private tbt-data."
-          exit 1
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: test "$(gh repo view BackstageTalks/tbt-data --json visibility -q .visibility)" = PRIVATE
       - name: Backfill (read-only, no CDB writes)
         env:
           MAX: ${{ inputs.max_requests }}
           START: ${{ inputs.start }}
           END: ${{ inputs.end }}
         run: python scripts/backfill_daily_bulk_odds.py --start "$START" --end "$END" --max-requests "$MAX" --out .cache/bulk-odds
+      - name: Store the collected days privately and read them back
+        if: always() && hashFiles('.cache/bulk-odds/*.json.gz') != ''
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: python scripts/private_daily_odds.py save --dir .cache/bulk-odds --run-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       # Public repo: never upload odds/quotes as Actions artifacts (private tbt-data only).
 
       - name: Archive private TennisAPI usage
