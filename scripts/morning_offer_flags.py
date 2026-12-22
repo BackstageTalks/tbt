@@ -21,8 +21,11 @@ def validated(payload):
     flags = payload["env"]
     if payload.get("ok") is not True or not isinstance(flags, dict):
         raise ValueError("Invalid flag response")
-    for key, value in flags.items():
-        if key not in BY_KEY or not isinstance(value, str) or any(c in value for c in "\r\n\x00"):
+    # A serving API or cached copy older than this checkout may still send a
+    # removed switch. Never export it, and never lose the other switches over it.
+    flags = {key: value for key, value in flags.items() if key in BY_KEY}
+    for value in flags.values():
+        if not isinstance(value, str) or any(c in value for c in "\r\n\x00"):
             raise ValueError("Invalid offer flag")
     return flags
 

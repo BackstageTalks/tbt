@@ -63,8 +63,7 @@ def test_blend_only_orders_and_never_changes_the_pick_set():
 
 def test_value_is_identical_with_and_without_blend(monkeypatch):
     coin = row("v", 0.60, 0.494)
-    coin["serve_return_edge"] = 0.12
-    env = {"TBT_VALUE_SERVE_RETURN": "true", "TBT_VALUE_LEVELS": "ATP,ITF-M"}
+    env = {"TBT_VALUE_LEVELS": "ATP,ITF-M"}
     off, on = sections([coin], env), sections([coin], {**env, "TBT_MARKET_BLEND": "true"})
     assert len(off["value_picks"]) == 1 and on["value_picks"] == off["value_picks"]
 
