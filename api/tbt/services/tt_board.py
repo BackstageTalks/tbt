@@ -7,6 +7,24 @@ import json
 TZ = ZoneInfo("Europe/Bratislava")
 ISSUER = "https://token.actions.githubusercontent.com"
 AUDIENCE = "blinq-tt-board-v1"
+BOOKS = ("Niké SK","Fortuna SK","Tipsport SK")
+MAX_DAILY = 10
+
+
+def valid_books(row):
+    """Optional list of every matched bookmaker. The row price is their mean."""
+    books = row.get("books")
+    if books is None:
+        return True
+    if not isinstance(books,list) or not 1<=len(books)<=len(BOOKS):
+        return False
+    for b in books:
+        if (not isinstance(b,dict) or set(b)!={"book","price"} or b["book"] not in BOOKS
+                or type(b["price"]) not in (int,float) or not isfinite(b["price"]) or b["price"]<=1):
+            return False
+    names = [b["book"] for b in books]
+    mean = sum(b["price"] for b in books)/len(books)
+    return len(set(names))==len(names) and row["book"] in names and abs(mean-row["price"])<=.0051
 
 
 def publisher(token):
@@ -42,19 +60,19 @@ def validate_day(board, now):
     if set(board) != {"day","items","generated"}:
         raise ValueError("day")
     stamp = datetime.fromisoformat(board["generated"])
-    if stamp.tzinfo is None or stamp > now or not isinstance(board["items"],list) or len(board["items"])>5:
+    if stamp.tzinfo is None or stamp > now or not isinstance(board["items"],list) or len(board["items"])>MAX_DAILY:
         raise ValueError("snapshot")
     for n,r in enumerate(board["items"],1):
-        if set(r)-{"excluded"}!={"start","players","side","probability","price","book","rank","observed","score"}:
+        if set(r)-{"excluded","books","added"}!={"start","players","side","probability","price","book","rank","observed","score"}:
             raise ValueError("fields")
         start = datetime.fromisoformat(r["start"])
         seen = datetime.fromisoformat(r["observed"])
-        if (type(r.get("excluded",False)) is not bool or start.tzinfo is None or seen.tzinfo is None or start.astimezone(TZ).date().isoformat()!=board["day"]
+        if (type(r.get("excluded",False)) is not bool or type(r.get("added",False)) is not bool or start.tzinfo is None or seen.tzinfo is None or start.astimezone(TZ).date().isoformat()!=board["day"]
             or not seen<start or seen>stamp or r["rank"]!=n or r["side"] not in (0,1)
             or not isinstance(r["players"],list) or len(r["players"])!=2
             or not all(isinstance(p,str) and 0<len(p)<=100 for p in r["players"])
             or not .5<=r["probability"]<=1 or not isfinite(r["price"]) or r["price"]<1.5
-            or r["book"] not in ("Niké SK","Fortuna SK","Tipsport SK")
+            or r["book"] not in BOOKS or not valid_books(r)
             or (r["score"] is not None and sorted(r["score"]) not in ([0,3],[1,3],[2,3]))):
             raise ValueError("row")
     return board

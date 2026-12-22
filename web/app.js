@@ -3656,15 +3656,27 @@
   }
   // TT is a separate, member-only board. Never change the tennis feed or KPI scope.
   let ttSelected=location.hash==='#tt', ttPending=false, ttCache=null, ttUntil=0;
+  // Every bookmaker holding a price for the pick. One bookmaker: its price; more: the mean.
+  const TT_BOOK_COLORS={'Niké SK':'#ff922b','Tipsport SK':'#459dff','Fortuna SK':'#ffda35'};
+  function ttBooks(p){
+    const rows=Array.isArray(p.books)&&p.books.length?p.books:[{book:p.book,price:p.price}];
+    const order=Object.keys(TT_BOOK_COLORS);
+    return rows.slice().sort((a,b)=>order.indexOf(a.book)-order.indexOf(b.book));
+  }
+  function ttDot(book){
+    return '<span class="tt-book-dot" aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:'+(TT_BOOK_COLORS[book]||'#91aba1')+'"></span>';
+  }
+  function ttDots(p){return ttBooks(p).map(b=>ttDot(b.book)).join('');}
   function ttRow(p,index){
     const player=p.players[p.side], tournament='TT Elite Series';
     const match=dailyHubMatch({player1_name:p.players[0],player2_name:p.players[1],pick:player});
-    const color=({'Niké SK':'#ff922b','Fortuna SK':'#ffda35','Tipsport SK':'#459dff'})[p.book]||'#91aba1';
-    const odds='<span class="hub-number-stack"><strong><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:'+color+'"></span>'+Number(p.price).toFixed(2)+'</strong><small>'+escapeHtml(lcopy('Odds','Kurz','Kurz'))+'</small></span>';
-    const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>'+tournament+'</b><small><span>'+flagIconHtml('PL',true)+' POL</span></small></span></span>';
+    const several=ttBooks(p).length>1;
+    const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttDots(p)+Number(p.price).toFixed(2)+'</strong><small>'+escapeHtml(several?lcopy('Avg odds','Priem. kurz','Prům. kurz'):lcopy('Odds','Kurz','Kurz'))+'</small></span>';
+    const time=p.added===true?'<span class="hub-time-stack"><strong>'+escapeHtml(fmtTime(p.start))+'</strong><small>'+escapeHtml(fmtCompactDate(p.start))+'</small><em class="hub-offer-status is-added">'+escapeHtml(addedBadgeText())+'</em></span>':timeDateHtml(p.start);
+    const league='<span class="hub-tournament hub-tournament-pro"><span class="hub-tournament-logo hub-tournament-badge">TT</span><span class="hub-tournament-copy"><b>'+tournament+'</b><small><span>'+flagIconHtml('PL',true)+' POL</span>'+(p.added===true?'<span class="hub-mobile-started is-added">'+escapeHtml(addedBadgeText())+'</span>':'')+'</small></span></span>';
     const tag='TT';
     const score=p.score?p.score.join(' : '):lcopy('Detail','Detail','Detail');
-    const cells=[index+1,timeDateHtml(p.start),league,match,hubPredictionHtml('tt',player,tag),odds,hubConfidenceHtml(p.probability),'<button type="button" class="hub-detail" data-tt-detail="'+p.rank+'"><span>'+escapeHtml(score)+'</span></button>'];
+    const cells=[index+1,time,league,match,hubPredictionHtml('tt',player,tag),odds,hubConfidenceHtml(p.probability),'<button type="button" class="hub-detail" data-tt-detail="'+p.rank+'"><span>'+escapeHtml(score)+'</span></button>'];
     const classes=['rank','time','tournament-cell','match-cell','pick','odds hub-number-cell','confidence-cell','action-cell'];
     return '<tr data-tt-rank="'+p.rank+'">'+cells.map((v,i)=>'<td class="hub-'+classes[i]+'" data-label="'+escapeHtml(dailyHubColumns('value')[i])+'">'+v+'</td>').join('')+'</tr>';
   }
@@ -3676,6 +3688,11 @@
     box.innerHTML='<form method="dialog"><button class="hub-detail" style="float:right" aria-label="Close">✕</button></form>';
     for(const text of ['TT Elite Series · '+fmtTime(p.start),p.players.join(' – '),'TT · '+p.players[p.side]+' · '+(100*p.probability).toFixed(1)+'%',p.price.toFixed(2)+' · Pulse '+fmtTime(p.observed),outcome]){
       const line=document.createElement('p');line.textContent=text;box.append(line);
+    }
+    if(ttBooks(p).length>1){
+      const line=document.createElement('p');
+      line.innerHTML=ttBooks(p).map(b=>'<span style="margin-right:14px;white-space:nowrap">'+ttDot(b.book)+Number(b.price).toFixed(2)+'</span>').join('');
+      box.append(line);
     }
     document.body.append(box);box.onclose=()=>box.remove();box.showModal();
   }
@@ -10669,13 +10686,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const kind=p.excluded?'void':p.profit===null?'pending':p.won?'win':'loss';
     const cls=p.profit===null?'unit-excluded':p.won?'correct':'wrong';
     const label=({win:'Výhra',loss:'Prehra',pending:'Čaká',void:'Vyradené'})[kind];
-    const color=({'Niké SK':'#ff922b','Fortuna SK':'#ffda35','Tipsport SK':'#459dff'})[p.book]||'#91aba1';
     const player=i=>'<span class="results-opponent '+(i===p.side?'is-pick':'is-opponent')+'"><strong>'+escapeHtml(p.players[i])+'</strong>'+(i===p.side?'<i class="results-pick-mark">TIP</i>':'')+'</span>';
     return '<tr class="results-card-row result-'+kind+'"><td class="result-date">'+escapeHtml(fmtResultDate(p.start))+'<small>'+escapeHtml(fmtTime(p.start))+'</small></td>'+
       '<td class="result-category"><b>TT</b></td><td class="result-tournament">TT Elite Series</td>'+
       '<td class="result-match"><div class="results-match-player">'+player(0)+'</div><div class="results-match-sub">'+player(1)+'</div></td>'+
       '<td class="result-prediction"><strong>'+escapeHtml(p.players[p.side])+'</strong></td><td class="result-confidence">'+(100*p.probability).toFixed(1)+' %</td>'+
-      '<td class="result-odds is-quoted"><span style="color:'+color+'">●</span> '+p.price.toFixed(2)+'</td>'+
+      '<td class="result-odds is-quoted" style="white-space:nowrap">'+ttDots(p)+p.price.toFixed(2)+'</td>'+
       '<td class="result-status"><b class="'+cls+'">'+label+'</b><small style="display:block">'+(p.score?escapeHtml(p.score.join(' : ')):'')+'</small></td>'+
       '<td class="result-units '+cls+'">'+(p.profit===null?'—':(p.won?'+':'')+p.profit.toFixed(2)+'u')+'</td></tr>';
   }
