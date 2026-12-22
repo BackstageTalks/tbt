@@ -221,9 +221,9 @@ jobs:
       # Owner-gated daily TOP minimum (3-10). Reaches it only together with TBT_TOP_EMERGENCY_FILL.
       # Owner 2026-11-24: suspended by default (games 49.5 % hit, sets below base rate).
       # Owner 2026-12-19: 'sk' publishes only picks on real Slovak lines; a switch saved in admin still wins.
-      # Re-enable in admin Ponuka (saved 'false' overrides) or Variable TBT_GAMES_SUSPENDED=false.
-      TBT_GAMES_SUSPENDED: ${{ vars.TBT_GAMES_SUSPENDED == 'false' && 'false' || 'sk' }}
-      TBT_SETS_SUSPENDED: ${{ vars.TBT_SETS_SUSPENDED == 'false' && 'false' || 'sk' }}
+      # Admin Ponuka: paused = 'true', not paused = 'sk' (Slovak price only, owner 2026-12-22).
+      TBT_GAMES_SUSPENDED: sk
+      TBT_SETS_SUSPENDED: sk
       TBT_ACES_MIN_GAP: ${{ vars.TBT_ACES_MIN_GAP_OWNER_APPROVED == 'true' && vars.TBT_ACES_MIN_GAP || '' }}
       BLINQ_ACES_V2_SHADOW: ${{ vars.BLINQ_ACES_V2_SHADOW || 'false' }}
       TBT_ACES_REAL_LINE_STRICT: ${{ vars.TBT_ACES_REAL_LINE_STRICT_OWNER_APPROVED == 'true' && vars.TBT_ACES_REAL_LINE_STRICT == 'true' && 'true' || 'false' }}
@@ -736,6 +736,10 @@ jobs:
             else
               echo "::warning::Admin offer flags unavailable; using GitHub Variables"
             fi
+            # An older API or cached flags may still send 'false' = every price source.
+            for k in TBT_GAMES_SUSPENDED TBT_SETS_SUSPENDED; do
+              if [[ "${!k:-}" != true ]]; then export "$k=sk"; fi
+            done
             python scripts/pipeline.py "${args[@]}"
           fi
 
