@@ -43,12 +43,13 @@ class Hourly(unittest.TestCase):
     def simulate(self, *args, start=START, replies=(), env=None, saves=None):
         clock = [start]
         calls = []
+        asked = self.asked = []
         def sleep(seconds):
             clock[0] += timedelta(seconds=seconds)
 
         def get(url, headers, params):
             self.assertEqual(url, s.n.API + "/sports/tennis/odds")
-            self.assertEqual(params["markets"].split(","), list(s.MARKETS))
+            asked.append(tuple(params["markets"].split(",")))
             self.assertFalse(s.reset_window(clock[0]))
             self.assertNotEqual(headers["X-API-Key"], "primary")
             i = len(calls)
@@ -95,6 +96,8 @@ class Hourly(unittest.TestCase):
     def test_hour_from_actual_dispatch_and_one_base(self):
         for args in ((), ("--snapshots", "80")):
             calls, data = self.simulate(*args)
+            self.assertEqual(set(self.asked), {s.MARKETS})
+            self.assertNotIn("evening", data)
             self.assertEqual([t for t, _ in calls], [self.START + timedelta(seconds=i*120) for i in range(30)])
             self.assertEqual(data["attempts"], {"L": 30})
             self.assertEqual(len(data["base"]), 3)
@@ -117,6 +120,26 @@ class Hourly(unittest.TestCase):
         _, plain = self.simulate("--snapshots", "2")
         books = lambda d: build_series([d])["e1"]["books"]
         self.assertEqual(books(data), books(plain))
+
+    def test_one_evening_board_without_extra_requests_or_changed_series(self):
+        late = self.START.replace(hour=22)
+        full = copy.deepcopy(PAYLOAD)
+        full[0]["bookmakers"][0]["markets"] += [
+            {"key": "spreads", "outcomes": [{"name": "A", "point": -3.5, "price": -110}]},
+            {"key": "player_games_won", "outcomes": [{"name": "Over", "description": "B", "point": 9.5, "price": 105}]}]
+        # Ticks at 22:06, 22:11, 22:16 ...; the third is the first one due.
+        calls, data = self.simulate("--quarter-hour", start=late, saves=[],
+                                    replies=[(200, 800, PAYLOAD)] * 2 + [(200, 800, full)])
+        self.assertEqual(len(calls), 12)
+        self.assertEqual([i for i, m in enumerate(self.asked) if m != s.MARKETS], [2])
+        self.assertEqual(self.asked[2], s.MARKETS + s.EVENING_MARKETS)
+        self.assertEqual({(r[2], r[3], r[4], r[5]) for r in data["evening"]["rows"]},
+                         {("spreads", "A", "-3.5", -110), ("player_games_won", "Over", "9.5", 105)})
+        self.assertEqual((len(data["base"]), data["changes"]), (3, []))
+        # Never more than two tries when the provider has none of them or fails.
+        for reply in ((200, 800, PAYLOAD), (503, 0, [])):
+            self.simulate("--quarter-hour", start=late, saves=[], replies=[(200, 800, PAYLOAD)] * 2 + [reply] * 2)
+            self.assertEqual(sum(m != s.MARKETS for m in self.asked), 2)
 
     def test_reset_skip_resume_and_no_cross_day(self):
         before, _ = self.simulate(start=self.START.replace(hour=23))

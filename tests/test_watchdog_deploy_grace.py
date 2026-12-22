@@ -320,5 +320,6 @@ class QueuedDeployTests(TestCase):
         self.assertIsNone(self.ask(run={"status": "completed"}))
         self.assertIsNone(self.ask(run={"head_sha": "c" * 40}))
         self.assertIsNone(self.ask(run={"event": "pull_request"}))
+        self.assertIsNone(self.ask(run={"head_commit": {"message": "Report [audit-only]"}}))
         self.assertIsNone(self.ask(jobs=[{"name": "checks", "status": "completed", "conclusion": "failure"}]))
         self.assertIsNone(self.ask(jobs=[{"name": "deploy", "status": "completed", "conclusion": "skipped"}]))

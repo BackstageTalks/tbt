@@ -102,7 +102,7 @@ jobs:
               # Check all concurrent and pending runs, not just this scheduler.
               writer_paths = {
                   "data.yml", "training-data-enrichment.yml",
-                  "training-db-rebuild.yml", "nightly-data-maintenance.yml",
+                  "training-db-rebuild.yml",
                   "environment-enrichment.yml", "valuebet-market-history.yml",
                   "offline-uploaded-history-enrichment.yml",
                   "kaggle-wta-2016-2017-odds.yml", "atp-rank-history.yml",
