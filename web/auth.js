@@ -793,6 +793,7 @@
   }
   async function tournamentBrackets() { return apiWithSession('/api/v1/brackets'); }
   async function adminTournamentBrackets() { return apiWithSession('/api/v1/admin/brackets'); }
+  async function ttResults() { return apiWithSession('/api/v1/tt-board?results=1'); }
   async function ttBoard() { return apiWithSession('/api/v1/tt-board'); }
   async function liveRadar() { return apiWithSession('/api/v1/live-radar'); }
   async function adminLiveRadar(force = false, publish = false) {
@@ -1083,7 +1084,7 @@
   }
 
   window.BlinqAuth = {
-    ttBoard,
+    ttBoard, ttResults,
     init, ensureReady, status, restore, signIn, signUp, resendVerification, reset, update, reactivateFree, signOut, feed, feedDiagnostics, resultsPage, matchIntelligence, tournamentBrackets, adminTournamentBrackets,
     projectGroups, joinProjectGroup, leaveProjectGroup, insights, liveRadar, adminLiveRadar, adminLiveResults, adminDeleteLiveResult, adminHistoryRetention, adminCleanupHistory, markInsightRead,
     adminProjectGroups, adminCreateProjectGroup, adminUpdateProjectGroup, adminDeleteProjectGroup, adminAddProjectMember, adminRemoveProjectMember, adminSetProjectMemberPayment,
