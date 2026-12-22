@@ -60,6 +60,8 @@ def main():
             assert page.locator('#dashboardHero').is_visible() and page.locator('#dashboardKpis').is_visible()
             assert {t.strip().lower() for t in page.locator('.tt-detail').all_inner_texts()} == {'detail'}
             assert [page.locator(f'.tt-detail.is-{k}').get_attribute('aria-label') for k in ('win', 'loss')] == ['Detail · VÝHRA', 'Detail · PREHRA']
+            colours = page.evaluate("['win','loss','pending'].map(k=>getComputedStyle(document.querySelector('.tt-detail.is-'+k)).color)")
+            assert colours == ['rgb(97, 238, 176)', 'rgb(255, 144, 144)', 'rgb(169, 194, 185)'], (width, colours)
             assert '0.80u' not in page.locator('#dailyHubBody').inner_text().lower()
             assert page.locator('[data-tt-rank] .is-added:visible').all_text_contents() == ['DOPLNENÉ'] * 2
             assert page.locator('[data-tt-rank="5"] .tt-book-dot').count() == 3
@@ -161,6 +163,11 @@ def main():
             assert page.locator('[data-tt-view=sets].is-locked').count() == 1 and not page.locator('[data-tt-view=points]').count()
             assert '%' not in page.locator('#dashboardKpis').inner_text()
             shot('locked')
+            # A level with one day of history does not get a 7 day caption.
+            page.evaluate("""()=>{countTest.state.ui.dashboard.tt_hub.tabs.results.plans.elite='all';const all=BlinqAuth.ttResults;
+              BlinqAuth.ttResults=async()=>({...await all(),hours:24});const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
+            page.wait_for_function("/· Dnes/.test(document.querySelector('#dashboardKpis').textContent)")
+            page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs.results.plans.elite='locked'")
             page.evaluate("countTest.setRoute('resultstt')")
             assert not page.locator('[data-tt-result]').count() and 'členstva' in page.locator('#routePanel').inner_text()
             page.evaluate("document.querySelector('.reference-navigation [data-route=predictions]').click()")

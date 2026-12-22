@@ -12102,11 +12102,12 @@ body.bqm-enabled .account-panel-options label:has([data-panel-item="predictions"
 /* Table tennis page: the home layout with its banner; KPIs show TT results. */
 body#blinqPremium.blinq-tt #dailyHub .daily-meta{display:none!important}
 body#blinqPremium #dailyHub .tt-detail{width:auto!important;min-width:0!important;max-width:100%!important;height:auto!important;min-height:34px!important;padding:6px 7px!important}
-body#blinqPremium #dailyHub .tt-detail.is-win{border-color:rgba(69,237,165,.38)!important;background:rgba(69,237,165,.07)!important}
-body#blinqPremium #dailyHub .tt-detail.is-win{color:#61eeb0!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail:is(.is-pending,.is-void){color:#a9c2b9!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-win{border-color:rgba(69,237,165,.38)!important;background:rgba(69,237,165,.07)!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-win{color:#61eeb0!important}
 .tt-popover strong.is-win{color:#61eeb0}.tt-popover strong.is-loss{color:#ff9090}
-body#blinqPremium #dailyHub .tt-detail.is-loss{border-color:rgba(255,120,120,.34)!important;background:rgba(255,120,120,.06)!important}
-body#blinqPremium #dailyHub .tt-detail.is-loss{color:#ff9090!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-loss{border-color:rgba(255,120,120,.34)!important;background:rgba(255,120,120,.06)!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-loss{color:#ff9090!important}
 .tt-popover{position:absolute;z-index:120;min-width:196px;max-width:calc(100vw - 16px);padding:10px 14px;border:1px solid #296554;border-radius:13px;background:#08241f;color:#eafff6;box-shadow:0 16px 38px rgba(0,0,0,.45);font-size:12.5px}
 .tt-popover>div{display:flex;justify-content:space-between;gap:20px;padding:5px 0}
 .tt-popover>div+div{border-top:1px solid rgba(120,190,165,.12)}
@@ -12132,3 +12133,4 @@ body#blinqPremium .results-sport-tabs .daily-hub-tab{min-height:44px;padding:10p
 body#blinqPremium [data-tt-result] .tt-book-dot{margin-right:5px}
 body#blinqPremium #dailyHub .daily-show-more-row:has(> .tt-results-link){display:flex}
 @media(min-width:901px) and (max-width:1439px){body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):last-child{width:88px!important;padding-left:4px!important;padding-right:10px!important}body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):nth-child(6){width:104px!important}}
+@media(max-width:900px){body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail:is(.is-win,.is-loss){padding:4px 10px!important;border:1px solid!important;border-radius:9px!important}}
