@@ -10668,8 +10668,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   let resultsSport='tennis', ttDays=30;
   function sportSwitcher(){
-    return '<div class="daily-tabs" style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid #22433b" role="group" aria-label="Šport">'+
-      ['tennis','tt'].map(id=>'<button type="button" class="daily-hub-tab'+(resultsSport===id?' active':'')+'" style="padding:12px 20px;color:'+(resultsSport===id?'#52efb6':'#b8cec7')+';border-bottom:2px solid '+(resultsSport===id?'#52efb6':'transparent')+'" data-sport-results="'+id+'" aria-pressed="'+(resultsSport===id)+'">'+(id==='tt'?'TT':lcopy('Tennis','Tenis','Tenis'))+'</button>').join('')+'</div>';
+    return `<div class="daily-tabs results-sport-tabs" role="group" aria-label="${escapeHtml(lcopy('Sport','Šport','Sport'))}">${['tennis','tt'].map(id=>
+      `<button type="button" class="daily-hub-tab${resultsSport===id?' active':''}" data-sport-results="${id}" aria-pressed="${resultsSport===id}">${escapeHtml(id==='tt'?'TT':lcopy('Tennis','Tenis','Tenis'))}</button>`).join('')}</div>`;
   }
   function ttOutcomes(items){
     const rows=items.map(p=>{
@@ -10684,43 +10684,54 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function ttResultRow(p){
     const kind=p.excluded?'void':p.profit===null?'pending':p.won?'win':'loss';
-    const cls=p.profit===null?'unit-excluded':p.won?'correct':'wrong';
-    const label=({win:'Výhra',loss:'Prehra',pending:'Čaká',void:'Vyradené'})[kind];
-    const player=i=>'<span class="results-opponent '+(i===p.side?'is-pick':'is-opponent')+'"><strong>'+escapeHtml(p.players[i])+'</strong>'+(i===p.side?'<i class="results-pick-mark">TIP</i>':'')+'</span>';
-    return '<tr class="results-card-row result-'+kind+'"><td class="result-date">'+escapeHtml(fmtResultDate(p.start))+'<small>'+escapeHtml(fmtTime(p.start))+'</small></td>'+
-      '<td class="result-category"><b>TT</b></td><td class="result-tournament">TT Elite Series</td>'+
-      '<td class="result-match"><div class="results-match-player">'+player(0)+'</div><div class="results-match-sub">'+player(1)+'</div></td>'+
-      '<td class="result-prediction"><strong>'+escapeHtml(p.players[p.side])+'</strong></td><td class="result-confidence">'+(100*p.probability).toFixed(1)+' %</td>'+
-      '<td class="result-odds is-quoted" style="white-space:nowrap">'+ttDots(p)+p.price.toFixed(2)+'</td>'+
-      '<td class="result-status"><b class="'+cls+'">'+label+'</b><small style="display:block">'+(p.score?escapeHtml(p.score.join(' : ')):'')+'</small></td>'+
-      '<td class="result-units '+cls+'">'+(p.profit===null?'—':(p.won?'+':'')+p.profit.toFixed(2)+'u')+'</td></tr>';
+    const cls=({win:'correct',loss:'wrong',pending:'unit-excluded',void:'void'})[kind];
+    const label=({win:lcopy('WIN','VÝHRA','VÝHRA'),loss:lcopy('LOSS','PREHRA','PROHRA'),
+      pending:lcopy('Pending','Čaká','Čeká'),void:lcopy('Excluded','Vyradené','Vyřazeno')})[kind];
+    const mark=({win:'✓ ',loss:'× ',void:'○ ',pending:''})[kind];
+    const [p1,p2]=p.players.map(escapeHtml);
+    const odds=p.price.toFixed(2),books=ttBooks(p),bookNames=escapeHtml(books.map(b=>b.book).join(', '));
+    return `<tr class="results-card-row result-${kind}"><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td>
+      <td class="result-category"><span class="result-tag tt">TT</span></td><td class="result-tournament"><span class="tournament-identity-copy"><strong>TT Elite Series</strong></span></td>
+      <td class="result-match"><div class="results-match-player"><strong>${p1}</strong></div><div class="results-match-sub"><span class="results-vs" aria-hidden="true">vs</span><span class="results-opponent"><strong>${p2}</strong></span></div></td>
+      <td class="result-prediction"><strong>${p.side===0?p1:p2}</strong></td><td class="result-confidence">${(100*p.probability).toFixed(1)} %</td>
+      <td class="result-odds is-quoted"><span class="tt-results-quote${books.length>1?' has-several':''}" title="${bookNames}" aria-label="${odds} · ${bookNames}"><span class="tt-results-books">${books.map(b=>ttDot(b.book)).join('')}</span>${odds}</span></td>
+      <td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${mark}${escapeHtml(label)}</b>${p.score?`<span class="results-actual">${escapeHtml(p.score.join(' : '))}</span>`:''}</span></td>
+      <td class="result-units ${cls}">${p.profit===null?'—':(p.won?'+':'')+p.profit.toFixed(2)+'u'}</td></tr>`;
   }
   async function loadTTResults(host){
+    const waiting=()=>`<div class="state-card" role="status">${escapeHtml(lcopy('Loading TT results…','Načítavam výsledky TT…','Načítám výsledky TT…'))}</div>`;
+    host.innerHTML=waiting();
     try{
       const data=await BlinqAuth.ttResults();
       if(!host.isConnected)return;
-      const windows=[1,7,30,90].filter(n=>data.hours==null||n*24<=data.hours);
-      if(!windows.includes(ttDays))ttDays=windows.at(-1)||1;
+      const windows=[1,7,30,90].filter(n=>n===1||data.hours==null||n*24<=data.hours);
+      if(!windows.includes(ttDays))ttDays=windows.at(-1);
+      const options=windows.map(n=>`<option value="${n}"${n===ttDays?' selected':''}>${escapeHtml(n===1?lcopy('Today','Dnes','Dnes'):publicText(n+' days'))}</option>`).join('');
+      host.innerHTML=`<div class="tt-results-controls"><strong>TT Elite Series</strong>
+        <label class="results-filter-field"><span>${escapeHtml(publicText('Period'))}</span><span class="select-shell">
+          <select>${options}</select><i aria-hidden="true"></i></span></label></div><div class="tt-results-content"></div>`;
+      const content=host.querySelector('.tt-results-content');
       function paint(){
-        const first=new Date(Date.parse(data.day+'T00:00:00Z')-(ttDays-1)*86400000).toISOString().slice(0,10);
+        const first=data.items.length?new Date(Date.parse(data.day+'T00:00:00Z')-(ttDays-1)*86400000).toISOString().slice(0,10):'';
         const m=ttOutcomes(data.items.filter(p=>bratislavaBettingDayKey(Date.parse(p.start),0)>=first));
         const percent=x=>x==null?'—':(100*x).toFixed(2)+' %';
         const cards=metricCards([
-          ['Bilancia',m.wins+' – '+(m.n-m.wins),'Výhry – prehry'],
-          ['Úspešnosť',percent(m.hit),'Vyhodnotené tipy'],
-          ['Priemerný kurz',m.avg==null?'—':m.avg.toFixed(2),'Pri uložení tipu'],
-          ['ROI',percent(m.roi),'Vklad 1u na tip'],
-          ['Zisk',m.n?(m.profit>0?'+':'')+m.profit.toFixed(2)+'u':'—','Vyhodnotené tipy'],
-          ['Vyhodnotené',String(m.n),'Čaká na výsledok · '+m.pending]]);
-        const options=windows.map(n=>'<option value="'+n+'" '+(n===ttDays?'selected':'')+'>'+(n===1?'Dnes':n+' dní')+'</option>').join('');
-        host.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px"><strong>TT Elite Series</strong><select aria-label="Obdobie TT" style="max-width:145px;background:#08241f;color:#e4fff6;border:1px solid #285244;border-radius:10px;padding:9px 16px">'+options+'</select></div>'+cards+
-          (m.rows.length?'<div class="route-sub results-section-head results-section-clean"><div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead><tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th>BlinQ %</th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr></thead><tbody>'+m.rows.map(ttResultRow).join('')+'</tbody></table></div></div>':'<div class="state-card">V tomto období zatiaľ nie sú tipy TT.</div>');
-        host.querySelector('select').onchange=e=>{ttDays=Number(e.target.value);paint();};
+          [publicText('Record'),m.wins+' – '+(m.n-m.wins),lcopy('Wins – losses','Výhry – prehry','Výhry – prohry')],
+          [publicText('Hit rate'),percent(m.hit),lcopy('Settled picks','Vyhodnotené tipy','Vyhodnocené tipy')],
+          [publicText('Avg Odds'),m.avg==null?'—':m.avg.toFixed(2),lcopy('At publication','Pri uložení tipu','Při uložení tipu')],
+          ['ROI',percent(m.roi),lcopy('1u per pick','Vklad 1u na tip','Vklad 1u na tip')],
+          [lcopy('Profit','Zisk','Zisk'),m.n?(m.profit>0?'+':'')+m.profit.toFixed(2)+'u':'—',lcopy('Settled picks','Vyhodnotené tipy','Vyhodnocené tipy')],
+          [lcopy('Settled','Vyhodnotené','Vyhodnocené'),String(m.n),lcopy('Pending','Čaká na výsledok','Čeká na výsledek')+' · '+m.pending]]);
+        const head=['Date','Category','Tournament','Match','Pick','BlinQ %','Odds','Result','Units'].map(label=>`<th>${escapeHtml(publicText(label))}</th>`).join('');
+        content.innerHTML=cards+(m.rows.length?`<div class="route-sub results-section-head results-section-clean"><div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead><tr>${head}</tr></thead><tbody>${m.rows.map(ttResultRow).join('')}</tbody></table></div></div>`:
+          `<div class="state-card ux-empty-results" role="status">${escapeHtml(lcopy('No TT picks in this period yet.','V tomto období zatiaľ nie sú tipy TT.','V tomto období zatím nejsou tipy TT.'))}</div>`);
+        window.BlinqUI.prepareRoute(content);
       }
       paint();
+      host.querySelector('select').onchange=e=>{ttDays=Number(e.target.value);paint();};
     }catch{
       if(!host.isConnected)return;
-      host.innerHTML='<div class="state-card">Výsledky TT sa nepodarilo načítať. <button class="ux-state-action">Skúsiť znova</button></div>';
+      host.innerHTML=`<div class="state-card" role="alert">${escapeHtml(lcopy('TT results could not be loaded.','Výsledky TT sa nepodarilo načítať.','Výsledky TT se nepodařilo načíst.'))} <button type="button" class="ux-state-action">${escapeHtml(lcopy('Try again','Skúsiť znova','Zkusit znovu'))}</button></div>`;
       host.querySelector('button').onclick=()=>loadTTResults(host);
     }
   }
@@ -10797,7 +10808,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(route==='sg') body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('Sets / Games'))}</strong><span>${escapeHtml(lcopy('Point-in-time projections from structured historical set/game scores. Sets use long-match probability; Games use projected total versus the ATP/WTA best-of baseline. No odds/ROI are inferred yet.','Point-in-time predikcie zo štruktúrovaných historických skóre setov/hier. Sety používajú pravdepodobnosť dlhého zápasu; hry používajú projektovaný celkový počet oproti ATP/WTA baseline. Kurz/ROI sa zatiaľ neodvodzujú.','Point-in-time predikce ze strukturovaných historických skóre setů/her. Sety používají pravděpodobnost dlouhého zápasu; hry používají projektovaný celkový počet oproti ATP/WTA baseline. Kurz/ROI se zatím neodvozují.'))}</span></div>${detailCards(marketRows('sg'),'sg')}`;
     else if(route==='doubles') body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('Doubles model'))}</strong><span>${escapeHtml(lcopy('Separate pair/team model only. Pair identity, pair history, individual strength, surface form and pair chemistry stay isolated from singles probabilities.','Iba samostatný model dvojíc/tímov. Identita dvojice, spoločná história, individuálna sila, forma na povrchu a súhra zostávajú oddelené od pravdepodobností dvojhry.','Pouze samostatný model dvojic/týmů. Identita dvojice, společná historie, individuální síla, forma na povrchu a souhra zůstávají oddělené od pravděpodobností dvouhry.'))}</span></div>${detailCards(marketRows('doubles'),'doubles')}`;
     else if(route==='results'&&resultsSport==='tt'&&resultsAccessAllowed()){
-      body='<div id="ttResults" aria-live="polite">Načítavam výsledky TT…</div>';
+      body='<section id="ttResults" aria-label="TT Elite Series"></section>';
     }
     else if(route==='results'){
       const needsFull=resultsWindowNeedsFullHistory(),needsToday=resultsWindowNeedsTodayOnly();

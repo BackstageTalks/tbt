@@ -12094,3 +12094,28 @@ body#blinqPremium.blinq-route[data-current-route="results"] #routePanel .metric-
   color:#aec8bc!important;
   overflow-wrap:anywhere;
 }
+
+/* Table tennis uses Results cards, without reserving empty avatar/flag slots. */
+body#blinqPremium .results-sport-tabs{display:flex;gap:6px;margin-bottom:14px}
+body#blinqPremium .results-sport-tabs .daily-hub-tab{padding:10px 18px}
+body#blinqPremium .tt-results-controls{
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:8px 14px;margin-bottom:14px
+}
+body#blinqPremium .tt-results-controls>strong{align-self:center}
+body#blinqPremium .tt-results-controls .results-filter-field{width:min(145px,100%)}
+body#blinqPremium.blinq-route #ttResults .results-match-player,
+body#blinqPremium.blinq-route #ttResults .results-opponent{
+  display:grid!important;grid-template-columns:minmax(0,1fr)!important
+}
+body#blinqPremium.blinq-route #ttResults .results-match-player strong,
+body#blinqPremium.blinq-route #ttResults .results-opponent strong{
+  display:block!important;white-space:normal!important;overflow-wrap:anywhere!important
+}
+body#blinqPremium #ttResults .tt-results-quote{display:inline-flex;align-items:center;white-space:nowrap}
+body#blinqPremium #ttResults .tt-book-dot{flex:none}
+body#blinqPremium #ttResults .tt-results-books{display:inline-flex;align-items:center}
+@media(min-width:901px) and (max-width:1150px){
+  body#blinqPremium #ttResults .tt-results-quote.has-several{display:inline-grid;justify-items:center;gap:3px}
+  body#blinqPremium #ttResults .tt-results-quote.has-several .tt-results-books{gap:2px}
+  body#blinqPremium #ttResults .tt-results-quote.has-several .tt-book-dot{margin-right:0!important}
+}
