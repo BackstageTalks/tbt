@@ -7,3 +7,5 @@ Reuse a private ZIP alongside the original assets. Match every member to the cur
 32 targeted tests passed including 2,004 synthetic files restored with one archive asset request. Production savings need natural readback. Risks include storage growth and an unavailable archive blocking this optional job. Revert this PR to restore the previous workflow. Original raw files remain in place.
 
 Review follow-up. Discard a broken cache and recover from the original assets only under the full headroom check. Recheck concurrent consumption every 100 files. 33 targeted tests passed. The existing latest-100-release lookup scope is unchanged.
+
+Independent review (Claude). Reproduced on live metadata: 2,114 assets in the 7 raw releases inside the latest-100 window, downloaded twice per chain, against a 5,000/hour token. Raw and state upload stays mandatory. Storing the ZIP is now non-fatal, because a paid collection must not be reported as failed over its cache. No file overlaps #2530; 47 Matchstat and lock tests pass on the merge with main. Open: 11 older raw releases are outside the latest-100 window, unchanged here.

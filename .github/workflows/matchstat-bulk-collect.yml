@@ -144,8 +144,10 @@ jobs:
           gh release create "$tag" -R "$CDB_REPO" --title "$tag" \
             --notes "Private Matchstat raw capture (#2160)" work/report.json work/state.json work/raw/*.json
           if [[ -d work/pool ]]; then
-            python scripts/matchstat_private_pool.py pack work/pool
-            gh release upload "$tag" -R "$CDB_REPO" work/matchstat-pool-v1.zip
+            # The raw assets above are the record. A missing ZIP only makes the next restore slower.
+            { python scripts/matchstat_private_pool.py pack work/pool &&
+              gh release upload "$tag" -R "$CDB_REPO" work/matchstat-pool-v1.zip; } ||
+              echo "::warning::Matchstat pool cache was not stored; the next restore reads the raw files"
           fi
           jq 'del(.shapes)' work/report.json >> "$GITHUB_STEP_SUMMARY"
       - name: Save private quota observations

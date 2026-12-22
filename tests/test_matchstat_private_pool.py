@@ -118,3 +118,12 @@ def test_concurrent_budget_drain_blocks_next_batch(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="headroom"):
         pool.restore(files, None, tmp_path)
     assert downloads == [100]
+
+
+def test_cache_upload_cannot_fail_a_stored_collection():
+    from pathlib import Path
+    text = (Path(__file__).parents[1] / ".github/workflows/matchstat-bulk-collect.yml").read_text()
+    block = text[text.index("gh release create \"$tag\" -R \"$CDB_REPO\" --title \"$tag\" \\"):]
+    assert block.index("work/raw/*.json") < block.index("pack work/pool")
+    assert '|| gh release create' not in block[:block.index("pack work/pool")]
+    assert "matchstat-pool-v1.zip; } ||" in block
