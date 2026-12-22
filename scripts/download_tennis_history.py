@@ -1309,6 +1309,10 @@ def main():
                     def save_days(years, publish):
                         progress_pending[0] = True
                         matches[:] = rest + near
+                        # Undecided pairs stay out of the CDB but remain on record.
+                        review = {row["match_id"]: row for row in progress.get("backfill_review", [])}
+                        review.update((row["match_id"], row) for row in twins.review)
+                        progress["backfill_review"] = list(review.values())
                         checkpoint(years, publish)
 
                     try:
@@ -1326,6 +1330,7 @@ def main():
                         report["backfill_days"] = len(progress["completed_days"]) - days_before
                         report["backfill_new_matches"] = len(matches) - before
                         report["backfill_legacy_twins_skipped"] = twins.skipped
+                        report["backfill_review"] = len(twins.review)
                         report["backfill_known_events_skipped"] = twins.known_skipped
                         report["backfill_requests"] = provider.request_count - calls_before
                     checkpoint(set(), True)

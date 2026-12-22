@@ -30,11 +30,18 @@ def test_legacy_twin_is_skipped_only_for_same_week_tour_and_pair(match_factory):
     monday = datetime(2022, 1, 3, 12, tzinfo=timezone.utc)
     legacy = _named(match_factory("hist-js:atp:1", "9", "8", "9"), "Félix  Einig", "Pedro Iamachkine", monday)
     twins = backfill.LegacyTwinFilter([legacy])
-    same = _named(match_factory("1", "1", "2", "1"), "P. Iamachkine", "Felix Einig", monday + timedelta(3))
+    same = _named(match_factory("1", "1", "2", "2"), "P. Iamachkine", "Felix Einig", monday + timedelta(3))
     later = replace(same, match_id="2", scheduled_at=monday + timedelta(8))
     other = replace(same, match_id="3", player2_name="Someone Else")
     assert [m.match_id for m in twins([same, later, other])] == ["2", "3"]
     assert twins.skipped == 1
+
+    # Another player with the same surname, or another winner, is not a proven twin.
+    relative = replace(same, match_id="4", player2_name="Oskar Einig")
+    reversed_result = replace(same, match_id="5", winner_id="1")
+    assert twins([relative, reversed_result]) == [] and twins.skipped == 1
+    assert [(row["match_id"], row["legacy_ids"]) for row in twins.review] == [
+        ("4", ["hist-js:atp:1"]), ("5", ["hist-js:atp:1"])]
 
 
 def test_event_stored_under_another_year_is_not_added_again(match_factory):
