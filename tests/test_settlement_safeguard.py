@@ -453,3 +453,65 @@ def test_rate_limit_ends_the_lookup_without_waiting(monkeypatch):
 
 def test_automatic_void_is_off_until_repeated_checks_exist():
     assert s.AUTO_VOID is False
+
+
+class Status(Provider):
+    def __init__(self, state, home="10", error=None):
+        super().__init__()
+        self.state, self.home, self.error = state, home, error
+
+    def _get(self, path, *, enrichment):
+        self.request_count += 1
+        if self.error:
+            raise ProviderError(self.error)
+        return {"event": {"id": path.rsplit("/", 1)[-1], "status": {"type": self.state},
+                          "homeTeam": {"id": self.home}, "awayTeam": {"id": "20"}}}
+
+
+def test_only_a_confirmed_cancellation_is_void_while_automatic_void_is_off():
+    r = _winner_publication(row(age=80), "top_daily")
+    _, diag, report = s.collect(Status("canceled"), [r], [], NOW)
+    assert diag.reasons == {"123": "provider_cancelled"} and not diag.failures
+    assert report["why_unresolved"] == {"issued": {"cancelled": 1}, "background": {}}
+    assert s.void_cancelled([r], NOW, diag) == 0  # morning run only
+    assert s.void_cancelled([r], NOW, diag, morning_refresh=True) == 2
+    pub = r["market_publications"][0]["result"]
+    assert pub["status"] == "void" and pub["reason"] == "cancelled" and pub["correct"] is None
+    assert pub["staked_units"] == pub["profit_units"] == 0.0
+    assert s.void_cancelled([r], NOW, diag, morning_refresh=True) == 0
+
+
+@pytest.mark.parametrize("provider, reason", [
+    (Status("notstarted"), "status_notstarted"),
+    (Status("postponed"), "status_postponed"),
+    (Status(None), "status_missing"),
+    (Status("canceled", home="99"), "provider_player_identity_mismatch"),
+    (Status("", error="RapidAPI HTTP 404 for /secret/path: body"), "http_404"),
+    (Status("<b>Private text 123"), "status_bprivatetext"),
+])
+def test_other_failures_stay_pending_with_a_plain_reason(provider, reason):
+    r = row(age=80)
+    _, diag, report = s.collect(provider, [r], [], NOW)
+    assert report["why_unresolved"]["background"] == {reason: 1}
+    assert not diag.cancelled and s.void_cancelled([r], NOW, diag, morning_refresh=True) == 0
+    assert r["result"] is None
+
+
+def test_stored_result_wins_over_a_cancelled_listing():
+    r = row(age=80)
+    r["market_publications"] = [_market(r, "sets", "sets:123")]  # score missing: provider is asked
+    evidence, diag, _ = s.collect(Status("canceled"), [r], [completed(age=80)], NOW)
+    assert evidence["123"].winner_id == "10" and not diag.cancelled
+
+
+def test_later_real_result_replaces_a_cancelled_void():
+    from tbt.services.engine import reconcile_ledger
+    from tbt.schemas import MatchRecord
+    r = row(age=80)
+    _, diag, _ = s.collect(Status("canceled"), [r], [], NOW)
+    assert s.void_cancelled([r], NOW, diag, morning_refresh=True) == 1
+    match = MatchRecord(match_id="m1", tour="ATP", scheduled_at=NOW - timedelta(hours=80), player1_id="10",
+                        player1_name="A", player2_id="20", player2_name="B", winner_id="10",
+                        status="finished", provider_payload={"id": "123"})
+    result = reconcile_ledger([r], [], [match], now=NOW)[0]["result"]
+    assert result["correct"] is True and result.get("status") != "void"
