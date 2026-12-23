@@ -76,6 +76,20 @@ def test_other_spelling_is_found_and_namesake_refused(tour):
     assert features(target, tour, day, "Player Number9", "Player Number20")[known] == 0
 
 
+@pytest.mark.parametrize("tour", CLASSES)
+def test_newcomer_does_not_take_over_an_archive_namesake(tour):
+    old = [{"date": END - timedelta(days=700), "rank": 40, "points": 900, "name": "Alex Smith",
+            "sackmann_player_id": "901"}]
+    target = history(tour, old)
+    before = {key: list(days) for key, days in target._dates.items() if key.endswith(("alex smith", "id:901"))}
+    changes = {999: [999, "Alex Smith", "XXX", 700, 3], 998: [998, "New Person", "XXX", 701, 2]}
+    target.extend_with_weekly_lists([weekly(END), weekly(NEXT, changes)])
+    assert before and all(target._dates[key] == days for key, days in before.items())
+    day, known = NEXT + timedelta(days=1), f"{tour}_hist_known_both"
+    assert features(target, tour, day, "Alex Smith", "Player Number20")[known] == 0
+    assert features(target, tour, day, "New Person", "Player Number20")[known] == 1
+
+
 def test_two_archive_players_with_one_name_stay_unknown():
     twin = [{"date": END, "rank": 240, "points": 2, "name": "Player Number3", "sackmann_player_id": "900"}]
     target = history("wta", twin)
