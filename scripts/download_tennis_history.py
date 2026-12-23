@@ -1412,6 +1412,7 @@ def main():
         if auto and empty_events is not None:
             report["empty_events_deferred"] = empty_events.deferred
             report["empty_events_asked_last"] = empty_events.deferred_asked
+            report["empty_events_not_asked"] = empty_events.not_asked
         report["existing_cdb_conflict_rows_preserved"] = int(
             history_safety.get("quarantined_rows") or 0
         )

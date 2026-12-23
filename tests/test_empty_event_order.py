@@ -1,7 +1,7 @@
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
-from empty_event_order import EMPTY, EmptyEventOrder
+from empty_event_order import EMPTY, PROBE, EmptyEventOrder
 
 NOW = datetime(2026, 12, 22, 12, tzinfo=timezone.utc)
 
@@ -49,3 +49,15 @@ def test_recent_matches_are_never_deferred(match_factory):
     fresh = [_match(match_factory, "x", when=recent), _match(match_factory, "y", when=recent)]
     order = EmptyEventOrder(fresh, stored, NOW)
     assert _ask(order, {"x": False, "y": False}) == ["x", "y"] and order.deferred == 0
+
+
+def test_hopeless_rest_is_only_sampled_until_a_sample_has_statistics(match_factory):
+    names = [f"e{n}" for n in range(60)]
+    stored = [_match(match_factory, f"s{n}", answer=False) for n in range(3)]
+    order = EmptyEventOrder([_match(match_factory, name) for name in names], stored, NOW)
+    assert _ask(order, dict.fromkeys(names, False)) == names[:PROBE]
+    assert (order.deferred, order.deferred_asked, order.not_asked) == (60, PROBE, 60 - PROBE)
+
+    order = EmptyEventOrder([_match(match_factory, name) for name in names], stored, NOW)
+    assert _ask(order, {**dict.fromkeys(names, False), "e5": True}) == names
+    assert order.not_asked == 0

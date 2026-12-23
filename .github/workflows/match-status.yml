@@ -43,7 +43,13 @@ jobs:
             -X POST -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN" \
             -o "$RUNNER_TEMP/match-status.json" \
             "$base/api/v1/internal/match-status-worker" || status=$?
-          jq -c 'with_entries(select(.key == "provider_errors" or (.value | type | IN("number", "boolean", "string"))))' \
+          # The morning health check needs the bracket counters: numbers, the stop reason and error counts.
+          jq -c '(.brackets.prediction_diagnostics? // null) as $d
+            | with_entries(select(.key == "provider_errors" or (.value | type | IN("number", "boolean", "string"))))
+            + (if ($d | type) == "object" then {brackets: {prediction_diagnostics: ($d | with_entries(select(
+                (.value | type) == "number" or .key == "budget_stop_reason"
+                or (.key == "inference_errors" and (.value | type) == "object" and all(.value[]; type == "number")))))}}
+              else {} end)' \
             "$RUNNER_TEMP/match-status.json" 2>/dev/null || echo "Match status response is not a JSON object"
           rm -f "$RUNNER_TEMP/match-status.json"
           (( status == 0 )) || exit "$status"

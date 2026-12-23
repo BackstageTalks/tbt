@@ -3,8 +3,9 @@
 Coverage is decided per event: in stored responses of ITF qualifying, 91 % of
 tournament days were either complete or completely empty. The verdict comes from
 the markers already saved in the CDB plus the answers of the running queue. It
-only changes the order: a deferred match keeps no new marker and is still asked
-once nothing better is left.
+only changes the order: a deferred match keeps no new marker. Once nothing better
+is left, a small sample is asked; the rest follows only if the sample finds
+statistics (23 Dec 2026: 1,087 of 1,087 such requests came back empty).
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from datetime import timedelta
 DAY_MISSES = 2  # Empty answers without one hit before the rest of an event day is deferred.
 EVENT_MISSES = 3  # The same for the whole event.
 MONTH_MISSES = 40  # The same for a whole level in one month.
+PROBE = 20  # Deferred matches asked per run while none of them has statistics.
 SETTLED_AFTER = timedelta(days=7)  # Fresh matches may still receive statistics.
 EMPTY = "empty_whole_match_statistics"
 
@@ -44,6 +46,7 @@ class EmptyEventOrder:
         self.hits, self.misses = defaultdict(int), defaultdict(int)
         self.deferred = 0
         self.deferred_asked = 0
+        self.not_asked = 0
         for match in stored:
             self._learn(match)
 
@@ -67,6 +70,11 @@ class EmptyEventOrder:
                 continue
             yield match
             self._learn(match)
-        for match in later:
+        found = False
+        for index, match in enumerate(later):
+            if index >= PROBE and not found:
+                self.not_asked = len(later) - index
+                return
             self.deferred_asked += 1
             yield match
+            found = found or bool(_answer(match))

@@ -86,8 +86,16 @@ jobs:
             exit 0
           fi
 
-          dry_id="$(dispatch_and_wait cdb-staged-stats-import.yml "Matchstat dry-run $sha" -f itf_mode=legacy \
-            -f matchstat_batch_tag="$tag" -f matchstat_batch_sha="$sha" -f matchstat_mode=dry-run)"
+          # The import accepts only a dry-run of its own main revision. When main moves
+          # during the dry-run, repeat the dry-run instead of losing the batch.
+          for attempt in 1 2 3; do
+            pin="$(gh api "repos/$REPO/commits/main" --jq .sha)"
+            dry_id="$(dispatch_and_wait cdb-staged-stats-import.yml "Matchstat dry-run $sha" -f itf_mode=legacy \
+              -f matchstat_batch_tag="$tag" -f matchstat_batch_sha="$sha" -f matchstat_mode=dry-run)"
+            [[ "$(gh api "repos/$REPO/commits/main" --jq .sha)" == "$pin" ]] && break
+            (( attempt < 3 )) || { echo "::error::main kept changing; nothing was written" >&2; exit 1; }
+            echo "- main changed during the dry-run; repeating it" >> "$GITHUB_STEP_SUMMARY"
+          done
           dispatch_and_wait cdb-staged-stats-import.yml "Matchstat write $sha" -f itf_mode=legacy \
             -f matchstat_batch_tag="$tag" -f matchstat_batch_sha="$sha" \
             -f matchstat_mode=write -f matchstat_dry_run="$dry_id" >/dev/null
