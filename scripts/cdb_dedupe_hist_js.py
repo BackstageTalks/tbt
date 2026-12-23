@@ -5,7 +5,8 @@ A ``hist-js`` row is a duplicate only when a native (non ``hist-js``) row in
 the same UTC year has the SAME ISO week, the SAME unordered pair of player IDs
 and the SAME winner. Before removal, every approved stat field the duplicate
 has and the native twin lacks is copied (orientation-corrected, NULL-only)
-to the native row, so no statistic is lost. Nothing else changes.
+to the native row, so no statistic is lost. Odds, venue and proven ranks move the
+same way (``cdb_twin_context``). Nothing else changes.
 
 A second, score-proven rule for split player IDs lives in
 ``cdb_dedupe_score_twins``.
@@ -26,10 +27,12 @@ import pandas as pd
 from _bootstrap import ROOT  # noqa: F401
 from import_offline_linked_serve_return import ALLOWED
 import cdb_dedupe_score_twins as twins
+import cdb_twin_context as context
 from tbt.data.history_snapshot import load_manifest, load_snapshot, partition_path, update_year_manifest
 
 POLICY = "hist_js_exact_duplicate_removal_v1"
 COLS = ["match_id", "scheduled_at", "player1_id", "player2_id", "winner_id", "stats_json"]
+MOVED = ["stats_json", *context.COLS]
 
 
 def _years(directory):
@@ -97,15 +100,16 @@ def plan_year(frame: pd.DataFrame, year: int):
 def stage(directory):
     out, totals = [], {}
     for y in _years(directory):
-        frame = pd.read_parquet(partition_path(directory, y), columns=COLS + twins.EXTRA_COLS)
+        frame = pd.read_parquet(partition_path(directory, y), columns=COLS + twins.EXTRA_COLS + context.COLS)
         rows, c = plan_year(frame, y)
-        out.extend(rows)
         if frame["match_id"].astype(str).str.startswith("hist-js").nunique() == 2:
             more, extra = twins.plan_year(
                 frame, y, skip={r[k] for r in rows for k in ("remove_id", "keep_id")},
                 parse=_stats, swap=_swap, valid=_valid)
-            out.extend(more)
+            rows = rows + more
             c.update(extra)
+        c.update(context.enrich(rows, frame, parse=_stats, swap=_swap))
+        out.extend(rows)
         for k, v in c.items():
             totals[k] = totals.get(k, 0) + v
     totals["removed_matches"] = len(out)
@@ -138,10 +142,11 @@ def write(directory, rows):
                 raise SystemExit("Refusing stat overwrite on keep row " + mid)
             parsed.update(add)
             frame.at[pos[mid], "stats_json"] = json.dumps(parsed, sort_keys=True)
+        context.apply(frame, pos, batch)
         frame = frame[~ids.isin(remove)].reset_index(drop=True)
         kept_before = before[~before["match_id"].astype(str).isin(remove)].reset_index(drop=True)
-        pd.testing.assert_frame_equal(frame.drop(columns=["stats_json"]),
-                                      kept_before.drop(columns=["stats_json"]), check_dtype=True)
+        pd.testing.assert_frame_equal(frame.drop(columns=MOVED), kept_before.drop(columns=MOVED), check_dtype=True)
+        context.check(kept_before, frame, batch)
         changed = frame["stats_json"] != kept_before["stats_json"]
         if not set(frame.loc[changed, "match_id"].astype(str)).issubset({m for m, a in adds.items() if a}):
             raise ValueError("Unplanned stats_json change")
@@ -167,7 +172,7 @@ def verify(before_dir, after_dir, rows):
     for r in rows:
         by_year.setdefault(int(r["utc_year"]), []).append(r)
     res = {"status": "verified", "removed_matches": 0, "moved_stat_values": 0,
-           "unplanned_changes": 0, "canonical_matches_after": 0}
+           "moved_context_values": 0, "moved_rank_values": 0, "unplanned_changes": 0, "canonical_matches_after": 0}
     for y in _years(before_dir):
         a = pd.read_parquet(partition_path(before_dir, y))
         b = pd.read_parquet(partition_path(after_dir, y))
@@ -178,7 +183,9 @@ def verify(before_dir, after_dir, rows):
         if list(b["match_id"].astype(str)) != [m for m in a_ids if m not in remove]:
             raise ValueError(f"Identity/order mismatch after removal {y}")
         a_kept = a[~a_ids.isin(remove)].reset_index(drop=True)
-        pd.testing.assert_frame_equal(a_kept.drop(columns=["stats_json"]), b.drop(columns=["stats_json"]))
+        pd.testing.assert_frame_equal(a_kept.drop(columns=MOVED), b.drop(columns=MOVED))
+        for name, value in context.check(a_kept, b, plan).items():
+            res[name] += value
         for mid, sa, sb in zip(b["match_id"].astype(str), a_kept["stats_json"], b["stats_json"]):
             if sa == sb:
                 if adds.get(mid):
