@@ -85,7 +85,9 @@ def test_invalid(hub):
 
 
 def test_results_history_is_set_for_each_level_and_follows_tennis_otherwise():
-    from tbt.services.tt_board import history_hours
+    from tbt.services import tt_board
+    from tbt.services.entitlements import _results_history_hours
+    history_hours = lambda ui, plan: tt_board.history_hours(ui, plan, _results_history_hours(ui, plan))
     hub = {"tabs": {}, "history": {"rookie": "24h", "elite": "all"}}
     validate_cards(hub)
     ui = {"dashboard": {"results_history_window": {"rookie": "7d", "pro": "48h", "elite": "3d"}, "tt_hub": hub}}

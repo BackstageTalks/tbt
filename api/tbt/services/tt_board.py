@@ -68,13 +68,13 @@ def page_open(hub,plan):
     return first not in PLANS or PLANS.index(level)>=PLANS.index(first)
 
 
-def history_hours(ui,plan):
+def history_hours(ui,plan,tennis):
     """Results history of the TT page. A level without its own setting follows tennis."""
-    from .entitlements import RESULT_HISTORY_WINDOW_OPTIONS, _results_history_hours
+    from .entitlements import RESULT_HISTORY_WINDOW_OPTIONS
     hub = ((ui or {}).get("dashboard") or {}).get("tt_hub") or {}
     own = (hub.get("history") or {}).get(plan if plan in PLANS else PLANS[0])
     if plan=="admin" or own not in RESULT_HISTORY_WINDOW_OPTIONS:
-        return _results_history_hours(ui,plan)
+        return tennis
     return RESULT_HISTORY_WINDOW_OPTIONS[own]
 
 
