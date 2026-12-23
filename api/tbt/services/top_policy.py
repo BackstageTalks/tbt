@@ -86,17 +86,22 @@ def is_itf_m15_m25(row):
 
 
 
+def is_itf_w35plus(row):
+    """Exact ITF women W35+ label; a generic WTA gender tag is insufficient."""
+    if competition_group(row) != "ITF":
+        return False
+    labels = " ".join(str(row.get(k) or "") for k in (
+        "competition", "tournament_level", "tournament")).lower()
+    return bool(re.search(r"(?<![a-z0-9])w[\s-]?(?:35|50|60|75|80|100)(?![a-z0-9])", labels))
+
+
 def qualified_itf_w35plus_evidence(card):
     """Fail-closed: ITF women W35+ with paired PIT stats on overall and surface.
 
     A generic WTA tour/gender label is not grade evidence. M-level men's ITF,
     unknown/wrong ITF grades and missing pre-match feature flags cannot enter TOP.
     """
-    if competition_group(card) != "ITF":
-        return False
-    labels = " ".join(str(card.get(k) or "") for k in (
-        "competition", "tournament_level", "tournament")).lower()
-    if not re.search(r"(?<![a-z0-9])w[\s-]?(?:35|50|60|75|80|100)(?![a-z0-9])", labels):
+    if not is_itf_w35plus(card):
         return False
     q = card.get("quality") if isinstance(card.get("quality"), dict) else {}
     ev = q.get("feature_evidence") if isinstance(q.get("feature_evidence"), dict) else {}

@@ -7,6 +7,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import argparse
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -14,7 +15,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from pulse_sk_offer import GAP, KEY, MONTH_PLAN, _clock, repeatable, usage
+from pulse_sk_offer import GAP, KEY, _clock, repeatable, usage
 
 # Bookmaker: API prefix. An unknown prefix answers 404 and the bookmaker is dropped after one call.
 # Niké, Tipsport and Fortuna stay out: the offer and TTBT need their one call a minute.
@@ -22,7 +23,8 @@ BOOKS = {"bet365": "v3/bet365", "onexbet": "onexbet", "betclic": "betclic",
          "betathome": "betathome", "tipwin-de": "tipwin-de", "mozzart": "mozzart", "ps3838": "ps3838",
          "betfair-sb": "betfair-sb"}
 FEEDS = {"results": "results?sport=tennis&", "events": "tennis/events?"}
-MONTH_CAP = 8_000   # of the 30,000 shared with the Slovak offer and TTBT
+PLAN = 500_000      # calls a month of the whole plan; the owner changes it in the repository variable PULSE_MONTH_PLAN
+RESERVE = 10_000    # left for the Slovak offer and TTBT (about 2,100 a month in December 2026)
 MAX_PAGES = 300     # per bookmaker and run: about five hours at one call a minute
 CHUNK = 10          # pages in one private file
 # Everything created before this is in the archive of run 51163092826. A bookmaker without an entry starts from its end.
@@ -38,6 +40,23 @@ def fetch(book, feed, page, key):
     with urlopen(request, timeout=40) as response:
         raw = response.read()
     return json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)
+
+
+def month_plan():
+    value = os.environ.get("PULSE_MONTH_PLAN", "").strip()
+    if value and not (value.isascii() and value.isdigit()):
+        raise ValueError("PULSE_MONTH_PLAN must be a whole number")
+    return int(value) if value else PLAN
+
+
+def fingerprint(row):
+    """Changes with a price, line, market, status or start, not with the time of reading."""
+    def stable(value):
+        if isinstance(value, dict):
+            return {key: stable(item) for key, item in value.items()
+                    if key == "startTime" or not re.search(r"(At|Time|Timestamp|Updated|Clock)$", str(key), re.I)}
+        return [stable(item) for item in value] if isinstance(value, list) else value
+    return hashlib.sha256(json.dumps(stable(row), sort_keys=True).encode()).hexdigest()[:12]
 
 
 def rows_of(payload, feed):
@@ -85,7 +104,8 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
         raise ValueError(f"Invalid request {sorted(unknown)} {feed} {pages}")
     month = now.astimezone(timezone.utc).strftime("%Y-%m")
     before = int((state.data.get("usage") or {}).get(month, 0))
-    cap = min(MONTH_CAP - before, MONTH_PLAN - other - before, 2 * pages * len(books))
+    plan = month_plan()
+    cap = min(plan - RESERVE - before, plan - other - before, 2 * pages * len(books))
     if cap <= 0:
         return {"status": "month_cap", "calls": 0, "used_this_month": before, "books": {}}
 
@@ -134,6 +154,9 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
     # Prices change, so only finished matches can be skipped.
     seen = dict(state.data.get("seen") or {}) if feed == "results" else {}
     marks = {}
+    # A price row is stored when it differs from the last stored one; otherwise only its id is noted.
+    known = dict(state.data.get("prices") or {}) if feed == "events" else {}
+    prints = {book: {} for book in books}
     waiting = list(books)
     for page in range(1, pages + 1):  # one pause serves every bookmaker
         for book in list(waiting):
@@ -144,7 +167,14 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
             found = rows_of(payload, feed)
             rows[book] += found
             totals[book] = payload.get("total")
-            chunk[book].append({"page": page, "received_at": datetime.now(timezone.utc).isoformat(), "rows": found})
+            part = {"page": page, "received_at": datetime.now(timezone.utc).isoformat(), "rows": found}
+            if feed == "events":
+                now_prints = [(str(row.get("eventId")), fingerprint(row)) for row in found]
+                old = known.get(book) or {}
+                part["rows"] = [row for row, (i, mark) in zip(found, now_prints) if old.get(i) != mark]
+                part["unchanged"] = [i for i, mark in now_prints if old.get(i) == mark]
+                prints[book].update(now_prints)
+            chunk[book].append(part)
             if len(chunk[book]) >= CHUNK:
                 flush(book)
             ids = [str(row.get("eventId")) for row in found]
@@ -168,6 +198,10 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
                  if ids and status[book] in ("ok", "caught_up")})
     if feed == "results":
         state.data["seen"] = seen
+    else:
+        for book in books:  # a complete reading also forgets matches that left the offer
+            known[book] = prints[book] if status[book] == "ok" else {**(known.get(book) or {}), **prints[book]}
+        state.data["prices"] = known
     charge(calls)
     return {"status": "ok" if any(rows.values()) else "unavailable", "feed": feed, "calls": calls,
             "used_this_month": before + calls,

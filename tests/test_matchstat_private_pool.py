@@ -120,10 +120,34 @@ def test_concurrent_budget_drain_blocks_next_batch(tmp_path, monkeypatch):
     assert downloads == [100]
 
 
-def test_cache_upload_cannot_fail_a_stored_collection():
+MOCKS = r"""
+date(){ echo 20261223; }
+jq(){ :; }
+python(){ [[ "$PACK" == ok ]] || return 1; echo zip > work/matchstat-pool-v1.zip; }
+gh(){ printf '%s\n' "$*" >> calls; [[ "$2" == create ]]; }
+"""
+
+
+@pytest.mark.parametrize("with_pool, pack, code, zipped", [
+    (True, "ok", 0, True), (True, "fail", 1, False), (False, "ok", 0, False)])
+def test_release_is_created_once_with_every_asset(tmp_path, with_pool, pack, code, zipped):
+    # A published release is immutable: a later upload is refused (HTTP 422, 23 Dec 2026).
+    import os
     from pathlib import Path
+    import subprocess
+    import yaml
     text = (Path(__file__).parents[1] / ".github/workflows/matchstat-bulk-collect.yml").read_text()
-    block = text[text.index("gh release create \"$tag\" -R \"$CDB_REPO\" --title \"$tag\" \\"):]
-    assert block.index("work/raw/*.json") < block.index("pack work/pool")
-    assert '|| gh release create' not in block[:block.index("pack work/pool")]
-    assert "matchstat-pool-v1.zip; } ||" in block
+    steps = [s for job in yaml.safe_load(text)["jobs"].values() for s in job["steps"]]
+    script = next(s["run"] for s in steps if s.get("name") == "Store raw + state privately")
+    (tmp_path / "work/raw").mkdir(parents=True)
+    for name in ("report.json", "state.json", "raw/" + A):
+        (tmp_path / "work" / name).write_text("{}")
+    if with_pool:
+        (tmp_path / "work/pool").mkdir()
+    done = subprocess.run(["bash", "-c", MOCKS + script], cwd=tmp_path, capture_output=True, text=True, env=dict(
+        os.environ, IN_MODE="collect", PACK=pack, GITHUB_RUN_ID="7", CDB_REPO="private",
+        GITHUB_STEP_SUMMARY=str(tmp_path / "summary")))
+    calls = (tmp_path / "calls").read_text()
+    assert done.returncode == code, done.stderr
+    assert calls.count("release create") == 1 and "release upload" not in calls
+    assert "work/raw/" + A in calls and ("matchstat-pool-v1.zip" in calls) is zipped

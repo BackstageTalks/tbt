@@ -7385,7 +7385,7 @@ body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-media{
   66.666%,100%{clip-path:inset(0)}
 }
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-caption{
-  display:block!important;position:static!important;visibility:visible!important;
+  display:block!important;position:static!important;visibility:inherit!important;
   width:auto!important;height:auto!important;max-width:100%!important;
   clip:auto!important;clip-path:none!important;overflow:visible!important;
   margin:0!important;padding:0!important;opacity:1!important;
@@ -12163,3 +12163,13 @@ body#blinqPremium.blinq-admin summary.admin-banner-device-heading{cursor:pointer
 body#blinqPremium.blinq-admin summary.admin-banner-device-heading::-webkit-details-marker{display:none}
 body#blinqPremium.blinq-admin summary.admin-banner-device-heading::after{content:"Rozbaliť +";margin-left:auto;color:#5fe3b0;font-size:12px;font-weight:700;white-space:nowrap}
 body#blinqPremium.blinq-admin details[open]>summary.admin-banner-device-heading::after{content:"Zbaliť −"}
+
+/* Startup, phone and desktop alike: the full BlinQ logo first, then the flying ball.
+   The hidden loader is not painted, so its animation starts only when it appears. */
+body#blinqPremium .boot-splash>.boot-logo{
+  grid-area:1/1;width:min(340px,76vw);height:auto;pointer-events:none;
+  animation:blinqBootLogo 1s linear both!important;
+}
+body#blinqPremium#blinqPremium .boot-splash>.boot-tennis-card{grid-area:1/1;animation:blinqBootCard 1s step-end both!important}
+@keyframes blinqBootLogo{0%,85%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+@keyframes blinqBootCard{0%{visibility:hidden}100%{visibility:visible}}
