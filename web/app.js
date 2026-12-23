@@ -11783,6 +11783,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         // retry on demand; show errors only when the user is already viewing it.
         const visible=['results','stats','admin'].includes(state.route);
         fullResultsError=visible?(error?.message||'Results history unavailable.'):'';
+        // A shorter period picked meanwhile waits for this flight; release it first.
+        if(fullResultsFlight===operation)fullResultsFlight=null;
         if(visible)renderRoute(state.route);
       }
     }).finally(()=>{if(fullResultsFlight===operation)fullResultsFlight=null;});

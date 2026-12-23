@@ -218,8 +218,30 @@ def main():
                 assert page.evaluate(
                     "window.lazyResultsTest.state.feed.results.map(r=>r.event_id)"
                 ) == ["today", "recent"], width
+                # Full history fails after the member already picked 3 days:
+                # the chosen period must load instead of waiting forever.
+                page.evaluate("""() => {
+                  const t=window.lazyResultsTest,auth=window.BlinqAuth,original=auth.resultsPage;
+                  let fail;
+                  auth.resultsPage=()=>new Promise((_,reject)=>{fail=reject;});
+                  t.state.resultsFilters.window='all';
+                  t.setRoute('results',false);
+                  auth.resultsPage=original;
+                  t.state.feed.results_recent_ready=false;
+                  t.state.feed.results_recent_days=0;
+                  t.state.resultsFilters.window='3';
+                  t.setRoute('results',false);
+                  fail(new Error('fixture failure'));
+                }""")
+                page.wait_for_function(
+                    "window.lazyResultsTest.state.feed.results_recent_days === 3", timeout=5000,
+                )
+                assert [entry[2] for entry in requests] == ["1", "3", "30", "3"]
+                requests.pop()
                 page.evaluate("""() => {
                   const t=window.lazyResultsTest;
+                  document.querySelector('#resultsWindow').value='all';
+                  document.querySelector('#resultsWindow').dispatchEvent(new Event('change',{bubbles:true}));
                   t.state.resultsFilters.window='all';
                   t.setRoute('results',false);
                 }""")
