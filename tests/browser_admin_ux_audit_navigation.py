@@ -187,7 +187,7 @@ def test_width(browser,width):
             guideColor:getComputedStyle(document.querySelector('.admin-nav-toolbar button')).backgroundColor
           };
         }""",tab)
-        assert style["tabCount"]==21,(width,tab,style)
+        assert style["tabCount"]==22,(width,tab,style)
         assert style["heading"] and style["active"],(width,tab,style)
         assert style["accent"]=="#70dab0",(width,tab,style)
         if width<=900:
