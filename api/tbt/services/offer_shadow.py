@@ -54,6 +54,8 @@ VARIANT_LABELS = {
     "top_istota": "TOP · Istota (1,40–1,60 + pohyb kurzu + model ≥ trh)",
     "top_itf_w35": "TOP · ITF ženy W35+ (istota od 60 %, kurz od 1,50)",
     "top_market_guard": "TOP · favorit trhu + rozdiel model−trh ≤ 15 b.",
+    "top_market": "TOP · favorit trhu od 55 %, model súhlasí",
+    "top_market_refused": "TOP · favorit trhu od 55 %, model nesúhlasí (vyradené)",
     "calibrated_model": "TOP + Value · kalibrovaný model",
     "aces_all_levels": "Viac es / Dvojchyby · všetky súťaže",
     "aces_line_first": "Esá · line-first (Prop-Line)",
@@ -215,6 +217,48 @@ def itf_w35_rows(predictions) -> list[dict]:
     return rows
 
 
+# 23.12.2026: the market leads, our model only removes its suspected mistakes.
+MARKET_MIN_FAIR = 0.55
+MARKET_DAILY_LIMIT = 5
+MARKET_OPENED = {"probability_below_fixed_floor", "missing_or_low_odds"}
+
+
+def market_rows(predictions) -> tuple[list[dict], list[dict]]:
+    """(picks, refused): market favourites from 1.50, split by whether the model agrees.
+
+    ``picks`` is the whole variant, at most five a day by market probability.
+    ``refused`` is every favourite the filter removed, so the filter itself is measured.
+    ``published`` stays False: dropping the picks shared with live TOP would bias the result.
+    """
+    from .market_anchored_rank import valid_prestart_fair
+    from .market_selection import TOP_FALLBACK_MIN_ODDS, _market_card
+    from .top_policy import rejection_reasons
+    picks, refused = [], []
+    for source in predictions:
+        card = _market_card(deepcopy(source))
+        fair = valid_prestart_fair(card) if card else None
+        if fair is None or set(rejection_reasons(card)) - MARKET_OPENED:
+            continue
+        bet, agrees = card["betting"], fair >= 0.5
+        ids = [str(source["player1"]["id"]), str(source["player2"]["id"])]
+        side = ids.index(str(bet["selection_id"]))
+        odds = _num(bet.get("odds"))
+        if not agrees:
+            side, fair = 1 - side, 1.0 - fair
+            odds = _num((source.get("match_winner_market") or {}).get(f"player{side + 1}_odds"))
+        if fair + 1e-12 < MARKET_MIN_FAIR or odds is None or odds < TOP_FALLBACK_MIN_ODDS:
+            continue
+        (picks if agrees else refused).append({
+            "section": "top", "category": category(card), "event_id": str(source["event_id"]),
+            "match_id": str(source.get("id") or ""), "selected_player_id": ids[side],
+            "player1_id": ids[0], "player2_id": ids[1],
+            "scheduled_at": str(source.get("scheduled_at")), "odds": odds, "probability": fair,
+            "tier": "market", "quote_at": str(bet.get("captured_at") or ""), "published": False,
+        })
+    order = lambda r: (-r["probability"], r["event_id"])
+    return sorted(picks, key=order)[:MARKET_DAILY_LIMIT], sorted(refused, key=order)
+
+
 def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_variants=None, tier_picks=None):
     from .market_selection import (select_market_sections, value_level_ok,
                                    _belongs_to_public_offer_day)
@@ -286,6 +330,7 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
                 })
         variants[name] = rows
     variants["top_itf_w35"] = itf_w35_rows(prepared)
+    variants["top_market"], variants["top_market_refused"] = market_rows(prepared)
     for name, rows in (extra_variants or {}).items():
         if name in VARIANT_LABELS and isinstance(rows, list):
             # AUD-19: only fixtures of today's prepared pre-start slate.

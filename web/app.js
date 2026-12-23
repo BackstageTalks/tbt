@@ -1612,7 +1612,7 @@
     }
     // TOP only: show the same model + market number that already orders TOP.
     // LOCKS, VALUE and the settled ledger keep the model's own percentage.
-    const blended=row?.selection_tier==='ranked_core'?Number(row?.blend_probability):NaN;
+    const blended=row?.selection_tier==='sports_0.60'?Number(row?.blend_probability):NaN;
     if(blended>0&&blended<1)return blended;
     const raw=row?.blinq_probability??row?.probability??row?.win_probability??row?.model_probability??row?.confidence_probability;
     const value=raw==null?NaN:Number(raw);return Number.isFinite(value)?(value>1?value/100:value):null;
