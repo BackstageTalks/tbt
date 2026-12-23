@@ -56,6 +56,20 @@ def main():
         state = page.evaluate(STATE, 0)
         assert state['count'] == 0 and abs(state['x'] - 372) < 3 and abs(state['y'] - 84) < 3 and state['ball'] == 1, state
         print('PASS reduced motion')
+        # The installed phone app takes over from Android's startup screen: same size, place and colour.
+        page = browser.new_page(viewport=dict(width=408, height=815))
+        page.route('**/*', route_request)
+        css = (WEB / 'blinq-app.css').read_text(encoding='utf-8')
+        # Headless Chromium cannot be an installed app, so its styles are served to the plain page.
+        page.route('**/blinq-app.css*', lambda route: route.fulfill(
+            content_type='text/css', body=css.replace('(display-mode:standalone)', '(display-mode:browser)')))
+        page.goto(ORIGIN + '/index.html?lang=sk', wait_until='networkidle')
+        seam = page.evaluate("""()=>{const r=document.querySelector('.boot-logo').getBoundingClientRect(),
+          b=getComputedStyle(document.querySelector('#bootSplash'),'::before');
+          return [r.width,r.x+r.width/2,r.y+r.height/2-innerHeight/2,b.opacity,b.backgroundColor,b.animationName];}""")
+        assert seam == [235, 204, 3.5, '1', 'rgb(3, 19, 20)', 'none'], seam
+        assert 'top:50vh;top:50lvh' in css  # headless Chromium has no toolbar, so the unit itself is checked
+        print('PASS installed phone', seam)
         # The real boot may finish sooner; the startup screen stays until the first ball lands.
         page = browser.new_page(viewport=dict(width=1440, height=900))
         page.route('**/*', static_route)

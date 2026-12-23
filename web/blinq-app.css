@@ -12130,8 +12130,6 @@ body#blinqPremium .boot-splash>.boot-logo{
   --boot-hit:1250px;grid-area:1/1;display:block;width:min(340px,76vw);height:auto;overflow:visible;pointer-events:none;
 }
 @media(max-width:760px){body#blinqPremium .boot-splash>.boot-logo{--boot-hit:985px}}
-/* The installed phone app follows Android's own startup screen: the same logo, 250 px wide on plain colour. */
-@media(max-width:760px) and (display-mode:standalone){body#blinqPremium .boot-splash>.boot-logo{--boot-hit:1050px;width:250px}}
 body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{
   content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:0!important;
   background:#031314!important;opacity:0;pointer-events:none!important;animation:none!important;
@@ -12151,6 +12149,14 @@ body#blinqPremium .boot-splash>.boot-logo{position:relative;z-index:1}
   .boot-logo .boot-racket{animation:blinqRacket 7s ease-out infinite}
   .boot-logo .boot-wave ellipse{animation:blinqWave 7s ease-out infinite}
   .boot-logo .boot-wave ellipse+ellipse{animation-name:blinqWaveLate}
+}
+/* The installed phone app continues Android's own startup screen without a visible seam: the same
+   size (235 px), place and plain colour. Chrome lays the first frames out 56 px shorter, as if a
+   toolbar were shown, so a centred logo would jump down. 50lvh is the centre of the full height
+   from the first frame; 3.5 px is half the difference between the navigation and the status bar. */
+@media(max-width:760px) and (display-mode:standalone){
+  body#blinqPremium .boot-splash>.boot-logo{--boot-hit:1050px;grid-area:auto;place-self:start;position:absolute;left:50%;top:50vh;top:50lvh;width:235px;translate:-50% calc(-50% + 3.5px)}
+  body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{opacity:1!important;animation:none!important}
 }
 @keyframes blinqBallX{
   0%{transform:translateX(calc(var(--boot-hit) + 480px))}
