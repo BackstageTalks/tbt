@@ -40,11 +40,12 @@ def main():
                 state = at(ms)
                 assert state['ball'] == 0 and state['text'] == '' and state['mark'] == [372, 84], (width, ms, state)
                 assert state['left'] >= 0 and state['right'] <= width, (width, state)
-            ground = at(2447)
+            ground = at(2405)
             assert ground['ball'] == 1 and ground['screenX'] < width and abs(ground['screenX'] - ground['waveX']) < 6, (width, ground)
-            assert at(2300)['wave'] == 0 and .2 < at(2550)['wave'] <= .5, width
-            assert near(at(3049), 733, 135), (width, at(3049))
-            for ms in (3549, 4500):  # the ball covers the imprint
+            assert at(2300)['wave'] == 0 and .2 < at(2506)['wave'] <= .5, width
+            assert at(2756)['y'] < -215 and at(3488)['y'] < -125, width  # high, natural arcs
+            assert near(at(3147), 733, 135), (width, at(3147))
+            for ms in (3794, 4800):  # the ball covers the imprint
                 assert near(at(ms), 372, 84) and at(ms)['ball'] == 1, (width, ms, at(ms))
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.close()
