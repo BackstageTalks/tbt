@@ -4,7 +4,7 @@ The first rule in ``cdb_dedupe_hist_js`` needs identical player IDs, so it canno
 see a legacy row whose player has a ``hist-js`` ID and the native row of the same
 match. Here a legacy row is a duplicate only when ALL of these agree with exactly
 one native row of the same UTC year, and that native row with exactly one legacy row:
-tour, both full names, winner, games won by each player, round, and 14 days.
+tour, both full names, winner, games won by each player, round, tournament place and dates of one edition.
 Anything ambiguous stays. ``player_links`` keeps the proven legacy -> native IDs,
 because the removed row is their only proof. Pure planning: nothing is written here.
 """
@@ -18,8 +18,13 @@ import pandas as pd
 from tbt.data.player_identity import normalize_player_name
 
 POLICY = "hist_js_score_proven_duplicate_removal_v1"
-EXTRA_COLS = ["tour", "player1_name", "player2_name", "round_name"]
+EXTRA_COLS = ["tour", "player1_name", "player2_name", "round_name", "tournament", "tournament_level"]
 MAX_DAYS = 14
+# One week apart, the same pair can meet again in the same town at the next event.
+WEEK_DAYS = 6
+TWO_WEEK_LEVELS = {"grand slam", "masters 1000"}
+GENERIC = set("""open masters itf atp wta men women singles main qualifying qual round final challenger
+    international championships tour cup club great britain the""".split())
 MAIN = {"round of 128": "r128", "round of 64": "r64", "round of 32": "r32", "round of 16": "r16",
         "quarterfinals": "qf", "quarterfinal": "qf", "semifinals": "sf", "semifinal": "sf", "final": "f"}
 
@@ -46,6 +51,17 @@ def rounds_agree(legacy, native):
     if native == "q-final":
         return legacy in {"q2", "q3", "q4"}
     return legacy == native
+
+
+def event_agrees(old, new):
+    """The same event: a shared place name and dates of one edition."""
+    names = [normalize_player_name(row.tournament) for row in (old, new)]
+    places = [{w for w in name.split() if len(w) > 2 and w.isalpha() and w not in GENERIC} for name in names]
+    if not places[0] & places[1] and not all(name.startswith("us open") for name in names):
+        return False
+    gap = abs(pd.Timestamp(old.scheduled_at) - pd.Timestamp(new.scheduled_at))
+    long_event = str(old.tournament_level or "").strip().lower() in TWO_WEEK_LEVELS
+    return long_event or gap <= pd.Timedelta(days=WEEK_DAYS)
 
 
 def _name(value):
@@ -86,6 +102,9 @@ def plan_year(frame, year, *, skip=(), parse, swap, allowed, valid):
                 continue
             if not rounds_agree(round_key(old.round_name), round_key(new.round_name)):
                 counts["score_twin_round_unproven"] += 1
+                continue
+            if not event_agrees(old, new):
+                counts["score_twin_event_unproven"] += 1
                 continue
             same = _name(old.player1_name) == _name(new.player1_name)
             old_stats = old_stats if same else swap(old_stats)

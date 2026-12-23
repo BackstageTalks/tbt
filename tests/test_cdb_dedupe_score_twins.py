@@ -9,13 +9,15 @@ import cdb_dedupe_score_twins as twins
 T = pd.Timestamp("2024-03-05T10:00:00Z")
 
 
-def _row(mid, p1="7", n1="Ann Alpha", p2="8", n2="Bea Beta", winner=None, g=(12, 5), days=0, rnd="Round of 32", **stats):
+def _row(mid, p1="7", n1="Ann Alpha", p2="8", n2="Bea Beta", winner=None, g=(12, 5), days=0, rnd="Round of 32",
+         event="ITF M25 Poznan Men", level="itf futures", **stats):
     return {"match_id": mid, "scheduled_at": T + pd.Timedelta(days=days), "tour": "atp", "player1_id": p1,
             "player1_name": n1, "player2_id": p2, "player2_name": n2, "winner_id": winner or p1, "round_name": rnd,
+            "tournament": event, "tournament_level": level,
             "stats_json": json.dumps({"p1_games_won": g[0], "p2_games_won": g[1], **stats})}
 
 
-LEGACY = dict(p1="hist-js:atp:1", days=-1, rnd="r32")
+LEGACY = dict(p1="hist-js:atp:1", days=-1, rnd="r32", event="M25 Poznan")
 
 
 def _plan(*rows):
@@ -32,7 +34,8 @@ def test_split_id_twin_is_removed_and_its_player_link_and_stats_are_kept():
 
 
 @pytest.mark.parametrize("change", [
-    {"g": (12, 6)}, {"rnd": "r16"}, {"rnd": ""}, {"days": -20}, {"n1": "A Alpha"}, {"n1": "Eva Alpha"}, {"winner": "8"}])
+    {"g": (12, 6)}, {"rnd": "r16"}, {"rnd": ""}, {"days": -20}, {"n1": "A Alpha"}, {"n1": "Eva Alpha"}, {"winner": "8"},
+    {"event": "M25 Pirot"}, {"event": ""}, {"days": -8}])
 def test_any_disagreement_keeps_both(change):
     assert _plan(_row("n1"), _row("hist-js:a", **{**LEGACY, **change})) == []
 
@@ -47,3 +50,8 @@ def test_ambiguous_twins_stay():
     ("q1", "Qualifications", True), ("r32", "Qualifications", False), ("qf", "Quarterfinals", True), ("f", "Final", True)])
 def test_rounds(legacy, native, ok):
     assert twins.rounds_agree(twins.round_key(legacy), twins.round_key(native)) is ok
+
+
+def test_two_week_event_may_differ_by_more_than_a_week():
+    old = {**LEGACY, "days": -9, "event": "US Open", "level": "grand slam"}
+    assert len(_plan(_row("n1", event="US Open, New York, USA"), _row("hist-js:a", **old))) == 1
