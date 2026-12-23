@@ -7180,6 +7180,8 @@ function adminActivityRows(){
     const historyCfg=state.ui?.dashboard?.results_history_window||{};
     const historyValue=String(historyCfg[id]||(id==='rookie'?'24h':id==='pro'?'48h':'all')).toLowerCase();
     const historyChoices=[['24h','24H'],['48h','48H'],['3d','3D'],['7d','7D'],['14d','14D'],['30d','30D'],['all','ALL']];
+    const ttHistoryValue=state.ui?.dashboard?.tt_hub?.history?.[id]||'';
+    const ttHistoryChoices=[['','Ako tenis ('+historyValue.toUpperCase()+')'],...historyChoices];
     const notifications=notificationAudienceConfig();
     const infoDefault=notifications.info_default_levels.includes(id);
     const liveEffective=editable&&membershipAtLeast(id,notifications.live_min_level);
@@ -7210,6 +7212,12 @@ function adminActivityRows(){
           <small>Časový rozsah histórie pre ${escapeHtml(levelLabel)}.</small>
         </label>
         ${toggle('table_tennis','Stolný tenis','Stránka TT, jej výsledky a upozornenia. Karty nastavíš v TT karty.',ttPageOpen(id))}
+        <label class="admin-display-access-history"><span>História výsledkov TT</span>
+          <select data-admin-display-tt-history ${editable?'':'disabled'}>${ttHistoryChoices.map(([value,label])=>
+            `<option value="${value}"${ttHistoryValue===value?' selected':''}>${label}</option>`
+          ).join('')}</select>
+          <small>Časový rozsah histórie stolného tenisu pre ${escapeHtml(levelLabel)}. Výsledky musia byť zapnuté.</small>
+        </label>
       </div>
       <details class="admin-display-global-detail"><summary>Minimálny level sekcií detailu · platí globálne</summary>
         <p>Nezávisle od prístupu ku karte môžeš vyžadovať vyšší level pre jednotlivé sekcie.</p>
@@ -9878,6 +9886,18 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         state.ui.dashboard.results_history_window[id]=value;
         if(id==='rookie')state.ui.dashboard.results_history_window.trial=value;
         rerenderAdmin();showStatus(`Zobrazenie · ${adminTierLabel(id)} · história ${value.toUpperCase()} · klikni Publikovať.`);
+        return;
+      }
+      if(t.dataset.adminDisplayTtHistory!==undefined){
+        const id=state.adminPlan,value=String(t.value||'').toLowerCase();
+        if(!membershipHierarchy.includes(id)||!['','24h','48h','3d','7d','14d','30d','all'].includes(value))return;
+        state.ui.dashboard=state.ui.dashboard||{};
+        const hub=state.ui.dashboard.tt_hub=state.ui.dashboard.tt_hub||{};
+        hub.tabs=hub.tabs||{};
+        hub.history={...hub.history};
+        if(value)hub.history[id]=value;else delete hub.history[id];
+        if(!Object.keys(hub.history).length)delete hub.history;
+        rerenderAdmin();showStatus(`Zobrazenie · ${adminTierLabel(id)} · história TT ${value?value.toUpperCase():'ako tenis'} · klikni Publikovať.`);
         return;
       }
       if(t.dataset.adminDetailSection){const section=String(t.dataset.adminDetailSection||'');const value=String(t.value||'rookie').toLowerCase();if(['statistics','radar','history'].includes(section)&&membershipHierarchy.includes(value)){state.ui.dashboard=state.ui.dashboard||{};const cfg=state.ui.dashboard.match_detail=matchDetailAccessConfig();cfg.sections=cfg.sections||{};cfg.sections[section]=value;showStatus(`Detail zápasu · ${section} od ${String(state.ui?.plans?.[value]?.label||value).replace(/^BlinQ\s+/i,'')} · klikni Publikovať.`);renderAllUiContent();rerenderAdmin();}return;}

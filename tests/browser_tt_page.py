@@ -198,7 +198,17 @@ def main():
             assert page.evaluate("countTest.state.ui.dashboard.tt_hub.min_plan") is None
             assert switch.is_checked()
             switch.uncheck()
+            # TT results history is set for each level; without a value it follows tennis.
+            history = page.locator('[data-admin-display-tt-history]')
+            tennis = page.evaluate("JSON.stringify(countTest.state.ui.dashboard.results_history_window)")
+            assert history.input_value() == '' and 'Ako tenis' in history.inner_text()
+            history.select_option('24h')
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.history") == {'elite': '24h'} and history.input_value() == '24h'
             shot('admin-access')
+            history.select_option('')
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.history") is None
+            assert page.evaluate("JSON.stringify(countTest.state.ui.dashboard.results_history_window)") == tennis
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             page.evaluate(open_admin, ['layout', 'legend'])
             assert switch.is_checked()
             page.evaluate(open_admin, ['ttpage', 'elite'])

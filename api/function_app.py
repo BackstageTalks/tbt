@@ -5788,7 +5788,8 @@ def tt_board(req):
         ui = load_runtime_ui_config()
         offer,winner = card_rule(ui,"daily",plan),card_rule(ui,"winner",plan)
         if (req.params or {}).get("results")=="1":
-            hours = _results_history_hours(ui,plan)
+            from tbt.services.tt_board import history_hours
+            hours = history_hours(ui,plan,_results_history_hours(ui,plan))
             if not _results_access_allowed(ui,plan) or hours==0 or card_rule(ui,"results",plan)!="all":
                 return response({"error":"results_access_denied"},403)
             return response(results_view(snapshot(results=True),datetime.now(timezone.utc),hours,offer=="all",winner=="all"))
