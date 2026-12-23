@@ -7385,7 +7385,7 @@ body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-media{
   66.666%,100%{clip-path:inset(0)}
 }
 body#blinqPremium .boot-tennis-card.boot-tennis-card-source .blinq-loader-caption{
-  display:block!important;position:static!important;visibility:visible!important;
+  display:block!important;position:static!important;visibility:inherit!important;
   width:auto!important;height:auto!important;max-width:100%!important;
   clip:auto!important;clip-path:none!important;overflow:visible!important;
   margin:0!important;padding:0!important;opacity:1!important;

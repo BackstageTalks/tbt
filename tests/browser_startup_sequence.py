@@ -19,7 +19,7 @@ STATE = """at => {
   splash.getAnimations({subtree:true}).filter(a=>/^blinqBoot(Logo|Card)$/.test(a.animationName)).forEach(a=>{a.pause();a.currentTime=at;});
   const see=q=>{const n=splash.querySelector(q),s=getComputedStyle(n),r=n.getBoundingClientRect();
     return {on:s.visibility==='visible'&&Number(s.opacity)>.5,x:r.x+r.width/2,left:r.left,right:r.right,loaded:n.naturalWidth};};
-  return {logo:see('.boot-logo'),ball:see('.blinq-loader-media img'),width:innerWidth};
+  return {logo:see('.boot-logo'),ball:see('.blinq-loader-media img'),text:see('.blinq-loader-caption'),width:innerWidth};
 }"""
 
 
@@ -33,6 +33,7 @@ def main():
             for at, logo, ball in ((0, True, False), (800, True, False), (1000, False, True)):
                 state = page.evaluate(STATE, at)
                 assert (state['logo']['on'], state['ball']['on']) == (logo, ball), (width, motion, at, state)
+                assert state['text']['on'] == ball, (width, motion, at, state)  # no caption under the logo
                 for part in ('logo', 'ball'):
                     box = state[part]
                     assert box['loaded'] and box['left'] >= 0 and box['right'] <= width, (width, part, box)
