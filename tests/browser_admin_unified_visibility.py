@@ -38,6 +38,17 @@ def inspect(browser,width):
       s.ui.plans.legend.label='BlinQ LEGEND';
       host.innerHTML=h.renderAdminRoute();h.wireAdmin();
     }""")
+    # Bracket prices belong to its predictions: without Analysis the price switch is off limits and says why.
+    for analysis in (False,True):
+        price=page.evaluate("""on => {
+          const h=unifiedHarness,s=h.state,host=document.getElementById('routePanel'),before=s.ui.dashboard;
+          s.ui.dashboard={...before,bracket_analysis:{plans:{elite:on}},bracket_financials:{plans:{elite:true}}};
+          host.innerHTML=h.renderAdminRoute();
+          const box=host.querySelector('[data-admin-display-access="bracket_financials"]');
+          const out=[box.disabled,box.checked,box.closest('label').innerText];
+          s.ui.dashboard=before;host.innerHTML=h.renderAdminRoute();h.wireAdmin();return out;
+        }""",analysis)
+        assert price[0] is not analysis and price[1] and ('Najprv zapni Analýzu' in price[2]) is not analysis,price
     for plan,label in TIERS.items():
         assert page.locator(f'[data-admin-plan-chip="{plan}"]').get_by_text(label,exact=True).is_visible()
 
