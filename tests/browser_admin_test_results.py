@@ -136,6 +136,37 @@ def main():
                 assert visual['head']>=11 and visual['cell']>=12, (width,visual)
                 assert visual['controls'], (width,visual)
                 if width==390: assert visual['scroll'], (width,visual)
+                # TT and handball have the same page under their own group, with their own data and filters.
+                page.evaluate("""() => {
+                    window.sent=[];window.sportOff=new Set();
+                    const rows={tt:[['daily','TT hráč','win',1.55],['winner','TT hráč','win',null]],hb:[['goals','Viac ako 57.5','loss',1.9]]};
+                    BlinqAuth.adminResultTestExclusions=async sport=>({excluded_total:sportOff.size,items:(rows[sport]||[]).map(([section,selection,status,odds],i)=>{
+                        const id=sport+i;return {id,section,market:section,selection,status,odds,event_id:'',tour:sport==='hb'?'de-hbl':'',scheduled_at:'2026-12-22T18:00:00+01:00',player1:selection,player2:'Súper',excluded:sportOff.has(id)};})});
+                    BlinqAuth.adminSetResultTestExclusions=async(ids,off,sport)=>{sent.push([ids,off,sport]);ids.forEach(id=>off?sportOff.add(id):sportOff.delete(id));};
+                    BlinqAuth.ttResults=async()=>{sent.push('tt results');return {day:'2026-12-23',items:[],winners:[]};};
+                    BlinqAuth.ttBoard=async()=>({items:[],winners:[]});BlinqAuth.handballBoard=async()=>({cards:{}});BlinqAuth.handballResults=async()=>{sent.push('hb results');return {day:'2026-12-23',cards:{}};};
+                    window.confirm=()=>true;
+                }""")
+                def open_tab(tab):
+                    if width==390: page.locator('[data-admin-tab-select]').select_option(tab)
+                    else: page.locator(f'[data-admin-tab={tab}]').click()
+                    page.wait_for_selector('[data-admin-test-check]')
+                for tab, sport, options in (('tttest','tt',['Všetky','TOP','VÍŤAZ']),('hbtest','hb',['Všetky','VÍŤAZ','TOP','GÓLY'])):
+                    open_tab(tab)
+                    rows=page.locator('.admin-test-table tbody tr')
+                    assert rows.count()==(2 if sport=='tt' else 1), (width,tab)
+                    assert page.locator('[data-admin-test-filter="category"] option').all_inner_texts()==options, (width,tab)
+                    assert page.evaluate("adminTestUi.state.adminTestSelected.length")==0, (width,tab)
+                    assert page.locator('text=Publikovať').count()==0 or not page.locator('[data-admin-action=publish]').is_visible(), (width,tab)
+                    page.locator(f'[data-admin-test-check="{sport}0"]').check()
+                    page.locator('[data-admin-test-action="exclude"]').click()
+                    page.wait_for_selector('.admin-test-excluded-label')
+                    page.wait_for_function("s=>sent.includes(s+' results')", arg=sport)
+                    assert page.evaluate("s=>sent.some(x=>x[1]===true&&x[2]===s&&x[0].join()===s+'0')", sport), (width,tab)
+                    if os.getenv('BLINQ_SHOTS'): page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/{tab}-{width}.png", full_page=True)
+                    page.locator(f'[data-admin-test-check="{sport}0"]').check()
+                    page.locator('[data-admin-test-action="restore"]').click()
+                    page.wait_for_function("!document.querySelector('.admin-test-excluded-label')")
                 assert not errors, (width,errors)
                 context.close()
             print("Admin results filters, odds, outcome, responsive typography, jump and multi-select: PASS")

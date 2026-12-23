@@ -48,7 +48,7 @@ def split_admin(web: Path):
         safeExternalUrl safeLink safePhotoUrl setRoute settledPublishedEntries showStatus state
         TT_KPI_DAYS TT_KPI_METRICS TT_READY loadTT ttCard ttCardLabel ttCardName ttCards
         ttKpiCards ttKpiFourth ttKpiValue ttPageOpen ttPlans
-        HB_KPI_METRICS hbCard hbCardLabel hbCardName hbCards hbHub hbKpiCards hbKpiFourth hbKpiValue hbPageOpen loadHB
+        HB_KPI_METRICS hbCard hbCardLabel hbCardName hbCards hbHub hbKpiCards hbKpiFourth hbKpiValue hbPageOpen loadHB refreshSport
         upgradePlanFeatureList upgradePlanLabel verifiedTelegramSending
     """.split())
     admin = re.sub(r"\bfeedGeneration\b", "getGeneration()", admin)
