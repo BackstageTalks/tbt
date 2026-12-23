@@ -21,6 +21,7 @@ AUTO_VOID = False
 BACKFILL_AFTER = timedelta(hours=36)
 VOID_AFTER = timedelta(hours=72)
 FINAL = {"finished", "completed", "ended", "ft"}
+CANCELLED = {"canceled", "cancelled"}
 STATS = {
     "aces": {"p1_aces", "p2_aces"},
     "most_aces": {"p1_aces", "p2_aces"},
@@ -78,6 +79,11 @@ def _publication_identity(row, pub, market, scheduled):
 class SettlementAttempts:
     reasons: dict = field(default_factory=dict)
     failures: dict = field(default_factory=dict)
+    cancelled: dict = field(default_factory=dict)  # provider says so for this exact event and pair
+
+
+class EventCancelled(ValueError):
+    """The provider lists the exact event and pair as cancelled."""
 
 
 def deferred_attempts(ledger, now):
@@ -152,12 +158,16 @@ def _detail(provider, payload, key, entry, now):
     if str(raw.get("id") or raw.get("eventId") or "") != key:
         raise ValueError("provider_event_id_mismatch")
     status = raw.get("status")
-    if not isinstance(status, dict) or str(status.get("type") or "").lower() not in FINAL:
-        raise ValueError("no_verified_final_result")
+    state = str(status.get("type") or "").strip().lower() if isinstance(status, dict) else ""
+    if state not in FINAL | CANCELLED:
+        # The state comes from outside: keep the printed reason short and plain.
+        raise ValueError("status_" + (re.sub(r"[^a-z]", "", state)[:20] or "missing"))
     home = str((raw.get("homeTeam") or {}).get("id") or "")
     away = str((raw.get("awayTeam") or {}).get("id") or "")
     if not home or home == away or {home, away} != entry["players"]:
         raise ValueError("provider_player_identity_mismatch")
+    if state in CANCELLED:
+        raise EventCancelled("cancelled")
     tour = str(entry["row"].get("tour") or "").lower()
     if not tour:
         raise ValueError("missing_tour")
@@ -184,6 +194,28 @@ def _detail_missing(match, markets):
 
 LOOKUP_ERRORS = (ProviderError, NoSupportedStatisticsError, ValueError, TypeError, KeyError, AttributeError)
 UNAVAILABLE = "provider_result_or_statistics_unavailable"
+
+
+KNOWN_REASONS = {
+    "invalid_event_detail", "provider_event_id_mismatch", "provider_player_identity_mismatch",
+    "missing_tour", "normalized_identity_or_result_unavailable", "cancelled",
+}
+
+
+def _failure_reason(exc):
+    """A bounded label for the log: no payload text, names or URLs."""
+    text = str(exc)
+    if isinstance(exc, ProviderError):
+        code = re.search(r"HTTP (\d{3})", text)
+        return "http_" + code.group(1) if code else "provider_error"
+    if text in KNOWN_REASONS or re.fullmatch(r"status_[a-z]{1,20}", text):
+        return text
+    return "invalid_" + type(exc).__name__.lower()
+
+
+def _has_winner(row):
+    result = row.get("result")
+    return isinstance(result, dict) and bool(str(result.get("winner_id") or "").strip())
 
 
 def _is_rate_limit(exc):
@@ -243,6 +275,10 @@ def _collect(provider, ledger, matches, now, limit, max_seconds):
     attempted = contacted = budget_refused = 0
     before = provider.request_count
     budget_stopped = False
+    why = {"issued": Counter(), "background": Counter()}
+
+    def note(entry, reason):
+        why["issued" if entry["offer_priority"] < 2 else "background"][reason] += 1
 
     def record(entry, markets, reason):
         for market in markets:
@@ -309,6 +345,8 @@ def _collect(provider, ledger, matches, now, limit, max_seconds):
             unresolved_detail = _detail_missing(match, markets)
             if returned_call:
                 record(entry, unresolved_detail, UNAVAILABLE)
+                if unresolved_detail:
+                    note(entry, "score_missing")
             needed = _needs_stats(match, markets)
             if needed and time.monotonic() >= deadline:
                 time_stopped = True
@@ -327,6 +365,8 @@ def _collect(provider, ledger, matches, now, limit, max_seconds):
                     missing = _needs_stats(match, markets)
                     if stats_contacted:
                         record(entry, {m for m in stats_markets if STATS[m] & missing}, UNAVAILABLE)
+                        if missing:
+                            note(entry, "statistics_missing")
                 except RequestBudgetExceeded:
                     raise
                 except LOOKUP_ERRORS as exc:
@@ -335,6 +375,7 @@ def _collect(provider, ledger, matches, now, limit, max_seconds):
                         reasons[key] = "provider_rate_limited"
                     elif provider.request_count > stats_before:
                         record(entry, stats_markets, UNAVAILABLE)
+                        note(entry, "statistics_" + _failure_reason(exc))
                     else:
                         reasons[key] = "settlement_backfill_deferred"
             reasons.setdefault(key, UNAVAILABLE if any(
@@ -348,8 +389,16 @@ def _collect(provider, ledger, matches, now, limit, max_seconds):
             if _is_rate_limit(exc):
                 rate_limited = True
                 reasons[key] = "provider_rate_limited"
+            elif isinstance(exc, EventCancelled) and match is None and not _has_winner(entry["row"]):
+                # A stored final result always wins over a cancelled listing.
+                for market in markets:
+                    for publication in entry["publications"][market]:
+                        diag.cancelled[publication] = "cancelled"
+                note(entry, "cancelled")
+                reasons[key] = "provider_cancelled"
             elif provider.request_count > event_before:
                 record(entry, detail_needed, UNAVAILABLE)
+                note(entry, _failure_reason(exc))
                 reasons[key] = UNAVAILABLE
             else:
                 reasons[key] = "settlement_backfill_deferred"
@@ -362,6 +411,7 @@ def _collect(provider, ledger, matches, now, limit, max_seconds):
         "budget_stopped": budget_stopped, "time_stopped": time_stopped,
         "rate_limited": rate_limited, "requests_used": provider.request_count - before,
         "reasons": dict(Counter(reasons.values())),
+        "why_unresolved": {group: dict(counts) for group, counts in why.items()},
     }
 
 
@@ -382,28 +432,51 @@ def settlement_history(history, evidence):
     ]
 
 
+def void_cancelled(records, now, attempts, *, morning_refresh=False):
+    """Void still-pending publications of events the provider lists as cancelled.
+
+    This is a confirmed state, not a failed lookup, so AUTO_VOID does not apply.
+    """
+    if not isinstance(attempts, SettlementAttempts):
+        return 0
+    return _void(records, now, attempts.cancelled, "cancelled", morning_refresh)
+
+
 def void_unresolved(records, now, attempts, *, morning_refresh=False):
     """Void only still-pending publications with matching failed lookup evidence."""
-    if not morning_refresh or not isinstance(attempts, SettlementAttempts):
+    if not isinstance(attempts, SettlementAttempts):
+        return 0
+    return _void(records, now, attempts.failures, "void_unresolved", morning_refresh)
+
+
+def _void(records, now, evidence, void_reason, morning_refresh):
+    if not morning_refresh:
         return 0
     count = 0
     for row in records:
         scheduled = _time(row.get("scheduled_at"))
         if not scheduled or now - scheduled < VOID_AFTER or row.get("settlement_quarantine"):
             continue
+        if void_reason == "cancelled" and _has_winner(row):
+            continue  # The ledger already proves the event was played.
         for pub, market in _pending_publications(row, scheduled):
-            reason = attempts.failures.get(_publication_identity(row, pub, market, scheduled))
+            reason = evidence.get(_publication_identity(row, pub, market, scheduled))
             if reason is None:
                 continue
             result = {
-                "status": "void", "reason": "void_unresolved",
-                "unresolved_reason": reason, "correct": None,
+                "status": "void", "reason": void_reason, "correct": None,
                 "settled_at": now.isoformat(), "scheduled_at": scheduled.isoformat(),
             }
+            if void_reason == "void_unresolved":
+                result["unresolved_reason"] = reason
             if pub is not row:
                 result.update(staked_units=0.0, return_units=0.0, profit_units=0.0)
             pub["result"] = result
             if pub.get("excluded_reason") == "projection_result_unavailable":
                 pub.pop("excluded_reason", None)
             count += 1
+            if void_reason == "cancelled" and not row.get("result"):
+                # A fact about the event, as with a normal result. It does not
+                # make an unissued match-winner pick issued.
+                row["result"] = {key: value for key, value in result.items() if not key.endswith("_units")}
     return count

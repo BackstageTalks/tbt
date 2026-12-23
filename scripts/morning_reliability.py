@@ -6,19 +6,25 @@ import os
 from urllib.request import Request, urlopen
 
 ZONE = ZoneInfo("Europe/Bratislava")
+PICKS = {"top_daily_picks": "TOP", "value_picks": "VALUE", "prime_picks": "LOCKS",
+         "ace_picks": "esá", "sg_picks": "SETY a GEMY", "doubles_picks": "štvorhry"}
 
 
 def alarm_reason(readback, day):
     if readback.get("betting_day") != day or readback.get("stale") is not False:
         return "chýba čerstvý feed pre dnešný deň"
+    if readback.get("ready") is not True:
+        return "dnešný feed nie je pripravený"
     counts = readback.get("visible_counts")
     markets = (("top_daily_picks", "top"), ("value_picks", "value"))
     if not isinstance(counts, dict) or not all(
-        type(counts.get(k)) is int and counts[k] >= 0 for k, _ in markets
+        type(counts.get(k)) is int and counts[k] >= 0 for k in ("upcoming", *PICKS)
     ):
-        return "neúplné počty TOP a VALUE v dnešnom feede"
+        return "neúplné počty v dnešnom feede"
+    if not counts["upcoming"]:
+        return "dnešný feed je čerstvý, ale nemá žiadny zápas"
     if not any(counts[k] for k, _ in markets):
-        return "dnešný feed je čerstvý, viditeľné TOP 0 a VALUE 0"
+        return None  # Published. Zero TOP and VALUE is a valid result of the filters.
     authority = readback.get("offer_authority_keys") or {}
     for key, section in markets:
         keys = authority.get(section)
@@ -38,8 +44,12 @@ def alarm():
             readback = json.load(result)
             reason = alarm_reason(readback, day)
             if reason is None:
+                counts = readback["visible_counts"]
+                summary = ", ".join(f"{name} {counts[key]}" for key, name in PICKS.items())
+                level = "notice" if any(counts[key] for key in PICKS) else "warning"
+                print(f"::{level} title=BlinQ 06:30::{day}: ponuka vyšla ({summary})")
                 return
-    except (OSError, ValueError, TypeError, AttributeError):
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
         reason = "publikovaný feed sa nepodarilo overiť"
     # Alarm = failed workflow run. GitHub e-mails the owner about failed
     # scheduled runs (Settings → Notifications → Actions), no extra secrets.

@@ -151,3 +151,14 @@ Definitions stay in Git at 86a995736ff8eeec46d5a32410ed74ef9461eef0.
 None ran in the 30 days before removal, and nothing in tbt or tbt-data starts them.
 Three request markers used only by them went too. Scripts and imported data stay.
 Definitions stay in Git at 23fd13a2e96614f715fb627225a4d7655da04e79.
+
+## Retired finished importers (2026-12-23)
+
+- `.github/workflows/offline-uploaded-history-enrichment.yml`: last real import 10 October.
+- `.github/workflows/kaggle-hwaitt-history-enrichment.yml`: last real import 15 November.
+- `.github/workflows/offline-uploaded-odds.yml`: last real import 7 October.
+- `.github/workflows/verify-usopen-serve-sidecar.yml`: last real import 10 October.
+
+Their four request markers went too. Until now a PR touching a shared script still started
+their dry runs of 7 to 12 minutes. Scripts, their tests and imported data stay.
+Definitions stay in Git at 84d90a08cde73eff07d4b4bd1b184acc97b06545.

@@ -52,6 +52,7 @@ VARIANT_LABELS = {
     "value_all_no_sr": "Value · všetky súťaže",
     "top_low_odds": "TOP · kurz od 1,40",
     "top_istota": "TOP · Istota (1,40–1,60 + pohyb kurzu + model ≥ trh)",
+    "top_itf_w35": "TOP · ITF ženy W35+ (istota od 60 %, kurz od 1,50)",
     "top_market_guard": "TOP · favorit trhu + rozdiel model−trh ≤ 15 b.",
     "calibrated_model": "TOP + Value · kalibrovaný model",
     "aces_all_levels": "Viac es / Dvojchyby · všetky súťaže",
@@ -187,6 +188,33 @@ def build_ace_shadow(history, predictions, *, now, live_picks, projection_pool=N
     return rows
 
 
+# TOP rules that keep every ITF match out of the live offer. Only this private
+# variant ignores them; all evidence, price and depth checks stay.
+ITF_W35_OPENED = {"competition_not_approved", "itf_probability_not_above_65", "itf_odds_above_1_70"}
+
+
+def itf_w35_rows(predictions) -> list[dict]:
+    """Virtual TOP picks from ITF women W35+ (study 23.12.2026: 177 picks, 59 % won)."""
+    from .market_selection import _market_card
+    from .top_policy import is_itf_w35plus, rejection_reasons
+    rows = []
+    for source in predictions:
+        card = _market_card(deepcopy(source)) if is_itf_w35plus(source) else None
+        if card is None or set(rejection_reasons(card)) - ITF_W35_OPENED:
+            continue
+        bet = card["betting"]
+        rows.append({
+            "section": "top", "category": category(card), "event_id": str(source["event_id"]),
+            "match_id": str(source.get("id") or ""),
+            "selected_player_id": str(bet["selection_id"]),
+            "player1_id": str(source["player1"]["id"]), "player2_id": str(source["player2"]["id"]),
+            "scheduled_at": str(source.get("scheduled_at")), "odds": _num(bet.get("odds")),
+            "probability": _num(card.get("probability")), "tier": "itf_w35",
+            "quote_at": str(bet.get("captured_at") or ""), "published": False,
+        })
+    return rows
+
+
 def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_variants=None, tier_picks=None):
     from .market_selection import (select_market_sections, value_level_ok,
                                    _belongs_to_public_offer_day)
@@ -257,6 +285,7 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
                     "published": published,
                 })
         variants[name] = rows
+    variants["top_itf_w35"] = itf_w35_rows(prepared)
     for name, rows in (extra_variants or {}).items():
         if name in VARIANT_LABELS and isinstance(rows, list):
             # AUD-19: only fixtures of today's prepared pre-start slate.

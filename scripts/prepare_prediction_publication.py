@@ -16,6 +16,7 @@ from tbt.services.publication import (
     restore_published_market_snapshots,
     validate_market_publication_candidate,
     validate_publication_candidate,
+    omit_expired_intraday_rows,
     validate_no_late_telegram_offer_rows,
 )
 
@@ -131,6 +132,7 @@ def main(argv=None):
     if (private_feed.get("market_selection") or {}).get("publication_schema") == 1:
         private_feed = restore_published_market_snapshots(private_feed, ledger)
 
+    private_feed, _ = omit_expired_intraday_rows(private_feed, ledger, deployed=prepared_feed)
     sanitize_public_results(private_feed)
     if _publication_candidate_view(prepared_feed) != _publication_candidate_view(private_feed):
         raise RuntimeError(
