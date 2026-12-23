@@ -6,13 +6,13 @@ DATA = """() => {
   const day=countTest.bratislavaBettingDayKey(Date.now(),6),base=Date.parse(day+'T10:00:00Z');
   const row=(i,o={})=>({league:'de-hbl',players:['THW Kiel','SC Magdeburg '+i],side:0,rank:i+1,start:new Date(base+i*600000).toISOString(),
     observed:new Date(Date.now()-600000).toISOString(),price:1.4,probability:.78,score:null,...o});
-  const winner=[row(0,{score:[31,25]}),row(1,{score:[28,28],league:'fr-starligue'}),row(2,{league:'dk-herreligaen',side:1,price:null,start:new Date(Date.now()+600000).toISOString()}),row(3,{added:true,league:'es-asobal'})];
+  const top=[row(0,{score:[31,25]}),row(1,{score:[28,28],league:'fr-starligue'}),row(2,{league:'dk-herreligaen',side:1,price:1.85,start:new Date(Date.now()+600000).toISOString()}),row(3,{added:true,league:'es-asobal'})];
   const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],score:i%5?[30,25]:[22,30],start:new Date(base-(3+i%20)*86400000).toISOString()}));
   const goals=[row(0,{line:57.5,side:1,price:1.9,score:[31,25]})];
   window.hbCalls=0;
   BlinqAuth.ttBoard=async()=>({day,items:[],winners:[]});BlinqAuth.ttResults=async()=>({day,hours:null,items:[],winners:[]});
-  BlinqAuth.handballBoard=async()=>{window.hbCalls++;return {day,total:4,cards:{winner:{items:winner,locked:0},goals:{items:goals,locked:0}}};};
-  BlinqAuth.handballResults=async()=>({day,hours:null,cards:{winner:[...winner,...old],goals}});}"""
+  BlinqAuth.handballBoard=async()=>{window.hbCalls++;return {day,total:4,cards:{daily:{items:top,locked:0},goals:{items:goals,locked:0}}};};
+  BlinqAuth.handballResults=async()=>({day,hours:null,cards:{daily:[...top,...old],goals}});}"""
 HUB = "hub=>{countTest.state.ui.dashboard.handball_hub=hub;countTest.setRoute('predictions',false);}"
 ADMIN = """([tab,plan])=>{const h=countTest,s=h.state;s.feed.account={status:'active',plan:'goat',is_admin:true,role:'admin'};s.route='admin';s.adminTab=tab;s.adminPlan=plan;
   document.body.classList.add('blinq-admin');const host=document.querySelector('#routePanel');host.hidden=false;document.querySelector('#predictionsView').hidden=true;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}"""
@@ -67,16 +67,16 @@ def main():
             assert page.url.endswith('#handball') and page.title() == 'Hádzaná · BlinQ'
             assert page.locator('#dailyHub .daily-title-group h2').inner_text() == 'Hádzaná'
             tabs = page.locator('#dailyHubTabs [role=tab] .daily-hub-tab-copy').all_inner_texts()
-            assert tabs == ['VÍŤAZ', 'GÓLY'], tabs  # TOP waits until HBT publishes it
+            assert tabs == ['TOP', 'U/O'], tabs
             assert page.locator('#hbNavLink.active').count() == 1 and page.locator('#ttNavLink.active').count() == 0
             assert [page.locator('.tt-detail.is-' + k).count() for k in ('win', 'loss', 'pending')] == [1, 1, 2]  # a draw loses
-            assert 'ešte nevypísaný' in page.locator('[data-hb-rank="3"]').inner_text()
+            assert '1.85' in page.locator('[data-hb-rank="3"]').inner_text()
             kpi = page.locator('#dashboardKpis').inner_text()
             assert page.locator('#dashboardKpis .dashboard-kpi').count() == 4 and '79.0%' in kpi and '62' in kpi and ' – ' not in kpi, kpi
             shot('offer')
             page.locator('[data-hb-rank="1"] [data-tt-detail]').click()
             text = page.locator('#ttPopover').inner_text()
-            assert '31 : 25' in text and '60 min' in text and 'Jednotky' not in text, text
+            assert '31 : 25' in text and '60 min' in text and '+0.40u' in text, text
             page.keyboard.press('Escape')
             page.locator('[data-hb-view=goals]').evaluate('n=>n.click()')
             assert 'Menej ako 57.5' in page.locator('[data-hb-rank="1"]').inner_text()
@@ -148,7 +148,7 @@ def main():
                 assert 'Vypnuté' in page.locator('[data-admin-hb-state]').inner_text()
                 page.locator('[data-admin-hb=page]').check()
                 assert 'Zapnuté' in page.locator('[data-admin-hb-state]').inner_text()
-                page.locator('[data-admin-hb=plan][data-admin-hb-card=winner][data-admin-hb-plan=rookie]').select_option('1')
+                page.locator('[data-admin-hb=plan][data-admin-hb-card=daily][data-admin-hb-plan=rookie]').select_option('1')
                 page.locator('[data-admin-hb=label][data-admin-hb-card=goals]').fill('SÚČET')
                 page.locator('[data-admin-hb=label][data-admin-hb-card=goals]').blur()
                 shot('admin', True)
@@ -166,7 +166,7 @@ def main():
                 from tbt.services.handball_board import card_rule, validate_cards
                 validate_cards(hub)
                 ui = {"dashboard": {"handball_hub": hub}}
-                assert [card_rule(ui, 'winner', p) for p in ('rookie', 'pro', 'elite')] == [1, 'all', 'locked'], hub
+                assert [card_rule(ui, 'daily', p) for p in ('rookie', 'pro', 'elite')] == [1, 'all', 'locked'], hub
                 assert hub['history'] == {'elite': '7d'} and hub['fourth_card'] is False and hub['tabs']['goals']['label'] == 'SÚČET', hub
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
                 page.close()
