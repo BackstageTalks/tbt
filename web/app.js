@@ -7536,8 +7536,8 @@ function adminActivityRows(){
     const notifications=notificationAudienceConfig();
     const infoDefault=notifications.info_default_levels.includes(id);
     const liveEffective=editable&&membershipAtLeast(id,notifications.live_min_level);
-    const toggle=(key,title,hint,enabled)=>`<label class="admin-display-access-toggle">
-      <input type="checkbox" data-admin-display-access="${key}" ${enabled?'checked':''} ${editable?'':'disabled'}>
+    const toggle=(key,title,hint,enabled,usable=true)=>`<label class="admin-display-access-toggle"${usable?'':' style="opacity:.55"'}>
+      <input type="checkbox" data-admin-display-access="${key}" ${enabled?'checked':''} ${editable&&usable?'':'disabled'}>
       <span><strong>${title}</strong><small>${hint}</small></span>
     </label>`;
     const sectionSelect=(key,label)=>{
@@ -7552,8 +7552,8 @@ function adminActivityRows(){
       ${editable?'':'<div class="admin-runtime-note">EXPIRED je uzamknutý stav, nie aktívny členský level. Pravidlá zobrazenia sú tu len na čítanie.</div>'}
       <div class="admin-display-access-grid">
         ${toggle('comparator','Porovnávač','Porovnanie hráčov a prístup k API.',comparatorEnabled)}
-        ${toggle('bracket_analysis','Analýza v pavúku','Analýza zápasu a kvalita dát v turnajovom pavúku.',bracketAnalysisEnabled)}
-        ${toggle('bracket_financials','Turnajový pavúk – kurzy a Yield','Zobraziť overené kurzy, Yield, units a pokrytie kurzami v turnajovom pavúku.',bracketFinancialsEnabled)}
+        ${toggle('bracket_analysis','Analýza v pavúku','Predikcie, ich úspešnosť, analýza zápasu a kvalita dát v pavúku. Bez nej level vidí len pavúk a výsledky.',bracketAnalysisEnabled)}
+        ${toggle('bracket_financials','Turnajový pavúk – kurzy a Yield',bracketAnalysisEnabled?'Kurzy a Yield pri predikciách v pavúku.':'Najprv zapni Analýzu v pavúku, bez nej sa kurzy neukážu.',bracketFinancialsEnabled,bracketAnalysisEnabled)}
         ${toggle('results','Výsledky','Odomknutie sekcie a jej dát.',resultsEnabled)}
         ${toggle('detail','Detail zápasu','Otvorenie karty detailu zápasu.',detailEnabled)}
         <label class="admin-display-access-history"><span>História výsledkov</span>
