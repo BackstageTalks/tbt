@@ -12156,7 +12156,7 @@ body#blinqPremium .boot-splash>.boot-logo{position:relative;z-index:1}
    from the first frame; 3.5 px is half the difference between the navigation and the status bar. */
 @media(max-width:760px) and (display-mode:standalone){
   body#blinqPremium .boot-splash>.boot-logo{--boot-hit:1050px;grid-area:auto;place-self:start;position:absolute;left:50%;top:50vh;top:50lvh;width:235px;translate:-50% calc(-50% + 3.5px)}
-  body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{opacity:1!important;animation:none!important}
+  body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{opacity:1!important;animation:none!important;-webkit-mask-image:none!important;mask-image:none!important}
 }
 @keyframes blinqBallX{
   0%{transform:translateX(calc(var(--boot-hit) + 480px))}

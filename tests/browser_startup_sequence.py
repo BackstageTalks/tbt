@@ -1,7 +1,9 @@
 """Startup is one BlinQ logo: the ball bounces off the ground and the strings and covers
 its imprint above the "i", rests there and repeats after seven seconds."""
 import os
+from io import BytesIO
 from urllib.parse import urlparse
+from PIL import Image
 from playwright.sync_api import sync_playwright
 from browser_runtime_r43 import ORIGIN, WEB, static_route, browser_path
 
@@ -68,6 +70,9 @@ def main():
           b=getComputedStyle(document.querySelector('#bootSplash'),'::before');
           return [r.width,r.x+r.width/2,r.y+r.height/2-innerHeight/2,b.opacity,b.backgroundColor,b.animationName];}""")
         assert seam == [235, 204, 3.5, '1', 'rgb(3, 19, 20)', 'none'], seam
+        page.evaluate("document.querySelector('.boot-logo').style.visibility='hidden'")
+        shot = Image.open(BytesIO(page.screenshot())).convert('RGB')
+        assert shot.getcolors() == [(408 * 815, (3, 19, 20))], 'the startup background is not plain'
         assert 'top:50vh;top:50lvh' in css  # headless Chromium has no toolbar, so the unit itself is checked
         print('PASS installed phone', seam)
         # The real boot may finish sooner; the startup screen stays until the first ball lands.
