@@ -48,7 +48,7 @@ def test_results_invalid_parameters_are_rejected_before_reading_feed(monkeypatch
     _stub_authenticated_feed(monkeypatch)
     for params in (
         {"page": "-1"}, {"page": "not-int"}, {"limit": "0"},
-        {"limit": "501"}, {"page": "100001"},
+        {"limit": "2001"}, {"page": "100001"},
     ):
         assert api.results_page(request(**params)) == {"error": "invalid_results_page"}
 
@@ -166,9 +166,22 @@ def test_today_scope_is_exact_bratislava_betting_day_and_snapshot_safe(monkeypat
     assert api.results_page(request(window_days="1", snapshot="stale")) == {
         "error": "results_snapshot_changed"
     }
-    assert api.results_page(request(window_days="2")) == {
-        "error": "invalid_results_page"
-    }
+    for bad in ("0", "31", "02", "-1", "x"):
+        assert api.results_page(request(window_days=bad)) == {"error": "invalid_results_page"}
+
+
+def test_short_period_transfers_only_its_own_betting_days(monkeypatch):
+    _stub_authenticated_feed(monkeypatch)
+    zone = ZoneInfo("Europe/Bratislava")
+    betting_day = (datetime.now(zone) - timedelta(hours=6)).date()
+    rows = [{"event_id": str(back), "scheduled_at": datetime.combine(
+        betting_day - timedelta(days=back), time(hour=12), tzinfo=zone).isoformat()}
+        for back in range(35)]
+    monkeypatch.setattr(api, "runtime_settled_results", lambda *_args, **_kwargs: rows)
+    for days in (1, 2, 3, 7, 14, 30):
+        page = api.results_page(request(window_days=str(days), limit="2000"))
+        assert [row["event_id"] for row in page["results"]] == [str(n) for n in range(days)]
+        assert (page["scope_days"], page["total"], page["has_more"]) == (days, days, False)
 
 
 
