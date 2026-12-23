@@ -307,6 +307,93 @@ class CreateOnlyArchiveTest(unittest.TestCase):
         self.assertEqual(len(calls), PUT_ATTEMPTS)
 
 
+class ArchiveBudgetTest(unittest.TestCase):
+    def test_budget_boundary_and_sanitized_errors(self):
+        import json
+        import odds_snapshot as s
+        from unittest.mock import patch
+        with (patch.dict(s.os.environ, {"GH_TOKEN": "fixture"}, clear=True),
+              patch.object(s.time, "time", return_value=1000),
+              patch.object(s.subprocess, "run") as run):
+            def core(left=16, reset=1200):
+                return json.dumps(dict(limit=5000, remaining=left, reset=reset))
+
+            run.return_value.stdout = core()
+            s.require_archive_capacity()
+            self.assertEqual(run.call_args.args[0], ["gh", "api", "rate_limit", "--jq", ".resources.core"])
+            self.assertTrue(run.call_args.kwargs["check"])
+            with self.assertRaisesRegex(RuntimeError, "insufficient"):
+                s.require_archive_capacity(before_reservation=True)
+            run.return_value.stdout = core(34)
+            s.require_archive_capacity(before_reservation=True)
+            for raw in (core(15), core(5001), core(True), core(reset=999), "fixture", "{}", "null"):
+                run.return_value.stdout = raw
+                with self.assertRaises(RuntimeError) as err:
+                    s.require_archive_capacity()
+                self.assertNotIn("fixture", str(err.exception))
+            run.side_effect = s.subprocess.TimeoutExpired("fixture", 10)
+            with self.assertRaisesRegex(RuntimeError, "quota unavailable"):
+                s.require_archive_capacity()
+            del s.os.environ["GH_TOKEN"]
+            run.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, "credential missing"):
+                s.require_archive_capacity()
+            run.assert_not_called()
+
+    def test_no_reservation_on_403_or_low_capacity_and_no_replay(self):
+        import odds_snapshot as s
+        from unittest.mock import patch
+        reply = CreateOnlyArchiveTest.reply
+        with (patch.dict(s.os.environ, dict(GITHUB_REF="refs/heads/main", DATA_REPO=s.DATA_REPOSITORY)),
+              patch.object(s, "current_time", return_value=NOW), patch.object(s, "put_new") as put,
+              patch.object(s, "require_archive_capacity", side_effect=RuntimeError("low")) as check,
+              patch.object(s, "remote_sha") as remote, patch.object(s, "collect") as collect):
+            remote.return_value = reply(1, err="(HTTP 403)")
+            with self.assertRaisesRegex(RuntimeError, "lookup failed"):
+                s.main()
+            remote.return_value = reply(1, err="(HTTP 404)")
+            with self.assertRaisesRegex(RuntimeError, "low"):
+                s.main()
+            check.assert_called_once_with(before_reservation=True)
+            remote.side_effect = [reply(out="sha"), reply(1), reply(out="sha"), reply(out="blob")]
+            with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                s.main()
+            s.main()
+            put.assert_not_called()
+            collect.assert_not_called()
+
+    def test_quota_drop_after_offer_stops_both_providers(self):
+        import odds_snapshot as s
+        from unittest.mock import Mock, patch
+        client = Mock()
+        client.cfg.rapidapi_host = "tennisapi1.p.rapidapi.com"
+        client.cfg.rapidapi_base_url = "https://tennisapi1.p.rapidapi.com"
+        missing = CreateOnlyArchiveTest.reply(1, err="(HTTP 404)")
+        with (patch.dict(s.os.environ, dict(GITHUB_REF="refs/heads/main", DATA_REPO=s.DATA_REPOSITORY)),
+              patch.object(s, "current_time", return_value=NOW), patch.object(s, "put_new") as put,
+              patch.object(s, "require_archive_capacity", side_effect=[None, RuntimeError("low")]),
+              patch.object(s, "remote_sha", return_value=missing), patch.object(s, "collect") as collect,
+              patch.dict(sys.modules, {"tbt.providers.rapidapi": Mock(RapidTennisClient=lambda: client)}),
+              patch("closing_receipts.confirmed_offer", return_value=[]) as offer,
+              self.assertRaisesRegex(RuntimeError, "low")):
+            s.main()
+        offer.assert_called_once()
+        put.assert_called_once()
+        self.assertTrue(put.call_args.args[1].endswith(".reserved"))
+        collect.assert_not_called()
+        client.close.assert_called_once()
+
+    def test_successful_put_requires_matching_independent_blob(self):
+        import hashlib
+        import json
+        helper = CreateOnlyArchiveTest()
+        sha = hashlib.sha1(b"blob 1\0x").hexdigest()
+        good = helper.reply(out=json.dumps({"content": {"sha": sha}}))
+        result, calls = helper.run_put([good], [helper.reply(out="wrong")])
+        self.assertIn("readback mismatch", result)
+        self.assertEqual(len(calls), 1)
+
+
 class PropPoolTest(unittest.TestCase):
     ENV = dict(PROPL="main", PROPL_B="b", PROPL_M="m", PROPL_L="l", PROPL_BT="b")
 
