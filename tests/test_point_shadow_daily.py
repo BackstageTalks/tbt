@@ -202,3 +202,16 @@ def test_serving_champion_needs_no_shadow_candidate(tmp_path, monkeypatch):
     # The morning run has no candidate predictions; the champion's own are used.
     pipeline._point_shadow_after_offer([], ["champion row"], [], model, tmp_path / "absent", [])
     assert staged == [["champion row"]]
+
+
+def test_rolling_report_excludes_an_earlier_anchor(monkeypatch):
+    from tbt.models.point_anchor import CANDIDATE
+    from tbt.services import admin_storage
+    row = {"level": "ATP", "markets": json.dumps([["tiebreak", .6, True]]), "scheduled": datetime.now(UTC).isoformat()}
+    rows = [dict(row, model_version="point-model-v2:" + CANDIDATE),
+            dict(row, model_version="point-model-v2:blinq-candidate-frozen-45525499354-1")]
+    monkeypatch.setattr(admin_storage, "_table", lambda name: None)
+    monkeypatch.setattr(results, "recent_records", lambda *args: iter(rows))
+    report = results.rolling()
+    assert report["count"] == 1 and report["earlier_model_count"] == 1
+    assert report["model_version"].endswith(CANDIDATE)
