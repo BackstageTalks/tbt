@@ -6,6 +6,7 @@ matches then feed the statistics queue of the following runs.
 """
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, timedelta, timezone
 import re
 import unicodedata
@@ -17,6 +18,9 @@ BACKFILL_END = date(2022, 5, 19)  # Later days are recorded as collected.
 DAYS_PER_RUN = 80
 REQUEST_RESERVE = 600  # Kept from the statistics queue; a day costs about six calls.
 RESCAN_FIRST = date(2025, 1, 1)
+THIN_FIRST = date(2026, 10, 4)  # Older days are recorded as collected.
+THIN_ROWS = 100  # A day with fewer stored matches is read once more; an ordinary day has 150 to 400.
+THIN_AGE = 3  # Days; late results of younger days still arrive by the ordinary refresh.
 PROBE_DAYS = 10  # Stop the run if this many days bring no new match.
 
 
@@ -43,8 +47,26 @@ def next_rescan(progress, today, *, oldest=BACKFILL_START, limit=DAYS_PER_RUN):
     return days
 
 
-def next_task(progress, today):
-    """Recent rescans first: they serve current players. Then new days, then the rest."""
+def thin_block(matches, progress, today, *, limit=DAYS_PER_RUN):
+    """Longest run (the newest of equal ones) of recent days that hold almost no matches and were never collected."""
+    rows = Counter(match.scheduled_at.astimezone(timezone.utc).date() for match in matches
+                   if not str(match.match_id).startswith("hist-js:"))
+    done, best, days, day = set(progress.get("completed_days", [])), [], [], today - timedelta(days=THIN_AGE)
+    while day >= THIN_FIRST:
+        if day.isoformat() not in done and rows[day] < THIN_ROWS:
+            days = days + [day] if len(days) < limit else [day]
+            best = days if len(days) > len(best) else best
+        else:
+            days = []
+        day -= timedelta(days=1)
+    return (best[-1], best[0]) if best else None
+
+
+def next_task(progress, today, matches=()):
+    """Lost recent days first, then recent rescans: both serve current players. Then new days, then the rest."""
+    thin = thin_block(matches, progress, today) if matches else None
+    if thin:
+        return "collect", thin
     recent = next_rescan(progress, today, oldest=RESCAN_FIRST)
     if recent:
         return "rescan", recent

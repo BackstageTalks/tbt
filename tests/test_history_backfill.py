@@ -96,6 +96,7 @@ def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_fac
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("BLINQ_HISTORY_BACKFILL_NOW", "true" if scenario == "manual" else "false")
     monkeypatch.setattr(backfill, "next_rescan", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(backfill, "thin_block", lambda *_args, **_kwargs: None)
     uploads = []
 
     class Store:
@@ -269,3 +270,26 @@ def test_rescan_completes_partial_facts_and_refuses_a_score_against_the_winner(m
     empty = replace(base, stats={}, provider_payload={})
     wrong = _finished(replace(base, stats={"p1_sets_won": 0.0, "p2_sets_won": 2.0}), "10")
     assert not backfill.add_missing(empty, wrong) and empty.stats == {} and empty.provider_payload == {}
+
+
+def test_lost_recent_days_are_collected_once_and_first(match_factory):
+    today = date(2026, 12, 23)
+    def rows(day, count):
+        when = datetime(day.year, day.month, day.day, 12, tzinfo=timezone.utc)
+        return [replace(match_factory(f"{day}-{n}", "1", "2", "1"), scheduled_at=when) for n in range(count)]
+    lost = {date(2026, 12, 12): 69, date(2026, 11, 21): 22, date(2026, 11, 22): 1, date(2026, 11, 23): 0}
+    matches, day = [], backfill.THIN_FIRST
+    while day <= today:
+        matches += rows(day, lost.get(day, 0 if day > date(2026, 12, 20) else backfill.THIN_ROWS))
+        day += timedelta(1)
+    block = (date(2026, 11, 21), date(2026, 11, 23))
+    assert backfill.next_task({}, today, matches) == ("collect", block)
+    # Legacy rows do not make a day complete.
+    legacy = [replace(row, match_id=f"hist-js:{row.match_id}") for row in rows(date(2026, 11, 22), 200)]
+    assert backfill.thin_block(matches + legacy, {}, today) == block
+    # A collected day is never asked again, however quiet it was.
+    done = {"completed_days": _days(*block)}
+    assert backfill.thin_block(matches, done, today) == (date(2026, 12, 12), date(2026, 12, 12))
+    done["completed_days"].append("2026-12-12")
+    assert backfill.thin_block(matches, done, today) is None
+    assert backfill.next_task(done, today, matches)[0] == "rescan"

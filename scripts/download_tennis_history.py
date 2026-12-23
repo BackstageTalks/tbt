@@ -1203,7 +1203,7 @@ def main():
             empty_events = paid_statistics if auto else None
             # Crons backfill at night only: the daytime writer lock belongs to
             # predictions. The owner may start one daytime block by hand.
-            task, block = next_task(progress, clock.date()) if auto else (None, None)
+            task, block = next_task(progress, clock.date(), matches) if auto else (None, None)
             phases = {"night"} | ({"day"} if os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true" else set())
             backfill_due = bool(block) and provider_history_phase(clock) in phases
             queue_done = True
