@@ -59,7 +59,7 @@ def test_only_723_changes_the_trees():
     default = TennisEnsemble().boost.get_params()
     assert training._new_production_ensemble().boost.get_params() == default
     tuned = training._new_production_ensemble(boost_params=BOOST_723_PARAMS).boost.get_params()
-    assert {k: v for k, v in tuned.items() if default[k] != v} == BOOST_723_PARAMS
+    assert tuned == {**default, **BOOST_723_PARAMS} != default
     source = (ROOT / "api/tbt/services/training.py").read_text(encoding="utf-8")
     assert 'BOOST_723_PARAMS if training_profile == "boost-7.2.3" else None' in source
 

@@ -20,5 +20,5 @@ LEARNING_WINDOW_START = {
 }
 # 7.2.3: more capacity, two more seasons of labels and a short, recent
 # calibration block. Evidence: docs/CANDIDATE_723.md.
-BOOST_723_PARAMS = {"learning_rate": .05, "max_iter": 500, "max_leaf_nodes": 31}
+BOOST_723_PARAMS = {"learning_rate": .04, "max_iter": 1000, "max_leaf_nodes": 31, "max_features": .3}
 CALIBRATION_723_DAYS = 60
