@@ -2083,7 +2083,7 @@
     return `<button class="hub-detail is-locked" type="button" data-detail-locked data-upgrade-plan="${escapeHtml(minPlan)}" data-upgrade-section="${escapeHtml(lcopy('Match detail','Detail zápasu','Detail zápasu'))}" aria-label="${escapeHtml(lcopy(`Match detail available from ${required}`,`Detail zápasu dostupný od ${required}`,`Detail zápasu dostupný od ${required}`))}" title="${escapeHtml(lcopy(`Available from ${required}`,`Dostupné od ${required}`,`Dostupné od ${required}`))}"><span>${escapeHtml(lcopy('Detail','Detail','Detail'))}</span><i aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i></button>`;
   }
   function renderSystemFooterStatus(){
-    const host=$('footerSystemStatus'),update=$('footerFeedUpdate'),label=$('footerHealthLabel');
+    const host=$('footerSystemStatus'),update=$('footerFeedUpdate'),label=$('footerHealthLabel'),dot=$('footerSystemDot');
     if(!host||!update||!label)return;
     // One match updater timestamp powers both the visible "Aktualizácia"
     // time and the existing 30-minute ONLINE / DELAY health indicator.
@@ -2098,7 +2098,13 @@
     const delayed=valid&&!healthy;
     const version=shortModelVersion(state.feed?.model?.version||state.feed?.model_version||'');
     const status=healthy?'ONLINE':delayed?'DELAY':lcopy('UNKNOWN','NEZNÁMY STAV','NEZNÁMÝ STAV');
-    const statusCopy=`BlinQ${version?' '+version:''} ${status}`;
+    const displayVersion=version.replace(/^v?(?=\d)/i,'v');
+    const statusCopy=`BlinQ${displayVersion?' '+displayVersion:''}${healthy?'':' '+status}`;
+    // Healthy state uses the existing green dot; retain text for screen readers and tooltip.
+    if(dot){
+      if(dot.getAttribute('aria-label')!==status)dot.setAttribute('aria-label',status);
+      if(dot.title!==status)dot.title=status;
+    }
     if(label.textContent!==statusCopy)label.textContent=statusCopy;
     host.classList.toggle('is-stale',!healthy);
     host.classList.toggle('is-delayed',delayed);
