@@ -1362,6 +1362,20 @@ def load_model_calibration_status() -> dict | None:
     except (ValueError, TypeError) as exc:
         raise AdminStorageUnavailable("Invalid persisted calibration status") from exc
 
+def validate_mobile_panel(panel: object) -> None:
+    """Phone header icons for each level: order, hidden by default, locked for the user."""
+    icons, free = {"live", "upgrade", "tt", "info"}, {"expired", "rookie"}
+    if not isinstance(panel, dict) or not set(panel) <= free | {"pro", "elite", "legend", "goat"}:
+        raise ValueError("Invalid mobile header panel configuration")
+    for plan, rule in panel.items():
+        if not isinstance(rule, dict) or set(rule) != {"order", "hidden", "locked"} or any(
+                not isinstance(ids, list) or any(not isinstance(i, str) for i in ids)
+                or len(ids) != len(set(ids)) or not set(ids) <= icons for ids in rule.values()):
+            raise ValueError("Invalid mobile header panel configuration")
+        if set(rule["order"]) != icons or (plan in free and "upgrade" in rule["hidden"]):
+            raise ValueError("Invalid mobile header panel configuration")
+
+
 def validate_ui_config(payload: object) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("Invalid UI configuration")
@@ -1513,6 +1527,8 @@ def validate_ui_config(payload: object) -> dict:
     for plan_id in ("trial", "rookie", "pro", "elite", "legend", "goat"):
         if str(results_windows.get(plan_id) or "").lower() not in allowed_result_windows:
             raise ValueError(f"Invalid results history window for {plan_id}")
+    if "mobile_panel" in dashboard:
+        validate_mobile_panel(dashboard["mobile_panel"])
     if "tt_hub" in dashboard:
         from .tt_board import validate_cards
         validate_cards(dashboard["tt_hub"])

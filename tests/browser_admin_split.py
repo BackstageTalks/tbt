@@ -62,6 +62,11 @@ def check(browser, admin):
                 page.locator("[data-admin-tt-card=daily][data-admin-tt-plan=elite]").evaluate(
                     "n=>{n.value='3';n.dispatchEvent(new Event('change',{bubbles:true}));}")
                 assert page.locator("[data-admin-tt-card=daily][data-admin-tt-plan=elite]").input_value() == "3"
+            if tab == "panel":
+                page.locator("[data-admin-panel=lock][data-admin-panel-id=live][data-admin-panel-plan=elite]").evaluate("n=>n.click()")
+                page.locator("[data-admin-panel=right][data-admin-panel-id=live][data-admin-panel-plan=elite]").evaluate("n=>n.click()")
+                rule = page.evaluate("splitTest.state.ui.dashboard.mobile_panel.elite")
+                assert rule == {"order": ["upgrade", "live", "tt", "info"], "hidden": [], "locked": ["live"]}, rule
             if tab == "ttkpi":
                 page.locator("[data-admin-tt=kpi-metric][data-admin-tt-index='3']").evaluate(
                     "n=>{n.value='units';n.dispatchEvent(new Event('change',{bubbles:true}));}")
