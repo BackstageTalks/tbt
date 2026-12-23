@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 
+from ..models.point_anchor import READABLE
+
 FLAG = "BLINQ_POINT_MODEL_SHADOW"
 SNAPSHOT = "BLINQ_POINT_MODEL_SHADOW_FILE"
 
@@ -19,7 +21,7 @@ def _read(path, signature):
         if _signature(opened) != signature:
             raise OSError("Shadow file was replaced while opening")
         payload = json.load(source)
-    if not isinstance(payload, dict) or payload.get("schema") != 3 or payload.get("candidate") != "blinq-candidate-frozen-45525499354-1" or not isinstance(payload.get("cards"), dict):
+    if not isinstance(payload, dict) or payload.get("schema") != 3 or payload.get("candidate") not in READABLE or not isinstance(payload.get("cards"), dict):
         raise ValueError("Invalid shadow snapshot")
     return payload["cards"]
 

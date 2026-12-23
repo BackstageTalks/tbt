@@ -6,7 +6,12 @@ from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-CANDIDATE = "blinq-candidate-frozen-45525499354-1"
+try:
+    import _bootstrap  # noqa: F401  # The health check runs without PYTHONPATH.
+except ImportError:
+    from scripts import _bootstrap  # noqa: F401
+from tbt.models.point_anchor import CANDIDATE, READABLE
+
 CONTAINER = "point-model-shadow"
 BLOB = "point_model_shadow.json"
 
@@ -45,7 +50,7 @@ def read_blob(url):
     try:
         with urlopen(url, timeout=25) as response:
             data = json.loads(gzip.decompress(response.read()))
-            if data["schema"] != 3 or data["candidate"] != CANDIDATE:
+            if data["schema"] != 3 or data["candidate"] not in READABLE:
                 raise ValueError("Unexpected point shadow schema")
             return data["cards"], response.headers["ETag"]
     except HTTPError as error:
