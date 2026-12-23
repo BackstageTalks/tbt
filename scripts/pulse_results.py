@@ -22,7 +22,7 @@ BOOKS = {"bet365": "v3/bet365", "onexbet": "onexbet", "betclic": "betclic",
          "betathome": "betathome", "tipwin-de": "tipwin-de", "mozzart": "mozzart", "ps3838": "ps3838",
          "betfair-sb": "betfair-sb"}
 FEEDS = {"results": "results?sport=tennis&", "events": "tennis/events?"}
-MONTH_CAP = 8_000   # of the 30,000 shared with the Slovak offer and TTBT
+MONTH_CAP = 20_000  # of the 30,000 shared with the Slovak offer and TTBT (about 2,100 a month in December 2026)
 MAX_PAGES = 300     # per bookmaker and run: about five hours at one call a minute
 CHUNK = 10          # pages in one private file
 # Everything created before this is in the archive of run 51163092826. A bookmaker without an entry starts from its end.
