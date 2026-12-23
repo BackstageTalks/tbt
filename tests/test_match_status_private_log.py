@@ -8,9 +8,14 @@ from pathlib import Path
 import pytest
 import yaml
 
+import health_morning as health
+
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/match-status.yml"
 PAYLOAD = {"schema": 1, "due": 2, "degraded": False, "provider_errors": {"near": 1},
            "rollover_issued_rows": [{"row": {"selection": "Secret Player Over 3.5"}}],
+           "brackets": {"status": "verified", "pairs": {"17": "Secret Player"}, "prediction_diagnostics": {
+               "fallback_candidates": 5, "fallback_frozen": 2, "budget_stop_reason": "pair_limit",
+               "inference_errors": {"ValueError": 1}, "last_pair": "Secret Player", "rows": ["Secret Player"]}},
            "statuses": {"17": {"winner_id": "Secret Player"}}}
 
 
@@ -41,5 +46,14 @@ def test_public_log_has_counters_but_no_picks(tmp_path, code, body):
     assert "Secret" not in done.stdout + done.stderr
     assert not list(tmp_path.iterdir())
     if body.startswith("{"):
-        assert json.loads(done.stdout.splitlines()[0]) == {
-            "schema": 1, "due": 2, "degraded": False, "provider_errors": {"near": 1}}
+        printed = json.loads(done.stdout.splitlines()[0])
+        diagnostics = printed.pop("brackets")
+        assert printed == {"schema": 1, "due": 2, "degraded": False, "provider_errors": {"near": 1}}
+        assert diagnostics == {"prediction_diagnostics": {
+            "fallback_candidates": 5, "fallback_frozen": 2, "budget_stop_reason": "pair_limit",
+            "inference_errors": {"ValueError": 1}}}
+        # The morning health check reads exactly this public line.
+        line = "match-status\tstep\t2026-12-23T07:00:00Z " + json.dumps(
+            {**printed, "brackets_readback_verified": True, "brackets": diagnostics})
+        diag, _, invalid = health.match_status_report(line)
+        assert diag == diagnostics["prediction_diagnostics"] and not invalid
