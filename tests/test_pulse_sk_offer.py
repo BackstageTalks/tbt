@@ -110,7 +110,7 @@ def test_collector_books_calls_before_reading():
     result = sk.collect(store, NOW, get, pause=lambda _: None, key="paid")
     assert result["calls"] == result["used_this_month"] == 7 and store.data["usage"] == {"PULSE_PRO": {"2026-11": 7}}
     assert result["books"]["tipsport"]["status"] == "HTTP_400" and result["books"]["nike-sk"]["lines"] == 1
-    assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
+    assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0, "stvorhra": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
     assert sk.load_offer(store, NOW + timedelta(hours=9)) == [] == sk.load_offer(Store(), NOW)

@@ -146,6 +146,33 @@ def is_native_itf_singles_scope(tour, *, category_id=None, labels=()):
     return not re.search(wrong, text)
 
 
+_DOUBLES_UNSAFE = re.compile(
+    r"\b(?:mixed|legends?|wheelchairs?|juniors?|utr|exhibitions?)\b", re.I
+)
+
+
+def doubles_scope(tour, *, category_id=None, labels=()) -> str | None:
+    """"offer" (250+, Challenger, WTA 125), "shadow" (native ITF: stored and measured, never shown) or None."""
+    text = " ".join(str(item or "") for item in labels)
+    if _DOUBLES_UNSAFE.search(text):
+        return None
+    if is_250_plus(tour, category_id=category_id, labels=labels):
+        return "offer"
+    # The ITF rule is written for singles; only the word "doubles" itself may differ here.
+    bare = re.sub(r"\bdoubles?\b", " ", text, flags=re.I)
+    if is_native_itf_singles_scope(tour, category_id=category_id, labels=(bare,)):
+        return "shadow"
+    if team_cup_tour(text) is None and is_match_winner_offer_scope(tour, category_id=category_id, labels=(bare,)):
+        return "offer"
+    return None
+
+
+def doubles_match_scope(match) -> str | None:
+    """Scope stamped by the provider client. A row without the stamp stays out of the offer."""
+    payload = match.provider_payload if isinstance(match.provider_payload, dict) else {}
+    return payload.get("_tbt_doubles_scope")
+
+
 def _mapping(value):
     return value if isinstance(value, dict) else {}
 
