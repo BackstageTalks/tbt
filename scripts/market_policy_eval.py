@@ -48,14 +48,17 @@ def sigmoid(z):
 
 
 def results(ledger):
-    """event -> (winner, earliest known start)."""
+    """event -> (winner, earliest known start, both player ids); disputed rows never settle."""
     out = {}
     for row in ledger:
         res = row.get("result") or {}
+        if row.get("settlement_quarantine") or row.get("excluded_reason"):
+            continue
         if res.get("winner_id") and res.get("correct") is not None:
             starts = [ts(x) for x in (res.get("scheduled_at"), row.get("scheduled_at"),
                                       row.get("original_scheduled_at")) if x]
-            out[str(row["event_id"])] = (str(res["winner_id"]), min(s for s in starts if s))
+            out[str(row["event_id"])] = (str(res["winner_id"]), min(s for s in starts if s),
+                                            {str((row.get(k) or {}).get("id")) for k in ("player1", "player2")})
     return out
 
 
@@ -108,8 +111,8 @@ def decisions(snapshots):
                     and captured is not None and captured <= at):
                 if event in unpriced and set(unpriced[event]["ids"]) != set(ids):
                     skipped["identity_changed"] += 1
-                unpriced.pop(event, None)
-                priced[event] = {**row, "fair": f1, "o1": o1, "o2": o2}
+                # The earlier unpriced decision stays: a sample closed before this price must keep it.
+                priced[event] = {**row, "fair": f1, "o1": o1, "o2": o2, "first": unpriced.pop(event, None)}
             else:
                 unpriced.setdefault(event, row)
     return list(priced.values()) + list(unpriced.values()), dict(skipped)
@@ -119,8 +122,8 @@ def settle(rows, results_by_event):
     """Attach winners; drop rows whose real start preceded the decision."""
     out, missing, late = [], 0, 0
     for row in rows:
-        winner, start = results_by_event.get(row["event"], (None, None))
-        if winner not in row["ids"]:
+        winner, start, players = results_by_event.get(row["event"], (None, None, None))
+        if winner not in row["ids"] or players != set(row["ids"]):
             missing += 1
         elif start <= row["at"]:
             late += 1
@@ -195,22 +198,24 @@ def movement(rows, snapshots):
             series[row["event"]][book].append((seen, available(snap, seen), 1 - p if flip else p))
 
         for phase in ("base", "changes"):
-            touched = {}
+            # One response may change both sides: apply all of it before reading the pair.
+            batches = defaultdict(list)
             for quote in snap.get(phase) or []:
-                if quote[2] != "h2h" or quote[0] not in link:
-                    continue
-                _, _, home, away = link[quote[0]]
-                name = _name(quote[3])
-                is_home, is_away = same_player(name, home), same_player(name, away)
-                if is_home == is_away:
-                    continue
-                state.setdefault((quote[0], quote[1]), {})["h" if is_home else "a"] = quote[5]
-                touched[quote[0], quote[1], quote[6]] = True
-                if phase == "changes":
-                    point(quote[0], quote[1], ts(quote[6]))
-            if phase == "base":
-                for eid, book, seen in touched:
-                    point(eid, book, ts(seen))
+                batches["" if phase == "base" else quote[6]].append(quote)
+            for seen in sorted(batches):
+                touched = set()
+                for quote in batches[seen]:
+                    if quote[2] != "h2h" or quote[0] not in link:
+                        continue
+                    _, _, home, away = link[quote[0]]
+                    name = _name(quote[3])
+                    is_home, is_away = same_player(name, home), same_player(name, away)
+                    if is_home == is_away:
+                        continue
+                    state.setdefault((quote[0], quote[1]), {})["h" if is_home else "a"] = quote[5]
+                    touched.add((quote[0], quote[1], quote[6]))
+                for eid, book, at in sorted(touched):
+                    point(eid, book, ts(at))
         good = [s["at"] for s in snap["snapshots"] if s.get("ok")]
         if good:
             for eid, book in state:
@@ -271,8 +276,11 @@ def holm(p_values):
 
 
 def daily(rows, p, days, *, top, low, high=99.0, also=None):
-    """Simplified list: at most `top` a day by probability; other selector gates are not replayed."""
-    y = np.array([r["win"] for r in rows])
+    """Simplified list: at most `top` a day by probability; other selector gates are not replayed.
+
+    Ranked over the whole frozen universe; a pick without a result keeps its place and is not scored.
+    """
+    y = np.array([r["win"] for r in rows], float)
     side = p >= 0.5
     prob = np.where(side, p, 1 - p)
     odds = np.where(side, [r["o1"] for r in rows], [r["o2"] for r in rows]).astype(float)
@@ -280,16 +288,17 @@ def daily(rows, p, days, *, top, low, high=99.0, also=None):
     ok = (odds >= low) & (odds <= high) & ~np.array([r["utr"] for r in rows])
     if also is not None:
         ok &= also
-    chosen, counts = [], []
+    chosen, counts, open_picks = [], [], 0
     for day in sorted(set(days)):
         idx = np.where(ok & (days == day))[0]
         idx = idx[np.argsort(-prob[idx], kind="stable")][:top]
-        chosen.extend(idx)
+        chosen.extend(i for i in idx if not np.isnan(y[i]))
+        open_picks += int(np.isnan(y[idx]).sum())
         counts.append(len(idx))
     if not chosen:
-        return {"n": 0}
+        return {"n": 0, "unresolved": open_picks}
     chosen = np.array(chosen)
-    return {"n": len(chosen), "per_day": round(float(np.mean(counts)), 2), "zero_days": counts.count(0),
+    return {"n": len(chosen), "unresolved": open_picks, "per_day": round(float(np.mean(counts)), 2), "zero_days": counts.count(0),
             "hit": round(float(won[chosen].mean()), 4),
             "roi": round(float((won[chosen] * odds[chosen] - 1).mean()), 4)}
 
@@ -305,6 +314,7 @@ def decision_days(rows):
 def freeze(rows, config, last_archive_day):
     """Close on the first finished day that meets every minimum. Uses no results."""
     need, window = config["minimums"], config["window"]
+    universe = rows
     rows = [r for r, d in zip(rows, decision_days(rows))
             if window["from"] <= d <= window["to"] and d < last_archive_day]
     days, end = decision_days(rows), None
@@ -314,11 +324,14 @@ def freeze(rows, config, last_archive_day):
     for day in sorted(set(days)):
         past = days <= day
         if (priced[past].sum() >= need["candidates"] and moved[past].sum() >= need["moved_2pp"]
-                and paired[past].sum() >= need["pairs"] and len(set(days[past])) >= need["days"]):
+                and paired[past].sum() >= need["pairs"] and len(set(days[past & priced])) >= need["days"]):
             end = day
             break
     if end:
         rows = [r for r, d in zip(rows, days) if d <= end]
+        # First priced only after closing: the sample keeps the unpriced decision it had at closing.
+        later = [r["first"] for r, d in zip(universe, decision_days(universe)) if d > end and r.get("first")]
+        rows += [r for r, d in zip(later, decision_days(later)) if window["from"] <= d <= end]
     listing = sorted([r["event"], datetime.fromtimestamp(r["at"], timezone.utc).isoformat()] for r in rows)
     sizes = {"candidates": sum(r["fair"] is not None for r in rows), "moved_2pp": sum(map(is_moved, rows)),
              "pairs": sum(r["move"] is not None for r in rows), "days": len(set(decision_days(rows))),
@@ -382,6 +395,8 @@ def evaluate(rows, outcomes, config, last_archive_day, manifest=None):
         report[label]["by_level"] = {
             g: {"n": int((kind == g).sum()), **{k: scores(p[kind == g], y[kind == g]) for k, p in probs.items()}}
             for g in sorted(set(kind)) if (kind == g).sum() >= 100}
+    won = {r["event"]: r["win"] for r in settled}
+    with_price = [{**r, "win": won.get(r["event"], math.nan)} for r in rows if r["fair"] is not None]
     days, probs = decision_days(with_price), policies(with_price, config["weights"])
     m, e = probs["A"], probs["E"]
     strong = np.maximum(m, 1 - m) >= 0.6

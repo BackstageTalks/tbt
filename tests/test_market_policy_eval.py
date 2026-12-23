@@ -19,7 +19,7 @@ def iso(hours):
 
 
 def ledger(start=4):
-    return [{"event_id": "1", "scheduled_at": iso(start), "result": {"winner_id": "a", "correct": True}}]
+    return [{"event_id": "1", "scheduled_at": iso(start), "player1": {"id": "a"}, "player2": {"id": "b"}, "result": {"winner_id": "a", "correct": True}}]
 
 
 def snap(at=0, captured=-0.1, **extra):
@@ -67,8 +67,16 @@ def test_invalid_rows_are_rejected(bad):
 def test_settlement_checks_identity_and_real_start():
     rows, _ = e.decisions([snap()])
     assert e.settle(rows, e.results(ledger()))[0][0]["win"] == 1.0
-    assert e.settle(rows, {"1": ("zzz", e.ts(iso(4)))})[1:] == (1, 0)
-    assert e.settle(rows, {"1": ("a", e.ts(iso(-1)))})[1:] == (0, 1)
+    assert e.settle(rows, {"1": ("zzz", e.ts(iso(4)), {"a", "b"})})[1:] == (1, 0)
+    assert e.settle(rows, {"1": ("a", e.ts(iso(-1)), {"a", "b"})})[1:] == (0, 1)
+
+
+def test_replaced_opponent_and_disputed_rows_never_settle():
+    rows, _ = e.decisions([snap()])
+    (row,) = ledger()
+    assert e.settle(rows, e.results([{**row, "player2": {"id": "c"}}]))[1:] == (1, 0)
+    assert e.results([{**row, "settlement_quarantine": {"reason": "x"}}]) == {}
+    assert e.results([{**row, "excluded_reason": "x"}]) == {}
 
 
 def moved(snapshot):
@@ -82,6 +90,33 @@ def test_movement_needs_verified_availability():
     assert moved({**board(), "committed_at": e.ts(iso(-0.4))}) > 0.2     # player1 shortened
     assert moved({**board(), "committed_at": e.ts(iso(0.1))}) is None
     assert moved(board([{"slots": 2, "available_at": iso(-0.9)}])) > 0.2
+
+
+def test_both_sides_of_one_response_move_together():
+    one = {**board(), "committed_at": e.ts(iso(-0.4))}
+    other = {**one, "changes": one["changes"][::-1]}
+    assert moved(one) == moved(other)
+    p = lambda o1, o2: (1 / o1) / (1 / o1 + 1 / o2)
+    assert moved(one) == pytest.approx(e.logit(p(1.5, 2.6)) - e.logit(p(1 + 100 / 120, 2.0)), abs=1e-3)
+
+
+def test_price_after_closing_keeps_the_frozen_sample():
+    rows, results = synthetic(29, unpriced=1)
+    _, manifest = e.evaluate(rows, {}, CONFIG, "2027-01-18")
+    late = next(r for r in rows if r["fair"] is None and e.decision_days([r])[0] == "2027-01-17")
+    priced = {**late, "at": late["at"] + 30 * 3600, "fair": 0.5, "o1": 1.9, "o2": 1.9, "first": late}
+    again = [priced if r is late else r for r in rows]
+    assert e.evaluate(again, results, CONFIG, "2027-02-10", manifest)[0]["status"] == "READY"
+    (row,), _ = e.decisions([snap(0, two_way_market=None), snap(1)])
+    assert row["first"]["at"] == e.ts(iso(0)) and row["first"]["fair"] is None
+
+
+def test_unresolved_pick_keeps_its_place():
+    rows, _ = synthetic(1, 3)
+    rows = [{**r, "win": w, "o1": 1.6, "o2": 2.4} for r, w in zip(rows, (np.nan, 1.0, 0.0))]
+    p, days = np.array([0.9, 0.8, 0.7]), e.decision_days(rows)
+    out = e.daily(rows, p, days, top=2, low=1.5)
+    assert (out["n"], out["unresolved"], out["hit"]) == (1, 1, 1.0)
 
 
 def test_commit_times_use_last_write():
@@ -99,7 +134,7 @@ def synthetic(days, per_day=60, unpriced=0):
                          "model": float(np.clip(p + rng.normal(0, 0.2), .05, .95)),
                          "o1": 0.95 / p, "o2": 0.95 / (1 - p), "move": 0.1 if price else None,
                          "move_pp": 0.03 if price else None, "tour": "ATP", "level": "ITF", "utr": False})
-            results[event] = ("a" if rng.random() < p else "b", at + 3600)
+            results[event] = ("a" if rng.random() < p else "b", at + 3600, {"a", "b"})
     return rows, results
 
 
@@ -146,7 +181,7 @@ def test_simplified_top_never_uses_odds_below_150():
     rows, _ = synthetic(1, 60)
     rows = [{**r, "win": 1.0, "fair": 0.7, "o1": 1.49} for r in rows]
     p, days = np.full(60, 0.7), e.decision_days(rows)
-    assert e.daily(rows, p, days, top=5, low=1.5) == {"n": 0}
+    assert e.daily(rows, p, days, top=5, low=1.5) == {"n": 0, "unresolved": 0}
     rows[0]["o1"] = 1.5
     assert e.daily(rows, p, days, top=5, low=1.5)["n"] == 1
     assert "top=5, low=1.5" in (ROOT / "scripts/market_policy_eval.py").read_text()
