@@ -81,7 +81,7 @@ def test_width(browser,width):
     assert page.locator('[data-admin-subpanel="layout:daily"]:visible').count()==0
     for access in ("comparator", "results", "detail", "bracket_analysis", "table_tennis", "tt_results"):
         assert page.locator(f'[data-admin-display-access="{access}"]').count()==1
-    assert page.locator('[data-admin-display-access]').count()==7
+    assert page.locator('[data-admin-display-access]').count()==9
     page.locator('[data-admin-subtab="layout:daily"]').click()
     assert page.locator('[data-admin-subpanel="layout:access"]:visible').count()==0
     assert page.locator('[data-admin-subpanel="layout:daily"]:visible').count()==2
@@ -99,7 +99,7 @@ def test_width(browser,width):
     # navigate without changing the underlying UI config.
     before=page.evaluate('JSON.stringify(adminAuditHarness.state.ui)')
     page.locator('[data-admin-guide-toggle]').click()
-    assert page.locator('[data-admin-guide-tab]').count()==16
+    assert page.locator('[data-admin-guide-tab]').count()==18
     assert page.locator('.admin-guide-map').is_visible()
     assert 'Publikovať' in page.locator('.admin-guide-map').inner_text()
     page.evaluate("""() => {
@@ -187,7 +187,7 @@ def test_width(browser,width):
             guideColor:getComputedStyle(document.querySelector('.admin-nav-toolbar button')).backgroundColor
           };
         }""",tab)
-        assert style["tabCount"]==22,(width,tab,style)
+        assert style["tabCount"]==24,(width,tab,style)
         assert style["heading"] and style["active"],(width,tab,style)
         assert style["accent"]=="#70dab0",(width,tab,style)
         if width<=900:

@@ -1,0 +1,163 @@
+"""Handball: off until Admin turns it on, then #handball, #resultshandball, icon after TT and Admin cards. Fixtures only."""
+import os
+from browser_tt_page import MOCK, ORIGIN, SCENARIO, browser_path, route_request, sync_playwright
+
+DATA = """() => {
+  const day=countTest.bratislavaBettingDayKey(Date.now(),6),base=Date.parse(day+'T10:00:00Z');
+  const row=(i,o={})=>({league:'de-hbl',players:['THW Kiel','SC Magdeburg '+i],side:0,rank:i+1,start:new Date(base+i*600000).toISOString(),
+    observed:new Date(Date.now()-600000).toISOString(),price:1.4,probability:.78,score:null,...o});
+  const winner=[row(0,{score:[31,25]}),row(1,{score:[28,28],league:'fr-starligue'}),row(2,{league:'dk-herreligaen',side:1,price:null,start:new Date(Date.now()+600000).toISOString()}),row(3,{added:true,league:'es-asobal'})];
+  const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],score:i%5?[30,25]:[22,30],start:new Date(base-(3+i%20)*86400000).toISOString()}));
+  const goals=[row(0,{line:57.5,side:1,price:1.9,score:[31,25]})];
+  window.hbCalls=0;
+  BlinqAuth.ttBoard=async()=>({day,items:[],winners:[]});BlinqAuth.ttResults=async()=>({day,hours:null,items:[],winners:[]});
+  BlinqAuth.handballBoard=async()=>{window.hbCalls++;return {day,total:4,cards:{winner:{items:winner,locked:0},goals:{items:goals,locked:0}}};};
+  BlinqAuth.handballResults=async()=>({day,hours:null,cards:{winner:[...winner,...old],goals}});}"""
+HUB = "hub=>{countTest.state.ui.dashboard.handball_hub=hub;countTest.setRoute('predictions',false);}"
+ADMIN = """([tab,plan])=>{const h=countTest,s=h.state;s.feed.account={status:'active',plan:'goat',is_admin:true,role:'admin'};s.route='admin';s.adminTab=tab;s.adminPlan=plan;
+  document.body.classList.add('blinq-admin');const host=document.querySelector('#routePanel');host.hidden=false;document.querySelector('#predictionsView').hidden=true;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}"""
+
+
+def main():
+    folder = os.getenv('BLINQ_SHOTS')
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, executable_path=browser_path())
+        for width in (320, 360, 375, 390, 768, 1000, 1440):
+            page = browser.new_page(viewport=dict(width=width, height=950))
+            page.route("**/*", route_request)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            icon = '#hbNavLink' if width > 900 else '#hbNotifyButton'
+
+            def shot(name, full=False):
+                if folder:
+                    page.evaluate('scrollTo(0,0)')
+                    page.screenshot(path=f'{folder}/hb-{name}-{width}.png', full_page=full)
+
+            page.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
+            page.evaluate(MOCK)
+            page.evaluate(SCENARIO, 'elite')
+            page.evaluate("countTest.state.ui.elements.SIDEBAR_RESULTS.access.elite='active'")
+            page.evaluate(DATA)
+
+            # Off: no icon, no page, no request, no results tab.
+            page.evaluate(HUB, {})
+            assert not page.locator(icon).is_visible()
+            page.evaluate("countTest.setRoute('handball')")
+            assert page.url.endswith('#predictions') and page.evaluate("window.hbCalls") == 0
+            page.evaluate("countTest.setRoute('results')")
+            assert 'Hádzaná' not in page.locator('#routePanel').inner_text()
+
+            # On: the icon stands right after TT.
+            page.evaluate(HUB, {"enabled": True})
+            # Every phone icon at once still fits the screen.
+            page.evaluate("['insightShortcut','topUpgradeButton','insightBell'].forEach(i=>document.getElementById(i).hidden=false)")
+            right = page.locator('.header-actions>*').evaluate_all("n=>Math.max(...n.map(x=>x.getBoundingClientRect()).filter(r=>r.width).map(r=>r.right))")
+            assert width < 360 or right <= width, (width, right)
+            if width >= 375:
+                assert page.locator(icon).is_visible(), width
+                tt = page.locator('#ttNavLink' if width > 900 else '#ttNotifyButton').bounding_box()
+                box = page.locator(icon).bounding_box()
+                assert -1 <= box['x'] - tt['x'] - tt['width'] < 40 and abs(box['y'] - tt['y']) < 3, (width, tt, box)
+                assert min(box['width'], box['height']) >= 32 and box['x'] + box['width'] <= width
+                page.locator(icon).click()
+            else:
+                page.evaluate("document.querySelector('#hbNavLink').click()")
+            page.wait_for_selector('[data-hb-rank="4"]')
+            assert page.url.endswith('#handball') and page.title() == 'Hádzaná · BlinQ'
+            assert page.locator('#dailyHub .daily-title-group h2').inner_text() == 'Hádzaná'
+            tabs = page.locator('#dailyHubTabs [role=tab] .daily-hub-tab-copy').all_inner_texts()
+            assert tabs == ['VÍŤAZ', 'GÓLY'], tabs  # TOP waits until HBT publishes it
+            assert page.locator('#hbNavLink.active').count() == 1 and page.locator('#ttNavLink.active').count() == 0
+            assert [page.locator('.tt-detail.is-' + k).count() for k in ('win', 'loss', 'pending')] == [1, 1, 2]  # a draw loses
+            assert 'ešte nevypísaný' in page.locator('[data-hb-rank="3"]').inner_text()
+            kpi = page.locator('#dashboardKpis').inner_text()
+            assert page.locator('#dashboardKpis .dashboard-kpi').count() == 3 and '79.0%' in kpi and '62' in kpi and ' – ' not in kpi, kpi
+            shot('offer')
+            page.locator('[data-hb-rank="1"] [data-tt-detail]').click()
+            text = page.locator('#ttPopover').inner_text()
+            assert '31 : 25' in text and '60 min' in text and 'Jednotky' not in text, text
+            page.keyboard.press('Escape')
+            page.locator('[data-hb-view=goals]').evaluate('n=>n.click()')
+            assert 'Menej ako 57.5' in page.locator('[data-hb-rank="1"]').inner_text()
+            page.locator('[data-hb-rank="1"] [data-tt-detail]').click()
+            assert '+0.90u' in page.locator('#ttPopover').inner_text()
+            page.keyboard.press('Escape')
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+
+            page.locator('.tt-results-link').click()
+            page.wait_for_selector('[data-hb-result]')
+            assert page.url.endswith('#resultshandball') and page.locator('.results-sport-tabs .active').inner_text().strip() == 'Hádzaná'
+            assert page.locator('[data-hb-result]').count() == 4
+            if page.locator('[data-tt-filter-toggle]').is_visible():
+                page.locator('[data-tt-filter-toggle]').click()
+            page.locator('#hbWindow').select_option('30')
+            assert page.locator('[data-hb-result]').count() == 50
+            page.locator('[data-hb-page="1"]').click()
+            assert page.locator('[data-hb-result]').count() == 14
+            shot('results')
+            if page.locator('[data-tt-filter-toggle]').is_visible():
+                page.locator('[data-tt-filter-toggle]').click()
+            page.locator('#hbLeague').select_option('fr-starligue')
+            assert page.locator('[data-hb-result]').count() == 1
+            page.locator('#hbCategory').select_option('goals')
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+            page.locator('[data-results-sport=resultstt]').click()
+            assert page.url.endswith('#resultstt') and not page.locator('[data-hb-result]').count()
+            page.locator('[data-results-sport=results]').click()
+            assert page.url.endswith('#results') and page.locator('.results-sport-tabs .active').inner_text().strip() == 'Tenis'
+            page.evaluate("document.querySelector('#ttNavLink').click()")
+            assert page.locator('#dailyHub .daily-title-group h2').inner_text() == 'Stolný tenis'
+            assert page.locator('.tt-results-link').get_attribute('href') == '#resultstt'
+            page.evaluate("document.querySelector('.reference-navigation [data-route=predictions]').click()")
+            assert page.locator('#dailyHub .daily-title-group h2').inner_text() != 'Hádzaná' and page.locator('.tt-results-link').count() == 0
+
+            # A level without access has the padlock and stays where it is.
+            page.evaluate(HUB, {"enabled": True, "access": {"elite": False, "legend": True}})
+            assert page.locator('#hbNavLink').evaluate("n=>n.classList.contains('is-tt-locked')&&n.dataset.upgradePlan") == 'legend'
+            page.evaluate("document.querySelector('#hbNavLink').click()")
+            assert not page.url.endswith('#handball')
+            page.close()
+
+            # Admin: the page switch, cards, levels, KPI and history end in a configuration the API accepts.
+            if width in (390, 1440):
+                page = browser.new_page(viewport=dict(width=width, height=950))
+                page.route("**/*", route_request)
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
+                page.evaluate(MOCK)
+                page.evaluate(SCENARIO, 'elite')
+                page.evaluate(DATA)
+                page.evaluate("delete countTest.state.ui.dashboard.handball_hub")
+                page.evaluate(ADMIN, ['hbpage', 'elite'])
+                assert 'Vypnuté' in page.locator('[data-admin-hb-state]').inner_text()
+                page.locator('[data-admin-hb=page]').check()
+                assert 'Zapnuté' in page.locator('[data-admin-hb-state]').inner_text()
+                page.locator('[data-admin-hb=plan][data-admin-hb-card=winner][data-admin-hb-plan=rookie]').select_option('1')
+                page.locator('[data-admin-hb=label][data-admin-hb-card=goals]').fill('SÚČET')
+                page.locator('[data-admin-hb=label][data-admin-hb-card=goals]').blur()
+                shot('admin', True)
+                page.evaluate(ADMIN, ['hbkpi', 'elite'])
+                page.locator('[data-admin-hb=kpi-fourth]').check()
+                page.locator('[data-admin-hb=kpi-period][data-admin-hb-index="1"]').select_option('7')
+                shot('admin-kpi', True)
+                page.evaluate(ADMIN, ['layout', 'elite'])
+                if not page.locator('[data-admin-display-access=handball]').count():
+                    page.locator('[data-admin-subtab="layout:access"]').click()
+                page.locator('[data-admin-display-hb-history]').select_option('7d')
+                page.locator('[data-admin-display-access=handball]').uncheck()
+                hub = page.evaluate("countTest.state.ui.dashboard.handball_hub")
+                from tbt.services.handball_board import card_rule, validate_cards
+                validate_cards(hub)
+                ui = {"dashboard": {"handball_hub": hub}}
+                assert [card_rule(ui, 'winner', p) for p in ('rookie', 'pro', 'elite')] == [1, 'all', 'locked'], hub
+                assert hub['history'] == {'elite': '7d'} and hub['fourth_card'] is True and hub['tabs']['goals']['label'] == 'SÚČET', hub
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+                page.close()
+            assert not errors, errors
+            print('PASS', width)
+        browser.close()
+
+
+if __name__ == '__main__':
+    main()

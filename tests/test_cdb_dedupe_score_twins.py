@@ -61,3 +61,9 @@ def test_score_facts_move_too_and_an_unmovable_value_keeps_both():
     rows = _plan(_row("n1"), _row("hist-js:a", total_sets=2, p1_first_set_won=1, **LEGACY))
     assert rows[0]["stat_additions"] == {"total_sets": 2.0, "p1_first_set_won": 1.0}
     assert _plan(_row("n1"), _row("hist-js:a", p1_aces="x", **LEGACY)) == []
+
+
+def test_a_shared_country_is_not_the_same_event():
+    def plan(event):
+        return _plan(_row("n1", event=event), _row("hist-js:a", **{**LEGACY, "event": "M25 Antalya, Turkey"}))
+    assert plan("ITF M25 Istanbul, Turkey") == [] and len(plan("ITF M25 Antalya, Turkey")) == 1

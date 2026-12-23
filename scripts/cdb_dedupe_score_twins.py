@@ -55,7 +55,8 @@ def rounds_agree(legacy, native):
 
 def event_agrees(old, new):
     """The same event: a shared place name and dates of one edition."""
-    names = [normalize_player_name(row.tournament) for row in (old, new)]
+    # "Antalya, Turkey": the country after the comma proves nothing.
+    names = [normalize_player_name(str(row.tournament or "").split(",")[0]) for row in (old, new)]
     places = [{w for w in name.split() if len(w) > 2 and w.isalpha() and w not in GENERIC} for name in names]
     if not places[0] & places[1] and not all(name.startswith("us open") for name in names):
         return False

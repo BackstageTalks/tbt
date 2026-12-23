@@ -1,6 +1,6 @@
-"""One explicit notice per TT match added during the day.
+"""One explicit notice per TT or handball match added during the day.
 
-Runs after a verified TTBT board has been stored. A send is claimed durably
+Runs after a verified board has been stored. A send is claimed durably
 before transport, so a republished board or a retry never repeats a notice and
 an ambiguous attempt is never replayed. The lock screen shows the match and its
 start, never the pick.
@@ -14,6 +14,9 @@ from .offer_push import TABLE, HEX_DIGEST, _get, _record_result, _try_create, _u
 from .tt_board import TZ, betting_day
 
 PARTITION = "tt"
+HANDBALL = "hb"
+NOTICE = {PARTITION: ("tt_added", "TT · doplnený zápas", "/#tt"),
+          HANDBALL: ("hb_added", "Hádzaná · doplnený zápas", "/#handball")}
 MAX_SECONDS = 12
 MAX_ATTEMPTS = 100
 MIN_LEAD = timedelta(minutes=2)
@@ -32,14 +35,15 @@ def match_key(day, row):
     return sha256("\0".join([day, row["start"], *row["players"]]).encode()).hexdigest()
 
 
-def payload(day, row):
+def payload(day, row, sport=PARTITION):
+    kind, title, url = NOTICE[sport]
     local = datetime.fromisoformat(row["start"]).astimezone(TZ)
-    return {"type": "tt_added", "title": "TT · doplnený zápas",
+    return {"type": kind, "title": title,
             "body": f"{local:%H:%M} · {row['players'][0]} – {row['players'][1]}",
-            "url": "/#tt", "tag": "blinq-tt-" + match_key(day, row)[:24]}
+            "url": url, "tag": f"blinq-{sport}-" + match_key(day, row)[:24]}
 
 
-def drain(table, board, *, now, recipients, recheck, send, clock=None):
+def drain(table, board, *, now, recipients, recheck, send, clock=None, sport=PARTITION):
     clock = clock or (lambda: datetime.now(timezone.utc))
     day, rows = board.get("day"), due(board, now)
     if day != betting_day(now).isoformat() or not rows:
@@ -48,7 +52,7 @@ def drain(table, board, *, now, recipients, recheck, send, clock=None):
     access = {}
     for device in list(recipients()):
         endpoint, consented = device.get("RowKey"), _utc(device.get("updated_at"))
-        if (device.get("PartitionKey") != PARTITION or not isinstance(endpoint, str)
+        if (device.get("PartitionKey") != sport or not isinstance(endpoint, str)
                 or not HEX_DIGEST.fullmatch(endpoint) or not consented):
             continue
         for row in rows:
@@ -58,7 +62,7 @@ def drain(table, board, *, now, recipients, recheck, send, clock=None):
             # Only matches added after this device opted in.
             if consented > datetime.fromisoformat(row["observed"]) or remaining <= 60:
                 continue
-            claim = {"PartitionKey": "tt-" + day,
+            claim = {"PartitionKey": f"{sport}-{day}",
                      "RowKey": sha256((match_key(day, row) + endpoint).encode()).hexdigest(),
                      "state": "dispatching", "claimed_at": clock().isoformat()}
             if _get(table, claim["PartitionKey"], claim["RowKey"]) is not None:
@@ -71,7 +75,7 @@ def drain(table, board, *, now, recipients, recheck, send, clock=None):
                 continue
             counts["attempts"] += 1
             try:
-                send(access[endpoint], payload(day, row), min(3600, remaining))
+                send(access[endpoint], payload(day, row, sport), min(3600, remaining))
             except Exception as exc:
                 counts["ambiguous"] += 1
                 _record_result(table, claim, "ambiguous")
