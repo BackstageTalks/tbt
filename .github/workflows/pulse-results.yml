@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pulse-results
+  group: pulse-results-${{ inputs.feed }}  # a long results reading must not hold up the half-hourly prices
   cancel-in-progress: false
 jobs:
   collect:

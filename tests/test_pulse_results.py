@@ -171,3 +171,20 @@ def test_only_changed_prices_are_stored_again():
     assert once(store, price(1, 1.5, "b"), price(2, 2.1, "b")) == (["2"], ["1"])
     assert once(store, {**price(1, 1.5, "c"), "startTime": "2026-12-02T10:00:00Z"}) == (["1"], [])
     assert set(store.data["prices"]["ps3838"]) == {"1"}
+
+
+def test_feeds_run_side_by_side_and_count_each_other(monkeypatch):
+    import sys
+    import types
+    text = (pr.__file__.replace("scripts/pulse_results.py", ".github/workflows/pulse-results.yml"))
+    assert "group: pulse-results-${{ inputs.feed }}" in open(text, encoding="utf-8").read()
+    used = {"pulse-sk": 5, "pulse-results": 7, "pulse-prices": 11}
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    state = lambda name: types.SimpleNamespace(name=name, data={"usage": {pr.KEY: {month: used[name]}} if name == "pulse-sk" else {month: used[name]}})  # noqa: E731
+    monkeypatch.setitem(sys.modules, "tennis_state", types.SimpleNamespace(State=state))
+    seen = []
+    monkeypatch.setattr(pr, "collect", lambda s, now, books, feed, pages, other: seen.append((s.name, other)) or {"status": "ok"})
+    for feed in ("results", "events"):
+        monkeypatch.setattr(sys, "argv", ["x", "--feed", feed])
+        pr.main()
+    assert seen == [("pulse-results", 16), ("pulse-prices", 12)]
