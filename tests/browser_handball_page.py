@@ -72,7 +72,7 @@ def main():
             assert [page.locator('.tt-detail.is-' + k).count() for k in ('win', 'loss', 'pending')] == [1, 1, 2]  # a draw loses
             assert 'ešte nevypísaný' in page.locator('[data-hb-rank="3"]').inner_text()
             kpi = page.locator('#dashboardKpis').inner_text()
-            assert page.locator('#dashboardKpis .dashboard-kpi').count() == 3 and '79.0%' in kpi and '62' in kpi and ' – ' not in kpi, kpi
+            assert page.locator('#dashboardKpis .dashboard-kpi').count() == 4 and '79.0%' in kpi and '62' in kpi and ' – ' not in kpi, kpi
             shot('offer')
             page.locator('[data-hb-rank="1"] [data-tt-detail]').click()
             text = page.locator('#ttPopover').inner_text()
@@ -112,6 +112,21 @@ def main():
             page.evaluate("document.querySelector('.reference-navigation [data-route=predictions]').click()")
             assert page.locator('#dailyHub .daily-title-group h2').inner_text() != 'Hádzaná' and page.locator('.tt-results-link').count() == 0
 
+            # Empty days: tennis, TT and handball have the same boxes in the same places, and one icon is lit.
+            page.evaluate("""()=>{const t=Date.now()+120000;Date.now=()=>t;const none=async()=>({day:'2026-01-01',total:0,items:[],winners:[],cards:{}});
+              BlinqAuth.ttBoard=none;BlinqAuth.handballBoard=none;}""")
+            boxes = {}
+            for sport, link in dict(hb='#hbNavLink', tt='#ttNavLink', tennis='.reference-navigation [data-route=predictions]').items():
+                page.evaluate("s=>document.querySelector(s).click()", link)
+                page.wait_for_timeout(150)
+                boxes[sport] = page.evaluate("[...document.querySelectorAll('#dashboardKpis,.dashboard-kpi,#dailyHub,.daily-tabs-row,#dailyHubHead')].map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y+scrollY,r.width,n.id==='dailyHub'?0:r.height].map(Math.round)})")
+                lit = page.locator('.reference-topbar :is(.nav-icon-link,.tt-notify-button).active').evaluate_all("n=>n.filter(x=>x.offsetWidth).map(x=>x.id||x.dataset.route)")
+                desktop, phone = dict(tennis=['predictions'], tt=['ttNavLink'], hb=['hbNavLink']), dict(tennis=[], tt=['ttNotifyButton'], hb=['hbNotifyButton'])
+                assert lit == (desktop if width > 900 else phone)[sport] or width < 375, (width, sport, lit)
+                assert page.locator('#mobileTabs .active').count() == (sport == 'tennis'), (width, sport)
+                shot('same-' + sport)
+            assert boxes['tennis'] == boxes['tt'] == boxes['hb'], (width, boxes)
+
             # A level without access has the padlock and stays where it is.
             page.evaluate(HUB, {"enabled": True, "access": {"elite": False, "legend": True}})
             assert page.locator('#hbNavLink').evaluate("n=>n.classList.contains('is-tt-locked')&&n.dataset.upgradePlan") == 'legend'
@@ -138,7 +153,8 @@ def main():
                 page.locator('[data-admin-hb=label][data-admin-hb-card=goals]').blur()
                 shot('admin', True)
                 page.evaluate(ADMIN, ['hbkpi', 'elite'])
-                page.locator('[data-admin-hb=kpi-fourth]').check()
+                assert page.locator('[data-admin-hb=kpi-fourth]').is_checked()
+                page.locator('[data-admin-hb=kpi-fourth]').uncheck()
                 page.locator('[data-admin-hb=kpi-period][data-admin-hb-index="1"]').select_option('7')
                 shot('admin-kpi', True)
                 page.evaluate(ADMIN, ['layout', 'elite'])
@@ -151,7 +167,7 @@ def main():
                 validate_cards(hub)
                 ui = {"dashboard": {"handball_hub": hub}}
                 assert [card_rule(ui, 'winner', p) for p in ('rookie', 'pro', 'elite')] == [1, 'all', 'locked'], hub
-                assert hub['history'] == {'elite': '7d'} and hub['fourth_card'] is True and hub['tabs']['goals']['label'] == 'SÚČET', hub
+                assert hub['history'] == {'elite': '7d'} and hub['fourth_card'] is False and hub['tabs']['goals']['label'] == 'SÚČET', hub
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
                 page.close()
             assert not errors, errors

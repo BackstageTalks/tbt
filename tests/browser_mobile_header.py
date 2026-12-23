@@ -53,7 +53,7 @@ def main():
                     assert page.locator('.header-top > .brand img.brand-source-logo').get_attribute('src') == '/assets/blinq_logo.svg'
                     assert page.locator('#mobileTabs').is_visible(), width
                     labels = page.locator('#mobileTabs').inner_text()
-                    assert all(label in labels for label in ('Predikcie', 'Výsledky', 'Viac')), (width, labels)
+                    assert all(label in labels for label in ('Tenis', 'Výsledky', 'Viac')), (width, labels)
                     assert page.locator('#mobileTabs #bqm-more').is_visible(), width
                     for control in ('#insightShortcut', '#topUpgradeButton', '#insightBell', '#profileButton'):
                         node = page.locator(control)

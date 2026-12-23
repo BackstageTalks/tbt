@@ -92,17 +92,37 @@ def check_admin(browser, width):
       delete s.ui.dashboard.mobile_panel;s.route='admin';s.adminTab='panel';document.body.classList.add('blinq-admin');
       const host=document.querySelector('#routePanel');host.hidden=false;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}""")
     rows = page.locator('[data-admin-panel-row]')
-    assert rows.evaluate_all("n=>n.map(x=>x.dataset.adminPanelRow)") == ['expired', 'rookie', 'pro', 'elite', 'legend', 'goat']
+    icons = lambda: page.locator('[data-admin-panel-icon]').evaluate_all("n=>n.map(x=>x.dataset.adminPanelIcon+(x.querySelector('.admin-panel-padlock')?'*':''))")
+
+    def level(plan):
+        page.locator(f'[data-admin-plan-chip={plan}]').click()
+        assert rows.evaluate_all("n=>n.map(x=>x.dataset.adminPanelRow)") == [plan]
+
+    # The preview follows the access rules of the real header; * is an icon with a padlock.
+    page.evaluate("""()=>{const u=countTest.state.ui;u.notifications={enabled:true,live_min_level:'legend'};
+      u.dashboard.tt_hub={...u.dashboard.tt_hub,access:{rookie:false}};u.dashboard.handball_hub={...u.dashboard.handball_hub,enabled:false};}""")
+    for plan, expected in dict(expired=['upgrade', 'tt*'], rookie=['live*', 'upgrade', 'tt*', 'info'], pro=['live*', 'upgrade', 'tt', 'info'],
+                               legend=['live', 'upgrade', 'tt', 'info'], goat=['live', 'tt', 'info']).items():
+        level(plan)
+        assert icons() == expected, (plan, icons())
+    page.evaluate("countTest.state.ui.dashboard.handball_hub.enabled=true")
     cell = lambda plan, kind, icon: page.locator(f'[data-admin-panel={kind}][data-admin-panel-id={icon}][data-admin-panel-plan={plan}]')
     for plan in ('expired', 'rookie'):
+        level(plan)
         for kind in ('show', 'lock'):
             assert cell(plan, kind, 'upgrade').is_disabled() and cell(plan, kind, 'upgrade').is_checked()
+    level('elite')
+    assert icons() == ['live*', 'upgrade', 'tt', 'hb', 'info'], icons()
     cell('elite', 'show', 'live').uncheck()
     cell('elite', 'lock', 'live').check()
     cell('elite', 'left', 'tt').click()
     assert cell('elite', 'right', 'info').is_disabled()
     assert page.evaluate("countTest.state.ui.dashboard.mobile_panel") == {
         'elite': {'order': ['live', 'tt', 'upgrade', 'hb', 'info'], 'hidden': ['live'], 'locked': ['live']}}
+    assert icons() == ['tt', 'upgrade', 'hb', 'info'], icons()
+    if os.getenv('BLINQ_SHOTS'):
+        page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/admin-elite-{width}.png", full_page=True)
+    level('rookie')
     cell('rookie', 'show', 'info').uncheck()
     from tbt.services.admin_storage import validate_mobile_panel
     validate_mobile_panel(page.evaluate("countTest.state.ui.dashboard.mobile_panel"))

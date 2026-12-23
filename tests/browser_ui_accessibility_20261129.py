@@ -78,9 +78,9 @@ def check_login(page, width, height, locale):
 
 def check_menu(page, width, locale):
     labels = {
-        "sk": ("Domov", "Predikcie", "Môj účet", "Jazyk", "Zavrieť menu", "Viac", "← Môj účet"),
-        "cz": ("Domů", "Predikce", "Můj účet", "Jazyk", "Zavřít menu", "Více", "← Můj účet"),
-        "en": ("Home", "Predictions", "My account", "Language", "Close menu", "More", "← My account"),
+        "sk": ("Domov", "Tenis", "Môj účet", "Jazyk", "Zavrieť menu", "Viac", "← Môj účet"),
+        "cz": ("Domů", "Tenis", "Můj účet", "Jazyk", "Zavřít menu", "Více", "← Můj účet"),
+        "en": ("Home", "Tennis", "My account", "Language", "Close menu", "More", "← My account"),
     }[locale]
     home, predictions, account, language, close, more, back = labels
     page.evaluate("""() => {

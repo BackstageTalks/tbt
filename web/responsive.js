@@ -9,10 +9,10 @@
   const uiText=(en,sk,cz)=>isSk()?sk:isCz()?cz:en;
 
 
-  function routeChanged(route, focus) {
+  function routeChanged(route, focus, tab = route) {
     document.body.dataset.currentRoute = route;
     document.querySelectorAll('.mobile-tabs a').forEach(link => {
-      const active = link.dataset.route === route;
+      const active = link.dataset.route === tab;
       link.classList.toggle('active', active);
       if (active) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
