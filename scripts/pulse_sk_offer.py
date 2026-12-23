@@ -11,7 +11,9 @@ import gzip
 import json
 import math
 import os
+import re
 import time
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -53,21 +55,56 @@ SECTIONS = {
     "gemy": {"TOTAL_GAMES", "GAME_HANDICAP", "HOME_OVER_UNDER", "AWAY_OVER_UNDER"},
     "vitaz": {"MATCH_RESULT"},
 }
+DOUBLES = "stvorhra"  # winner prices of pairs
+
+
+def _words(value):
+    """Lower-case words without accents."""
+    plain = unicodedata.normalize("NFKD", str(value or "").casefold())
+    return re.findall(r"[a-z0-9]+", "".join(c for c in plain if not unicodedata.combining(c)))
+
+
+DF_NAME = re.compile(r"\b(dvojchyb\w*|double ?faults?)\b")
+DF_OTHER = re.compile(r"\b(sets?|set[uy]|gemy?|gemov|gam\w*|games?|tie ?break\w*|aces?|esa?|handicap|first|prv\w+|odd|even|(ne)?parny)\b")
+DF_MOST = re.compile(r"\b(most|more|viac|vice)\b")
+
+
+def markets_of(event):
+    """The markets of a match. PulseScore files double faults of some bookmakers under OTHER; their name decides.
+
+    A player's total needs exactly one of the two players in the name. Anything unclear becomes a match total,
+    which is archived but never priced.
+    """
+    out = []
+    for market in event.get("markets") or []:
+        if market.get("canonicalMarket") == "OTHER" and market.get("period") == "FULL_TIME":
+            label = _words(f"{market.get('rawName')} {(market.get('moreInfo') or {}).get('subMarket') or ''}")
+            text = " ".join(label)
+            sides = [{word for word in _words(event.get(side)) if len(word) > 2} for side in ("home", "away")]
+            named = [bool((own - other) & set(label)) for own, other in (sides, sides[::-1])]
+            rest = " ".join(word for word in label if word not in sides[0] | sides[1])
+            if DF_NAME.search(text) and not DF_OTHER.search(rest):
+                kind = ("MOST" if DF_MOST.search(rest) else "HOME" if named == [True, False]
+                        else "AWAY" if named == [False, True] else "TOTAL")
+                market = {**market, "canonicalMarket": f"{kind}_DOUBLE_FAULTS"}
+        out.append(market)
+    return out
 
 
 def sections(book, events, captured):
-    """{section: [match with its open prices]} of upcoming singles. Research data, not read by the model."""
-    out = {name: [] for name in SECTIONS}
+    """{section: [match with its open prices]} of upcoming matches; doubles have their own section. Not read by the model."""
+    out = {name: [] for name in (*SECTIONS, DOUBLES)}
     for event in events:
         start = _clock(event.get("startTime"))
         names = [str(event.get(side) or "").strip() for side in ("home", "away")]
         if (not start or start <= captured or event.get("live") is True or not event.get("eventId")
-                or not all(names) or any("/" in name for name in names)):
+                or not all(names)):
             continue
-        for section, keys in SECTIONS.items():
+        doubles, markets = any("/" in name for name in names), markets_of(event)
+        for section, keys in ({DOUBLES: SECTIONS["vitaz"]} if doubles else SECTIONS).items():
             prices = [[market["canonicalMarket"], market.get("period"), choice.get("canonicalOutcome"),
                        _number(choice.get("line")), choice.get("rawName"), odds]
-                      for market in event.get("markets") or []
+                      for market in markets
                       if market.get("canonicalMarket") in keys and market.get("isActive") is True
                       and market.get("suspended") is not True
                       for choice in market.get("selections") or []
@@ -138,22 +175,24 @@ def total_lines(event, slots):
 
 
 def compact(book, events, captured):
-    """Upcoming singles with any line a model can take."""
+    """Upcoming singles with any line a model can take, and doubles with a winner price."""
     kept = []
     for event in events:
         start, updated = _clock(event.get("startTime")), _clock(event.get("updatedAt"))
         names = [str(event.get(side) or "").strip() for side in ("home", "away")]
         if (not start or start <= captured or not updated or captured - updated > timedelta(hours=1)
-                or event.get("live") is True or not event.get("eventId") or not all(names)
-                or any("/" in name for name in names)):
+                or event.get("live") is True or not event.get("eventId") or not all(names)):
             continue
-        offered = {"lines": ace_lines(event), "most": most_aces(event), "winner": match_winner(event),
+        doubles = any("/" in name for name in names)
+        event = {**event, "markets": markets_of(event)}
+        offered = {"winner": match_winner(event)} if doubles else {"lines": ace_lines(event), "most": most_aces(event), "winner": match_winner(event),
                    "double_faults": total_lines(event, {"HOME_DOUBLE_FAULTS": 0, "AWAY_DOUBLE_FAULTS": 1}),
                    "games": total_lines(event, {"TOTAL_GAMES": None}), "sets": total_lines(event, {"TOTAL_SETS": None})}
         offered = {name: value for name, value in offered.items() if value}
         if offered:
             kept.append({"book": book, "event_id": str(event["eventId"]), "players": names,
-                         "scheduled_at": start.isoformat(), "captured_at": captured.isoformat(), **offered})
+                         "scheduled_at": start.isoformat(), "captured_at": captured.isoformat(),
+                         **({"doubles": True} if doubles else {}), **offered})
     return kept
 
 
@@ -244,7 +283,7 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
                 waiting.remove(book)
             elif page == PAGES:
                 status[book] = "page_cap"
-    offer, report, markets = [], {}, {name: [] for name in SECTIONS}
+    offer, report, markets = [], {}, {name: [] for name in (*SECTIONS, DOUBLES)}
     for book in READ:
         rows = compact(book, events[book], now)
         offer += rows
@@ -289,12 +328,51 @@ def load_offer(state, now):
             and (_clock(event.get("scheduled_at")) or now) > now]
 
 
+def _same_member(book, player):
+    """Surname plus whatever else the bookmaker prints: `Gomez J`, `J.Gomez`, `Mad.Brooks` or only `Gomez`."""
+    printed, full = _words(book), _words(player)
+    if len(full) < 2 or full[-1] not in printed:
+        return False
+    printed.remove(full[-1])
+    given = full[:-1]
+    for word in sorted(printed, key=len, reverse=True):
+        found = next((name for name in given if name.startswith(word)), None)
+        if found is None:
+            return False
+        given.remove(found)
+    return True
+
+
+def _same_pair(book, side):
+    printed = str(book).split("/")
+    members = [str(member.get("name") or "") for member in side.get("members") or []]
+    if len(printed) != 2 or len(members) != 2:
+        return False
+    return any(_same_member(printed[0], a) and _same_member(printed[1], b) for a, b in (members, members[::-1]))
+
+
+def event_identity(event, row):
+    """{book slot: model slot} or None. Doubles need all four players; they never meet a singles match."""
+    from propline_evening_quotes import _event_identity
+    doubles = row.get("prediction_family") == "doubles"
+    if doubles != bool(event.get("doubles")):
+        return None
+    if not doubles:
+        return _event_identity(event, row)
+    start, other = _clock(event.get("scheduled_at")), _clock(row.get("scheduled_at"))
+    if not start or not other or abs(start - other) > timedelta(minutes=30):
+        return None
+    sides = [row.get(side) or {} for side in ("player1", "player2")]
+    orders = [{0: a, 1: b} for a, b in ((0, 1), (1, 0))
+              if _same_pair(event["players"][0], sides[a]) and _same_pair(event["players"][1], sides[b])]
+    return orders[0] if len(orders) == 1 else None
+
+
 def match_events(offer, predictions):
     """{event_id: [(book event, {book slot: model slot})]}: both names, start within 30 minutes, one to one."""
-    from propline_evening_quotes import _event_identity
     linked = defaultdict(list)
     for event in offer:
-        hits = [(row, order) for row in predictions if (order := _event_identity(event, row)) is not None]
+        hits = [(row, order) for row in predictions if (order := event_identity(event, row)) is not None]
         if len(hits) == 1:
             linked[str(hits[0][0].get("event_id"))].append((event, hits[0][1]))
     return {key: rows for key, rows in linked.items()
@@ -571,7 +649,7 @@ def mark_books(feed, prior, offer, now):
     for section in MARKED:
         for row in (prior or {}).get(section) or []:
             seen.setdefault(_mark_key(row), set()).update(row.get("sk_books") or [])
-    events = [event for event in offer.get("events") or [] if event.get("book") in MARKS
+    events = [event for event in offer.get("events") or [] if event.get("book") in MARKS and not event.get("doubles")
               and (captured := _clock(event.get("captured_at"))) and timedelta(0) <= now - captured <= timedelta(hours=24)]
     unique = {str(row.get("event_id")): row for section in MARKED for row in feed.get(section) or []}
     links, counts = _mark_links(events, list(unique.values())), dict.fromkeys(MARKS.values(), 0)

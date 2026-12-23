@@ -2774,6 +2774,18 @@ def main():
                 candidate_min_probability=0.55, candidate_min_data_depth=0.35,
                 candidate_min_surface_matches=2, prefetched_at={},
             )
+        # Stored Slovak winner prices fill only doubles both providers left unpriced; no provider call.
+        if args.doubles_odds_max_events and doubles_predictions:
+            try:
+                from pulse_sk_offer import attach_winners, load_offer
+                from tennis_state import State
+                doubles_now = datetime.now(timezone.utc)
+                doubles_predictions, sk_doubles = attach_winners(
+                    doubles_predictions, load_offer(State("pulse-sk"), doubles_now),
+                    doubles_odds_report.get("betting_day"), doubles_now)
+            except Exception as exc:
+                sk_doubles = {"status": "unavailable:" + type(exc).__name__}
+            print(json.dumps({"sk_doubles_offer": sk_doubles}), flush=True)
         doubles_picks, doubles_selection_report = select_doubles_picks(doubles_predictions)
         doubles_report = {
             "history": doubles_history_state,

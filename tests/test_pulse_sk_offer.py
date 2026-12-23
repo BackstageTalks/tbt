@@ -110,7 +110,7 @@ def test_collector_books_calls_before_reading():
     result = sk.collect(store, NOW, get, pause=lambda _: None, key="paid")
     assert result["calls"] == result["used_this_month"] == 7 and store.data["usage"] == {"PULSE_PRO": {"2026-11": 7}}
     assert result["books"]["tipsport"]["status"] == "HTTP_400" and result["books"]["nike-sk"]["lines"] == 1
-    assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
+    assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0, "stvorhra": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
     assert sk.load_offer(store, NOW + timedelta(hours=9)) == [] == sk.load_offer(Store(), NOW)
@@ -160,7 +160,7 @@ def test_each_section_gets_its_open_markets_from_the_same_response():
     closed = market("TOTAL_SETS", line=2.5, isActive=False)
     found = sk.sections("tipsport", [event(market("TOTAL_GAMES", line=21.5), market("AWAY_DOUBLE_FAULTS", line=3.5), closed),
                                      event(market("TOTAL_GAMES"), home="A/B")], NOW)
-    assert {name: len(rows) for name, rows in found.items()} == {"esa": 0, "dvojchyby": 1, "sety": 0, "gemy": 1, "vitaz": 0}
+    assert {name: len(rows) for name, rows in found.items()} == {"esa": 0, "dvojchyby": 1, "sety": 0, "gemy": 1, "vitaz": 0, "stvorhra": 0}
     assert found["gemy"][0]["prices"][0] == ["TOTAL_GAMES", "FULL_TIME", "OVER", 21.5, None, 1.85]
 
 
@@ -309,3 +309,51 @@ def test_a_rate_limit_stops_one_book_and_keeps_it_under_its_own_time():
         offer_now = sk.load_offer(store, NOW)
         assert [(row["book"], row["captured_at"]) for row in offer_now] == [(failing, (NOW - age).isoformat())]
         assert sk.load_offer(store, NOW + timedelta(hours=6, minutes=1)) == []
+
+
+def test_double_faults_under_other_are_recognised_by_name():
+    def kind(name, **extra):
+        return sk.markets_of(event(market("OTHER", line=2.5, rawName=name, **extra)))[0]["canonicalMarket"]
+    assert kind("Zverev A. Total Double Faults") == kind("Počet dvojchýb Zverev") == "HOME_DOUBLE_FAULTS"
+    assert kind("Double Fault Totals", moreInfo={"subMarket": "Ben Shelton"}) == "AWAY_DOUBLE_FAULTS"
+    assert kind("Počet dvojchyb v zápasu") == kind("Dvojchyby Zverev - Shelton") == "TOTAL_DOUBLE_FAULTS"
+    assert kind("Viac dvojchýb") == "MOST_DOUBLE_FAULTS"
+    for other in ("Počet vyhraných setů v zápasu — Zverev", "1. set: dvojchyby Zverev", "Zverev esá a dvojchyby", "Handicap dvojchýb"):
+        assert kind(other) == "OTHER"
+    assert kind("Dvojchyby Zverev", period="FIRST_SET") == "OTHER"
+    row = offer(event(market("OTHER", line=2.5, rawName="Dvojchyby Zverev")))[0]
+    assert row["double_faults"] == [{"player": 0, "line": 2.5, "market_id": "m1", "over": 1.85, "under": 1.9}]
+    assert "double_faults" not in (offer(event(market("OTHER", line=2.5, rawName="Dvojchyby spolu"), two_way()))[0])
+
+
+def pair(name, ident, *members):
+    return {"id": ident, "name": name, "probability": .66 if ident == "1" else .34,
+            "members": [{"id": member, "name": member} for member in members]}
+
+
+def doubles_row(**extra):
+    return {**model(), "prediction_family": "doubles", "winner_id": "1", "market": None,
+            "player1": pair("Gomez J / Perez B", "1", "Juan Sebastian Gomez", "Boris Perez"),
+            "player2": pair("Dickerson R / Osorio J", "2", "Rob Dickerson", "Juan Sebastian Osorio"), **extra}
+
+
+def test_doubles_get_a_slovak_winner_price_and_never_meet_singles():
+    for home, away in (("J.S.Gomez/B.Perez", "Dickerson/J.S.Osorio"), ("Gomez J.S. / Perez B.", "Osorio J.S. / Dickerson R.")):
+        books = offer(event(two_way(), market(), home=home, away=away))
+        assert books[0]["doubles"] and "lines" not in books[0]
+        (out,), stats = sk.attach_winners([doubles_row()], books, "2026-11-30", NOW)
+        assert stats == {"matched_events": 1, "attached": 1}
+        assert (out["betting"]["odds"], out["betting"]["selection_id"], out["betting"]["odds_bookmaker"]) == (1.5, "1", "Niké")
+        assert sk.match_events(books, [model()]) == {}
+    swapped = offer(event(two_way(), home="Dickerson/Osorio", away="Gomez/Perez"))
+    assert sk.attach_winners([doubles_row()], swapped, "2026-11-30", NOW)[0][0]["betting"]["odds"] == 2.6
+    for home, away in (("Gomez/Perez", "Dickerson/Novak"), ("Gomez K./Perez B.", "Dickerson/Osorio"), ("Gomez/Dickerson", "Perez/Osorio")):
+        assert sk.match_events(offer(event(two_way(), home=home, away=away)), [doubles_row()]) == {}
+    assert sk.match_events(offer(event(two_way())), [doubles_row()]) == {}
+    found = sk.sections("tipsport", [event(two_way(), home="A/B", away="C/D")], NOW)
+    assert {name for name, rows in found.items() if rows} == {"stvorhra"}
+
+
+def test_pipeline_prices_doubles_before_their_selection():
+    text = (Path(__file__).resolve().parents[1] / "scripts/pipeline.py").read_text(encoding="utf-8")
+    assert text.index('"sk_doubles_offer"') < text.index("= select_doubles_picks(")
