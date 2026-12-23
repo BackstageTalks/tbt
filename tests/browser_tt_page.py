@@ -19,11 +19,12 @@ DATA = """() => {
   const day=countTest.bratislavaBettingDayKey(Date.now(),6),base=Date.parse(day+'T10:00:00Z');
   const row=(i,o={})=>({players:['Adam Novák '+i,'Karol Malý'],side:i%2,rank:i+1,start:new Date(base+i*600000).toISOString(),
     observed:new Date(Date.now()-600000).toISOString(),book:'Niké SK',price:1.8,probability:.68,score:null,...o});
-  const today=[row(0,{score:[3,1]}),row(1,{score:[3,0]}),row(2),row(3,{added:true}),
+  const soon=new Date(Date.now()+600000).toISOString();
+  const today=[row(0,{score:[3,1]}),row(1,{score:[3,0]}),row(2,{start:soon}),row(3,{added:true}),
     row(4,{added:true,book:'Fortuna SK',price:1.75,books:[{book:'Fortuna SK',price:1.7},{book:'Niké SK',price:1.8},{book:'Tipsport',price:1.75}]})];
   const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],side:0,score:i%2?[3,2]:[1,3],start:new Date(base-(3+i%20)*86400000).toISOString()}));
   const winner=(i,o={})=>{const {price,book,added,...p}=row(i,{books:[],probability:.86,...o});return p;};
-  const winners=[winner(0,{score:[3,1],books:[{book:'Niké SK',price:1.12}]}),winner(1,{score:[3,0]}),winner(2),winner(7,{rank:4,books:[{book:'Niké SK',price:1.1},{book:'Tipsport',price:1.2}]})];
+  const winners=[winner(0,{score:[3,1],books:[{book:'Niké SK',price:1.12}]}),winner(1,{score:[3,0]}),winner(2,{start:soon}),winner(7,{rank:4,books:[{book:'Niké SK',price:1.1},{book:'Tipsport',price:1.2}]})];
   BlinqAuth.ttBoard=async()=>({day,items:today,winners});
   BlinqAuth.ttResults=async()=>({day,hours:null,winners,items:[row(6,{players:['Nočný','Zápas'],start:new Date(base+16*3600000).toISOString()}),...today,...old,row(9,{players:['Zrušený','X'],excluded:true})]});}"""
 
@@ -106,6 +107,13 @@ def main():
             page.locator('[data-tt-view=winner]').evaluate('n=>n.click()')
             assert page.locator('[data-tt-rank]').count() == 4
             assert [page.locator(f'[data-tt-rank="{n}"] .hub-number-stack strong').inner_text().strip() for n in (1, 2, 4)] == ['1.12', '—', '~1.15']
+            # No price before the start is explained; a finished match keeps the dash.
+            empty = page.locator('[data-tt-rank="3"] .tt-no-price')
+            assert empty.inner_text() == 'ešte nevypísaný'
+            assert empty.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.width>0&&a.left>=b.left-1&&a.right<=b.right+1&&a.top>=b.top-1&&a.bottom<=b.bottom+1}"), width
+            page.locator('[data-tt-rank="3"] [data-tt-detail]').click()
+            assert 'ešte nevypísaný' in page.locator('#ttPopover').inner_text()
+            page.keyboard.press('Escape')
             shot('winner')
             button = page.locator('[data-tt-rank="1"] [data-tt-detail]')
             button.scroll_into_view_if_needed()
