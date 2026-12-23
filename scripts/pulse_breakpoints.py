@@ -69,16 +69,31 @@ def same_score(row, stats, sides):
             and stats.get("total_games") == sum(home) + sum(away))
 
 
+def evidence(stats, side, other):
+    """Every stored form of one conversion rate: legacy alias, exact counts and the opponent's saved points."""
+    get = stats.get
+    known = [get(f"p{side}_break_points_won"), get(f"p{side}_{RETURN}")]
+    if (saved := get(f"p{other}_{SERVE}")) is not None:
+        known.append(1 - saved)
+    if total := get(f"p{side}_{RETURN}_total_n"):
+        known.append(get(f"p{side}_{COUNT}") / total)
+    if (total := get(f"p{other}_{SERVE}_total_n")) and (saved := get(f"p{other}_{SERVE}_won_n")) is not None:
+        known.append(1 - saved / total)
+    return [value for value in known if value is not None]
+
+
 def additions(rates, stats, sides):
     """NULL-only values of one match. Zero is never used: it can also mean that there was no break point."""
     new = {}
     for rate, side, other in zip(rates, sides, reversed(sides)):
         won, faced = f"p{side}_{RETURN}", f"p{other}_{SERVE}"
-        if not rate or not (stats.get(f"p{side}_{COUNT}") or 0) > 0:
+        converted = stats.get(f"p{side}_{COUNT}") or 0
+        if not rate or not converted > 0:
             continue
-        # Conversion of one player and break points saved by the other are one fact: never add a contradiction.
-        if any(known is not None and abs(known - value) > ROUNDED
-               for known, value in ((stats.get(won), rate), (stats.get(faced), 1 - rate))):
+        # The stored number of breaks must give this rate for some whole number of break points.
+        if abs(converted / max(converted, round(converted / rate)) - rate) > ROUNDED:
+            continue
+        if any(abs(known - rate) > ROUNDED for known in evidence(stats, side, other)):
             continue
         new.update({field: round(value, 2) for field, value in ((won, rate), (faced, 1 - rate))
                     if stats.get(field) is None})

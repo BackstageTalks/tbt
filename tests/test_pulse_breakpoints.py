@@ -60,6 +60,14 @@ def test_existing_values_stay_and_a_contradiction_adds_nothing():
     assert staged(event(), match(p2_break_point_serve_win=.8, **both)) == []
 
 
+@pytest.mark.parametrize("extra", [
+    {"p1_break_points_won": .3}, {"p1_break_point_return_win_total_n": 10},
+    {"p2_break_point_serve_win_total_n": 10, "p2_break_point_serve_win_won_n": 7},
+    {"p1_return_break_points_converted_count": 5}])  # 5 breaks can not give 43 %
+def test_other_stored_break_point_evidence_must_agree(extra):
+    assert set(staged(event(), match(**extra))[0]["stats"]) == {"p2_break_point_return_win", "p1_break_point_serve_win"}
+
+
 @pytest.mark.parametrize("row", [
     event(home="Other Man"), event(home="A/B"), event(pct=(None, 25)), event(pct=(101, 25)),
     event(sets=((6, 7), (3, 5))), event(sets=((6,), (4,))), event(sets=((6, 7, 1), (4, 5, 0)))])
