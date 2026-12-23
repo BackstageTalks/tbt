@@ -5745,7 +5745,7 @@ def internal_tennis_raw_cache(req):
         return response({"error": "private_cache_unavailable"}, 503)
 
 
-def _notify_added_tt(board):
+def _notify_added_tt(board, sport="tt", rule_of=None):
     """Best effort: a push problem must never block the published board."""
     from tbt.services import tt_push
     try:
@@ -5758,7 +5758,7 @@ def _notify_added_tt(board):
 
         def recheck(row):
             from tbt.services.auth import firebase_get_user
-            current = _get_subscription_row(prefs, tt_push.PARTITION, row["RowKey"])
+            current = _get_subscription_row(prefs, sport, row["RowKey"])
             if not current or dict(current) != dict(row):
                 return None
             user = firebase_get_user(settings, current["user_id"])
@@ -5768,18 +5768,21 @@ def _notify_added_tt(board):
             account = public_account(user, cfg=settings, profile=_profile_for(user, required=True))
             if str(account.get("status")).lower() not in ("active", "lifetime"):
                 return None
-            if card_rule(ui, "daily", effective_plan(account)) in ("hidden", "locked", 0):
+            if rule_of:
+                if not rule_of(ui, effective_plan(account)):
+                    return None
+            elif card_rule(ui, "daily", effective_plan(account)) in ("hidden", "locked", 0):
                 return None
             return _clean_subscription(_subscription_from_row(current))
 
         result = tt_push.drain(
             _reminder_table(offer_push.TABLE), board, now=datetime.now(timezone.utc),
-            recipients=lambda: prefs.query_entities(query_filter="PartitionKey eq 'tt'"),
-            recheck=recheck, send=offer_push.transport)
+            recipients=lambda: prefs.query_entities(query_filter=f"PartitionKey eq '{sport}'"),
+            recheck=recheck, send=offer_push.transport, sport=sport)
         if result["attempts"]:
-            logging.info("TT added notices: %s", result)
+            logging.info("Added notices %s: %s", sport, result)
     except Exception:
-        logging.warning("TT added notices unavailable", exc_info=False)
+        logging.warning("Added notices unavailable: %s", sport, exc_info=False)
 
 
 @app.route(route="v1/tt-board", methods=["GET","POST"])
@@ -5825,3 +5828,47 @@ def tt_board(req):
     except Exception:
         logging.warning("TT board unavailable")
         return response({"error":"tt_unavailable"},503)
+
+
+@app.route(route="v1/handball-board", methods=["GET", "POST"])
+def handball_board(req):
+    from tbt.services.handball_board import publisher
+    from tbt.services import handball_board as hb
+    try:
+        if req.method == "POST":
+            token = req.headers.get("X-HBT-Identity", "")
+            if not token or len(token) > 10000:
+                return response({"error": "invalid_request"}, 403)
+            try:
+                allowed = publisher(token)
+            except Exception:
+                allowed = False
+            if not allowed:
+                return response({"error": "forbidden"}, 403)
+            if len(req.get_body()) > 12000000:
+                return response({"error": "invalid_request"}, 413)
+            stored = hb.snapshot(req.get_json())
+            # A notice goes only to members who can open at least one card.
+            _notify_added_tt(hb.added_board(stored, datetime.now(timezone.utc)), "hb", lambda ui, plan: any(
+                hb.card_rule(ui, card, plan) not in ("hidden", "locked", 0) for card in stored["cards"]))
+            return response(stored)
+        user = _verified_user(req)
+        if not user:
+            return response({"error": "unauthorized"}, 401)
+        if not user.get("email_verified") or is_suspended(user):
+            return response({"error": "forbidden"}, 403)
+        account = public_account(user, cfg=settings, profile=_profile_for(user))
+        if str(account.get("status")).lower() not in ("active", "lifetime"):
+            return response({"cards": {}})
+        from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
+        plan, ui, now = effective_plan(account), load_runtime_ui_config(), datetime.now(timezone.utc)
+        rules = {card: hb.card_rule(ui, card, plan) for card in hb.CARDS}
+        if (req.params or {}).get("results") == "1":
+            hours = hb.history_hours(ui, plan, _results_history_hours(ui, plan))
+            if not _results_access_allowed(ui, plan) or hours == 0 or rules["results"] != "all":
+                return response({"error": "results_access_denied"}, 403)
+            return response(hb.results_view(hb.snapshot(), rules, now, hours))
+        return response(hb.offer_view(hb.snapshot(), rules, now))
+    except Exception:
+        logging.warning("Handball board unavailable")
+        return response({"error": "handball_unavailable"}, 503)

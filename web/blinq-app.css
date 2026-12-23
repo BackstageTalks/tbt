@@ -10496,19 +10496,17 @@ body#blinqPremium.blinq-route:not(.blinq-admin) .route-panel {
   body#blinqPremium.blinq-admin{background-attachment:scroll!important}
 }
 
-/* 2026-10-25: One artwork-backed Telegram shell; keep the data cards dark. */
+/* Telegram shell is transparent: the page wallpaper shows through, never a second scaled copy. */
 body#blinqPremium.blinq-home .telegram-groups-panel{
-  background:
-    linear-gradient(145deg,rgba(4,31,26,.83),rgba(2,16,17,.94)),
-    url("/assets/blinq_page_background.webp") center top / cover no-repeat!important;
-  box-shadow:inset 0 1px 0 rgba(132,255,210,.07),0 12px 36px rgba(0,0,0,.18)!important;
+  background:rgba(3,23,17,.35)!important;
+  box-shadow:none!important;
 }
 body#blinqPremium.blinq-home .tg-group-grid{
   grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))!important;
 }
 body#blinqPremium.blinq-home .tg-group-card{
   min-width:0!important;
-  background:rgba(2,18,18,.92)!important;
+  background:rgba(3,23,17,.6)!important;
 }
 body#blinqPremium.blinq-home .tg-group-copy strong,
 body#blinqPremium.blinq-home .tg-group-copy p{overflow-wrap:anywhere}
@@ -12036,20 +12034,23 @@ body#blinqPremium.blinq-route[data-current-route="results"] #routePanel .metric-
 }
 
 /* TT in the header: a navigation icon on desktop, an action icon on mobile. */
-body#blinqPremium .reference-topbar #ttNavLink{position:relative!important}
-body#blinqPremium:not(.bqm-enabled) .reference-topbar #ttNotifyButton{display:none!important}
-body#blinqPremium.bqm-enabled .reference-topbar .header-actions>#ttNotifyButton{position:relative!important;display:grid!important;place-items:center!important;color:#61ecac!important;border:0!important;background:transparent!important;box-shadow:none!important;cursor:pointer}
-body#blinqPremium .reference-topbar #ttNotifyButton>svg{width:24px!important;height:24px!important;display:block!important;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+body#blinqPremium .reference-topbar :is(#ttNavLink,#hbNavLink){position:relative!important}
+body#blinqPremium:not(.bqm-enabled) .reference-topbar :is(#ttNotifyButton,#hbNotifyButton){display:none!important}
+body#blinqPremium.bqm-enabled .reference-topbar .header-actions>:is(#ttNotifyButton,#hbNotifyButton){position:relative!important;display:grid!important;place-items:center!important;color:#61ecac!important;border:0!important;background:transparent!important;box-shadow:none!important;cursor:pointer}
+body#blinqPremium .reference-topbar :is(#ttNotifyButton,#hbNotifyButton)>svg{width:24px!important;height:24px!important;display:block!important;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 body#blinqPremium .reference-topbar .tt-notify-count{position:absolute!important;right:0;top:0;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border-radius:999px;background:#35e98c;color:#03140c;font-size:9px;font-weight:800;line-height:1}
 body#blinqPremium .reference-topbar .tt-notify-count[hidden]{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar :is(#hbNavLink,#hbNotifyButton)[hidden]{display:none!important}
 /* Quick panel, phones only: desktop always shows every icon. The logo menu still uses the hidden controls. */
 @media(max-width:900px){
   body#blinqPremium .reference-topbar .header-actions>#insightShortcut{order:var(--panel-live,0)!important}
   body#blinqPremium .reference-topbar .header-actions>#topUpgradeButton{order:var(--panel-upgrade,0)!important}
   body#blinqPremium .reference-topbar .header-actions>#ttNotifyButton{order:var(--panel-tt,0)!important}
+  body#blinqPremium .reference-topbar .header-actions>#hbNotifyButton{order:var(--panel-hb,0)!important}
   body#blinqPremium .reference-topbar .header-actions>#insightBell{order:var(--panel-info,0)!important}
   body#blinqPremium .reference-topbar .header-actions>#profileShell{order:9!important}
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="tt"] .reference-topbar #ttNotifyButton{display:none!important}
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="hb"] .reference-topbar #hbNotifyButton{display:none!important}
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="live"] .reference-topbar #insightShortcut{display:none!important}
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="upgrade"] .reference-topbar #topUpgradeButton{display:none!important}
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="info"] .reference-topbar #insightBell{display:none!important}
@@ -12078,6 +12079,7 @@ body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub 
 .tt-popover i{font-style:normal;white-space:nowrap;margin-left:10px}.tt-popover i .tt-book-dot{margin-left:4px}
 @media(max-width:760px){
 }
+body#blinqPremium .hb-team-badge{display:inline-grid!important;place-items:center!important;border:1px solid rgba(69,237,165,.3)!important;background:#0a2a22!important;color:#8fe9c4!important;font-size:9px!important;font-weight:800!important;line-height:1!important;letter-spacing:.02em}
 /* Admin: table tennis page cards */
 body#blinqPremium .admin-tt-list{display:grid;gap:10px;margin-top:14px}
 body#blinqPremium .admin-tt-row{display:grid;grid-template-columns:minmax(110px,1.1fr) auto minmax(120px,1.2fr) repeat(5,minmax(92px,1fr));gap:10px;align-items:end;padding:12px 14px;border:1px solid #1d4438;border-radius:12px;background:#061a17}
@@ -12089,7 +12091,7 @@ body#blinqPremium .admin-tt-name{display:grid;gap:4px}
 body#blinqPremium .admin-tt-row :is(select,input[type=text]){width:100%;min-width:0;min-height:40px;padding:6px 8px;border:1px solid #285244;border-radius:9px;background:#08241f;color:#e4fff6;font-size:12px}
 @media(max-width:1180px){body#blinqPremium .admin-tt-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){body#blinqPremium .admin-tt-row{grid-template-columns:repeat(2,minmax(0,1fr))}body#blinqPremium .admin-tt-row :is(select,input[type=text]){font-size:16px;min-height:44px}}
-body#blinqPremium .admin-panel-row{grid-template-columns:minmax(80px,.6fr) repeat(4,minmax(0,1fr));align-items:center}
+body#blinqPremium .admin-panel-row{grid-template-columns:minmax(80px,.6fr) repeat(5,minmax(0,1fr));align-items:center}
 body#blinqPremium .admin-panel-item{display:grid;gap:8px;padding:8px;border:1px solid #1d4438;border-radius:10px}
 body#blinqPremium .admin-panel-item.is-off{opacity:.7}
 body#blinqPremium .admin-panel-move{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px;text-align:center}

@@ -221,6 +221,10 @@
         closeMenu();
         byId('ttNavLink')?.click();
       }));
+      if (byId('hbNavLink') && !byId('hbNavLink').hidden) nav.append(button(uiText('Handball', 'Hádzaná', 'Házená') + (byId('hbNavLink').classList.contains('is-tt-locked') ? ' 🔒' : ''), () => {
+        closeMenu();
+        byId('hbNavLink')?.click();
+      }));
       const compareLocked = document.querySelector('.reference-navigation [data-route="compare"]')?.classList.contains('comparator-nav-locked');
       nav.append(button(uiText('Compare', 'Porovnávač', 'Porovnávač') + (compareLocked ? ' 🔒' : ''), () => {
         closeMenu();
