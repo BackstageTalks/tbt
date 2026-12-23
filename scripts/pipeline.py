@@ -96,6 +96,7 @@ from tbt.services.market_selection import (
     extract_match_winner_odds,
 )
 from tbt.services.training import refit_serving_model, train_from_matches
+from tbt.services.training_profiles import RESEARCH_PROFILES, TRAINING_PROFILES
 from tbt.services.backtest_service import walk_forward_backtest
 from tbt.services.shadow_evaluation import update_shadow_ledger, build_shadow_report
 
@@ -1620,7 +1621,7 @@ def main():
         help="Prepare the upcoming local betting day before 06:00 and wait until 06:01 to publish",
     )
     parser.add_argument("--promote", action="store_true")
-    parser.add_argument("--training-profile", choices=["standard", "top-7.2.1", "accuracy-7.2.2"], default="standard")
+    parser.add_argument("--training-profile", choices=sorted(TRAINING_PROFILES), default="standard")
     parser.add_argument("--verified-feature-cache", default=None,
                         help="Same-run SHA-sealed frame produced by the protected leakage audit")
     parser.add_argument("--frozen-backed-compute", action="store_true",
@@ -1783,7 +1784,8 @@ def main():
             parser.error("No run-bound independently backed-up candidate release target")
         # Keep Model Lab's current candidate untouched. Store each new candidate
         # under an immutable per-run tag until separately reviewed.
-        candidate = ReleaseStore(args.data_repository, training_certificate["candidate_tag"], model_dir)
+        candidate = ReleaseStore(args.data_repository, training_certificate["candidate_tag"], model_dir,
+                                 draft=True)
         candidate_assets = candidate._asset_names()
         if frozen and candidate_assets:
             parser.error("Reserved immutable per-run candidate already contains assets; refusing overwrite")
@@ -1820,8 +1822,12 @@ def main():
             from verified_training_frame import load as load_verified_frame
             verified_frame = load_verified_frame(
                 args.verified_feature_cache, args.training_profile, matches)
+        # Hand over the only reference: ~1m match objects take most of the 16 GB
+        # runner, and the fit drops the ones outside its learning window.
+        history_rows, frame_rows = [matches], [verified_frame]
+        del matches, verified_frame
         result = train_from_matches(
-            matches,
+            history_rows.pop(),
             production_model=champion,
             promotion_history=promotion_history,
             atp_leaderboards=atp_leaderboards,
@@ -1829,7 +1835,7 @@ def main():
             wta_rank_history=wta_rank_history,
             wta_season_stats=wta_season_stats,
             training_profile=args.training_profile,
-            verified_frame=verified_frame,
+            verified_frame=frame_rows.pop(),
         )
         report = clean(result.report)
         report["rank_feature_input_bundle"] = clean(rank_feature_input_report)
@@ -1853,7 +1859,7 @@ def main():
                 eligible = False
                 gate_reasons.append("reused_holdout_fingerprint")
 
-        if args.training_profile in {"top-7.2.1", "accuracy-7.2.2"}:
+        if args.training_profile in RESEARCH_PROFILES:
             eligible = False
             gate_reasons.append("top_market_validation_required")
 
@@ -1944,8 +1950,14 @@ def main():
                 raise RuntimeError("Serving champion changed during frozen fit; refusing candidate publication")
             if candidate._asset_names():
                 raise RuntimeError("Frozen candidate release already contains assets; refusing overwrite")
-        candidate.upload_bundle([model_dir / "model.joblib", model_dir / "training_report.json",
-                                 promotion_history_path])
+        candidate_files = [model_dir / "model.joblib", model_dir / "training_report.json",
+                           promotion_history_path]
+        candidate.upload_bundle(candidate_files)
+        # Seal the release only now, with every file in place.
+        from guarded_candidate_backup import publish_verified_draft, sha as asset_sha
+        publish_verified_draft(training_certificate["candidate_tag"], {
+            path.name: asset_sha(path)
+            for path in [*candidate_files, model_dir / candidate.BUNDLE_MANIFEST]})
         print(json.dumps(decision, indent=2))
         if args.promote:
             if deferred:

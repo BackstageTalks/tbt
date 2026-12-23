@@ -410,9 +410,11 @@ def test_evaluation_excludes_champion_seen_days_and_overlapping_decisions():
 
 @pytest.mark.parametrize('promote,passing', [(False, False), (False, True)])
 def test_only_requested_holdout_decisions_persist_before_promotion(monkeypatch, tmp_path, promote, passing):
-    published = []
+    published, sealed = [], []
     class Store:
-        def __init__(self, repository, tag, directory):
+        BUNDLE_MANIFEST = '_tbt_bundle_manifest.json'
+        def __init__(self, repository, tag, directory, *, draft=False):
+            assert draft is tag.startswith('blinq-candidate-frozen-')
             self.tag, self.directory = tag, directory
             directory.mkdir(parents=True, exist_ok=True)
         def _asset_names(self):
@@ -422,6 +424,11 @@ def test_only_requested_holdout_decisions_persist_before_promotion(monkeypatch, 
         def upload_bundle(self, paths):
             history = json.loads(next(p for p in paths if p.name == 'promotion_history.json').read_text())
             published.append((self.tag, history))
+            (self.directory / self.BUNDLE_MANIFEST).write_text('{}')
+    def seal(tag, expected):
+        assert published, 'the locked release must be sealed only after upload'
+        sealed.append((tag, set(expected)))
+    monkeypatch.setattr('guarded_candidate_backup.publish_verified_draft', seal)
     report = gate_report()
     report['evaluation_governance'].update(holdout_fingerprint='fingerprint', production_present=False)
     report['periods'] = {'holdout': {'start': '2025-01-01T00:00Z', 'end': '2025-02-01T00:00Z'}}
@@ -477,6 +484,8 @@ def test_only_requested_holdout_decisions_persist_before_promotion(monkeypatch, 
     else:
         pipeline.main()
     assert published[0][0] == 'blinq-candidate-frozen-unit-test'
+    assert sealed == [('blinq-candidate-frozen-unit-test', {
+        'model.joblib', 'training_report.json', 'promotion_history.json', Store.BUNDLE_MANIFEST})]
     if promote:
         decision = published[0][1][0]
         assert decision['eligible'] is passing

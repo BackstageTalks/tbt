@@ -20,28 +20,76 @@ calendar-day batches, so the result is identical to one full replay
 """
 from __future__ import annotations
 
+import ast
 from datetime import timezone
 from hashlib import sha256
 import json
 import pickle
 from pathlib import Path
+import platform
 from typing import Callable
 
+import numpy as np
 import pandas as pd
 
-SCHEMA = 2  # v2: per-file SHA-256 + whole-package fingerprint
+SCHEMA = 3  # v3: per-file SHA-256 + fingerprint of the code the builder uses
 KEEP_STATES = 3  # states are large; keep only the most recent years
+
+
+def _feature_sources(package_root: Path) -> list[Path]:
+    """Every package file the feature build can execute, found by its imports.
+
+    Follows absolute, relative and function-level imports from the builder, so
+    a new helper (Elo, rates, schemas…) is covered without a hand-kept list.
+    An import that cannot be read statically falls back to the whole package:
+    that costs only speed, never correctness.
+    """
+    package = package_root.name
+    pending = [package_root / "models/feature_builder.py",
+               package_root / "models/feature_checkpoints.py"]
+    found: set[Path] = set()
+    while pending:
+        path = pending.pop()
+        if path in found or not path.is_file():
+            continue
+        found.add(path)
+        parts = [package, *path.relative_to(package_root).parts[:-1]]
+        # Importing a module also runs every parent package.
+        for depth in range(1, len(parts) + 1):
+            pending.append(package_root.joinpath(*parts[1:depth]) / "__init__.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = parts[:len(parts) - node.level + 1] if node.level else []
+                base = base + (node.module.split(".") if node.module else [])
+                names = [".".join([*base, alias.name]) for alias in node.names] + [".".join(base)]
+            else:
+                called = getattr(node, "func", None)
+                name = getattr(called, "id", None) or getattr(called, "attr", None)
+                if name not in {"__import__", "import_module"}:
+                    continue
+                literal = node.args[0] if len(node.args) == 1 and not node.keywords else None
+                if not (isinstance(literal, ast.Constant) and isinstance(literal.value, str)):
+                    return sorted(package_root.rglob("*.py"))
+                names = [literal.value]
+            for name in names:
+                if name.split(".")[0] == package:
+                    target = package_root.joinpath(*name.split(".")[1:])
+                    pending += [target.with_suffix(".py"), target / "__init__.py"]
+    return sorted(found)
 
 
 def _config_fingerprint(builder) -> str:
     from . import feature_builder as fb_module
-    # Hash the whole tbt package source: any helper (Elo, rates, schemas…)
-    # change invalidates the cache. Costs only speed, never correctness.
+    # Unrelated code (betting, web API, Telegram…) must not force a ~70 min
+    # replay of one million matches; anything the features use must.
     package_root = Path(fb_module.__file__).resolve().parents[1]
     digest = sha256()
-    for source in sorted(package_root.rglob("*.py")):
-        digest.update(str(source.relative_to(package_root)).encode())
+    for source in _feature_sources(package_root):
+        digest.update(source.relative_to(package_root).as_posix().encode())
         digest.update(source.read_bytes())
+    digest.update(repr((platform.python_version(), np.__version__, pd.__version__)).encode())
     flags = {k: v for k, v in sorted(vars(builder).items())
              if isinstance(v, (bool, int, float, str))}
     digest.update(json.dumps({"schema": SCHEMA, "flags": flags,
