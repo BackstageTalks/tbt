@@ -24,6 +24,7 @@ BOOKS = {"bet365": "v3/bet365", "onexbet": "onexbet", "betclic": "betclic",
          "betfair-sb": "betfair-sb"}
 FEEDS = {"results": "results?sport=tennis&", "events": "tennis/events?"}
 PLAN = 500_000      # calls a month of the whole plan; the owner changes it in the repository variable PULSE_MONTH_PLAN
+STATES = {"results": "pulse-results", "events": "pulse-prices"}  # both feeds may run at once, each with its own state
 RESERVE = 10_000    # left for the Slovak offer and TTBT (about 2,100 a month in December 2026)
 MAX_PAGES = 300     # per bookmaker and run: about five hours at one call a minute
 CHUNK = 10          # pages in one private file
@@ -218,8 +219,11 @@ def main():
     args = args.parse_args()
     books = list(dict.fromkeys(book.strip() for book in args.books.split(",") if book.strip()))
     now = datetime.now(timezone.utc)
-    other = usage(State("pulse-sk").data, now.strftime("%Y-%m"))
-    result = collect(State("pulse-results"), now, books, args.feed, args.pages, other=other)
+    month = now.strftime("%Y-%m")
+    second = next(name for feed, name in STATES.items() if feed != args.feed)
+    # The offer counts per key and month, this collector per month only.
+    other = usage(State("pulse-sk").data, month) + int((State(second).data.get("usage") or {}).get(month, 0))
+    result = collect(State(STATES[args.feed]), now, books, args.feed, args.pages, other=other)
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts and field names only
     if result["status"] == "unavailable":
         raise SystemExit("No bookmaker could be read")
