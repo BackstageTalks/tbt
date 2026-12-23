@@ -50,4 +50,4 @@ def test_no_workflow_hardcodes_the_stale_floor():
     assert hits == []
     users = [p.name for p in (ROOT / ".github/workflows").glob("*.yml")
              if "cdb_row_floor" in p.read_text(encoding="utf-8")]
-    assert len(users) == 4
+    assert len(users) == 3  # the fourth was a finished importer, retired 2026-12-23
