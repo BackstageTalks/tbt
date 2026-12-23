@@ -1327,6 +1327,7 @@
     });
   }
   function refreshTopPlanCta(){
+    applyPanel();
     const button=$('topUpgradeButton'),label=$('topUpgradeLabel');if(!button||!label)return;
     const plan=accountPlan();
     if(plan==='goat'){button.hidden=true;return;}
@@ -10278,13 +10279,16 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   // Quick panel: which icons the header shows on this device. The logo menu always lists everything.
   const PANEL_KEY='blinq.panel.hidden';
+  // Bronze and expired accounts always keep Upgrade; only Silver and higher may hide it.
+  function panelUpgradeFixed(){return Boolean(state.feed?.account)&&['expired','rookie','free'].includes(accountPlan());}
   function panelItems(){
-    return [['predictions',lcopy('Tennis predictions','Tenisové predikcie','Tenisové predikce')],['tt',lcopy('Table tennis','Stolný tenis','Stolní tenis')],
+    const items=[['predictions',lcopy('Tennis predictions','Tenisové predikcie','Tenisové predikce')],['tt',lcopy('Table tennis','Stolný tenis','Stolní tenis')],
       ['results',lcopy('Results','Výsledky','Výsledky')],['bracket',routeMeta.bracket[1]],['compare',lcopy('Compare','Porovnávač','Porovnávač')],
       ['projects',lcopy('My groups','Moje skupiny','Moje skupiny')],['live','Live radar'],['upgrade','Upgrade'],['info',lcopy('Notifications','Notifikácie','Notifikace')]];
+    return panelUpgradeFixed()?items.filter(([id])=>id!=='upgrade'):items;
   }
   function panelHidden(){
-    try{const v=JSON.parse(ttStored(PANEL_KEY)||'[]');return Array.isArray(v)?v.filter(x=>typeof x==='string'):[];}catch{return [];}
+    try{const v=JSON.parse(ttStored(PANEL_KEY)||'[]');return Array.isArray(v)?v.filter(x=>typeof x==='string'&&!(x==='upgrade'&&panelUpgradeFixed())):[];}catch{return [];}
   }
   function applyPanel(){document.body.dataset.panelHide=panelHidden().join(' ');}
   function panelCard(){
