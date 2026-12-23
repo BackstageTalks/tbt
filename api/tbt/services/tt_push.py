@@ -43,7 +43,8 @@ def payload(day, row, sport=PARTITION):
             "url": url, "tag": f"blinq-{sport}-" + match_key(day, row)[:24]}
 
 
-def drain(table, board, *, now, recipients, recheck, send, clock=None, sport=PARTITION):
+def drain(table, board, *, now, recipients, recheck, send, clock=None, sport=PARTITION, sees=None):
+    """sees(device, row) keeps a notice from naming a match that is locked for the member."""
     clock = clock or (lambda: datetime.now(timezone.utc))
     day, rows = board.get("day"), due(board, now)
     if day != betting_day(now).isoformat() or not rows:
@@ -71,6 +72,8 @@ def drain(table, board, *, now, recipients, recheck, send, clock=None, sport=PAR
                 access[endpoint] = recheck(device)
             if not access[endpoint]:
                 break
+            if sees is not None and not sees(device, row):
+                continue
             if not _try_create(table, claim):
                 continue
             counts["attempts"] += 1

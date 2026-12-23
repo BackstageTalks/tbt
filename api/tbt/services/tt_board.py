@@ -96,6 +96,12 @@ def card_rule(ui,card,plan):
     return rule
 
 
+def sees(ui,plan,row):
+    """The same cut as limited(): a notice never names a match that is locked for the member."""
+    rule = card_rule(ui,"daily",plan)
+    return rule=="all" or type(rule) is int and row["rank"]<=rule
+
+
 def limited(board,rule):
     """Today's offer cut to the rule; the reader learns only how many rows are locked."""
     if rule=="all":

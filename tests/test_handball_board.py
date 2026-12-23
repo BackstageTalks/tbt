@@ -93,7 +93,7 @@ def test_notice_is_separate_from_tt():
     b = board()
     b["cards"]["winner"]["2027-02-10"][0]["added"] = True
     rows = hb.added_board(b, NOW)
-    assert len(rows["items"]) == 2 and len(tt_push.due(rows, NOW)) == 1
+    assert len(rows["items"]) == 3 and len(tt_push.due(rows, NOW)) == 1
     body = tt_push.payload(rows["day"], rows["items"][0], "hb")
     assert body["url"] == "/#handball" and body["body"] == "18:00 · THW Kiel – SC Magdeburg" and body["tag"].startswith("blinq-hb-")
     assert PUSH_CHANNELS["hb"] == tt_push.HANDBALL
