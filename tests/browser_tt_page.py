@@ -71,6 +71,11 @@ def main():
             assert page.locator('[data-tt-rank="5"] .hub-number-stack strong').evaluate("n=>n.lastChild.classList.contains('sk-marks')")
             assert '~1.75' in page.locator('[data-tt-rank="5"]').inner_text() and '~' not in page.locator('[data-tt-rank="1"]').inner_text()
             assert page.locator('[data-tt-rank="5"] .hub-number-stack strong').evaluate("n=>{const r=document.createRange();r.selectNodeContents(n);const a=r.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.left>=b.left&&a.right<=b.right}"), width
+            # The dots stay beside the odds, also with the "~" of an average; they never drop onto Detail.
+            for rank in (3, 5):
+                assert page.locator(f'[data-tt-rank="{rank}"] .hub-number-stack strong').evaluate("""n=>{const r=document.createRange();r.selectNode(n.firstChild);
+                  const t=r.getBoundingClientRect(),d=n.querySelector('.sk-marks').getBoundingClientRect(),c=n.closest('td').getBoundingClientRect();
+                  return d.left>=t.right&&d.top<t.bottom-3&&d.right<=c.right+.5&&t.left>=c.left-.5}"""), (width, rank)
             assert 'priem' not in page.locator('#dailyHubBody').inner_text().lower()
             for cell in page.locator('.tt-detail').all():
                 assert cell.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.right<=b.right+1&&n.scrollWidth<=n.clientWidth+1}"), width
