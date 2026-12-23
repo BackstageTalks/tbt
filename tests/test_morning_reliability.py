@@ -10,21 +10,33 @@ import morning_reliability as mr
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("top,value,fails", [(0, 0, True), (1, 0, False), (0, 1, False)])
-def test_alarm_fails_run_only_without_offer(monkeypatch, top, value, fails):
+def readback(day, **counts):
+    visible = dict.fromkeys(("upcoming", *mr.PICKS), 0) | {"upcoming": 40} | counts
+    return {"betting_day": day, "stale": False, "ready": True, "visible_counts": visible,
+            "offer_authority_keys": {"top": ["t"] if visible["top_daily_picks"] else [],
+                                     "value": ["v"] if visible["value_picks"] else []}}
+
+
+@pytest.mark.parametrize("counts,fails,level", [
+    ({"top_daily_picks": 1}, False, "notice"), ({"value_picks": 1}, False, "notice"),
+    ({"prime_picks": 21, "ace_picks": 6}, False, "notice"),  # 2026-12-23: a false alarm
+    ({}, False, "warning"),  # published, every section empty: visible, no alarm e-mail
+    ({"upcoming": 0}, True, "error"),
+])
+def test_alarm_fails_run_only_without_offer(monkeypatch, capsys, counts, fails, level):
     monkeypatch.setenv("WORKER_TOKEN", "test")
     monkeypatch.setenv("PUBLIC_BASE", "https://example.invalid")
     def open_request(req, **kw):
         assert not req.data  # read-only: no outgoing message
-        return io.BytesIO(json.dumps({"betting_day":datetime.now(mr.ZONE).date().isoformat(),
-            "stale":False, "visible_counts":{"top_daily_picks":top,"value_picks":value},
-            "offer_authority_keys":{"top":["t"] if top else [], "value":["v"] if value else []}}).encode())
+        day = datetime.now(mr.ZONE).date().isoformat()
+        return io.BytesIO(json.dumps(readback(day, **counts)).encode())
     monkeypatch.setattr(mr, "urlopen", open_request)
     if fails:
         with pytest.raises(SystemExit):
             mr.alarm()
     else:
         mr.alarm()
+    assert capsys.readouterr().out.startswith(f"::{level} ")
 
 
 def test_bad_feature_row_preserves_other_prediction(match_factory, monkeypatch):
@@ -62,13 +74,13 @@ def test_retry_routes_to_cache_only_and_never_redispatches_paid_refresh():
     assert "No complete current-day cached offer" in workflow
 
 
-def test_alarm_distinguishes_stale_zero_unknown_and_cross_market_authority():
+def test_alarm_distinguishes_stale_unready_unknown_and_cross_market_authority():
     day = "2026-12-21"
-    row = dict(betting_day="2026-12-20", stale=False,
-               visible_counts=dict(top_daily_picks=0, value_picks=0, prime_picks=3))
-    assert "čerstvý feed" in mr.alarm_reason(row, day)
-    row["betting_day"] = day
-    assert "TOP 0 a VALUE 0" in mr.alarm_reason(row, day)
+    assert "čerstvý feed" in mr.alarm_reason(readback("2026-12-20", prime_picks=3), day)
+    assert "čerstvý feed" in mr.alarm_reason(readback(day) | {"stale": True}, day)
+    assert "pripravený" in mr.alarm_reason(readback(day) | {"ready": False}, day)
+    assert mr.alarm_reason(readback(day, prime_picks=3), day) is None
+    row = readback(day)
     row["visible_counts"]["top_daily_picks"] = False
     assert "neúplné" in mr.alarm_reason(row, day)
     row["visible_counts"]["top_daily_picks"] = 1
