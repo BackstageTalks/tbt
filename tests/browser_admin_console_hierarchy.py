@@ -91,12 +91,12 @@ def check_admin(page, width):
 
 def check_shared_sections(page, width):
     checked = page.evaluate("""() => {
-      const expectedActions={layout:'publish-config',ttpage:'publish-config',ttkpi:'publish-config',levels:'publish-config',banners:'publish-config',
+      const expectedActions={layout:'publish-config',panel:'publish-config',ttpage:'publish-config',ttkpi:'publish-config',levels:'publish-config',banners:'publish-config',
                              dashboard:'publish-config',tgbot:'publish-config',
                              telegram:'tg-publish',offer:'offer-save'};
       const h=accountsFooterHarness, s=h.state;
       const tabs=['accounts','projects','levels','dashboard','offer','pickdiagnostics','shadow','testresults',
-        'dataexport','monthlyresults','layout','ttpage','ttkpi','banners','telegram','tgbot','insights','calibration','system'];
+        'dataexport','monthlyresults','layout','panel','ttpage','ttkpi','banners','telegram','tgbot','insights','calibration','system'];
       const host=document.getElementById('routePanel');
       return tabs.map(tab=>{
         s.adminTab=tab;s.adminGuideOpen=false;host.innerHTML=h.renderAdminRoute();

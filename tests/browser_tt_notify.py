@@ -21,6 +21,98 @@ MOCK = """() => {document.querySelectorAll('dialog[open]').forEach(d=>d.close())
   BlinqAuth.ttBoard=async()=>board(3);BlinqAuth.ttResults=async()=>({day:new Date().toISOString().slice(0,10),items:[]});}"""
 
 
+ACCOUNT = """([plan,status,own])=>{const s=countTest.state;Object.assign(s.feed.account,{plan,status});
+  own===null?localStorage.removeItem('blinq.panel.hidden'):localStorage.setItem('blinq.panel.hidden',JSON.stringify(own));
+  document.querySelector('#insightShortcut').hidden=false;document.querySelector('#insightBell').hidden=false;countTest.refreshTopPlanCta();}"""
+ICONS = dict(live='#insightShortcut', upgrade='#topUpgradeButton', tt='#ttNotifyButton', info='#insightBell')
+
+
+def check_panel(page, width, tt_icon):
+    """Phone icons: level default, order, lock and the user's own choice. Desktop always shows all."""
+    panel = page.locator('#accountDialog [data-panel-settings]')
+    phone = width < 760
+
+    def shown():
+        found = [(page.locator(css).bounding_box()['x'], name) for name, css in ICONS.items() if page.locator(css).is_visible()]
+        return [name for _, name in sorted(found)]
+
+    def dialog(is_open):
+        page.evaluate("open=>open?document.querySelector('#profileAccountLink').click():document.querySelector('#accountDialog').close()", is_open)
+
+    page.evaluate("""()=>{countTest.state.ui.dashboard.mobile_panel={
+      elite:{order:['info','tt','upgrade','live'],hidden:['live','upgrade'],locked:['live','tt']},
+      rookie:{order:['live','upgrade','tt','info'],hidden:['upgrade','info'],locked:[]}};}""")
+    page.evaluate(ACCOUNT, ['elite', 'active', None])
+    if not phone:
+        page.evaluate(ACCOUNT, ['elite', 'active', ['tt', 'live', 'upgrade', 'info']])
+        assert tt_icon.is_visible() and shown() == ['live', 'upgrade', 'info'], shown()  # TT sits in the navigation
+        for admin in (False, True):
+            page.evaluate("on=>document.body.classList.toggle('blinq-admin',on)", admin)
+            dialog(True)
+            assert not panel.is_visible()
+            dialog(False)
+        page.evaluate("document.body.classList.remove('blinq-admin')")
+        return
+    assert shown() == ['info', 'tt'], shown()
+    dialog(True)
+    assert panel.locator('[data-panel-item]').evaluate_all("n=>n.map(x=>[x.dataset.panelItem,x.checked,x.disabled])") == [
+        ['info', True, False], ['tt', True, True], ['upgrade', False, False], ['live', False, True]]
+    if os.getenv('BLINQ_SHOTS'):
+        panel.scroll_into_view_if_needed()
+        page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/panel-{width}.png")
+    panel.locator('[data-panel-item=upgrade]').check()
+    dialog(False)
+    assert shown() == ['info', 'tt', 'upgrade'], shown()  # everything on is the user's own choice, the lock still holds
+    assert page.evaluate("localStorage.getItem('blinq.panel.hidden')") == '[]'
+    page.evaluate(ACCOUNT, ['elite', 'active', ['tt', 'info']])
+    assert shown() == ['tt', 'upgrade'], shown()
+    page.locator('.header-top .brand').click()
+    menu = page.locator('dialog[open]').inner_text()
+    assert 'Stolný tenis' in menu and 'Výsledky' in menu and 'Porovnávač' in menu, menu
+    page.keyboard.press('Escape')
+    # Upgrade stays on Bronze and expired accounts whatever Admin or the device says.
+    for plan, status in (('rookie', 'active'), ('rookie', 'trial'), ('elite', 'expired')):
+        for own in (None, ['upgrade']):
+            page.evaluate(ACCOUNT, [plan, status, own])
+            assert 'upgrade' in shown(), (plan, status, own)
+        dialog(True)
+        assert panel.locator('[data-panel-item=upgrade]').count() == 0
+        dialog(False)
+    page.evaluate(ACCOUNT, ['pro', 'active', ['upgrade']])
+    assert shown() == ['live', 'tt', 'info'], shown()
+
+
+def check_admin(browser, width):
+    page = browser.new_page(viewport=dict(width=width, height=950))
+    page.route("**/*", route_request)
+    page.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
+    page.evaluate(MOCK)
+    page.evaluate(SCENARIO, 'elite')
+    page.evaluate("""()=>{const h=countTest,s=h.state;s.feed.account={role:'admin',is_admin:true,plan:'admin',status:'active',email:'a@b.c'};
+      delete s.ui.dashboard.mobile_panel;s.route='admin';s.adminTab='panel';document.body.classList.add('blinq-admin');
+      const host=document.querySelector('#routePanel');host.hidden=false;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}""")
+    rows = page.locator('[data-admin-panel-row]')
+    assert rows.evaluate_all("n=>n.map(x=>x.dataset.adminPanelRow)") == ['expired', 'rookie', 'pro', 'elite', 'legend', 'goat']
+    cell = lambda plan, kind, icon: page.locator(f'[data-admin-panel={kind}][data-admin-panel-id={icon}][data-admin-panel-plan={plan}]')
+    for plan in ('expired', 'rookie'):
+        for kind in ('show', 'lock'):
+            assert cell(plan, kind, 'upgrade').is_disabled() and cell(plan, kind, 'upgrade').is_checked()
+    cell('elite', 'show', 'live').uncheck()
+    cell('elite', 'lock', 'live').check()
+    cell('elite', 'left', 'tt').click()
+    assert cell('elite', 'right', 'info').is_disabled()
+    assert page.evaluate("countTest.state.ui.dashboard.mobile_panel") == {
+        'elite': {'order': ['live', 'tt', 'upgrade', 'info'], 'hidden': ['live'], 'locked': ['live']}}
+    cell('rookie', 'show', 'info').uncheck()
+    from tbt.services.admin_storage import validate_mobile_panel
+    validate_mobile_panel(page.evaluate("countTest.state.ui.dashboard.mobile_panel"))
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+    if os.getenv('BLINQ_SHOTS'):
+        page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/admin-{width}.png", full_page=True)
+    page.close()
+    print('PASS admin', width)
+
+
 def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, executable_path=browser_path())
@@ -73,51 +165,13 @@ def main():
             page.wait_for_function("document.querySelector('#accountDialog [data-tt-notify-toggle]').checked")
             toggle.uncheck()
             page.wait_for_function("window.tt===false")
-            panel = page.locator('#accountDialog [data-panel-settings]')
-            assert panel.locator('input:checked').count() == 9
-            items = ('tt', 'upgrade') if width < 760 else ('tt', 'results', 'compare')
-            for item in items:
-                panel.locator(f'[data-panel-item={item}]').uncheck()
-            if folder:
-                panel.scroll_into_view_if_needed()
-                page.screenshot(path=f'{folder}/panel-{width}.png')
             page.evaluate("document.querySelector('#accountDialog').close()")
-            assert not icon.is_visible()
-            assert not page.locator('.reference-navigation [data-route=results]').is_visible()
-            assert page.locator('#profileButton').is_visible()
-            if folder:
-                page.screenshot(path=f'{folder}/hidden-{width}.png', clip=dict(x=0, y=0, width=width, height=90))
-            # The logo menu still lists what the panel hides.
-            page.locator('.header-top .brand').click()
-            menu = page.locator('dialog[open]').inner_text()
-            assert 'Stolný tenis' in menu and 'Výsledky' in menu and 'Porovnávač' in menu, menu
-            if folder:
-                page.screenshot(path=f'{folder}/menu-{width}.png')
-            page.keyboard.press('Escape')
-            page.evaluate("document.querySelector('#profileAccountLink').click()")
-            for item in items:
-                panel.locator(f'[data-panel-item={item}]').check()
-            page.evaluate("document.querySelector('#accountDialog').close()")
-            assert icon.is_visible() and page.evaluate("localStorage.getItem('blinq.panel.hidden')") is None
+            check_panel(page, width, icon)
             assert page.evaluate('calls') == [['on', 'tt'], ['off', 'tt']]
-            # Desktop Admin shares the phone menu class but must list every icon.
-            page.evaluate("document.body.classList.add('blinq-admin')")
-            page.wait_for_function("document.body.classList.contains('bqm-enabled')")
-            page.evaluate("document.querySelector('#profileAccountLink').click()")
-            assert panel.locator('label:visible').count() == (4 if width < 760 else 9)
-            page.evaluate("document.querySelector('#accountDialog').close();document.body.classList.remove('blinq-admin')")
-            # Upgrade can be hidden from Silver up, never on Bronze or an expired account.
-            for plan, status, free in (('rookie', 'active', True), ('rookie', 'trial', True), ('elite', 'expired', True),
-                                       ('pro', 'active', False), ('elite', 'active', False)):
-                page.evaluate("""([plan,status])=>{localStorage.setItem('blinq.panel.hidden','["upgrade"]');
-                  Object.assign(countTest.state.feed.account,{plan,status});countTest.refreshTopPlanCta();}""", [plan, status])
-                assert page.locator('#topUpgradeButton').is_visible() is free, (plan, status)
-                page.evaluate("document.querySelector('#profileAccountLink').click()")
-                assert panel.locator('[data-panel-item=upgrade]').count() == (0 if free else 1), (plan, status)
-                page.evaluate("document.querySelector('#accountDialog').close()")
             assert not errors, errors
             page.close()
             print('PASS', width)
+            check_admin(browser, width)
 
 
 if __name__ == '__main__':
