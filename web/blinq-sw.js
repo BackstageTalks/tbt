@@ -13,8 +13,9 @@ self.addEventListener('push', event => {
   }
   event.waitUntil(self.registration.showNotification(title, {
     body,
-    icon: '/assets/blinq_favi.png?v=racket-b',
-    badge: '/assets/blinq_favi.png?v=racket-b',
+    icon: '/assets/BlinQ-app-icon-192.webp?v=iq-round-1',
+    // Android keeps only the shape of the badge: white on transparent, never a filled icon.
+    badge: '/assets/blinq-badge-96.png?v=1',
     tag: String(data.tag || `blinq-${type}`),
     renotify: type === 'live_watch' || type === 'alert',
     data: {url, type},
