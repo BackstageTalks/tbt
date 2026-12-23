@@ -23,11 +23,14 @@ production origin, the launcher icon and first launch, relaunch after Chrome is
 closed, and that no old predictions or odds can be reopened while disconnected.
 Do not enable push as part of installation; it remains a separate member action.
 
-## App icon
+## App icon and Android startup screen
 
-Every manifest size shows the same iQ artwork with the round racket. Launchers and the Android startup
-screen pick by size, so a different image at one size can become the app icon,
-as the 512 px wordmark did. An installed app takes the new icon only after the
-browser refreshes it, which can take a few days; reinstalling is immediate.
-The full BlinQ logo belongs to the page's own startup screen (`#bootSplash`),
-never to the manifest.
+`manifest.webmanifest` (computers) shows the round iQ at every size.
+`manifest-android.webmanifest`, linked by `blinq-install.js` on Android, differs
+only in the 512 px image: the BlinQ logo for the system startup screen. Chrome
+takes about 48 dp for the launcher (at most 192 px up to density 4) and 128 dp
+for the startup screen, so the launcher stays iQ. Keep the wordmark out of the
+computer manifest: Windows took it as the app icon (#2512).
+
+An installed app takes new images only after Chrome refreshes it, which can take
+a few days; reinstalling is immediate.
