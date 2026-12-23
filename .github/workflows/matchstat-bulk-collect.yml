@@ -141,15 +141,24 @@ jobs:
           fi
           tag="blinq-matchstat-raw-$(date -u +%Y%m%d)-${GITHUB_RUN_ID}"
           shopt -s nullglob
-          gh release create "$tag" -R "$CDB_REPO" --title "$tag" \
-            --notes "Private Matchstat raw capture (#2160)" work/report.json work/state.json work/raw/*.json
+          assets=(work/report.json work/state.json work/raw/*.json)
+          pack_failed=0
           if [[ -d work/pool ]]; then
-            # The raw assets above are the record. A missing ZIP only makes the next restore slower.
-            { python scripts/matchstat_private_pool.py pack work/pool &&
-              gh release upload "$tag" -R "$CDB_REPO" work/matchstat-pool-v1.zip; } ||
-              echo "::warning::Matchstat pool cache was not stored; the next restore reads the raw files"
+            if python scripts/matchstat_private_pool.py pack work/pool; then
+              assets+=(work/matchstat-pool-v1.zip)
+            else
+              pack_failed=1
+            fi
           fi
+          # Immutable releases cannot accept uploads after publication.
+          # gh uploads the supplied assets before publishing the release.
+          gh release create "$tag" -R "$CDB_REPO" --title "$tag" \
+            --notes "Private Matchstat raw capture (#2160)" "${assets[@]}"
           jq 'del(.shapes)' work/report.json >> "$GITHUB_STEP_SUMMARY"
+          if (( pack_failed )); then
+            echo "::error::Matchstat pool ZIP failed; raw capture saved, build not ready."
+            exit 1
+          fi
       - name: Save private quota observations
         if: always() && github.ref == 'refs/heads/main' && github.repository == 'BackstageTalks/tbt'
         continue-on-error: true
