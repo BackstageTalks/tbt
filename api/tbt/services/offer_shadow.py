@@ -190,8 +190,7 @@ def build_ace_shadow(history, predictions, *, now, live_picks, projection_pool=N
 
 # TOP rules that keep every ITF match out of the live offer. Only this private
 # variant ignores them; all evidence, price and depth checks stay.
-ITF_W35_OPENED = {"competition_not_approved", "itf_top_requires_verified_w35plus",
-                  "itf_probability_not_above_65", "itf_odds_above_1_70"}
+ITF_W35_OPENED = {"competition_not_approved", "itf_probability_not_above_65", "itf_odds_above_1_70"}
 
 
 def itf_w35_rows(predictions) -> list[dict]:

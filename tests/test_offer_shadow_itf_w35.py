@@ -9,6 +9,10 @@ from tbt.services.market_selection import _market_card
 from tbt.services.top_policy import rejection_reasons
 
 
+EVIDENCE = {"serve_return_known_both": True, "surface_serve_return_known_both": True}
+SAMPLES = {"player1": {"surface_matches": 30}, "player2": {"surface_matches": 30}}
+
+
 def _pick(**changes):
     row = {
         "event_id": "1", "id": "m1", "tour": "WTA", "competition": "ITF Women",
@@ -17,7 +21,7 @@ def _pick(**changes):
         "model_version": "v", "data_depth": 1.0,
         "player1": {"id": "a", "name": "A", "probability": .64},
         "player2": {"id": "b", "name": "B", "probability": .36},
-        "quality": {"player1": {"matches": 60, "surface_matches": 30},
+        "quality": {"feature_evidence": EVIDENCE, "player1": {"matches": 60, "surface_matches": 30},
                     "player2": {"matches": 60, "surface_matches": 30}},
         "betting": {"market": "match_winner", "selection": "A", "selection_id": "a", "odds": 1.75,
                     "model_probability": .64, "blinq_probability": .64,
@@ -50,7 +54,9 @@ def test_w35plus_is_measured_but_live_top_still_refuses_it():
     {"tournament": "ITF Heraklion Women"},
     {"odds": 1.49},
     {"captured_at": "2026-12-24T12:01:00+00:00"},
-    {"quality": {"player1": {"surface_matches": 30}, "player2": {"surface_matches": 4}}},
+    {"quality": {**SAMPLES, "feature_evidence": EVIDENCE, "player2": {"surface_matches": 4}}},
+    {"quality": {**SAMPLES, "feature_evidence": {**EVIDENCE, "surface_serve_return_known_both": False}}},
+    {"quality": SAMPLES},
 ])
 def test_other_grades_and_weak_evidence_stay_out(changes):
     assert osh.itf_w35_rows([_pick(**changes)]) == []
