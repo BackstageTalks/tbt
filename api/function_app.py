@@ -5745,7 +5745,7 @@ def internal_tennis_raw_cache(req):
         return response({"error": "private_cache_unavailable"}, 503)
 
 
-def _notify_added_tt(board, sport="tt", rule_of=None):
+def _notify_added_tt(board, sport="tt"):
     """Best effort: a push problem must never block the published board."""
     from tbt.services import tt_push
     try:
@@ -5753,8 +5753,9 @@ def _notify_added_tt(board, sport="tt", rule_of=None):
             return
         prefs = _reminder_table(PUSH_TABLE)
         from tbt.services.entitlements import effective_plan
-        from tbt.services.tt_board import card_rule
-        ui = load_runtime_ui_config()
+        from tbt.services import handball_board, tt_board
+        ui, plans = load_runtime_ui_config(), {}
+        rule = (handball_board if sport == tt_push.HANDBALL else tt_board).sees
 
         def recheck(row):
             from tbt.services.auth import firebase_get_user
@@ -5768,17 +5769,14 @@ def _notify_added_tt(board, sport="tt", rule_of=None):
             account = public_account(user, cfg=settings, profile=_profile_for(user, required=True))
             if str(account.get("status")).lower() not in ("active", "lifetime"):
                 return None
-            if rule_of:
-                if not rule_of(ui, effective_plan(account)):
-                    return None
-            elif card_rule(ui, "daily", effective_plan(account)) in ("hidden", "locked", 0):
-                return None
+            plans[row["RowKey"]] = effective_plan(account)
             return _clean_subscription(_subscription_from_row(current))
 
         result = tt_push.drain(
             _reminder_table(offer_push.TABLE), board, now=datetime.now(timezone.utc),
             recipients=lambda: prefs.query_entities(query_filter=f"PartitionKey eq '{sport}'"),
-            recheck=recheck, send=offer_push.transport, sport=sport)
+            recheck=recheck, send=offer_push.transport, sport=sport,
+            sees=lambda device, match: rule(ui, plans[device["RowKey"]], match))
         if result["attempts"]:
             logging.info("Added notices %s: %s", sport, result)
     except Exception:
@@ -5848,9 +5846,7 @@ def handball_board(req):
             if len(req.get_body()) > 12000000:
                 return response({"error": "invalid_request"}, 413)
             stored = hb.snapshot(req.get_json())
-            # A notice goes only to members who can open at least one card.
-            _notify_added_tt(hb.added_board(stored, datetime.now(timezone.utc)), "hb", lambda ui, plan: any(
-                hb.card_rule(ui, card, plan) not in ("hidden", "locked", 0) for card in stored["cards"]))
+            _notify_added_tt(hb.added_board(stored, datetime.now(timezone.utc)), "hb")
             return response(stored)
         user = _verified_user(req)
         if not user:
