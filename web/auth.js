@@ -737,12 +737,12 @@
     const sessionEpoch = epoch(), token = s.access_token;
     const params = new URLSearchParams({page:String(page),limit:String(limit)});
     if (snapshot) params.set('snapshot',snapshot);
-    if (windowDays === 1 || windowDays === 30) {
+    if (Number.isInteger(windowDays) && windowDays >= 1 && windowDays <= 30) {
       params.set('window_days',String(windowDays));
       if (scopeDay) params.set('scope_day',scopeDay);
     }
     const result = await json('/api/v1/results?'+params.toString(), {
-      timeoutMs:16000, headers:{'X-Blinq-Access-Token':token},
+      timeoutMs:limit>500?25000:16000, headers:{'X-Blinq-Access-Token':token},
     });
     // Never return another account's ledger after a concurrent logout/login.
     if (epoch() !== sessionEpoch || session()?.access_token !== token) {
