@@ -2,8 +2,9 @@
   'use strict';
   // Android draws its own startup screen from the 512 px icon and the launcher icon from a smaller one.
   // Only there the largest icon is the BlinQ logo; computers would show it as the app icon.
-  // With "Desktop site" on, an Android phone reports plain Linux, but still has a touch screen.
-  if (/\bAndroid\b/.test(navigator.userAgent) || (/\bLinux\b/.test(navigator.userAgent) && navigator.maxTouchPoints > 0)) {
+  // With "Desktop site" on, an Android phone reports plain Linux, but still has a small touch screen.
+  if (/\bAndroid\b/.test(navigator.userAgent) || (/\bLinux\b/.test(navigator.userAgent) && navigator.maxTouchPoints > 0 &&
+      Math.min(screen.width, screen.height) < 700)) {
     document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/manifest-android.webmanifest');
   }
 

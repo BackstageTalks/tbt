@@ -126,6 +126,12 @@ def main():
                 hidden_context, hidden_page = open_site(browser, hidden, origin + "/")
                 assert hidden_page.locator('link[rel="manifest"]').get_attribute("href") == "/manifest-android.webmanifest"
                 hidden_context.close()
+                # A Linux computer with a touch screen stays on the computer manifest.
+                laptop = {"viewport": {"width": 1280, "height": 800}, "screen": {"width": 1280, "height": 800},
+                          "has_touch": True, "user_agent": hidden["user_agent"]}
+                laptop_context, laptop_page = open_site(browser, laptop, origin + "/")
+                assert laptop_page.locator('link[rel="manifest"]').get_attribute("href") == "/manifest.webmanifest"
+                laptop_context.close()
                 icon_response = context.request.get(origin + data["icons"][0]["src"])
                 assert icon_response.ok, icon_response.status
                 assert icon_response.headers["content-type"].split(";", 1)[0] == "image/webp"
