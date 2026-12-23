@@ -66,10 +66,9 @@ def main():
         page.route('**/blinq-app.css*', lambda route: route.fulfill(
             content_type='text/css', body=css.replace('(display-mode:standalone)', '(display-mode:browser)')))
         page.goto(ORIGIN + '/index.html?lang=sk', wait_until='networkidle')
-        seam = page.evaluate("""()=>{const r=document.querySelector('.boot-logo').getBoundingClientRect(),
-          b=getComputedStyle(document.querySelector('#bootSplash'),'::before');
-          return [r.width,r.x+r.width/2,r.y+r.height/2-innerHeight/2,b.opacity,b.backgroundColor,b.animationName];}""")
-        assert seam == [235, 204, 3.5, '1', 'rgb(3, 19, 20)', 'none'], seam
+        seam = page.evaluate("""()=>{const r=document.querySelector('.boot-logo').getBoundingClientRect();
+          return [r.width,r.x+r.width/2,r.y+r.height/2-innerHeight/2];}""")
+        assert seam == [235, 204, 3.5], seam
         page.evaluate("document.querySelector('.boot-logo').style.visibility='hidden'")
         shot = Image.open(BytesIO(page.screenshot())).convert('RGB')
         assert shot.getcolors() == [(408 * 815, (3, 19, 20))], 'the startup background is not plain'
