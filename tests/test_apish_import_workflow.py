@@ -57,6 +57,8 @@ def test_failed_dry_run_blocks_write_and_success_binds_run_id(tmp_path):
     dispatch = dedent(IMPORT.split("run: |\n", 2)[2].split("      - name:", 1)[0])
     mocks = r"""
 sleep(){ :; }
+git(){ :; }
+python3(){ [[ "$*" == "scripts/cdb_import_code_unchanged.py abc" ]]; }
 gh(){
   case "$1 $2" in
     "api repos/test/commits/main") echo abc ;;
