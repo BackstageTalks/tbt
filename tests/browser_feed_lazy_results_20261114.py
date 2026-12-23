@@ -123,7 +123,6 @@ def main():
                 }""")
                 assert logo["naturalWidth"] > 0 and logo["naturalHeight"] > 0, (width, logo)
                 assert logo["visible"] > 1000, (width, logo)
-                assert page.locator("#bootSplash img[src*='blinq-loader.gif']").count() in (0, 1)
                 scheduled_at = time.monotonic()
                 before = page.evaluate("""(row) => {
                   const t=window.lazyResultsTest;

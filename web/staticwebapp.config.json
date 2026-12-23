@@ -1,22 +1,6 @@
 {
   "routes": [
     {
-      "route": "/assets/blinq-loader.gif",
-      "redirect": "/assets/BlinQ-web-loading-iQ.webp",
-      "statusCode": 302,
-      "headers": {
-        "Cache-Control": "no-store"
-      }
-    },
-    {
-      "route": "/assets/blinq-loader.webp",
-      "redirect": "/assets/BlinQ-web-loading-iQ.webp",
-      "statusCode": 302,
-      "headers": {
-        "Cache-Control": "no-store"
-      }
-    },
-    {
       "route": "/assets/blinq_background.webp",
       "redirect": "/assets/blinq_page_background.webp",
       "statusCode": 302,
