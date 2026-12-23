@@ -180,7 +180,7 @@ def test_feeds_run_side_by_side_and_count_each_other(monkeypatch):
     assert "group: pulse-results-${{ inputs.feed }}" in open(text, encoding="utf-8").read()
     used = {"pulse-sk": 5, "pulse-results": 7, "pulse-prices": 11}
     month = datetime.now(timezone.utc).strftime("%Y-%m")
-    state = lambda name: types.SimpleNamespace(name=name, data={"usage": {month: used[name]}})  # noqa: E731
+    state = lambda name: types.SimpleNamespace(name=name, data={"usage": {pr.KEY: {month: used[name]}} if name == "pulse-sk" else {month: used[name]}})  # noqa: E731
     monkeypatch.setitem(sys.modules, "tennis_state", types.SimpleNamespace(State=state))
     seen = []
     monkeypatch.setattr(pr, "collect", lambda s, now, books, feed, pages, other: seen.append((s.name, other)) or {"status": "ok"})

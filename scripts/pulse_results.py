@@ -221,7 +221,8 @@ def main():
     now = datetime.now(timezone.utc)
     month = now.strftime("%Y-%m")
     second = next(name for feed, name in STATES.items() if feed != args.feed)
-    other = sum(usage(State(name).data, month) for name in ("pulse-sk", second))
+    # The offer counts per key and month, this collector per month only.
+    other = usage(State("pulse-sk").data, month) + int((State(second).data.get("usage") or {}).get(month, 0))
     result = collect(State(STATES[args.feed]), now, books, args.feed, args.pages, other=other)
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts and field names only
     if result["status"] == "unavailable":
