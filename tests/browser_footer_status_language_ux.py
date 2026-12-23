@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import re
+import sys
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -28,14 +29,14 @@ def screenshot(locator, filename):
         locator.screenshot(path=str(folder / filename))
 
 
-def check_footer(page, width):
+def check_footer(page, width, status_only=False):
     page.evaluate("""() => {
       const h=accountsFooterHarness,s=h.state;
       document.getElementById('appShell').hidden=false;
       document.getElementById('routePanel').hidden=true;
       document.body.classList.remove('blinq-admin');
       document.body.classList.add('blinq-home');
-      s.route='predictions';s.feed={...s.feed,model:{version:'7.3.6'},
+      s.route='predictions';s.feed={...s.feed,model:{version:'v7.3.6'},
                                   match_status_updated_at:new Date(Date.now()-60000).toISOString()};
       h.renderSystemFooterStatus();h.updateLanguageLinks();
     }""")
@@ -45,8 +46,27 @@ def check_footer(page, width):
     face = footer.locator(".footer-locale .footer-control-face")
     install = footer.locator("[data-blinq-install]")
     expect(status).to_be_visible()
-    expect(footer.locator("#footerHealthLabel")).to_contain_text("ONLINE")
+    expect(footer.locator("#footerHealthLabel")).to_have_text("BlinQ v7.3.6")
+    expect(footer.locator("#footerSystemDot")).to_have_accessible_name("ONLINE")
     expect(footer.locator("#footerFeedUpdate")).to_have_text(re.compile(r"Aktualizácia \d{2}:\d{2}"))
+    # Recreate the previous label using the identical fixture/layout, then restore
+    # the actual new runtime output. Capture both mobile and desktop evidence.
+    page.evaluate("""() => { document.getElementById('footerHealthLabel').textContent += ' ONLINE'; }""")
+    screenshot(footer, f"footer-status-{width}-before.png")
+    page.evaluate("accountsFooterHarness.renderSystemFooterStatus()")
+    expect(footer.locator("#footerHealthLabel")).to_have_text("BlinQ v7.3.6")
+    screenshot(footer, f"footer-status-{width}-after.png")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    if status_only:
+        page.evaluate("""() => {
+          const h=accountsFooterHarness;
+          h.state.feed.match_status_updated_at=new Date(Date.now()-31*60000).toISOString();
+          h.renderSystemFooterStatus();
+        }""")
+        expect(footer.locator("#footerHealthLabel")).to_have_text("BlinQ v7.3.6 DELAY")
+        expect(status).to_have_class(re.compile("is-delayed"))
+        print(f"PASS compact footer status at {width}px")
+        return
     # #2019: compact "SK ▾" picker at every width; the full name stays in the native select.
     expect(face).to_be_visible()
     expect(face).to_have_text("SK")
@@ -131,7 +151,7 @@ def main():
                   document.querySelector('#cookieConsent')?.remove();
                   document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
                 }""")
-                check_footer(page, width)
+                check_footer(page, width, status_only='--status-only' in sys.argv)
                 assert not errors, (width, errors)
                 page.close()
         finally:
