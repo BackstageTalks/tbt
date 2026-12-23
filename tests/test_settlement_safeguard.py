@@ -532,3 +532,19 @@ def test_cancelled_pick_stays_in_public_results_as_void():
     for broken in ({"correct": True}, {"reason": "void_unresolved"}, {"status": None}):
         bad = {**r, "result": {**r["result"], **broken}}
         assert sanitize_public_results({"results": [bad]}) == 1
+
+
+def test_cancelled_publication_without_an_issued_winner_stays_visible():
+    from tbt.services.engine import serving_feed
+    from tbt.services.feed import sanitize_public_results
+    r = row(age=80)
+    r["player1"]["name"], r["player2"]["name"] = "A", "B"
+    r["market_publications"] = [{**_market(r, "sets", "sets:123"), "section": "sets"}]
+    r["issued_at"] = None
+    _, diag, _ = s.collect(Status("canceled"), [r], [], NOW)
+    assert s.void_cancelled([r], NOW, diag, morning_refresh=True) == 1
+    assert r["issued_at"] is None and r["result"]["reason"] == "cancelled"
+    assert "staked_units" not in r["result"]
+    feed = serving_feed([r], SimpleNamespace(version="fixture"), [], {}, [], NOW)
+    assert sanitize_public_results(feed) == 0 and len(feed["results"]) == 1
+    assert [p["market"] for p in feed["results"][0]["market_publications"]] == ["sets"]

@@ -468,4 +468,8 @@ def _void(records, now, evidence, void_reason, morning_refresh):
             if pub.get("excluded_reason") == "projection_result_unavailable":
                 pub.pop("excluded_reason", None)
             count += 1
+            if void_reason == "cancelled" and not row.get("result"):
+                # A fact about the event, as with a normal result. It does not
+                # make an unissued match-winner pick issued.
+                row["result"] = {key: value for key, value in result.items() if not key.endswith("_units")}
     return count
