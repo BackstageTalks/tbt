@@ -1004,8 +1004,10 @@ def _publish_predictions(
         count = settlement_safeguard.void_unresolved(
             records, now, settlement_backfill_attempts, morning_refresh=morning_refresh
         ) if settlement_safeguard.AUTO_VOID else 0
+        cancelled = settlement_safeguard.void_cancelled(
+            records, now, settlement_backfill_attempts, morning_refresh=morning_refresh)
         print(json.dumps({"settlement_safeguard": {
-            "void_unresolved": count, "auto_void": settlement_safeguard.AUTO_VOID,
+            "void_unresolved": count, "void_cancelled": cancelled, "auto_void": settlement_safeguard.AUTO_VOID,
             "failed_lookups": len(settlement_backfill_attempts.failures)}}), flush=True)
     feed_upcoming = list(upcoming) + list(doubles_upcoming or [])
     feed = serving_feed(records, model, matches, report, feed_upcoming, now)
