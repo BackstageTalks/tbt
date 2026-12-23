@@ -10713,6 +10713,9 @@ body#blinqPremium.blinq-admin .admin-display-access-history small{
 }
 body#blinqPremium.blinq-admin .admin-display-access-history{display:grid;gap:6px}
 body#blinqPremium.blinq-admin .admin-display-access-history>span{font-weight:800;font-size:12px}
+body#blinqPremium.blinq-admin .admin-display-tt-results{display:flex;align-items:center;gap:11px;cursor:pointer;font-size:12px}
+body#blinqPremium.blinq-admin .admin-display-tt-results>input{flex:0 0 auto;width:17px;height:17px;margin:0;accent-color:#26daa0}
+body#blinqPremium.blinq-admin .admin-display-access-history select:disabled{opacity:.5}
 body#blinqPremium.blinq-admin .admin-display-access-history select,
 body#blinqPremium.blinq-admin .admin-display-detail-grid select{
   width:100%;min-width:0;padding:9px;border:1px solid #34745d;

@@ -198,16 +198,31 @@ def main():
             assert page.evaluate("countTest.state.ui.dashboard.tt_hub.min_plan") is None
             assert switch.is_checked()
             switch.uncheck()
-            # TT results history is set for each level; without a value it follows tennis.
+            # TT results have their own switch and history for each level; tennis does not move them.
             history = page.locator('[data-admin-display-tt-history]')
-            tennis = page.evaluate("JSON.stringify(countTest.state.ui.dashboard.results_history_window)")
-            assert history.input_value() == '' and 'Ako tenis' in history.inner_text()
+            results = page.locator('[data-admin-display-access=tt_results]')
+            saved = page.evaluate("JSON.stringify([countTest.state.ui.dashboard.results_history_window,countTest.state.ui.dashboard.tt_hub])")
+            tennis = page.locator('[data-admin-display-history]')
+            assert not results.is_checked() and history.is_disabled() and 'Ako tenis' not in history.inner_text()
+            results.check()
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs.results.plans") == {'elite': 'all'} and history.is_enabled()
+            before = history.input_value()
+            assert before == tennis.input_value()
+            tennis.select_option('3d')
+            assert tennis.input_value() == '3d' and history.input_value() == before
             history.select_option('24h')
             assert page.evaluate("countTest.state.ui.dashboard.tt_hub.history") == {'elite': '24h'} and history.input_value() == '24h'
             shot('admin-access')
-            history.select_option('')
-            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.history") is None
-            assert page.evaluate("JSON.stringify(countTest.state.ui.dashboard.results_history_window)") == tennis
+            assert tennis.input_value() == '3d'
+            results.uncheck()
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs.results.plans") == {'elite': 'locked'} and history.is_disabled()
+            # The card switched off for everyone opens for the chosen level only.
+            page.evaluate("()=>{countTest.state.ui.dashboard.tt_hub.tabs.results={enabled:false};}")
+            page.evaluate(open_admin, ['layout', 'elite'])
+            assert not results.is_checked()
+            results.check()
+            assert page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs.results") == {'enabled': True, 'plans': {'rookie': 'hidden', 'pro': 'hidden', 'elite': 'all', 'legend': 'hidden', 'goat': 'hidden'}}
+            page.evaluate("s=>{[countTest.state.ui.dashboard.results_history_window,countTest.state.ui.dashboard.tt_hub]=JSON.parse(s);}", saved)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             page.evaluate(open_admin, ['layout', 'legend'])
             assert switch.is_checked()
