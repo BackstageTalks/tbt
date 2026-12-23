@@ -31,8 +31,8 @@
   },
   "provenance": "C and D fitted once on 422 priced non-UTR singles with usable PropLine movement, decisions 2026-12-13 to 2026-12-20, no intercept. E is blend_shadow_config.json. No refit inside the window.",
   "value_coinflip": {
-    "rule": "model side, model p >= 0.60, |odds1-odds2|/min(odds) <= 0.03, at most 3 a day",
-    "registered": "2026-12-20",
+    "rule": "model side, model p >= 0.60, |odds1-odds2|/mean(odds) <= 0.05, at most 3 a day",
+    "registered": "2026-12-23",
     "min_settled": 150,
     "decision": "publish only if flat ROI > 0 after >= 150 settled picks"
   }
