@@ -20,6 +20,8 @@ on:
       - 'tests/test_cdb_dedup_restore_write.py'
       - 'scripts/itf_staging_auto.py'
       - 'tests/test_itf_staging_auto.py'
+      - 'scripts/pulse_breakpoints.py'
+      - 'tests/test_pulse_breakpoints.py'
       - 'data/staging/**'
       - '.github/cdb-staged-stats-request.json'
   push:
@@ -32,6 +34,11 @@ on:
         type: choice
         options: [legacy, dry-run, write]
         default: legacy
+      pulse_mode:
+        description: bet365 break points from the private Pulse archive (alone, no other input)
+        type: choice
+        options: ['off', dry-run, write]
+        default: 'off'
       matchstat_batch_tag:
         description: Immutable release tag in private tbt-data (both tag and SHA required)
         type: string
@@ -75,6 +82,7 @@ jobs:
         shell: bash
         env:
           ITF_MODE: ${{ inputs.itf_mode || 'legacy' }}
+          PULSE_MODE: ${{ inputs.pulse_mode || 'off' }}
           MATCHSTAT_TAG: ${{ inputs.matchstat_batch_tag }}
           MATCHSTAT_SHA: ${{ inputs.matchstat_batch_sha }}
           MATCHSTAT_MODE: ${{ inputs.matchstat_mode }}
@@ -82,6 +90,14 @@ jobs:
           PRIMARY_REVALIDATION_SHA: ${{ inputs.primary_revalidation_sha }}
         run: |
           set -euo pipefail
+          if [[ "${PULSE_MODE:-off}" != off ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$ITF_MODE" == legacy ]]
+            [[ -z "$MATCHSTAT_TAG$MATCHSTAT_SHA$MATCHSTAT_DRY_RUN${PRIMARY_REVALIDATION_SHA:-}" && "$MATCHSTAT_MODE" == dry-run ]]
+            [[ "$PULSE_MODE" == dry-run || "$PULSE_MODE" == write ]]
+            if [[ "$PULSE_MODE" == write ]]; then python scripts/itf_staging_auto.py window; fi
+            printf 'source=pulse_bet365\nmode=%s\n' "$PULSE_MODE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ -n "$MATCHSTAT_TAG$MATCHSTAT_SHA$MATCHSTAT_DRY_RUN${PRIMARY_REVALIDATION_SHA:-}" || "$MATCHSTAT_MODE" == write ]]; then
             [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$ITF_MODE" == legacy ]]
             if [[ "$MATCHSTAT_TAG" =~ ^blinq-primary-totals-pilot-[1-9][0-9]{0,20}-[1-9][0-9]{0,9}$ ]]; then
@@ -189,7 +205,7 @@ jobs:
 
   enrich:
     needs: route
-    if: needs.route.outputs.source == 'tennisapi_point_totals' || needs.route.outputs.source == 'matchstat' || needs.route.outputs.source == 'historic_score' || (needs.route.outputs.source == 'legacy' && (github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true'))
+    if: needs.route.outputs.source == 'pulse_bet365' || needs.route.outputs.source == 'tennisapi_point_totals' || needs.route.outputs.source == 'matchstat' || needs.route.outputs.source == 'historic_score' || (needs.route.outputs.source == 'legacy' && (github.event_name != 'schedule' || vars.BLINQ_ITF_AUTO_IMPORT == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -227,7 +243,7 @@ jobs:
           set -euo pipefail
           itf=false
           test "$TBT_DATA_REPOSITORY" = "BackstageTalks/tbt-data"
-          if [[ "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals || "$MATCHSTAT_SOURCE" == historic_score ]]; then
+          if [[ "$MATCHSTAT_SOURCE" == pulse_bet365 || "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals || "$MATCHSTAT_SOURCE" == historic_score ]]; then
             mode="$MATCHSTAT_MODE"
           elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             itf=true; mode=write
@@ -239,7 +255,9 @@ jobs:
             mode="$(jq -r '.mode // "dry-run"' .github/cdb-staged-stats-request.json)"
           fi
           [[ "$mode" == "dry-run" || "$mode" == "write" ]]
-          if [[ "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals || "$MATCHSTAT_SOURCE" == historic_score ]]; then
+          if [[ "$MATCHSTAT_SOURCE" == pulse_bet365 ]]; then
+            echo "STAGED_INPUT=.cache/tbt/cdb-staged-stats/pulse-input.jsonl" >> "$GITHUB_ENV"
+          elif [[ "$MATCHSTAT_SOURCE" == matchstat || "$MATCHSTAT_SOURCE" == tennisapi_point_totals || "$MATCHSTAT_SOURCE" == historic_score ]]; then
             echo "STAGED_INPUT=.cache/tbt/cdb-staged-stats/matchstat-input.jsonl" >> "$GITHUB_ENV"
             if [[ "$MATCHSTAT_SOURCE" == historic_score ]]; then
               echo "TBT_STAGED_ALLOW_SCORE=1" >> "$GITHUB_ENV"
@@ -278,7 +296,7 @@ jobs:
           fi
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = PRIVATE
           python -m pip install -r api/requirements-train.txt pytest
-          python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py tests/test_itf_staging_auto.py tests/test_cdb_matchstat_batch.py tests/test_cdb_primary_point_totals_batch.py tests/test_cdb_legacy_score_batch.py
+          python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py tests/test_itf_staging_auto.py tests/test_cdb_matchstat_batch.py tests/test_cdb_primary_point_totals_batch.py tests/test_cdb_legacy_score_batch.py tests/test_pulse_breakpoints.py
           python -m compileall -q scripts/import_cdb_staged_stats.py scripts/download_stable_cdb.py
 
       - name: Verify the reviewed private-batch dry run before acquiring the writer
@@ -322,6 +340,13 @@ jobs:
             --repository "$TBT_DATA_REPOSITORY" \
             --out .cache/tbt/cdb-staged-stats/history \
             --report .cache/tbt/cdb-staged-stats/source-snapshot.json
+
+      - name: Select confirmed bet365 break points missing in the CDB
+        if: env.MATCHSTAT_SOURCE == 'pulse_bet365'
+        run: |
+          root=.cache/tbt/cdb-staged-stats
+          python scripts/pulse_breakpoints.py --history-dir "$root/history" --staged "$STAGED_INPUT" \
+            --expected "$root/matchstat-expected.json" --provenance "$root/pulse-provenance.json"
 
       - name: Verify immutable private Matchstat input and exact canonical year pins
         if: env.MATCHSTAT_SOURCE == 'matchstat'
@@ -430,6 +455,10 @@ jobs:
             assert report["changed_years"]==request.get("expected_changed_years"), "Year scope drift"
             assert counts.get("staged_matches",0)>0, "No positive count delta"
           assert counts.get("invalid",0)==0, "Invalid staged values"
+          if os.environ.get("MATCHSTAT_SOURCE") == "pulse_bet365":
+            expected=json.loads((root/"matchstat-expected.json").read_text())
+            assert {k: counts[k] for k in ("staged_matches","new_stat_values")} | {"changed_years": report["changed_years"]} == expected
+            assert all(counts.get(k, 0)==0 for k in ("missing_match","nothing_new","duplicate_input","dropped_unapproved_fields"))
           if os.environ.get("MATCHSTAT_SOURCE") in {"matchstat", "tennisapi_point_totals", "historic_score"}:
             expected=json.loads((root/"matchstat-expected.json").read_text())
             assert counts["staged_matches"]==expected["staged_matches"]>0
@@ -556,6 +585,9 @@ jobs:
                 target_partition_sha256:$target} end)' \
               > "$root/evidence/source-provenance.json"
           fi
+          if [[ "$MATCHSTAT_SOURCE" == pulse_bet365 ]]; then
+            cp "$root/pulse-provenance.json" "$root/evidence/source-provenance.json"
+          fi
           (cd "$root/evidence" && sha256sum *.json stage.jsonl > SHA256SUMS)
           tag="blinq-cdb-staged-stats-evidence-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$tag" "$root/evidence/"* -R "$TBT_DATA_REPOSITORY" --target main \
@@ -600,6 +632,7 @@ jobs:
             test "$BLINQ_ITF_AUTO_IMPORT" = true
             python scripts/itf_staging_auto.py window
           fi
+          if [[ "$MATCHSTAT_SOURCE" == pulse_bet365 ]]; then python scripts/itf_staging_auto.py window; fi
           python - <<'PY'
           import hashlib, json, os
           from pathlib import Path

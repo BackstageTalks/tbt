@@ -101,3 +101,29 @@ def test_month_cap_stops_before_any_call():
 def test_invalid_request_is_refused(books, pages):
     with pytest.raises(ValueError):
         run(Store(), books, pages, lambda *a: pytest.fail("called"))
+
+
+def test_daily_run_stops_at_the_matches_of_the_previous_run():
+    def feed(newest):
+        return lambda b, f, p, k: {"results": [row(i) for i in range(newest - 20 * (p - 1), newest - 20 * p, -1)],
+                                   "hasNextPage": True}
+    store = Store()
+    run(store, ["bet365"], 3, feed(1000))
+    result, _ = run_later(store, feed(1050))
+    assert result["books"]["bet365"]["status"] == "caught_up" and result["calls"] == 3
+    assert store.data["seen"]["bet365"][0] == "1050"
+
+
+def test_interrupted_run_keeps_the_old_mark_and_prices_have_none():
+    store = Store()
+    store.data["seen"] = {"bet365": ["1"] * 20}
+    run(store, ["bet365"], 2, lambda b, f, p, k: {"results": [row(100 + p)], "hasNextPage": True})
+    assert store.data["seen"]["bet365"] == ["1"] * 20
+    prices = Store()
+    run(prices, ["ps3838"], 1, lambda b, f, p, k: {"events": [row(1)]}, feed="events")
+    assert "seen" not in prices.data
+
+
+def run_later(store, get):
+    store.files.clear()
+    return run(store, ["bet365"], 60, get)
