@@ -12,7 +12,7 @@ def route_request(route):
     if urlparse(route.request.url).path == '/app.js':
         source = (WEB / 'app.js').read_text(encoding='utf-8')
         source = source.replace('  boot();', '''
-  window.countTest = {state, renderDailyHub};
+  window.countTest = {state, renderDailyHub, refreshTopPlanCta};
   boot();''')
         route.fulfill(content_type='application/javascript', body=source)
     else:

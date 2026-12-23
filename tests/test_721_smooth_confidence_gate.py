@@ -120,6 +120,6 @@ def test_only_new_smooth_profile_invokes_confidence_gate():
     training = Path("api/tbt/services/training.py").read_text()
     assert 'if getattr(self, "smooth_calibration_only", False):\n                allowed,' in source
     assert 'raw[split:], y_cal[split:], candidate_predictions' in source
-    assert 'evaluation_model.smooth_calibration_only = training_profile == "top-7.2.1"' in training
+    assert 'evaluation_model.smooth_calibration_only = training_profile in {"top-7.2.1", "boost-7.2.3"}' in training
     # No runtime/global champion remap or odds-based calibration weights.
     assert 'if not self.metadata.get("symmetric_inference", False):' in source

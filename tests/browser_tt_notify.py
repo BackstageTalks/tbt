@@ -100,6 +100,21 @@ def main():
             page.evaluate("document.querySelector('#accountDialog').close()")
             assert icon.is_visible() and page.evaluate("localStorage.getItem('blinq.panel.hidden')") is None
             assert page.evaluate('calls') == [['on', 'tt'], ['off', 'tt']]
+            # Desktop Admin shares the phone menu class but must list every icon.
+            page.evaluate("document.body.classList.add('blinq-admin')")
+            page.wait_for_function("document.body.classList.contains('bqm-enabled')")
+            page.evaluate("document.querySelector('#profileAccountLink').click()")
+            assert panel.locator('label:visible').count() == (4 if width < 760 else 9)
+            page.evaluate("document.querySelector('#accountDialog').close();document.body.classList.remove('blinq-admin')")
+            # Upgrade can be hidden from Silver up, never on Bronze or an expired account.
+            for plan, status, free in (('rookie', 'active', True), ('rookie', 'trial', True), ('elite', 'expired', True),
+                                       ('pro', 'active', False), ('elite', 'active', False)):
+                page.evaluate("""([plan,status])=>{localStorage.setItem('blinq.panel.hidden','["upgrade"]');
+                  Object.assign(countTest.state.feed.account,{plan,status});countTest.refreshTopPlanCta();}""", [plan, status])
+                assert page.locator('#topUpgradeButton').is_visible() is free, (plan, status)
+                page.evaluate("document.querySelector('#profileAccountLink').click()")
+                assert panel.locator('[data-panel-item=upgrade]').count() == (0 if free else 1), (plan, status)
+                page.evaluate("document.querySelector('#accountDialog').close()")
             assert not errors, errors
             page.close()
             print('PASS', width)

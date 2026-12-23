@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+import gc
 import hashlib
 import json
 from typing import Iterable
@@ -30,6 +31,10 @@ from ..models.feature_builder import FEATURE_NAMES, RICH_CHARTING_FEATURE_NAMES,
 from ..models.metrics import evaluate_probabilities
 from ..schemas import MatchRecord
 from .data_quality import audit_history
+from .training_profiles import (
+    BOOST_723_PARAMS, CALIBRATION_723_DAYS, LEARNING_WINDOW_START, RESEARCH_PROFILES,
+    TRAINING_PROFILES, VERSION_PREFIXES,
+)
 from .prediction_quality import subgroup_report, history_band
 
 
@@ -98,10 +103,13 @@ def _candidate_feature_names(
     return names
 
 
-def _new_production_ensemble(feature_names=None, objective="accuracy") -> TennisEnsemble:
+def _new_production_ensemble(feature_names=None, objective="accuracy",
+                             boost_params=None) -> TennisEnsemble:
     """Governed candidate model with only explicitly enabled feature groups."""
     model = TennisEnsemble()
     model.objective = objective
+    if boost_params:
+        model.boost.set_params(**boost_params)
     # Assign after construction so test doubles and legacy constructors that
     # accept no feature_names argument remain compatible.
     model.feature_names = list(
@@ -121,13 +129,14 @@ class TrainingResult:
 
 
 def _candidate_learning_window(frame, training_profile):
-    """Keep historical replay context, but fit 7.2.1 only on 2024+ labels."""
-    if training_profile not in {"top-7.2.1", "accuracy-7.2.2"}:
+    """Keep historical replay context, but fit candidates only on recent labels."""
+    if training_profile not in RESEARCH_PROFILES:
         return frame
     timestamps = pd.to_datetime(frame["scheduled_at"], utc=True)
-    recent = frame.loc[timestamps >= pd.Timestamp("2024-01-01", tz="UTC")].copy()
+    start = LEARNING_WINDOW_START[training_profile]
+    recent = frame.loc[timestamps >= pd.Timestamp(start, tz="UTC")].copy()
     if recent.empty:
-        raise ValueError("No 2024+ matches available for candidate training")
+        raise ValueError(f"No {start[:4]}+ matches available for candidate training")
     return recent.reset_index(drop=True)
 
 
@@ -367,6 +376,10 @@ def refit_serving_model(result: TrainingResult) -> TennisEnsemble:
     serving_train, serving_calibration = _split_serving_refit_by_date(result.feature_frame)
 
     serving = _new_production_ensemble()
+    # A refit must keep the approved candidate's own tree settings.
+    selected_boost = getattr(selected, "boost", None)
+    if hasattr(selected_boost, "get_params") and hasattr(getattr(serving, "boost", None), "set_params"):
+        serving.boost.set_params(**selected_boost.get_params())
     serving.feature_names = list(
         getattr(selected, "feature_names", None)
         or PRODUCTION_FEATURE_NAMES
@@ -712,6 +725,18 @@ def _eligible_evaluation(test, production_model=None, promotion_history=(), *, a
     return test, None
 
 
+def _split_recent_calibration(earlier, calibration_days):
+    """Reserve the last whole UTC days before the holdout for calibration only."""
+    days = pd.to_datetime(earlier.scheduled_at, utc=True).dt.normalize()
+    start = days.max() - pd.Timedelta(days=calibration_days - 1)
+    ordered = earlier.sort_values(["scheduled_at", "match_id"])
+    recent = days.loc[ordered.index] >= start
+    train, calibration = ordered.loc[~recent].copy(), ordered.loc[recent].copy()
+    if len(train) < 300 or len(calibration) < 120:
+        raise ValueError("Candidate train/calibration partitions are too small")
+    return train, calibration
+
+
 def _candidate_time_partitions(frame, training_profile, production_model=None,
                                promotion_history=(), *, as_of=None):
     """Keep the eligible holdout fixed and use all earlier candidate history.
@@ -724,11 +749,14 @@ def _candidate_time_partitions(frame, training_profile, production_model=None,
     train, calibration, proposed_test = _split_by_date(frame, .70, .15)
     test, reason = _eligible_evaluation(
         proposed_test, production_model, promotion_history, as_of=as_of)
-    if training_profile == "top-7.2.1" and reason is None and not test.empty:
+    if training_profile in {"top-7.2.1", "boost-7.2.3"} and reason is None and not test.empty:
         first_test_day = pd.to_datetime(test.scheduled_at, utc=True).min().normalize()
         days = pd.to_datetime(frame.scheduled_at, utc=True).dt.normalize()
         earlier = frame.loc[days < first_test_day].copy()
-        if len(earlier) > len(train) + len(calibration):
+        if training_profile == "boost-7.2.3":
+            # Only the latest days calibrate; every older day teaches the model.
+            train, calibration = _split_recent_calibration(earlier, CALIBRATION_723_DAYS)
+        elif len(earlier) > len(train) + len(calibration):
             # Preserve the original 70:15 train/calibration ratio, now ending
             # immediately before the SAME eligible holdout. Never reclaim
             # current/future days or rows from within/after that holdout.
@@ -1012,7 +1040,7 @@ def train_from_matches(
     training_profile="standard",
     verified_frame: pd.DataFrame | None = None,
 ) -> TrainingResult:
-    if training_profile not in {"standard", "top-7.2.1", "accuracy-7.2.2"}:
+    if training_profile not in TRAINING_PROFILES:
         raise ValueError("Unknown training profile")
     # Do not allow future rows to become eligible while the lengthy protected
     # feature replay is running; use exactly the audit cutoff sealed at freeze.
@@ -1031,9 +1059,9 @@ def train_from_matches(
     # 7.2.1 uses independent serve and return availability. The champion
     # retains the original joint semantics via artifact metadata in serving.
     builder = FeatureBuilder(
-        independent_serve_return=(training_profile in {"top-7.2.1", "accuracy-7.2.2"}),
-        independent_direct_rates=(training_profile in {"top-7.2.1", "accuracy-7.2.2"}),
-        point_weighted_quality=(training_profile in {"top-7.2.1", "accuracy-7.2.2"}),
+        independent_serve_return=(training_profile in RESEARCH_PROFILES),
+        independent_direct_rates=(training_profile in RESEARCH_PROFILES),
+        point_weighted_quality=(training_profile in RESEARCH_PROFILES),
     )
 
     if verified_frame is None:
@@ -1048,6 +1076,16 @@ def train_from_matches(
                     {str(m.match_id) for m in matches}):
             raise ValueError("Verified point-in-time frame/source mismatch")
     _training_progress("point_in_time_feature_replay", len(frame))
+    replay_rows = len(frame)
+    if training_profile in RESEARCH_PROFILES and replay_rows >= min_matches:
+        # Older matches already shaped the replayed features and are never fitted.
+        # Release them now: they cost minutes of lookups and most of the memory.
+        frame = _candidate_learning_window(frame, training_profile)
+        verified_frame = None
+        wanted = set(frame["match_id"])
+        matches = [m for m in matches if m.match_id in wanted]
+        gc.collect()
+        _training_progress("learning_window", len(frame))
     frame, atp_leaderboard_coverage = _augment_atp_leaderboard_features(
         frame, matches, atp_leaderboards, inplace=True
     )
@@ -1063,11 +1101,11 @@ def train_from_matches(
 
     _training_progress("auxiliary_features_complete", len(frame))
     if (
-        len(frame)
+        replay_rows
         < min_matches
     ):
         raise ValueError(
-            f"Only {len(frame)} completed "
+            f"Only {replay_rows} completed "
             "matches available; at least "
             f"{min_matches} are required"
         )
@@ -1089,8 +1127,6 @@ def train_from_matches(
     frame['tournament'] = frame.match_id.map(lambda key: source[key].tournament or 'unknown')
     frame['history_band'] = frame.data_depth.map(lambda value: history_band(round(float(value) * 50)))
     frame['surface_history_band'] = frame.surface_history_count.map(history_band)
-    replay_rows = len(frame)
-    frame = _candidate_learning_window(frame, training_profile)
 
     # -------------------------------------------------
     # Strict out-of-time evaluation. The smooth candidate reclaims history
@@ -1110,8 +1146,8 @@ def train_from_matches(
     holdout_fingerprint = _holdout_fingerprint(test) if len(test) else ""
 
     diagnostics = None
-    objective = "log_loss" if training_profile in {"top-7.2.1", "accuracy-7.2.2"} else "accuracy"
-    if training_profile in {"top-7.2.1", "accuracy-7.2.2"}:
+    objective = "log_loss" if training_profile in RESEARCH_PROFILES else "accuracy"
+    if training_profile in RESEARCH_PROFILES:
         from .training_inputs import input_diagnostics, require_informative_inputs
         names = _candidate_feature_names(
             atp_leaderboards=atp_leaderboards, atp_rank_history=atp_rank_history,
@@ -1130,21 +1166,22 @@ def train_from_matches(
                     atp_rank_history=atp_rank_history,
                     wta_rank_history=wta_rank_history,
                     wta_season_stats=wta_season_stats,
-                    atp_surface_opponent_form=(training_profile in {"top-7.2.1", "accuracy-7.2.2"}),
+                    atp_surface_opponent_form=(training_profile in RESEARCH_PROFILES),
                 ), objective=objective,
+                boost_params=(BOOST_723_PARAMS if training_profile == "boost-7.2.3" else None),
             )
             if (
                 atp_leaderboards is not None
                 or atp_rank_history is not None
                 or wta_rank_history is not None
                 or wta_season_stats is not None
-                or training_profile in {"top-7.2.1", "accuracy-7.2.2"}
+                or training_profile in RESEARCH_PROFILES
             )
             else _new_production_ensemble(objective=objective)
         )
     )
     # Enabled only for new 7.2.1 research; standard and legacy fits are unchanged.
-    evaluation_model.atp_blend_specialization = training_profile in {"top-7.2.1", "accuracy-7.2.2"}
+    evaluation_model.atp_blend_specialization = training_profile in RESEARCH_PROFILES
     evaluation_model.accuracy_blend_selection = training_profile == "accuracy-7.2.2"
     evaluation_model.time_decay_variant_search = training_profile == "accuracy-7.2.2"
     # New candidate only: fix current 7.2.1's coarse isotonic-plateau
@@ -1152,14 +1189,14 @@ def train_from_matches(
     # score checks on disjoint earlier calibration days. The serialized
     # production champion is never changed in-place.
     evaluation_model.evidence_calibration_selection = (
-        training_profile in {"top-7.2.1", "accuracy-7.2.2"}
+        training_profile in RESEARCH_PROFILES
     )
-    evaluation_model.smooth_calibration_only = training_profile == "top-7.2.1"
+    evaluation_model.smooth_calibration_only = training_profile in {"top-7.2.1", "boost-7.2.3"}
     evaluation_model.fit(train, calibration)
 
     _training_progress("fit_estimators_complete", len(train))
-    if training_profile in {"top-7.2.1", "accuracy-7.2.2"}:
-        evaluation_model.version = ("v7.2.2-" if training_profile == "accuracy-7.2.2" else "v7.2.1-") + evaluation_model.version
+    if training_profile in RESEARCH_PROFILES:
+        evaluation_model.version = VERSION_PREFIXES[training_profile] + evaluation_model.version
 
     test_p = (
         evaluation_model
@@ -1255,13 +1292,16 @@ def train_from_matches(
     report = {
         "training_profile": training_profile,
         "learning_window": {
-            "start_inclusive_utc": "2024-01-01T00:00:00Z" if training_profile in {"top-7.2.1", "accuracy-7.2.2"} else None,
+            "start_inclusive_utc": (LEARNING_WINDOW_START[training_profile] + "T00:00:00Z"
+                                    if training_profile in RESEARCH_PROFILES else None),
             "historical_replay_rows": replay_rows,
             "eligible_learning_rows": len(frame),
             "context_only_rows": replay_rows - len(frame),
             "split_policy": (
                 "fixed eligible holdout; all earlier UTC days split 70:15 train/calibration"
                 if training_profile == "top-7.2.1" else
+                f"fixed eligible holdout; the {CALIBRATION_723_DAYS} UTC days before it calibrate, all older days train"
+                if training_profile == "boost-7.2.3" else
                 "70/15/15 chronological whole UTC days within learning window"
             ),
         },
@@ -1279,7 +1319,7 @@ def train_from_matches(
             test, test_p, production_probabilities),
         "pit_evidence_holdout": paired_evidence_holdout_diagnostics(
             test, test_p, production_probabilities,
-        ) if training_profile in {"top-7.2.1", "accuracy-7.2.2"} else None,
+        ) if training_profile in RESEARCH_PROFILES else None,
         "data_quality": quality,
         "rank_provenance": rank_provenance,
         "atp_leaderboards": {
@@ -1404,7 +1444,7 @@ def train_from_matches(
             "evidence_calibration_validation": dict(
                 (evaluation_model.metadata or {}).get("evidence_calibration_validation") or {}
             ),
-            "smooth_calibration_only": training_profile in {"top-7.2.1", "accuracy-7.2.2"},
+            "smooth_calibration_only": training_profile in RESEARCH_PROFILES,
             "tour_blend_experiment": (
                 (evaluation_model.metadata or {}).get("tour_blend_experiment")
             ),
@@ -1462,9 +1502,9 @@ def train_from_matches(
         "evaluation_end": _period(test)["end"],
         "holdout_fingerprint": holdout_fingerprint,
         "rank_provenance": rank_provenance,
-        "independent_serve_return": training_profile in {"top-7.2.1", "accuracy-7.2.2"},
-        "independent_direct_rates": training_profile in {"top-7.2.1", "accuracy-7.2.2"},
-        "point_weighted_quality": training_profile in {"top-7.2.1", "accuracy-7.2.2"},
+        "independent_serve_return": training_profile in RESEARCH_PROFILES,
+        "independent_direct_rates": training_profile in RESEARCH_PROFILES,
+        "point_weighted_quality": training_profile in RESEARCH_PROFILES,
         "holdout_metrics": (
             holdout_metrics
         ),

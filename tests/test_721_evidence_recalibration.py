@@ -100,9 +100,9 @@ def test_evidence_override_compares_to_best_existing_calibrator_not_raw_global()
 
 def test_721_training_profile_wires_pit_evidence_without_changing_old_champion():
     source = Path("api/tbt/services/training.py").read_text()
-    assert 'training_profile in {"top-7.2.1", "accuracy-7.2.2"}' in source
+    assert 'training_profile in RESEARCH_PROFILES' in source
     assert 'evaluation_model.evidence_calibration_selection = (' in source
-    assert 'evaluation_model.smooth_calibration_only = training_profile == "top-7.2.1"' in source
+    assert 'evaluation_model.smooth_calibration_only = training_profile in {"top-7.2.1", "boost-7.2.3"}' in source
     assert '"pit_evidence_holdout": paired_evidence_holdout_diagnostics(' in source
     # No model-version mutation or odds/canonical writer was introduced.
     legacy = TennisEnsemble()

@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
 from .admin_storage import _table, UI_TABLE, AdminStorageUnavailable
+from .training_profiles import RESEARCH_PROFILES, TRAINING_PROFILES
 
 APP = "BackstageTalks/tbt"
 DATA = "BackstageTalks/tbt-data"
@@ -202,10 +203,10 @@ def start(payload, actor):
     if not isinstance(payload, dict) or set(payload) - {"profile", "auto_shadow"}:
         raise ValueError("Neplatná požiadavka na tréning.")
     profile = payload.get("profile", "top-7.2.1")
-    if profile not in {"standard", "top-7.2.1", "accuracy-7.2.2"}:
+    if profile not in TRAINING_PROFILES:
         raise ValueError("Neplatný tréningový profil.")
     auto_shadow = payload.get("auto_shadow", False)
-    if not isinstance(auto_shadow, bool) or (auto_shadow and profile not in {"top-7.2.1", "accuracy-7.2.2"}):
+    if not isinstance(auto_shadow, bool) or (auto_shadow and profile not in RESEARCH_PROFILES):
         raise ValueError("Neplatná požiadavka na shadow tréning.")
     # Both Admin entrypoints share the same queue guard. A candidate training
     # request must not leapfrog an active Drive import or shadow activation.

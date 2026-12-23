@@ -216,7 +216,7 @@ def assert_history_identities_conserved(previous_file, candidate_file, *, year, 
 
 
 class ReleaseStore:
-    def __init__(self, repository, tag, directory, *, require_existing=False):
+    def __init__(self, repository, tag, directory, *, require_existing=False, draft=False):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
             raise ValueError("Expected owner/repository")
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", tag):
@@ -225,6 +225,15 @@ class ReleaseStore:
         info = json.loads(gh("repo", "view", repository, "--json", "visibility"))
         if info.get("visibility") != "PRIVATE":
             raise ValueError("Training data destination must be PRIVATE")
+        if draft:
+            # The tag endpoint hides drafts; creating a second release here
+            # would publish an empty, permanently locked one.
+            reserved = json.loads(gh("release", "view", tag, "--repo", repository,
+                                     "--json", "isDraft"))
+            if reserved.get("isDraft") is not True:
+                raise RuntimeError("Reserved draft release was already published")
+            self.directory.mkdir(parents=True, exist_ok=True)
+            return
         # Look up the exact tag directly. A long release history must not make
         # an existing fixed tag look absent merely because it fell off page 1.
         lookup = _run_gh(

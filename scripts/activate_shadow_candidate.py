@@ -16,6 +16,7 @@ from _bootstrap import ROOT
 from release_store import ReleaseStore
 from tbt.models.artifact import load_model
 from tbt.services.shadow_evaluation import build_shadow_report
+from tbt.services.training_profiles import RESEARCH_VERSION_PREFIXES
 from tbt.services.frozen_721_research import (
     FROZEN_721_TAG, FROZEN_721_VERSION, FROZEN_721_MODEL_SHA256,
     validate_frozen_evidence, exclude_repeated_events,
@@ -100,7 +101,7 @@ def activate(source_tag, expected_sha, *, cache=None, prospective_only=False, ex
     prod = load_model(str(base / 'production/model.joblib'))
     report = json.loads(fresh['training_report.json'])
     decision = report.get('promotion_decision') or {}
-    if (not model.fitted or not model.version.startswith(('v7.2.1-', 'v7.2.2-'))
+    if (not model.fitted or not model.version.startswith(RESEARCH_VERSION_PREFIXES)
             or decision.get('candidate_version') != model.version
             or decision.get('production_version') != prod.version
             or decision.get('promotion_requested') is not False):

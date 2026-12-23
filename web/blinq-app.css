@@ -12097,8 +12097,9 @@ body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="info"
 .account-panel-options input{width:18px;height:18px;flex:0 0 18px;accent-color:#3ee39a}
 #accountDialog .account-push-card+.account-push-card,#accountDialog .account-modal-main-card+.account-push-card{margin-top:12px}
 .account-push-card [data-tt-notify-toggle]{width:20px;height:20px;accent-color:#3ee39a;vertical-align:middle;margin-right:6px}
-/* The phone header has no navigation icons; the bottom bar covers them. */
-body.bqm-enabled .account-panel-options label:has([data-panel-item="predictions"],[data-panel-item="results"],[data-panel-item="bracket"],[data-panel-item="compare"],[data-panel-item="projects"]){display:none}
+/* The phone header has no navigation icons; the bottom bar covers them.
+   Desktop Admin also carries bqm-enabled, so the width decides. */
+@media(max-width:900px){body.bqm-enabled .account-panel-options label:has([data-panel-item="predictions"],[data-panel-item="results"],[data-panel-item="bracket"],[data-panel-item="compare"],[data-panel-item="projects"]){display:none}}
 
 /* Table tennis page: the home layout with its banner; KPIs show TT results. */
 body#blinqPremium.blinq-tt #dailyHub .daily-meta{display:none!important}

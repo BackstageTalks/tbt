@@ -3,6 +3,7 @@ import json
 from collections import defaultdict
 from tbt.services.frozen_721_research import exclude_repeated_events
 from tbt.services.shadow_evaluation import update_shadow_ledger
+from tbt.services.training_profiles import RESEARCH_VERSION_PREFIXES
 from settle_frozen_721_shadow import completed_matches_for_pending
 
 
@@ -57,7 +58,7 @@ def update_active_shadow(ledger, **kwargs):
     legacy = []
     for row in ledger:
         version = str(row.get('challenger_model_version') or '')
-        if version.startswith(('v7.2.1-', 'v7.2.2-')):
+        if version.startswith(RESEARCH_VERSION_PREFIXES):
             groups[(row['production_model_version'], version)].append(row)
         else:
             legacy.append(row)
@@ -87,7 +88,7 @@ def update_active_shadow(ledger, **kwargs):
     result = []
     for row in captured:
         version = str(row.get('challenger_model_version') or '')
-        if version.startswith(('v7.2.1-', 'v7.2.2-')):
+        if version.startswith(RESEARCH_VERSION_PREFIXES):
             groups[(row['production_model_version'], version)].append(row)
         else:
             result.append(row)
