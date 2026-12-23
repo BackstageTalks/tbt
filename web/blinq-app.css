@@ -12091,6 +12091,18 @@ body#blinqPremium .admin-tt-name{display:grid;gap:4px}
 body#blinqPremium .admin-tt-row :is(select,input[type=text]){width:100%;min-width:0;min-height:40px;padding:6px 8px;border:1px solid #285244;border-radius:9px;background:#08241f;color:#e4fff6;font-size:12px}
 @media(max-width:1180px){body#blinqPremium .admin-tt-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){body#blinqPremium .admin-tt-row{grid-template-columns:repeat(2,minmax(0,1fr))}body#blinqPremium .admin-tt-row :is(select,input[type=text]){font-size:16px;min-height:44px}}
+body#blinqPremium .admin-panel-preview{display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr);gap:16px;align-items:center;margin-top:14px}
+body#blinqPremium .admin-panel-phone{display:flex;align-items:center;justify-content:space-between;gap:4px;height:64px;padding:0 14px;box-sizing:border-box;border:1px solid #28604d;border-radius:14px;background:linear-gradient(100deg,#08281f,#051713)}
+body#blinqPremium .admin-panel-phone>img{width:66px;height:auto;margin-right:12px}
+body#blinqPremium .admin-panel-icon{position:relative;display:grid;place-items:center;width:40px;height:44px;color:#61ecac}
+body#blinqPremium .admin-panel-icon.is-upgrade{color:#efc35a}
+body#blinqPremium .admin-panel-icon>svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+body#blinqPremium .admin-panel-padlock{position:absolute;top:2px;right:0;display:grid;place-items:center;width:15px;height:15px;box-sizing:border-box;border:1px solid rgba(239,195,90,.8);border-radius:4px;background:#082019;color:#efc35a}
+body#blinqPremium .admin-panel-padlock svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6}
+body#blinqPremium .admin-panel-avatar{display:grid;place-items:center;width:28px;height:28px;border:1px solid #2b5d6b;border-radius:50%;background:#0c2038;color:#dcebf2;font-size:10px;font-weight:800}
+body#blinqPremium .admin-panel-notes{display:grid;gap:5px;margin:0;padding:0;list-style:none;font-size:12px;line-height:1.45;color:#9db8ae}
+body#blinqPremium .admin-panel-notes strong{color:#e4fff6}
+@media(max-width:900px){body#blinqPremium .admin-panel-preview{grid-template-columns:minmax(0,1fr)}body#blinqPremium .admin-panel-phone{width:100%;max-width:390px}}
 body#blinqPremium .admin-panel-row{grid-template-columns:minmax(80px,.6fr) repeat(5,minmax(0,1fr));align-items:center}
 body#blinqPremium .admin-panel-item{display:grid;gap:8px;padding:8px;border:1px solid #1d4438;border-radius:10px}
 body#blinqPremium .admin-panel-item.is-off{opacity:.7}
