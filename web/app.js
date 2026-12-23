@@ -4016,11 +4016,11 @@
   setInterval(()=>{if(ttVisible()&&!document.hidden&&!$('appShell').hidden)renderTT();},60000);
 
   // Handball (#handball, #resultshandball): the TT page layout over its own board. Admin → Hádzaná turns it on for members;
-  // until then only the admin sees it. HBT publishes winner always, TOP and GOALS only after they pass its checks.
+  // until then only the admin sees it. The offer has two cards, TOP and U/O, every pick with a Slovak price.
   let hbSelected=location.hash==='#handball', hbResultsOn=location.hash==='#resultshandball', hbPending=false, hbCache=null, hbUntil=0;
-  let hbView='winner', hbResultsCache=null, hbResultsPage=0;
+  let hbView='daily', hbResultsCache=null, hbResultsPage=0;
   let hbFilters={category:'',league:'',window:'today',dateFrom:'',dateTo:'',membership:''};
-  const HB_PICKS=['winner','daily','goals'];
+  const HB_PICKS=['daily','goals'];
   function hbHub(){return state.ui?.dashboard?.handball_hub||{};}
   function hbOn(){return hbHub().enabled===true||accountPlan()==='admin';}
   function hbVisible(){return hbSelected&&state.route==='predictions'&&hbOn();}
@@ -4028,7 +4028,7 @@
   function hbName(){return lcopy('Handball','Hádzaná','Házená');}
   function hbCards(){return [...HB_PICKS,'results'];}
   function hbCard(id){return hbHub().tabs?.[id]||{};}
-  function hbCardName(id){return {winner:lcopy('WINNER','VÍŤAZ','VÍTĚZ'),daily:'TOP',goals:lcopy('GOALS','GÓLY','GÓLY'),results:lcopy('Results','Výsledky','Výsledky')}[id];}
+  function hbCardName(id){return {daily:'TOP',goals:lcopy('O/U','U/O','U/O'),results:lcopy('Results','Výsledky','Výsledky')}[id];}
   function hbCardLabel(id){return String(hbCard(id).label||'').trim()||hbCardName(id);}
   function hbPageOpen(plan=accountPlan()){
     if(plan==='admin')return true;
@@ -4044,7 +4044,7 @@
   }
   function hbLocked(id){const rule=hbRule(id);return rule==='locked'||rule===0;}
   function hbResultsAllowed(){return hbRule('results')==='all';}
-  function hbVisibleCards(data=hbCache){return HB_PICKS.filter(id=>hbRule(id)!=='hidden'&&(id==='winner'||data?.cards?.[id]));}
+  function hbVisibleCards(){return HB_PICKS.filter(id=>hbRule(id)!=='hidden');}
   function hbHigherPlan(open){
     const own=membershipHierarchy.indexOf(accountPlan());
     return membershipHierarchy.find((plan,i)=>i>own&&state.ui?.plans?.[plan]?.enabled!==false&&open(plan))||'';
@@ -4063,21 +4063,21 @@
     if(p.excluded)return {kind:'void',profit:null};
     if(!Array.isArray(p.score)||p.score.length!==2)return {kind:'pending',profit:null};
     const [home,away]=p.score,edge=p.card==='goals'?home+away-p.line:home-away,won=p.side?edge<0:edge>0;
-    return {kind:won?'win':'loss',profit:p.card==='winner'?null:won?p.price-1:-1};
+    return {kind:won?'win':'loss',profit:won?p.price-1:-1};
   }
   function hbSummary(items){
     const bets=items.map(p=>({p,...hbOutcome(p)})).filter(x=>['win','loss'].includes(x.kind)),n=bets.length,wins=bets.filter(x=>x.kind==='win').length;
     const priced=bets.filter(x=>x.profit!==null),profit=priced.reduce((a,x)=>a+x.profit,0);
     return {n,wins,profit,hit:n?wins/n:null,roi:priced.length?profit/priced.length:null,avg:priced.length?priced.reduce((a,x)=>a+x.p.price,0)/priced.length:null};
   }
-  function hbPeriod(window,from='',to='',id='winner'){
+  function hbPeriod(window,from='',to='',id='daily'){
     const day=hbResultsAllowed()?hbResultsCache?.day:'';if(!day)return [];
     if(window==='custom'&&!from)window='all';
     const first=window==='custom'?from:window==='all'?'':dateOnlyAddDays(day,1-(window==='today'?1:Number(window))),last=window==='custom'?(to||from):day;
     return (hbResultsCache.cards?.[id]||[]).map(p=>({...p,card:id})).filter(p=>{const key=ttBettingDay(p);return key>=first&&key<=last;});
   }
-  // Hit rate and sample describe the winner predictions; odds, ROI and yield only the priced TOP.
-  const HB_KPI_METRICS={today_picks:'Dnešné predikcie',success:'Úspešnosť víťazov',settled:'Vyhodnotení víťazi',avg_odds:'Priemerný kurz TOP',roi:'ROI TOP',units:'Yield TOP (jednotky)'};
+  // Every KPI describes TOP; U/O has its own numbers on Results.
+  const HB_KPI_METRICS={today_picks:'Dnešné predikcie',success:'Úspešnosť TOP',settled:'Vyhodnotené TOP',avg_odds:'Priemerný kurz TOP',roi:'ROI TOP',units:'Yield TOP (jednotky)'};
   function hbKpiCards(){
     const hub=hbHub();
     return ['today_picks','success','settled','roi'].map((metric,i)=>{
@@ -4089,9 +4089,9 @@
   function hbKpiValue({metric,period,caption}){
     const label={today_picks:lcopy('TODAY PREDICTIONS','DNEŠNÉ PREDIKCIE','DNEŠNÍ PREDIKCE'),success:lcopy('HIT RATE','ÚSPEŠNOSŤ','ÚSPĚŠNOST'),settled:lcopy('SETTLED','VYHODNOTENÉ','VYHODNOCENÉ'),avg_odds:lcopy('AVERAGE ODDS','PRIEMERNÝ KURZ','PRŮMĚRNÝ KURZ'),roi:'ROI',units:'YIELD'}[metric];
     if(metric==='today_picks')return {label,value:hbCache?String(Number(hbCache.total)||0):'—',note:''};
-    const field={success:'hit',settled:'n',avg_odds:'avg',roi:'roi',units:'profit'}[metric],card=['success','settled'].includes(metric)?'winner':'daily';
+    const field={success:'hit',settled:'n',avg_odds:'avg',roi:'roi',units:'profit'}[metric];
     const days=hbResultsCache?.hours?Math.ceil(hbResultsCache.hours/24):0,cap=v=>days&&(v==='all'||Number(v)>days)?String(days):v;
-    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(cap))].map(v=>({v,m:hbSummary(hbPeriod(v,'','',card))})).filter(x=>x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
+    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(cap))].map(v=>({v,m:hbSummary(hbPeriod(v))})).filter(x=>x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
     if(!best)return {label,value:'—',note:''};
     const {m,v}=best,sign=x=>x>0?'+':'';
     const value={success:(100*m.hit).toFixed(1)+'%',settled:String(m.n),avg_odds:Number(m.avg).toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
@@ -4166,7 +4166,7 @@
     const outcome=hbOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void',tip=i=>p.card!=='goals'&&i===p.side;
     const who=i=>hbTeamBadge(p.players[i])+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">TIP</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
-    const units=p.card==='winner'||outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
+    const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     return `<tr class="results-card-row result-${outcome.kind}" data-hb-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(hbCardLabel(p.card))}</span></td><td class="result-tournament">${hbLeagueVisual(p)}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(hbPick(p))}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${hbPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${p.score?'<span class="results-actual">'+escapeHtml(p.score.join(' : '))+'</span>':''}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function renderHBResults(){
@@ -4179,7 +4179,7 @@
     const f=hbFilters,hours=hbResultsCache.hours,{options}=resultsPeriodOptions(hours);
     if(!options.some(([v])=>v===f.window))Object.assign(f,{window:options.at(-1)[0]==='custom'?'30':options.at(-1)[0],dateFrom:'',dateTo:''});
     f.membership=selectedResultsMembership(f);
-    const cards=hbVisibleCards(hbResultsCache),memberships=resultsMembershipOptions(),category=cards.includes(f.category)?f.category:cards[0]||'winner';
+    const cards=hbVisibleCards(),memberships=resultsMembershipOptions(),category=cards.includes(f.category)?f.category:cards[0]||'daily';
     const leagues=[...new Set([...HB_LEAGUES.keys(),...(hbResultsCache.cards?.[category]||[]).map(p=>p.league)])],league=leagues.includes(f.league)?f.league:'';
     const rule=f.membership?hbRule(category,f.membership):'all',limit=rule==='all'?Infinity:Number(rule)||0;
     const rows=hbPeriod(f.window,f.dateFrom,f.dateTo,category).filter(p=>p.rank<=limit&&(!league||p.league===league));
@@ -4194,8 +4194,8 @@
     const metrics=metricCards([
       [publicText('Record'),`${m.wins}-${m.n-m.wins}-${voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
       [publicText('Hit rate'),m.n?pct(m.hit):'—',settled],
-      ...(category==='winner'?[]:[[publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',settled],['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled pick','1u na každý vyhodnotený tip','1u na každý vyhodnocený tip')],
-        [publicText('Units'),m.n?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')]]),
+      [publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',settled],['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled pick','1u na každý vyhodnotený tip','1u na každý vyhodnocený tip')],
+        [publicText('Units'),m.n?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
       [publicText('Sample'),String(m.n),pending?lcopy('pending','čaká na výsledok','čeká na výsledek')+' · '+pending:settled]]);
     if(!rows.length)return filters+metrics+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No handball predictions in this period.','V tomto období nie sú predikcie z hádzanej.','V tomto období nejsou predikce z házené.'))+'</div></div>';
     const pages=Math.ceil(rows.length/50);hbResultsPage=Math.max(0,Math.min(hbResultsPage,pages-1));
