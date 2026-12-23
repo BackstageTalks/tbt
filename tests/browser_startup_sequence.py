@@ -1,5 +1,5 @@
-"""Startup is one BlinQ logo: it rests with an imprint above the "i", then the ball
-bounces off the ground and the strings and covers the imprint."""
+"""Startup is one BlinQ logo: the ball bounces off the ground and the strings and covers
+its imprint above the "i", rests there and repeats after seven seconds."""
 import os
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -36,17 +36,17 @@ def main():
             page.goto(ORIGIN + '/index.html?lang=sk', wait_until='networkidle')
             at = lambda ms: page.evaluate(STATE, ms)
             near = lambda s, x, y: abs(s['x'] - x) < 14 and abs(s['y'] - y) < 14
-            for ms in (0, 1950):  # two seconds of rest: the logo with only an imprint of the ball
-                state = at(ms)
-                assert state['ball'] == 0 and state['text'] == '' and state['mark'] == [372, 84], (width, ms, state)
-                assert state['left'] >= 0 and state['right'] <= width, (width, state)
-            ground = at(2405)
+            state = at(0)  # the first picture: the logo with only an imprint of the ball
+            assert state['ball'] == 0 and state['text'] == '' and state['mark'] == [372, 84], (width, state)
+            assert state['left'] >= 0 and state['right'] <= width, (width, state)
+            ground = at(405)
             assert ground['ball'] == 1 and ground['screenX'] < width and abs(ground['screenX'] - ground['waveX']) < 6, (width, ground)
-            assert at(2300)['wave'] == 0 and .2 < at(2506)['wave'] <= .5, width
-            assert at(2756)['y'] < -215 and at(3488)['y'] < -125, width  # high, natural arcs
-            assert near(at(3147), 733, 135), (width, at(3147))
-            for ms in (3794, 4800):  # the ball covers the imprint
+            assert at(300)['wave'] == 0 and .2 < at(506)['wave'] <= .5, width
+            assert at(756)['y'] < -215 and at(1488)['y'] < -125, width  # high, natural arcs
+            assert near(at(1147), 733, 135), (width, at(1147))
+            for ms in (1794, 2050, 6700):  # the ball covers the imprint and rests there
                 assert near(at(ms), 372, 84) and at(ms)['ball'] == 1, (width, ms, at(ms))
+            assert at(7000 + 405)['screenX'] == ground['screenX'], width  # repeats after seven seconds
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.close()
             print('PASS', width)
@@ -56,6 +56,15 @@ def main():
         state = page.evaluate(STATE, 0)
         assert state['count'] == 0 and abs(state['x'] - 372) < 3 and abs(state['y'] - 84) < 3 and state['ball'] == 1, state
         print('PASS reduced motion')
+        # The real boot may finish sooner; the startup screen stays until the first ball lands.
+        page = browser.new_page(viewport=dict(width=1440, height=900))
+        page.route('**/*', static_route)
+        page.goto(ORIGIN + '/index.html?lang=sk', wait_until='commit')
+        page.wait_for_selector('#bootSplash.is-done', state='attached', timeout=20000)
+        landed = page.evaluate("document.querySelector('#bootSplash .boot-ball-x').getAnimations()[0].currentTime")
+        assert landed >= 2000, landed
+        page.wait_for_selector('#bootSplash', state='detached')
+        print('PASS first ball lands', round(landed))
         browser.close()
 
 

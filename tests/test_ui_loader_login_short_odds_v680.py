@@ -18,7 +18,7 @@ def test_startup_is_one_inline_logo_without_old_loader():
         assert f'class="{part}"' in splash
     assert '<img' not in splash and '<picture' not in splash
     assert 'boot-tennis-track' not in INDEX
-    assert '@media (prefers-reduced-motion:no-preference){\n  .boot-logo .boot-ball-x{animation:blinqBallX' in CSS
+    assert '\n  .boot-logo .boot-ball-x{animation:blinqBallX' in CSS.split('@media (prefers-reduced-motion:no-preference){', 1)[1]
     for old in ('BlinQ-app-loading-iQ.webp', 'BlinQ-web-loading-iQ.webp', 'blinq-loader-static.webp'):
         assert old not in INDEX + CSS and not (ASSETS / old).exists()
 

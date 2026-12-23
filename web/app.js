@@ -12227,7 +12227,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   })();
   function markBootTiming(label){bootTimingProbe?.mark(label);}
 
-  function finishBootSplash(){const splash=$('bootSplash');if(!splash)return;splash.classList.add('is-done');setTimeout(()=>splash.remove(),220);}
+  function finishBootSplash(){const splash=$('bootSplash');
+    if(!splash||splash.dataset.done)return;splash.dataset.done='1';
+    // The app is ready underneath; let the first ball land above the "i" (2 s from the start) before showing it.
+    const flight=splash.querySelector('.boot-ball-x')?.getAnimations?.()[0];
+    const wait=flight?Math.min(2050,Math.max(0,2050-Number(flight.currentTime||0))):0;
+    setTimeout(()=>{splash.classList.add('is-done');setTimeout(()=>splash.remove(),220);},wait);
+  }
   async function boot(){
     markBootTiming('Spustenie JS');
     setupEvents();window.BlinqUI.init();setupLiveRefresh();
