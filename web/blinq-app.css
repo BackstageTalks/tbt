@@ -12121,8 +12121,8 @@ body#blinqPremium.blinq-admin summary.admin-banner-device-heading::-webkit-detai
 body#blinqPremium.blinq-admin summary.admin-banner-device-heading::after{content:"Rozbaliť +";margin-left:auto;color:#5fe3b0;font-size:12px;font-weight:700;white-space:nowrap}
 body#blinqPremium.blinq-admin details[open]>summary.admin-banner-device-heading::after{content:"Zbaliť −"}
 
-/* Startup, phone and desktop alike: the full logo rests for two seconds, then its ball
-   goes up and comes back from the right: ground (1), strings (2), dot of the "i" (3).
+/* Startup, phone and desktop alike: for two seconds the logo rests with only an imprint
+   above the "i"; then the ball comes from the right: ground (1), strings (2), imprint (3).
    Inline SVG in index.html; the transforms use logo units (900 x 450). */
 body#blinqPremium .boot-splash>.boot-logo{
   --boot-hit:1250px;grid-area:1/1;display:block;width:min(340px,76vw);height:auto;overflow:visible;pointer-events:none;
@@ -12134,35 +12134,33 @@ body#blinqPremium .boot-splash>.boot-logo{
 .boot-logo .boot-wave{transform:translate(var(--boot-hit),99px)}
 .boot-logo .boot-wave ellipse{opacity:0}
 @media (prefers-reduced-motion:no-preference){
-  .boot-logo .boot-ball-x{animation:blinqBallX 4.6s linear infinite}
-  .boot-logo .boot-ball-y{animation:blinqBallY 4.6s linear infinite}
-  .boot-logo .boot-ball-spin{animation:blinqBallSpin 4.6s linear infinite}
-  .boot-logo .boot-racket{animation:blinqRacket 4.6s ease-out infinite}
-  .boot-logo .boot-wave ellipse{animation:blinqWave 4.6s ease-out infinite}
+  .boot-logo .boot-ball-x{animation:blinqBallX 5.1s linear infinite}
+  .boot-logo .boot-ball-y{animation:blinqBallY 5.1s linear infinite}
+  .boot-logo .boot-ball-spin{animation:blinqBallSpin 5.1s linear infinite}
+  .boot-logo .boot-racket{animation:blinqRacket 5.1s ease-out infinite}
+  .boot-logo .boot-wave ellipse{animation:blinqWave 5.1s ease-out infinite}
   .boot-logo .boot-wave ellipse+ellipse{animation-name:blinqWaveLate}
 }
 @keyframes blinqBallX{
-  0%,52.2%{transform:translateX(372px)}
-  52.3%,56.5%{transform:translateX(calc(var(--boot-hit) + 480px))}
-  66.3%{transform:translateX(var(--boot-hit))}
-  79.3%{transform:translateX(733px)}
-  90.2%,100%{transform:translateX(372px)}
+  0%,39.2%{transform:translateX(calc(var(--boot-hit) + 480px))}
+  48%{transform:translateX(var(--boot-hit))}
+  59.8%{transform:translateX(733px)}
+  69.6%,100%{transform:translateX(372px)}
 }
 @keyframes blinqBallY{
-  0%,43.5%{transform:translateY(84px) scale(1);opacity:1;animation-timing-function:cubic-bezier(.33,.5,.67,1)}
-  50%{opacity:1}
-  52.2%{transform:translateY(-560px) scale(1);opacity:0;animation-timing-function:step-end}
-  56.5%{transform:translateY(-165px) scale(1);opacity:0;animation-timing-function:cubic-bezier(.33,0,.67,.33)}
-  58.5%{opacity:1}
-  66.3%{transform:translateY(62px) scale(1.12,.84);animation-timing-function:cubic-bezier(.33,.67,.67,1)}
-  72.2%{transform:translateY(-110px) scale(1);animation-timing-function:cubic-bezier(.33,0,.67,.33)}
-  79.3%{transform:translateY(135px) scale(.84);animation-timing-function:cubic-bezier(.33,.67,.67,1)}
-  85.3%{transform:translateY(-30px) scale(1.06);animation-timing-function:cubic-bezier(.33,0,.67,.33)}
-  90.2%{transform:translateY(84px) scale(1.06,.94);animation-timing-function:cubic-bezier(.33,.67,.67,1)}
-  92.6%{transform:translateY(66px) scale(1);animation-timing-function:cubic-bezier(.33,0,.67,.33)}
-  95%,100%{transform:translateY(84px) scale(1);opacity:1}
+  0%,39.2%{transform:translateY(-165px) scale(1);opacity:0;animation-timing-function:cubic-bezier(.33,0,.67,.33)}
+  41%{opacity:1}
+  48%{transform:translateY(62px) scale(1.12,.84);animation-timing-function:cubic-bezier(.33,.67,.67,1)}
+  53.4%{transform:translateY(-110px) scale(1);animation-timing-function:cubic-bezier(.33,0,.67,.33)}
+  59.8%{transform:translateY(135px) scale(.84);animation-timing-function:cubic-bezier(.33,.67,.67,1)}
+  65.2%{transform:translateY(-30px) scale(1.06);animation-timing-function:cubic-bezier(.33,0,.67,.33)}
+  69.6%{transform:translateY(84px) scale(1.06,.94);animation-timing-function:cubic-bezier(.33,.67,.67,1)}
+  71.8%{transform:translateY(66px) scale(1);animation-timing-function:cubic-bezier(.33,0,.67,.33)}
+  73.9%,100%{transform:translateY(84px) scale(1)}
+  95%{opacity:1}
+  100%{opacity:0}
 }
-@keyframes blinqBallSpin{0%,56.5%{transform:rotate(0)}90.2%,100%{transform:rotate(-720deg)}}
-@keyframes blinqRacket{0%,79.3%,87%,100%{transform:rotate(0)}81.5%{transform:rotate(2.2deg)}84.5%{transform:rotate(-.8deg)}}
-@keyframes blinqWave{0%,66.2%{opacity:0;transform:scale(.25)}66.3%{opacity:1;transform:scale(.35)}76%{opacity:.75}86%,100%{opacity:0;transform:scale(1.9)}}
-@keyframes blinqWaveLate{0%,69%{opacity:0;transform:scale(.2)}69.1%{opacity:.9;transform:scale(.3)}80%{opacity:.55}91%,100%{opacity:0;transform:scale(1.5)}}
+@keyframes blinqBallSpin{0%,39.2%{transform:rotate(0)}69.6%,100%{transform:rotate(-720deg)}}
+@keyframes blinqRacket{0%,59.8%,67.5%,100%{transform:rotate(0)}62%{transform:rotate(2.2deg)}65%{transform:rotate(-.8deg)}}
+@keyframes blinqWave{0%,47.9%{opacity:0;transform:scale(.3)}48%{opacity:.5;transform:scale(.3)}70%,100%{opacity:0;transform:scale(1.8)}}
+@keyframes blinqWaveLate{0%,50.9%{opacity:0;transform:scale(.25)}51%{opacity:.32;transform:scale(.25)}74%,100%{opacity:0;transform:scale(1.45)}}

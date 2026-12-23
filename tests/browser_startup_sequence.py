@@ -1,4 +1,5 @@
-"""Startup is one BlinQ logo: it rests, then the ball bounces off the ground, the strings and lands on the "i"."""
+"""Startup is one BlinQ logo: it rests with an imprint above the "i", then the ball
+bounces off the ground and the strings and covers the imprint."""
 import os
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -19,7 +20,8 @@ STATE = """at => {
   all.forEach(a=>{a.pause();a.currentTime=at;});
   const mid=q=>{const r=splash.querySelector(q).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2];};
   const logo=splash.querySelector('.boot-logo').getBoundingClientRect(),ball=mid('.boot-ball-spin circle'),k=900/logo.width;
-  return {left:logo.left,right:logo.right,x:(ball[0]-logo.left)*k,y:(ball[1]-logo.top)*k,screenX:ball[0],
+  const mark=mid('.boot-mark circle');
+  return {mark:[Math.round((mark[0]-logo.left)*k),Math.round((mark[1]-logo.top)*k)],left:logo.left,right:logo.right,x:(ball[0]-logo.left)*k,y:(ball[1]-logo.top)*k,screenX:ball[0],
     waveX:mid('.boot-wave ellipse')[0],wave:Number(getComputedStyle(splash.querySelector('.boot-wave ellipse')).opacity),
     ball:Number(getComputedStyle(splash.querySelector('.boot-ball-y')).opacity),count:all.length,text:splash.innerText.trim()};
 }"""
@@ -34,15 +36,16 @@ def main():
             page.goto(ORIGIN + '/index.html?lang=sk', wait_until='networkidle')
             at = lambda ms: page.evaluate(STATE, ms)
             near = lambda s, x, y: abs(s['x'] - x) < 14 and abs(s['y'] - y) < 14
-            for ms in (0, 1950, 4500):  # the whole logo, two seconds of rest
+            for ms in (0, 1950):  # two seconds of rest: the logo with only an imprint of the ball
                 state = at(ms)
-                assert near(state, 372, 84) and state['ball'] == 1 and state['text'] == '', (width, ms, state)
+                assert state['ball'] == 0 and state['text'] == '' and state['mark'] == [372, 84], (width, ms, state)
                 assert state['left'] >= 0 and state['right'] <= width, (width, state)
-            ground = at(3050)
-            assert ground['screenX'] < width and abs(ground['screenX'] - ground['waveX']) < 6, (width, ground)
-            assert at(3200)['wave'] > .7 and at(2900)['wave'] == 0, width
-            assert near(at(3648), 733, 135), (width, at(3648))
-            assert near(at(4149), 372, 84), (width, at(4149))
+            ground = at(2447)
+            assert ground['ball'] == 1 and ground['screenX'] < width and abs(ground['screenX'] - ground['waveX']) < 6, (width, ground)
+            assert at(2300)['wave'] == 0 and .2 < at(2550)['wave'] <= .5, width
+            assert near(at(3049), 733, 135), (width, at(3049))
+            for ms in (3549, 4500):  # the ball covers the imprint
+                assert near(at(ms), 372, 84) and at(ms)['ball'] == 1, (width, ms, at(ms))
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.close()
             print('PASS', width)
