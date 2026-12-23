@@ -548,3 +548,16 @@ def test_cancelled_publication_without_an_issued_winner_stays_visible():
     feed = serving_feed([r], SimpleNamespace(version="fixture"), [], {}, [], NOW)
     assert sanitize_public_results(feed) == 0 and len(feed["results"]) == 1
     assert [p["market"] for p in feed["results"][0]["market_publications"]] == ["sets"]
+
+
+def test_settled_ledger_result_wins_over_a_cancelled_listing():
+    r = row(age=80)
+    r["result"] = {"winner_id": "10", "correct": True}
+    r["market_publications"] = [_market(r, "aces", "aces:123")]
+    _, diag, report = s.collect(Status("canceled"), [r], [], NOW)
+    assert not diag.cancelled and report["why_unresolved"]["background"] == {"cancelled": 1}
+    # The same holds for a second row of the event when only one of them is settled.
+    pending = {**row(age=80), "market_publications": [_market(r, "aces", "aces:123")]}
+    _, diag, _ = s.collect(Status("canceled"), [pending], [], NOW)
+    assert diag.cancelled and s.void_cancelled([r], NOW, diag, morning_refresh=True) == 0
+    assert r["market_publications"][0]["result"] is None and r["result"]["correct"] is True

@@ -213,6 +213,11 @@ def _failure_reason(exc):
     return "invalid_" + type(exc).__name__.lower()
 
 
+def _has_winner(row):
+    result = row.get("result")
+    return isinstance(result, dict) and bool(str(result.get("winner_id") or "").strip())
+
+
 def _is_rate_limit(exc):
     return isinstance(exc, ProviderError) and "HTTP 429" in str(exc)
 
@@ -384,7 +389,7 @@ def _collect(provider, ledger, matches, now, limit, max_seconds):
             if _is_rate_limit(exc):
                 rate_limited = True
                 reasons[key] = "provider_rate_limited"
-            elif isinstance(exc, EventCancelled) and match is None:
+            elif isinstance(exc, EventCancelled) and match is None and not _has_winner(entry["row"]):
                 # A stored final result always wins over a cancelled listing.
                 for market in markets:
                     for publication in entry["publications"][market]:
@@ -452,6 +457,8 @@ def _void(records, now, evidence, void_reason, morning_refresh):
         scheduled = _time(row.get("scheduled_at"))
         if not scheduled or now - scheduled < VOID_AFTER or row.get("settlement_quarantine"):
             continue
+        if void_reason == "cancelled" and _has_winner(row):
+            continue  # The ledger already proves the event was played.
         for pub, market in _pending_publications(row, scheduled):
             reason = evidence.get(_publication_identity(row, pub, market, scheduled))
             if reason is None:
