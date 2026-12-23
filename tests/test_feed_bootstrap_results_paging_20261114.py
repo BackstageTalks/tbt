@@ -276,3 +276,27 @@ def test_scoped_pagination_rejects_betting_day_rollover_even_with_same_ledger(mo
     assert restarted["snapshot"] == first["snapshot"]
     assert restarted["total"] == first["total"] == 2
     assert restarted["results"][0]["event_id"] == "2"
+
+
+def test_results_page_omits_audit_evidence_but_keeps_ledger_and_revision(monkeypatch):
+    _stub_authenticated_feed(monkeypatch)
+    row = {
+        "event_id": "e1", "scheduled_at": datetime.now(timezone.utc).isoformat(),
+        "prepared_publication": {"audit": 1},
+        "market_publications": [{
+            "section": "top_daily", "odds": 1.8, "result": {"correct": True},
+            "issued_snapshot": {"betting_day": "2026-12-23"}, "prepared_snapshot": {"audit": 2},
+        }],
+    }
+    monkeypatch.setattr(api, "runtime_settled_results", lambda *_args, **_kwargs: [row])
+    page = api.results_page(request(page="0", limit="500"))
+    assert page["results"] == [{
+        "event_id": "e1", "scheduled_at": row["scheduled_at"],
+        "market_publications": [{
+            "section": "top_daily", "odds": 1.8, "result": {"correct": True},
+            "issued_snapshot": {"betting_day": "2026-12-23"},
+        }],
+    }]
+    assert row["prepared_publication"] == {"audit": 1}
+    assert row["market_publications"][0]["prepared_snapshot"] == {"audit": 2}
+    assert page["snapshot"] == api._authorized_results_revision([row])
