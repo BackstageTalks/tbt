@@ -12117,6 +12117,7 @@ body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub 
 .tt-popover>div{display:flex;justify-content:space-between;gap:20px;padding:5px 0}
 .tt-popover>div+div{border-top:1px solid rgba(120,190,165,.12)}
 .tt-popover span{color:#8ea9a0}.tt-popover strong{font-weight:800;text-align:right}
+.tt-no-price{display:inline-block;max-width:9ch;white-space:normal;font-size:12px;font-weight:650;line-height:1.15;color:#a3bbb2}.tt-popover .tt-no-price{max-width:none;color:inherit}
 .tt-popover i{font-style:normal;white-space:nowrap;margin-left:10px}.tt-popover i .tt-book-dot{margin-left:4px}
 @media(max-width:760px){
 }

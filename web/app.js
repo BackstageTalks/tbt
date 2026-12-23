@@ -3737,9 +3737,14 @@
   function ttDot(book){
     return '<span class="tt-book-dot" aria-hidden="true" style="background:'+(TT_BOOK_COLORS[book]||'#91aba1')+'"></span>';
   }
+  // Bookmakers list TT only hours before the start, so a missing price is explained until then.
+  function ttNoPrice(p){
+    return !p.excluded&&!p.score&&Date.parse(p.start)>Date.now()
+      ?'<span class="tt-no-price">'+escapeHtml(lcopy('not listed yet','ešte nevypísaný','ještě nevypsaný'))+'</span>':'—';
+  }
   // Several bookmakers: the mean is shown as ~1.68, without naming it an average.
   function ttPrice(p){
-    const books=ttBooks(p);if(!books.length)return '—';
+    const books=ttBooks(p);if(!books.length)return ttNoPrice(p);
     return (books.length>1?'~':'')+Number(p.winner?books.reduce((a,b)=>a+b.price,0)/books.length:p.price).toFixed(2);
   }
   function ttDots(p){return '<span class="sk-marks">'+ttBooks(p).map(b=>ttDot(b.book)).join('')+'</span>';}
@@ -3800,7 +3805,7 @@
     const box=document.createElement('div');
     box.id='ttPopover';box.className='tt-popover';box.setAttribute('role','dialog');box.setAttribute('aria-label',p.players.join(' – '));
     box.innerHTML=line(lcopy('Start','Začiatok','Začátek'),escapeHtml(fmtTime(p.start)))+
-      line(books.length>1?lcopy('Odds','Kurzy','Kurzy'):lcopy('Odds','Kurz','Kurz'),books.map(b=>'<i>'+Number(b.price).toFixed(2)+ttDot(b.book)+'</i>').join('')||'—')+
+      line(books.length>1?lcopy('Odds','Kurzy','Kurzy'):lcopy('Odds','Kurz','Kurz'),books.map(b=>'<i>'+Number(b.price).toFixed(2)+ttDot(b.book)+'</i>').join('')||ttNoPrice(p))+
       (books.length>1?line(lcopy('Odds','Kurz','Kurz'),ttPrice(p)):'')+
       line('BlinQ',(100*p.probability).toFixed(1)+' %')+
       // The score reads from the predicted player's side, as the tip does.
