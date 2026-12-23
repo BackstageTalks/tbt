@@ -7,6 +7,9 @@ and the SAME winner. Before removal, every approved stat field the duplicate
 has and the native twin lacks is copied (orientation-corrected, NULL-only)
 to the native row, so no statistic is lost. Nothing else changes.
 
+A second, score-proven rule for split player IDs lives in
+``cdb_dedupe_score_twins``.
+
 Modes: stage (read-only plan), write (local partitions), verify (before/after).
 Lock, backup, CAS publish and remote readback belong to the CI workflow.
 """
@@ -22,6 +25,7 @@ import pandas as pd
 
 from _bootstrap import ROOT  # noqa: F401
 from import_offline_linked_serve_return import ALLOWED
+import cdb_dedupe_score_twins as twins
 from tbt.data.history_snapshot import load_manifest, load_snapshot, partition_path, update_year_manifest
 
 POLICY = "hist_js_exact_duplicate_removal_v1"
@@ -93,12 +97,20 @@ def plan_year(frame: pd.DataFrame, year: int):
 def stage(directory):
     out, totals = [], {}
     for y in _years(directory):
-        frame = pd.read_parquet(partition_path(directory, y), columns=COLS)
+        frame = pd.read_parquet(partition_path(directory, y), columns=COLS + twins.EXTRA_COLS)
         rows, c = plan_year(frame, y)
         out.extend(rows)
+        if frame["match_id"].astype(str).str.startswith("hist-js").nunique() == 2:
+            more, extra = twins.plan_year(
+                frame, y, skip={r[k] for r in rows for k in ("remove_id", "keep_id")},
+                parse=_stats, swap=_swap, valid=_valid)
+            out.extend(more)
+            c.update(extra)
         for k, v in c.items():
             totals[k] = totals.get(k, 0) + v
     totals["removed_matches"] = len(out)
+    totals["score_twin_removed"] = sum(r["policy"] == twins.POLICY for r in out)
+    totals["player_links"] = len({(r["tour"], *p) for r in out for p in r.get("player_links", ())})
     totals["moved_stat_values"] = sum(len(r["stat_additions"]) for r in out)
     return out, totals
 
