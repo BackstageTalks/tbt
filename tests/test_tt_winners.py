@@ -1,0 +1,61 @@
+"""Winner predictions next to the TT offer: checks, member rules and results."""
+import copy
+import pytest
+from datetime import datetime, timezone
+from tbt.services.tt_board import card_rule, limited, limited_winners, results_view, today_total, validate, validate_cards
+
+NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
+
+
+def row(rank=1, **extra):
+    return {"players": ["a", "b"], "rank": rank, "side": 1, "probability": .86, "score": None, "books": [],
+            "start": "2026-12-23T15:00:00Z", "observed": "2026-12-23T09:00:00Z", **extra}
+
+
+def board(rows, **extra):
+    return {"day": "2026-12-23", "generated": NOW.isoformat(), "items": [], "history": {}, "winners": {"2026-12-23": rows}, **extra}
+
+
+def test_accepted_with_and_without_winners():
+    for b in (board([row(books=[{"book": "Niké SK", "price": 1.05}]), row(2)]), board([row(n) for n in range(1, 11)]),
+              {k: v for k, v in board([]).items() if k != "winners"}):
+        assert validate(copy.deepcopy(b), NOW) == b
+
+
+@pytest.mark.parametrize("rows", [
+    [row(2)], [row(price=1.5)], [row(probability=.4)], [row(observed="2026-12-23T15:00:00Z")], [row(score=[2, 2])],
+    [row(start="2026-12-24T15:00:00Z")], [row(books=[{"book": "X", "price": 1.2}])], [row(books=[{"book": "Niké SK", "price": 1}])],
+    [row(books=[{"book": "Niké SK", "price": 1.2}] * 2)], [row(n) for n in range(1, 12)], "x"])
+def test_bad_rows_are_rejected(rows):
+    with pytest.raises(ValueError):
+        validate(board(rows), NOW)
+
+
+def test_members_get_only_their_rows():
+    b = {"items": [{"rank": 1}], "winners": [{"rank": 1}, {"rank": 2}, {"rank": 3}]}
+    cut = limited_winners(limited(b, "all"), 1)
+    assert cut == {"items": [{"rank": 1}], "winners": [{"rank": 1}], "winners_locked": 2}
+    assert limited_winners(b, "locked")["winners"] == [] and limited_winners(b, "locked")["winners_locked"] == 3
+    assert limited_winners(b, "hidden")["winners_locked"] == 0
+    assert limited_winners({"items": []}, "all") == {"items": [], "winners": [], "winners_locked": 0}
+
+
+def test_locked_overlap_counts_once():
+    r = [{"start": str(n), "players": ["a", "b"]} for n in range(4)]
+    b = {"items": r[:3], "winners": r[1:]}
+    assert today_total(b, (1, "locked")) == 4 and today_total(b, ("all", "hidden")) == 3 and today_total({}, ("all", "all")) == 0
+
+
+def test_unset_card_follows_top():
+    tabs = {"daily": {"plans": {"rookie": "locked", "pro": 2}}, "winner": {"plans": {"pro": 5}}}
+    validate_cards({"tabs": tabs})
+    ui = {"dashboard": {"tt_hub": {"tabs": tabs}}}
+    assert [card_rule(ui, "winner", p) for p in ("rookie", "pro", "elite", "admin")] == ["locked", 5, "all", "all"]
+    assert card_rule(ui, "sets", "rookie") == "all"
+
+
+def test_results_keep_predictions_apart_and_hide_open_ones():
+    b = board([row(score=[1, 3]), row(2)])
+    assert len(results_view(b, NOW, None)["winners"]) == 2 and results_view(b, NOW, None)["items"] == []
+    assert len(results_view(b, NOW, None, True, False)["winners"]) == 1
+    assert results_view({"items": []}, NOW, None)["winners"] == []

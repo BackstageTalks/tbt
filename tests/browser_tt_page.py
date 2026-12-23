@@ -22,8 +22,10 @@ DATA = """() => {
   const today=[row(0,{score:[3,1]}),row(1,{score:[3,0]}),row(2),row(3,{added:true}),
     row(4,{added:true,book:'Fortuna SK',price:1.75,books:[{book:'Fortuna SK',price:1.7},{book:'Niké SK',price:1.8},{book:'Tipsport',price:1.75}]})];
   const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],side:0,score:i%2?[3,2]:[1,3],start:new Date(base-(3+i%20)*86400000).toISOString()}));
-  BlinqAuth.ttBoard=async()=>({day,items:today});
-  BlinqAuth.ttResults=async()=>({day,hours:null,items:[row(6,{players:['Nočný','Zápas'],start:new Date(base+16*3600000).toISOString()}),...today,...old,row(9,{players:['Zrušený','X'],excluded:true})]});}"""
+  const winner=(i,o={})=>{const {price,book,added,...p}=row(i,{books:[],probability:.86,...o});return p;};
+  const winners=[winner(0,{score:[3,1],books:[{book:'Niké SK',price:1.12}]}),winner(1,{score:[3,0]}),winner(2),winner(7,{rank:4,books:[{book:'Niké SK',price:1.1},{book:'Tipsport',price:1.2}]})];
+  BlinqAuth.ttBoard=async()=>({day,items:today,winners});
+  BlinqAuth.ttResults=async()=>({day,hours:null,winners,items:[row(6,{players:['Nočný','Zápas'],start:new Date(base+16*3600000).toISOString()}),...today,...old,row(9,{players:['Zrušený','X'],excluded:true})]});}"""
 
 
 def main():
@@ -55,7 +57,8 @@ def main():
             page.evaluate("document.querySelector('#ttNavLink').click()")
             page.wait_for_selector('[data-tt-rank="5"]')
             assert page.url.endswith('#tt') and page.title() == 'Stolný tenis · BlinQ'
-            cards = ['TOP', 'SETY', 'BODY', 'BODY 1. SET', 'HANDICAP', 'HANDICAP 1. SET']
+            markets = ['TOP', 'VÍŤAZ', 'SETY', 'BODY', 'BODY 1. SET', 'HANDICAP', 'HANDICAP 1. SET']
+            cards = ['TOP', 'VÍŤAZ']  # markets without published predictions stay off the web
             assert page.evaluate(names) == cards
             assert page.locator('#dashboardHero').is_visible() and page.locator('#dashboardKpis').is_visible()
             assert {t.strip().lower() for t in page.locator('.tt-detail').all_inner_texts()} == {'detail'}
@@ -94,8 +97,19 @@ def main():
             text = bubble.inner_text()
             assert '1.80' in text and '1.70' in text and '1.75' in text and 'Niké' not in bubble.inner_html()
             page.keyboard.press('Escape')
-            page.locator('[data-tt-view=points]').evaluate('n=>n.click()')
-            assert 'pripravujeme' in page.locator('#dailyHubEmpty').inner_text() and not page.locator('[data-tt-rank]').count()
+            # Winner predictions: odds only as information, no units anywhere.
+            page.locator('[data-tt-view=winner]').evaluate('n=>n.click()')
+            assert page.locator('[data-tt-rank]').count() == 4
+            assert [page.locator(f'[data-tt-rank="{n}"] .hub-number-stack strong').inner_text().strip() for n in (1, 2, 4)] == ['1.12', '—', '~1.15']
+            shot('winner')
+            button = page.locator('[data-tt-rank="1"] [data-tt-detail]')
+            button.scroll_into_view_if_needed()
+            button.click()
+            text = page.locator('#ttPopover').inner_text()
+            assert '3 : 1' in text and 'Jednotky' not in text and page.locator('#ttPopover strong.is-win').count() == 1, text
+            page.keyboard.press('Escape')
+            # Three of its matches are picks too; each match counts once.
+            assert page.locator('#dashboardKpis .dashboard-kpi strong').first.inner_text() == '6'
             page.locator('[data-tt-view=daily]').evaluate('n=>n.click()')
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
@@ -118,8 +132,13 @@ def main():
             assert page.locator('[data-tt-result]').count() == 17
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()
-            page.locator('#ttCategory').select_option('points')
-            assert page.locator('[data-tt-result]').count() == 0
+            assert page.locator('#ttCategory option').evaluate_all('o=>o.map(x=>x.value)') == ['daily', 'winner']
+            page.locator('#ttCategory').select_option('winner')
+            assert page.locator('[data-tt-result]').count() == 4
+            assert page.locator('.result-units').all_inner_texts() == ['—'] * 4
+            panel = page.locator('#routePanel').inner_text()
+            assert '1-1-0' in panel and 'ROI' not in panel
+            shot('results-winner')
             page.locator('#ttCategory').select_option('daily')
             page.locator('#resultsDateRange').click()
             page.locator('#resultsRangeDialog [aria-current=date]').click()
@@ -137,12 +156,14 @@ def main():
             page.evaluate("""()=>{const h=countTest,s=h.state;s.feed.account={status:'active',plan:'goat',is_admin:true,role:'admin'};s.adminTab='ttpage';
               document.body.classList.remove('blinq-home');document.body.classList.add('blinq-admin');s.route='admin';
               const host=document.querySelector('#routePanel');host.hidden=false;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}""")
-            assert page.locator('[data-admin-tt-row]').count() == len(cards) + 1
+            assert page.locator('[data-admin-tt-row]').count() == len(markets) + 1
             shot('admin')
             page.locator('[data-admin-tt=label][data-admin-tt-card=daily]').fill('TOP 2')
             page.locator('[data-admin-tt=label][data-admin-tt-card=daily]').press('Tab')
             page.locator('[data-admin-tt=enabled][data-admin-tt-card=handicap]').uncheck()
             page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=elite]').select_option('2')
+            assert page.locator('[data-admin-tt-card=winner][data-admin-tt-plan=elite]').input_value() == '2'  # follows TOP
+            page.locator('[data-admin-tt-card=winner][data-admin-tt-plan=elite]').select_option('locked')
             page.locator('[data-admin-tt-card=sets][data-admin-tt-plan=elite]').select_option('locked')
             page.locator('[data-admin-tt-card=points][data-admin-tt-plan=elite]').select_option('hidden')
             page.locator('[data-admin-tt-card=results][data-admin-tt-plan=elite]').select_option('locked')
@@ -161,7 +182,7 @@ def main():
             assert hub['kpi_captions'] == [True, True, True, False] and hub['fourth_card'] is False
             assert page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs") == {
                 'daily': {'enabled': True, 'label': 'TOP 2', 'plans': {'elite': 2}}, 'handicap': {'enabled': False, 'label': '', 'plans': {}},
-                'sets': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}, 'points': {'enabled': True, 'label': '', 'plans': {'elite': 'hidden'}},
+                'sets': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}, 'winner': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}, 'points': {'enabled': True, 'label': '', 'plans': {'elite': 'hidden'}},
                 'results': {'enabled': True, 'label': '', 'plans': {'elite': 'locked'}}}
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
@@ -186,7 +207,7 @@ def main():
             assert page.locator('[data-admin-tt-card=daily][data-admin-tt-plan=legend]').is_enabled()
             shot('admin-level')
             page.evaluate("""()=>{countTest.state.feed.account={status:'active',plan:'elite'};window.openBoard=BlinqAuth.ttBoard;
-              BlinqAuth.ttBoard=async()=>{const b=await openBoard();return {...b,items:[],locked:b.items.length};};
+              BlinqAuth.ttBoard=async()=>{const b=await openBoard();return {...b,items:[],winners:[],locked:b.items.length};};
               const now=Date.now;Date.now=()=>now()+61000;document.body.classList.remove('blinq-admin');countTest.setRoute('predictions');}""")
             # The icon behaves like the Comparator: a padlock and the first level with access, no navigation.
             # Below 360 px both icons are hidden and only the logo menu opens TT, through the same link.
@@ -212,12 +233,12 @@ def main():
 
             # A member sees two of five rows, three locks and no results.
             page.evaluate("""()=>{countTest.state.feed.account={status:'active',plan:'elite'};const all=BlinqAuth.ttBoard;
-              BlinqAuth.ttBoard=async()=>{const b=await all();return {...b,items:b.items.slice(0,2),locked:3};};
+              BlinqAuth.ttBoard=async()=>{const b=await all();return {...b,items:b.items.slice(0,2),locked:3,winners:[],winners_locked:4};};
               const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
             page.wait_for_function("document.querySelectorAll('#dailyHubBody .hub-row-locked').length===3&&document.querySelectorAll('[data-tt-rank]').length===2")
             tabs = page.evaluate(names)
-            assert tabs[0].startswith('TOP 2') and len(tabs) == len(cards) - 2
-            assert page.locator('[data-tt-view=sets].is-locked').count() == 1 and not page.locator('[data-tt-view=points]').count()
+            assert tabs[0].startswith('TOP 2') and len(tabs) == 2
+            assert page.locator('[data-tt-view=winner].is-locked').count() == 1 and not page.locator('[data-tt-view=sets]').count()
             assert '%' not in page.locator('#dashboardKpis').inner_text()
             shot('locked')
             # A level with one day of history does not get a 7 day caption.
@@ -230,6 +251,24 @@ def main():
             assert not page.locator('[data-tt-result]').count() and 'členstva' in page.locator('#routePanel').inner_text()
             page.evaluate("document.querySelector('.reference-navigation [data-route=predictions]').click()")
             assert page.evaluate(names) == home and not page.locator('.tt-results-link').count()
+
+            # A day without a pick opens on the predictions; the morning says when the first ones arrive.
+            page.evaluate("()=>{countTest.state.ui.dashboard.tt_hub={tabs:{}};}")
+            for hour, winners, view, text in (('08', 0, 'daily', '10:00'), ('14', 0, 'daily', '1,40'), ('14', 3, 'winner', '')):
+                fresh = browser.new_page(viewport=dict(width=width, height=950))
+                fresh.route("**/*", route_request)
+                fresh.clock.install(time=f'2026-12-23T{hour}:30:00+01:00')
+                fresh.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
+                fresh.evaluate(MOCK)
+                fresh.evaluate(SCENARIO, 'elite')
+                fresh.evaluate(DATA)
+                fresh.evaluate("n=>{const all=BlinqAuth.ttBoard;BlinqAuth.ttBoard=async()=>{const b=await all();return {...b,items:[],winners:b.winners.slice(0,n)};};document.querySelector('#ttNavLink').click();}", winners)
+                fresh.wait_for_function("v=>document.querySelector('[data-tt-view][aria-selected=true]')?.dataset.ttView===v&&!/Načítavam/.test(document.querySelector('#dailyHubEmpty').textContent)", arg=view)
+                assert fresh.locator('[data-tt-rank]').count() == winners
+                assert text in fresh.locator('#dailyHubEmpty').inner_text(), (hour, fresh.locator('#dailyHubEmpty').inner_text())
+                if folder:
+                    fresh.screenshot(path=f'{folder}/tt-empty{hour}{winners}-{width}.png')
+                fresh.close()
             assert not errors, errors
             page.close()
             print('PASS', width)

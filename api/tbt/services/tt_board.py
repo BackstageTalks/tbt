@@ -11,7 +11,8 @@ BOOKS = ("Niké SK","Fortuna SK","Tipsport SK","Tipsport")
 MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filters
 
 
-CARDS = ("daily","sets","points","first_points","handicap","first_handicap","results")
+MAX_WINNERS = 10  # winner predictions a day
+CARDS = ("daily","winner","sets","points","first_points","handicap","first_handicap","results")
 PLANS = ("rookie","pro","elite","legend","goat")
 KPI_DAYS = ("3","7","14","30","180","365","all")
 KPI_METRICS = ("today_picks","success","avg_odds","roi","units")
@@ -48,7 +49,7 @@ def validate_cards(hub):
             raise ValueError(f"Invalid TT card: {card}")
         for rule in row.get("plans",{}).values():
             if not (rule in ("all","locked","hidden") if isinstance(rule,str)
-                    else card=="daily" and type(rule) is int and 0<=rule<=MAX_DAILY):
+                    else card in ("daily","winner") and type(rule) is int and 0<=rule<=MAX_DAILY):
                 raise ValueError(f"Invalid TT card access: {card}")
 
 
@@ -71,7 +72,10 @@ def card_rule(ui,card,plan):
         return "hidden"
     if plan=="admin":
         return "all"
-    rule = (row.get("plans") or {}).get(plan,"all")
+    rule = (row.get("plans") or {}).get(plan)
+    if rule is None and card=="winner":    # until set on its own, it opens no more than TOP does
+        rule = (((hub.get("tabs") or {}).get("daily") or {}).get("plans") or {}).get(plan)
+    rule = "all" if rule is None else rule
     if not page_open(hub,plan):
         return "hidden" if rule=="hidden" else "locked"
     return rule
@@ -84,6 +88,18 @@ def limited(board,rule):
     items = board.get("items") or []
     n = rule if type(rule) is int else 0
     return {**board,"items":items[:n],"locked":0 if rule=="hidden" else len(items[n:])}
+
+
+def today_total(board,rules):
+    """Matches in today's visible cards, each once. Rules are for the items and winners lists."""
+    return len({(r["start"],*r["players"]) for key,rule in zip(("items","winners"),rules) if rule!="hidden"
+                for r in board.get(key) or []})
+
+
+def limited_winners(board,rule):
+    """The same cut for today's winner predictions, which travel next to the offer."""
+    cut = limited({"items":board.get("winners") or []},rule)
+    return {**board,"winners":cut["items"],"winners_locked":cut.get("locked",0)}
 
 
 def valid_books(row):
@@ -127,8 +143,41 @@ def validate(board, now):
         if not 1<=(current-date.fromisoformat(day)).days<KEEP_DAYS:
             raise ValueError("outside window")
         validate_day(dict(day=day,items=items,generated=board["generated"]),now)
-    validate_day({k:v for k,v in board.items() if k!="history"},now)
+    validate_day({k:v for k,v in board.items() if k not in ("history","winners")},now)
+    validate_winners(board.get("winners",{}),current,datetime.fromisoformat(board["generated"]))
     return board
+
+
+def valid_match(r,day,rank,stamp):
+    """Checks shared by priced picks and winner predictions."""
+    start = datetime.fromisoformat(r["start"])
+    seen = datetime.fromisoformat(r["observed"])
+    return (type(r.get("excluded",False)) is bool and start.tzinfo is not None and seen.tzinfo is not None
+            and betting_day(start).isoformat()==day and seen<start and seen<=stamp
+            and r["rank"]==rank and r["side"] in (0,1)
+            and isinstance(r["players"],list) and len(r["players"])==2
+            and all(isinstance(p,str) and 0<len(p)<=100 for p in r["players"])
+            and .5<=r["probability"]<=1
+            and (r["score"] is None or sorted(r["score"]) in ([0,3],[1,3],[2,3])))
+
+
+def validate_winners(days, current, stamp):
+    """Predictions without an odds condition, by betting day. Their prices are information only."""
+    if not isinstance(days,dict) or len(days)>KEEP_DAYS:
+        raise ValueError("winners")
+    for day,items in days.items():
+        if (not 0<=(current-date.fromisoformat(day)).days<KEEP_DAYS
+                or not isinstance(items,list) or len(items)>MAX_WINNERS):
+            raise ValueError("winners")
+        for n,r in enumerate(items,1):
+            if set(r)-{"excluded"}!={"start","players","side","probability","rank","observed","score","books"}:
+                raise ValueError("winner fields")
+            books = r["books"]
+            if (not valid_match(r,day,n,stamp) or not isinstance(books,list) or len(books)>len(BOOKS)
+                    or not all(isinstance(b,dict) and set(b)=={"book","price"} and b["book"] in BOOKS
+                               and type(b["price"]) in (int,float) and isfinite(b["price"]) and b["price"]>1 for b in books)
+                    or len({b["book"] for b in books})!=len(books)):
+                raise ValueError("winner")
 
 
 def validate_day(board, now):
@@ -140,34 +189,25 @@ def validate_day(board, now):
     for n,r in enumerate(board["items"],1):
         if set(r)-{"excluded","books","added"}!={"start","players","side","probability","price","book","rank","observed","score"}:
             raise ValueError("fields")
-        start = datetime.fromisoformat(r["start"])
-        seen = datetime.fromisoformat(r["observed"])
-        if (type(r.get("excluded",False)) is not bool or type(r.get("added",False)) is not bool or start.tzinfo is None or seen.tzinfo is None or betting_day(start).isoformat()!=board["day"]
-            or not seen<start or seen>stamp or r["rank"]!=n or r["side"] not in (0,1)
-            or not isinstance(r["players"],list) or len(r["players"])!=2
-            or not all(isinstance(p,str) and 0<len(p)<=100 for p in r["players"])
-            or not .5<=r["probability"]<=1 or not isfinite(r["price"]) or r["price"]<1.4
-            or r["book"] not in BOOKS or not valid_books(r)
-            or (r["score"] is not None and sorted(r["score"]) not in ([0,3],[1,3],[2,3]))):
+        if (not valid_match(r,board["day"],n,stamp) or type(r.get("added",False)) is not bool
+                or not isfinite(r["price"]) or r["price"]<1.4 or r["book"] not in BOOKS or not valid_books(r)):
             raise ValueError("row")
     return board
 
 
-def results_view(board,now,hours,open_rows=True):
+def results_view(board,now,hours,open_rows=True,open_winners=True):
     today = betting_day(now)
     keep = KEEP_DAYS if hours is None else max(1,-(-hours//24))
     days = dict(board.get("history",{}))
     if board.get("day"):
         days[board["day"]] = board["items"]
-    rows = []
-    for day,items in days.items():
-        if not 0<=(today-date.fromisoformat(day)).days<keep:
-            continue
-        for r in items:
-            if not open_rows and r["score"] is None and not r.get("excluded"):
-                continue
-            rows.append(r)
-    return dict(items=sorted(rows,key=lambda r:r["start"],reverse=True),
+
+    def rows(source,opened):
+        found = [r for day,items in source.items() if 0<=(today-date.fromisoformat(day)).days<keep
+                 for r in items if opened or r["score"] is not None or r.get("excluded")]
+        return sorted(found,key=lambda r:r["start"],reverse=True)
+
+    return dict(items=rows(days,open_rows),winners=rows(board.get("winners",{}),open_winners),
                 generated=board.get("generated"),day=str(today),hours=hours)
 
 
@@ -195,4 +235,5 @@ def snapshot(incoming=None, *, results=False):
         return old or {"items":[]}
     if old is None or old["day"]!=betting_day(now).isoformat():
         return {"items":[]}
-    return validate_day({k:v for k,v in old.items() if k!="history"},now)
+    board = validate_day({k:v for k,v in old.items() if k not in ("history","winners")},now)
+    return {**board,"winners":(old.get("winners") or {}).get(old["day"],[])}
