@@ -60,8 +60,8 @@ def main():
         page = browser.new_page(viewport=dict(width=1440, height=900))
         page.route('**/*', static_route)
         page.goto(ORIGIN + '/index.html?lang=sk', wait_until='commit')
-        page.wait_for_selector('#bootSplash.is-done', state='attached', timeout=20000)
-        landed = page.evaluate("document.querySelector('#bootSplash .boot-ball-x').getAnimations()[0].currentTime")
+        landed = page.wait_for_function("""()=>{const s=document.querySelector('#bootSplash.is-done');
+          return s&&s.querySelector('.boot-ball-x').getAnimations()[0].currentTime;}""", timeout=20000).json_value()
         assert landed >= 2000, landed
         page.wait_for_selector('#bootSplash', state='detached')
         print('PASS first ball lands', round(landed))
