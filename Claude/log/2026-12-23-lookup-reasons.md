@@ -13,6 +13,7 @@ All background events were not sampled. About 350 of them are from 21 to 24 Nove
   missing score or statistics. Labels only, no names or payload.
 - An event the provider lists as cancelled, with the same ID and the same two players, is VOID after 72 hours
   with reason `cancelled`. A stored final result wins, and a later real result replaces the VOID.
+- Public Results keep such a pick as VOID; feed validation used to require a winner for every result.
 - Everything else stays pending. `AUTO_VOID` for failed lookups is still off (#2545).
 
 **Not done:** a player's other match is not used as proof for VOID. The provider's real answers come first.

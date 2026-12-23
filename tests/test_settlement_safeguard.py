@@ -515,3 +515,20 @@ def test_later_real_result_replaces_a_cancelled_void():
                         status="finished", provider_payload={"id": "123"})
     result = reconcile_ledger([r], [], [match], now=NOW)[0]["result"]
     assert result["correct"] is True and result.get("status") != "void"
+
+
+def test_cancelled_pick_stays_in_public_results_as_void():
+    from tbt.services.engine import serving_feed
+    from tbt.services.feed import sanitize_public_results
+    r = _winner_publication(row(age=80), "top_daily")
+    r["player1"]["name"], r["player2"]["name"] = "A", "B"
+    r.update(confidence=.7, original_scheduled_at=r["scheduled_at"])
+    _, diag, _ = s.collect(Status("canceled"), [r], [], NOW)
+    assert s.void_cancelled([r], NOW, diag, morning_refresh=True) == 2
+    feed = serving_feed([r], SimpleNamespace(version="fixture"), [], {}, [], NOW)
+    assert [x["event_id"] for x in feed["results"]] == ["123"]
+    assert sanitize_public_results(feed) == 0 and len(feed["results"]) == 1
+    assert feed["results"][0]["result"]["status"] == "void"
+    for broken in ({"correct": True}, {"reason": "void_unresolved"}, {"status": None}):
+        bad = {**r, "result": {**r["result"], **broken}}
+        assert sanitize_public_results({"results": [bad]}) == 1

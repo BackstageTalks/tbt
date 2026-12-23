@@ -201,7 +201,10 @@ def _validate_prediction_row(row, *, require_result=False):
         result = row.get("result")
         if not isinstance(result, dict):
             raise ValueError("Invalid serving result row")
-        if not str(result.get("winner_id") or "").strip():
+        # The provider cancelled the event: VOID, and there is no winner to name.
+        cancelled = (result.get("status") == "void" and result.get("reason") == "cancelled"
+                     and result.get("correct") is None)
+        if not cancelled and not str(result.get("winner_id") or "").strip():
             raise ValueError("Invalid serving result row: winner_id")
 
 
