@@ -83,11 +83,16 @@ def test_newcomer_does_not_take_over_an_archive_namesake(tour):
     target = history(tour, old)
     before = {key: list(days) for key, days in target._dates.items() if key.endswith(("alex smith", "id:901"))}
     changes = {999: [999, "Alex Smith", "XXX", 700, 3], 998: [998, "New Person", "XXX", 701, 2]}
-    target.extend_with_weekly_lists([weekly(END), weekly(NEXT, changes)])
+    later = {**changes, 998: [998, "New Person", "XXX", 600, 9]}
+    second = NEXT + timedelta(days=7)
+    target.extend_with_weekly_lists([weekly(END), weekly(NEXT, changes), weekly(second, later)])
     assert before and all(target._dates[key] == days for key, days in before.items())
     day, known = NEXT + timedelta(days=1), f"{tour}_hist_known_both"
     assert features(target, tour, day, "Alex Smith", "Player Number20")[known] == 0
     assert features(target, tour, day, "New Person", "Player Number20")[known] == 1
+    # A newcomer keeps getting every later list, not only the first one.
+    newest = features(target, tour, second + timedelta(days=1), "New Person", "Player Number20")
+    assert newest[f"{tour}_hist_rank_advantage"] == pytest.approx(math.log1p(20) - math.log1p(600))
 
 
 def test_two_archive_players_with_one_name_stay_unknown():
