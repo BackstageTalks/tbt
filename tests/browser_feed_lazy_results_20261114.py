@@ -74,14 +74,15 @@ def main():
             if path == "/api/v1/results":
                 params = parse_qs(urlparse(route.request.url).query)
                 scope = params.get("window_days", [""])[0]
-                assert scope in ("1", "30", ""), scope
+                assert scope in ("1", "3", "30", ""), scope
                 requests.append((route.request, time.monotonic(), scope))
-                assert params.get("limit") == ["500"], params
+                limit = 500 if scope == "1" else 2000
+                assert params.get("limit") == [str(limit)], params
                 assert params.get("page") == ["0"], params
                 assert route.request.headers.get("x-blinq-access-token") == "fixture-token"
-                rows = full[:1] if scope == "1" else full[:2] if scope == "30" else full
+                rows = full[:1] if scope == "1" else full[:2] if scope in ("3", "30") else full
                 route.fulfill(status=200, content_type="application/json", body=json.dumps({
-                    "results": rows, "page": 0, "limit": 500,
+                    "results": rows, "page": 0, "limit": limit,
                     "total": len(rows), "has_more": False, "snapshot": "fixture-snapshot",
                     **({"scope_days": int(scope)} if scope else {}),
                 }))
@@ -192,27 +193,81 @@ def main():
                 }""")
                 assert reuse == {"retained": True, "reused": True,
                                  "refused": False, "deniedEmpty": True}, (width, reuse)
+                # Three days must read three days only; a longer period follows on demand.
+                waiting = page.evaluate("""() => {
+                  const t=window.lazyResultsTest;
+                  t.state.resultsFilters.window='3';
+                  t.setRoute('results',false);
+                  return {filters:Boolean(document.getElementById('resultsWindow')),
+                    text:document.querySelector('#routePanel .state-card')?.textContent||''};
+                }""")
+                assert waiting["filters"] and "3" in waiting["text"], (width, waiting)
+                page.wait_for_function(
+                    "window.lazyResultsTest.state.feed.results_recent_days === 3", timeout=15000,
+                )
+                assert [entry[2] for entry in requests] == ["1", "3"]
                 page.evaluate("""() => {
                   const t=window.lazyResultsTest;
                   t.state.resultsFilters.window='30';
                   t.setRoute('results',false);
                 }""")
                 page.wait_for_function(
-                    "window.lazyResultsTest.state.feed.results_recent_ready === true", timeout=15000,
+                    "window.lazyResultsTest.state.feed.results_recent_days === 30", timeout=15000,
                 )
-                assert [entry[2] for entry in requests] == ["1", "30"]
+                assert [entry[2] for entry in requests] == ["1", "3", "30"]
                 assert page.evaluate(
                     "window.lazyResultsTest.state.feed.results.map(r=>r.event_id)"
                 ) == ["today", "recent"], width
+                # Full history fails after the member already picked 3 days:
+                # the chosen period must load instead of waiting forever.
+                page.evaluate("""() => {
+                  const t=window.lazyResultsTest,auth=window.BlinqAuth,original=auth.resultsPage;
+                  let fail;
+                  auth.resultsPage=()=>new Promise((_,reject)=>{fail=reject;});
+                  t.state.resultsFilters.window='all';
+                  t.setRoute('results',false);
+                  auth.resultsPage=original;
+                  t.state.feed.results_recent_ready=false;
+                  t.state.feed.results_recent_days=0;
+                  t.state.resultsFilters.window='3';
+                  t.setRoute('results',false);
+                  fail(new Error('fixture failure'));
+                }""")
+                page.wait_for_function(
+                    "window.lazyResultsTest.state.feed.results_recent_days === 3", timeout=5000,
+                )
+                assert [entry[2] for entry in requests] == ["1", "3", "30", "3"]
+                # The same for Today when a longer period fails in the meantime.
+                page.evaluate("""() => {
+                  const t=window.lazyResultsTest,auth=window.BlinqAuth,original=auth.resultsPage;
+                  let fail;
+                  auth.resultsPage=()=>new Promise((_,reject)=>{fail=reject;});
+                  Object.assign(t.state.feed,{results_today_ready:false,
+                    results_recent_ready:false,results_recent_days:0});
+                  t.state.resultsFilters.window='3';
+                  t.setRoute('results',false);
+                  auth.resultsPage=original;
+                  t.state.resultsFilters.window='today';
+                  t.setRoute('results',false);
+                  fail(new Error('fixture failure'));
+                }""")
+                page.wait_for_function(
+                    "window.lazyResultsTest.state.feed.results_today_ready === true", timeout=5000,
+                )
+                assert [entry[2] for entry in requests] == ["1", "3", "30", "3", "1"]
+                requests.pop()
+                requests.pop()
                 page.evaluate("""() => {
                   const t=window.lazyResultsTest;
+                  document.querySelector('#resultsWindow').value='all';
+                  document.querySelector('#resultsWindow').dispatchEvent(new Event('change',{bubbles:true}));
                   t.state.resultsFilters.window='all';
                   t.setRoute('results',false);
                 }""")
                 page.wait_for_function(
                     "window.lazyResultsTest.state.feed.results_boot_partial === false", timeout=15000,
                 )
-                assert [entry[2] for entry in requests] == ["1", "30", ""]
+                assert [entry[2] for entry in requests] == ["1", "3", "30", ""]
                 assert page.evaluate(
                     "window.lazyResultsTest.state.feed.results.map(r=>r.event_id)"
                 ) == ["today", "recent", "history"], width
@@ -248,7 +303,7 @@ def main():
                   const newRow={...savedRows[0],event_id:'newly-settled'};
                   auth.resultsPage=()=>{window.staleRefreshCalls++;return new Promise(resolve=>{
                     window.resolveStaleRefresh=()=>resolve({
-                      results:[...savedRows,newRow],page:0,limit:500,
+                      results:[...savedRows,newRow],page:0,limit:2000,
                       total:savedRows.length+1,has_more:false,snapshot:'fixture-snapshot-v2'
                     });
                   });};
