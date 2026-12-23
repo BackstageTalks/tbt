@@ -47,7 +47,9 @@ def split_admin(web: Path):
         resultCategoryLabel resultPickIdentity resultsAccessAllowed resultVisibleOdds resultVisibleUnits
         safeExternalUrl safeLink safePhotoUrl setRoute settledPublishedEntries showStatus state
         TT_KPI_DAYS TT_KPI_METRICS TT_READY loadTT ttCard ttCardLabel ttCardName ttCards
-        ttKpiCards ttKpiFourth ttKpiValue ttPageOpen ttPlans upgradePlanFeatureList upgradePlanLabel verifiedTelegramSending
+        ttKpiCards ttKpiFourth ttKpiValue ttPageOpen ttPlans
+        HB_KPI_METRICS hbCard hbCardLabel hbCardName hbCards hbHub hbKpiCards hbKpiFourth hbKpiValue hbPageOpen loadHB
+        upgradePlanFeatureList upgradePlanLabel verifiedTelegramSending
     """.split())
     admin = re.sub(r"\bfeedGeneration\b", "getGeneration()", admin)
     route = next(line for line in public.splitlines() if "host.innerHTML=renderAdminRoute();wireAdmin();" in line)

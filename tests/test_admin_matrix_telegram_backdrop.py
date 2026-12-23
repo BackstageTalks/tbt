@@ -15,13 +15,13 @@ def test_admin_daily_matrix_has_seven_headers_and_seven_columns():
     assert 'admin-daily-matrix-row>.admin-row-advanced{grid-column:1/-1!important}' in css
 
 
-def test_telegram_background_is_once_on_section_not_on_each_card():
+def test_telegram_section_is_transparent_over_the_page_wallpaper():
     css = (ROOT / "blinq-app.css").read_text(encoding="utf-8")
     html = (ROOT / "index.html").read_text(encoding="utf-8")
-    addition = css.split("/* 2026-10-25: One artwork-backed Telegram shell",1)[1]
+    addition = css.split("/* Telegram shell is transparent",1)[1].split("/* Seven real columns:",1)[0]
     assert 'body#blinqPremium.blinq-home .telegram-groups-panel' in addition
-    assert 'url("/assets/blinq_page_background.webp")' in addition
-    assert 'background:rgba(2,18,18,.92)!important' in addition
+    assert 'url(' not in addition  # no second, scaled copy of the wallpaper
+    assert 'background:rgba(3,23,17,.35)!important' in addition
     assert 'grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))!important' in addition
     assert "tg-artwork=1" in html
 

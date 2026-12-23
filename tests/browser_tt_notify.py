@@ -102,7 +102,7 @@ def check_admin(browser, width):
     cell('elite', 'left', 'tt').click()
     assert cell('elite', 'right', 'info').is_disabled()
     assert page.evaluate("countTest.state.ui.dashboard.mobile_panel") == {
-        'elite': {'order': ['live', 'tt', 'upgrade', 'info'], 'hidden': ['live'], 'locked': ['live']}}
+        'elite': {'order': ['live', 'tt', 'upgrade', 'hb', 'info'], 'hidden': ['live'], 'locked': ['live']}}
     cell('rookie', 'show', 'info').uncheck()
     from tbt.services.admin_storage import validate_mobile_panel
     validate_mobile_panel(page.evaluate("countTest.state.ui.dashboard.mobile_panel"))
@@ -130,7 +130,7 @@ def main():
             assert icon.is_visible() and not badge.is_visible()
             if width > 760:
                 order = page.evaluate("[...document.querySelector('.reference-navigation').children].map(n=>n.id||n.dataset.route)")
-                assert order[:3] == ['predictions', 'ttNavLink', 'results'], order
+                assert order[:4] == ['predictions', 'ttNavLink', 'hbNavLink', 'results'], order
             page.evaluate("document.querySelector('#profileAccountLink').click()")
             assert page.locator('#accountDialogTitle').inner_text() == 'Profil a nastavenia'
             toggle = page.locator('#accountDialog [data-tt-notify-toggle]')

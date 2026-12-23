@@ -82,6 +82,7 @@ def main():
                 assert cell.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.closest('td').getBoundingClientRect();return a.right<=b.right+1&&n.scrollWidth<=n.clientWidth+1}"), width
             kpi = page.locator('#dashboardKpis').inner_text()
             assert '50.0%' in kpi and '-10.0%' in kpi, kpi
+            assert ' – ' not in kpi and '0.20u' not in kpi and 'Za 30 dní' in kpi, kpi  # only the period, as on tennis
             shot('offer')
             for rank in (1, 2, 5):
                 button = page.locator(f'[data-tt-rank="{rank}"] [data-tt-detail]')
@@ -282,7 +283,7 @@ def main():
             # A level with one day of history does not get a 7 day caption.
             page.evaluate("""()=>{countTest.state.ui.dashboard.tt_hub.tabs.results.plans.elite='all';const all=BlinqAuth.ttResults;
               BlinqAuth.ttResults=async()=>({...await all(),hours:24});const now=Date.now;Date.now=()=>now()+61000;document.querySelector('#ttNavLink').click();}""")
-            page.wait_for_function("/· Dnes/.test(document.querySelector('#dashboardKpis').textContent)")
+            page.wait_for_function("/%\\s*Dnes/.test(document.querySelector('#dashboardKpis').textContent)")
             assert page.locator('#dashboardKpis .dashboard-kpi').count() == 3 and 'YIELD' in page.locator('#dashboardKpis').inner_text()
             page.evaluate("countTest.state.ui.dashboard.tt_hub.tabs.results.plans.elite='locked'")
             page.evaluate("countTest.setRoute('resultstt')")

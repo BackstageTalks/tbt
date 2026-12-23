@@ -12,7 +12,7 @@
     width:80px!important; height:40px!important;
   }
   body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-top > .reference-navigation,
-  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions > :not(#insightBell):not(#insightShortcut):not(#topUpgradeButton):not(#profileShell):not(#ttNotifyButton) { display:none!important; }
+  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions > :not(#insightBell):not(#insightShortcut):not(#topUpgradeButton):not(#profileShell):not(:is(#ttNotifyButton,#hbNotifyButton)) { display:none!important; }
   body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions {
     display:flex!important; width:auto!important; gap:6px!important; margin:0!important;
   }
@@ -357,6 +357,18 @@
    offer tabs, and appears here once the user hides another panel icon. */
 @media(max-width:359px){
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not([data-panel-hide~="live"],[data-panel-hide~="upgrade"],[data-panel-hide~="info"]) .reference-topbar #ttNotifyButton{display:none!important}
+}
+
+/* Handball adds a sixth target. Tighter gaps keep all 44px targets from 375px; narrower phones show it once
+   another icon is hidden, and below 360px it stays in the logo menu. */
+@media(max-width:409px){
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled.has-handball .reference-topbar .header-actions{gap:1px!important;column-gap:1px!important}
+}
+@media(max-width:374px){
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not([data-panel-hide~="live"],[data-panel-hide~="upgrade"],[data-panel-hide~="tt"],[data-panel-hide~="info"]) .reference-topbar #hbNotifyButton{display:none!important}
+}
+@media(max-width:359px){
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled .reference-topbar #hbNotifyButton{display:none!important}
 }
 
 /* Admin on phones and tablets: the same single icon row as every other page. */

@@ -24,6 +24,7 @@ OTHER = {
     "v1/tournament-logo/{tournament_id}": "public",
     "v1/account/reactivate-free": "auth_reactivate_free",
     "v1/tt-board": "publisher|_verified_user",  # OIDC POST or authenticated member GET
+    "v1/handball-board": "publisher|_verified_user",  # the same rule for HBT
     "v1/feed": "_authorized_feed_payload",
     "v1/results": "_authorized_results_payload",
     "v1/brackets": "_verified_user",
