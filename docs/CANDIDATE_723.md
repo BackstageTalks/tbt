@@ -26,6 +26,25 @@ Zjednodušené overenie na tabuľke do 10. 10. 2026: len stromy a Platt kalibrá
 - Umelé skrývanie rebríčka pri učení nepomohlo, preto sa nepoužíva.
 - Úspešnosť víťaza nie je dôkaz zisku zo stávok. Kurzy sa tu nehodnotili.
 
+## Konečný test
+
+Beh 51211851463, kandidát `v7.2.3-v201-20261223T014825921034Z`, vydanie `blinq-candidate-frozen-51211851463-1`. Test: 13 810 zápasov od 27. 10. do 22. 12. 2026, ktoré žiadny z troch modelov pri učení ani kalibrácii nevidel. Všetky tri modely dostali rovnaké vstupy. Interval je 95 % bootstrap po dňoch.
+
+| Model | Úspešnosť | Log loss |
+|---|---|---|
+| Produkcia 7.2.1 | 70,63 % | 0,5647 |
+| Tieňový kandidát z 25. 11. | 71,82 % | 0,5525 |
+| 7.2.3 | 72,30 % | 0,5450 |
+
+- Proti produkcii: úspešnosť +1,67 bodu [+1,21; +2,11], log loss −0,0198 [−0,0229; −0,0168].
+- Proti tieňovému kandidátovi: úspešnosť +0,47 bodu [+0,09; +0,84], log loss −0,0075 [−0,0090; −0,0060].
+- Od 25. 11. (4 187 zápasov) má 7.2.3 proti tieňovému kandidátovi lepší log loss (−0,0081 [−0,0098; −0,0063]), ale úspešnosť víťaza sa preukázateľne nelíši (−0,26 bodu [−0,84; +0,41]).
+- Zlepšenie nesú hlavne ITF a Challenger. Hlavný okruh ATP (181 zápasov) a WTA (184) je na záver primalý.
+- Istota modelu je mierne opatrná: napríklad pri priemere 74,9 % vyhral vybraný hráč v 76,1 %.
+- Porovnávač: export 8,1 MB (1,1 MB po kompresii), 3,8 ms na zápas namiesto 1,0 ms, výsledok zhodný s modelom.
+- Automatický prah pre tieň žiada aspoň +2 body úspešnosti, preto by kandidáta sám nezapol. O tieni rozhoduje vlastník.
+- Tento test je už použitý. Ďalšie ladenie musí mať novšie dáta.
+
 ## Pravidlá
 
 - Test ostáva rovnaký ako pri 7.2.1: iba dni, ktoré produkčný model nevidel.
