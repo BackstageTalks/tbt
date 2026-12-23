@@ -21,9 +21,9 @@ class Site(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         headers = dict(self.config["globalHeaders"])
-        if self.path.split("?", 1)[0] == "/manifest.webmanifest":
+        if self.path.split("?", 1)[0] in ("/manifest.webmanifest", "/manifest-android.webmanifest"):
             headers.update(next(rule["headers"] for rule in self.config["routes"]
-                                if rule["route"] == "/manifest.webmanifest"))
+                                if rule["route"] == self.path.split("?", 1)[0]))
         for name, value in headers.items():
             self.send_header(name, value)
         super().end_headers()
@@ -81,7 +81,7 @@ def main():
                 cdp = context.new_cdp_session(page)
                 manifest = cdp.send("Page.getAppManifest")
                 assert not manifest["errors"], manifest["errors"]
-                assert manifest["url"] == origin + "/manifest.webmanifest"
+                assert manifest["url"] == origin + "/manifest-android.webmanifest"
                 # Headless/incognito browser promotion eligibility is not
                 # Android Chrome's menu-install flow; validate the shipped app
                 # requirements, not the runner profile's promotion policy.
@@ -93,7 +93,7 @@ def main():
                 assert (data["id"], data["start_url"], data["scope"], data["display"]) == (
                     "/", "/#predictions", "/", "standalone"
                 )
-                # The same iQ artwork at every size: launchers may pick any of them.
+                # Launcher sizes are iQ; the 512 px one is the startup screen with the BlinQ logo.
                 panel_sizes = (16, 24, 32, 48, 64)
                 panel_icons = [{
                     "src": f"/assets/BlinQ-app-icon-{n}.png?v=iq-round-1",
@@ -107,11 +107,31 @@ def main():
                     "type": "image/webp",
                     "purpose": "any",
                 }] + panel_icons + [{
-                    "src": "/assets/BlinQ-app-icon.webp?v=iq-round-1",
+                    "src": "/assets/BlinQ-android-start-512.png?v=1",
                     "sizes": "512x512",
-                    "type": "image/webp",
+                    "type": "image/png",
                     "purpose": "any",
                 }], data["icons"]
+                # Computers read their own list: the same app, iQ at every size.
+                desktop_context, desktop_page = open_site(browser, {"viewport": {"width": 1280, "height": 800}}, origin + "/")
+                desktop = desktop_context.new_cdp_session(desktop_page).send("Page.getAppManifest")
+                assert desktop["url"] == origin + "/manifest.webmanifest" and not desktop["errors"], desktop
+                other = json.loads(desktop["data"])
+                assert {k: v for k, v in other.items() if k != "icons"} == {k: v for k, v in data.items() if k != "icons"}
+                assert other["icons"][:-1] == data["icons"][:-1]
+                assert all("/BlinQ-app-icon" in icon["src"] for icon in other["icons"])
+                desktop_context.close()
+                # A phone with "Desktop site" on hides the word Android.
+                hidden = {**pixel, "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"}
+                hidden_context, hidden_page = open_site(browser, hidden, origin + "/")
+                assert hidden_page.locator('link[rel="manifest"]').get_attribute("href") == "/manifest-android.webmanifest"
+                hidden_context.close()
+                # A Linux computer with a touch screen stays on the computer manifest.
+                laptop = {"viewport": {"width": 1280, "height": 800}, "screen": {"width": 1280, "height": 800},
+                          "has_touch": True, "user_agent": hidden["user_agent"]}
+                laptop_context, laptop_page = open_site(browser, laptop, origin + "/")
+                assert laptop_page.locator('link[rel="manifest"]').get_attribute("href") == "/manifest.webmanifest"
+                laptop_context.close()
                 icon_response = context.request.get(origin + data["icons"][0]["src"])
                 assert icon_response.ok, icon_response.status
                 assert icon_response.headers["content-type"].split(";", 1)[0] == "image/webp"

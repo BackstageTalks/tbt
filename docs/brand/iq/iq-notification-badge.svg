@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 128 128"><title>Original BlinQ iQ monochrome footprint</title><defs>
+  <mask id="aball"><rect width="128" height="128" fill="white"/><path d="M24.1 26.4C27.5 31.7 27.5 38.3 24.1 43.6M37.1 26.4C33.7 31.7 33.7 38.3 37.1 43.6" stroke="black" stroke-width="1.1" fill="none"/></mask>
+  <clipPath id="anet"><circle cx="70" cy="61.5" r="22.2"/></clipPath>
+  <mask id="athroat"><rect width="128" height="128" fill="white"/><path d="M66.3 89.2H73.7L75.1 94.2H64.9Z" fill="black"/></mask>
+  </defs>
+  <g fill="#ffffff">
+  <circle cx="30.6" cy="35" r="10.4" mask="url(#aball)"/>
+  <rect x="24.2" y="49.2" width="12.8" height="39.7" rx="1.4"/>
+  <g transform="rotate(-44 70 61.5) translate(70 61.5) scale(.98 1.075) translate(-70 -61.5)">
+    <g mask="url(#athroat)">
+      <path d="M57 83.3C60.8 87.6 62.9 91.9 64.3 96.5H75.7C77.1 91.9 79.2 87.6 83 83.3Z"/>
+      <rect x="64.3" y="96" width="11.4" height="3.1" rx=".45"/>
+      <rect x="64.3" y="100.2" width="11.4" height="3.1" rx=".45"/>
+      <rect x="64.3" y="104.4" width="11.4" height="3.1" rx=".45"/><rect x="64.3" y="108.6" width="11.4" height="4.3" rx="1.05"/>
+    </g>
+    <circle cx="70" cy="61.5" r="25.2" fill="none" stroke="#ffffff" stroke-width="6.4"/>
+    <g clip-path="url(#anet)"><path d="M25 10V113 M28 10V113 M31 10V113 M34 10V113 M37 10V113 M40 10V113 M43 10V113 M46 10V113 M49 10V113 M52 10V113 M55 10V113 M58 10V113 M61 10V113 M64 10V113 M67 10V113 M70 10V113 M73 10V113 M76 10V113 M79 10V113 M82 10V113 M85 10V113 M88 10V113 M91 10V113 M94 10V113 M97 10V113 M100 10V113 M103 10V113 M106 10V113 M109 10V113 M112 10V113 M115 10V113 M22 14H118 M22 17H118 M22 20H118 M22 23H118 M22 26H118 M22 29H118 M22 32H118 M22 35H118 M22 38H118 M22 41H118 M22 44H118 M22 47H118 M22 50H118 M22 53H118 M22 56H118 M22 59H118 M22 62H118 M22 65H118 M22 68H118 M22 71H118 M22 74H118 M22 77H118 M22 80H118 M22 83H118 M22 86H118 M22 89H118 M22 92H118 M22 95H118 M22 98H118 M22 101H118 M22 104H118 M22 107H118 M22 110H118 M22 113H118" transform="rotate(0 70 61.5)" fill="none" stroke="#ffffff" stroke-width=".72"/></g>
+  </g></g></svg>
