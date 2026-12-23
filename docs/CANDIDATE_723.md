@@ -42,6 +42,7 @@ Beh 51211851463, kandidát `v7.2.3-v201-20261223T014825921034Z`, vydanie `blinq-
 - Zlepšenie nesú hlavne ITF a Challenger. Hlavný okruh ATP (181 zápasov) a WTA (184) je na záver primalý.
 - Istota modelu je mierne opatrná: napríklad pri priemere 74,9 % vyhral vybraný hráč v 76,1 %.
 - Porovnávač: export 8,1 MB (1,1 MB po kompresii), 3,8 ms na zápas namiesto 1,0 ms, výsledok zhodný s modelom.
+- Po tréningu sme sprísnili párovanie mien v týždenných rebríčkoch (menovec nedostane cudzie miesto). Na rovnakom teste s novými vstupmi: produkcia 70,63 %, tieňový kandidát 71,81 %, 7.2.3 72,24 % (log loss 0,5453). Náskok ostáva; model sa nepretrénoval.
 - Automatický prah pre tieň žiada aspoň +2 body úspešnosti, preto by kandidáta sám nezapol. O tieni rozhoduje vlastník.
 - Tento test je už použitý. Ďalšie ladenie musí mať novšie dáta.
 
