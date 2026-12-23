@@ -574,6 +574,7 @@ jobs:
           node --check web/responsive.js
           node tests/test_responsive_viewport.cjs
           node tests/test_projection_display.cjs
+          node tests/test_top_blend_display.cjs
           node tests/test_match_detail_clv.cjs
           node tests/test_frontend_runtime_contract.js
           node tests/test_static_cache_and_push_origin.cjs
