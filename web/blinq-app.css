@@ -12112,9 +12112,13 @@ body#blinqPremium .admin-panel-move button:disabled{opacity:.3;cursor:default}
 @media(max-width:900px){body#blinqPremium .admin-panel-row{grid-template-columns:repeat(2,minmax(0,1fr))}body#blinqPremium .admin-panel-row .admin-tt-name{grid-column:1/-1}body#blinqPremium .admin-panel-move button{flex-basis:44px;width:44px;height:44px}}
 @media(max-width:560px){body#blinqPremium .admin-panel-row{grid-template-columns:minmax(0,1fr)}}
 body#blinqPremium #dailyHub .tt-results-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 auto;padding:0 14px;color:#52efb6;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
+body#blinqPremium #dailyHub .tt-results-link{display:flex;width:max-content}
+/* On desktop the link sits in the card row, so tennis, TT and handball keep the same heights. */
+@media(min-width:901px){body#blinqPremium #dailyHub{position:relative}body#blinqPremium.blinq-tt #dailyHub .daily-tabs-row{padding-right:120px}body#blinqPremium #dailyHub .tt-results-link{position:absolute;top:7px;right:6px;margin:0}}
+/* The icon of the open page stays lit. */
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar :is(.reference-navigation[data-icon-navigation="1"] .nav-icon-link,.header-actions>:is(#ttNotifyButton,#hbNotifyButton)).active{color:#eafff5!important;background:rgba(69,237,165,.2)!important;border-radius:10px!important;box-shadow:inset 0 0 0 1px rgba(69,237,165,.65),0 0 14px rgba(69,237,165,.32)!important}
 body#blinqPremium .results-sport-tabs{display:flex!important;gap:4px;margin:0 0 14px;border-bottom:1px solid rgba(120,190,165,.16)}
 body#blinqPremium .results-sport-tabs .daily-hub-tab{min-height:44px;padding:10px 18px}
-body#blinqPremium #dailyHub .daily-show-more-row:has(> .tt-results-link){display:flex}
 @media(min-width:901px) and (max-width:1439px){body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):last-child{width:88px!important;padding-left:4px!important;padding-right:10px!important}body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):nth-child(6){width:104px!important}}
 @media(max-width:900px){body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail:is(.is-win,.is-loss){padding:4px 10px!important;border:1px solid!important;border-radius:9px!important}}
 body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check{display:flex;align-items:center;gap:9px;min-height:40px;font-size:13px;cursor:pointer}
