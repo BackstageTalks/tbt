@@ -25,7 +25,9 @@ Do not enable push as part of installation; it remains a separate member action.
 
 ## App icon
 
-Every manifest size shows the same iQ artwork. Launchers and the Android startup
+Every manifest size shows the same iQ artwork with the round racket. Launchers and the Android startup
 screen pick by size, so a different image at one size can become the app icon,
 as the 512 px wordmark did. An installed app takes the new icon only after the
 browser refreshes it, which can take a few days; reinstalling is immediate.
+The full BlinQ logo belongs to the page's own startup screen (`#bootSplash`),
+never to the manifest.
