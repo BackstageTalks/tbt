@@ -1364,7 +1364,7 @@ def load_model_calibration_status() -> dict | None:
 
 def validate_mobile_panel(panel: object) -> None:
     """Phone header icons for each level: order, hidden by default, locked for the user."""
-    icons, free = {"live", "upgrade", "tt", "info"}, {"expired", "rookie"}
+    icons, free = {"live", "upgrade", "tt", "hb", "info"}, {"expired", "rookie"}
     if not isinstance(panel, dict) or not set(panel) <= free | {"pro", "elite", "legend", "goat"}:
         raise ValueError("Invalid mobile header panel configuration")
     for plan, rule in panel.items():
@@ -1372,7 +1372,8 @@ def validate_mobile_panel(panel: object) -> None:
                 not isinstance(ids, list) or any(not isinstance(i, str) for i in ids)
                 or len(ids) != len(set(ids)) or not set(ids) <= icons for ids in rule.values()):
             raise ValueError("Invalid mobile header panel configuration")
-        if set(rule["order"]) != icons or (plan in free and "upgrade" in rule["hidden"]):
+        # Orders saved before handball lack its icon; the web then places it after TT.
+        if set(rule["order"]) | {"hb"} != icons or (plan in free and "upgrade" in rule["hidden"]):
             raise ValueError("Invalid mobile header panel configuration")
 
 
@@ -1532,6 +1533,9 @@ def validate_ui_config(payload: object) -> dict:
     if "tt_hub" in dashboard:
         from .tt_board import validate_cards
         validate_cards(dashboard["tt_hub"])
+    if "handball_hub" in dashboard:
+        from .handball_board import validate_cards as validate_handball
+        validate_handball(dashboard["handball_hub"])
     daily_hub = dashboard.get("daily_hub") or {}
     if not isinstance(daily_hub, dict) or not isinstance(daily_hub.get("enabled"), bool):
         raise ValueError("Invalid Daily Picks hub configuration")

@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/cdb-dedupe-hist-js.yml'
       - 'scripts/cdb_dedupe_hist_js.py'
+      - 'scripts/cdb_dedupe_score_twins.py'
+      - 'scripts/cdb_twin_context.py'
       - '.github/cdb-dedupe-request.json'
   push:
     branches: [main]
@@ -62,7 +64,7 @@ jobs:
           test "$(gh repo view "$TBT_DATA_REPOSITORY" --json visibility -q .visibility)" = PRIVATE
           python -m pip install -r api/requirements-train.txt pytest
           python -m pytest -q tests/test_cdb_global_writer_lock.py tests/test_cdb_writer_workflow_coverage.py
-          python -m compileall -q scripts/cdb_dedupe_hist_js.py scripts/download_stable_cdb.py
+          python -m compileall -q scripts/cdb_dedupe_hist_js.py scripts/cdb_dedupe_score_twins.py scripts/cdb_twin_context.py scripts/download_stable_cdb.py
 
       - name: Acquire global canonical writer lock
         if: ${{ steps.request.outputs.mode == 'write' }}
@@ -105,6 +107,8 @@ jobs:
             assert request.get("mode")=="write" and request.get("approved_by_operator") is True
             assert counts.get("removed_matches",0)==request.get("expected_removed_matches"), "Removal count drift"
             assert counts.get("moved_stat_values",0)==request.get("expected_moved_stat_values"), "Moved stats drift"
+            for name in ("moved_context_values","moved_rank_values","ace_or_double_fault_conflicts"):
+              assert counts.get(name,0)==request.get("expected_"+name), "Drift of "+name
             assert report["changed_years"]==request.get("expected_changed_years"), "Year scope drift"
             assert report["removals_by_year"]==request.get("expected_removals_by_year"), "Per-year removal drift"
             assert counts.get("removed_matches",0)>0, "Nothing to remove"
@@ -148,7 +152,7 @@ jobs:
           assert write["removed"]==staged["removed_matches"]
           assert checked["status"]=="verified" and checked["unplanned_changes"]==0
           assert checked["removed_matches"]==staged["removed_matches"]
-          assert checked["moved_stat_values"]==staged["moved_stat_values"]
+          assert all(checked[k]==staged.get(k,0) for k in ("moved_stat_values","moved_context_values","moved_rank_values"))
           print("DRY-RUN duplicate removal, full before/after readback verified, no remote publication.")
           PY
 
@@ -200,6 +204,7 @@ jobs:
                   "stage_sha256":hashlib.sha256(data).hexdigest(),
                   "removed_rows":report["counts"]["removed_matches"],
                   "moved_stat_values":report["counts"]["moved_stat_values"],
+                  "counts":report["counts"],
                   "policy":"hist_js_exact_duplicate_removal_v1",
                   "overwriting_preexisting":False,
                   "model_promotion":False}
@@ -237,6 +242,7 @@ jobs:
           assert write["removed"]==stage["counts"]["removed_matches"]
           assert gate["status"]=="verified" and gate["unplanned_changes"]==0
           assert gate["removed_matches"]==write["removed"]
+          assert all(gate[k]==stage["counts"].get(k,0) for k in ("moved_stat_values","moved_context_values","moved_rank_values"))
           PY
 
       - name: Publish audited changes only if base manifest remains identical
@@ -291,7 +297,7 @@ jobs:
           s=json.loads((root/"stage/report.json").read_text())["counts"]
           assert r["status"]=="verified" and r["unplanned_changes"]==0
           assert r["removed_matches"]==s["removed_matches"]
-          assert r["moved_stat_values"]==s["moved_stat_values"]
+          assert all(r[k]==s.get(k,0) for k in ("moved_stat_values","moved_context_values","moved_rank_values"))
           print("COMMITTED CDB INTEGER BP COUNTS VERIFIED:",r,flush=True)
           PY
 

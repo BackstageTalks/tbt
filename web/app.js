@@ -1299,7 +1299,7 @@
     return Object.hasOwn(memberTiers,id)?memberTiers[id]:fallback||id.toUpperCase();
   }
   function applyAccessStates(root=document){
-    paintTTLock();
+    paintTTLock();paintHB();
     root.querySelectorAll?.('[data-ui-element]').forEach(node=>{
       const id=node.dataset.uiElement; const mode=elementAccess(id);
       node.classList.remove('ui-state-active','ui-state-locked','ui-state-blurred','ui-state-hidden','access-locked');
@@ -1876,7 +1876,7 @@
   }
   function renderDashboardKpis(){
     const host=$('dashboardKpis');if(!host)return;
-    if(ttSelected&&state.route==='predictions'){renderTTKpis();return;}
+    if(ttVisible()||hbVisible()){renderTTKpis();return;}
     const dashboard=state.ui?.dashboard||{};
     const visibleSettings=dashboard.fourth_card_enabled===false
       ?dashboardKpiSettings().slice(0,3):dashboardKpiSettings();
@@ -3812,11 +3812,11 @@
   // A small bubble next to its button, never a centred window.
   function ttDetails(button){
     const open=button.getAttribute('aria-expanded')==='true';closeTTDetails();if(open)return;
-    const p=ttItems().find(r=>ttKey(r)===button.dataset.ttDetail);if(!p)return;
-    const result=ttOutcome(p),books=ttBooks(p),line=(label,value,tone='')=>'<div><span>'+escapeHtml(label)+'</span><strong'+(tone?' class="is-'+tone+'"':'')+'>'+value+'</strong></div>';
+    const handball=hbVisible(),p=(handball?hbItems():ttItems()).find(r=>ttKey(r)===button.dataset.ttDetail);if(!p)return;
+    const result=handball?null:ttOutcome(p),books=handball?[]:ttBooks(p),line=(label,value,tone='')=>'<div><span>'+escapeHtml(label)+'</span><strong'+(tone?' class="is-'+tone+'"':'')+'>'+value+'</strong></div>';
     const box=document.createElement('div');
     box.id='ttPopover';box.className='tt-popover';box.setAttribute('role','dialog');box.setAttribute('aria-label',p.players.join(' – '));
-    box.innerHTML=line(lcopy('Start','Začiatok','Začátek'),escapeHtml(fmtTime(p.start)))+
+    box.innerHTML=handball?hbDetailHtml(p):line(lcopy('Start','Začiatok','Začátek'),escapeHtml(fmtTime(p.start)))+
       line(books.length>1?lcopy('Odds','Kurzy','Kurzy'):lcopy('Odds','Kurz','Kurz'),books.map(b=>'<i>'+Number(b.price).toFixed(2)+ttDot(b.book)+'</i>').join('')||ttNoPrice(p))+
       (books.length>1?line(lcopy('Odds','Kurz','Kurz'),ttPrice(p)):'')+
       line('BlinQ',(100*p.probability).toFixed(1)+' %')+
@@ -3865,8 +3865,8 @@
     if(!best)return {label,value:'—',note:''};
     const {m,v}=best,sign=x=>x>0?'+':'';
     const value={success:(100*m.hit).toFixed(1)+'%',avg_odds:m.avg.toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
-    const extra={success:m.wins+' – '+(m.n-m.wins),roi:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric]||'';
-    return {label,value,note:[extra,caption?ttKpiLabel(v):''].filter(Boolean).join(' · ')};
+    // Only the period: the win–loss record and units are not shown here, the same as on the tennis cards.
+    return {label,value,note:caption?ttKpiLabel(v):''};
   }
   function ttSummary(items){
     const bets=items.map(p=>({p,...ttOutcome(p)})).filter(x=>['win','loss'].includes(x.kind)),n=bets.length,wins=bets.filter(x=>x.kind==='win').length,profit=bets.reduce((a,x)=>a+x.profit,0);
@@ -3901,9 +3901,9 @@
   function renderTTKpis(){
     const host=$('dashboardKpis');if(!host)return;
     const svg=body=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#35efa0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';
-    const cards=ttKpiCards().slice(0,ttKpiFourth()?4:3),board=svg('<path d="M5 20V11M10 20V6M15 20v-8M20 20V3"/>'),target=svg('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M17 7l3-3M17 4h3v3"/>'),chart=svg('<path d="M4 18l5-5 4 3 7-9"/><path d="M15 7h5v5"/>');
+    const handball=hbVisible(),cards=handball?hbKpiCards().slice(0,hbKpiFourth()?4:3):ttKpiCards().slice(0,ttKpiFourth()?4:3),board=svg('<path d="M5 20V11M10 20V6M15 20v-8M20 20V3"/>'),target=svg('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><path d="M17 7l3-3M17 4h3v3"/>'),chart=svg('<path d="M4 18l5-5 4 3 7-9"/><path d="M15 7h5v5"/>');
     host.dataset.kpiCount=String(cards.length);
-    host.innerHTML=cards.map(card=>{const v=ttKpiValue(card);return [{today_picks:board,success:target}[card.metric]||chart,v.label,v.value,v.note];})
+    host.innerHTML=cards.map(card=>{const v=handball?hbKpiValue(card):ttKpiValue(card);return [{today_picks:board,success:target}[card.metric]||chart,v.label,v.value,v.note];})
       .map(([icon,label,value,note])=>`<article class="dashboard-kpi"><span>${icon}</span><div><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong>${note?`<p>${escapeHtml(note)}</p>`:''}</div></article>`).join('');
   }
   function renderTTTabs(){
@@ -3914,8 +3914,7 @@
     const rail=$('dailyHubTabs'),scroll=rail.scrollLeft;
     rail.innerHTML=cards.map(id=>{
       const label=ttCardLabel(id),on=ttView===id,locked=ttLocked(id),n=locked?0:ttOffer(id).items.length;
-      const plan=locked?ttUnlockPlan(id):'';
-      return `<button type="button" role="tab" class="daily-hub-tab${on?' active':''}${locked?' is-locked':''}" aria-selected="${on}" data-tt-view="${id}"${locked?` data-upgrade-plan="${escapeHtml(plan)}" data-upgrade-section="${escapeHtml(label)}"`:''}><span class="daily-hub-tab-copy"><span>${escapeHtml(label)}</span></span>${locked?'<i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i>':''}${n?`<b class="daily-hub-count">${n}</b>`:''}</button>`;
+      return sportTabHtml({id,attr:'tt',label,on,locked,plan:locked?ttUnlockPlan(id):'',n});
     }).join('');
     rail.scrollLeft=scroll;rail.onscroll=updateDailyHubTabCue;requestAnimationFrame(updateDailyHubTabCue);
   }
@@ -3943,10 +3942,14 @@
     return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel(p.winner?'winner':'daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttPrice(p)}${ttDots(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function resultsSportTabs(){
-    if(ttRule('results')==='hidden')return '';
-    return '<nav class="daily-tabs results-sport-tabs" aria-label="'+escapeHtml(lcopy('Sport','Šport','Sport'))+'">'+[['results',lcopy('Tennis','Tenis','Tenis')],['resultstt','TT']].map(([id,label])=>{
-      const on=(id==='resultstt')===ttResultsOn,plan=id==='resultstt'&&!ttResultsAllowed()?ttUnlockPlan('results'):'';
-      if(plan)return '<button type="button" class="daily-hub-tab is-locked'+(on?' active':'')+'" data-upgrade-plan="'+escapeHtml(plan)+'" data-upgrade-section="'+escapeHtml(ttCardLabel('results')+' TT')+'"><span>'+escapeHtml(label)+'</span><i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i></button>';
+    const current=hbResultsVisible()?'resultshandball':ttResultsOn?'resultstt':'results';
+    const tabs=[['results',lcopy('Tennis','Tenis','Tenis'),'']];
+    if(ttRule('results')!=='hidden')tabs.push(['resultstt','TT',ttResultsAllowed()?'':ttUnlockPlan('results')]);
+    if(hbRule('results')!=='hidden')tabs.push(['resultshandball',hbName(),hbResultsAllowed()?'':hbUnlockPlan('results')]);
+    if(tabs.length<2)return '';
+    return '<nav class="daily-tabs results-sport-tabs" aria-label="'+escapeHtml(lcopy('Sport','Šport','Sport'))+'">'+tabs.map(([id,label,plan])=>{
+      const on=id===current;
+      if(plan)return '<button type="button" class="daily-hub-tab is-locked'+(on?' active':'')+'" data-upgrade-plan="'+escapeHtml(plan)+'" data-upgrade-section="'+escapeHtml((id==='resultstt'?ttCardLabel:hbCardLabel)('results')+' '+label)+'"><span>'+escapeHtml(label)+'</span><i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i></button>';
       return '<button type="button" class="daily-hub-tab'+(on?' active':'')+'" data-results-sport="'+id+'"'+(on?' aria-current="page"':'')+'>'+escapeHtml(label)+'</button>';}).join('')+'</nav>';
   }
   function renderTTResults(){
@@ -3990,7 +3993,8 @@
     return filters+cards+`<div class="route-sub results-section-head results-section-clean"><div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead>${head}</thead><tbody>${shown.map(ttResultsRow).join('')}</tbody></table></div>${pager}</div>`;
   }
   function wireTTResults(host){
-    host.querySelectorAll('[data-results-sport]').forEach(node=>{node.onclick=()=>{const id=node.dataset.resultsSport;if((id==='resultstt')!==ttResultsOn)setRoute(id);};});
+    host.querySelectorAll('[data-results-sport]').forEach(node=>{node.onclick=()=>{if(!node.classList.contains('active'))setRoute(node.dataset.resultsSport);};});
+    if(hbResultsVisible()){wireHBResults(host);return;}
     if(!ttResultsOn)return;
     const toggle=host.querySelector('[data-tt-filter-toggle]'),shell=()=>document.querySelector('.results-filter-shell');
     const redraw=()=>{const open=shell()?.classList.contains('is-open');ttResultsPage=0;renderRoute('results');if(open){shell()?.classList.add('is-open');shell()?.querySelector('[data-tt-filter-toggle]')?.setAttribute('aria-expanded','true');}};
@@ -4002,6 +4006,211 @@
     host.querySelectorAll('[data-tt-page]').forEach(node=>{node.onclick=()=>{ttResultsPage+=Number(node.dataset.ttPage);renderRoute('results');$('routePanel').scrollIntoView({block:'start'});};});
   }
   setInterval(()=>{if(ttVisible()&&!document.hidden&&!$('appShell').hidden)renderTT();},60000);
+
+  // Handball (#handball, #resultshandball): the TT page layout over its own board. Admin → Hádzaná turns it on for members;
+  // until then only the admin sees it. HBT publishes winner always, TOP and GOALS only after they pass its checks.
+  let hbSelected=location.hash==='#handball', hbResultsOn=location.hash==='#resultshandball', hbPending=false, hbCache=null, hbUntil=0;
+  let hbView='winner', hbResultsCache=null, hbResultsPage=0;
+  let hbFilters={category:'',league:'',window:'today',dateFrom:'',dateTo:'',membership:''};
+  const HB_PICKS=['winner','daily','goals'];
+  function hbHub(){return state.ui?.dashboard?.handball_hub||{};}
+  function hbOn(){return hbHub().enabled===true||accountPlan()==='admin';}
+  function hbVisible(){return hbSelected&&state.route==='predictions'&&hbOn();}
+  function hbResultsVisible(){return hbResultsOn&&state.route==='results'&&hbOn();}
+  function hbName(){return lcopy('Handball','Hádzaná','Házená');}
+  function hbCards(){return [...HB_PICKS,'results'];}
+  function hbCard(id){return hbHub().tabs?.[id]||{};}
+  function hbCardName(id){return {winner:lcopy('WINNER','VÍŤAZ','VÍTĚZ'),daily:'TOP',goals:lcopy('GOALS','GÓLY','GÓLY'),results:lcopy('Results','Výsledky','Výsledky')}[id];}
+  function hbCardLabel(id){return String(hbCard(id).label||'').trim()||hbCardName(id);}
+  function hbPageOpen(plan=accountPlan()){
+    if(plan==='admin')return true;
+    return hbHub().access?.[membershipHierarchy.includes(plan)?plan:membershipHierarchy[0]]!==false;
+  }
+  function hbRule(id,plan=accountPlan()){
+    const card=hbCard(id),own=card.plans?.[plan];
+    if(card.enabled===false)return 'hidden';
+    if(plan==='admin')return 'all';
+    if(hbHub().enabled!==true)return 'hidden';
+    if(!hbPageOpen(plan)||id==='results'&&!resultsAccessAllowed(plan))return own==='hidden'?'hidden':'locked';
+    return own??'all';
+  }
+  function hbLocked(id){const rule=hbRule(id);return rule==='locked'||rule===0;}
+  function hbResultsAllowed(){return hbRule('results')==='all';}
+  function hbVisibleCards(data=hbCache){return HB_PICKS.filter(id=>hbRule(id)!=='hidden'&&(id==='winner'||data?.cards?.[id]));}
+  function hbHigherPlan(open){
+    const own=membershipHierarchy.indexOf(accountPlan());
+    return membershipHierarchy.find((plan,i)=>i>own&&state.ui?.plans?.[plan]?.enabled!==false&&open(plan))||'';
+  }
+  function hbUnlockPlan(id,index=0){return hbHigherPlan(plan=>{const rule=hbRule(id,plan);return rule==='all'||Number(rule)>index;})||'goat';}
+  // The server already limits members; the slice only reproduces it for the admin tier preview.
+  function hbOffer(id){
+    const card=hbCache?.cards?.[id],items=(card?.items||[]).map(p=>({...p,card:id})),rule=hbRule(id),limit=rule==='all'?Infinity:Number(rule)||0;
+    return {items:items.slice(0,limit),locked:Math.max(0,items.length-limit)+(Number(card?.locked)||0)};
+  }
+  function hbItems(){return hbView?hbOffer(hbView).items:[];}
+  function hbPick(p){return p.card==='goals'?(p.side?lcopy('Under','Menej ako','Méně než'):lcopy('Over','Viac ako','Více než'))+' '+p.line:p.players[p.side];}
+  function hbPrice(p){return Number.isFinite(p.price)?p.price.toFixed(2):ttNoPrice(p);}
+  // Regulation time only: a draw loses a winner prediction.
+  function hbOutcome(p){
+    if(p.excluded)return {kind:'void',profit:null};
+    if(!Array.isArray(p.score)||p.score.length!==2)return {kind:'pending',profit:null};
+    const [home,away]=p.score,edge=p.card==='goals'?home+away-p.line:home-away,won=p.side?edge<0:edge>0;
+    return {kind:won?'win':'loss',profit:p.card==='winner'?null:won?p.price-1:-1};
+  }
+  function hbSummary(items){
+    const bets=items.map(p=>({p,...hbOutcome(p)})).filter(x=>['win','loss'].includes(x.kind)),n=bets.length,wins=bets.filter(x=>x.kind==='win').length;
+    const priced=bets.filter(x=>x.profit!==null),profit=priced.reduce((a,x)=>a+x.profit,0);
+    return {n,wins,profit,hit:n?wins/n:null,roi:priced.length?profit/priced.length:null,avg:priced.length?priced.reduce((a,x)=>a+x.p.price,0)/priced.length:null};
+  }
+  function hbPeriod(window,from='',to='',id='winner'){
+    const day=hbResultsAllowed()?hbResultsCache?.day:'';if(!day)return [];
+    if(window==='custom'&&!from)window='all';
+    const first=window==='custom'?from:window==='all'?'':dateOnlyAddDays(day,1-(window==='today'?1:Number(window))),last=window==='custom'?(to||from):day;
+    return (hbResultsCache.cards?.[id]||[]).map(p=>({...p,card:id})).filter(p=>{const key=ttBettingDay(p);return key>=first&&key<=last;});
+  }
+  // Hit rate and sample describe the winner predictions; odds, ROI and yield only the priced TOP.
+  const HB_KPI_METRICS={today_picks:'Dnešné predikcie',success:'Úspešnosť víťazov',settled:'Vyhodnotení víťazi',avg_odds:'Priemerný kurz TOP',roi:'ROI TOP',units:'Yield TOP (jednotky)'};
+  function hbKpiCards(){
+    const hub=hbHub();
+    return ['today_picks','success','settled','roi'].map((metric,i)=>{
+      const row=hub.kpi_cards?.[i]||{},own=Object.hasOwn(HB_KPI_METRICS,row.metric)?row.metric:metric;
+      return {metric:own,period:own==='today_picks'?'today':['auto',...TT_KPI_DAYS].includes(row.period)?row.period:'30',caption:hub.kpi_captions?.[i]!==false};
+    });
+  }
+  function hbKpiFourth(){return hbHub().fourth_card===true;}
+  function hbKpiValue({metric,period,caption}){
+    const label={today_picks:lcopy('TODAY PREDICTIONS','DNEŠNÉ PREDIKCIE','DNEŠNÍ PREDIKCE'),success:lcopy('HIT RATE','ÚSPEŠNOSŤ','ÚSPĚŠNOST'),settled:lcopy('SETTLED','VYHODNOTENÉ','VYHODNOCENÉ'),avg_odds:lcopy('AVERAGE ODDS','PRIEMERNÝ KURZ','PRŮMĚRNÝ KURZ'),roi:'ROI',units:'YIELD'}[metric];
+    if(metric==='today_picks')return {label,value:hbCache?String(Number(hbCache.total)||0):'—',note:''};
+    const field={success:'hit',settled:'n',avg_odds:'avg',roi:'roi',units:'profit'}[metric],card=['success','settled'].includes(metric)?'winner':'daily';
+    const days=hbResultsCache?.hours?Math.ceil(hbResultsCache.hours/24):0,cap=v=>days&&(v==='all'||Number(v)>days)?String(days):v;
+    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(cap))].map(v=>({v,m:hbSummary(hbPeriod(v,'','',card))})).filter(x=>x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
+    if(!best)return {label,value:'—',note:''};
+    const {m,v}=best,sign=x=>x>0?'+':'';
+    const value={success:(100*m.hit).toFixed(1)+'%',settled:String(m.n),avg_odds:Number(m.avg).toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
+    return {label,value,note:caption?ttKpiLabel(v):''};
+  }
+  const HB_LEAGUES=new Map([
+    ['de-hbl',['Bundesliga','DE','GER']],['fr-starligue',['Starligue','FR','FRA']],['es-asobal',['ASOBAL','ES','ESP']],
+    ['dk-herreligaen',['Herreligaen','DK','DEN']],['se-handbollsligan',['Handbollsligan','SE','SWE']]]);
+  function hbLeagueName(id){return HB_LEAGUES.get(id)?.[0]||hbName();}
+  function hbLeagueVisual(p,showAdded=false){
+    const [,country,code]=HB_LEAGUES.get(p.league)||[],added=showAdded&&p.added===true?'<span class="hub-mobile-started is-added">'+escapeHtml(addedBadgeText())+'</span>':'';
+    const badge='<span class="hub-tournament-logo hub-tournament-badge" aria-hidden="true">'+(country||'HB')+'</span>';
+    return '<span class="hub-tournament hub-tournament-pro">'+badge+'<span class="hub-tournament-copy"><b>'+escapeHtml(hbLeagueName(p.league))+'</b>'+(country||added?'<small>'+(country?'<span>'+flagIconHtml(country,true)+' '+code+'</span>':'')+added+'</small>':'')+'</span></span>';
+  }
+  // Teams carry initials: the tennis photo placeholder would show a player.
+  function hbTeamBadge(name){
+    const words=String(name).split(/[\s.-]+/).filter(Boolean);
+    return '<span class="hub-avatar hb-team-badge" aria-hidden="true">'+escapeHtml((words.length>1?words[0][0]+words.at(-1)[0]:String(name).slice(0,2)).toUpperCase())+'</span>';
+  }
+  function hbMatch(p){
+    const line=i=>'<span class="hub-match-player'+(p.card!=='goals'&&i===p.side?' is-pick':'')+'"><span class="hub-match-player-main">'+hbTeamBadge(p.players[i])+'<b title="'+escapeHtml(p.players[i])+'">'+escapeHtml(p.players[i])+'</b></span></span>';
+    return '<span class="hub-match hub-match-pro">'+line(0)+'<i class="hub-match-divider" aria-hidden="true"></i>'+line(1)+'</span>';
+  }
+  function hbRow(p,index){
+    const result=hbOutcome(p),match=hbMatch(p);
+    const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+hbPrice(p)+'</strong><small>'+escapeHtml(lcopy('Odds','Kurz','Kurz'))+'</small></span>';
+    const time=p.added===true?'<span class="hub-time-stack"><strong>'+escapeHtml(fmtTime(p.start))+'</strong><small>'+escapeHtml(fmtCompactDate(p.start))+'</small><em class="hub-offer-status is-added">'+escapeHtml(addedBadgeText())+'</em></span>':timeDateHtml(p.start);
+    const name=result.kind==='pending'?'Detail':'Detail · '+ttOutcomeLabel(result.kind);
+    const cells=[index+1,time,hbLeagueVisual(p,true),match,hubPredictionHtml('tt',hbPick(p),hbCardLabel(p.card)),odds,hubConfidenceHtml(p.probability),'<button type="button" class="hub-detail tt-detail is-'+result.kind+'" aria-haspopup="dialog" aria-expanded="false" aria-label="'+escapeHtml(name)+'" data-tt-detail="'+escapeHtml(ttKey(p))+'">Detail</button>'];
+    const classes=['rank','time','tournament-cell','match-cell','pick','odds hub-number-cell','confidence-cell','action-cell'];
+    return '<tr data-hb-rank="'+p.rank+'">'+cells.map((v,i)=>'<td class="hub-'+classes[i]+'" data-label="'+escapeHtml(dailyHubColumns('value')[i])+'">'+v+'</td>').join('')+'</tr>';
+  }
+  function hbDetailHtml(p){
+    const result=hbOutcome(p),line=(label,value,tone='')=>'<div><span>'+escapeHtml(label)+'</span><strong'+(tone?' class="is-'+tone+'"':'')+'>'+value+'</strong></div>';
+    return line(lcopy('Start','Začiatok','Začátek'),escapeHtml(fmtTime(p.start)))+line(lcopy('Prediction','Predikcia','Predikce'),escapeHtml(hbPick(p)))+
+      line(lcopy('Odds','Kurz','Kurz'),hbPrice(p))+line('BlinQ',(100*p.probability).toFixed(1)+' %')+
+      line(lcopy('Result (60 min)','Výsledok (60 min)','Výsledek (60 min)'),p.score?escapeHtml(p.score.join(' : ')):escapeHtml(result.kind==='void'?lcopy('Void','Vyradené','Vyřazeno'):lcopy('Pending','Čaká','Čeká')),['win','loss'].includes(result.kind)?result.kind:'')+
+      (result.profit===null?'':line(lcopy('Units','Jednotky','Jednotky'),(result.profit>0?'+':'')+result.profit.toFixed(2)+'u',result.kind));
+  }
+  async function loadHB(){
+    if(hbPending||Date.now()<hbUntil||!hbOn())return;
+    hbPending=true;
+    const results=hbResultsAllowed()?BlinqAuth.handballResults().then(data=>{hbResultsCache=data;},error=>{if(error?.status===403)hbResultsCache=null;}):Promise.resolve(hbResultsCache=null);
+    try{hbCache=await BlinqAuth.handballBoard();hbUntil=Date.now()+60000;}
+    catch{hbCache=null;hbUntil=Date.now()+15000;}
+    await results;
+    hbPending=false;
+    if(hbVisible())renderHB();else if(hbResultsVisible())renderRoute('results');else if(state.route==='admin'&&state.adminTab==='hbkpi')rerenderAdmin();
+  }
+  function renderHB(){
+    closeTTDetails();loadHB();
+    const cards=hbVisibleCards();
+    if(!cards.includes(hbView)||hbLocked(hbView))hbView=cards.find(id=>!hbLocked(id))||cards[0]||'';
+    const rail=$('dailyHubTabs'),scroll=rail.scrollLeft;
+    rail.innerHTML=cards.map(id=>{
+      const on=hbView===id,locked=hbLocked(id);
+      return sportTabHtml({id,attr:'hb',label:hbCardLabel(id),on,plan:locked?hbUnlockPlan(id):'',locked,n:locked?0:hbOffer(id).items.length});
+    }).join('');
+    rail.scrollLeft=scroll;rail.onscroll=updateDailyHubTabCue;requestAnimationFrame(updateDailyHubTabCue);
+    renderTTKpis();
+    const labels=dailyHubColumns('value').slice(),keys=dailyHubColumnKeys('value');
+    $('dailyHubHead').innerHTML='<tr>'+labels.map((v,i)=>'<th class="hub-head-'+keys[i]+'">'+escapeHtml(v)+'</th>').join('')+'</tr>';
+    const items=hbItems(),locked=hbView?Math.min(10,hbOffer(hbView).locked):0,empty=$('dailyHubEmpty');
+    $('dailyHubBody').innerHTML=items.map(hbRow).join('')+Array.from({length:locked},(_,i)=>dailyHubLockedRow('daily',items.length+i,hbUnlockPlan(hbView,items.length+i),hbCardLabel(hbView))).join('');
+    if(hbCache)hbMarkSeen();
+    empty.hidden=items.length+locked>0;
+    empty.textContent=hbPending?lcopy('Loading handball…','Načítavam hádzanú…','Načítám házenou…')
+      :hbCache?lcopy('No handball prediction today. The leagues do not play every day.','Dnes nemáme predikciu z hádzanej. Ligy sa nehrajú každý deň.','Dnes nemáme predikci z házené. Ligy se nehrají každý den.')
+      :lcopy('Handball unavailable.','Hádzanú sa nepodarilo načítať.','Házenou se nepodařilo načíst.');
+  }
+  function hbResultsRow(p){
+    const outcome=hbOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void',tip=i=>p.card!=='goals'&&i===p.side;
+    const who=i=>hbTeamBadge(p.players[i])+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">TIP</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
+    const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
+    const units=p.card==='winner'||outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
+    return `<tr class="results-card-row result-${outcome.kind}" data-hb-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(hbCardLabel(p.card))}</span></td><td class="result-tournament">${hbLeagueVisual(p)}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(hbPick(p))}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${hbPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${p.score?'<span class="results-actual">'+escapeHtml(p.score.join(' : '))+'</span>':''}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
+  }
+  function renderHBResults(){
+    if(!hbResultsAllowed()){
+      const plan=hbUnlockPlan('results');
+      return `<div class="state-card"><button type="button" class="ux-state-action" data-upgrade-plan="${escapeHtml(plan)}" data-upgrade-section="${escapeHtml(hbCardLabel('results'))}">${escapeHtml(lcopy('Results are not included in your membership.','Výsledky nie sú súčasťou tvojho členstva.','Výsledky nejsou součástí tvého členství.'))}</button></div>`;
+    }
+    loadHB();
+    if(!hbResultsCache)return '<div class="state-card" role="status">'+escapeHtml(hbPending?lcopy('Loading results…','Načítavam výsledky…','Načítám výsledky…'):lcopy('Results unavailable.','Výsledky sa nepodarilo načítať.','Výsledky se nepodařilo načíst.'))+'</div>';
+    const f=hbFilters,hours=hbResultsCache.hours,{options}=resultsPeriodOptions(hours);
+    if(!options.some(([v])=>v===f.window))Object.assign(f,{window:options.at(-1)[0]==='custom'?'30':options.at(-1)[0],dateFrom:'',dateTo:''});
+    f.membership=selectedResultsMembership(f);
+    const cards=hbVisibleCards(hbResultsCache),memberships=resultsMembershipOptions(),category=cards.includes(f.category)?f.category:cards[0]||'winner';
+    const leagues=[...new Set([...HB_LEAGUES.keys(),...(hbResultsCache.cards?.[category]||[]).map(p=>p.league)])],league=leagues.includes(f.league)?f.league:'';
+    const rule=f.membership?hbRule(category,f.membership):'all',limit=rule==='all'?Infinity:Number(rule)||0;
+    const rows=hbPeriod(f.window,f.dateFrom,f.dateTo,category).filter(p=>p.rank<=limit&&(!league||p.league===league));
+    const m=hbSummary(rows),pending=rows.filter(p=>hbOutcome(p).kind==='pending').length,voids=rows.length-m.n-pending,settled=lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy');
+    const option=(v,l,on)=>`<option value="${escapeHtml(v)}"${v===on?' selected':''}>${escapeHtml(l)}</option>`;
+    const field=(label,id,body)=>`<label class="results-filter-field${id==='hbMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
+    const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',hbCardLabel(category),options.find(([v])=>v===f.window)[1]].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
+      field(publicText('Category'),'hbCategory',cards.map(id=>option(id,hbCardLabel(id),category)).join(''))}${
+      field(lcopy('Competition','Súťaž','Soutěž'),'hbLeague',option('',lcopy('All','Všetky','Všechny'),league)+leagues.map(id=>option(id,hbLeagueName(id),league)).join(''))}${
+      field(publicText('Period'),'hbWindow',options.map(([v,l])=>option(v,l,f.window)).join(''))}${hours?'':resultsRangeButton(f)}${
+      memberships.length?field(lcopy('Membership','Členstvo','Členství'),'hbMembership',memberships.map(([v,l])=>option(v,l,f.membership)).join('')):''}</div></section>`;
+    const metrics=metricCards([
+      [publicText('Record'),`${m.wins}-${m.n-m.wins}-${voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
+      [publicText('Hit rate'),m.n?pct(m.hit):'—',settled],
+      ...(category==='winner'?[]:[[publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',settled],['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled pick','1u na každý vyhodnotený tip','1u na každý vyhodnocený tip')],
+        [publicText('Units'),m.n?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')]]),
+      [publicText('Sample'),String(m.n),pending?lcopy('pending','čaká na výsledok','čeká na výsledek')+' · '+pending:settled]]);
+    if(!rows.length)return filters+metrics+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No handball predictions in this period.','V tomto období nie sú predikcie z hádzanej.','V tomto období nejsou predikce z házené.'))+'</div></div>';
+    const pages=Math.ceil(rows.length/50);hbResultsPage=Math.max(0,Math.min(hbResultsPage,pages-1));
+    const start=hbResultsPage*50,shown=rows.slice(start,start+50);
+    const head='<tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th>BlinQ %</th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr>';
+    const step=(by,label,mark,off)=>`<button type="button" data-hb-page="${by}" aria-label="${escapeHtml(label)}" ${off?'disabled':''}>${mark}</button>`;
+    const pager=`<div class="results-pagination"><div class="results-pagination-meta"><strong>${start+1}–${start+shown.length}</strong><span>z ${rows.length}</span></div><div class="results-pagination-nav">${step(-1,lcopy('Previous page','Predchádzajúca strana','Předchozí strana'),'←',hbResultsPage===0)}<span>Strana <strong>${hbResultsPage+1}</strong> / ${pages}</span>${step(1,lcopy('Next page','Ďalšia strana','Další strana'),'→',hbResultsPage>=pages-1)}</div></div>`;
+    return filters+metrics+`<div class="route-sub results-section-head results-section-clean"><div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead>${head}</thead><tbody>${shown.map(hbResultsRow).join('')}</tbody></table></div>${pager}</div>`;
+  }
+  function wireHBResults(host){
+    const toggle=host.querySelector('[data-tt-filter-toggle]'),shell=()=>document.querySelector('.results-filter-shell');
+    const redraw=()=>{const open=shell()?.classList.contains('is-open');hbResultsPage=0;renderRoute('results');if(open){shell()?.classList.add('is-open');shell()?.querySelector('[data-tt-filter-toggle]')?.setAttribute('aria-expanded','true');}};
+    if(toggle)toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(shell().classList.toggle('is-open')));
+    [['hbCategory','category'],['hbLeague','league'],['hbMembership','membership']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{hbFilters[key]=el.value;redraw();$(id)?.focus({preventScroll:true});};});
+    const period=$('hbWindow'),range=$('resultsDateRange');
+    if(period)period.onchange=()=>{Object.assign(hbFilters,{window:period.value,dateFrom:'',dateTo:''});redraw();if(hbFilters.window==='custom')openResultsRange(redraw,hbFilters);};
+    if(range)range.onclick=()=>openResultsRange(redraw,hbFilters);
+    host.querySelectorAll('[data-hb-page]').forEach(node=>{node.onclick=()=>{hbResultsPage+=Number(node.dataset.hbPage);renderRoute('results');$('routePanel').scrollIntoView({block:'start'});};});
+  }
+  setInterval(()=>{if(hbVisible()&&!document.hidden&&!$('appShell').hidden)renderHB();},60000);
+  function sportTabHtml({id,attr,label,on,locked,plan,n}){
+    return `<button type="button" role="tab" class="daily-hub-tab${on?' active':''}${locked?' is-locked':''}" aria-selected="${on}" data-${attr}-view="${id}"${locked?` data-upgrade-plan="${escapeHtml(plan)}" data-upgrade-section="${escapeHtml(label)}"`:''}><span class="daily-hub-tab-copy"><span>${escapeHtml(label)}</span></span>${locked?'<i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i>':''}${n?`<b class="daily-hub-count">${n}</b>`:''}</button>`;
+  }
 
   function renderDailyHub(){
     const host=$('dailyHub'); if(!host)return; wireDailyHub();
@@ -4038,12 +4247,12 @@
     const tab=state.dailyHubTab; host.dataset.tab=tab; host.dataset.plan=plan;
     const empty=$('dailyHubEmpty'),head=$('dailyHubHead'),body=$('dailyHubBody'),expand=$('dailyHubExpand');
     const tournamentSelect=$('dailyHubTournamentFilter');
-    if(ttSelected){
+    if(ttSelected||hbVisible()){
       host.dataset.tab='daily';
       if(expand)expand.hidden=true;
       if(tournamentSelect)tournamentSelect.parentElement.hidden=true;
       const insight=$('dailyHubInsightBoard');if(insight)insight.hidden=true;
-      renderTT();return;
+      if(ttSelected)renderTT();else renderHB();return;
     }
     if(dailyHubIsComingSoon(tab)){
       head.innerHTML=''; body.innerHTML='';
@@ -4413,6 +4622,8 @@
       if(!target)return;
       const ttDetail=target.closest('[data-tt-detail]');
       if(ttDetail){ttDetails(ttDetail);return;}
+      const hbTab=target.closest('[data-hb-view]');
+      if(hbTab){if(hbTab.dataset.upgradePlan)showAccessHint(hbTab,hbTab.dataset.upgradePlan,hbTab.dataset.upgradeSection,true);else{hbView=hbTab.dataset.hbView;renderHB();$('dailyHubTabs')?.querySelector('[data-hb-view].active')?.focus({preventScroll:true});centerDailyHubTab();}return;}
       const ttTab=target.closest('[data-tt-view]');
       if(ttTab){if(ttTab.dataset.upgradePlan){showAccessHint(ttTab,ttTab.dataset.upgradePlan,ttTab.dataset.upgradeSection,true);return;}ttView=ttTab.dataset.ttView;ttViewChosen=true;renderTT();$('dailyHubTabs')?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});centerDailyHubTab();return;}
       if(target.closest('#dailyHubMoreTabs')){
@@ -4476,7 +4687,7 @@
     };
   }
 
-  function setRoute(route,push=true){ ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(['#results','#resultstt'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin') state.previewPlan=null; const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routeMeta[route]; const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push); updateLanguageLinks(); document.title=ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
+  function setRoute(route,push=true){ ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');hbSelected=route==='handball'||(route==='predictions'&&!push&&location.hash==='#handball');hbResultsOn=route==='resultshandball'||(route==='results'&&!push&&location.hash==='#resultshandball');if(route==='handball')route='predictions';if(route==='resultshandball'){route='results';hbResultsPage=0;}if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(['#results','#resultstt','#resultshandball'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin') state.previewPlan=null; const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routeMeta[route]; const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':hbResultsVisible()?'resultshandball':hbVisible()?'handball':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push); updateLanguageLinks(); document.title=hbResultsVisible()?lcopy('Handball results','Výsledky · Hádzaná','Výsledky · Házená')+' · BlinQ':hbVisible()?hbName()+' · BlinQ':ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
 
   function metricCards(items){ return `<div class="metric-cards">${items.map(([label,value,note])=>`<div class="metric-card"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong><span>${escapeHtml(note||'')}</span></div>`).join('')}</div>`; }
   function issuedMarketPublications(row){
@@ -5954,6 +6165,9 @@
       ['Stolný tenis',[
         ['ttpage','TT karty','Karty, názvy a prístupy stránky TT · Publikovať'],
         ['ttkpi','TT KPI','Štyri ukazovatele nad ponukou TT · Publikovať']]],
+      ['Hádzaná',[
+        ['hbpage','Hádzaná karty','Zapnutie stránky, karty, názvy a prístupy · Publikovať'],
+        ['hbkpi','Hádzaná KPI','Ukazovatele nad ponukou hádzanej · Publikovať']]],
       ['Obsah & komunita',[
         ['insights','INFO & LIVE','Správy, publikum a história · samostatné operácie'],
         ['projects','Projektové skupiny','Členovia, žiadosti a skupinové INFO · samostatné operácie'],
@@ -6201,6 +6415,65 @@
       ${closed.length?`<div class="admin-runtime-note"><strong>Výsledky</strong><span>Pre ${escapeHtml(closed.join(', '))} ostávajú zamknuté aj tu, kým ich nepovolíš v Zobrazenie → Prístupy a limity.</span></div>`:''}
       <div class="admin-runtime-note" data-admin-tt-access><strong>Prístup na TT</strong><span>${below.length?`${escapeHtml(below.map(plan=>adminTierLabel(plan)).join(', '))}: celé TT vrátane výsledkov a upozornení je zamknuté.`:'TT je otvorené pre všetky levely.'} Mení sa v Zobrazenie → Prístupy a limity.</span></div>
       <div class="admin-tt-list">${rows}</div></section>`;
+  }
+  function renderAdminHB(){
+    const levels=membershipHierarchy,live=hbHub().enabled===true,below=levels.filter(plan=>!hbPageOpen(plan));
+    const status={winner:'Najistejší víťazi dňa v riadnom hracom čase, bez jednotiek a ROI.',daily:'Tipy s kurzom. Zobrazia sa samy, keď ich HBT overí a začne posielať.',goals:'Počet gólov. Zobrazia sa samy, keď ich HBT overí a začne posielať.',results:'Podstránka #resultshandball'};
+    const rows=hbCards().map(id=>{
+      const card=hbCard(id),on=card.enabled!==false,name=hbCardName(id);
+      const choices=[['all',id==='results'?'ZOBRAZIŤ':'VŠETKO'],...(id==='results'?[]:[1,2,3,5,10].map(n=>[n,'PRVÉ '+n])),['locked','ZAMKNÚŤ'],['hidden','SKRYŤ']];
+      return `<div class="admin-tt-row${on?'':' is-off'}" data-admin-hb-row="${id}">
+        <div class="admin-tt-name"><strong>${escapeHtml(name)}</strong><small>${status[id]}</small></div>
+        <label class="admin-switch-compact"><input type="checkbox" data-admin-hb="enabled" data-admin-hb-card="${id}" ${on?'checked':''}><span>Na webe</span></label>
+        <label><span>Názov na webe</span><input type="text" maxlength="24" data-admin-hb="label" data-admin-hb-card="${id}" value="${escapeHtml(card.label||'')}" placeholder="${escapeHtml(name)}"></label>
+        ${levels.map(plan=>{const own=card.plans?.[plan]??'all',value=below.includes(plan)&&own!=='hidden'?'locked':String(own);return `<label><span>${escapeHtml(adminTierLabel(plan))}</span><select data-admin-hb="plan" data-admin-hb-card="${id}" data-admin-hb-plan="${plan}" ${on&&!below.includes(plan)?'':'disabled'}>${choices.map(([v,label])=>`<option value="${v}"${String(v)===value?' selected':''}>${label}</option>`).join('')}</select></label>`;}).join('')}
+      </div>`;
+    }).join('');
+    const closed=levels.filter(plan=>!below.includes(plan)&&!resultsAccessAllowed(plan)).map(plan=>adminTierLabel(plan));
+    return `<section class="admin-ux-section admin-tt-settings"><div class="admin-ux-heading"><div><small>STRÁNKA #HANDBALL</small><h2>Karty hádzanej</h2><p>Zapni stránku a pre každú kartu nastav, či je na webe, ako sa volá a čo v nej vidí každý level. Prístup kontroluje aj server. Zmeny sú live až po Publikovať.</p></div></div>
+      <div class="admin-dashboard-kpi-switches"><label class="admin-inline-check"><input type="checkbox" data-admin-hb="page" ${live?'checked':''}> <strong>Hádzaná na webe</strong></label></div>
+      <div class="admin-runtime-note" data-admin-hb-state><strong>${live?'Zapnuté':'Vypnuté'}</strong><span>${live?'Ikona, stránka a výsledky sú na webe podľa prístupov nižšie.':'Členovia nevidia ikonu, stránku ani výsledky. Ty ich ako admin vidíš.'}</span></div>
+      ${closed.length?`<div class="admin-runtime-note"><strong>Výsledky</strong><span>Pre ${escapeHtml(closed.join(', '))} ostávajú zamknuté aj tu, kým ich nepovolíš v Zobrazenie → Prístupy a limity.</span></div>`:''}
+      <div class="admin-runtime-note" data-admin-hb-access><strong>Prístup na hádzanú</strong><span>${below.length?`${escapeHtml(below.map(plan=>adminTierLabel(plan)).join(', '))}: celá hádzaná vrátane výsledkov a upozornení je zamknutá.`:'Po zapnutí je hádzaná otvorená pre všetky levely.'} Mení sa v Zobrazenie → Prístupy a limity.</span></div>
+      <div class="admin-tt-list">${rows}</div></section>`;
+  }
+  function renderAdminHBKpi(){
+    loadHB();
+    const fourth=hbKpiFourth(),names={auto:'Automaticky – najvyššia hodnota',all:'Celé dostupné obdobie',today:'Dnes – aktuálne'};
+    const slots=hbKpiCards().map((card,i)=>{
+      const view=hbKpiValue(card),periods=card.metric==='today_picks'?['today']:['auto',...TT_KPI_DAYS],off=i===3&&!fourth;
+      return `<div class="admin-dashboard-slot${off?' is-hidden-public':''}" data-admin-hb-slot="${i}"><strong>Karta ${i+1}${off?' · skrytá na stránke':''}</strong>
+        <label><span>Ukazovateľ</span><select data-admin-hb="kpi-metric" data-admin-hb-index="${i}">${Object.entries(HB_KPI_METRICS).map(([id,label])=>`<option value="${id}"${id===card.metric?' selected':''}>${escapeHtml(label)}</option>`).join('')}</select></label>
+        <div class="admin-dashboard-period-field"><label><span>Obdobie</span><select data-admin-hb="kpi-period" data-admin-hb-index="${i}" ${periods.length===1?'disabled':''}>${periods.map(v=>`<option value="${v}"${v===card.period?' selected':''}>${escapeHtml(names[v]||v+' dní')}</option>`).join('')}</select></label>
+        <label class="admin-kpi-period-toggle"><input type="checkbox" data-admin-hb="kpi-caption" data-admin-hb-index="${i}" ${card.caption?'checked':''}> Zobraziť obdobie pod kartou</label></div>
+        <div class="admin-dashboard-slot-preview" aria-live="polite"><span>Náhľad hodnoty</span><strong>${escapeHtml(view.value)}</strong>${view.note?`<small>${escapeHtml(view.note)}</small>`:''}</div></div>`;
+    }).join('');
+    return `<section class="admin-ux-section admin-dashboard-setting"><div class="admin-detail-access-card admin-dashboard-setting-card">
+      <header><div><small>STRÁNKA #HANDBALL</small><h3>KPI hádzanej</h3><p>Karty nad ponukou hádzanej. Úspešnosť a počet sú z vyhodnotených víťazov, kurz, ROI a Yield iba z karty TOP.</p></div></header>
+      <div class="admin-dashboard-kpi-switches"><label class="admin-inline-check"><input type="checkbox" data-admin-hb="kpi-fourth" ${fourth?'checked':''}> Zobraziť štvrtú kartu (PC aj mobil)</label></div>
+      <div class="admin-dashboard-slot-list">${slots}</div>
+      <small class="admin-detail-help">Level s kratšou históriou výsledkov vidí hodnotu za svoje obdobie. Level bez prístupu k výsledkom vidí pomlčku. Zmeny sú live až po Publikovať.</small></div></section>`;
+  }
+  function changeAdminHB(node){
+    const {adminHb:kind,adminHbCard:id,adminHbPlan:plan}=node.dataset,dash=state.ui.dashboard=state.ui.dashboard||{},hub=dash.handball_hub=dash.handball_hub||{};
+    if(kind==='page'){hub.enabled=node.checked;renderAllUiContent();rerenderAdmin();showStatus(`Hádzaná ${node.checked?'zapnutá':'vypnutá'} v koncepte. Klikni Publikovať.`);return;}
+    if(kind.startsWith('kpi-')){
+      const cards=hbKpiCards(),i=Number(node.dataset.adminHbIndex),field=kind.slice(4);
+      if(field==='fourth')hub.fourth_card=node.checked;
+      else if(field==='caption')hub.kpi_captions=cards.map((c,n)=>n===i?node.checked:c.caption);
+      else{
+        const card=cards[i];card[field]=node.value;
+        if(card.metric==='today_picks')card.period='today';else if(card.period==='today')card.period='30';
+        hub.kpi_cards=cards.map(({metric,period})=>({metric,period}));
+      }
+      rerenderAdmin();showStatus('Hádzaná KPI pripravené. Klikni Publikovať.');return;
+    }
+    if(!hbCards().includes(id))return;
+    hub.tabs=hub.tabs||{};const card=hub.tabs[id]=hub.tabs[id]||{enabled:true,label:'',plans:{}};
+    if(kind==='enabled')card.enabled=node.checked;
+    else if(kind==='label')card.label=node.value.trim().slice(0,24);
+    else card.plans={...card.plans,[plan]:/^\d+$/.test(node.value)?Number(node.value):node.value};
+    rerenderAdmin();showStatus(`Hádzaná · ${hbCardLabel(id)} pripravené. Klikni Publikovať.`);
   }
   function renderAdminTTKpi(){
     loadTT();
@@ -7223,6 +7496,11 @@ function adminActivityRows(){
     const ttResultsHint=!ttResultsEnabled?'Výsledky TT sú pre '+escapeHtml(levelLabel)+' vypnuté.'
       :!ttPageOpen(id)?'Najprv zapni Stolný tenis.':!resultsEnabled?'Najprv zapni Výsledky.'
       :'Časový rozsah histórie stolného tenisu pre '+escapeHtml(levelLabel)+'.';
+    const hbHistoryValue=hbHub().history?.[id]||historyValue;
+    const hbResultsEnabled=editable&&hbCard('results').enabled!==false&&(hbCard('results').plans?.[id]??'all')==='all';
+    const hbResultsHint=!hbResultsEnabled?'Výsledky hádzanej sú pre '+escapeHtml(levelLabel)+' vypnuté.'
+      :hbHub().enabled!==true?'Stránku najprv zapni v Hádzaná karty.':!hbPageOpen(id)?'Najprv zapni Hádzaná.':!resultsEnabled?'Najprv zapni Výsledky.'
+      :'Časový rozsah histórie hádzanej pre '+escapeHtml(levelLabel)+'.';
     const notifications=notificationAudienceConfig();
     const infoDefault=notifications.info_default_levels.includes(id);
     const liveEffective=editable&&membershipAtLeast(id,notifications.live_min_level);
@@ -7238,7 +7516,7 @@ function adminActivityRows(){
     };
     return `<section class="admin-display-access-panel" aria-label="Prístupy a limity účtu">
       <header><div><small>PRÍSTUPY A LIMITY · JEDNO MIESTO</small><h3>Čo môže otvoriť ${escapeHtml(levelLabel)}</h3>
-      <p>Porovnávač, výsledky, detail zápasu, stolný tenis a história. Tieto prepínače sa už nenastavujú druhýkrát v Členstvách.</p></div></header>
+      <p>Porovnávač, výsledky, detail zápasu, stolný tenis, hádzaná a história. Tieto prepínače sa už nenastavujú druhýkrát v Členstvách.</p></div></header>
       ${editable?'':'<div class="admin-runtime-note">EXPIRED je uzamknutý stav, nie aktívny členský level. Pravidlá zobrazenia sú tu len na čítanie.</div>'}
       <div class="admin-display-access-grid">
         ${toggle('comparator','Porovnávač','Porovnanie hráčov a prístup k API.',comparatorEnabled)}
@@ -7259,6 +7537,14 @@ function adminActivityRows(){
             `<option value="${value}"${ttHistoryValue===value?' selected':''}>${label}</option>`
           ).join('')}</select>
           <small>${ttResultsHint}</small>
+        </div>
+        ${toggle('handball','Hádzaná','Stránka hádzanej, jej výsledky a upozornenia. Zapína sa v Hádzaná karty.',hbPageOpen(id))}
+        <div class="admin-display-access-history">
+          <label class="admin-display-tt-results"><input type="checkbox" data-admin-display-access="hb_results" ${hbResultsEnabled?'checked':''} ${editable?'':'disabled'}><strong>Výsledky hádzaná</strong></label>
+          <select data-admin-display-hb-history aria-label="História výsledkov hádzanej" ${hbResultsEnabled?'':'disabled'}>${historyChoices.map(([value,label])=>
+            `<option value="${value}"${hbHistoryValue===value?' selected':''}>${label}</option>`
+          ).join('')}</select>
+          <small>${hbResultsHint}</small>
         </div>
       </div>
       <details class="admin-display-global-detail"><summary>Minimálny level sekcií detailu · platí globálne</summary>
@@ -8358,7 +8644,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return [...saved,...ids.filter(id=>!saved.includes(id))];
   }
   function moveAdminTab(source,target){
-    const ids=['accounts','projects','levels','dashboard','testresults','dataexport','monthlyresults','bracketreport','layout','panel','ttpage','ttkpi','banners','telegram','tgbot','insights','calibration','system','api'];
+    const ids=['accounts','projects','levels','dashboard','testresults','dataexport','monthlyresults','bracketreport','layout','panel','ttpage','ttkpi','hbpage','hbkpi','banners','telegram','tgbot','insights','calibration','system','api'];
     const ordered=orderedAdminTabs(ids),from=ordered.indexOf(source),to=ordered.indexOf(target);
     if(from<0||to<0||from===to)return false;
     ordered.splice(from,1);ordered.splice(to,0,source);
@@ -8688,10 +8974,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
   function renderAdminRoute(){
-    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['panel','Horný panel','Ikony na mobile · levely'],['ttpage','TT karty','Karty · názvy · levely'],['ttkpi','TT KPI','4 karty · obdobia'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
+    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['panel','Horný panel','Ikony na mobile · levely'],['ttpage','TT karty','Karty · názvy · levely'],['ttkpi','TT KPI','4 karty · obdobia'],['hbpage','Hádzaná karty','Zapnutie · karty · levely'],['hbkpi','Hádzaná KPI','4 karty · obdobia'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
     const valid=tabs.map(row=>row[0]);if(!valid.includes(state.adminTab))state.adminTab='accounts';
-    const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,bracketreport:renderAdminBracketReport,layout:renderAdminLayout,panel:renderAdminPanel,ttpage:renderAdminTT,ttkpi:renderAdminTTKpi,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),api:()=>'<blinq-quotas tabindex="-1">Načítavam kvóty…</blinq-quotas>',system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
-    const info={panel:['Horný panel','Ikony na mobile, ich poradie a zámok pre každý level.'],ttkpi:['TT KPI','Ukazovatele a obdobia nad ponukou stolného tenisa.'],ttpage:['TT karty','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
+    const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,bracketreport:renderAdminBracketReport,layout:renderAdminLayout,panel:renderAdminPanel,ttpage:renderAdminTT,ttkpi:renderAdminTTKpi,hbpage:renderAdminHB,hbkpi:renderAdminHBKpi,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),api:()=>'<blinq-quotas tabindex="-1">Načítavam kvóty…</blinq-quotas>',system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
+    const info={panel:['Horný panel','Ikony na mobile, ich poradie a zámok pre každý level.'],ttkpi:['TT KPI','Ukazovatele a obdobia nad ponukou stolného tenisa.'],hbpage:['Hádzaná karty','Stránka #handball: zapnutie, karty, názvy a prístup pre každý level.'],hbkpi:['Hádzaná KPI','Ukazovatele a obdobia nad ponukou hádzanej.'],ttpage:['TT karty','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
     let contextual='';
     if(state.adminTab==='api'||state.adminTab==='accounts')contextual='';
     else if(state.adminTab==='projects')contextual='<div class="admin-account-direct-note"><span></span>Projektové operácie majú vlastné uloženie · bez globálneho Publikovať</div>';
@@ -8715,7 +9001,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const accountsTab=state.adminTab==='accounts';
     const guideMap=state.adminGuideOpen?adminGuideHtml():'';
     const guideButton='<button type="button" data-admin-guide-toggle aria-label="Nápoveda: kde čo nastavím" aria-expanded="'+Boolean(state.adminGuideOpen)+'"'+(state.adminGuideOpen?' aria-controls="adminGuidePanel"':'')+'>Nápoveda</button>';
-    const adminGroups=[['Prevádzka',['system','api','calibration']],['Ponuka a model',['offer','pickdiagnostics','shadow','testresults','dashboard']],['Stolný tenis',['ttpage','ttkpi']],['Obsah',['layout','panel','banners','telegram','tgbot','insights']],['Členovia',['accounts','levels','projects']],['Reporty',['monthlyresults','bracketreport','dataexport']]];
+    const adminGroups=[['Prevádzka',['system','api','calibration']],['Ponuka a model',['offer','pickdiagnostics','shadow','testresults','dashboard']],['Stolný tenis',['ttpage','ttkpi']],['Hádzaná',['hbpage','hbkpi']],['Obsah',['layout','panel','banners','telegram','tgbot','insights']],['Členovia',['accounts','levels','projects']],['Reporty',['monthlyresults','bracketreport','dataexport']]];
     const groupOf=id=>(adminGroups.find(g=>g[1].includes(id))||['Ostatné'])[0];
     const userOrder=orderedAdminTabs(valid);
     const groupedOrder=editable?userOrder:[...adminGroups.map(g=>g[0]),'Ostatné'].flatMap(g=>userOrder.filter(id=>groupOf(id)===g));
@@ -9850,6 +10136,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         return;
       }
       if(t.dataset.adminPanel){changeAdminPanel(t);return;}
+      if(t.dataset.adminHb){changeAdminHB(t);return;}
       if(t.dataset.adminTt){
         const dash=state.ui.dashboard=state.ui.dashboard||{},hub=dash.tt_hub=dash.tt_hub||{};hub.tabs=hub.tabs||{};
         if(t.dataset.adminTt.startsWith('kpi-')){
@@ -9889,7 +10176,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(t.dataset.adminHubRowState){if(!membershipHierarchy.includes(state.adminPlan))return;const tab=t.dataset.adminHubTab,position=String(t.dataset.adminHubRowState),hub=state.ui.dashboard.daily_hub=state.ui.dashboard.daily_hub||{tabs:{}};hub.tabs=hub.tabs||{};const tc=hub.tabs[tab]=hub.tabs[tab]||{enabled:true,plans:{}};tc.plans=tc.plans||{};const rule=tc.plans[state.adminPlan]=tc.plans[state.adminPlan]||{};rule.row_overrides=rule.row_overrides&&typeof rule.row_overrides==='object'?rule.row_overrides:{};if(t.value==='active')delete rule.row_overrides[position];else rule.row_overrides[position]=t.value;if(state.adminPlan==='rookie')tc.plans.trial=clone(rule);renderAllUiContent();rerenderAdmin();return;}
       if(t.dataset.adminDisplayAccess!==undefined){
         const id=state.adminPlan,kind=String(t.dataset.adminDisplayAccess);
-        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_analysis','bracket_financials','table_tennis','tt_results'].includes(kind))return;
+        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_analysis','bracket_financials','table_tennis','tt_results','handball','hb_results'].includes(kind))return;
         if(kind==='results'){
           const item=elements()?.SIDEBAR_RESULTS;
           if(!item)return;
@@ -9901,9 +10188,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
           hub.tabs=hub.tabs||{};
           hub.access=Object.fromEntries(membershipHierarchy.map(plan=>[plan,plan===id?t.checked:ttPageOpen(plan)]));
           delete hub.min_plan;
-        }else if(kind==='tt_results'){
+        }else if(kind==='handball'){
           state.ui.dashboard=state.ui.dashboard||{};
-          const hub=state.ui.dashboard.tt_hub=state.ui.dashboard.tt_hub||{};
+          const hub=state.ui.dashboard.handball_hub=state.ui.dashboard.handball_hub||{};
+          hub.access=Object.fromEntries(membershipHierarchy.map(plan=>[plan,plan===id?t.checked:hbPageOpen(plan)]));
+        }else if(kind==='tt_results'||kind==='hb_results'){
+          state.ui.dashboard=state.ui.dashboard||{};
+          const key=kind==='tt_results'?'tt_hub':'handball_hub',hub=state.ui.dashboard[key]=state.ui.dashboard[key]||{};
           hub.tabs=hub.tabs||{};
           const card=hub.tabs.results=hub.tabs.results||{enabled:true,label:'',plans:{}};
           // The card switched off for everyone opens for this level only.
@@ -9938,6 +10229,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         // The TT history shown beside it must not move with tennis.
         const shown=t.closest('.admin-display-access-grid')?.querySelector('[data-admin-display-tt-history]')?.value;
         if(shown){const hub=state.ui.dashboard.tt_hub=state.ui.dashboard.tt_hub||{};hub.tabs=hub.tabs||{};hub.history={...hub.history,[id]:shown};}
+        const shownHB=t.closest('.admin-display-access-grid')?.querySelector('[data-admin-display-hb-history]')?.value;
+        if(shownHB){const hub=state.ui.dashboard.handball_hub=state.ui.dashboard.handball_hub||{};hub.history={...hub.history,[id]:shownHB};}
         state.ui.dashboard.results_history_window[id]=value;
         if(id==='rookie')state.ui.dashboard.results_history_window.trial=value;
         rerenderAdmin();showStatus(`Zobrazenie · ${adminTierLabel(id)} · história ${value.toUpperCase()} · klikni Publikovať.`);
@@ -9951,6 +10244,15 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         hub.tabs=hub.tabs||{};
         hub.history={...hub.history,[id]:value};
         rerenderAdmin();showStatus(`Zobrazenie · ${adminTierLabel(id)} · história TT ${value.toUpperCase()} · klikni Publikovať.`);
+        return;
+      }
+      if(t.dataset.adminDisplayHbHistory!==undefined){
+        const id=state.adminPlan,value=String(t.value||'').toLowerCase();
+        if(!membershipHierarchy.includes(id)||!['24h','48h','3d','7d','14d','30d','all'].includes(value))return;
+        state.ui.dashboard=state.ui.dashboard||{};
+        const hub=state.ui.dashboard.handball_hub=state.ui.dashboard.handball_hub||{};
+        hub.history={...hub.history,[id]:value};
+        rerenderAdmin();showStatus(`Zobrazenie · ${adminTierLabel(id)} · história hádzanej ${value.toUpperCase()} · klikni Publikovať.`);
         return;
       }
       if(t.dataset.adminDetailSection){const section=String(t.dataset.adminDetailSection||'');const value=String(t.value||'rookie').toLowerCase();if(['statistics','radar','history'].includes(section)&&membershipHierarchy.includes(value)){state.ui.dashboard=state.ui.dashboard||{};const cfg=state.ui.dashboard.match_detail=matchDetailAccessConfig();cfg.sections=cfg.sections||{};cfg.sections[section]=value;showStatus(`Detail zápasu · ${section} od ${String(state.ui?.plans?.[value]?.label||value).replace(/^BlinQ\s+/i,'')} · klikni Publikovať.`);renderAllUiContent();rerenderAdmin();}return;}
@@ -10187,7 +10489,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         <div class="account-profile-facts account-profile-facts-v3"><span class="account-email-fact"><small>Registrovaný e-mail</small><strong>${escapeHtml(a.email||'—')}</strong><b class="account-verified ${verified?'is-verified':'needs-verification'}">${verified?'✓ E-mail overený':'! E-mail neoverený'}</b></span><span><small>Telegram nick</small><strong>${escapeHtml(tg||'Nenastavený')}</strong></span><span><small>Úroveň</small><strong>${escapeHtml(planLabel)}</strong></span><span><small>Platnosť prístupu</small><strong>${escapeHtml(expiry)}</strong></span></div>
         <div class="account-profile-editor"><label class="account-inline-field account-inline-telegram"><span>${adminTelegramIcon()} Telegram nick</span><input id="accountModalTelegram" maxlength="33" value="${escapeHtml(tg)}" placeholder="@username"></label><button class="btn btn-primary account-profile-save" type="submit">Uložiť profil</button><p id="accountModalMessage" class="form-message account-inline-message"></p></div>
       </form>
-      ${ttNotifyCard()}${matchReminderCard()}${panelCard()}<div class="account-modal-plans"><div class="account-modal-section-title"><div><h3>Vyber si svoju úroveň</h3></div></div>${plans}</div>`;
+      ${ttNotifyCard()}${hbOn()?ttNotifyCard('hb'):''}${matchReminderCard()}${panelCard()}<div class="account-modal-plans"><div class="account-modal-section-title"><div><h3>Vyber si svoju úroveň</h3></div></div>${plans}</div>`;
   }
   async function reactivateFreeMembership(messageNode=null){
     const node=messageNode||$('accountModalMessage')||$('accountProfileMessage');
@@ -10290,11 +10592,14 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   let ttNotifyUntil=0,ttNotifyBusy=false;
   function ttStored(key){try{return localStorage.getItem(key);}catch{return null;}}
   function ttStore(key,value){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}
-  function ttNotifyCard(){
-    const title=lcopy('Table tennis (TT)','Stolný tenis (TT)','Stolní tenis (TT)');
-    return `<article class="account-push-card" data-tt-notify aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('A notification for every match added to the TT offer during the day. Works with the app closed.','Upozornenie na každý zápas doplnený do TT ponuky počas dňa. Aj pri zatvorenej appke.','Upozornění na každý zápas doplněný do TT nabídky během dne. I při zavřené aplikaci.'))}</p><small>${escapeHtml(lcopy('The lock screen shows the match and start time, never the pick.','Na zamknutej obrazovke je len zápas a čas, nikdy nie tip.','Na zamčené obrazovce je jen zápas a čas, nikdy ne tip.'))}</small></div><div class="account-push-actions"><label><input type="checkbox" role="switch" data-tt-notify-toggle disabled> ${escapeHtml(lcopy('Added TT matches','Doplnené TT zápasy','Doplněné TT zápasy'))}</label><span data-tt-notify-status role="status" aria-live="polite"></span></div></article>`;
+  function ttNotifyCard(sport='tt'){
+    const handball=sport==='hb',title=handball?hbName():lcopy('Table tennis (TT)','Stolný tenis (TT)','Stolní tenis (TT)');
+    const text=handball?lcopy('A notification for every match added to the handball offer during the day. Works with the app closed.','Upozornenie na každý zápas doplnený do ponuky hádzanej počas dňa. Aj pri zatvorenej appke.','Upozornění na každý zápas doplněný do nabídky házené během dne. I při zavřené aplikaci.')
+      :lcopy('A notification for every match added to the TT offer during the day. Works with the app closed.','Upozornenie na každý zápas doplnený do TT ponuky počas dňa. Aj pri zatvorenej appke.','Upozornění na každý zápas doplněný do TT nabídky během dne. I při zavřené aplikaci.');
+    const label=handball?lcopy('Added handball matches','Doplnené zápasy hádzanej','Doplněné zápasy házené'):lcopy('Added TT matches','Doplnené TT zápasy','Doplněné TT zápasy');
+    return `<article class="account-push-card" data-${sport}-notify aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(text)}</p><small>${escapeHtml(lcopy('The lock screen shows the match and start time, never the pick.','Na zamknutej obrazovke je len zápas a čas, nikdy nie tip.','Na zamčené obrazovce je jen zápas a čas, nikdy ne tip.'))}</small></div><div class="account-push-actions"><label><input type="checkbox" role="switch" data-tt-notify-toggle disabled> ${escapeHtml(label)}</label><span data-tt-notify-status role="status" aria-live="polite"></span></div></article>`;
   }
-  async function wireTTNotify(card){
+  async function wireTTNotify(card,channel='tt'){
     if(!card)return;
     const t=reminderText(),toggle=card.querySelector('[data-tt-notify-toggle]'),status=card.querySelector('[data-tt-notify-status]');
     if(isIOSWithoutHomeScreen()){status.textContent=reminderIOS[locale]||reminderIOS.en;return;}
@@ -10302,7 +10607,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     let cfg=null,sub=null,on=false;
     try{
       cfg=await BlinqAuth.pushConfig();sub=await localPushSubscription();
-      on=Boolean(sub)&&(await BlinqAuth.pushPreferences(sub.endpoint)).tt===true&&Notification.permission==='granted';
+      on=Boolean(sub)&&(await BlinqAuth.pushPreferences(sub.endpoint))[channel]===true&&Notification.permission==='granted';
       status.textContent=cfg?.tt_notifications_ready?(Notification.permission==='denied'?t[7]:''):lcopy('Notifications are not available for this account yet.','Upozornenia zatiaľ nie sú pre tento účet dostupné.','Upozornění zatím nejsou pro tento účet dostupná.');
     }catch{status.textContent=t[9];return;}
     toggle.checked=on;toggle.disabled=!on&&!cfg?.tt_notifications_ready;
@@ -10311,8 +10616,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       try{
         if(next){
           sub=await browserPushEndpoint(cfg);
-          await BlinqAuth.pushSubscribe(sub.toJSON(),{channel:'tt'});
-        }else if(sub)await BlinqAuth.pushUnsubscribe(sub.endpoint,'tt');
+          await BlinqAuth.pushSubscribe(sub.toJSON(),{channel});
+        }else if(sub)await BlinqAuth.pushUnsubscribe(sub.endpoint,channel);
         on=next;
       }catch(error){status.textContent=error.message==='device_permission'?t[7]:t[9];}
       finally{toggle.checked=on;toggle.disabled=false;}
@@ -10346,24 +10651,68 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       else if(locked||was){delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.setAttribute('aria-label',locked?`${name} · ${lcopy('not available','nedostupné','nedostupné')}`:name);}
     });
   }
+  // TT and handball share the home layout: title, KPIs and results link follow the open page.
   function syncTTPage(){
-    const on=ttSelected&&state.route==='predictions';
-    document.body.classList.toggle('blinq-tt',on);
-    if(on===ttPageOn)return;
-    const was=ttPageOn;ttPageOn=on;closeTTDetails();
+    const page=ttVisible()?'tt':hbVisible()?'hb':'';
+    document.body.classList.toggle('blinq-tt',Boolean(page));
+    if(page===ttPageOn)return;
+    const was=ttPageOn;ttPageOn=page;closeTTDetails();
     const title=document.querySelector('#dailyHub .daily-title-group h2');
-    if(on&&title&&!title.dataset.tennis){title.dataset.tennis=title.innerHTML;title.textContent=lcopy('Table tennis','Stolný tenis','Stolní tenis');}
-    else if(!on&&title?.dataset.tennis){title.innerHTML=title.dataset.tennis;delete title.dataset.tennis;}
+    if(page&&title){if(!title.dataset.tennis)title.dataset.tennis=title.innerHTML;title.textContent=page==='hb'?hbName():lcopy('Table tennis','Stolný tenis','Stolní tenis');}
+    else if(title?.dataset.tennis){title.innerHTML=title.dataset.tennis;delete title.dataset.tennis;}
     document.querySelector('#dailyHub .tt-results-link')?.remove();
-    if(on&&ttRule('results')!=='hidden')document.querySelector('#dailyHub .daily-show-more-row')?.insertAdjacentHTML('beforeend','<a class="tt-results-link" href="#resultstt">'+escapeHtml(ttCardLabel('results'))+' <span aria-hidden="true">→</span></a>');
+    const rule=page==='hb'?hbRule:ttRule,label=page==='hb'?hbCardLabel:ttCardLabel;
+    if(page&&rule('results')!=='hidden')document.querySelector('#dailyHub .daily-show-more-row')?.insertAdjacentHTML('beforeend','<a class="tt-results-link" href="#'+(page==='hb'?'resultshandball':'resultstt')+'">'+escapeHtml(label('results'))+' <span aria-hidden="true">→</span></a>');
     if(was!==null)renderDashboardKpis();
   }
   function paintTTActive(){
     syncTTPage();
-    // TT shares the predictions route, so exactly one of the two icons is current.
-    const tt=ttSelected&&state.route==='predictions',link=$('ttNavLink');
-    if(link){link.classList.toggle('active',tt);if(tt)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}
-    if(tt)document.querySelectorAll('.reference-navigation [data-route="predictions"]').forEach(node=>{node.classList.remove('active');node.removeAttribute('aria-current');});
+    // TT and handball share the predictions route, so exactly one of the icons is current.
+    const tt=ttVisible(),handball=hbVisible();
+    [['ttNavLink',tt],['hbNavLink',handball]].forEach(([id,on])=>{const link=$(id);if(!link)return;link.classList.toggle('active',on);if(on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
+    if(tt||handball)document.querySelectorAll('.reference-navigation [data-route="predictions"]').forEach(node=>{node.classList.remove('active');node.removeAttribute('aria-current');});
+  }
+  // Handball icon: shown once Admin turns the page on, with the same badge, padlock and hint as TT.
+  const HB_SEEN_KEY='blinq.hb.seen';
+  let hbNotifyUntil=0,hbNotifyBusy=false;
+  function hbNews(){
+    return HB_PICKS.flatMap(id=>(hbCache?.cards?.[id]?.items||[]).flatMap(p=>[id+'|'+ttKey(p),...(p.score||p.excluded?['done|'+id+'|'+ttKey(p)]:[])]));
+  }
+  function hbUnseen(){
+    if(!hbCache)return [];
+    let seen=null;try{seen=JSON.parse(ttStored(HB_SEEN_KEY)||'null');}catch{}
+    if(!Array.isArray(seen)){ttStore(HB_SEEN_KEY,JSON.stringify(hbNews()));return [];}
+    return hbNews().filter(key=>!seen.includes(key));
+  }
+  function hbMarkSeen(){if(hbCache)ttStore(HB_SEEN_KEY,JSON.stringify(hbNews()));paintHB();}
+  function paintHB(){
+    const on=hbOn(),n=on?hbUnseen().length:0,name=hbName(),locked=on&&!hbPageOpen(),plan=locked?hbHigherPlan(hbPageOpen):'';
+    document.querySelectorAll('[data-hb-count]').forEach(badge=>{badge.hidden=!n;badge.textContent=n>9?'9+':String(n);});
+    [$('hbNavLink'),$('hbNotifyButton')].forEach(node=>{
+      if(!node)return;
+      node.hidden=!on;node.dataset.navTooltip=name;node.classList.toggle('is-tt-locked',locked);
+      if(plan){node.dataset.upgradePlan=plan;node.dataset.upgradeSection=name;}else{delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;}
+      node.setAttribute('aria-label',plan?`${name} · ${accessHintDetails(plan,'').title}`:locked?`${name} · ${lcopy('not available','nedostupné','nedostupné')}`:n?`${name} · ${lcopy('updates','novinky','novinky')}: ${n}`:name);
+    });
+    document.body.classList.toggle('has-handball',on);
+  }
+  function openHB(event){
+    event?.preventDefault();event?.stopPropagation();
+    if(!hbPageOpen()){
+      const plan=hbHigherPlan(hbPageOpen);
+      if(plan)showAccessHint(event?.currentTarget||$('hbNavLink'),plan,hbName(),true);
+      else showStatus(lcopy('Handball is not available right now.','Hádzaná teraz nie je dostupná.','Házená teď není dostupná.'));
+      return;
+    }
+    if(location.hash!=='#handball')history.pushState(null,'','#handball');
+    setRoute('handball',false);
+  }
+  async function refreshHBNotify(){
+    if(!hbOn()||hbNotifyBusy||document.hidden||$('appShell')?.hidden||state.demoMode||!state.feed?.account?.email||Date.now()<hbNotifyUntil)return;
+    hbNotifyBusy=true;hbNotifyUntil=Date.now()+300000;
+    try{hbCache=await BlinqAuth.handballBoard();}
+    catch{}
+    finally{hbNotifyBusy=false;if(hbVisible())renderHB();else paintHB();}
   }
   function openTT(event){
     event?.preventDefault();event?.stopPropagation();
@@ -10378,15 +10727,17 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   // Quick panel on phones: which header icons this device shows. Desktop always shows all of them
   // and the logo menu always lists everything. Admin sets order, default and lock for each level.
-  const PANEL_KEY='blinq.panel.hidden',PANEL_IDS=['live','upgrade','tt','info'];
+  const PANEL_KEY='blinq.panel.hidden',PANEL_IDS=['live','upgrade','tt','hb','info'];
   // Bronze and expired accounts always keep Upgrade; only Silver and higher may hide it.
   function panelUpgradeFixed(plan=accountPlan()){return ['expired','rookie','free'].includes(plan);}
   function panelLabel(id){
-    return {live:'Live radar',upgrade:'Upgrade',tt:lcopy('Table tennis','Stolný tenis','Stolní tenis'),info:lcopy('Notifications','Notifikácie','Notifikace')}[id];
+    return {live:'Live radar',upgrade:'Upgrade',tt:lcopy('Table tennis','Stolný tenis','Stolní tenis'),hb:hbName(),info:lcopy('Notifications','Notifikácie','Notifikace')}[id];
   }
   function panelRule(plan=accountPlan()){
     const own=state.ui?.dashboard?.mobile_panel?.[plan]||{},list=key=>Array.isArray(own[key])?PANEL_IDS.filter(id=>own[key].includes(id)):[];
     const order=(Array.isArray(own.order)?own.order:[]).filter((id,i,all)=>PANEL_IDS.includes(id)&&all.indexOf(id)===i),fixed=panelUpgradeFixed(plan);
+    // An order saved before handball places its icon right after TT.
+    if(order.includes('tt')&&!order.includes('hb'))order.splice(order.indexOf('tt')+1,0,'hb');
     const locked=list('locked');
     return {order:[...order,...PANEL_IDS.filter(id=>!order.includes(id))],hidden:list('hidden').filter(id=>!(fixed&&id==='upgrade')),
       locked:fixed&&!locked.includes('upgrade')?[...locked,'upgrade']:locked};
@@ -10404,7 +10755,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function panelCard(){
     const hidden=panelHidden(),{order,locked}=panelRule(),title=lcopy('Quick panel','Horný panel','Horní panel');
-    return `<article class="account-push-card account-panel-card" data-panel-settings aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('Choose the icons shown in the top panel. The menu under the logo always lists everything.','Vyber si ikony v hornom paneli. V menu pod logom zostáva vždy všetko.','Vyber si ikony v horním panelu. V menu pod logem zůstává vždy vše.'))}</p><small>${escapeHtml(lcopy('Saved for this device.','Uloží sa pre toto zariadenie.','Uloží se pro toto zařízení.'))}</small></div><div class="account-panel-options">${order.filter(id=>!(id==='upgrade'&&panelUpgradeFixed())).map(id=>`<label><input type="checkbox" data-panel-item="${id}" ${hidden.includes(id)?'':'checked'} ${locked.includes(id)?'disabled':''}> ${escapeHtml(panelLabel(id))}${locked.includes(id)?` <span role="img" aria-label="${escapeHtml(lcopy('Locked','Zamknuté','Zamčeno'))}">🔒</span>`:''}</label>`).join('')}</div></article>`;
+    return `<article class="account-push-card account-panel-card" data-panel-settings aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('Choose the icons shown in the top panel. The menu under the logo always lists everything.','Vyber si ikony v hornom paneli. V menu pod logom zostáva vždy všetko.','Vyber si ikony v horním panelu. V menu pod logem zůstává vždy vše.'))}</p><small>${escapeHtml(lcopy('Saved for this device.','Uloží sa pre toto zariadenie.','Uloží se pro toto zařízení.'))}</small></div><div class="account-panel-options">${order.filter(id=>!(id==='upgrade'&&panelUpgradeFixed())&&(id!=='hb'||hbOn())).map(id=>`<label><input type="checkbox" data-panel-item="${id}" ${hidden.includes(id)?'':'checked'} ${locked.includes(id)?'disabled':''}> ${escapeHtml(panelLabel(id))}${locked.includes(id)?` <span role="img" aria-label="${escapeHtml(lcopy('Locked','Zamknuté','Zamčeno'))}">🔒</span>`:''}</label>`).join('')}</div></article>`;
   }
   function wirePanelCard(card){
     card?.querySelectorAll('[data-panel-item]').forEach(box=>box.onchange=()=>{
@@ -10439,7 +10790,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const out=$('accountModalSignOut');if(out)out.onclick=()=>{d.close();signOutCurrentSession();};
     if(!d.open)d.showModal();
     wireMatchReminders(host.querySelector('[data-match-reminders]'));
-    wireTTNotify(host.querySelector('[data-tt-notify]'));
+    wireTTNotify(host.querySelector('[data-tt-notify]'));wireTTNotify(host.querySelector('[data-hb-notify]'),'hb');
     wirePanelCard(host.querySelector('[data-panel-settings]'));
   }
   function renderAccountPage(){
@@ -10452,7 +10803,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       <form id="accountProfileForm" class="account-profile-form account-profile-form-v676"><label><span class="telegram-label">${adminTelegramIcon()} Telegram</span><input id="accountTelegramNick" maxlength="33" value="${escapeHtml(a.telegram_nick||'')}" placeholder="@username"></label><button class="btn btn-primary" type="submit">Uložiť profil</button><p class="form-message" id="accountProfileMessage"></p></form></article>
       <article class="account-access-card"><div class="account-access-top"><span class="account-card-kicker">AKTUÁLNY PRÍSTUP</span>${planAvatarHtml(plan,state.ui?.plans?.[plan]||{})}</div><h2>${escapeHtml(planLabel)}</h2><p class="account-access-status">${escapeHtml(status==='trial'?'Bronze Trial':status==='lifetime'?'Doživotný':status==='active'?'Aktívny':'Expirovaný')}</p><div class="account-facts"><span><small>Prístup</small><strong>${escapeHtml(expiry)}</strong></span><span><small>Člen od</small><strong>${escapeHtml(a.created_at?fmtDate(a.created_at):'—')}</strong></span><span><small>Zabezpečenie</small><strong>${verified?'E-mail overený':'Vyžaduje overenie'}</strong></span></div><div class="account-access-actions"><button class="btn btn-ghost" id="accountPasswordReset" type="button">Obnoviť heslo</button><button class="btn btn-ghost account-signout" id="accountSignOut" type="button">Odhlásiť sa</button></div></article>
       <article class="account-push-card${pushEligible?'':' is-locked'}"><div><span class="account-card-kicker">LIVE & INFO PUSH</span><h2>Okamžité upozornenia</h2><p>${pushEligible?'Dostaneš systémovú notifikáciu aj keď BlinQ práve nemáš otvorený.':'INFO push je dostupný pre aktívne členstvo; LIVE sa riadi nastaveným minimálnym levelom.'}</p></div><div class="account-push-actions"><button class="btn ${pushEligible?'btn-primary':'btn-ghost'}" id="accountPushToggle" type="button" ${pushEligible?'':'disabled'}>Skontrolovať push</button><span id="accountPushStatus">${pushEligible?'Kontrolujem stav…':'Dostupné pre aktívne členstvo'}</span></div></article>
-      ${ttNotifyCard()}${matchReminderCard()}${panelCard()}
+      ${ttNotifyCard()}${hbOn()?ttNotifyCard('hb'):''}${matchReminderCard()}${panelCard()}
     </section><section class="account-membership-page"><div class="account-membership-heading"><div><small>BLINQ ČLENSTVO</small><h2>Plány</h2></div></div>${renderPlanCardsForAccount()}</section>`;
   }
   function base64UrlToUint8Array(value){
@@ -10506,7 +10857,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const logout=$('accountSignOut');if(logout)logout.onclick=signOutCurrentSession;
     const pushToggle=$('accountPushToggle');if(pushToggle&&!pushToggle.disabled){pushToggle.onclick=toggleBrowserPush;refreshPushControl();}
     wireMatchReminders($('routePanel')?.querySelector('[data-match-reminders]'));
-    wireTTNotify($('routePanel')?.querySelector('[data-tt-notify]'));
+    wireTTNotify($('routePanel')?.querySelector('[data-tt-notify]'));wireTTNotify($('routePanel')?.querySelector('[data-hb-notify]'),'hb');
     wirePanelCard($('routePanel')?.querySelector('[data-panel-settings]'));
     document.querySelectorAll('[data-goat-request]').forEach(button=>button.onclick=()=>{const nick=String(state.feed?.account?.telegram_nick||'').trim();const input=$('accountTelegramNick');const message=$('accountProfileMessage');if(!nick){if(message)message.textContent=lcopy('Add your Telegram nickname first, save the profile, then request Diamond access.','Najprv doplň Telegram prezývku, ulož profil a potom požiadaj o Diamond prístup.','Nejdřív doplň Telegram přezdívku, ulož profil a potom požádej o Diamond přístup.');input?.focus();return;}if(message)message.textContent=lcopy(`Diamond is invite-only. Your Telegram ${nick.startsWith('@')?nick:`@${nick}`} is saved.`,`Diamond je iba na pozvánku. Telegram ${nick.startsWith('@')?nick:`@${nick}`} máš uložený.`,`Diamond je pouze na pozvánku. Telegram ${nick.startsWith('@')?nick:`@${nick}`} máš uložený.`);});
   }
@@ -11297,6 +11648,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(route==='sg') body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('Sets / Games'))}</strong><span>${escapeHtml(lcopy('Point-in-time projections from structured historical set/game scores. Sets use long-match probability; Games use projected total versus the ATP/WTA best-of baseline. No odds/ROI are inferred yet.','Point-in-time predikcie zo štruktúrovaných historických skóre setov/hier. Sety používajú pravdepodobnosť dlhého zápasu; hry používajú projektovaný celkový počet oproti ATP/WTA baseline. Kurz/ROI sa zatiaľ neodvodzujú.','Point-in-time predikce ze strukturovaných historických skóre setů/her. Sety používají pravděpodobnost dlouhého zápasu; hry používají projektovaný celkový počet oproti ATP/WTA baseline. Kurz/ROI se zatím neodvozují.'))}</span></div>${detailCards(marketRows('sg'),'sg')}`;
     else if(route==='doubles') body=`<div class="route-sub route-rules"><strong>${escapeHtml(publicText('Doubles model'))}</strong><span>${escapeHtml(lcopy('Separate pair/team model only. Pair identity, pair history, individual strength, surface form and pair chemistry stay isolated from singles probabilities.','Iba samostatný model dvojíc/tímov. Identita dvojice, spoločná história, individuálna sila, forma na povrchu a súhra zostávajú oddelené od pravdepodobností dvojhry.','Pouze samostatný model dvojic/týmů. Identita dvojice, společná historie, individuální síla, forma na povrchu a souhra zůstávají oddělené od pravděpodobností dvouhry.'))}</span></div>${detailCards(marketRows('doubles'),'doubles')}`;
     else if(route==='results'&&ttResultsOn&&resultsAccessAllowed())body=renderTTResults();
+    else if(hbResultsVisible()&&resultsAccessAllowed())body=renderHBResults();
     else if(route==='results'){
       const needsFull=resultsWindowNeedsFullHistory(),needsToday=resultsWindowNeedsTodayOnly();
       const error=needsFull?fullResultsError:(needsToday?todayResultsError:recentResultsError);
@@ -11331,7 +11683,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else body=`<div class="static-copy"><p>${escapeHtml(lcopy('This section is available in the BlinQ workspace.','Táto sekcia je dostupná v BlinQ.','Tato sekce je dostupná v BlinQ.'))}</p></div>`;
     if(route==='results'&&resultsAccessAllowed())body=resultsSportTabs()+body;
     host.innerHTML=`<div class="route-card route-card-clean">${body}</div>`;
-    if(route!=='admin')translatePublicDom(host); window.BlinqUI.prepareRoute(host); if(route==='results'){if(!ttResultsOn)wireResultsFilters();wireTTResults(host);} if(route==='account')wireAccountPage();  applyAccessStates(host);
+    if(route!=='admin')translatePublicDom(host); window.BlinqUI.prepareRoute(host); if(route==='results'){if(!ttResultsOn&&!hbResultsVisible())wireResultsFilters();wireTTResults(host);} if(route==='account')wireAccountPage();  applyAccessStates(host);
   }
 
   let accessHintTimer=0,accessHintHoverTimer=0,accessHintTarget=null,accessHintPinnedByClick=false,upgradeReturnTarget=null,upgradeReturnTargetOverride=null;
@@ -11511,6 +11863,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     // A disconnected OS push service must not hold up an explicit logout.
     await Promise.race([stopPushForThisDevice,new Promise(resolve=>setTimeout(resolve,1000))]);
     ttNotifyUntil=0;ttUntil=0;ttCache=null;ttResultsCache=null;ttStore(TT_SEEN_KEY,null);paintTTNotify();
+    hbNotifyUntil=0;hbUntil=0;hbCache=null;hbResultsCache=null;ttStore(HB_SEEN_KEY,null);paintHB();
     try{await BlinqAuth.signOut();}finally{auth('login');}
   }
   function closeProfileMenu(){
@@ -12001,8 +12354,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     $('headerLogoutButton').onclick=signOutCurrentSession;$('upgradeDialogClose').onclick=()=>$('upgradeDialog').close();$('upgradeDialog').addEventListener('click',e=>{if(e.target===$('upgradeDialog'))$('upgradeDialog').close()});
     applyPanel();
     [$('ttNavLink'),$('ttNotifyButton')].forEach(node=>{if(node)node.onclick=openTT;});
-    paintTTNotify();
+    [$('hbNavLink'),$('hbNotifyButton')].forEach(node=>{if(node)node.onclick=openHB;});
+    paintTTNotify();paintHB();
     setInterval(refreshTTNotify,30000);document.addEventListener('visibilitychange',refreshTTNotify);
+    setInterval(refreshHBNotify,30000);document.addEventListener('visibilitychange',refreshHBNotify);
     if($('insightBell'))$('insightBell').onclick=()=>{const node=$('insightBell');if(node?.dataset.upgradePlan){showAccessHint(node,node.dataset.upgradePlan,node.dataset.upgradeSection||'Premium Info',true);return;}toggleInsightChannel('info');};
     if($('insightShortcut'))$('insightShortcut').onclick=event=>{const node=$('insightShortcut');if(node?.dataset.upgradePlan){showAccessHint(node,node.dataset.upgradePlan,node.dataset.upgradeSection||'Comeback LIVE',true);return;}toggleInsightChannel('live');};
     document.querySelectorAll('[data-open-insights]').forEach(node=>node.addEventListener('click',()=>setInsightDrawer(true,'info')));
@@ -12251,7 +12606,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   async function boot(){
     markBootTiming('Spustenie JS');
     setupEvents();window.BlinqUI.init();setupLiveRefresh();
-    const hash=location.hash.replace(/^#/,'');if(hash==='resultstt')state.route='results';else if(routeMeta[hash])state.route=hash;
+    const hash=location.hash.replace(/^#/,'');if(['resultstt','resultshandball'].includes(hash))state.route='results';else if(routeMeta[hash])state.route=hash;
 
     // Authentication is a core subsystem. Editable UI/content configuration is
     // presentation state and must never be able to disable sign-in or delay the
