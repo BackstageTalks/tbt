@@ -823,3 +823,44 @@ def test_retry_report_separates_retained_unverified_legacy_quote():
     report = retry(snapshot, client, lambda: NOW + timedelta(minutes=5))
     assert report["previously_priced"] == 0 and report["retained_unverified"] == 1
     assert client.calls == 0
+
+
+def test_stored_slovak_price_comes_first_and_needs_no_provider_call():
+    from retry_bracket_prices import retry
+    later = NOW + timedelta(minutes=5)
+
+    def prepared():
+        snapshot, events = fixture()
+        update(snapshot, events)
+        receipt_fixture(snapshot)
+        match = snapshot["tournaments"][0]["draws"][0]["rounds"][0]["matches"][0]
+        for player, name in zip(match["players"], ["Alpha First", "Beta Second"]):
+            player["name"] = name
+        return snapshot
+
+    def event(book, pair, **changes):
+        return {"book": book, "event_id": book, "players": ["Beta Second", "Alpha First"],
+                "scheduled_at": START.isoformat(), "captured_at": NOW.isoformat(),
+                "winner": {"0": pair[0], "1": pair[1]}, **changes}
+
+    offer = [event("nike-sk", (1.6, 2.3)), event("tipsport", (1.55, 2.4))]
+    snapshot = prepared()
+    unused = SimpleNamespace(get=lambda *_: pytest.fail("No provider call for a priced tip"))
+    report = retry(snapshot, unused, lambda: later, offer)
+    assert report["added"] == report["added_slovak"] == 1
+    quote = record(snapshot)["prematch_quote"]
+    # Both sides from the one bookmaker that is best for the predicted player.
+    assert quote["prices"] == {"10": 2.4, "20": 1.55} and quote["odds_bookmaker"] == "Tipsport"
+    assert bracket.prediction_price(record(snapshot)) == 2.4
+    # A stored quote is never overwritten.
+    assert retry(snapshot, unused, lambda: later, [event("nike-sk", (1.2, 4.0))])["added"] == 0
+    assert record(snapshot)["prematch_quote"] == quote
+
+    # Another player, a price older than six hours or no winner price: the ordinary board is still asked.
+    for bad in (event("nike-sk", (1.6, 2.3), players=["Beta Second", "Gama Third"]),
+                event("nike-sk", (1.6, 2.3), captured_at=(later - timedelta(hours=7)).isoformat()),
+                {key: value for key, value in event("nike-sk", (1.6, 2.3)).items() if key != "winner"}):
+        snapshot, calls = prepared(), []
+        client = SimpleNamespace(get=lambda *_: calls.append(True) or [])
+        assert retry(snapshot, client, lambda: later, [bad])["added"] == 0
+        assert calls and "prematch_quote" not in record(snapshot)

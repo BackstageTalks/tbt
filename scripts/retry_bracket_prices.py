@@ -1,4 +1,4 @@
-"""Retry unpriced, persisted bracket picks using the current PropLine tennis board."""
+"""Price unpriced, persisted bracket picks: stored Slovak odds first, then the current PropLine tennis board."""
 from collections import Counter
 from datetime import datetime, timezone
 import json
@@ -30,7 +30,44 @@ def upcoming(snapshot, now):
     return rows
 
 
-def retry(snapshot, client, clock):
+def add_slovak(rows, offer, now):
+    """Both sides from one Slovak bookmaker, the best one for the predicted player. No provider call."""
+    from pulse_sk_offer import BOOKS, SOURCE, match_events
+    added = 0
+    for eid, linked in match_events(offer, [row for row, _ in rows]).items():
+        row, record = next((row, record) for row, record in rows if str(row["event_id"]) == eid)
+        ids = [str(row[side]["id"]) for side in ("player1", "player2")]
+        found = []
+        for event, order in linked:
+            start = min(b._instant(event["scheduled_at"]), b._instant(row["scheduled_at"]))
+            seen = b._instant(event["captured_at"])
+            if not event.get("winner") or now >= start:
+                continue
+            prices = {ids[order[int(slot)]]: odds for slot, odds in event["winner"].items()}
+            quote = {"captured_at": now.isoformat(), "prices": prices, "odds_source": SOURCE,
+                     "odds_bookmaker": BOOKS[event["book"]], "odds_price_basis": "single_classical_book",
+                     "odds_price_at": seen.isoformat(), "odds_price_latest_at": seen.isoformat()}
+            # Same gate as the reader, before assigning, counting or saving.
+            if b._source_window(quote, now) and prices.get(record["predicted_winner_id"]):
+                found.append(quote)
+        if found:
+            record["prematch_quote"] = max(found, key=lambda quote: quote["prices"][record["predicted_winner_id"]])
+            added += 1
+    return added
+
+
+def stored_offer(now):
+    """The last private Slovak collection; without it the PropLine retry still runs."""
+    try:
+        from pulse_sk_offer import load_offer
+        from tennis_state import State
+        return load_offer(State("pulse-sk"), now)
+    except Exception as error:
+        print(json.dumps({"slovak_offer": type(error).__name__}))
+        return []
+
+
+def retry(snapshot, client, clock, offer=()):
     rows = upcoming(snapshot, clock())
     # A stored quote is never overwritten; only tips without any quote are retried.
     missing = [row for row, record in rows.values()
@@ -38,6 +75,10 @@ def retry(snapshot, client, clock):
     priced = sum(bool(b.prediction_price(record)) for _, record in rows.values())
     report = Counter(upcoming_tips=len(rows), previously_priced=priced,
                      retained_unverified=len(rows) - priced - len(missing), added=0)
+    if missing and offer:
+        report["added_slovak"] = report["added"] = add_slovak(
+            [rows[row["event_id"]] for row in missing], offer, clock())
+        missing = [row for row in missing if not rows[row["event_id"]][1].get("prematch_quote")]
     if not missing:
         return report
     board = _events(client.get("/sports/tennis/odds", {"markets": "h2h"}))
@@ -76,7 +117,7 @@ def main():
     if not keys:
         raise SystemExit("No PropLine key")
     client = PropLineClient(keys[0], max_calls=len(keys), min_remaining=250, fallback_keys=keys[1:])
-    report = retry(snapshot, client, clock)
+    report = retry(snapshot, client, clock, stored_offer(clock()))
     if report["added"]:
         b.save_bracket_snapshot(snapshot, revision=revision)
     rows = upcoming(b.load_bracket_snapshot(), clock())

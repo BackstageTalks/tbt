@@ -618,6 +618,7 @@ jobs:
           python tests/browser_admin_account_filters.py
           python tests/browser_admin_account_activity_tabs.py
           python tests/browser_admin_unified_visibility.py
+          python tests/browser_account_membership.py
           python tests/browser_admin_ux_audit_navigation.py
           PYTHONPATH=api:scripts python tests/browser_admin_split.py
           PYTHONPATH=api:scripts python tests/browser_admin_cleanup.py

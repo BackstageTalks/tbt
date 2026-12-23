@@ -311,5 +311,6 @@ jobs:
           PROPL_L: ${{ secrets.PROPL_L }}
           PROPL_BT: ${{ secrets.PROPL_BT }}
           BLINQ_MEDIA_STORAGE_CONNECTION_STRING: ${{ secrets.BLINQ_MEDIA_STORAGE_CONNECTION_STRING || secrets.BLINQ_STORAGE_CONNECTION_STRING }}
+          TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}  # stored Slovak odds, read only
           PYTHONPATH: api
         run: python scripts/retry_bracket_prices.py

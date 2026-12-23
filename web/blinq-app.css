@@ -12247,3 +12247,75 @@ body#blinqPremium .boot-splash>.boot-logo{position:relative;z-index:1}
     color:#f7fff9 !important;
   }
 }
+
+/* Owner 23.12: profile card and membership levels in one BlinQ look, each level in its own colour. */
+body#blinqPremium#blinqPremium .account-dialog{--tier:#46e6a0}
+body#blinqPremium#blinqPremium .account-dialog .plan-rookie{--tier:#d79a6a}
+body#blinqPremium#blinqPremium .account-dialog .plan-pro{--tier:#c9d6de}
+body#blinqPremium#blinqPremium .account-dialog .plan-elite{--tier:#f5c04a}
+body#blinqPremium#blinqPremium .account-dialog .plan-legend{--tier:#6fd6ff}
+body#blinqPremium#blinqPremium .account-dialog .plan-goat{--tier:#b79bff}
+body#blinqPremium#blinqPremium .account-modal-main-card-v3{
+  grid-template-columns:minmax(230px,1fr) minmax(200px,.8fr) minmax(290px,1.1fr)!important;grid-template-areas:"access term editor"!important;
+  gap:26px!important;padding:26px!important;border:1px solid color-mix(in srgb,var(--tier) 38%,transparent)!important;border-radius:20px!important;
+  background:radial-gradient(circle at 10% 50%,color-mix(in srgb,var(--tier) 15%,transparent),transparent 40%),linear-gradient(135deg,rgba(7,42,38,.94),rgba(3,18,22,.96))!important;
+  box-shadow:0 18px 46px rgba(0,0,0,.34)!important;
+}
+body#blinqPremium#blinqPremium .account-modal-main-card-v3 .account-modal-access{gap:18px!important;padding:0!important;border:0!important}
+body#blinqPremium#blinqPremium .account-modal-avatar{width:92px!important;height:92px!important;flex:0 0 92px!important;border:2px solid var(--tier)!important;box-shadow:0 0 28px color-mix(in srgb,var(--tier) 32%,transparent)!important}
+body#blinqPremium#blinqPremium .account-access-copy small,
+body#blinqPremium#blinqPremium .account-term small,
+body#blinqPremium#blinqPremium .account-email-fact small{font-size:11px!important;font-weight:700!important;letter-spacing:.05em!important;text-transform:uppercase!important;color:#8fb0a8!important}
+body#blinqPremium#blinqPremium .account-access-copy strong{font-size:30px!important;line-height:1.15!important;color:var(--tier)!important}
+body#blinqPremium#blinqPremium .account-access-status{font-size:13px!important;color:#b9d6cb!important}
+body#blinqPremium#blinqPremium .account-term{grid-area:term;display:grid;align-content:center;gap:7px;min-width:0;padding-left:26px;border-left:1px solid rgba(110,200,165,.16)}
+body#blinqPremium#blinqPremium .account-term strong{font-size:25px;line-height:1.2;color:#f3faf7}
+body#blinqPremium#blinqPremium .account-term span{font-size:13px;color:#9fbcb3}
+body#blinqPremium#blinqPremium .account-term-bar{display:block;height:7px;border-radius:99px;background:rgba(160,220,200,.13);overflow:hidden}
+body#blinqPremium#blinqPremium .account-term-bar b{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#35dd92,var(--tier))}
+body#blinqPremium#blinqPremium .account-profile-editor{grid-template-columns:1fr!important;grid-template-rows:none!important;gap:10px!important;padding:0!important}
+body#blinqPremium#blinqPremium .account-email-fact{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px}
+body#blinqPremium#blinqPremium .account-email-fact small{grid-column:1/-1}
+body#blinqPremium#blinqPremium .account-email-fact strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;color:#eff8f4}
+body#blinqPremium#blinqPremium .account-email-fact .account-verified{margin:0!important;font-size:11px!important}
+body#blinqPremium#blinqPremium .account-profile-editor .account-inline-field>span{font-size:12px!important}
+body#blinqPremium#blinqPremium .account-profile-editor input{font-size:14px!important;border-radius:10px!important}
+body#blinqPremium#blinqPremium .account-profile-editor .account-profile-save{font-size:14px!important;border-radius:10px!important}
+body#blinqPremium#blinqPremium .account-inline-message:not(:empty){font-size:12px!important}
+body#blinqPremium#blinqPremium .account-modal-plan{
+  position:relative;grid-template-columns:64px minmax(0,1fr) auto!important;gap:14px!important;min-height:112px!important;padding:16px 18px!important;border-radius:16px!important;
+  border-color:color-mix(in srgb,var(--tier) 26%,transparent)!important;
+  background:radial-gradient(circle at 8% 50%,color-mix(in srgb,var(--tier) 10%,transparent),transparent 42%),linear-gradient(145deg,rgba(7,36,35,.94),rgba(3,18,22,.96))!important;
+}
+body#blinqPremium#blinqPremium .account-modal-plan.is-current{border-color:var(--tier)!important;box-shadow:0 0 30px color-mix(in srgb,var(--tier) 15%,transparent)!important}
+body#blinqPremium#blinqPremium .account-modal-plan-copy strong{font-size:17px!important;color:var(--tier)!important}
+body#blinqPremium#blinqPremium .account-modal-plan-copy span{font-size:12.5px!important;line-height:1.4!important;color:#a9c2ba!important}
+body#blinqPremium#blinqPremium .account-modal-plan .account-plan-upgrade,
+body#blinqPremium#blinqPremium .account-modal-plan .account-plan-current{min-height:40px!important;height:40px!important;padding:0 15px!important;font-size:12.5px!important;border-radius:10px!important}
+body#blinqPremium#blinqPremium .account-modal-plan .account-plan-upgrade.is-extend{border-color:var(--tier)!important;background:var(--tier)!important;color:#0b1712!important}
+body#blinqPremium#blinqPremium .membership-term{display:grid;justify-items:center;gap:6px}
+body#blinqPremium#blinqPremium .membership-term small{font-size:12px!important;letter-spacing:0!important;text-transform:none!important;color:#a9c2ba!important}
+body#blinqPremium#blinqPremium .membership-term small b{color:#f3faf7}
+body#blinqPremium#blinqPremium .account-modal-plan.is-unavailable-plan{opacity:.72!important;filter:saturate(.4)!important}
+body#blinqPremium#blinqPremium .account-modal-plan.is-unavailable-plan .account-modal-plan-copy strong,
+body#blinqPremium#blinqPremium .account-modal-plan.is-unavailable-plan .account-modal-plan-copy span{color:#93a7a0!important}
+body#blinqPremium#blinqPremium .account-plan-unavailable,
+body#blinqPremium#blinqPremium .membership-unavailable{font-size:11.5px!important;letter-spacing:0!important;text-transform:none!important;color:#a3b5ae!important}
+@media(max-width:920px){
+  body#blinqPremium#blinqPremium .account-modal-main-card-v3{grid-template-columns:1fr 1fr!important;grid-template-areas:"access term" "editor editor"!important}
+}
+@media(max-width:650px){
+  body#blinqPremium#blinqPremium .account-modal-main-card-v3{grid-template-columns:minmax(0,1fr)!important;grid-template-areas:"access" "term" "editor"!important;gap:18px!important;padding:18px!important}
+  body#blinqPremium#blinqPremium .account-modal-avatar{width:76px!important;height:76px!important;flex-basis:76px!important}
+  body#blinqPremium#blinqPremium .account-term{padding:16px 0 0;border:0;border-top:1px solid rgba(110,200,165,.16)}
+  body#blinqPremium#blinqPremium .account-modal-plan{grid-template-columns:56px minmax(0,1fr)!important;grid-template-rows:auto auto!important;gap:12px 14px!important}
+  body#blinqPremium#blinqPremium .account-modal-plan .plan-card-avatar{grid-column:1!important;grid-row:1!important}
+  body#blinqPremium#blinqPremium .account-modal-plan .account-modal-plan-copy{grid-column:2!important;grid-row:1!important}
+  body#blinqPremium#blinqPremium .account-modal-plan>.account-plan-upgrade,
+  body#blinqPremium#blinqPremium .account-modal-plan>.account-plan-current,
+  body#blinqPremium#blinqPremium .account-modal-plan>.account-plan-unavailable,
+  body#blinqPremium#blinqPremium .account-modal-plan>.membership-term{grid-column:1/-1!important;grid-row:2!important;width:100%!important;max-width:none!important;justify-self:stretch!important}
+  body#blinqPremium#blinqPremium .membership-term>.account-plan-upgrade{width:100%!important;min-height:44px!important}
+}
+body#blinqPremium#blinqPremium .account-modal-plan .membership-term>*{grid-column:1!important;grid-row:auto!important;justify-self:center!important}
+@media(max-width:650px){body#blinqPremium#blinqPremium .account-modal-plan .membership-term>.account-plan-upgrade{justify-self:stretch!important}}
