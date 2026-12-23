@@ -3855,8 +3855,9 @@
     return {n,wins,profit,hit:n?wins/n:null,roi:n?profit/n:null,avg:n?bets.reduce((a,x)=>a+x.p.price,0)/n:null};
   }
   function ttItems(){return TT_READY.includes(ttView)?ttOffer(ttView).items:[];}
-  // A match that is both a pick and a winner prediction counts once.
+  // A match that is both a pick and a winner prediction counts once. The server counts locked rows too.
   function ttToday(){
+    if(!isAdminAccount()&&Number.isInteger(ttCache?.total))return ttCache.total;
     const offers=TT_READY.filter(id=>ttRule(id)!=='hidden').map(id=>ttOffer(id));
     return new Set(offers.flatMap(o=>o.items.map(ttKey))).size+offers.reduce((n,o)=>n+o.locked,0);
   }

@@ -90,6 +90,12 @@ def limited(board,rule):
     return {**board,"items":items[:n],"locked":0 if rule=="hidden" else len(items[n:])}
 
 
+def today_total(board,rules):
+    """Matches in today's visible cards, each once. Rules are for the items and winners lists."""
+    return len({(r["start"],*r["players"]) for key,rule in zip(("items","winners"),rules) if rule!="hidden"
+                for r in board.get(key) or []})
+
+
 def limited_winners(board,rule):
     """The same cut for today's winner predictions, which travel next to the offer."""
     cut = limited({"items":board.get("winners") or []},rule)

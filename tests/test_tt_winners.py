@@ -2,7 +2,7 @@
 import copy
 import pytest
 from datetime import datetime, timezone
-from tbt.services.tt_board import card_rule, limited, limited_winners, results_view, validate, validate_cards
+from tbt.services.tt_board import card_rule, limited, limited_winners, results_view, today_total, validate, validate_cards
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
@@ -38,6 +38,12 @@ def test_members_get_only_their_rows():
     assert limited_winners(b, "locked")["winners"] == [] and limited_winners(b, "locked")["winners_locked"] == 3
     assert limited_winners(b, "hidden")["winners_locked"] == 0
     assert limited_winners({"items": []}, "all") == {"items": [], "winners": [], "winners_locked": 0}
+
+
+def test_locked_overlap_counts_once():
+    r = [{"start": str(n), "players": ["a", "b"]} for n in range(4)]
+    b = {"items": r[:3], "winners": r[1:]}
+    assert today_total(b, (1, "locked")) == 4 and today_total(b, ("all", "hidden")) == 3 and today_total({}, ("all", "all")) == 0
 
 
 def test_unset_card_follows_top():
