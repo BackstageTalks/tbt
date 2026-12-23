@@ -9,45 +9,45 @@
   "theme_color": "#031314",
   "icons": [
     {
-      "src": "/assets/BlinQ-app-icon-192.webp?v=racket-b",
+      "src": "/assets/BlinQ-app-icon-192.webp?v=iq-original",
       "sizes": "192x192",
       "type": "image/webp",
       "purpose": "any"
     },
     {
-      "src": "/assets/BlinQ-app-icon-16.png?v=racket-b",
+      "src": "/assets/BlinQ-app-icon-16.png?v=iq-original",
       "sizes": "16x16",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/BlinQ-app-icon-24.png?v=racket-b",
+      "src": "/assets/BlinQ-app-icon-24.png?v=iq-original",
       "sizes": "24x24",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/BlinQ-app-icon-32.png?v=racket-b",
+      "src": "/assets/BlinQ-app-icon-32.png?v=iq-original",
       "sizes": "32x32",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/BlinQ-app-icon-48.png?v=racket-b",
+      "src": "/assets/BlinQ-app-icon-48.png?v=iq-original",
       "sizes": "48x48",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/BlinQ-app-icon-64.png?v=racket-b",
+      "src": "/assets/BlinQ-app-icon-64.png?v=iq-original",
       "sizes": "64x64",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/assets/BlinQ-android-start-A.png?v=20261220-a",
+      "src": "/assets/BlinQ-app-icon.webp?v=iq-original",
       "sizes": "512x512",
-      "type": "image/png",
+      "type": "image/webp",
       "purpose": "any"
     }
   ]

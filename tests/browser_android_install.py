@@ -93,23 +93,23 @@ def main():
                 assert (data["id"], data["start_url"], data["scope"], data["display"]) == (
                     "/", "/#predictions", "/", "standalone"
                 )
-                # Smaller launcher artwork and a separate large startup candidate.
+                # The same iQ artwork at every size: launchers may pick any of them.
                 panel_sizes = (16, 24, 32, 48, 64)
                 panel_icons = [{
-                    "src": f"/assets/BlinQ-app-icon-{n}.png?v=racket-b",
+                    "src": f"/assets/BlinQ-app-icon-{n}.png?v=iq-original",
                     "sizes": f"{n}x{n}",
                     "type": "image/png",
                     "purpose": "any",
                 } for n in panel_sizes]
                 assert data["icons"] == [{
-                    "src": "/assets/BlinQ-app-icon-192.webp?v=racket-b",
+                    "src": "/assets/BlinQ-app-icon-192.webp?v=iq-original",
                     "sizes": "192x192",
                     "type": "image/webp",
                     "purpose": "any",
                 }] + panel_icons + [{
-                    "src": "/assets/BlinQ-android-start-A.png?v=20261220-a",
+                    "src": "/assets/BlinQ-app-icon.webp?v=iq-original",
                     "sizes": "512x512",
-                    "type": "image/png",
+                    "type": "image/webp",
                     "purpose": "any",
                 }], data["icons"]
                 icon_response = context.request.get(origin + data["icons"][0]["src"])

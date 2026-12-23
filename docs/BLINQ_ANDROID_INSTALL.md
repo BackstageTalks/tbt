@@ -23,14 +23,9 @@ production origin, the launcher icon and first launch, relaunch after Chrome is
 closed, and that no old predictions or odds can be reopened while disconnected.
 Do not enable push as part of installation; it remains a separate member action.
 
-## Android startup artwork
+## App icon
 
-The manifest has iQ launcher artwork up to 192 px and the original BlinQ
-wordmark at 512 px. Chromium chooses by size, not by an explicit splash-only
-manifest field. On the Chrome Android phone path (48 dp launcher, 128 dp splash
-target), density > 1.5 and ≤ 4 should select different artwork; other devices
-can legitimately choose the same image. Verify the existing installation's
-launcher and cold startup after Chrome refreshes the WebAPK, and check a fresh
-installation separately. Installations from the old Azure domain cannot change
-origins via a manifest update; the manifest ID, scope and start URL remain
-origin-relative. Roll back the manifest if the compact icon changes adversely.
+Every manifest size shows the same iQ artwork. Launchers and the Android startup
+screen pick by size, so a different image at one size can become the app icon,
+as the 512 px wordmark did. An installed app takes the new icon only after the
+browser refreshes it, which can take a few days; reinstalling is immediate.
