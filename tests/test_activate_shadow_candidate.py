@@ -140,3 +140,59 @@ def test_prospective_backup_mismatch_never_writes(remote):
         a.activate(tag, expected, cache=path, prospective_only=True,
                    expected_source_sha=hashlib.sha256(b'new').hexdigest())
     assert not writes
+
+
+def _replaced_by_current_champion(data, tag, **changes):
+    """The source model was champion until the current one replaced it."""
+    digest = hashlib.sha256(b'new').hexdigest()
+    report = json.loads(data[tag]['training_report.json'])
+    report['promotion_decision']['production_version'] = 'older-champion'
+    data[tag]['training_report.json'] = json.dumps(report).encode()
+    audit = {'source_sha256': hashlib.sha256(b'champ').hexdigest(), 'candidate_version': 'champ',
+             'previous_sha256': digest, 'previous_version': 'v7.2.1-new',
+             'rollback_tag': 'tbt-champion-backup-sha256-' + digest, **changes}
+    data[a.PRODUCTION]['promotion_history.json'] = json.dumps([audit]).encode()
+
+
+def test_previous_champion_can_shadow_the_model_that_replaced_it(remote):
+    tag, data, writes, path, expected = remote
+    _replaced_by_current_champion(data, tag)
+    production = dict(data[a.PRODUCTION])
+    result = a.activate(tag, expected, cache=path)
+    assert result['candidate_version'] == 'v7.2.1-new'
+    assert data[a.PRODUCTION] == production
+    assert writes == [a.CANDIDATE, a.SHADOW]
+    status = json.loads(data[a.SHADOW]['shadow_report.json'])
+    assert status['candidate_activation']['quality_status'] == 'PREVIOUS_CHAMPION'
+    assert status['gate']['automatic_promotion'] is False
+
+
+@pytest.mark.parametrize('field', ['source_sha256', 'candidate_version', 'previous_sha256',
+                                   'previous_version', 'rollback_tag'])
+def test_any_other_former_model_is_refused(remote, field):
+    tag, data, writes, path, expected = remote
+    _replaced_by_current_champion(data, tag, **{field: 'different'})
+    with pytest.raises(ValueError, match='provenance'):
+        a.activate(tag, expected, cache=path)
+    assert writes == []
+
+
+def test_only_the_latest_release_counts(remote):
+    tag, data, writes, path, expected = remote
+    _replaced_by_current_champion(data, tag)
+    history = json.loads(data[a.PRODUCTION]['promotion_history.json'])
+    data[a.PRODUCTION]['promotion_history.json'] = json.dumps(history + [{'candidate_version': 'later'}]).encode()
+    with pytest.raises(ValueError, match='provenance'):
+        a.activate(tag, expected, cache=path)
+    assert writes == []
+
+
+def test_previous_champion_needs_its_verified_backup(remote, monkeypatch):
+    tag, data, writes, path, expected = remote
+    _replaced_by_current_champion(data, tag)
+    import release_store
+    monkeypatch.setattr(release_store, '_run_gh', lambda args: SimpleNamespace(
+        returncode=int('tbt-champion-backup' in args[1])))
+    with pytest.raises(ValueError, match='rollback'):
+        a.activate(tag, expected, cache=path)
+    assert writes == []

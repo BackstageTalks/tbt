@@ -71,6 +71,20 @@ def combine_rows(old, incoming):
     return result
 
 
+def is_previous_champion(history, *, digest, version, prod_digest, prod_version):
+    """True only for the exact model the current champion replaced.
+
+    That model was evaluated against an older champion, so its own report can
+    never name the current one. The production release audit links the two.
+    """
+    last = history[-1] if isinstance(history, list) and history else None
+    return isinstance(last, dict) and digest != prod_digest and all(
+        last.get(key) == value for key, value in (
+            ('source_sha256', prod_digest), ('candidate_version', prod_version),
+            ('previous_sha256', digest), ('previous_version', version),
+            ('rollback_tag', 'tbt-champion-backup-sha256-' + digest)))
+
+
 def activate(source_tag, expected_sha, *, cache=None, prospective_only=False, expected_source_sha=None):
     if not re.fullmatch(r'blinq-candidate-frozen-\d+-\d+', source_tag):
         raise ValueError('Only immutable protected candidate releases are accepted')
@@ -101,9 +115,12 @@ def activate(source_tag, expected_sha, *, cache=None, prospective_only=False, ex
     prod = load_model(str(base / 'production/model.joblib'))
     report = json.loads(fresh['training_report.json'])
     decision = report.get('promotion_decision') or {}
+    previous_champion = not prospective_only and is_previous_champion(
+        json.loads(champion['promotion_history.json']), digest=digest, version=model.version,
+        prod_digest=hashlib.sha256(champion['model.joblib']).hexdigest(), prod_version=prod.version)
     if (not model.fitted or not model.version.startswith(RESEARCH_VERSION_PREFIXES)
             or decision.get('candidate_version') != model.version
-            or decision.get('production_version') != prod.version
+            or (decision.get('production_version') != prod.version and not previous_champion)
             or decision.get('promotion_requested') is not False):
         raise ValueError('Fitted artifact / evaluated champion provenance mismatch')
     if prospective_only:
@@ -121,6 +138,9 @@ def activate(source_tag, expected_sha, *, cache=None, prospective_only=False, ex
         for label in ('holdout', 'production_holdout'):
             if (report.get(label) or {}).get('n', 0) < 200:
                 raise ValueError('Untouched holdout comparison missing')
+    if previous_champion and _run_gh(
+            ['api', f'repos/{REPO}/releases/tags/tbt-champion-backup-sha256-{digest}']).returncode:
+        raise ValueError('Verified rollback of the previous champion is unavailable')
     incoming = []
     if source_tag == FROZEN_721_TAG and not prospective_only:
         if digest != FROZEN_721_MODEL_SHA256 or model.version != FROZEN_721_VERSION:
@@ -137,7 +157,9 @@ def activate(source_tag, expected_sha, *, cache=None, prospective_only=False, ex
     status['candidate_activation'] = {'source_tag': source_tag, 'model_sha256': digest,
                                       'production_mutated': False, 'imported_prospective_rows': len(incoming),
                                       'prospective_only': prospective_only,
-                                      'quality_status': 'UNVERIFIED_RESEARCH' if prospective_only else 'OFFLINE_EVALUATED'}
+                                      'quality_status': ('UNVERIFIED_RESEARCH' if prospective_only else
+                                                         'PREVIOUS_CHAMPION' if previous_champion else
+                                                         'OFFLINE_EVALUATED')}
     new_shadow = {'shadow_ledger.json': json.dumps(rows, allow_nan=False).encode(),
                   'shadow_report.json': json.dumps(status, allow_nan=False).encode()}
     try:
