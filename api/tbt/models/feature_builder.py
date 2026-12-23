@@ -2254,6 +2254,11 @@ class FeatureBuilder:
         total_sets = self._num(stats.get("total_sets"))
         total_games = self._num(stats.get("total_games"))
         deciding_set = self._num(stats.get("deciding_set"))
+        # Stored flags of some best-of-five matches (2023-2026) are wrong. The
+        # set count proves the right value; the CDB row itself stays untouched.
+        sets_won = [self._num(stats.get(f"p{side}_sets_won")) for side in (1, 2)]
+        if deciding_set is not None and None not in sets_won and max(sets_won) == 3:
+            deciding_set = float(min(sets_won) == 2)
         p1_first_set = self._num(stats.get("p1_first_set_won"))
         p2_first_set = self._num(stats.get("p2_first_set_won"))
         p1_second_set = self._num(stats.get("p1_second_set_won"))
