@@ -37,4 +37,5 @@ jobs:
           BOOKS: ${{ inputs.books }}
           PAGES: ${{ inputs.pages }}
           PULSE_PRO: ${{ secrets.PULSE_PRO }}
+          PULSE_MONTH_PLAN: ${{ vars.PULSE_MONTH_PLAN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}

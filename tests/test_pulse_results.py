@@ -67,7 +67,7 @@ def test_bookmakers_of_the_offer_are_not_read():
 
 def test_shared_plan_counts_the_offer_calls():
     result, _ = run(Store(), ["bet365"], 5, lambda b, f, p, k: {"results": [row(p)], "hasNextPage": True},
-                    other=pr.MONTH_PLAN - 2)
+                    other=pr.PLAN - 2)
     assert result["calls"] == 2 and result["books"]["bet365"]["status"] == "run_cap"
 
 
@@ -93,8 +93,8 @@ def test_deadline_leaves_time_to_save():
 
 
 def test_month_cap_stops_before_any_call():
-    result, _ = run(Store(pr.MONTH_CAP), ["bet365"], 1, lambda *a: pytest.fail("called"))
-    assert result == {"status": "month_cap", "calls": 0, "used_this_month": pr.MONTH_CAP, "books": {}}
+    result, _ = run(Store(pr.PLAN), ["bet365"], 1, lambda *a: pytest.fail("called"))
+    assert result == {"status": "month_cap", "calls": 0, "used_this_month": pr.PLAN, "books": {}}
 
 
 @pytest.mark.parametrize("books,pages", [(["x"], 1), ([], 1), (["bet365"], 0), (["bet365"], 301)])
@@ -145,3 +145,29 @@ def test_archive_cutoff_never_shortens_the_price_reading():
     old = {**row(1), "createdAt": "2026-12-01T08:00:00Z"}
     result, _ = run(Store(), ["bet365"], 3, lambda b, f, p, k: {"events": [old], "hasNextPage": p < 3}, feed="events")
     assert result["calls"] == 3
+
+
+def test_owner_sets_the_plan_without_a_code_change(monkeypatch):
+    monkeypatch.setenv("PULSE_MONTH_PLAN", "30000")
+    page = lambda b, f, p, k: {"results": [row(p)], "hasNextPage": True}  # noqa: E731
+    assert run(Store(20_000), ["bet365"], 1, page)[0]["status"] == "month_cap"
+    assert run(Store(19_999), ["bet365"], 1, page)[0]["calls"] == 1
+    monkeypatch.setenv("PULSE_MONTH_PLAN", "vela")
+    with pytest.raises(ValueError):
+        run(Store(), ["bet365"], 1, page)
+
+
+def test_only_changed_prices_are_stored_again():
+    def price(i, odds, at):
+        return {**row(i), "updatedAt": at, "markets": [{"canonicalMarket": "MATCH_RESULT", "odds": odds, "lastUpdated": at}]}
+
+    def once(store, *rows):
+        store.files.clear()
+        run(store, ["ps3838"], 1, lambda b, f, p, k: {"events": list(rows)}, feed="events")
+        page = next(iter(store.files.values()))["pages"][0]
+        return [r["eventId"] for r in page["rows"]], page["unchanged"]
+    store = Store()
+    assert once(store, price(1, 1.5, "a"), price(2, 2.0, "a")) == (["1", "2"], [])
+    assert once(store, price(1, 1.5, "b"), price(2, 2.1, "b")) == (["2"], ["1"])
+    assert once(store, {**price(1, 1.5, "c"), "startTime": "2026-12-02T10:00:00Z"}) == (["1"], [])
+    assert set(store.data["prices"]["ps3838"]) == {"1"}
