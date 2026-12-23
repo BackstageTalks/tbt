@@ -145,10 +145,8 @@ def test_dry_morning(tmp_path, monkeypatch, match_factory, failure):
     if settlement_attempts is not None:
         stored_stale = next(r for r in json.loads(assets["ledger.json"]) if r["event_id"] == "123")
         result = stored_stale["result"]
-        if failure == "settlement_budget":
-            assert result is None
-        else:
-            assert result["reason"] == "void_unresolved"
+        # One failed lookup keeps the pick pending: automatic VOID is off (#2545).
+        assert result is None
     feed = json.loads(assets["feed.json"])
     assert feed["results"] == [] and len(feed["upcoming"]) == 1
     feed["results"].extend([void, {"event_id": "broken", "result": {}}])
