@@ -27,11 +27,16 @@ def betting_day(moment):
 def validate_cards(hub):
     """Admin settings of the TT page: dashboard.tt_hub.tabs."""
     tabs = hub.get("tabs") if isinstance(hub,dict) else None
-    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card","min_plan","access"} or hub.get("min_plan",PLANS[0]) not in PLANS or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
+    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card","min_plan","access","history"} or hub.get("min_plan",PLANS[0]) not in PLANS or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
         raise ValueError("Invalid TT page configuration")
     access = hub.get("access",{})
     if not isinstance(access,dict) or not set(access)<=set(PLANS) or any(type(v) is not bool for v in access.values()):
         raise ValueError("Invalid TT page access")
+    from .entitlements import RESULT_HISTORY_WINDOW_OPTIONS
+    history = hub.get("history",{})
+    if (not isinstance(history,dict) or not set(history)<=set(PLANS)
+            or any(not isinstance(v,str) or v not in RESULT_HISTORY_WINDOW_OPTIONS for v in history.values())):
+        raise ValueError("Invalid TT results history")
     cards,captions = hub.get("kpi_cards"),hub.get("kpi_captions")
     if cards is not None and not (isinstance(cards,list) and len(cards)==4 and all(
             isinstance(c,dict) and set(c)=={"metric","period"} and c["metric"] in KPI_METRICS
@@ -61,6 +66,16 @@ def page_open(hub,plan):
         return (hub["access"] or {}).get(level,True) is True
     first = hub.get("min_plan")    # the older setting "from this level up", until the next publish
     return first not in PLANS or PLANS.index(level)>=PLANS.index(first)
+
+
+def history_hours(ui,plan):
+    """Results history of the TT page. A level without its own setting follows tennis."""
+    from .entitlements import RESULT_HISTORY_WINDOW_OPTIONS, _results_history_hours
+    hub = ((ui or {}).get("dashboard") or {}).get("tt_hub") or {}
+    own = (hub.get("history") or {}).get(plan if plan in PLANS else PLANS[0])
+    if plan=="admin" or own not in RESULT_HISTORY_WINDOW_OPTIONS:
+        return _results_history_hours(ui,plan)
+    return RESULT_HISTORY_WINDOW_OPTIONS[own]
 
 
 def card_rule(ui,card,plan):

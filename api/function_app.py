@@ -5782,13 +5782,13 @@ def tt_board(req):
         account = public_account(user,cfg=settings,profile=_profile_for(user))
         if str(account.get("status")).lower() not in ("active","lifetime"):
             return response({"items":[]})
-        from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
-        from tbt.services.tt_board import card_rule, limited, results_view
+        from tbt.services.entitlements import effective_plan, _results_access_allowed
+        from tbt.services.tt_board import card_rule, history_hours, limited, results_view
         plan = effective_plan(account)
         ui = load_runtime_ui_config()
         offer = card_rule(ui,"daily",plan)
         if (req.params or {}).get("results")=="1":
-            hours = _results_history_hours(ui,plan)
+            hours = history_hours(ui,plan)
             if not _results_access_allowed(ui,plan) or hours==0 or card_rule(ui,"results",plan)!="all":
                 return response({"error":"results_access_denied"},403)
             return response(results_view(snapshot(results=True),datetime.now(timezone.utc),hours,offer=="all"))

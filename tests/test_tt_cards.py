@@ -82,3 +82,23 @@ def test_kpi_cards():
 def test_invalid(hub):
     with pytest.raises(ValueError):
         validate_cards(hub)
+
+
+def test_results_history_is_set_for_each_level_and_follows_tennis_otherwise():
+    from tbt.services.tt_board import history_hours
+    hub = {"tabs": {}, "history": {"rookie": "24h", "elite": "all"}}
+    validate_cards(hub)
+    ui = {"dashboard": {"results_history_window": {"rookie": "7d", "pro": "48h", "elite": "3d"}, "tt_hub": hub}}
+    assert [history_hours(ui, p) for p in ("rookie", "trial", "pro", "elite", "admin")] == [24, 24, 48, None, None]
+    tennis = {"dashboard": {"results_history_window": {"rookie": "7d", "elite": "3d"}}}
+    assert [history_hours(tennis, p) for p in ("rookie", "elite", "goat")] == [168, 72, None]
+    for bad in ({"gold": "24h"}, {"pro": "5d"}, {"pro": 24}, {"pro": ["24h"]}, []):
+        with pytest.raises(ValueError):
+            validate_cards({"tabs": {}, "history": bad})
+
+
+def test_a_day_of_history_ends_with_the_betting_day():
+    now = datetime(2026, 12, 23, 9, tzinfo=timezone.utc)
+    row = {"start": "2026-12-22T10:00:00+00:00", "score": [3, 1]}
+    board = {"day": "2026-12-23", "items": [{**row, "start": "2026-12-23T08:00:00+00:00"}], "history": {"2026-12-22": [row]}}
+    assert [len(results_view(board, now, h)["items"]) for h in (24, 48, None)] == [1, 2, 2]
