@@ -14,7 +14,7 @@ AT = datetime(2026, 12, 20, 12, tzinfo=timezone.utc)
 
 def stats(**extra):
     return {"p1_set1_games": 6, "p2_set1_games": 4, "p1_set2_games": 7, "p2_set2_games": 5, "total_sets": 2,
-            "total_games": 22, "p1_return_break_points_converted_count": 3,
+            "total_games": 22, "p1_games_won": 13, "p2_games_won": 9, "p1_return_break_points_converted_count": 3,
             "p2_return_break_points_converted_count": 1, **extra}
 
 
@@ -58,6 +58,12 @@ def test_existing_values_stay_and_a_contradiction_adds_nothing():
     both = dict(p2_break_point_return_win=.25, p1_break_point_serve_win=.75)
     assert set(staged(event(), match(p1_break_point_return_win=.4286, **both))[0]["stats"]) == {"p2_break_point_serve_win"}
     assert staged(event(), match(p2_break_point_serve_win=.8, **both)) == []
+
+
+def test_opposite_deciding_set_is_refused():
+    three = match(total_sets=3, total_games=31, p1_games_won=19, p2_games_won=12)
+    assert staged(event(sets=((6, 7, 6), (4, 5, 3))), three)[0]["stats"] == FULL
+    assert staged(event(sets=((6, 7, 3), (4, 5, 6))), three) == []
 
 
 @pytest.mark.parametrize("extra", [

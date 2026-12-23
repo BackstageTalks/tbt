@@ -65,8 +65,9 @@ def same_score(row, stats, sides):
     if len(home) != len(away) or len(home) < 2 or len(home) != stats.get("total_sets"):
         return False
     known = [stats.get(f"p{side}_set{number}_games") for number in (1, 2) for side in sides]
-    return (known == [home[0], away[0], home[1], away[1]]
-            and stats.get("total_games") == sum(home) + sum(away))
+    games = [stats.get(f"p{side}_games_won") for side in sides]  # each player's games settle the last set too
+    return (known == [home[0], away[0], home[1], away[1]] and games == [sum(home), sum(away)]
+            and stats.get("total_games") == sum(games))
 
 
 def evidence(stats, side, other):

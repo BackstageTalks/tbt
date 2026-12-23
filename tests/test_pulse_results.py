@@ -139,3 +139,9 @@ def test_short_first_run_leaves_no_mark_and_the_known_archive_ends_the_reading()
 def run_later(store, get):
     store.files.clear()
     return run(store, ["bet365"], 60, get)
+
+
+def test_archive_cutoff_never_shortens_the_price_reading():
+    old = {**row(1), "createdAt": "2026-12-01T08:00:00Z"}
+    result, _ = run(Store(), ["bet365"], 3, lambda b, f, p, k: {"events": [old], "hasNextPage": p < 3}, feed="events")
+    assert result["calls"] == 3

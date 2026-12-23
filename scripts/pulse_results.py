@@ -149,7 +149,7 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
                 flush(book)
             ids = [str(row.get("eventId")) for row in found]
             marks.setdefault(book, ids)
-            archived = _clock(ARCHIVED.get(book))
+            archived = _clock(ARCHIVED.get(book)) if feed == "results" else None
             if len(set(ids) & set(seen.get(book, ()))) >= SEEN or (archived and found and all(
                     (made := _clock(row.get("createdAt"))) and made < archived for row in found)):
                 status[book] = "caught_up"
