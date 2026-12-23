@@ -81,7 +81,7 @@
     background:rgba(3,23,17,.60) !important; border:1px solid var(--bq-court-line) !important; border-radius:11px !important; box-shadow:none !important;
   }
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub:not([data-tab="see_all"]) .daily-hub-table tbody tr:not(.hub-row-locked) {
-    display:grid !important; grid-template-columns:minmax(0,1fr) 62px 58px !important; grid-template-areas:"tournament tournament time" "match confidence number" "pick pick action" !important; grid-template-rows:auto minmax(66px,auto) auto !important; gap:6px !important; padding:10px !important;
+    display:grid !important; grid-template-columns:minmax(0,1fr) 62px 64px !important; grid-template-areas:"tournament tournament time" "match confidence number" "pick pick action" !important; grid-template-rows:auto minmax(66px,auto) auto !important; gap:6px !important; padding:10px !important;
   }
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub:is([data-tab="ace"],[data-tab="ace_winner"],[data-tab="double_faults"],[data-tab="games"],[data-tab="sets"]) .daily-hub-table tbody tr:not(.hub-row-locked)[data-hub-market] {
     grid-template-areas:"tournament tournament time" "match confidence number" "pick pick action" "projection projection projection" !important; grid-template-rows:auto minmax(66px,auto) auto auto !important;
@@ -109,7 +109,7 @@
     background:transparent !important; border:0 !important; border-left:1px solid var(--bq-court-line) !important; border-radius:0 !important; box-shadow:none !important; padding:4px 3px !important; align-self:stretch !important; justify-content:center !important;
   }
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub:not([data-tab="see_all"]) .daily-hub-table .hub-confidence strong,
-  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub:not([data-tab="see_all"]) .daily-hub-table .hub-odds:nth-child(6) .hub-number-stack strong {
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub:not([data-tab="see_all"]) .daily-hub-table .hub-odds:nth-child(6) .hub-number-stack strong { white-space:nowrap !important;
     font-size:18px !important; font-weight:700 !important; line-height:1.2 !important; letter-spacing:-.035em !important; color:#eff9f2 !important; font-variant-numeric:tabular-nums !important;
   }
   body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub:not([data-tab="see_all"]) .daily-hub-table .hub-confidence>i {
