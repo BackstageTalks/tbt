@@ -189,5 +189,7 @@ def test_simplified_top_never_uses_odds_below_150():
 
 def test_value_coinflip_rule_is_registered():
     rule = CONFIG["value_coinflip"]
-    assert rule["min_settled"] == 150 and "0.03" in rule["rule"] and "0.60" in rule["rule"]
-    assert "strong & (gap <= 0.03)" in (ROOT / "scripts/market_policy_eval.py").read_text()
+    assert rule["min_settled"] == 150 and "mean(odds) <= 0.05" in rule["rule"] and "0.60" in rule["rule"]
+    assert "strong & (gap <= 0.05 + 1e-12)" in (ROOT / "scripts/market_policy_eval.py").read_text()
+    from tbt.services.market_selection import VALUE_MAX_ODDS_DIFFERENCE
+    assert VALUE_MAX_ODDS_DIFFERENCE == 0.05
