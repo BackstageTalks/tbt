@@ -25,7 +25,6 @@ from typing import Any
 
 from _bootstrap import ROOT
 from release_store import ReleaseStore
-from tbt.data.current_rank_snapshots import add_weekly_snapshot
 from tbt.providers.rapidapi import RapidTennisClient
 from tbt.providers.budget import RequestBudgetExceeded
 from tbt.utils import safe_int
@@ -513,9 +512,6 @@ def main() -> None:
         if isinstance(value, dict)
     }
 
-    # Dated copies of the full tour lists feed the model's rank-history inputs.
-    ranking_snapshots = cached.get("ranking_snapshots") if isinstance(cached, dict) else None
-
     cached_tournaments = _load_json(tournament_profile_path, {"schema": 1, "tournaments": {}})
     cached_tournament_rows = cached_tournaments.get("tournaments") if isinstance(cached_tournaments, dict) else {}
     if not isinstance(cached_tournament_rows, dict):
@@ -535,7 +531,6 @@ def main() -> None:
         "players_requested": len(players),
         "ranking_snapshot_requests": 0,
         "ranking_snapshot_matches": 0,
-        "ranking_weekly_snapshot": {},
         "fallback_ranking_requests": 0,
         "fallback_ranking_matches": 0,
         "fallback_rankings_skipped_recent": 0,
@@ -567,17 +562,10 @@ def main() -> None:
             except Exception as exc:
                 report["errors"].append(f"{tour.upper()} ranking snapshot: {type(exc).__name__}: {exc}")
                 continue
-            fetched_at = datetime.now(timezone.utc)
-            tour_rows = []
             for row in rows:
                 parsed = profile_from_ranking_row(row, tour=tour)
                 if parsed is not None:
                     ranking_index[parsed["id"]] = parsed
-                    tour_rows.append(parsed)
-            ranking_snapshots, status = add_weekly_snapshot(
-                ranking_snapshots, tour, tour_rows, fetched_at
-            )
-            report["ranking_weekly_snapshot"][tour] = status
 
         for item in players:
             player_id = item["id"]
@@ -800,8 +788,6 @@ def main() -> None:
         "historical_training_eligible": False,
         "players": profiles,
     }
-    if ranking_snapshots:
-        payload["ranking_snapshots"] = ranking_snapshots
     tournament_payload = {
         "schema": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(),

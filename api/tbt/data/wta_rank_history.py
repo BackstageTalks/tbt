@@ -12,8 +12,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterable
 
-from .current_rank_snapshots import extend_history, snapshot_rows
 from .player_identity import load_crosswalk
+from .weekly_rank_lists import extend_history
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +67,7 @@ class WTARankHistory:
             if str(key).strip() and str(value).strip()
         }
         by_player: dict[str, list[tuple]] = defaultdict(list)
+        self._ids_by_name: dict[str, set[str]] = defaultdict(set)
         for raw in rows:
             name = _norm_name(raw.get("name"))
             sackmann_id = str(raw.get("sackmann_player_id") or "").strip()
@@ -79,6 +80,8 @@ class WTARankHistory:
                 keys.append(f"id:{sackmann_id}")
             if name:
                 keys.append(f"name:{name}")
+                if sackmann_id:
+                    self._ids_by_name[name].add(sackmann_id)
             if not keys:
                 continue
             for key in keys:
@@ -342,19 +345,9 @@ class WTARankHistory:
             mapping.update(load_crosswalk(crosswalk_path))
         return cls(rows, canonical_to_sackmann=mapping)
 
-    def extend_with_current(self, snapshots: object) -> int:
-        """Continue after the pinned archive with dated current ranking lists."""
-        rows = []
-        for row in snapshot_rows(snapshots, "wta", _norm_name):
-            sackmann_id = self._canonical_to_sackmann.get(row["player_id"])
-            if sackmann_id:
-                rows.append((f"id:{sackmann_id}", row))
-            if row["name_is_unique"]:
-                rows.append((f"name:{_norm_name(row['name'])}", row))
-        return extend_history(self, rows)
-
-    def latest_date(self):
-        return max((days[-1] for days in self._dates.values() if days), default=None)
+    def extend_with_weekly_lists(self, lists) -> dict:
+        """Continue after the pinned archive; see ``weekly_rank_lists``."""
+        return extend_history(self, "wta", lists, _norm_name)
 
     def _lookup_key(self, player_id: object, player_name: object) -> str:
         canonical_id = str(player_id or "").strip()

@@ -12,7 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Iterable
 
-from .current_rank_snapshots import extend_history, snapshot_rows
+from .weekly_rank_lists import extend_history
 
 ATP_RANK_HISTORY_FEATURE_NAMES = [
     "atp_hist_rank_advantage",
@@ -177,15 +177,9 @@ class ATPRankHistory:
             conn.close()
         return cls(rows)
 
-    def extend_with_current(self, snapshots: object) -> int:
-        """Continue after the pinned archive with dated current ranking lists."""
-        return extend_history(self, [
-            (_norm_name(row["name"]), row)
-            for row in snapshot_rows(snapshots, "atp", _norm_name) if row["name_is_unique"]
-        ])
-
-    def latest_date(self):
-        return max((days[-1] for days in self._dates.values() if days), default=None)
+    def extend_with_weekly_lists(self, lists) -> dict:
+        """Continue after the pinned archive; see ``weekly_rank_lists``."""
+        return extend_history(self, "atp", lists, _norm_name)
 
     def _snapshot(self, player_name: object, cutoff_date, *, max_age_days: int = 14):
         key = _norm_name(player_name)
