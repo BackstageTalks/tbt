@@ -74,16 +74,12 @@ jobs:
             set -e
             local wf="$1" title="$2"; shift 2
             local since; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            [[ "$(gh api "repos/$REPO/commits/main" --jq .sha)" == "$pin" ]] || {
-              echo "::error::main changed before $wf dispatch" >&2
-              exit 1
-            }
             gh workflow run "$wf" -R "$REPO" --ref main "$@" >&2
             local id=""
             for _ in $(seq 1 30); do
               sleep 10
               id="$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=100" \
-                --jq "[.workflow_runs[] | select(.head_sha == \"$pin\" and .created_at >= \"$since\" and .display_title == \"$title\")] | sort_by(.created_at) | first | .id // empty")"
+                --jq "[.workflow_runs[] | select(.created_at >= \"$since\" and .display_title == \"$title\")] | sort_by(.created_at) | first | .id // empty")"
               [[ -n "$id" ]] && break
             done
             [[ -n "$id" ]] || { echo "::error::$wf run did not start" >&2; exit 1; }
@@ -99,14 +95,16 @@ jobs:
           }
 
           batch=(-f itf_mode=legacy -f matchstat_batch_tag="$TAG" -f matchstat_batch_sha="$SHA")
-          # The import accepts only a dry-run of its own main revision. When main moves
-          # during the dry-run, repeat the dry-run instead of losing the batch.
+          # A dry-run stays valid while the import code is unchanged; the import checks this itself.
+          # Otherwise repeat the dry-run instead of losing the batch.
           for attempt in 1 2 3; do
             pin="$(gh api "repos/$REPO/commits/main" --jq .sha)"
             dry_id="$(dispatch_and_wait cdb-staged-stats-import.yml "Matchstat dry-run $SHA" "${batch[@]}" -f matchstat_mode=dry-run)"
-            [[ "$(gh api "repos/$REPO/commits/main" --jq .sha)" == "$pin" ]] && break
-            (( attempt < 3 )) || { echo "::error::main kept changing; nothing was written" >&2; exit 1; }
-            echo "- main changed during the dry-run; repeating it" >> "$GITHUB_STEP_SUMMARY"
+            git fetch --quiet --depth=1 origin main
+            git checkout --quiet --detach FETCH_HEAD
+            python3 scripts/cdb_import_code_unchanged.py "$pin" && break
+            (( attempt < 3 )) || { echo "::error::the import code kept changing; nothing was written" >&2; exit 1; }
+            echo "- import code changed during the dry-run; repeating it" >> "$GITHUB_STEP_SUMMARY"
           done
           dispatch_and_wait cdb-staged-stats-import.yml "Matchstat write $SHA" "${batch[@]}" \
             -f matchstat_mode=write -f matchstat_dry_run="$dry_id" >/dev/null

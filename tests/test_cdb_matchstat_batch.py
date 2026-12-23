@@ -85,7 +85,9 @@ class TestMatchstatBatch(unittest.TestCase):
                       {"ITF_MODE": "write"}, {"MATCHSTAT_MODE": "write"}, {"MATCHSTAT_SHA": "bad"},
                       {"PRIMARY_REVALIDATION_SHA": "a" * 64}):
             self.assertNotEqual(subprocess.run(["bash", "-c", route], env={**env, **wrong}).returncode, 0)
-        self.assertIn('.head_sha == $sha and .conclusion == "success"', workflow)
+        self.assertIn('.head_branch == "main" and .conclusion == "success"', workflow)
+        self.assertLess(workflow.index("scripts/cdb_import_code_unchanged.py"),
+                        workflow.index("- name: Acquire global canonical writer lock"))
         self.assertIn(".display_title == $title", workflow)
         self.assertIn("always() && env.MATCHSTAT_SOURCE != 'matchstat'", workflow)
 

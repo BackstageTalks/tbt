@@ -312,12 +312,13 @@ jobs:
           if [[ "$MATCHSTAT_SOURCE" == historic_score ]]; then label=Legacy; fi
           title="$label dry-run $MATCHSTAT_SHA"
           if [[ -n "${PRIMARY_REVALIDATION_SHA:-}" ]]; then title+=" against $PRIMARY_REVALIDATION_SHA"; fi
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MATCHSTAT_DRY_RUN" |
-            jq -e --arg sha "$GITHUB_SHA" --arg title "$title" '
-              .event == "workflow_dispatch" and .head_branch == "main" and
-              .head_sha == $sha and .conclusion == "success" and
+          proof="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MATCHSTAT_DRY_RUN")"
+          jq -e --arg title "$title" '
+              .event == "workflow_dispatch" and .head_branch == "main" and .conclusion == "success" and
               .path == ".github/workflows/cdb-staged-stats-import.yml" and .display_title == $title
-            ' >/dev/null
+            ' <<<"$proof" >/dev/null
+          # A dry-run of an older main counts only while nothing this import can execute has changed.
+          python scripts/cdb_import_code_unchanged.py "$(jq -er .head_sha <<<"$proof")"
 
       - name: Acquire global canonical writer lock
         if: ${{ steps.request.outputs.mode == 'write' }}

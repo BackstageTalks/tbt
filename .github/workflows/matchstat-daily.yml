@@ -30,6 +30,9 @@ jobs:
       DATA_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
       REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Orchestrate
         env:
           SKIP_COLLECT: ${{ inputs.skip_collect }}
@@ -86,15 +89,17 @@ jobs:
             exit 0
           fi
 
-          # The import accepts only a dry-run of its own main revision. When main moves
-          # during the dry-run, repeat the dry-run instead of losing the batch.
+          # A dry-run stays valid while the import code is unchanged; the import checks this itself.
+          # Otherwise repeat the dry-run instead of losing the batch.
           for attempt in 1 2 3; do
             pin="$(gh api "repos/$REPO/commits/main" --jq .sha)"
             dry_id="$(dispatch_and_wait cdb-staged-stats-import.yml "Matchstat dry-run $sha" -f itf_mode=legacy \
               -f matchstat_batch_tag="$tag" -f matchstat_batch_sha="$sha" -f matchstat_mode=dry-run)"
-            [[ "$(gh api "repos/$REPO/commits/main" --jq .sha)" == "$pin" ]] && break
-            (( attempt < 3 )) || { echo "::error::main kept changing; nothing was written" >&2; exit 1; }
-            echo "- main changed during the dry-run; repeating it" >> "$GITHUB_STEP_SUMMARY"
+            git fetch --quiet --depth=1 origin main
+            git checkout --quiet --detach FETCH_HEAD
+            python3 scripts/cdb_import_code_unchanged.py "$pin" && break
+            (( attempt < 3 )) || { echo "::error::the import code kept changing; nothing was written" >&2; exit 1; }
+            echo "- import code changed during the dry-run; repeating it" >> "$GITHUB_STEP_SUMMARY"
           done
           dispatch_and_wait cdb-staged-stats-import.yml "Matchstat write $sha" -f itf_mode=legacy \
             -f matchstat_batch_tag="$tag" -f matchstat_batch_sha="$sha" \
