@@ -12132,8 +12132,6 @@ body#blinqPremium .boot-splash>.boot-logo{
   --boot-hit:1250px;grid-area:1/1;display:block;width:min(340px,76vw);height:auto;overflow:visible;pointer-events:none;
 }
 @media(max-width:760px){body#blinqPremium .boot-splash>.boot-logo{--boot-hit:985px}}
-/* The installed phone app follows Android's own startup screen: the same logo, 250 px wide on plain colour. */
-@media(max-width:760px) and (display-mode:standalone){body#blinqPremium .boot-splash>.boot-logo{--boot-hit:1050px;width:250px}}
 body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{
   content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:0!important;
   background:#031314!important;opacity:0;pointer-events:none!important;animation:none!important;
@@ -12153,6 +12151,15 @@ body#blinqPremium .boot-splash>.boot-logo{position:relative;z-index:1}
   .boot-logo .boot-racket{animation:blinqRacket 7s ease-out infinite}
   .boot-logo .boot-wave ellipse{animation:blinqWave 7s ease-out infinite}
   .boot-logo .boot-wave ellipse+ellipse{animation-name:blinqWaveLate}
+}
+/* The installed phone app continues Android's own startup screen without a visible seam: the same
+   size (235 px), place and plain colour. Chrome lays the first frames out 56 px shorter, as if a
+   toolbar were shown, so a centred logo would jump down. 50lvh is the centre of the full height
+   from the first frame; 3.5 px is half the difference between the navigation and the status bar. */
+@media(max-width:760px) and (display-mode:standalone){
+  body#blinqPremium .boot-splash>.boot-logo{--boot-hit:1050px;grid-area:auto;place-self:start;position:absolute;left:50%;top:50vh;top:50lvh;width:235px;translate:-50% calc(-50% + 3.5px)}
+  body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis{background:#031314!important}
+  body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{display:none!important;animation:none!important}
 }
 @keyframes blinqBallX{
   0%{transform:translateX(calc(var(--boot-hit) + 480px))}
@@ -12178,3 +12185,49 @@ body#blinqPremium .boot-splash>.boot-logo{position:relative;z-index:1}
 @keyframes blinqRacket{0%,16.40%,22.11%,100%{transform:rotate(0)}17.97%{transform:rotate(2.2deg)}20.11%{transform:rotate(-.8deg)}}
 @keyframes blinqWave{0%,5.73%{opacity:0;transform:scale(.3)}5.80%{opacity:.5;transform:scale(.3)}21.51%,100%{opacity:0;transform:scale(1.8)}}
 @keyframes blinqWaveLate{0%,7.87%{opacity:0;transform:scale(.25)}7.94%{opacity:.32;transform:scale(.25)}24.37%,100%{opacity:0;transform:scale(1.45)}}
+
+/* Phone and tablet category bar. */
+@media(max-width:900px){
+  /* The categories speak for themselves: the heading stays for screen readers only. */
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub .daily-panel-head {
+    position:absolute !important;
+    width:1px !important;
+    height:1px !important;
+    min-height:0 !important;
+    margin:-1px !important;
+    padding:0 !important;
+    overflow:hidden !important;
+    clip-path:inset(50%) !important;
+    white-space:nowrap !important;
+  }
+  /* Snapping to the left edge would undo the centring of the chosen category. */
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub #dailyHubTabs {
+    scroll-snap-type:none !important;
+  }
+  /* A quiet chevron without a box; the touch area stays 44 px high. */
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub .daily-toolbar:has(.daily-more-tabs:not([hidden])) {
+    padding:0 !important;
+    border:0 !important;
+    background:none !important;
+    box-shadow:none !important;
+    margin:0 !important;
+  }
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub .daily-more-tabs {
+    width:26px !important;
+    min-width:26px !important;
+    height:44px !important;
+    min-height:44px !important;
+    margin:0 !important;
+    padding:0 !important;
+    border:0 !important;
+    border-radius:0 !important;
+    background:none !important;
+    box-shadow:none !important;
+    color:rgba(130,196,164,.72) !important;
+    font-size:20px !important;
+    font-weight:400 !important;
+  }
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) #dailyHub .daily-more-tabs:active {
+    color:#f7fff9 !important;
+  }
+}

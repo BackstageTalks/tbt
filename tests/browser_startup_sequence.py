@@ -1,6 +1,7 @@
 """Startup is one BlinQ logo: the ball bounces off the ground and the strings and covers
 its imprint above the "i", rests there and repeats after seven seconds."""
 import os
+from base64 import b64encode
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 from browser_runtime_r43 import ORIGIN, WEB, static_route, browser_path
@@ -56,6 +57,25 @@ def main():
         state = page.evaluate(STATE, 0)
         assert state['count'] == 0 and abs(state['x'] - 372) < 3 and abs(state['y'] - 84) < 3 and state['ball'] == 1, state
         print('PASS reduced motion')
+        # The installed phone app takes over from Android's startup screen: same size, place and colour.
+        page = browser.new_page(viewport=dict(width=408, height=815))
+        page.route('**/*', route_request)
+        css = (WEB / 'blinq-app.css').read_text(encoding='utf-8')
+        # Headless Chromium cannot be an installed app, so its styles are served to the plain page.
+        page.route('**/blinq-app.css*', lambda route: route.fulfill(
+            content_type='text/css', body=css.replace('(display-mode:standalone)', '(display-mode:browser)')))
+        page.goto(ORIGIN + '/index.html?lang=sk', wait_until='networkidle')
+        seam = page.evaluate("""()=>{const r=document.querySelector('.boot-logo').getBoundingClientRect();
+          return [r.width,r.x+r.width/2,r.y+r.height/2-innerHeight/2];}""")
+        assert seam == [235, 204, 3.5], seam
+        page.evaluate("document.querySelector('.boot-logo').style.visibility='hidden'")
+        colours = page.evaluate("""async png=>{const i=new Image();i.src='data:image/png;base64,'+png;await i.decode();
+          const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.drawImage(i,0,0);
+          return [...new Set(new Uint32Array(x.getImageData(0,0,i.width,i.height).data.buffer))].map(v=>[v&255,v>>8&255,v>>16&255]);}""",
+                                b64encode(page.screenshot()).decode())
+        assert colours == [[3, 19, 20]], ('the startup background is not plain', colours[:5])
+        assert 'top:50vh;top:50lvh' in css  # headless Chromium has no toolbar, so the unit itself is checked
+        print('PASS installed phone', seam)
         # The real boot may finish sooner; the startup screen stays until the first ball lands.
         page = browser.new_page(viewport=dict(width=1440, height=900))
         page.route('**/*', static_route)

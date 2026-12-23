@@ -56,6 +56,24 @@ SCENARIO = '''(plan) => {
 }'''
 
 
+def quiet_tabs(page, width):
+    """Phone: no heading above the categories, a chevron without a box, the tapped tab in the middle."""
+    state = page.evaluate("""()=>{const h=document.querySelector('.daily-panel-head').getBoundingClientRect(),
+      b=document.querySelector('#dailyHubMoreTabs'),c=getComputedStyle(b),r=b.getBoundingClientRect();
+      return {head:[h.width,h.height],arrow:[r.width,r.height],hidden:b.hidden,border:c.borderTopWidth,bg:c.backgroundColor,image:c.backgroundImage};}""")
+    assert max(state['head']) <= 1 and not state['hidden'], (width, state)
+    assert state['arrow'][0] <= 28 and state['arrow'][1] >= 44, (width, state)
+    assert (state['border'], state['bg'], state['image']) == ('0px', 'rgba(0, 0, 0, 0)', 'none'), (width, state)
+    tabs = page.locator('#dailyHubTabs .daily-hub-tab:not(.is-locked)')
+    middle = """()=>{const r=document.querySelector('#dailyHubTabs'),a=r.getBoundingClientRect(),t=r.querySelector('[aria-selected="true"]').getBoundingClientRect(),
+      max=r.scrollWidth-r.clientWidth;return [t.left+t.width/2-a.left-a.width/2,r.scrollLeft<2||r.scrollLeft>max-2,t.left>=a.left-1&&t.right<=a.right+1];}"""
+    for index in range(tabs.count()):
+        tabs.nth(index).dispatch_event('click')
+        page.wait_for_timeout(700)
+        off, edge, visible = page.evaluate(middle)
+        assert visible and (edge or abs(off) < 3), (width, index, off, edge)
+
+
 def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, executable_path=os.getenv('BLINQ_BROWSER') or browser_path())
@@ -73,6 +91,8 @@ def main():
                       document.querySelector('#bootSplash')?.remove();document.querySelector('#cookieConsent')?.remove();
                       document.querySelector('#appShell').hidden=false;countTest.state.route='predictions';}''')
                     page.evaluate(SCENARIO, plan)
+                    if width < 900:
+                        quiet_tabs(page, width)
                     if SHOTS:
                         page.locator('#dailyHub').screenshot(path=f'{SHOTS}/hub-{plan}-{width}.png')
                     assert not errors, errors
