@@ -62,3 +62,12 @@ def test_later_steps_remove_only_what_the_prepared_feed_left_out():
     assert omit_expired_intraday_rows(feed, ledger, now=later, deployed=without)[0] == without
     # A pick that is still publishable may not silently disappear.
     assert omit_expired_intraday_rows(feed, ledger, now=NOW, deployed=without)[0] == feed
+
+
+def test_omission_survives_the_turn_of_the_betting_day():
+    feed, ledger = artifacts("2026-09-22T04:05:00+00:00")
+    prepared, omitted = omit_expired_intraday_rows(
+        feed, ledger, now=datetime(2026, 9, 22, 3, 55, tzinfo=timezone.utc))
+    assert omitted == {"value_picks": 1}
+    after = datetime(2026, 9, 22, 4, 1, tzinfo=timezone.utc)
+    assert omit_expired_intraday_rows(feed, ledger, now=after, deployed=prepared)[0] == prepared

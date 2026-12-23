@@ -1079,9 +1079,16 @@ def omit_expired_intraday_rows(
     if not isinstance(feed, dict) or not isinstance(ledger, list):
         raise ValueError("Invalid frozen offer inputs")
     now = now or datetime.now(timezone.utc)
-    day = _current_betting_day(now, timezone_name=timezone_name, start_hour=start_hour)
-    if not daily_telegram_offer_locked(
-            ledger, now=now, timezone_name=timezone_name, start_hour=start_hour):
+    # A release may be prepared just before the betting day turns and be
+    # confirmed after it, so later steps also accept the day it started on.
+    clocks = [now] if deployed is None else [now, now - timedelta(hours=2)]
+    days = {
+        _current_betting_day(clock, timezone_name=timezone_name, start_hour=start_hour)
+        for clock in clocks
+        if daily_telegram_offer_locked(
+            ledger, now=clock, timezone_name=timezone_name, start_hour=start_hour)
+    }
+    if not days:
         return feed, {}
     index = _market_ledger_index(ledger)
     default_cutoff = intraday_append_settings()[1]
@@ -1100,7 +1107,7 @@ def omit_expired_intraday_rows(
             expired = (
                 isinstance(row, dict)
                 and row.get("publication_source") == "intraday"
-                and _row_betting_day(row, timezone_name=timezone_name, start_hour=start_hour) == day
+                and _row_betting_day(row, timezone_name=timezone_name, start_hour=start_hour) in days
                 and not _issued_exact_market_row(row, key, index)
                 and _market_row_starts_by(
                     row, now + timedelta(minutes=_row_intraday_cutoff(row, default_cutoff)
