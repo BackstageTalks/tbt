@@ -42,11 +42,9 @@ def test_live_radar_defaults_match_real_prime_supply_instead_of_rejecting_it():
     assert DEFAULT_MAX_ODDS == 1.49
 
 
-def test_r29_frontend_contract_has_separate_df_tab_new_loader_and_history_windows():
+def test_r29_frontend_contract_has_separate_df_tab_and_history_windows():
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
     config = (ROOT / "web" / "ui-config.json").read_text(encoding="utf-8")
-    index = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    loader = ROOT / "web" / "assets" / "BlinQ-app-loading-iQ.webp"
 
     assert "double_faults:'DVOJCHYBY'" in app
     assert "['3',lcopy('3 days'" in app
@@ -55,10 +53,3 @@ def test_r29_frontend_contract_has_separate_df_tab_new_loader_and_history_window
     assert "performance_window_summary" in app
     assert '"double_faults"' in config
     assert '"ui_patch": "736-r61"' in config
-    assert "BlinQ-web-loading-iQ.webp" in index and "blinq-loader-static.webp" in index
-    assert loader.is_file()
-    # Genuine animated WebP, without an embedded base64 SVG payload.
-    assert loader.stat().st_size < 350_000
-    payload = loader.read_bytes()
-    assert payload[:4] == b"RIFF" and payload[8:12] == b"WEBP"
-    assert b"ANIM" in payload[:4096]

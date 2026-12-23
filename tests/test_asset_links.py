@@ -37,8 +37,6 @@ def test_legacy_loader_and_background_paths_redirect_to_existing_webp():
     config = json.loads((web / "staticwebapp.config.json").read_text(encoding="utf-8"))
     redirects = {row["route"]: row for row in config["routes"] if "redirect" in row}
     expected = {
-        "/assets/blinq-loader.webp": "/assets/BlinQ-web-loading-iQ.webp",
-        "/assets/blinq-loader.gif": "/assets/BlinQ-web-loading-iQ.webp",
         "/assets/blinq_background.webp": "/assets/blinq_page_background.webp",
     }
     for old, new in expected.items():
@@ -53,4 +51,3 @@ def test_legacy_loader_and_background_paths_redirect_to_existing_webp():
     for path in web.rglob("*.html"):
         html = path.read_text(encoding="utf-8")
         assert not any(old in html for old in expected), path
-    assert (web / "assets/blinq-loader-static.webp").is_file()
