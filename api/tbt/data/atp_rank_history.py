@@ -12,6 +12,8 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Iterable
 
+from .weekly_rank_lists import extend_history
+
 ATP_RANK_HISTORY_FEATURE_NAMES = [
     "atp_hist_rank_advantage",
     "atp_hist_points_advantage",
@@ -174,6 +176,10 @@ class ATPRankHistory:
         finally:
             conn.close()
         return cls(rows)
+
+    def extend_with_weekly_lists(self, lists) -> dict:
+        """Continue after the pinned archive; see ``weekly_rank_lists``."""
+        return extend_history(self, "atp", lists, _norm_name)
 
     def _snapshot(self, player_name: object, cutoff_date, *, max_age_days: int = 14):
         key = _norm_name(player_name)

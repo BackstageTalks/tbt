@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import base64
+from concurrent.futures import ThreadPoolExecutor
+import gzip
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
@@ -20,6 +23,7 @@ from tbt.data.player_identity import (
     load_profiles,
     load_sackmann_players,
 )
+from tbt.data.weekly_rank_lists import parse_list
 from tbt.data.wta_rank_history import WTARankHistory
 
 
@@ -31,6 +35,8 @@ WTA_OFFICIAL_SUPPLEMENT_PATH = (
     "research/wta-official-2026/wta_official_singles_2026_post_sackmann.csv.gz"
 )
 WTA_OFFICIAL_SUPPLEMENT_AUDIT = "audit/wta-official-ranking-supplement-2026-10-07.json"
+WEEKLY_LISTS_PATH = "research/tennis-jobs/rank-weekly"
+WEEKLY_LISTS_FILE = "weekly-rank-lists.json.gz"
 
 
 @dataclass(frozen=True)
@@ -164,6 +170,53 @@ def _ranking_files(root: Path, prefix: str) -> list[Path]:
     return rows
 
 
+def _download_weekly_lists(repository: str, target: Path) -> None:
+    """One local file with every stored Monday list, so training can freeze it."""
+    listing = json.loads(gh("api", f"repos/{repository}/contents/{WEEKLY_LISTS_PATH}"))
+    files = sorted((item["name"], item["sha"]) for item in listing
+                   if re.fullmatch(r"(atp|wta)-\d{4}-\d{2}-\d{2}\.json\.gz", item["name"]))
+    if not files:
+        raise FileNotFoundError("No weekly ranking lists are stored")
+
+    def read(item):
+        name, blob = item
+        payload = json.loads(gh("api", f"repos/{repository}/git/blobs/{blob}"))
+        value = json.loads(gzip.decompress(base64.b64decode(payload["content"])))
+        tour, day, _ = parse_list(value)
+        if name != f"{tour}-{day}.json.gz":
+            raise ValueError("Weekly ranking list differs from its file name")
+        return value
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        values = list(pool.map(read, files))
+    temporary = target.with_suffix(".part")
+    temporary.write_bytes(gzip.compress(
+        json.dumps(values, sort_keys=True, separators=(",", ":")).encode(), mtime=0))
+    temporary.replace(target)
+
+
+def _extend_with_weekly_lists(repository, path: Path, frozen: bool, atp, wta) -> dict:
+    """Missing or refused lists leave the pinned archives exactly as they were."""
+    try:
+        if not frozen:
+            path.unlink(missing_ok=True)
+            _download_weekly_lists(repository, path)
+        if not path.is_file():
+            return {"status": "not_frozen_with_this_training"}
+        lists = {"atp": [], "wta": []}
+        for value in json.loads(gzip.decompress(path.read_bytes())):
+            tour, day, rows = parse_list(value)
+            lists[tour].append((day, rows))
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        if frozen:
+            raise  # certified training inputs must be readable
+        path.unlink(missing_ok=True)
+        return {"status": "unavailable", "reason": type(exc).__name__}
+    return {"status": "read", "sha256": _sha256(path),
+            "atp": atp.extend_with_weekly_lists(lists["atp"]),
+            "wta": wta.extend_with_weekly_lists(lists["wta"])}
+
+
 def load_rank_feature_inputs(
     repository: str,
     cache_root: str | Path,
@@ -294,6 +347,9 @@ def load_rank_feature_inputs(
         supplement_csvs=(wta_supplement,),
     )
 
+    weekly = _extend_with_weekly_lists(
+        repository, source / WEEKLY_LISTS_FILE, frozen, atp, wta)
+
     report = {
         "schema": 1,
         "status": "verified",
@@ -311,6 +367,7 @@ def load_rank_feature_inputs(
             "source_max_date": supplement_audit.get("source", {}).get("source_max_date"),
             "policy": "extension-only; never overwrites pinned historical snapshots",
         },
+        "weekly_lists": weekly,
         "wta_crosswalk": {
             "canonical_players": crosswalk_report.get("canonical_players"),
             "resolved": crosswalk_report.get("resolved"),
