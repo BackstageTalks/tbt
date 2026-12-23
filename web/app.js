@@ -3588,6 +3588,14 @@
     return state.morningOfferPreparing===true&&!state.demoMode
       ?offerUx('preparing','Preparing','Pripravuje sa','Připravuje se'):'';
   }
+  // The chosen category moves to the middle, so its neighbours on both sides are visible.
+  function centerDailyHubTab(){
+    const rail=$('dailyHubTabs'),tab=rail?.querySelector('[aria-selected="true"]');
+    if(!tab||rail.scrollWidth-rail.clientWidth<=4)return;
+    const box=rail.getBoundingClientRect(),at=tab.getBoundingClientRect();
+    rail.scrollTo({left:rail.scrollLeft+at.left+at.width/2-box.left-box.width/2,
+      behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  }
   function updateDailyHubTabCue(){
     const rail=$('dailyHubTabs'),button=$('dailyHubMoreTabs');
     if(!rail||!button)return;
@@ -4406,7 +4414,7 @@
       const ttDetail=target.closest('[data-tt-detail]');
       if(ttDetail){ttDetails(ttDetail);return;}
       const ttTab=target.closest('[data-tt-view]');
-      if(ttTab){if(ttTab.dataset.upgradePlan){showAccessHint(ttTab,ttTab.dataset.upgradePlan,ttTab.dataset.upgradeSection,true);return;}ttView=ttTab.dataset.ttView;ttViewChosen=true;renderTT();$('dailyHubTabs')?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});return;}
+      if(ttTab){if(ttTab.dataset.upgradePlan){showAccessHint(ttTab,ttTab.dataset.upgradePlan,ttTab.dataset.upgradeSection,true);return;}ttView=ttTab.dataset.ttView;ttViewChosen=true;renderTT();$('dailyHubTabs')?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});centerDailyHubTab();return;}
       if(target.closest('#dailyHubMoreTabs')){
         const rail=$('dailyHubTabs');
         if(!rail)return;
@@ -4433,6 +4441,7 @@
         state.dailyHubTab=tab.dataset.dailyHubTab;
         state.dailyHubExpanded=false;renderDailyHub();
         $('dailyHubTabs')?.querySelector('[aria-selected="true"]')?.focus({preventScroll:true});
+        centerDailyHubTab();
         return;
       }
       const lockedRow=target.closest('tr.hub-row-locked[data-upgrade-plan]');
