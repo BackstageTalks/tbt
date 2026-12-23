@@ -11719,7 +11719,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         const visible=state.route==='results'&&!resultsWindowNeedsFullHistory()
           &&!resultsWindowNeedsTodayOnly();
         recentResultsError=visible?(error?.message||'Recent Results unavailable.'):'';
-        if(visible)renderRoute('results');
+        // Today picked meanwhile waits for this flight; release it, then rerender.
+        if(recentResultsFlight===operation)recentResultsFlight=null;
+        if(state.route==='results')renderRoute('results');
       }
     }).finally(()=>{if(recentResultsFlight===operation)recentResultsFlight=null;});
     recentResultsFlight=operation;

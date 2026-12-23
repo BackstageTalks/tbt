@@ -237,6 +237,25 @@ def main():
                     "window.lazyResultsTest.state.feed.results_recent_days === 3", timeout=5000,
                 )
                 assert [entry[2] for entry in requests] == ["1", "3", "30", "3"]
+                # The same for Today when a longer period fails in the meantime.
+                page.evaluate("""() => {
+                  const t=window.lazyResultsTest,auth=window.BlinqAuth,original=auth.resultsPage;
+                  let fail;
+                  auth.resultsPage=()=>new Promise((_,reject)=>{fail=reject;});
+                  Object.assign(t.state.feed,{results_today_ready:false,
+                    results_recent_ready:false,results_recent_days:0});
+                  t.state.resultsFilters.window='3';
+                  t.setRoute('results',false);
+                  auth.resultsPage=original;
+                  t.state.resultsFilters.window='today';
+                  t.setRoute('results',false);
+                  fail(new Error('fixture failure'));
+                }""")
+                page.wait_for_function(
+                    "window.lazyResultsTest.state.feed.results_today_ready === true", timeout=5000,
+                )
+                assert [entry[2] for entry in requests] == ["1", "3", "30", "3", "1"]
+                requests.pop()
                 requests.pop()
                 page.evaluate("""() => {
                   const t=window.lazyResultsTest;
