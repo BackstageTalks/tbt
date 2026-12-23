@@ -1,0 +1,98 @@
+"""Second duplicate rule: the same match stored under two player-ID namespaces.
+
+The first rule in ``cdb_dedupe_hist_js`` needs identical player IDs, so it cannot
+see a legacy row whose player has a ``hist-js`` ID and the native row of the same
+match. Here a legacy row is a duplicate only when ALL of these agree with exactly
+one native row of the same UTC year, and that native row with exactly one legacy row:
+tour, both full names, winner, games won by each player, round, and 14 days.
+Anything ambiguous stays. ``player_links`` keeps the proven legacy -> native IDs,
+because the removed row is their only proof. Pure planning: nothing is written here.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+
+import pandas as pd
+
+from tbt.data.player_identity import normalize_player_name
+
+POLICY = "hist_js_score_proven_duplicate_removal_v1"
+EXTRA_COLS = ["tour", "player1_name", "player2_name", "round_name"]
+MAX_DAYS = 14
+MAIN = {"round of 128": "r128", "round of 64": "r64", "round of 32": "r32", "round of 16": "r16",
+        "quarterfinals": "qf", "quarterfinal": "qf", "semifinals": "sf", "semifinal": "sf", "final": "f"}
+
+
+def round_key(value):
+    """Comparable round, or None when unknown. 'q?' and 'qf?' are numberless qualifying."""
+    text = re.sub(r"\s+", " ", str(value or "").strip().lower())
+    if re.fullmatch(r"r(128|64|32|16)|qf|sf|f|q[1-4]", text):
+        return text
+    if text in MAIN:
+        return MAIN[text]
+    if match := re.fullmatch(r"qualification round ([1-4])", text):
+        return "q" + match.group(1)
+    if text == "qualification final":
+        return "q-final"
+    return "q-any" if text in {"qualification", "qualifications"} else None
+
+
+def rounds_agree(legacy, native):
+    if not legacy or not native:
+        return False
+    if native == "q-any":
+        return bool(re.fullmatch(r"q[1-4]", legacy))
+    if native == "q-final":
+        return legacy in {"q2", "q3", "q4"}
+    return legacy == native
+
+
+def _name(value):
+    parts = normalize_player_name(value).split()
+    # An initial is not proof of a person.
+    if len(parts) < 2 or min(map(len, (parts[0], parts[-1]))) < 2:
+        return ""
+    return " ".join(sorted(parts))
+
+
+def _key(row, stats):
+    a, b = _name(row.player1_name), _name(row.player2_name)
+    winner = {str(row.player1_id): a, str(row.player2_id): b}.get(str(row.winner_id))
+    games = (stats or {}).get("p1_games_won"), (stats or {}).get("p2_games_won")
+    if not a or not b or a == b or not winner or None in games or sum(games) < 12:
+        return None
+    return (str(row.tour).lower(), winner, *sorted(((a, float(games[0])), (b, float(games[1])))))
+
+
+def plan_year(frame, year, *, skip=(), parse, swap, allowed, valid):
+    rows, counts, groups = [], Counter(), defaultdict(lambda: ([], []))
+    for row in frame.itertuples(index=False):
+        mid = str(row.match_id)
+        if mid in skip:
+            continue
+        stats = parse(row.stats_json)
+        if (key := _key(row, stats)) is not None:
+            groups[key][0 if mid.startswith("hist-js") else 1].append((row, stats))
+    for legacy, native in groups.values():
+        if not legacy or not native:
+            continue
+        pairs = [(a, b) for a in legacy for b in native
+                 if abs(pd.Timestamp(a[0].scheduled_at) - pd.Timestamp(b[0].scheduled_at)) <= pd.Timedelta(days=MAX_DAYS)]
+        left, right = Counter(a[0].match_id for a, _ in pairs), Counter(b[0].match_id for _, b in pairs)
+        for (old, old_stats), (new, new_stats) in pairs:
+            if left[old.match_id] != 1 or right[new.match_id] != 1:
+                counts["score_twin_ambiguous"] += 1
+                continue
+            if not rounds_agree(round_key(old.round_name), round_key(new.round_name)):
+                counts["score_twin_round_unproven"] += 1
+                continue
+            same = _name(old.player1_name) == _name(new.player1_name)
+            old_stats = old_stats if same else swap(old_stats)
+            ids = (new.player1_id, new.player2_id) if same else (new.player2_id, new.player1_id)
+            links = [[str(a), str(b)] for a, b in zip((old.player1_id, old.player2_id), ids) if str(a) != str(b)]
+            rows.append({"schema": 1, "policy": POLICY, "utc_year": year, "tour": str(old.tour).lower(),
+                         "remove_id": str(old.match_id), "keep_id": str(new.match_id), "player_links": links,
+                         "stat_additions": {k: float(v) for k, v in sorted(old_stats.items())
+                                            if k in allowed and valid(v) and new_stats.get(k) is None}})
+    return rows, dict(counts)
