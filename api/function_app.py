@@ -3697,19 +3697,30 @@ def admin_result_test_exclusions(req):
     admin, denied = _admin_user(req)
     if denied:
         return denied
+    sport = str((req.params or {}).get("sport") or "")
+    if sport not in ("", "tt", "hb"):
+        return response({"error": "invalid_result_exclusion_request"}, 400)
     try:
-        source = visible_feed(read_feed(FEED))
-        source = merge_settled_results(source, load_settled_results_archive())
-        try:
-            statuses = load_match_status_snapshot() or {}
-            source["results"] = runtime_settled_results(
-                source, verified_terminal_statuses(statuses.get("statuses"))
-            )
-        except AdminStorageUnavailable:
-            # Durable settled archive remains the minimum authoritative source.
-            pass
-        available = result_candidates(source)
-        excluded = load_result_exclusions()
+        if sport:
+            from tbt.services import handball_board as hb, sport_exclusions, tt_board as tt
+            try:
+                board = hb.snapshot() if sport == "hb" else tt.snapshot(results=True)
+            except Exception as exc:
+                raise AdminStorageUnavailable("Unable to read the board") from exc
+            available, excluded = sport_exclusions.candidates(board, sport), sport_exclusions.load(sport)
+        else:
+            source = visible_feed(read_feed(FEED))
+            source = merge_settled_results(source, load_settled_results_archive())
+            try:
+                statuses = load_match_status_snapshot() or {}
+                source["results"] = runtime_settled_results(
+                    source, verified_terminal_statuses(statuses.get("statuses"))
+                )
+            except AdminStorageUnavailable:
+                # Durable settled archive remains the minimum authoritative source.
+                pass
+            available = result_candidates(source)
+            excluded = load_result_exclusions()
         if req.method == "GET":
             return response({
                 "items": [{**row, "excluded": row["id"] in excluded} for row in available],
@@ -3729,7 +3740,10 @@ def admin_result_test_exclusions(req):
         permitted = {row["id"] for row in available}
         if any(not isinstance(k, str) or k not in permitted for k in ids):
             return response({"error": "unknown_or_stale_result_id"}, 409)
-        return response(set_result_exclusions(ids, excluded_action, str(admin.get("id") or "")))
+        actor = str(admin.get("id") or "")
+        if sport:
+            return response(sport_exclusions.save(sport, ids, excluded_action, actor))
+        return response(set_result_exclusions(ids, excluded_action, actor))
     except ValueError as exc:
         return response({"error": str(exc)}, 400)
     except AdminStorageUnavailable:
@@ -5820,7 +5834,9 @@ def tt_board(req):
             hours = history_hours(ui,plan,_results_history_hours(ui,plan))
             if not _results_access_allowed(ui,plan) or hours==0 or card_rule(ui,"results",plan)!="all":
                 return response({"error":"results_access_denied"},403)
-            return response(results_view(snapshot(results=True),datetime.now(timezone.utc),hours,offer=="all",winner=="all"))
+            from tbt.services import sport_exclusions
+            stored = sport_exclusions.without(snapshot(results=True),"tt",sport_exclusions.load("tt"))
+            return response(results_view(stored,datetime.now(timezone.utc),hours,offer=="all",winner=="all"))
         board = snapshot()
         return response({**limited_winners(limited(board,offer),winner),"total":today_total(board,(offer,winner))})
     except Exception:
@@ -5863,7 +5879,9 @@ def handball_board(req):
             hours = hb.history_hours(ui, plan, _results_history_hours(ui, plan))
             if not _results_access_allowed(ui, plan) or hours == 0 or rules["results"] != "all":
                 return response({"error": "results_access_denied"}, 403)
-            return response(hb.results_view(hb.snapshot(), rules, now, hours))
+            from tbt.services import sport_exclusions
+            stored = sport_exclusions.without(hb.snapshot(), "hb", sport_exclusions.load("hb"))
+            return response(hb.results_view(stored, rules, now, hours))
         return response(hb.offer_view(hb.snapshot(), rules, now))
     except Exception:
         logging.warning("Handball board unavailable")

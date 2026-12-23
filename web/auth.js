@@ -801,11 +801,11 @@
   async function adminLiveRadar(force = false, publish = false) {
     return apiWithSession(`/api/v1/admin/live-radar${force?'?force=1':''}`, {method: publish ? 'POST' : 'GET'});
   }
-  async function adminResultTestExclusions() {
-    return apiWithSession('/api/v1/admin/results-test-exclusions');
+  async function adminResultTestExclusions(sport='') {
+    return apiWithSession('/api/v1/admin/results-test-exclusions'+(sport?'?sport='+sport:''));
   }
-  async function adminSetResultTestExclusions(ids, excluded) {
-    return apiWithSession('/api/v1/admin/results-test-exclusions', {
+  async function adminSetResultTestExclusions(ids, excluded, sport='') {
+    return apiWithSession('/api/v1/admin/results-test-exclusions'+(sport?'?sport='+sport:''), {
       method:'POST', body:JSON.stringify({ids,excluded}),
     });
   }

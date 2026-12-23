@@ -92,11 +92,11 @@ def result_candidates(feed: dict) -> list[dict]:
     return sorted(seen.values(), key=lambda r: (r["scheduled_at"], r["id"]), reverse=True)
 
 
-def load_result_exclusions() -> set[str]:
+def load_result_exclusions(partition: str = PARTITION) -> set[str]:
     try:
         table = _table(UI_TABLE)
         keys = set()
-        for entity in table.query_entities(f"PartitionKey eq '{PARTITION}'"):
+        for entity in table.query_entities(f"PartitionKey eq '{partition}'"):
             key = str(entity.get("RowKey") or "")
             if _ID.fullmatch(key) and entity.get("excluded") is True:
                 keys.add(key)
@@ -107,7 +107,7 @@ def load_result_exclusions() -> set[str]:
         raise AdminStorageUnavailable("Unable to read result test exclusions") from exc
 
 
-def set_result_exclusions(ids: list[str], excluded: bool, actor_id: str) -> dict:
+def set_result_exclusions(ids: list[str], excluded: bool, actor_id: str, partition: str = PARTITION) -> dict:
     if not isinstance(ids, list) or not 1 <= len(ids) <= 100:
         raise ValueError("invalid_result_batch_size")
     if not isinstance(excluded, bool) or not actor_id:
@@ -119,11 +119,11 @@ def set_result_exclusions(ids: list[str], excluded: bool, actor_id: str) -> dict
         table = _table(UI_TABLE)
         for key in ids:
             table.upsert_entity({
-                "PartitionKey": PARTITION, "RowKey": key,
+                "PartitionKey": partition, "RowKey": key,
                 "excluded": excluded, "reason": "admin_test_record",
                 "actor_id": str(actor_id)[:100], "updated_at": now,
             }, mode="replace")
-        persisted = load_result_exclusions()
+        persisted = load_result_exclusions(partition)
         if any((key in persisted) != excluded for key in ids):
             raise AdminStorageUnavailable("Result exclusion readback did not match requested state")
     except AdminStorageUnavailable:
