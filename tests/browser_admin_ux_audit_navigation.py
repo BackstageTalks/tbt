@@ -99,7 +99,7 @@ def test_width(browser,width):
     # navigate without changing the underlying UI config.
     before=page.evaluate('JSON.stringify(adminAuditHarness.state.ui)')
     page.locator('[data-admin-guide-toggle]').click()
-    assert page.locator('[data-admin-guide-tab]').count()==15
+    assert page.locator('[data-admin-guide-tab]').count()==16
     assert page.locator('.admin-guide-map').is_visible()
     assert 'Publikovať' in page.locator('.admin-guide-map').inner_text()
     page.evaluate("""() => {
