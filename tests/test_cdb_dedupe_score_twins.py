@@ -21,7 +21,7 @@ LEGACY = dict(p1="hist-js:atp:1", days=-1, rnd="r32", event="M25 Poznan")
 
 
 def _plan(*rows):
-    return twins.plan_year(pd.DataFrame(rows), 2024, parse=dd._stats, swap=dd._swap, allowed=dd.ALLOWED, valid=dd._valid)[0]
+    return twins.plan_year(pd.DataFrame(rows), 2024, parse=dd._stats, swap=dd._swap, valid=dd._valid)[0]
 
 
 def test_split_id_twin_is_removed_and_its_player_link_and_stats_are_kept():
@@ -55,3 +55,9 @@ def test_rounds(legacy, native, ok):
 def test_two_week_event_may_differ_by_more_than_a_week():
     old = {**LEGACY, "days": -9, "event": "US Open", "level": "grand slam"}
     assert len(_plan(_row("n1", event="US Open, New York, USA"), _row("hist-js:a", **old))) == 1
+
+
+def test_score_facts_move_too_and_an_unmovable_value_keeps_both():
+    rows = _plan(_row("n1"), _row("hist-js:a", total_sets=2, p1_first_set_won=1, **LEGACY))
+    assert rows[0]["stat_additions"] == {"total_sets": 2.0, "p1_first_set_won": 1.0}
+    assert _plan(_row("n1"), _row("hist-js:a", p1_aces="x", **LEGACY)) == []

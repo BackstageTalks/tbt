@@ -103,7 +103,7 @@ def stage(directory):
         if frame["match_id"].astype(str).str.startswith("hist-js").nunique() == 2:
             more, extra = twins.plan_year(
                 frame, y, skip={r[k] for r in rows for k in ("remove_id", "keep_id")},
-                parse=_stats, swap=_swap, allowed=ALLOWED, valid=_valid)
+                parse=_stats, swap=_swap, valid=_valid)
             out.extend(more)
             c.update(extra)
         for k, v in c.items():

@@ -81,7 +81,7 @@ def _key(row, stats):
     return (str(row.tour).lower(), winner, *sorted(((a, float(games[0])), (b, float(games[1])))))
 
 
-def plan_year(frame, year, *, skip=(), parse, swap, allowed, valid):
+def plan_year(frame, year, *, skip=(), parse, swap, valid):
     rows, counts, groups = [], Counter(), defaultdict(lambda: ([], []))
     for row in frame.itertuples(index=False):
         mid = str(row.match_id)
@@ -108,10 +108,14 @@ def plan_year(frame, year, *, skip=(), parse, swap, allowed, valid):
                 continue
             same = _name(old.player1_name) == _name(new.player1_name)
             old_stats = old_stats if same else swap(old_stats)
+            # It is the same match, so every value the kept row lacks moves with it.
+            missing = {k: v for k, v in sorted(old_stats.items()) if v is not None and new_stats.get(k) is None}
+            if not all(map(valid, missing.values())):
+                counts["score_twin_unmovable_value"] += 1
+                continue
             ids = (new.player1_id, new.player2_id) if same else (new.player2_id, new.player1_id)
             links = [[str(a), str(b)] for a, b in zip((old.player1_id, old.player2_id), ids) if str(a) != str(b)]
             rows.append({"schema": 1, "policy": POLICY, "utc_year": year, "tour": str(old.tour).lower(),
                          "remove_id": str(old.match_id), "keep_id": str(new.match_id), "player_links": links,
-                         "stat_additions": {k: float(v) for k, v in sorted(old_stats.items())
-                                            if k in allowed and valid(v) and new_stats.get(k) is None}})
+                         "stat_additions": {k: float(v) for k, v in missing.items()}})
     return rows, dict(counts)
