@@ -2252,6 +2252,26 @@ RESULTS_PAGE_MAX = 2000
 RESULTS_WINDOWS = ("", *map(str, range(1, 31)))
 
 
+# Audit evidence kept in the feed and archive. The Results page never reads it,
+# yet it was about half of every response.
+_RESULTS_ROW_EVIDENCE = ("prepared_publication",)
+_RESULTS_PUBLICATION_EVIDENCE = ("prepared_snapshot",)
+
+
+def _results_page_row(row):
+    """Shallow response copy without audit evidence; the ledger row is untouched."""
+    if not isinstance(row, dict):
+        return row
+    slim = {key: value for key, value in row.items() if key not in _RESULTS_ROW_EVIDENCE}
+    publications = slim.get("market_publications")
+    if isinstance(publications, list):
+        slim["market_publications"] = [
+            {key: value for key, value in item.items() if key not in _RESULTS_PUBLICATION_EVIDENCE}
+            if isinstance(item, dict) else item for item in publications
+        ]
+    return slim
+
+
 @app.route(route="v1/results", methods=["GET"])
 def results_page(req):
     """Deterministically page the exact complete member-authorized Results view.
@@ -2324,7 +2344,7 @@ def results_page(req):
         page_rows = rows[start:start + size]
         total = len(rows)
     return response({
-        "results": page_rows,
+        "results": [_results_page_row(row) for row in page_rows],
         "page": page,
         "limit": size,
         "total": total,

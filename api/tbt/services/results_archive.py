@@ -7,7 +7,6 @@ match/statistics evidence. Per-day shards avoid the Azure 64-KiB string ceiling.
 """
 from __future__ import annotations
 
-from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
 import math
@@ -17,6 +16,7 @@ from .admin_storage import (
     AdminStorageUnavailable, UI_TABLE, _table, _storage_not_found,
     _encode_runtime_ui_payload, _decode_runtime_ui_payload,
 )
+from .entitlements import deepcopy  # exact, but several times faster on JSON rows
 from .match_status import runtime_settled_results, verified_terminal_statuses
 
 _PARTITION = "settled-results-archive-v1"
