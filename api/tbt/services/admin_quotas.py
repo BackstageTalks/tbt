@@ -18,21 +18,12 @@ POOLS = {
     "pulse": "PulseScore · slovenské kurzy",
     "matchstat": "Matchstat · Tennis API ATP/WTA/ITF",
     **{"matchstat" + k: "Matchstat " + k for k in ("B", "BT", "D", "K", "L", "M")},
-    "raptor": "TennisRaptor · RapidAPI",
-    **{"raptor" + k: "TennisRaptor " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "ash": "API.SH · Tennis Abstract",
     **{"ash" + k: "API.SH " + k for k in ("B", "BT", "D", "K", "L", "M")},
-    "allsports": "AllSportsAPI2",
-    "live": "Tennis Live API",
-    "odds": "The Odds API",
-    **{"tdb" + k: "Tennis Database API · " + (k or "Hlavný")
-       for k in ("", "B", "BT", "D", "K", "L", "M")},
-    "predictions": "Tennis Predictions API",
 }
-TENNIS_BATCH = {key: 100 for key in POOLS if key.startswith("raptor")}
-TENNIS_BATCH.update({key: 500 for key in POOLS if key.startswith("ash")})
-GROUPS = {"prop": ("PropLine", "PROPL"), "tdb": ("Tennis Database API", "Hlavný"),
-          "matchstat": ("Matchstat", "Hlavný"), "raptor": ("TennisRaptor", "Hlavný"),
+TENNIS_BATCH = {key: 500 for key in POOLS if key.startswith("ash")}
+GROUPS = {"prop": ("PropLine", "PROPL"),
+          "matchstat": ("Matchstat", "Hlavný"),
           "ash": ("API.SH", "ASH")}
 
 
@@ -331,8 +322,8 @@ def report(now):
                      "reserved_provider_headroom", "itf_daily_limit", "itf_spent", "next_reset_utc")}
             end = datetime.fromisoformat(guard["next_reset_utc"])
             default = dict(EMPTY, kind="daily", zone="UTC", time=end.strftime("%H:%M"))
-        if pool == "pulse":  # fixed free plan, calendar month
-            plan, default = 500, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
+        if pool == "pulse":  # fixed paid plan, calendar month
+            plan, default = 30_000, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
         c = json.loads(row["config"]) if row else default
         period = window(c, now)
         # Historical matchstat samples mixed accounts. Keep settings, isolate new readings.
@@ -385,13 +376,12 @@ def report(now):
                           f"{gain['fields']/gain['calls']:.3f} hodnôt na pokus")
         policy = None
         if pool in TENNIS_BATCH:
-            unit = "bezplatných kreditov" if pool.startswith("ash") else "požiadaviek Basic"
-            policy = (f"1 000 požiadaviek mesačne na kľúč · max. 50 denne na kľúč, 350 denne na poskytovateľa · {unit} · zoznam do {TENNIS_BATCH[pool]} zápasov na volanie")
+            policy = (f"1 000 požiadaviek mesačne na kľúč · max. 50 denne na kľúč, 350 denne na poskytovateľa · bezplatných kreditov · zoznam do {TENNIS_BATCH[pool]} zápasov na volanie")
             if reset and now >= reset:
                 left = used = None
         elif pool == "pulse":
-            policy = ("Jeden kľúč · 500 volaní mesačne zdarma · najviac 12 na zber, 480 mesačne · "
-                      "čerpanie počíta BlinQ, poskytovateľ mesačný zostatok neposiela")
+            policy = ("Jeden platený kľúč pre všetky stávkové, spoločný so stolným tenisom · 30 000 volaní mesačne · "
+                      "jedno za minútu na stávkovú · tu je len čerpanie tenisu, počíta ho BlinQ")
         elif pool == "prop":
             policy = f"Predvolená rezerva LIVE · {MIN_PROVIDER_REMAINING}"
         elif pool.startswith("prop"):

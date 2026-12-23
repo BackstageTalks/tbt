@@ -19,6 +19,8 @@ from tbt.data.history_snapshot import (load_manifest, load_snapshot, partition_p
 
 POLICY = "tennisapi1_bulk_odds_market_history_null_only_v1"
 KEY = "_tbt_market_history"
+# Days from the private store: the provider gives no quote time at all.
+UNTIMED_DIR = "daily"
 
 
 def dec(frac):
@@ -50,7 +52,7 @@ def load_bulk(directory):
             ch = {c.get("name"): c for c in m.get("choices") or [] if isinstance(c, dict)}
             if set(ch) != {"1", "2"}:
                 continue
-            out[str(eid)] = (ch["1"], ch["2"], Path(f).name[:10])
+            out[str(eid)] = (ch["1"], ch["2"], Path(f).name[:10], Path(f).parent.name == UNTIMED_DIR)
     return out
 
 
@@ -73,7 +75,7 @@ def build(pc_raw, p1, w, bulk):
     if str(ident.get("event_id") or eid) != eid or not ident.get("home"):
         return None, "no_identity"
     home_p1 = str(ident["home"]) == str(p1)
-    a, b, day = bulk[eid]
+    a, b, day, untimed = bulk[eid]
     c1, c2 = (a, b) if home_p1 else (b, a)
     if w is not None and str(w) != "" and (c1.get("winning") or c2.get("winning")):
         if bool(c1.get("winning")) != (str(w) == str(p1)):
@@ -87,6 +89,10 @@ def build(pc_raw, p1, w, bulk):
              "source_file": day, "opening": opening, "closing": closing,
              "closing_semantics": "last_recorded_before_match",
              "model_feature_policy": "opening_only_candidate; closing_validation_only"}
+    if untimed:
+        value.update(price_kind="historical_two_way_unspecified_timestamp",
+                     closing_semantics="last_stored_quote_time_unknown",
+                     model_feature_policy="research_only_quote_time_unknown")
     new = dict(pc)
     new[KEY] = value
     return (pc, new), "staged"

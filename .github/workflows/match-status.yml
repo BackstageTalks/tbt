@@ -37,15 +37,24 @@ jobs:
           set -euo pipefail
           test -n "$BLINQ_LIVE_WORKER_TOKEN" || { echo 'Missing BLINQ_LIVE_WORKER_TOKEN GitHub secret'; exit 1; }
           base="${BLINQ_BASE_URL%/}"
-          curl --fail-with-body --silent --show-error             --retry 0 --max-time 120             -X POST             -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN"             "$base/api/v1/internal/match-status-worker"
-          echo
+          # Public repository: the response carries issued member picks. Print counters only.
+          status=0
+          curl --fail-with-body --silent --show-error --retry 0 --max-time 120 \
+            -X POST -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN" \
+            -o "$RUNNER_TEMP/match-status.json" \
+            "$base/api/v1/internal/match-status-worker" || status=$?
+          jq -c 'with_entries(select(.key == "provider_errors" or (.value | type | IN("number", "boolean", "string"))))' \
+            "$RUNNER_TEMP/match-status.json" 2>/dev/null || echo "Match status response is not a JSON object"
+          rm -f "$RUNNER_TEMP/match-status.json"
+          (( status == 0 )) || exit "$status"
           # A 503 with provider_errors now fails this job rather than reporting an empty PASS.
 
       - name: Dispatch completed Telegram ELITE results check after settlement
         # Reuse the existing externally scheduled 30-minute match-status clock.
         # Result evaluation is read-only; no second provider/API budget.
         # Only dispatch after a successful match-status worker read-back.
-        if: success() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        # Paused with the Telegram offer (owner, 22 Dec 2026); set the variable to 'true' to resume.
+        if: success() && vars.BLINQ_TELEGRAM_ACTIVE == 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -187,6 +196,7 @@ jobs:
         # Reuse the governed external 30-minute clock, even when match-status
         # reconciliation fails. Never consume tennis API quota or write to CDB.
         if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        continue-on-error: true  # the next ten-minute tick repeats it
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -266,21 +276,6 @@ jobs:
           [[ -n "$slot" ]] || exit 0
           gh workflow run propline-clv-pilot.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f events_per_run=12
-          clv_check_slot_submission "$workflow" "$slot"
-
-      - name: Dispatch hourly consensus Match Winner CLV snapshot
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          source scripts/clv_hourly_dispatch.sh
-          workflow=the-odds-clv.yml
-          slot="$(clv_unused_hourly_slot "$workflow")"
-          [[ -n "$slot" ]] || exit 0
-          gh workflow run the-odds-clv.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f reason=hourly
           clv_check_slot_submission "$workflow" "$slot"
 
   retry-bracket-prices:

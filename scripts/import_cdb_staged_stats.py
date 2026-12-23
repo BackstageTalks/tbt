@@ -135,4 +135,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from _clean_exit import run
+    run(main)

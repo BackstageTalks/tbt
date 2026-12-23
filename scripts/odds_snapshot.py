@@ -37,6 +37,9 @@ MAX_RAPID_CALLS = 40  # <= 1,960 per any rolling 24h, <= 2,000 cap
 MAX_PROP_CALLS = 1    # boards per hour; failover may try up to 7 accounts for it
 MISSING_PROBES = 2    # details for events absent from the bulk board (see detail_order)
 PUT_ATTEMPTS = 6
+# One create-only PUT and its independent GET per attempt, plus usage
+# metadata, shard upload/readback and a spare request. Not a reservation.
+ARCHIVE_HEADROOM = 2 * PUT_ATTEMPTS + 4
 DATA_REPOSITORY = "BackstageTalks/tbt-data"
 
 
@@ -645,6 +648,28 @@ def collect(slot, client, prop_fetch=_fetch_url, clock=current_time, *, offer=()
                 rows=[json.loads(row) for row in sorted(rows)])
 
 
+def require_archive_capacity(*, before_reservation=False):
+    """Check the same gh credential as put_new. Never fall back to anonymous quota."""
+    if not os.getenv("GH_TOKEN", "").strip():
+        raise RuntimeError("Private archive credential missing; no provider capture")
+    try:
+        result = subprocess.run(["gh", "api", "rate_limit", "--jq", ".resources.core"],
+                                capture_output=True, text=True, timeout=10, check=True)
+        core = json.loads(result.stdout)
+        remaining, limit, reset = core["remaining"], core["limit"], core["reset"]
+        now = int(time.time())
+        if (any(type(n) is not int for n in (remaining, limit, reset))
+                or not 0 <= remaining <= limit or not now < reset <= now + 3660):
+            raise ValueError
+    except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
+        raise RuntimeError("Private archive quota unavailable; no provider capture") from None
+    # Allow for create/readback of the reservation plus offer metadata and downloads.
+    needed = ARCHIVE_HEADROOM + (2 * PUT_ATTEMPTS + 6 if before_reservation else 0)
+    if remaining < needed:
+        raise RuntimeError(f"GitHub core remaining={remaining} reset_epoch={reset}; "
+                           "insufficient private archive capacity")
+
+
 def remote_sha(repo, path):
     return subprocess.run(["gh", "api", "repos/" + repo + "/contents/" + path,
                            "--jq", ".sha"], capture_output=True, text=True, timeout=40)
@@ -691,11 +716,15 @@ def main():
         return
     root = "data/odds-snapshot/v1/" + slot.strftime("%Y/%m/%d/%H%M")
     # Avoid acquiring the global lock for already completed/reserved slots.
-    if remote_sha(repo, root + ".reserved").returncode == 0:
+    reservation = remote_sha(repo, root + ".reserved")
+    if reservation.returncode == 0:
         if remote_sha(repo, root + ".json.gz").returncode == 0:
             print("Already captured")
             return
         raise RuntimeError("Previously reserved slot is incomplete; no paid retry")
+    if not re.search(r"\bHTTP 404\b", reservation.stderr or ""):
+        raise RuntimeError("Private reservation lookup failed; no paid retry")
+    require_archive_capacity(before_reservation=True)
     if not put_new(repo, root + ".reserved", slot.isoformat().encode()):
         raise RuntimeError("Slot already reserved; no paid retry")
     if not slot_open(slot, current_time()):
@@ -718,6 +747,11 @@ def main():
         except Exception as exc:
             offer = []
             print("::warning::CLV offer unavailable: " + type(exc).__name__)
+        # Reading the offer also spends shared GitHub quota. Recheck immediately
+        # before provider work, including slot expiry while fetching metadata.
+        require_archive_capacity()
+        if not slot_open(slot, current_time()):
+            raise RuntimeError("Slot closed before capture; no provider requests")
         report = collect(slot, client, pooled_fetch(), offer=offer, pending=pending)
         spool = os.environ.get("BLINQ_API_USAGE_SPOOL")
         if spool and Path(spool).is_file():

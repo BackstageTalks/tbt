@@ -33,3 +33,16 @@ def test_integrity_errors_propagate(monkeypatch, reason):
     with pytest.raises(ValueError, match=reason):
         cr.wait_for_offer()
     read.assert_called_once()
+
+
+def test_publication_swap_is_awaited_but_a_stuck_one_fails(monkeypatch):
+    from issued_replay_aggregate import UnresolvedTransaction
+    sleep = Mock()
+    monkeypatch.setattr(cr.time, "sleep", sleep)
+    read = Mock(side_effect=[UnresolvedTransaction(), UnresolvedTransaction(), ["offer"]])
+    monkeypatch.setattr(cr, "confirmed_offer", read)
+    assert cr.wait_for_offer() == ["offer"]
+    assert sleep.call_args_list == [call(60)] * 2
+    read.side_effect = UnresolvedTransaction("stuck")
+    with pytest.raises(UnresolvedTransaction):
+        cr.wait_for_offer()

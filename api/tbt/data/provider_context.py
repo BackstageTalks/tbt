@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .match_facts import KEY as FACTS_KEY, compact_facts
+
 
 _TERMINATION_ALIASES = (
     ("retir", "retired"), ("walkover", "walkover"), ("walk over", "walkover"), ("w/o", "walkover"),
@@ -332,6 +334,9 @@ def minimize_provider_payload(
     termination = _compact_termination(raw)
     if termination is not None:
         out["_tbt_termination"] = termination
+    facts = compact_facts(raw)
+    if facts is not None:
+        out[FACTS_KEY] = facts
 
     for key in (
         "_tbt_canonical_match_id",
@@ -431,6 +436,9 @@ def merge_provider_context(existing: Any, incoming: Any) -> dict[str, Any]:
             prior = merged.get(key)
             if not isinstance(prior, dict) or prior.get("status") != "available":
                 merged[key] = value
+        elif key == FACTS_KEY:
+            # Earlier facts stay; a later response only adds what was missing.
+            merged[key] = {**value, **(merged.get(key) or {})}
         elif key == "_tbt_rank_provenance":
             # A provenance claim is atomic; never assemble one from two sources.
             merged[key] = dict(value)

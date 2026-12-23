@@ -3,7 +3,7 @@
 BlinQ uses the same site, account, and online data in Chrome and when installed.
 There is no APK download or Google Play listing from this change.
 
-1. Open the production BlinQ website in Android Chrome.
+1. Open [blinq.is-cool.dev](https://blinq.is-cool.dev/) in Android Chrome.
 2. Tap **Nainštalovať BlinQ** if offered on the sign-in screen or in the footer.
    If absent, use Chrome's **⋮** menu and choose **Install app** (it may be
    under **Add to Home screen**). Chrome decides whether/when to offer installation.
@@ -22,3 +22,10 @@ After deployment, on a physical Android device verify installation from the
 production origin, the launcher icon and first launch, relaunch after Chrome is
 closed, and that no old predictions or odds can be reopened while disconnected.
 Do not enable push as part of installation; it remains a separate member action.
+
+## App icon
+
+Every manifest size shows the same iQ artwork. Launchers and the Android startup
+screen pick by size, so a different image at one size can become the app icon,
+as the 512 px wordmark did. An installed app takes the new icon only after the
+browser refreshes it, which can take a few days; reinstalling is immediate.

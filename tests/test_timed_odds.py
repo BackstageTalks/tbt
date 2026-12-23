@@ -35,11 +35,11 @@ def test_confirmed_targets_use_real_receipts_inside_original_cap():
         files[name] = json.loads(gzip.decompress(data))
         return True
 
-    with patch.object(osnap, "put_new", write):
+    with patch.object(osnap, "put_new", write), patch.object(osnap, "require_archive_capacity") as check:
         serve(NOW, pending, client, "test", "private", clock=lambda: tick[0],
               sleep=lambda sec: tick.__setitem__(0, tick[0] + timedelta(seconds=sec)))
     assert client.request_count == osnap.MAX_RAPID_CALLS
-    assert len(files) == 2
+    assert check.call_count == len(files) == 2
     from closing_receipts import receipt
     quotes = [q for f in files.values() for q in f["rows"]]
     for lead in (2, 10):
@@ -58,6 +58,16 @@ def test_late_or_cached_observation_cannot_be_fresh():
     for offset in (-1, 46):
         client.event_odds_observed = lambda *a, **k: (
             dict(eventId="1", markets=[market()]), NOW + timedelta(seconds=offset))
-        with patch.object(osnap, "put_new") as put:
+        with patch.object(osnap, "put_new") as put, patch.object(osnap, "require_archive_capacity"):
             serve(NOW, [(NOW, ident)], client, "test", "private", clock=lambda: NOW, sleep=lambda _: None)
             put.assert_not_called()
+
+
+def test_depleted_quota_during_wait_prevents_paid_detail():
+    import pytest
+    client = FakeRapid()
+    with (patch.object(osnap, "require_archive_capacity", side_effect=RuntimeError("low")),
+          patch.object(osnap, "put_new") as put, pytest.raises(RuntimeError, match="low")):
+        serve(NOW, [(NOW, ("1",))], client, "test", "private", clock=lambda: NOW, sleep=lambda _: None)
+    assert client.request_count == 0
+    put.assert_not_called()

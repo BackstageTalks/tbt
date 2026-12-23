@@ -47,13 +47,25 @@ def _run_line(message, job="pipeline"):
     return f"{job}\tstep\t2026-12-10T03:00:00Z {message}"
 
 
+def test_prepared_target_is_not_served_day():
+    day = "2026-12-21"
+    data = dict(target_offer_day=day, betting_day="2026-12-20", status="verified",
+                stale=False, visible_counts={"top_daily_picks": 1})
+    def findings():
+        line = _run_line("BLINQ_SERVING_READBACK " + json.dumps(data), "deploy")
+        return health.morning_findings(line, [], day)
+    assert any("Chýba potvrdenie" in e for e in findings())
+    data.update(betting_day=day, visible_counts=dict(top_daily_picks=0, value_picks=0, prime_picks=3))
+    assert any("TOP 0 a VALUE 0" in e for e in findings())
+
+
 def test_recovery_readback_uses_same_parent_and_keeps_refresh_diagnostics():
     runs = [
         {"databaseId": 2, "displayTitle": "BlinQ morning refresh 10", "status": "completed"},
         {"databaseId": 1, "displayTitle": "BlinQ morning refresh 10", "status": "completed"},
         {"databaseId": 0, "displayTitle": "BlinQ morning refresh 9", "status": "completed"},
     ]
-    offer = {"target_offer_day": "2026-12-10", "status": "verified",
+    offer = {"betting_day": "2026-12-10", "target_offer_day": "2026-12-10", "status": "verified",
              "stale": False, "visible_counts": {"top_daily_picks": 4}}
     logs = {
         1: "\n".join([_run_line("  MODE: refresh"),
@@ -161,3 +173,34 @@ def test_invalid_label_response_does_not_trigger_writes(tmp_path, monkeypatch):
         monkeypatch.setenv(name, str(tmp_path))
     with pytest.raises(json.JSONDecodeError):
         health.main()
+
+
+def test_sg_readback_counts_market_clocks_not_base_cards(monkeypatch, capsys):
+    from datetime import datetime
+    now = datetime.fromisoformat("2026-12-21T06:00:00+00:00")
+    card = {"frozen_at": "2026-12-19T10:00:00Z", "scheduled_at": "2026-12-20T14:00:00Z",
+            "sg_shadow": {"sets": {"market": "sets", "frozen_at": "2026-12-19T23:10:00Z"},
+                          "games": {"market": "games", "frozen_at": "2026-12-20T14:00:00Z"}}}
+    cards = {"private": card, "basic": {"frozen_at": "2026-12-20T11:00:00Z"}}
+    monkeypatch.setattr(health, "_url", lambda kind: "private")
+    monkeypatch.setattr(health, "read_blob", lambda url: (cards, "etag"))
+    assert not health.shadow_findings(now)
+    output = capsys.readouterr().out
+    assert "private" not in output
+    daily = json.loads(output.removeprefix("BLINQ_SG_READBACK "))["daily"]
+    assert daily["2026-12-20"] == {"sets": 1, "games": 0}
+    assert daily["2026-12-19"] == {"sets": 0, "games": 0}
+    assert len(daily) == 7 and "2026-12-21" not in daily
+
+
+def test_sg_readback_distinguishes_unavailable_and_zero(monkeypatch, capsys):
+    from datetime import datetime
+    now = datetime.fromisoformat("2026-12-21T06:00:00+00:00")
+    monkeypatch.setattr(health, "_url", lambda kind: "private")
+    for result in [({}, None), ({"x": {"sg_shadow": {"sets": {}}}}, "etag")]:
+        monkeypatch.setattr(health, "read_blob", lambda url: result)
+        assert health.shadow_findings(now) == {"SG shadow sa nepodarilo načítať"}
+        assert capsys.readouterr().out.strip() == 'BLINQ_SG_READBACK {"status":"unavailable"}'
+    monkeypatch.setattr(health, "read_blob", lambda url: ({}, "etag"))
+    assert health.shadow_findings(now)
+    assert '"sets": 0, "games": 0' in capsys.readouterr().out

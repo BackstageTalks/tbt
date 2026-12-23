@@ -1,0 +1,177 @@
+"""PulseScore tennis results (kept 30 days by the provider) and foreign prices: bounded private collector.
+
+Reads with the paid key PULSE_PRO, one call a minute per bookmaker, and stores the unchanged rows in tbt-data.
+The log is public, so it shows only counts and field names. No CDB write, no model input, no publication.
+"""
+from collections import Counter
+from datetime import datetime, timezone
+import argparse
+import gzip
+import json
+import os
+import re
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from pulse_sk_offer import GAP, KEY, MONTH_PLAN, _clock, repeatable, usage
+
+# Bookmaker: API prefix. An unknown prefix answers 404 and the bookmaker is dropped after one call.
+# Niké, Tipsport and Fortuna stay out: the offer and TTBT need their one call a minute.
+BOOKS = {"bet365": "v3/bet365", "onexbet": "onexbet", "betclic": "betclic",
+         "betathome": "betathome", "tipwin-de": "tipwin-de", "mozzart": "mozzart", "ps3838": "ps3838",
+         "betfair-sb": "betfair-sb"}
+FEEDS = {"results": "results?sport=tennis&", "events": "tennis/events?"}
+MONTH_CAP = 8_000   # of the 30,000 shared with the Slovak offer and TTBT
+MAX_PAGES = 300     # per bookmaker and run: about five hours at one call a minute
+CHUNK = 10          # pages in one private file
+DEADLINE = 320 * 60  # seconds; the job ends at 355 minutes and the last pages must still be saved
+
+
+def fetch(book, feed, page, key):
+    request = Request(f"https://api.pulsescore.net/api/{BOOKS[book]}/{FEEDS[feed]}limit=30&page={page}",
+                      headers={"X-Secret": key, "Accept-Encoding": "gzip", "User-Agent": "BlinQ/1.0",
+                               "Accept": "application/json"})
+    with urlopen(request, timeout=40) as response:
+        raw = response.read()
+    return json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)
+
+
+def rows_of(payload, feed):
+    rows = payload.get(feed) if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Invalid PulseScore page")
+    return rows
+
+
+def fields(row, prefix="", depth=0):
+    """Field paths of one row without markets. Keys that are not plain words (ids, names) stay out of the log."""
+    found = set()
+    for name, value in row.items():
+        if name == "markets" or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,39}", str(name)) or value in (None, "", [], {}):
+            continue
+        path = prefix + name
+        found.add(path)
+        if isinstance(value, dict) and depth < 3:
+            found |= fields(value, path + ".", depth + 1)
+    return found
+
+
+def summary(rows):
+    starts = sorted(start for row in rows if (start := _clock(row.get("startTime"))))
+    names = Counter(path for row in rows for path in fields(row))
+    markets = Counter(str(market.get("canonicalMarket")) for row in rows for market in row.get("markets") or []
+                      if isinstance(market, dict))
+    return {"rows": len(rows), "unique": len({str(row.get("eventId")) for row in rows}),
+            "itf": sum("ITF" in f"{row.get('league')} {row.get('country')}".upper() for row in rows),
+            "from": starts[0].isoformat() if starts else None, "to": starts[-1].isoformat() if starts else None,
+            "fields": dict(names.most_common(120)), "markets": dict(markets.most_common(40))}
+
+
+def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep, key=None,
+            tick=time.monotonic, clock=None):
+    """`other` = calls the offer collector already took from the same paid plan this month."""
+    get = get or fetch
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    began = tick()
+    key = (os.environ.get(KEY, "") if key is None else key).strip()
+    if not key:
+        raise ValueError(f"No {KEY} credential configured")
+    unknown = set(books) - set(BOOKS)
+    if unknown or not books or feed not in FEEDS or not 1 <= pages <= MAX_PAGES:
+        raise ValueError(f"Invalid request {sorted(unknown)} {feed} {pages}")
+    month = now.astimezone(timezone.utc).strftime("%Y-%m")
+    before = int((state.data.get("usage") or {}).get(month, 0))
+    cap = min(MONTH_CAP - before, MONTH_PLAN - other - before, 2 * pages * len(books))
+    if cap <= 0:
+        return {"status": "month_cap", "calls": 0, "used_this_month": before, "books": {}}
+
+    def charge(calls):
+        state.data["usage"] = {month: before + calls}
+        state.save()
+
+    charge(cap)  # a crash leaves the whole reservation charged
+    calls, last = 0, {}
+    rows, chunk = {book: [] for book in books}, {book: [] for book in books}
+    status, totals, saved = dict.fromkeys(books, "ok"), {}, Counter()
+
+    def flush(book):
+        if chunk[book]:
+            state.archive(f"pulse-{feed}/{now:%Y-%m-%d-%H%M%S}-{book}-{saved[book]:03d}",
+                          {"schema": 1, "book": book, "feed": feed, "captured_at": now.isoformat(), "pages": chunk[book]})
+            saved[book] += 1
+            chunk[book] = []
+
+    def read(book, page):
+        nonlocal calls
+        for _ in (0, 1):
+            if calls >= cap:
+                status[book] = "run_cap"
+                return None
+            if book in last and (wait := GAP - (tick() - last[book])) > 0:
+                pause(wait)
+            if tick() - began > DEADLINE or clock().astimezone(timezone.utc).strftime("%Y-%m") != month:
+                status[book] = "time_cap"
+                return None
+            calls += 1
+            last[book] = tick()
+            try:
+                payload = get(book, feed, page, key)
+                rows_of(payload, feed)
+                status[book] = "ok"
+                return payload
+            except (URLError, OSError, ValueError, KeyError, TypeError) as error:
+                status[book] = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
+                if isinstance(error, HTTPError):
+                    error.close()
+                if not repeatable(error):
+                    return None
+        return None
+
+    waiting = list(books)
+    for page in range(1, pages + 1):  # one pause serves every bookmaker
+        for book in list(waiting):
+            payload = read(book, page)
+            if payload is None:
+                waiting.remove(book)
+                continue
+            found = rows_of(payload, feed)
+            rows[book] += found
+            totals[book] = payload.get("total")
+            chunk[book].append({"page": page, "received_at": datetime.now(timezone.utc).isoformat(), "rows": found})
+            if len(chunk[book]) >= CHUNK:
+                flush(book)
+            if not found or not payload.get("hasNextPage"):
+                waiting.remove(book)
+            elif page == pages:
+                status[book] = "page_cap"
+                waiting.remove(book)
+        if not waiting:
+            break
+    for book in books:
+        flush(book)
+    charge(calls)
+    return {"status": "ok" if any(rows.values()) else "unavailable", "feed": feed, "calls": calls,
+            "used_this_month": before + calls,
+            "books": {book: {"status": status[book], "provider_total": totals.get(book), "files": saved[book],
+                             **summary(rows[book])} for book in books}}
+
+
+def main():
+    from tennis_state import State
+    args = argparse.ArgumentParser()
+    args.add_argument("--books", default=",".join(BOOKS))
+    args.add_argument("--feed", choices=sorted(FEEDS), default="results")
+    args.add_argument("--pages", type=int, default=1)
+    args = args.parse_args()
+    books = list(dict.fromkeys(book.strip() for book in args.books.split(",") if book.strip()))
+    now = datetime.now(timezone.utc)
+    other = usage(State("pulse-sk").data, now.strftime("%Y-%m"))
+    result = collect(State("pulse-results"), now, books, args.feed, args.pages, other=other)
+    print(json.dumps(result, ensure_ascii=False, indent=1))  # counts and field names only
+    if result["status"] == "unavailable":
+        raise SystemExit("No bookmaker could be read")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,4 +1,4 @@
-"""Nightly TennisRaptor + API.SH (Tennis Abstract) collection on GitHub Actions.
+"""Nightly API.SH (Tennis Abstract) collection on GitHub Actions.
 
 Read-only towards the CDB. Every response is archived in private tbt-data and never
 requested twice. Requests are written to the state before they are sent, so one with
@@ -16,32 +16,21 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from tennis_state import State, missed
+from tennis_state import State
 
 TZ = ZoneInfo("Europe/Bratislava")
 SLOTS = ("main", "B", "BT", "D", "K", "L", "M")
 DAILY, MONTHLY, CHUNK = 30, 960, 10  # 1 000/month per account, spread over the month
-RAPTOR = "tennisraptor-data-api.p.rapidapi.com"
 ABSTRACT = "https://api.api.sh/tennisabstract/v1/"
-# One account = one purpose.
-SEGMENTS = {"main": ("atp", "challenger", "Challenger/WTA125"), "B": ("wta", "challenger", "Challenger/WTA125"),
-            "D": ("atp", "itf", "ITF"), "K": ("wta", "itf", "ITF")}
-LISTS = {"BT": "/predictions", "L": "/tournaments", "M": "/rankings"}
-FIELDS = ("aces", "double_faults")
 REFUSED = (401, 402, 403, 429)
-SINCE = 2024  # Raptor has match stats from 2024
 
 
 class Stop(Exception):
     """Account refused or exhausted: no further calls on it."""
 
 
-class UnknownQuota(Exception):
-    """Sent, but the provider did not say how much is left."""
-
-
-def secret(provider, slot):
-    return {"raptor": "RAPIDAPI_KEY", "ash": "ASH"}[provider] + ("" if slot == "main" else "_" + slot)
+def secret(slot):
+    return "ASH" + ("" if slot == "main" else "_" + slot)
 
 
 def accounts(text):
@@ -59,54 +48,18 @@ def full(name):
 
 # ---- transport ---------------------------------------------------------------
 
-class OwnQuota:
-    """Free TennisRaptor plan: limited by its own header and our ledger, not the paid TennisAPI budget."""
-
-    def __call__(self, *a, **k):
-        return None
-
-    def close(self):
-        return None
-
-
-def raptor_get(slot, path, params, clients={}):
-    from tbt.providers.budget import RequestBudgetExceeded
-    from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp
-    from tbt.providers.quota_sample import observe
-    name = secret("raptor", slot)
-    if slot not in clients:
-        http = GuardedRapidApiHttp(os.environ[name], RAPTOR, timeout=60.0, provider_reserve=5, budget=OwnQuota())
-        http.status = None
-
-        def seen(res):
-            http.status = res.status_code
-            observe("raptor:" + name, res)
-        http.client.event_hooks["response"].append(seen)
-        clients[slot] = http
-    http = clients[slot]
-    http.status, before = None, http.attempts
-    try:
-        return http.get("https://" + RAPTOR + path, params=params)
-    except RequestBudgetExceeded:
-        if http.status in REFUSED:
-            raise Stop(f"HTTP_{http.status}") from None
-        if http.attempts == before:
-            raise Stop("quota_reserve") from None  # blocked before sending
-        raise UnknownQuota from None
-
-
 def ash_get(slot, path, params):
     from tbt.providers.quota_sample import observe
-    name = secret("ash", slot)
+    name = secret(slot)
     res = httpx.get(ABSTRACT + path, params={**params, "raw": 0}, timeout=60, follow_redirects=False,
                     headers={"x-api-key": os.environ[name].strip(), "Accept": "application/json"})
     observe(name, res)
     return res
 
 
-def http_get(provider, slot, path, params):
+def http_get(slot, path, params):
     """One attempt: (payload or None, status). Stop = refused; httpx errors = unknown outcome."""
-    res = raptor_get(slot, path, params) if provider == "raptor" else ash_get(slot, path, params)
+    res = ash_get(slot, path, params)
     if res.status_code in REFUSED:
         raise Stop(f"HTTP_{res.status_code}")
     if not 200 <= res.status_code < 300:
@@ -123,10 +76,10 @@ def http_get(provider, slot, path, params):
 class Account:
     """Reserve, send, archive. `requests` are (id, path, params, handler)."""
 
-    def __init__(self, state, provider, slot, cap, get, clock, stamp, pause=1.1):
-        self.state, self.provider, self.slot, self.cap = state, provider, slot, cap
+    def __init__(self, state, slot, cap, get, clock, stamp, pause=1.1):
+        self.state, self.slot, self.cap = state, slot, cap
         self.get, self.clock, self.stamp, self.pause = get, clock, stamp, pause
-        self.name = provider + ":" + slot
+        self.name = "ash:" + slot
         self.seen = state.data.setdefault("seen", {}).setdefault(self.name, {})
         self.c, self.stop, self.part, self.down = Counter(), None, 0, 0
         self.later = set()  # HTTP 5xx in this run: not before another day
@@ -156,15 +109,10 @@ class Account:
             self.c["calls"] += 1
             sent += 1
             try:
-                data, status = self.get(self.provider, self.slot, path, params)
+                data, status = self.get(self.slot, path, params)
             except Stop as exc:
                 self.stop = str(exc)
                 del self.seen[rid]  # refused, nothing was delivered
-                if self.stop == "quota_reserve":
-                    self.c["calls"] -= 1
-                continue
-            except UnknownQuota:
-                self.stop = "quota_unknown"
                 continue
             except httpx.HTTPError:
                 self.c["unknown_outcome"] += 1
@@ -197,221 +145,23 @@ class Account:
                 self.c["bad_shape"] += 1  # archived, only not counted
         if pages:
             self.part += 1
-            self.state.archive(f"pages/{self.stamp}-{self.provider}-{self.slot}-{self.part:02d}",
+            self.state.archive(f"pages/{self.stamp}-ash-{self.slot}-{self.part:02d}",
                                {"schema": 1, "account": self.name, "day": day, "responses": pages})
         self.state.save()  # pages are safe before the cursor moves on
         return sent
 
     def report(self):
         c = self.c
-        bad = self.stop in ("HTTP_401", "HTTP_403", "network", "provider_errors", "quota_unknown")
-        quota = self.stop in ("HTTP_429", "quota_reserve") or (not self.cap and not bad)
+        bad = self.stop in ("HTTP_401", "HTTP_403", "network", "provider_errors")
+        quota = self.stop == "HTTP_429" or (not self.cap and not bad)
         return dict(c, outcome="refused" if self.stop == "HTTP_402" else "cooldown" if self.stop == "payment_cooldown" else "failure" if bad else "data" if c["usable"] else "unavailable" if self.down else "quota" if quota else "no_new_data",
                     stop=self.stop, calls=c["calls"], usable=c["usable"], candidates=c["candidates"],
                     candidates_per_call=round(c["candidates"] / c["calls"], 2) if c["calls"] else None)
 
 
-# ---- TennisRaptor ------------------------------------------------------------
-
-def gaps(row):
-    return [f"p{i}_{f}" for i in (1, 2) for f in FIELDS if row["st"].get(f"p{i}_{f}") is None]
-
-
-def index_of(rows):
-    out = defaultdict(list)
-    for r in rows:
-        a, b = (full(n) for _, n in r["p"])
-        if a and b and a != b:
-            out[(r["tour"], *sorted((a, b)))].append(r)
-    return out
-
-
-def pair(item, tour, group, index):
-    """Unique CDB match by full names, date, winner and games. (row, winner's side) or None."""
-    from matchstat_draws_pair import games
-    w, l = (full((item.get(k) or {}).get("name")) for k in ("winner", "loser"))
-    score = str(item.get("score") or "")
-    try:
-        day = dt.date.fromisoformat(str(item.get("date"))[:10])
-    except ValueError:
-        return None
-    if not w or not l or w == l or not score or re.search("[a-zA-Z]", score):
-        return None
-    total, hits = games(score.replace(",", " ")), []
-    for r in index.get((tour, *sorted((w, l))), ()):
-        side = 1 if full(r["p"][0][1]) == w else 2
-        have = [r["st"].get(f"p{s}_games_won") for s in (side, 3 - side)]
-        # The source may carry the tournament start date, hence the asymmetric window.
-        if (r["group"] == group and -3 <= (r["day"] - day).days <= 16 and r["p"][side - 1][0] == r["winner"]
-                and None not in have and list(map(int, have)) == total):
-            hits.append((r, side))
-    return hits[0] if len(hits) == 1 else None
-
-
-def months(today):
-    y, m = today.year, today.month
-    while y >= SINCE:
-        first = dt.date(y, m, 1)
-        nxt = dt.date(y + m // 12, m % 12 + 1, 1)
-        yield first, min(today, nxt - dt.timedelta(days=1))
-        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
-
-
-def raptor_matches(acc, rows, today):
-    tour, level, group = SEGMENTS[acc.slot]
-    mine = [r for r in rows if r["tour"] == tour and r["group"] == group and gaps(r)]
-    by_id, index = {str(r["id"]): r for r in mine}, index_of(r for r in rows if r["tour"] == tour)
-    work = acc.state.data.setdefault("raptor", {}).setdefault(acc.slot, {"queue": {}, "windows": {}})
-    # 18 Dec 2026: the first run closed months after a 503. Reopen them.
-    failed = {k.split("/")[1] for k, v in acc.seen.items() if k.startswith("matches/") and v.startswith("HTTP_5")}
-    for rid in [k for k, v in acc.seen.items() if v.startswith("HTTP_5")]:
-        del acc.seen[rid]
-    for month in failed:
-        work["windows"].pop(month, None)
-    if not work["queue"] and work.get("listed", 0) >= 1000 and not work.get("with_stats"):
-        # This level carries no statistics at the source: one page a week to notice a change.
-        if (today - dt.date.fromisoformat(work.get("probed", "2026-01-01"))).days < 7:
-            acc.c["source_has_no_stats"] = 1
-            return
-        work["probed"] = today.isoformat()
-        acc.cap = min(acc.cap, 1)
-
-    def details():
-        while acc.room:
-            batch, taken = [], {}
-            ready = [(mid, v) for mid, v in work["queue"].items() if f"stats/{mid}" not in acc.later]
-            if not ready:
-                break
-            for mid, (cdb, side) in ready[:min(acc.room, CHUNK)]:
-                item = work["queue"].pop(mid)
-                row = by_id.get(cdb)
-                if not row:
-                    acc.c["already_filled"] += 1
-                    continue
-
-                def handle(data, mid=mid, row=row, side=side):
-                    stats = data.get("data")
-                    if not isinstance(stats, dict) or str(stats.get("match_id")) != mid:
-                        acc.c["wrong_or_empty_stats"] += 1
-                        return
-                    new = 0
-                    for who, s in (("winner", side), ("loser", 3 - side)):
-                        for f in FIELDS:
-                            v = (stats.get(who) or {}).get(f)
-                            new += type(v) is int and v >= 0 and row["st"].get(f"p{s}_{f}") is None
-                    acc.c["usable"] += bool(new)
-                    acc.c["candidates"] += new
-                taken[mid] = item
-                batch.append((f"stats/{mid}", f"/matches/{mid}/stats", {}, handle))
-            # Keep in the saved queue until answered; a sent one is blocked by `seen` anyway.
-            work["queue"].update(taken)
-            acc.send(batch)
-            for mid in taken:
-                if f"stats/{mid}" in acc.seen:
-                    work["queue"].pop(mid, None)
-            if acc.stop:
-                break
-
-    details()
-    for first, last in months(today):
-        if not acc.room:
-            break
-        key = first.isoformat()[:7]
-        win = work["windows"].get(key) or {}
-        recent = (today - last).days < 20
-        wait = 3 if recent else 30 if win.get("incomplete") else 10**6
-        if win.get("done") and (today - dt.date.fromisoformat(win["done"])).days < wait:
-            continue
-        if not any(first <= r["day"] <= last + dt.timedelta(days=16) for r in mine):
-            continue  # nothing to fill there, do not spend a call
-        if win.get("done") or win.get("to") is None:
-            win = {"start": today.isoformat(), "to": last.isoformat(), "cursor": None}
-        while acc.room:
-            params = {"circuit": tour, "level": level, "from": first.isoformat(), "to": win["to"], "limit": 100}
-            if win["cursor"]:
-                params["cursor"] = win["cursor"]
-            rid = f"matches/{key}/{win['start']}/{win['cursor'] or ''}"
-            if rid in acc.seen:  # unanswered page: never resent, the month is listed afresh later
-                win = {"done": today.isoformat(), "incomplete": True}
-                work["windows"][key] = win
-                break
-
-            def handle(data):
-                nonlocal win
-                listed = data.get("data")
-                if not isinstance(listed, list):
-                    acc.c["bad_list"] += 1
-                    win = {"done": today.isoformat(), "incomplete": True}
-                    return
-                acc.c["listed"] += len(listed)
-                work["listed"] = work.get("listed", 0) + len(listed)
-                work["with_stats"] = work.get("with_stats", 0) + sum(
-                    isinstance(x, dict) and x.get("has_stats") is True for x in listed)
-                for item in listed:
-                    if not isinstance(item, dict) or type(item.get("id")) is not int or item.get("has_stats") is not True:
-                        continue
-                    hit = pair(item, tour, group, index)
-                    if hit and gaps(hit[0]) and f"stats/{item['id']}" not in acc.seen:
-                        work["queue"][str(item["id"])] = [str(hit[0]["id"]), hit[1]]
-                        acc.c["matched_gaps"] += 1
-                nxt = (data.get("meta") or {}).get("next_cursor")
-                win = ({**win, "cursor": nxt} if nxt and listed and nxt != win["cursor"]
-                       else {"done": today.isoformat()})
-                work["windows"][key] = win
-            pages = acc.c["listed"]
-            if not acc.send([(rid, "/matches", params, handle)]) or acc.stop or acc.c["listed"] == pages:
-                work["windows"][key] = win
-                break
-            if work["listed"] >= 1000 and not work["with_stats"]:
-                work["probed"] = today.isoformat()
-                return
-            details()
-            if win.get("done"):
-                break
-
-
-def raptor_lists(acc, today):
-    """Reference lists: refreshed weekly, following next_cursor over several nights."""
-    path = LISTS[acc.slot]
-    for circuit in ("atp", "wta") if acc.slot == "M" else (None,):
-        raptor_list(acc, today, path, circuit)
-
-
-def raptor_list(acc, today, path, circuit):
-    work = acc.state.data.setdefault("raptor", {}).setdefault(acc.slot + (":" + circuit if circuit else ""), {})
-    for rid in [k for k, v in acc.seen.items() if v.startswith("HTTP_5")]:
-        del acc.seen[rid]
-        work.clear()
-    if work.get("done") and (today - dt.date.fromisoformat(work["done"])).days < 7:
-        return
-    if work.get("done") or not work.get("start"):
-        work.clear()
-        work.update(start=today.isoformat(), cursor=None)
-    while acc.room:
-        rid = f"{path}/{circuit + '/' if circuit else ''}{work['start']}/{work['cursor'] or ''}"
-        if rid in acc.seen:
-            work["done"] = today.isoformat()
-            break
-        got = []
-
-        def handle(data):
-            got.append(1)
-            rows = data.get("data")
-            acc.c["usable"] += len(rows) if isinstance(rows, list) else 0
-            nxt = (data.get("meta") or {}).get("next_cursor")
-            if nxt and rows and nxt != work["cursor"]:
-                work["cursor"] = nxt
-            else:
-                work["done"] = today.isoformat()
-        params = {"limit": 100, **({"circuit": circuit} if circuit else {}),
-                  **({"cursor": work["cursor"]} if work["cursor"] else {})}
-        if not acc.send([(rid, path, params, handle)]) or acc.stop or work.get("done") or not got:
-            break
-
-
 # ---- API.SH ------------------------------------------------------------------
 
-def strict_history(payload, pid, index, evidence, conflicts, counts):
+def strict_history(payload, pid, index, evidence, conflicts, counts, *, observe=None):
     """Audit per match. A conflicting duplicate vetoes the entire match."""
     from apish_cdb_pilot import derive
     player = full((payload.get("player") or {}).get("name"))
@@ -424,6 +174,7 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
         me, them = m.get("stats"), m.get("opponent_stats")
         mine = derive(me, them)
         if not mine:
+            counts["invalid_counts"] += 1
             continue
         try:
             day = dt.date.fromisoformat(str(m.get("date"))[:10])
@@ -431,6 +182,7 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
             continue
         tokens = str(m.get("score") or "").split()
         if not 2 <= len(tokens) <= 5 or not all(re.fullmatch(r"[0-7]-[0-7](?:\(\d+\))?", t) for t in tokens):
+            counts["score_format"] += 1
             continue
         sets = [(int(t[0]), int(t[2])) for t in tokens]
         if any(sorted(pair) not in ([0,6],[1,6],[2,6],[3,6],[4,6],[5,7],[6,7]) for pair in sets):
@@ -442,6 +194,7 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
         if not opponent or player == opponent:
             continue
         hits = []
+        oriented = False
         for r in index.get(pid, ()):
             if not -3 <= (r["day"] - day).days <= 16:
                 continue
@@ -452,16 +205,20 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
             st = r["st"]
             if r["p"][0][0] == r["p"][1][0] or r["winner"] != r["p"][w-1][0]:
                 continue
+            oriented = True
             if st.get("total_sets") != len(sets):
                 continue
             if all(st.get(f"p{j}_set{n}_games") == games for n,pair in enumerate(sets,1)
                    for j,games in zip((w,3-w),pair)):
                 hits.append((r,i))
         if len(hits) != 1:
+            counts["ambiguous" if hits else "score_mismatch" if oriented else "identity_or_window"] += 1
             continue
         r,i = hits[0]
         mid, st = r["id"], r["st"]
         values = {f"p{j}_{k}": v for j,d in ((i,mine),(3-i,derive(them,me))) for k,v in d.items()}
+        if observe is not None:
+            observe(mid, values, (me, them) if i == 1 else (them, me))
         if mid in evidence:
             counts["duplicate"] += 1
             if evidence[mid][0] != values:
@@ -474,14 +231,17 @@ def strict_history(payload, pid, index, evidence, conflicts, counts):
 
 
 def ash_history(acc, rows, tour):
-    """Match history for the players with most CDB gaps, 500 per page."""
-    from apish_cdb_pilot import choose
+    """Re-rank open main-tour pages after each reserved chunk."""
+    from apish_priority import Planner
     rows = [r for r in rows if r["tour"] == tour]
     index, evidence, conflicts = defaultdict(list), {}, set()
     for r in rows:
         for pid, _ in r["p"]:
             index[pid].append(r)
     more = acc.state.data.setdefault("ash_next", {}).setdefault(acc.slot, {})
+
+    cursors = acc.state.data.setdefault("ash_page_yield", {}).setdefault(acc.slot, {})
+    planner = Planner(rows, cursors)
 
     def request(pid, name, offset):
         params = {"player": name, "tour": tour, "limit": 500, **({"offset": offset} if offset else {}),
@@ -495,7 +255,16 @@ def ash_history(acc, rows, tour):
             if not full(name) or full(name) != full((data.get("player") or {}).get("name")):
                 acc.c["wrong_player"] += 1
                 return
-            strict_history(data, pid, index, evidence, conflicts, acc.c)
+            matched = set()
+
+            def record(mid, values, raw):
+                matched.add(mid)
+                planner.record(mid, values, raw)
+
+            strict_history(data, pid, index, evidence, conflicts, acc.c, observe=record)
+            kind = "continuation" if offset else "first"
+            acc.c[kind + "_pages"] += 1
+            acc.c[kind + "_target_matches"] += planner.observe(pid, data, matched)
             acc.c["usable"] = len(evidence) - len(conflicts)
             acc.c["candidates"] = sum(n for mid, (_,n) in evidence.items() if mid not in conflicts)
             acc.c["conflicts"] = len(conflicts)
@@ -504,12 +273,16 @@ def ash_history(acc, rows, tour):
                 more[pid] = [name, nxt]
         return f"history/{tour}/{pid}/{offset}", "matches", params, handle
 
-    queue = [(pid, name, 0) for pid, name, _ in choose(rows, 4000)]
     while acc.room:
-        batch = [request(pid, *rest) for pid, rest in more.items()] + [request(*q) for q in queue]
-        batch = [r for r in batch if acc.open(r[0])]
-        if not batch or not acc.send(batch):
+        candidates = []
+        for pid, name in planner.names.items():
+            name, offset = more.get(pid, (name, 0))
+            if acc.open(f"history/{tour}/{pid}/{offset}"):
+                candidates.append((pid, name, offset))
+        chosen = planner.pick(candidates, min(CHUNK, acc.room))
+        if not chosen or not acc.send([request(*q) for q in chosen]):
             break
+    planner.report(acc.c)
 
 
 def ash_profiles(acc, rows, have):
@@ -554,8 +327,7 @@ def ash(acc, rows, today, have):
 
 # ---- entry point -------------------------------------------------------------
 
-MANUAL = {f"{p}:{s}": (p, s) for p in ("raptor", "ash") for s in SLOTS
-          if p != "ash" or s not in ("K", "L")}
+MANUAL = {f"ash:{s}": s for s in SLOTS if s not in ("K", "L")}
 
 
 def manual_room(state, name, day):
@@ -569,15 +341,17 @@ def manual_room(state, name, day):
     return max(0, min(DAILY - state.spent(name, day, days=1), MONTHLY - state.spent(name, day)))
 
 
-def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
-        ash_accounts=SLOTS, have=(), manual=None):
+def run(state, rows, chosen=SLOTS, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
+        have=(), manual=None, max_requests=None):
+    if max_requests is not None and (manual is None or not 1 <= max_requests <= DAILY):
+        raise ValueError(f"max_requests requires a manual account and a value from 1 to {DAILY}")
     start = clock()
     today = start.astimezone(TZ).date()
-    day, plan = today.isoformat(), [("raptor", s) for s in chosen] + [("ash", s) for s in ash_accounts]
-    caps = {f"{p}:{s}": max(0, min(DAILY, MONTHLY - state.spent(f"{p}:{s}", day))) for p, s in plan}
+    day, plan = today.isoformat(), list(chosen)
+    caps = {f"ash:{s}": max(0, min(DAILY, MONTHLY - state.spent(f"ash:{s}", day))) for s in plan}
     if manual is not None:
         plan = [MANUAL[manual]]
-        caps = {manual: manual_room(state, manual, day)}
+        caps = {manual: min(manual_room(state, manual, day), max_requests or DAILY)}
         if not caps[manual]:
             return {"status": "already_claimed_or_blocked", "account": manual, "calls": 0}
         # Separate from the nightly day claim so the other accounts stay eligible.
@@ -589,12 +363,12 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
         state.save()
     else:
         claimed = state.data.get("manual", {}).get(day, {})
-        plan = [(p, s) for p, s in plan if f"{p}:{s}" not in claimed]
+        plan = [s for s in plan if f"ash:{s}" not in claimed]
         if not state.claim(day, run_id, {k: v for k, v in caps.items() if k not in claimed}):
             return {"status": "already_claimed"}
     report = {}
-    for provider, slot in plan:
-        acc = Account(state, provider, slot, caps[f"{provider}:{slot}"], get, clock, f"{day}-{run_id}", pause)
+    for slot in plan:
+        acc = Account(state, slot, caps[f"ash:{slot}"], get, clock, f"{day}-{run_id}", pause)
         # Do not repeat yesterday's payment refusal on each daily schedule.
         refused = max((key for key, entry in state.data.get("days", {}).items()
                        if key < day and entry.get("report", {}).get(acc.name, {}).get("stop") == "HTTP_402"),
@@ -605,12 +379,8 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
             refused = max(manual_refusals + ([refused] if refused else []), default=None)
             if refused and (today - dt.date.fromisoformat(refused)).days < 7:
                 acc.stop = "payment_cooldown"
-            elif provider == "ash":
-                ash(acc, rows, today, have)
-            elif slot in SEGMENTS:
-                raptor_matches(acc, rows, today)
             else:
-                raptor_lists(acc, today)
+                ash(acc, rows, today, have)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             acc.stop = "provider_errors"
             acc.c["error_" + type(exc).__name__] += 1
@@ -629,45 +399,46 @@ def run(state, rows, chosen, get=http_get, clock=lambda: dt.datetime.now(TZ), ru
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--manual", choices=sorted(MANUAL))
+    p.add_argument("--max-requests", type=int, help=f"Manual attempt ceiling (1–{DAILY})")
     p.add_argument("--history", type=Path)
-    p.add_argument("--accounts", default=",".join(SLOTS))
     p.add_argument("--ash-accounts", default=",".join(SLOTS))
     p.add_argument("--check", action="store_true", help="verify everything, no provider call and no state write")
     a = p.parse_args()
+    if a.max_requests is not None and (not a.manual or not 1 <= a.max_requests <= DAILY):
+        p.error(f"--max-requests requires --manual and an integer from 1 to {DAILY}")
     now = dt.datetime.now(TZ)
-    chosen, ash_chosen = accounts(a.accounts), accounts(a.ash_accounts)
+    chosen = accounts(a.ash_accounts)
     if a.manual:
-        provider, slot = MANUAL[a.manual]
-        chosen, ash_chosen = ([slot], []) if provider == "raptor" else ([], [slot])
-    names = [secret("raptor", s) for s in chosen] + [secret("ash", s) for s in ash_chosen]
+        chosen = [MANUAL[a.manual]]
+    names = [secret(s) for s in chosen]
     absent = [n for n in names if not os.environ.get(n, "").strip()]
     if absent:
         raise SystemExit("missing secrets: " + ", ".join(absent))
     if len({os.environ[n].strip() for n in names}) != len(names):
         raise SystemExit("two accounts share one key")
     from apish_cdb_pilot import load
-    rows = load(a.history, 2015)
+    rows = load(a.history, 2015, totals=True, rounds=True)
     if not rows:
         raise SystemExit("no CDB rows")
     state = State("nightly")
     if a.check:
         today = now.date()
-        info = {"manual": a.manual, "remaining": manual_room(state, a.manual, today.isoformat())} if a.manual else {}
+        info = {}
+        if a.manual:
+            remaining = manual_room(state, a.manual, today.isoformat())
+            info = {"manual": a.manual, "remaining": remaining,
+                    "max_requests": min(remaining, a.max_requests or DAILY)}
         print(json.dumps({**info, "check": "ok", "cdb_rows": len(rows), "accounts": len(names), "provider_calls": 0,
-                          "claimed_today": today.isoformat() in state.data.get("days", {}),
-                          "gaps": {s: sum(r["tour"] == t and r["group"] == g and r["day"].year >= SINCE and bool(gaps(r))
-                                          for r in rows) for s, (t, _, g) in SEGMENTS.items()}}, indent=1))
+                          "claimed_today": today.isoformat() in state.data.get("days", {})}, indent=1))
         return
     have = ()
-    if "D" in ash_chosen:
+    if "D" in chosen:
         from apish_player_profiles import archived
         have = archived()
-    result = run(state, rows, chosen, ash_accounts=ash_chosen, have=have, manual=a.manual, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
-    print(json.dumps(result, indent=1, sort_keys=True))
+    result = run(state, rows, chosen, have=have, manual=a.manual, max_requests=a.max_requests, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
+    print(json.dumps(result, indent=1, sort_keys=True), flush=True)
     if result["status"] == "failed":
         raise SystemExit("nightly collection: " + result["status"])
-    if not a.manual and missed(State("tda"), now.date().isoformat()):
-        raise SystemExit("ALERT: TDA audit has no finished report since yesterday")
 
 
 if __name__ == "__main__":

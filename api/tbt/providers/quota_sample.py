@@ -5,17 +5,13 @@ import time
 from pathlib import Path
 
 HOSTS = {"tennisapi1.p.rapidapi.com": "pro",
-         "tennis-api-atp-wta-itf.p.rapidapi.com": "matchstat",
-         "allsportsapi2.p.rapidapi.com": "allsports",
-         "tennis-live-api.p.rapidapi.com": "live",
-         "tennis-predictions-api.p.rapidapi.com": "predictions"}
+         "tennis-api-atp-wta-itf.p.rapidapi.com": "matchstat"}
 
 
 MATCHSTAT = ("Main", "B", "BT", "D", "K", "L", "M")
-# Public configuration names only. TDA retains the existing tdb storage IDs.
+# Public configuration names only.
 TENNIS_ACCOUNTS = {
-    name + ("_" + slot if slot else ""): pool + slot
-    for name, pool in (("raptor:RAPIDAPI_KEY", "raptor"), ("ASH", "ash"), ("TDA", "tdb"))
+    "ASH" + ("_" + slot if slot else ""): "ash" + slot
     for slot in ("", *MATCHSTAT[1:])
 }
 POOLS = (*HOSTS.values(), "pulse", "prop", "propB", "propM", "propK", "propD", "propL", "propBT",
@@ -28,8 +24,6 @@ def observe(source, response, *, account=None):
             return
         if source in HOSTS and "network_stream" not in response.extensions:
             return
-        if source == "raptor" and account in MATCHSTAT:
-            source = "raptor:RAPIDAPI_KEY" + ("" if account == "Main" else "_" + account)
         pool = TENNIS_ACCOUNTS.get(source, HOSTS.get(source, source))
         if pool == "matchstat":
             if account not in MATCHSTAT:
@@ -109,7 +103,6 @@ def stage_gain(report):
 
 
 def publish():
-    import httpx
     data = {}
     for pool in POOLS:
         path = Path(os.environ["RUNNER_TEMP"]) / ("quota-" + pool + ".json")
@@ -128,13 +121,16 @@ def publish():
     if gain.exists():
         data["gain"] = json.loads(gain.read_text())
     if data:
+        import httpx
         httpx.post("https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/quota-samples",
                    headers={"X-Blinq-Worker-Token": os.environ["QUOTA_TOKEN"]},
                    json=data, timeout=8).raise_for_status()
+    else:
+        print("Private quota snapshot skipped (no observations)")
 
 
 if __name__ == "__main__":
     try:
         publish()
-    except Exception:
-        raise SystemExit("Private quota snapshot unavailable") from None
+    except Exception as exc:
+        raise SystemExit(f"Private quota snapshot unavailable ({type(exc).__name__})") from None

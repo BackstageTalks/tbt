@@ -133,7 +133,7 @@ def test_all_rapidapi_secret_jobs_have_trusted_private_archive():
                 if "upload-artifact" in step.get("uses", ""):
                     artifact = step["with"].get("path", "")
                     assert "RUNNER_TEMP" not in artifact and "api-usage.sqlite" not in artifact
-    assert scoped >= 10  # three one-off RapidAPI probes retired 2026-12-12
+    assert scoped >= 8  # one-off RapidAPI probes retired 2026-12-12 and 2026-12-22 (two batches)
 
 @pytest.mark.parametrize("override", [
     {"sha": "0" * 40}, {"size": 1}, {"path": "different.json.gz"},

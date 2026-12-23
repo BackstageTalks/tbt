@@ -24,6 +24,7 @@ from .price_integrity import (
     extreme_winner_price_inversion, post_start_winner_quote,
     unsubstantiated_high_confidence_winner,
 )
+from .market_blend import blend_gate_view
 from .market_anchored_rank import (
     EMERGENCY_TIER, MODE_MARKET, TOP_REJECT_REASON,
     annotate_rank_probability, emergency_fill, emergency_pool_member,
@@ -101,10 +102,10 @@ VALUE_MIN_PROBABILITY = PUBLICATION_MIN_PROBABILITY
 VALUE_MIN_DATA_DEPTH = 0.50
 VALUE_MIN_SURFACE_MATCHES = 3
 VALUE_MIN_ODDS = 1.80  # exclusive; exactly 1.80 remains TOP
-VALUE_MAX_ODDS_DIFFERENCE = 0.15
+VALUE_MAX_ODDS_DIFFERENCE = 0.05  # owner 2026-12-22: 5 % at most (3 % left VALUE mostly empty)
 VALUE_MIN_EDGE = 0.0  # compatibility only; not used for qualification
 VALUE_MIN_EXPECTED_VALUE = -1.0  # compatibility only; not used for qualification
-VALUE_LIMIT: int | None = None
+VALUE_LIMIT: int | None = 3  # owner 2026-12-20
 VALUE_TARGET_COUNT = 10
 VALUE_MIN_COUNT = 5
 VALUE_FALLBACK_TIERS = ()
@@ -647,9 +648,10 @@ def _market_odds_difference(row: dict[str, Any]) -> float | None:
     return abs(o1 - o2) / mean if mean > 0 else None
 
 
-def _is_close_odds_value(row: dict[str, Any], max_difference: float = VALUE_MAX_ODDS_DIFFERENCE) -> bool:
+def _is_close_odds_value(row: dict[str, Any], max_difference: float | None = None) -> bool:
+    limit = VALUE_MAX_ODDS_DIFFERENCE if max_difference is None else max_difference
     difference = _market_odds_difference(row)
-    return difference is not None and difference <= float(max_difference) + 1e-12
+    return difference is not None and difference <= float(limit) + 1e-12
 
 
 def _value_qualification_audit(
@@ -878,9 +880,14 @@ def enrich_current_betting_day_odds(
     indexed = {str(row.get("event_id") or ""): deepcopy(row) for row in predictions}
     candidates = []
     started_predictions_skipped = 0
+    # Mutually exclusive first failures on the standard lane, only after
+    # both lanes declined the row. These events made no primary request here.
+    gate_skips = dict(probability=0, depth=0, surface=0)
+    outside_window = 0
     for row in indexed.values():
         scheduled = _prediction_time(row)
         if scheduled is None or not start <= scheduled < end:
+            outside_window += 1
             continue
         # Never spend quote budget or attach a fresh actionable Match Winner
         # price to an event whose scheduled start has already passed.
@@ -906,6 +913,12 @@ def enrich_current_betting_day_odds(
             )
         )
         if not (standard_candidate or top_candidate):
+            if _confidence(row) < float(candidate_min_probability):
+                gate_skips["probability"] += 1
+            elif _depth(row) < float(candidate_min_data_depth):
+                gate_skips["depth"] += 1
+            else:
+                gate_skips["surface"] += 1
             continue
         candidates.append(row)
     # Spend scarce odds calls on the strongest/data-richest predictions first.
@@ -920,7 +933,12 @@ def enrich_current_betting_day_odds(
         "start_hour": int(start_hour),
         "candidates": len(candidates),
         "eligible_candidates": eligible_candidates,
+        "input_rows": len(predictions),
+        "indexed_rows": len(indexed),
+        "outside_window_or_unscheduled": outside_window,
         "started_predictions_skipped": started_predictions_skipped,
+        "ineligible_standard_first_failure": gate_skips,
+        "missing_event_id_skipped": 0,
         "limited_out": max(0, eligible_candidates - len(candidates)),
         "max_events": int(max_events),
         "odds_requested": 0,
@@ -951,6 +969,7 @@ def enrich_current_betting_day_odds(
     for row in candidates:
         event_id = str(row.get("event_id") or "").strip()
         if not event_id:
+            report["missing_event_id_skipped"] += 1
             continue
         p1 = row.get("player1") if isinstance(row.get("player1"), dict) else {}
         p2 = row.get("player2") if isinstance(row.get("player2"), dict) else {}
@@ -1254,9 +1273,6 @@ def _top_quality_rank(card: dict[str, Any]) -> tuple:
             _selection_identity(card))
 
 
-ENV_VALUE_SERVE_RETURN = "TBT_VALUE_SERVE_RETURN"
-
-
 def _low_odds_fill_floor() -> float | None:
     """Conditional TOP fill below 1.50. The admin 'Ponuka' key
     TBT_TOP_LOW_ODDS_FILL wins; TBT_TOP_LOW_ODDS_FLOOR is the workflow default."""
@@ -1292,25 +1308,6 @@ def value_level_ok(card: dict[str, Any]) -> bool:
         return False
     tier = tier_of(card)
     return tier in TIERS and tier not in ("ITF-W", "doubles") and tier in allowed
-
-
-def value_serve_return_ok(card: dict[str, Any]) -> bool:
-    """Owner-gated VALUE filter (default OFF): publish only the side with the
-    better pre-match serve+return quality. Missing stats never pass when ON."""
-    if str(os.environ.get(ENV_VALUE_SERVE_RETURN, "")).strip().lower() not in {"1", "true", "yes", "on"}:
-        return True
-    edge = _number(card.get("serve_return_edge"))
-    try:
-        minimum = float(os.environ.get("TBT_VALUE_SERVE_RETURN_MIN", "0.06"))
-    except ValueError:
-        minimum = 0.06
-    # CDB 2016-2026, balanced 1.70-2.20: |edge| >= 0.06 -> 56.5 % (n=356).
-    if edge is None or edge == 0 or abs(edge) < max(0.0, minimum):
-        return False
-    p1 = card.get("player1") if isinstance(card.get("player1"), dict) else {}
-    winner = str(card.get("winner_id") or "")
-    picks_p1 = winner and winner == str(p1.get("id") or "")
-    return (edge > 0) == bool(picks_p1)
 
 
 def _rank_full_slate_top(core: list[dict[str, Any]], backup: list[dict[str, Any]],
@@ -1432,8 +1429,8 @@ def select_market_sections(
     value_min_odds: float = VALUE_MIN_ODDS,
     value_min_edge: float = VALUE_MIN_EDGE,
     value_min_expected_value: float = VALUE_MIN_EXPECTED_VALUE,
-    value_limit: int | None = VALUE_LIMIT,
-    _shadow_2266: bool = False,
+    value_limit: int | None = -1,
+    _legacy_low_odds_shadow: bool = False,
     section_priority: tuple[str, ...] = SECTION_PRIORITY,
     ace_picks: list[dict[str, Any]] | None = None,
     sg_picks: list[dict[str, Any]] | None = None,
@@ -1457,6 +1454,7 @@ def select_market_sections(
     top_core_floor = max(TOP_MIN_PROBABILITY, float(top_min_probability))
     fallback_floor = PRIME_TOP_FALLBACK_PROBABILITY
     top_fallback_floor = max(TOP_DYNAMIC_FALLBACK_MIN_PROBABILITY, float(top_min_probability))
+    value_limit = VALUE_LIMIT if value_limit == -1 else value_limit
     value_floor = max(PUBLICATION_MIN_PROBABILITY, float(value_min_probability))
     value_audit = _value_qualification_audit(
         predictions,
@@ -1474,6 +1472,8 @@ def select_market_sections(
     top_fallback: list[dict[str, Any]] = []
     top_rejection_counts: dict[str, int] = {}
     top_emergency_pool: list[dict[str, Any]] = []
+    # Historical research only. Saved admin values cannot lower the live floor.
+    _fill_floor = _low_odds_fill_floor() if _legacy_low_odds_shadow else None
     top_low_odds_pool: list[dict[str, Any]] = []
     # Daily TOP minimum: champion 3, or owner-approved TBT_TOP_MIN_PICKS (3-10).
     _top_min = top_min_picks(TOP_MIN_COUNT)
@@ -1498,27 +1498,30 @@ def select_market_sections(
             market_conflict_missing_rank_quarantined += 1
             continue
 
+        value_card = card
         if (
-            odds > max(VALUE_MIN_ODDS, float(value_min_odds))
+            (_number(value_card.get("odds")) or 0.0) > max(VALUE_MIN_ODDS, float(value_min_odds))
             and _passes_candidate_gate(
-                card, min_probability=value_floor,
+                value_card, min_probability=value_floor,
                 min_data_depth=value_min_data_depth,
                 min_surface_matches=value_min_surface_matches,
             )
-            and _is_close_odds_value(card)
-            and (_shadow_2266 or value_serve_return_ok(card))
-            and value_level_ok(card)
+            and _is_close_odds_value(value_card)
+            and value_level_ok(value_card)
         ):
-            value_qualified.append(card)
+            value_qualified.append(value_card)
 
         # LOCKS/ACCA (legacy key: prime): restore the pre-#1753 universe.
         # #1753 limited ACCA to ATP/WTA main tour by mistake (its comment
         # claimed that was the original scope; the original had no competition
         # filter). Off-season that emptied LOCKS from 22. 11. Ledger evidence:
         # ITF 86.6 %, Challenger 83.1 %, WTA 125 86.8 % (Wilson lower >= 79 %).
+        # PR #2507 (owner-gated): the market blend only orders TOP and LOCKS.
+        card, gate = blend_gate_view(card)
+        probability = _number(gate.get("probability")) or 0.0
         if (odds < PRIME_MAX_ODDS_EXCLUSIVE
                 and _passes_candidate_gate(
-            card, min_probability=fallback_floor,
+            gate, min_probability=fallback_floor,
             min_data_depth=prime_min_data_depth,
             min_surface_matches=prime_min_surface_matches,
         )):
@@ -1526,7 +1529,7 @@ def select_market_sections(
 
         from .top_policy import rejection_reasons
         reasons = rejection_reasons(
-            card, min_probability=top_core_floor,
+            gate, min_probability=top_core_floor,
             min_depth=max(TOP_MIN_DATA_DEPTH, float(top_min_data_depth)),
             min_surface=max(TOP_MIN_SURFACE_MATCHES, int(top_min_surface_matches)),
             min_odds=max(TOP_FALLBACK_MIN_ODDS, float(top_min_odds or 1.50)),
@@ -1541,8 +1544,8 @@ def select_market_sections(
             tagged = deepcopy(card)
             tagged["selection_tier"] = "ranked_core"
             top_core.append(tagged)
-        elif reasons == ["missing_or_low_odds"] and _low_odds_fill_floor() is not None \
-                and (_number(card.get("odds")) or 0.0) + 1e-12 >= _low_odds_fill_floor():
+        elif reasons == ["missing_or_low_odds"] and _fill_floor is not None \
+                and (_number(card.get("odds")) or 0.0) + 1e-12 >= _fill_floor:
             top_low_odds_pool.append(deepcopy(card))
         elif emergency_pool_member(card, reasons):
             # Rejected ONLY by model floor; never include unless separate
@@ -1570,7 +1573,7 @@ def select_market_sections(
     top_qualified, top_fallback_added, top_fallback_applied = _rank_full_slate_top(
         top_core, top_fallback, target=top_limit, minimum=_top_min,
     )
-    # Owner rule: 1.40-1.49 TOP only when the >=1.50 slate is below minimum.
+    # Legacy shadow only: 1.40-1.49 TOP only when the >=1.50 slate is below minimum.
     if len(top_qualified) < _top_min and top_low_odds_pool:
         used = {_selection_identity(card) for card in top_qualified}
         for card in sorted(top_low_odds_pool, key=rank, reverse=True):
@@ -1609,12 +1612,11 @@ def select_market_sections(
         raise ValueError("Value probability floor invariant failed")
     if any((_number(card.get("odds")) or 0.0) >= PRIME_MAX_ODDS_EXCLUSIVE for card in prime):
         raise ValueError("ACCA odds bucket invariant failed")
-    _fill_floor = _low_odds_fill_floor()
     if any((_number(card.get("odds")) or 0.0) < TOP_FALLBACK_MIN_ODDS
            and not (card.get("selection_tier") == "low_odds_fill" and _fill_floor is not None
                     and (_number(card.get("odds")) or 0.0) + 1e-12 >= _fill_floor)
            for card in top):
-        # Owner rule: 1.40-1.49 low-odds fill is allowed only via that tier.
+        # Legacy shadow only: 1.40-1.49 low-odds fill is allowed only via that tier.
         raise ValueError("Top odds floor invariant failed")
 
     value_diffs = [_market_odds_difference(card) for card in value]

@@ -102,6 +102,18 @@ def _id_claims(match):
     return {str(v) for v in native if v not in (None, "")}
 
 
+def rejected_event_id_reason(match):
+    """Aggregate label only after event_id has rejected this record."""
+    claims = _id_claims(match)
+    if not claims:
+        return "absent"
+    if sum(c.isascii() and c.isdigit() and int(c) > 0 for c in claims) > 1:
+        return "conflicting_numeric"
+    if len(claims) == 1 and next(iter(claims)).startswith("hist-js:"):
+        return "historical_hist_js"
+    return "other_unusable"
+
+
 def eligible(match):
     """Only recovery of absent IDs from already first-party canonical records."""
     return (str(match.tour or "").lower() in {"atp", "wta"}

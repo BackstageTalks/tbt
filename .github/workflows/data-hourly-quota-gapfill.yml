@@ -102,12 +102,12 @@ jobs:
               # Check all concurrent and pending runs, not just this scheduler.
               writer_paths = {
                   "data.yml", "training-data-enrichment.yml",
-                  "training-db-rebuild.yml", "nightly-data-maintenance.yml",
+                  "training-db-rebuild.yml",
                   "environment-enrichment.yml", "valuebet-market-history.yml",
                   "offline-uploaded-history-enrichment.yml",
                   "kaggle-wta-2016-2017-odds.yml", "atp-rank-history.yml",
                   "wta-rank-gapfill.yml", "wta-rank-history-audit.yml",
-                  "livetennisapi-public-sample.yml", "kaggle-hwaitt-history-enrichment.yml",
+                  "kaggle-hwaitt-history-enrichment.yml",
                   "tennis-data-historical-odds.yml", "rank-input-readback-closeout.yml",
               }
               for status in ("queued", "pending", "in_progress", "waiting", "requested"):

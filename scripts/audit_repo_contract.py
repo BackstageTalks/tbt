@@ -350,8 +350,6 @@ native_schedules = {
     'match-status.yml': "cron: '0,15,30,45 * * * *'",
     'morning-refresh.yml': "cron: '15 5 * * *'",
     'telegram-daily-offer.yml': "cron: '20 6 * * *'",
-    'telegram-offer.yml': "cron: '12,42 * * * *'",
-    'nightly-data-maintenance.yml': "cron: '30 0 * * *'",
 }
 for workflow_name in ('data-hourly-quota-gapfill.yml', 'data-autofill.yml', 'itf-gapfill-stage.yml'):
     workflow = read(ROOT / '.github' / 'workflows' / workflow_name)
@@ -363,7 +361,7 @@ for workflow_name, cron_expr in native_schedules.items():
         fail(f'native GitHub schedule missing: {workflow_name}')
     if "BLINQ_NATIVE_SCHEDULES_ENABLED == 'true'" not in workflow:
         fail(f'native GitHub schedule cutover guard missing: {workflow_name}')
-for workflow_name in ('morning-refresh.yml', 'telegram-daily-offer.yml', 'nightly-data-maintenance.yml'):
+for workflow_name in ('morning-refresh.yml', 'telegram-daily-offer.yml'):
     workflow = read(ROOT / '.github' / 'workflows' / workflow_name)
     if 'timezone: Europe/Bratislava' not in workflow:
         fail(f'Bratislava timezone missing: {workflow_name}')

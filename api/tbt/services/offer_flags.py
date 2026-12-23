@@ -30,13 +30,6 @@ FLAGS: list[dict] = [
     {"key": "TBT_DF_ATP_WTA_ENABLED", "type": "bool", "group": "Esá",
      "label": "Dvojchyby v hlavnom pavúku ATP/WTA", "help": "Pri vypnutí pokračuje shadow. Kontrola po 100 tipoch.",
      "default": False},
-    {"key": "TBT_VALUE_SERVE_RETURN", "type": "bool", "group": "Value",
-     "label": "Value: podanie + príjem",
-     "help": "Value len na stranu s lepšou formou podania a príjmu (min. rozdiel nižšie).",
-     "default": False},
-    {"key": "TBT_VALUE_SERVE_RETURN_MIN", "type": "number", "group": "Value",
-     "label": "Value: min. rozdiel podanie+príjem", "help": "Odporúčané 0,06.",
-     "default": 0.06, "min": 0.0, "max": 0.3, "step": 0.01},
     {"key": "TBT_VALUE_LEVELS", "type": "choice_multi", "group": "Value",
      "label": "Value: súťaže",
      "help": "Kde sa Value ponúka. Backtest 2022-26: ITF muži +4,7 % ROI, ATP +4,8 %; Challenger, ITF ženy, WTA 125 stratové.",
@@ -49,10 +42,6 @@ FLAGS: list[dict] = [
     {"key": MIN_ROI, "type": "number", "group": "Podmienky zaradenia",
      "label": "Dolná hranica ROI musí prekročiť (%)",
      "default": 0, "min": 0, "max": 1000, "step": 0.1},
-    {"key": "TBT_TOP_LOW_ODDS_FILL", "type": "number", "group": "TOP",
-     "label": "TOP: doplnenie kurzom od",
-     "help": "Ak je málo TOP tipov s kurzom ≥1,50, doplní tipy od tohto kurzu (napr. 1,40). 0 = vypnuté. Trh: 1,40-1,50 vyhrá ~70 %.",
-     "default": 1.40, "min": 0.0, "max": 1.49, "step": 0.05},
     {"key": "TBT_TOP_MIN_PICKS", "type": "number", "group": "TOP",
      "label": "TOP: minimum predikcií", "help": "Prázdne/0 = predvolené.",
      "default": 0, "min": 0, "max": 10, "step": 1},
@@ -66,9 +55,11 @@ FLAGS: list[dict] = [
      "label": "Esá: preferovaný rozdiel", "help": "0 = predvolené.",
      "default": 0.0, "min": 0.0, "max": 5.0, "step": 0.5},
     {"key": "TBT_GAMES_SUSPENDED", "type": "bool", "group": "Gemy / Sety",
-     "label": "Gemy: pozastaviť", "help": "Dočasne nepublikovať predikcie na gemy. Kým tu nič neuložíš, vychádzajú len gemy so slovenským kurzom.", "default": True},
+     "label": "Gemy: pozastaviť", "help": "Zapnuté = gemy sa nepublikujú. Vypnuté = vychádzajú len gemy so slovenským kurzom.", "default": True,
+     "env_true": "true", "env_false": "sk"},
     {"key": "TBT_SETS_SUSPENDED", "type": "bool", "group": "Gemy / Sety",
-     "label": "Sety: pozastaviť", "help": "Dočasne nepublikovať predikcie na sety. Kým tu nič neuložíš, vychádzajú len sety so slovenským kurzom.", "default": True},
+     "label": "Sety: pozastaviť", "help": "Zapnuté = sety sa nepublikujú. Vypnuté = vychádzajú len sety so slovenským kurzom.", "default": True,
+     "env_true": "true", "env_false": "sk"},
     {"key": "TBT_RANK_SOURCE", "type": "bool", "group": "TOP",
      "label": "TOP: poradie podľa trhu (market-anchored)",
      "help": "Zapnuté = poradie TOP kombinuje model a trh. Vypnuté = čistý model (predvolené).",
@@ -78,7 +69,7 @@ FLAGS: list[dict] = [
      "help": "TOP len ak model neverí o viac než toto ako kurz (napr. 0,15). 0 = vypnuté. Audit 25.11.: nad 0,15 vyhralo 43 %.", "default": 0},
     {"key": "TBT_TOP_EMERGENCY_FILL", "type": "bool", "group": "TOP",
      "label": "TOP: núdzové doplnenie",
-     "help": "Ak ani po doplnení od 1,40 nie je dosť TOP tipov, doplní najlepšie zostávajúce.",
+     "help": "Výnimka: ak je TOP tipov menej než minimum, doplní najlepšie zostávajúce s kurzom od 1,50.",
      "default": False},
     {"key": "TBT_ACES_REAL_LINE_STRICT", "type": "bool", "group": "Esá",
      "label": "Esá: len reálne hranice",
@@ -230,7 +221,7 @@ def as_env(saved: dict) -> dict[str, str]:
     """Only admin-saved keys; unsaved keys keep the GitHub Variable fallback."""
     env = {}
     for key, row in saved.items():
-        if key in (PINS, MIN_N, MIN_ROI):
+        if key in (PINS, MIN_N, MIN_ROI, "TBT_TOP_LOW_ODDS_FILL"):
             continue
         v = row.get("value")
         spec = BY_KEY.get(key, {})

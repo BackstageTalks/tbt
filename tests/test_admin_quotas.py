@@ -173,23 +173,23 @@ def test_tennis_cards(table):
         return {p["id"]: p for p in q.report(at)["pools"]}
 
     initial = cards(NOW)
-    for pool in ("ash", "raptor"):
+    for pool in ("ash",):
         assert initial[pool]["plan"] == 1000 and initial[pool]["used"] is None
         assert initial[pool]["left"] is None
         policy = initial[pool]["policy"]
-        assert ("kreditov" if pool == "ash" else "Basic") in policy
+        assert "kreditov" in policy
         assert "50 denne na kľúč" in policy and "350 denne na poskytovateľa" in policy
         assert q.configure(pool, dict(config=dict(DAILY, kind="monthly", day=1),
                                      version=""), None, NOW)["period"]
     at = int(NOW.timestamp())
     samples = dict(ash=dict(at=at, status=200, limit=None, left=870),
-                   raptor=dict(at=at, status=200, limit=1000, left=799, reset=at+172800))
+                   ashB=dict(at=at, status=200, limit=1000, left=799, reset=at+172800))
     q.accept(samples, NOW)
     current = cards(NOW)
-    assert current["ash"]["used"] == 130 and current["raptor"]["used"] == 201
-    assert cards(NOW + timedelta(days=2))["raptor"]["used"] is None
+    assert current["ash"]["used"] == 130 and current["ashB"]["used"] == 201
+    assert cards(NOW + timedelta(days=2))["ashB"]["used"] is None
     with pytest.raises(ValueError):
-        q.check_sample(samples["raptor"], "prop")
+        q.check_sample(samples["ashB"], "prop")
 
 def test_quality_closed_windows(table):
     close = datetime.fromtimestamp((int(NOW.timestamp()) // q.AUDIT_SECONDS + 1) * q.AUDIT_SECONDS, timezone.utc)
@@ -210,7 +210,7 @@ def test_quality_closed_windows(table):
     assert audit(close, "ash")["grade"] == "B"
     assert audit(close, "prop")["basis"] == "http"
     assert audit(close, "prop")["samples"] == 3
-    assert audit(close, "tdbBT")["grade"] is None
+    assert audit(close, "ashBT")["grade"] is None
     assert audit(close + timedelta(hours=24), "pro")["grade"] is None
 
 
@@ -229,9 +229,9 @@ def test_quota_accounts(table, tmp_path, monkeypatch):
         assert set(json.loads(raw)) == {"at", "status", "limit", "left"}
         samples["matchstat" + slot] = json.loads(raw)
     samples["matchstat"] = dict(samples["matchstatMain"], left=0)
-    samples["raptorBT"] = dict(samples["matchstatMain"], limit=1000, left=800,
+    samples["ashBT"] = dict(samples["matchstatMain"], limit=1000, left=800,
                                reset=int(NOW.timestamp())+172800)
-    samples["ashK"] = dict(samples["raptorBT"], left=793)
+    samples["ashK"] = dict(samples["ashBT"], left=793)
     q.accept(samples, NOW)
     pools = {p["id"]: p for p in q.report(NOW)["pools"]}
     assert pools["matchstat"]["used"] == 10
@@ -239,13 +239,13 @@ def test_quota_accounts(table, tmp_path, monkeypatch):
     assert pools["matchstatK"]["used"] == 14
     assert pools["matchstatL"]["used"] == 15
     assert pools["matchstatM"]["used"] == 16
-    assert pools["raptorBT"]["used"] == 200 and pools["raptor"]["used"] is None
+    assert pools["ashBT"]["used"] == 200
     assert pools["ash"]["account"] == "ASH" and pools["ash"]["used"] is None
     assert pools["ashK"]["used"] == 207 and "kreditov" in pools["ashK"]["policy"]
     assert [p["account"] for p in pools.values() if p.get("provider") == "API.SH"] == [
         "ASH", "B", "BT", "D", "K", "L", "M"]
     assert pools["propK"]["provider"] == "PropLine"
-    assert pools["tdbBT"]["account"] == "BT"
+    assert not [k for k in pools if k.startswith(("raptor", "tdb")) or k == "odds"]  # retired 22 Dec 2026
 
 def test_tennis_account_publish(table, tmp_path, monkeypatch):
     from tbt.providers import quota_sample as runner
@@ -255,7 +255,7 @@ def test_tennis_account_publish(table, tmp_path, monkeypatch):
     monkeypatch.setenv("QUOTA_TOKEN", "offline")
     monkeypatch.setattr(runner.time, "time", lambda: NOW.timestamp())
     expected = {}
-    for prefix, pool in (("raptor:RAPIDAPI_KEY", "raptor"), ("ASH", "ash"), ("TDA", "tdb")):
+    for prefix, pool in (("ASH", "ash"),):
         for slot in ("", "B", "BT", "D", "K", "L", "M"):
             name = prefix + ("_" + slot if slot else "")
             left = 90 - len(expected)
@@ -268,7 +268,7 @@ def test_tennis_account_publish(table, tmp_path, monkeypatch):
     assert {k: v["left"] for k, v in samples.items()} == expected
     q.accept(samples, NOW)
     with pytest.raises(ValueError):
-        q.accept({"TDA_BT": samples["tdbBT"], "tdbBT": samples["tdbBT"]}, NOW)
+        q.accept({"ASH_BT": samples["ashBT"], "ashBT": samples["ashBT"]}, NOW)
 
 
 def test_matchstat_timeout_replaces_previous_zero_only_for_l(table, tmp_path, monkeypatch):
@@ -353,3 +353,25 @@ def test_daily_audit_receipt_is_given_only_for_the_stored_content(table, monkeyp
         with pytest.raises(RuntimeError, match="not stored"):
             sender.publish(other)
     assert json.loads(q.read(table, "last-audit")["sample"]) == first
+
+
+def test_propline_client_reports_the_account_in_use(tmp_path, monkeypatch):
+    """The production account had no reading since 15 Dec 2026: its client never reported."""
+    import io
+    from tbt.services import propline_live as live
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("BLINQ_QUOTA_SAMPLE", "1")
+    monkeypatch.setenv("PROPL", "main-key")
+    monkeypatch.setenv("PROPL_M", "m-key")
+
+    class Answer(io.BytesIO):
+        status, headers = 200, {"X-Daily-Limit": "1000", "X-Daily-Remaining": "640"}
+    monkeypatch.setattr(live.urllib.request, "urlopen", lambda *a, **k: Answer(b"[]"))
+    for key, pool in (("main-key", "prop"), ("m-key", "propM")):
+        assert live.PropLineClient(key, max_calls=1).get("/x") == []
+        sample = json.loads((tmp_path / f"quota-{pool}.json").read_text())
+        assert (sample["limit"], sample["left"], sample["status"]) == (1000, 640, 200)
+        q.check_sample(sample, pool)
+    live.PropLineClient("unknown", max_calls=1).get("/x")
+    assert len(list(tmp_path.iterdir())) == 2
+    assert not {"allsports", "live", "predictions"} & q.POOLS.keys()

@@ -12,7 +12,6 @@ PRODUCTION = "secrets.TBT_DATA_GH_TOKEN"
 MISSING = "Chýba TBT_RESEARCH_APP_ID alebo TBT_RESEARCH_APP_PRIVATE_KEY"
 
 MIGRATED = (
-    "721-identity-probe-readonly.yml",
     "alimoh89-preparation.yml",
     "atp-2021-2023-weekly-rank-guarded-import.yml",
     "atp-weekly-rank-guarded-import.yml",
@@ -22,7 +21,6 @@ MIGRATED = (
     "blinq-atp-2016-2018-cdb-guarded.yml",
     "blinq-atp-futures-current-cdb-audit.yml",
     "blinq-atp-futures-source-audit.yml",
-    "blinq-bp-opponent-2023-24-guarded.yml",
     "blinq-current-source-field-delta.yml",
     "blinq-drive-content-audit.yml",
     "blinq-fresh-private-archive-qa.yml",
@@ -50,15 +48,12 @@ MIGRATED = (
     "cdb-service-pairwise-guarded.yml",
     "cdb-service-pairwise-preflight.yml",
     "cdb-vendor-season-candidate-audit.yml",
-    "clv-linkage-audit.yml",
-    "current-model-top-readonly.yml",
     "kaggle-gap-acquisition-audit.yml",
     "kaggle-hwaitt-history-enrichment.yml",
     "kaggle-research-bundle.yml",
     "kaggle-wta-2016-2017-odds.yml",
     "model-factory-preflight.yml",
     "model-shadow-evaluation-readonly.yml",
-    "most-aces-roi-readonly.yml",
     "offline-uploaded-history-enrichment.yml",
     "offline-uploaded-odds.yml",
     "probability-depth-native-replay.yml",
@@ -71,12 +66,10 @@ MIGRATED = (
     "selection-replay-readonly.yml",
     "tennisapi-2016-cdb-native-audit.yml",
     "tml-atp-guarded-cdb-import.yml",
-    "trust-evidence-readback.yml",
     "verify-atp-release-checkpoints.yml",
     "verify-usopen-serve-sidecar.yml",
     "wikidata-tennis-identity.yml",
     "wimbledon-1992-1995-link.yml",
-    "wimbledon-research.yml",
     "wta-rank-history-audit.yml",
 )
 

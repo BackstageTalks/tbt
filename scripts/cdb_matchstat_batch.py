@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -35,13 +36,15 @@ def unique_object(items):
     return result
 
 
-def preflight(source, expected_sha, history):
+def preflight(source, expected_sha, history, *, tag=None):
     if (re.fullmatch(r"[a-f0-9]{64}", expected_sha) is None
             or source.stat().st_size > MAX_BYTES or digest(source) != expected_sha):
         raise ValueError("Matchstat batch digest or size mismatch")
     batch = json.loads(source.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
     if set(batch) != {"source", "year_digests", "rows"} or batch["source"] not in (SCHEMA, APISH_SCHEMA):
         raise ValueError("Unexpected Matchstat batch schema")
+    if tag is not None and tag.startswith("blinq-matchstat-raptor-"):
+        raise ValueError("TennisRaptor batches are retired")
     manifest = batch["year_digests"]
     if not isinstance(manifest, dict) or not manifest:
         raise ValueError("Missing Matchstat source-year pin")
@@ -79,7 +82,7 @@ def preflight(source, expected_sha, history):
 def main():
     source, sha, history, staged, expected = sys.argv[1:]
     try:
-        rows, result = preflight(Path(source), sha, Path(history))
+        rows, result = preflight(Path(source), sha, Path(history), tag=os.getenv("MATCHSTAT_TAG"))
     except (OSError, ValueError, TypeError, KeyError, OverflowError):
         # Do not let exception messages disclose source content or an identity.
         raise SystemExit("Matchstat private batch validation failed") from None

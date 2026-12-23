@@ -38,9 +38,14 @@ def targets(offer, identities, slot, now):
 
 def serve(slot, pending, client, root, repo, *, clock=lambda: datetime.now(timezone.utc), sleep=time.sleep):
     from odds_snapshot import MAX_RAPID_CALLS, available, native_id, rapid_rows, slot_open, put_new
+    from odds_snapshot import require_archive_capacity
     used = recorded = 0
     for due, group in groupby(pending, key=lambda item: item[0]):
         sleep(max(0, (due - clock()).total_seconds()))
+        # A timed group can run almost half an hour after the initial check.
+        if client.request_count >= MAX_RAPID_CALLS:
+            break
+        require_archive_capacity()
         rows = []
         for _, ident in group:
             now = clock()

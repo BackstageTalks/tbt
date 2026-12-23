@@ -8,6 +8,10 @@ on:
         type: choice
         options: ["3", "6", "12"]
         default: "12"
+      report:
+        description: "Also print the aggregate line-movement report (about 100 GitHub reads)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -32,13 +36,34 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # Own hourly limit, so this job does not spend the one predictions need.
+      # If the App is unavailable, the personal token stays in place.
+      - name: Mint a separate GitHub App token
+        id: data_app
+        continue-on-error: true
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: write
+      - name: Use the App limit for private data
+        if: steps.data_app.outputs.token != ''
+        shell: bash
+        env:
+          APP_TOKEN: ${{ steps.data_app.outputs.token }}
+        run: |
+          printf 'GH_TOKEN=%s\n' "$APP_TOKEN" >> "$GITHUB_ENV"
+          printf 'TBT_DATA_GH_TOKEN=%s\n' "$APP_TOKEN" >> "$GITHUB_ENV"
       - name: Collect pre-match CLV research snapshots
         run: python scripts/propline_clv_collect.py
       # Raw snapshots are persisted only to the verified private data repository.
       # Never upload the runner's raw JSON/gzip from this public workflow.
 
   report:
-    if: needs.collect.result == 'success'
+    # Its only output is one log line, so the hourly tick must not pay for it.
+    if: needs.collect.result == 'success' && inputs.report
     needs: collect
     runs-on: ubuntu-latest
     timeout-minutes: 12

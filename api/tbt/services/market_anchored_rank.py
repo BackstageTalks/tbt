@@ -144,6 +144,9 @@ def annotate_rank_probability(card: dict[str, Any]) -> dict[str, Any]:
 
 def rank_value(card: dict[str, Any]) -> float:
     """Use candidate score only when explicitly enabled and already annotated."""
+    blended = _num(card.get("blend_probability"))
+    if blended is not None:
+        return blended
     if rank_mode() == MODE_MARKET:
         value = _num(card.get("rank_probability"))
         if value is not None:

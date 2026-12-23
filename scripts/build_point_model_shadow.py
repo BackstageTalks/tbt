@@ -88,6 +88,54 @@ def build(history_path, fixtures_path, output):
             "compute_seconds": finished - prepared, "total_seconds": perf_counter() - start}
 
 
+def _freeze_sg(cards, sg_context, frozen):
+    """Count attempted market rows. Persistence is measured by the daily read-back."""
+    from datetime import datetime, timezone
+    if not sg_context:
+        return None
+    counts = {m: dict(offered=0, no_card=0, no_receipt=0, no_floor=0,
+                      unpriced=0, unsupported_source=0, contract_rejected=0, started=0, prepared=0) for m in ("sets", "games")}
+    from tbt.services.point_sg import freeze
+    offer, fresh, primary, alternatives, floors = sg_context
+    def receipt_key(row):
+        return tuple(row.get(k) for k in ("event_id", "selection_id", "captured_at", "odds",
+                                           "odds_bookmaker", "odds_source"))
+    receipts = {receipt_key(row) for row in fresh}
+    by_event = {card["event_id"]: card for card in cards.values()}
+    for row in offer:
+        eid, market = str(row.get("event_id")), row.get("market")
+        card = by_event.get(eid)
+        if market not in counts:
+            continue
+        counter = counts[market]
+        counter["offered"] += 1
+        if not card:
+            counter["no_card"] += 1
+        elif receipt_key(row) not in receipts:
+            counter["no_receipt"] += 1
+        elif floors.get(market) is None:
+            counter["no_floor"] += 1
+        else:
+            result = freeze(card, row, primary.get(eid), alternatives.get(eid, {}).get(market, {}),
+                            floors[market], frozen)
+            completed = datetime.now(timezone.utc)
+            if not result:
+                # Classify only after the authoritative freeze has rejected the row.
+                if row.get("price_status") != "priced_projection" or not row.get("odds"):
+                    counter["unpriced"] += 1
+                elif row.get("odds_source") not in ("rapidapi", "propline", "pulse_sk"):
+                    counter["unsupported_source"] += 1
+                else:
+                    counter["contract_rejected"] += 1
+            elif completed >= timestamp(card["scheduled_at"]):
+                counter["started"] += 1
+            else:
+                counter["prepared"] += 1
+                result["frozen_at"] = completed.isoformat()
+                card.setdefault("sg_shadow", {})[market] = result
+    return counts
+
+
 def capture_morning(upcoming, predictions, candidate_path, history_dir, sg_context=None, weather=None, *, verified_digest=None):
     """Use only the already downloaded model, schedule, predictions and history."""
     from datetime import datetime, timedelta, timezone
@@ -148,24 +196,8 @@ def capture_morning(upcoming, predictions, candidate_path, history_dir, sg_conte
     if weather:
         for key in cards.keys() & weather.keys():
             cards[key]["weather"] = weather[key]
-    if sg_context:
-        from tbt.services.point_sg import freeze
-        offer, fresh, primary, alternatives, floors = sg_context
-        def receipt_key(row):
-            return tuple(row.get(k) for k in ("event_id", "selection_id", "captured_at", "odds",
-                                               "odds_bookmaker", "odds_source"))
-        receipts = {receipt_key(row) for row in fresh}
-        by_event = {card["event_id"]: card for card in cards.values()}
-        for row in offer:
-            eid, market = str(row.get("event_id")), row.get("market")
-            card = by_event.get(eid)
-            if card and receipt_key(row) in receipts and floors.get(market) is not None:
-                result = freeze(card, row, primary.get(eid), alternatives.get(eid, {}).get(market, {}),
-                                floors[market], frozen)
-                completed = datetime.now(timezone.utc)
-                if result and completed < timestamp(card["scheduled_at"]):
-                    result["frozen_at"] = completed.isoformat()
-                    card.setdefault("sg_shadow", {})[market] = result
+    diagnostics = _freeze_sg(cards, sg_context, frozen)
+    print("BLINQ_SG_FREEZE " + json.dumps(diagnostics))
     publish(cards)
     return {"eligible": len(pending), "computed_before_start": len(cards)}
 

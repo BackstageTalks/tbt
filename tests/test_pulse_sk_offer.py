@@ -97,29 +97,48 @@ class Store:
         self.saves.append(deepcopy(self.data))
 
 
-def test_collector_books_calls_first_and_protects_future_mornings():
+def test_collector_books_calls_before_reading():
     store = Store()
     pages = {"nike-sk": [event(market())], "tipsport": HTTPError("", 400, "", {}, None)}
 
-    def get(book, page):
-        assert store.saves and store.saves[0]["months"]["2026-11"] == 22
+    def get(book, page, key):
+        assert store.saves[0]["usage"] == {"PULSE_PRO": {"2026-11": 30}}
         if isinstance(pages.get(book), Exception):
             raise pages[book]
         return {"events": pages.get(book, []), "hasNextPage": book == "fortuna-sk"}
 
-    result = sk.collect(store, NOW, get, pause=lambda _: None)
-    assert (result["calls"], store.data["months"]["2026-11"]) == (8, 8)
+    result = sk.collect(store, NOW, get, pause=lambda _: None, key="paid")
+    assert result["calls"] == result["used_this_month"] == 7 and store.data["usage"] == {"PULSE_PRO": {"2026-11": 7}}
     assert result["books"]["tipsport"]["status"] == "HTTP_400" and result["books"]["nike-sk"]["lines"] == 1
     assert result["matches_by_section"] == {"esa": 1, "dvojchyby": 0, "sety": 0, "gemy": 0, "vitaz": 0}
     assert list(store.pages) == ["pages/2026-11-30-042000-pulse-sk"]
     assert len(sk.load_offer(store, NOW + timedelta(hours=1))) == 1
     assert sk.load_offer(store, NOW + timedelta(hours=9)) == [] == sk.load_offer(Store(), NOW)
 
-    day = datetime(2026, 12, 10, 5, tzinfo=timezone.utc)
-    assert sk.allowance(200, 0, day.replace(hour=0)) == 18
-    assert sk.allowance(200, 0, day) == 22
-    assert sk.allowance(248, 0, day) == 0
-    assert sk.allowance(248, 0, day + timedelta(days=1)) == 12
+
+def test_marks_name_every_bookmaker_with_the_exact_pick():
+    base = model()
+    slot = [i for i, side in enumerate(("player1", "player2")) if base[side]["id"] == base["selection_id"]][0]
+    order = links(offer(event(market())))[str(base["event_id"])][0][1]
+    ace = {**base, "ou_side": "over", "market_line": 10.5}
+    names = {0: "HOME_ACES", 1: "AWAY_ACES"}
+    mine = names[next(book for book, own in order.items() if own == slot)]
+    rows = (offer(event(market(mine, line=10.5))) + offer(event(market(mine, line=9.5), eventId="t"), book="tipsport")
+            + offer(event(market(mine, line=10.5), two_way(), startTime=(sk._clock(base["scheduled_at"]) + timedelta(hours=2)).isoformat(),
+                          eventId="f"), book="fortuna-sk")
+            + offer(event(market(mine, line=10.5), eventId="d"), book="doxxbet-sk"))
+    winner = {**base, "market": None, "betting": {"market": "match_winner", "odds": 1.7}}
+    feed = {"ace_picks": [dict(ace), {**ace, "ou_side": "under", "market_line": 11.5}], "value_picks": [dict(winner)]}
+    counts = sk.mark_books(feed, None, {"events": rows}, NOW)
+    assert [row["sk_books"] for row in feed["ace_picks"]] == [["n", "f"], []]
+    assert feed["value_picks"][0]["sk_books"] == ["f"] and counts == {"n": 1, "t": 0, "f": 2}
+    # The next refresh keeps the dots of an issued pick when the match has left the offer.
+    later = {"ace_picks": [dict(ace)]}
+    sk.mark_books(later, feed, {}, NOW + timedelta(hours=9))
+    assert later["ace_picks"][0]["sk_books"] == ["n", "f"]
+    stale = {"ace_picks": [dict(ace)]}
+    sk.mark_books(stale, None, {"events": rows}, NOW + timedelta(hours=25))
+    assert stale["ace_picks"][0]["sk_books"] == []
 
 
 def test_no_offer_leaves_the_model_selection_alone():
@@ -132,9 +151,9 @@ def test_web_accepts_only_named_slovak_books_and_the_key_stays_in_one_workflow()
     root = Path(__file__).resolve().parents[1]
     web = (root / "web/app.js").read_text(encoding="utf-8")
     assert "const SLOVAK_BOOKS=['Niké','Tipsport','Fortuna SK','DOXXbet'];" in web
-    assert "source==='pulse_sk'&&id===5" in web and "fortunaOddsMarkHtml(fortuna)" in web
-    users = [p.name for p in (root / ".github/workflows").glob("*.yml") if "secrets.PULSE" in p.read_text(encoding="utf-8")]
-    assert users == ["pulse-sk-offer.yml"]
+    assert "source==='pulse_sk'&&id===5" in web and "skMarksHtml(marks)" in web
+    users = sorted(p.name for p in (root / ".github/workflows").glob("*.yml") if "secrets.PULSE" in p.read_text(encoding="utf-8"))
+    assert users == ["pulse-results.yml", "pulse-sk-offer.yml"]  # both manual or external cron only
 
 
 def test_each_section_gets_its_open_markets_from_the_same_response():
@@ -148,8 +167,8 @@ def test_each_section_gets_its_open_markets_from_the_same_response():
 def test_failed_archive_keeps_the_offer_for_the_model():
     store = Store()
     store.archive = lambda *_: (_ for _ in ()).throw(RuntimeError("storage"))
-    result = sk.collect(store, NOW, lambda book, page: {"events": [event(market())]}, pause=lambda _: None)
-    assert result["archive"] == "RuntimeError" and len(sk.load_offer(store, NOW)) == 4
+    result = sk.collect(store, NOW, lambda book, page, key: {"events": [event(market())]}, pause=lambda _: None, key="paid")
+    assert result["archive"] == "RuntimeError" and len(sk.load_offer(store, NOW)) == 3
 
 
 def test_admin_shows_the_monthly_count_until_the_next_month(table):
@@ -162,7 +181,7 @@ def test_admin_shows_the_monthly_count_until_the_next_month(table):
         return next(row for row in q.report(at)["pools"] if row["id"] == "pulse")
 
     later = card(now + timedelta(hours=10))
-    assert (later["plan"], later["used"], later["left"], later["state"]) == (500, 18, 482, "Posledné meranie")
+    assert (later["plan"], later["used"], later["left"], later["state"]) == (30000, 18, 29982, "Posledné meranie")
     assert later["reset"] == later["period"]["end"] == "2027-01-01T00:00:00+00:00"
     assert card(datetime(2027, 1, 1, tzinfo=timezone.utc))["state"].startswith("Pred obnovou")
     broken = sk.quota_sample({**result, "books": {"nike-sk": {"status": "HTTP_401"}}}, now)
@@ -272,26 +291,21 @@ def test_winner_price_fills_only_unpriced_matches_with_one_books_pair():
     assert offer(event(two_way(period="FIRST_SET"))) == [] == offer(event(two_way(), two_way()))
 
 
-def test_a_rate_limit_stops_the_run_and_keeps_unread_books_under_their_own_time():
+def test_a_rate_limit_stops_one_book_and_keeps_it_under_its_own_time():
     def stored(book, age):
         return {"book": book, "event_id": book, "captured_at": (NOW - age).isoformat(),
                 "scheduled_at": (NOW + timedelta(hours=12)).isoformat()}
-    for failing, code, read, kept in (("nike-sk", 429, ["nike-sk"], ["fortuna-sk", "nike-sk"]),
-                                      ("tipsport", 429, ["nike-sk", "tipsport"], ["fortuna-sk"]),
-                                      ("tipsport", 503, list(sk.BOOKS), [])):
+    for failing, code in (("nike-sk", 429), ("tipsport", 429), ("fortuna-sk", 400)):
         store, calls, age = Store(), [], timedelta(hours=2)
-        store.data["offer"] = {"captured_at": (NOW - age).isoformat(),
-                               "events": [stored("nike-sk", age), stored("fortuna-sk", age)]}
+        store.data["offer"] = {"captured_at": (NOW - age).isoformat(), "events": [stored(book, age) for book in sk.BOOKS]}
 
-        def get(book, page):
-            calls.append(book)
+        def get(book, page, key):
+            calls.append((book, key))
             if book == failing:
                 raise HTTPError("", code, "", {}, None)
             return {"events": [], "hasNextPage": False}
-        result = sk.collect(store, NOW, get, pause=lambda _: None)
-        assert calls == read and result["calls"] == len(read) == store.data["months"]["2026-11"]
-        assert result["status"] == ("unavailable" if read == ["nike-sk"] else "partial")
+        result = sk.collect(store, NOW, get, pause=lambda _: None, key="paid")
+        assert [book for book, _ in calls] == [b for b in sk.READ for _ in range(2 if (b, code) == (failing, 429) else 1)] and result["status"] == "partial"
         offer_now = sk.load_offer(store, NOW)
-        assert sorted(row["book"] for row in offer_now) == kept
-        assert {row["captured_at"] for row in offer_now} <= {(NOW - age).isoformat()}
+        assert [(row["book"], row["captured_at"]) for row in offer_now] == [(failing, (NOW - age).isoformat())]
         assert sk.load_offer(store, NOW + timedelta(hours=6, minutes=1)) == []

@@ -165,9 +165,12 @@
   let selectedDraw = '';
   let activeView = null;
 
+  const roundKey = round => String(round?.name || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  const qualificationKeys = new Set(['qualification', 'qualifications', 'qualifying']);
   function roundName(round) {
     const name = String(round.name || '').trim();
-    const key = name.toLowerCase().replace(/[\s_-]+/g, '');
+    const key = roundKey(round);
+    if (qualificationKeys.has(key)) return copy('Kvalifikácia', 'Qualifying', 'Kvalifikace');
     const names = {
       final: ['Finále', 'Final'], finals: ['Finále', 'Final'], f: ['Finále', 'Final'],
       semifinal: ['Semifinále', 'Semifinals'], semifinals: ['Semifinále', 'Semifinals'], sf: ['Semifinále', 'Semifinals'],
@@ -177,7 +180,6 @@
       roundof32: ['1/16 finále', 'Round of 32'], r32: ['1/16 finále', 'Round of 32'],
       roundof64: ['1/32 finále', 'Round of 64'], r64: ['1/32 finále', 'Round of 64'],
       roundof128: ['1/64 finále', 'Round of 128'], r128: ['1/64 finále', 'Round of 128'],
-      qualification: ['Kvalifikácia', 'Qualifying', 'Kvalifikace'], qualifying: ['Kvalifikácia', 'Qualifying', 'Kvalifikace'],
       qualificationfinal: ['Finále kvalifikácie', 'Qualification Final', 'Finále kvalifikace'],
       qualifyingfinal: ['Finále kvalifikácie', 'Qualifying Final', 'Finále kvalifikace'],
       qualificationround1: ['1. kolo kvalifikácie', 'Qualification Round 1', '1. kolo kvalifikace'],
@@ -976,7 +978,8 @@
       restoreFocus();
       return;
     }
-    const viewport = element('div', '', 'bracket-viewport');
+    const qualificationOnly = draw.rounds.length === 1 && qualificationKeys.has(roundKey(draw.rounds[0]));
+    const viewport = element('div', '', qualificationOnly ? 'bracket-viewport bracket-viewport--qualification' : 'bracket-viewport');
     viewport.tabIndex = 0;
     viewport.dataset.bracketFocus = 'viewport';
     viewport.setAttribute('role', 'region');
@@ -1059,7 +1062,7 @@
     if (columns.querySelector('.bracket-winner')) {
       toolbar.append(element('span', copy('Víťaz zápasu', 'Match winner', 'Vítěz zápasu'), 'bracket-legend'));
     }
-    panel.append(toolbar);
+    if (!qualificationOnly || toolbar.childElementCount) panel.append(toolbar);
     if (draw.partial) {
       panel.append(element('p', copy(
         'Neúplný žreb · zobrazené sú dostupné zápasy',
@@ -1068,8 +1071,10 @@
       ), 'bracket-round-context bracket-partial'));
     }
     panel.append(viewport);
-    view.lines = connectMatches(columns, matchCards);
-    view.navigation = roundNavigation(view, toolbar, viewport, columns, draw.rounds);
+    // A flat qualification list has no cross-round connectors or nav target.
+    // Keep the semantic round heading/count and the incomplete-draw note.
+    view.lines = qualificationOnly ? null : connectMatches(columns, matchCards);
+    view.navigation = qualificationOnly ? null : roundNavigation(view, toolbar, viewport, columns, draw.rounds);
     restoreFocus();
   }
 

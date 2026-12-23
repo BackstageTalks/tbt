@@ -656,13 +656,26 @@ def run_inactivity_review(cfg, runtime_config: object, *, now=None) -> dict:
             latest_expiry = _planned_inactivity_expiry(latest_seen, policy, warning_sent_at=latest_warning)
             if now < latest_expiry:
                 continue
-            update_user_access(
-                cfg,
-                uid,
-                {"role": "user", "plan": "rookie", "status": "expired", "expires_at": None},
-                actor_id="account-lifecycle-worker",
-            )
-            save_inactivity_state(uid, expired_at=now.isoformat())
+            latest_claims = latest_user.get("app_metadata") or {}
+            try:
+                update_user_access(
+                    cfg,
+                    uid,
+                    {"role": "user", "plan": "rookie", "status": "expired", "expires_at": None},
+                    actor_id="account-lifecycle-worker",
+                    expected_claims={
+                        key: latest_claims.get(key)
+                        for key in ("role", "blinq_plan", "blinq_status", "blinq_expires_at")
+                    },
+                )
+                save_inactivity_state(uid, expired_at=now.isoformat())
+            except AccessConflict:
+                # Access was granted after our read; never overwrite it.
+                continue
+            except Exception as exc:
+                # One failed account must not stop the review of the others.
+                failures.append(f"{email or uid} · inactivity expiry · {exc.__class__.__name__}")
+                continue
             newly_expired.append({"id": uid, "email": email, "days_inactive": latest_days, "plan": "ROOKIE"})
             if email and mail["configured"]:
                 try:

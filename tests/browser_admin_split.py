@@ -58,6 +58,14 @@ def check(browser, admin):
                         wired:typeof host.onclick === 'function'};
             }""", tab)
             assert active == {"tab": tab, "panel": True, "wired": True}, (tab, active, errors)
+            if tab == "ttpage":  # the handler must work with the bindings passed to the module
+                page.locator("[data-admin-tt-card=daily][data-admin-tt-plan=elite]").evaluate(
+                    "n=>{n.value='3';n.dispatchEvent(new Event('change',{bubbles:true}));}")
+                assert page.locator("[data-admin-tt-card=daily][data-admin-tt-plan=elite]").input_value() == "3"
+            if tab == "ttkpi":
+                page.locator("[data-admin-tt=kpi-metric][data-admin-tt-index='3']").evaluate(
+                    "n=>{n.value='units';n.dispatchEvent(new Event('change',{bubbles:true}));}")
+                assert page.locator("[data-admin-tt=kpi-metric][data-admin-tt-index='3']").input_value() == "units"
     page.wait_for_load_state("networkidle")
     assert seen == (assets if admin else set()), seen
     assert not errors, errors

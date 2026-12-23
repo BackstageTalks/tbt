@@ -150,7 +150,8 @@ def build_market_rank_shadow(predictions, *, observed_at, public_offer_day,
     for name, env in VARIANTS.items():
         # No public flags are touched permanently; all mutations are in
         # short-lived deepcopied selector rows of this single-threaded job.
-        with patch.dict(os.environ, env):
+        # Baselines stay independent of the owner-gated blend (PR #2507).
+        with patch.dict(os.environ, {**env, "TBT_MARKET_BLEND": "false"}):
             result = select_market_sections(
                 prepared, public_offer_day=public_offer_day)
         sections = {}

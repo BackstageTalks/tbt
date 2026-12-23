@@ -126,7 +126,8 @@ def _memory_checkpoint(phase: str) -> int:
 # (10,518 MiB, run 46801318871), so a peak-based gate skipped them every morning.
 # point_handoff only streams staged history to a blob; gate it on real free
 # memory like the other post-offer phases, not on the earlier process peak.
-_HEADROOM_PHASES = {"value_shadow_2266": 1536, "selection_diagnostics": 1536, "paired_capture": 1536, "point_handoff": 1536}
+_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536, "point_handoff": 1536,
+                    "settlement_backfill": 1536}
 
 
 def _read_int_file(path: Path) -> int | None:
@@ -927,6 +928,26 @@ def _remote_daily_offer_snapshot(repository):
         return read_json(Path(directory) / "daily_offer_snapshot.json", None)
 
 
+def _published_comparator(repository, directory, *, model_version, cutoff):
+    """Today's comparator of this champion, if a checksum-verified one is published.
+
+    It only uses matches before ``cutoff`` (UTC midnight), so an hourly rebuild
+    repeats the same replay. The workflow still reads it back independently.
+    """
+    from tbt.services.comparator_index import INDEX_ASSET, index_core
+    try:
+        store = ReleaseStore(repository, "tbt-predictions-v1", directory)
+        names = ("comparator.json.gz", INDEX_ASSET)
+        store.download(extra_names=names, required_names=names, require_bundle_manifest=True)
+        core = index_core(directory / INDEX_ASSET)
+        if (model_version and (core.get("model") or {}).get("model_version") == model_version
+                and core.get("cutoff_utc") == cutoff.isoformat()):
+            return {"model": core["model"], "source": core.get("source") or {}, "reused": True}
+    except Exception as exc:  # optional shortcut: build it as before
+        print(json.dumps({"comparator_reuse": "unavailable", "error_type": type(exc).__name__}), flush=True)
+    return None
+
+
 def _publish_predictions(
     store, ledger, predictions, matches, model, report, upcoming,
     *, odds_report=None, ace_picks=None, ace_report=None, ace_winner_picks=None,
@@ -981,8 +1002,10 @@ def _publish_predictions(
     if morning_refresh and settlement_backfill_attempts is not None:
         count = settlement_safeguard.void_unresolved(
             records, now, settlement_backfill_attempts, morning_refresh=morning_refresh
-        )
-        print(json.dumps({"settlement_safeguard": {"void_unresolved": count}}), flush=True)
+        ) if settlement_safeguard.AUTO_VOID else 0
+        print(json.dumps({"settlement_safeguard": {
+            "void_unresolved": count, "auto_void": settlement_safeguard.AUTO_VOID,
+            "failed_lookups": len(settlement_backfill_attempts.failures)}}), flush=True)
     feed_upcoming = list(upcoming) + list(doubles_upcoming or [])
     feed = serving_feed(records, model, matches, report, feed_upcoming, now)
     # Market presentation fields are derived from current odds-backed predictions
@@ -1123,6 +1146,13 @@ def _publish_predictions(
     # Historical ledger, snapshots and REAL betting ROI stay untouched.
     feed, indicative_audit = annotate_feed_indicative_odds(feed)
     feed["indicative_odds_audit"] = indicative_audit
+    try:  # Coloured dots: which Slovak bookmakers list the pick. Display only, no provider call.
+        from pulse_sk_offer import mark_books
+        from tennis_state import State
+        print(json.dumps({"sk_marks": mark_books(feed, prior_feed, State("pulse-sk").data.get("offer") or {},
+                                                 datetime.now(timezone.utc))}), flush=True)
+    except Exception as exc:
+        print(json.dumps({"sk_marks": "unavailable:" + type(exc).__name__}), flush=True)
     write_json(store.directory / "ledger.json", records)
     write_json(store.directory / "feed.json", feed)
     write_json(store.directory / "daily_offer_snapshot.json", snapshot)
@@ -1254,19 +1284,6 @@ def _publish_predictions(
             candidate_snapshot["paired_market_shadow_status"] = {
                 "status": paired_status["status"], "counts": paired_status["counts"],
             }
-        info = {"status": "memory_budget"}
-        try:
-            if _optional_allowed("value_shadow_2266"):
-                from tbt.services.value_shadow_2266 import capture
-                batch = capture(candidate_history, ledger_predictions, feed.get("value_picks") or [],
-                                now=datetime.now(timezone.utc), day=public_offer_day, diagnostics=info)
-                if batch:
-                    candidate_snapshot["shadow_2266"] = batch
-        except Exception:
-            info = {"status": "capture_failed"}
-            print(json.dumps({"warning": "shadow_2266_capture_failed"}), flush=True)
-        candidate_snapshot["shadow_2266_status"] = info
-        print(json.dumps({"shadow_2266_status": info}), flush=True)
         candidate_history["snapshots"].append(candidate_snapshot)
         with gzip.open(candidate_month_path, "wt", encoding="utf-8", compresslevel=6) as handle:
             json.dump(clean(candidate_history), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -1289,7 +1306,7 @@ def _publish_predictions(
     ]
     if archive_ready and not morning_refresh:
         bundle.append(candidate_month_path)
-    if isinstance(comparator_artifact, dict):
+    if isinstance(comparator_artifact, dict) and not comparator_artifact.get("reused"):
         from tbt.services.comparator_index import cache_serving_index
         comparator_path = store.directory / "comparator.json.gz"
         try:
@@ -1478,20 +1495,38 @@ def _require_training_backup_gate(*, read_only_frozen: bool = False) -> dict:
         ) from exc
 
 
+def _sg_handoff_stopped(reason, phase, *, failure=False):
+    # Preserve the existing failure fields. Never include paths or row data.
+    record = {"BLINQ_SG_HANDOFF": {"phase": phase, "reason": reason}}
+    if failure:
+        record.update(warning="point_model_shadow_failed", error_type=reason)
+    else:
+        record["notice"] = "Point shadow handoff skipped"
+    print(json.dumps(record), flush=True)
+
+
 def _late_point_shadow(now, morning):
     """The morning run has no room for the frozen candidate (challenger_load is
     memory-gated), so the first daytime refreshes hand over its predictions.
     Cards freeze once per match and only before its start (point_shadow_blob)."""
-    if morning or not 8 <= now.astimezone(ZoneInfo("Europe/Bratislava")).hour <= 10:
+    if morning:
+        return False
+    if not 8 <= now.astimezone(ZoneInfo("Europe/Bratislava")).hour <= 10:
+        _sg_handoff_stopped("outside_window", "daytime")
         return False
     available = _available_mib()
-    return available is not None and available >= _HEADROOM_PHASES["point_handoff"]
+    if available is None or available < _HEADROOM_PHASES["point_handoff"]:
+        _sg_handoff_stopped("memory_unavailable" if available is None else "low_memory", "daytime")
+        return False
+    return True
 
 
-def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history, sg_context=None, weather=None):
-    if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() != "true" or not _optional_allowed("point_handoff"):
-        print("::notice::Point shadow handoff skipped")
-        return
+def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, champion, candidate_path, history, sg_context=None, weather=None, sk_links=None):
+    if os.getenv("BLINQ_POINT_MODEL_SHADOW", "").lower() != "true":
+        return _sg_handoff_stopped("disabled", "configuration")
+    if not _optional_allowed("point_handoff"):
+        return _sg_handoff_stopped("memory_gate", "morning")
+    phase = "champion"
     try:
         from hashlib import file_digest
         from point_shadow_job import stage
@@ -1500,16 +1535,57 @@ def _point_shadow_after_offer(upcoming, predictions, challenger_predictions, cha
             champion_sha = file_digest(source, "sha256").hexdigest()
         if champion_sha != MODEL_SHA:
             if not challenger_predictions:
-                print(json.dumps({"warning": "point_model_shadow_failed",
-                                  "error_type": "MissingCandidatePredictions"}), flush=True)
-                return
+                return _sg_handoff_stopped("MissingCandidatePredictions", "candidate", failure=True)
+            phase = "candidate"
             with candidate_path.open("rb") as source:
                 if file_digest(source, "sha256").hexdigest() != MODEL_SHA:
                     raise ValueError("Frozen candidate unavailable")
         rows = predictions if champion_sha == MODEL_SHA else challenger_predictions
+        phase = "transfer"
+        if sg_context and sk_links:
+            from pulse_sk_offer import shadow_totals
+            offer, fresh, primary, alternatives, floors = sg_context
+            sg_context = (offer, fresh, primary, shadow_totals(fresh, sk_links, alternatives), floors)
         stage(upcoming, rows, history, sg_context, weather, MODEL_SHA)
+        if not sg_context:
+            _sg_handoff_stopped("no_sg_context", "transfer")
     except Exception as exc:
-        print(json.dumps({"warning": "point_model_shadow_failed", "error_type": type(exc).__name__}), flush=True)
+        _sg_handoff_stopped(type(exc).__name__, phase, failure=True)
+
+
+def _persist_candidate_shadow(store, paths):
+    """Store the evidence. A failed upload must not discard finished predictions."""
+    try:
+        store.upload_bundle(paths)
+    except Exception as exc:
+        print(json.dumps({"warning": "candidate_shadow_not_stored",
+                          "error_type": type(exc).__name__}), flush=True)
+        return False
+    return True
+
+
+def _sg_counts(rows):
+    return {market: sum(row.get("market") == market for row in rows)
+            for market in ("sets", "games")}
+
+
+def _sg_selection_counts(report, tier, live, shadow):
+    # Only the two known keys and validated counters can enter the public log.
+    def count(market):
+        value = (report.get("candidate_cards") or {}).get(market)
+        return value if type(value) is int and value >= 0 else None
+
+    return {
+        "candidates": {m: count(m) for m in ("sets", "games")},
+        "passed_confidence_before_pause": _sg_counts(tier),
+        "suspended": {m: report.get(m + "_suspended") is True
+                      if type(report.get(m + "_suspended")) is bool else None
+                      for m in ("sets", "games")},
+        "live_before_pricing": _sg_counts(live),
+        "shadow_only_pool": _sg_counts(shadow),
+        "price_rejected": None,
+        "value_rejected": None,
+    }
 
 
 def main():
@@ -1587,7 +1663,7 @@ def main():
     # Immutable local snapshot was already downloaded and remotely read back
     # under the writer lock. Do not overwrite it with a newer mutable CDB tag.
     if not frozen:
-        history_store.download()
+        history_store.download(pin_asset_ids=True)  # half the GitHub requests
     matches = load_partitions(history_dir)
     matches, history_safety = sanitize_history_identities(matches)
     _memory_checkpoint("history_loaded")
@@ -2065,6 +2141,7 @@ def main():
     tier_picks = []
     tier_projections = []
     sg_shadow_only = []
+    sk_links = {}
     sg_report = None
     doubles_picks = []
     doubles_report = None
@@ -2140,9 +2217,11 @@ def main():
             # ordinary reconciliation still gets priority before 72h VOID.
             settlement_backfill_attempts = settlement_safeguard.deferred_attempts(prediction_ledger, now)
         try:
-            if not _optional_allowed("settlement_statistics"):
-                raise MemoryError("morning memory budget")
+            # The targeted lookup needs little memory, so it checks free memory. The
+            # whole-history ACES/DF index below keeps the stricter peak limit.
             if args.morning_refresh:
+                if not _optional_allowed("settlement_backfill"):
+                    raise MemoryError("morning memory budget")
                 settlement_backfill_evidence, settlement_backfill_attempts, targeted_report = (
                     settlement_safeguard.collect(provider, prediction_ledger, matches, now)
                 )
@@ -2157,6 +2236,8 @@ def main():
                 )
                 print(json.dumps({"ace_df_settlement_backfill": ace_backfill_report}), flush=True)
                 recent_ledger = prediction_ledger
+            if not _optional_allowed("settlement_statistics"):
+                raise MemoryError("morning memory budget")
             # Existing recent ACES/DF enrichment remains intact.
             ace_df_settlement_stats_report = _enrich_pending_ace_df_settlement_stats(
                 provider, recent_ledger, matches, now=now
@@ -2250,7 +2331,10 @@ def main():
         )
         comparator_artifact = None
         try:
-            comparator_artifact = build_serving_artifact(
+            comparator_artifact = _published_comparator(
+                args.data_repository, cache / "comparator-today",
+                model_version=str(getattr(model, "version", "") or ""), cutoff=prediction_context["cutoff"],
+            ) or build_serving_artifact(
                 model,
                 matches,
                 now=prediction_now,
@@ -2264,7 +2348,7 @@ def main():
             )
             print(json.dumps({
                 "comparator_artifact": {
-                    "status": "ready",
+                    "status": "reused_today" if comparator_artifact.get("reused") else "ready",
                     "model_version": comparator_artifact["model"]["model_version"],
                     "players": comparator_artifact["source"]["players"],
                     "canonical_matches_replayed": comparator_artifact["source"]["canonical_matches_replayed"],
@@ -2319,12 +2403,13 @@ def main():
                     shadow_report["generated_at_utc"] = shadow_capture_now.isoformat()
                     write_json(shadow_dir / "shadow_ledger.json", shadow_ledger)
                     write_json(shadow_dir / "shadow_report.json", clean(shadow_report))
-                    shadow_store.upload_bundle([
+                    stored = _persist_candidate_shadow(shadow_store, [
                         shadow_dir / "shadow_ledger.json",
                         shadow_dir / "shadow_report.json",
                     ])
                     print(json.dumps({
                         "shadow_evaluation": {
+                            "stored": stored,
                             "production": str(getattr(model, "version", "") or ""),
                             "challenger": challenger_version,
                             "captured": shadow_report.get("cohort", {}).get("captured", 0),
@@ -2713,6 +2798,7 @@ def main():
         # Suspended SETS/GAMES selections are shadow-only: priced with the
         # published cards, then split off before any feed or publication.
         sg_shadow_only = list((sg_report or {}).pop("shadow_only_candidates", []) or [])
+        sg_counts = _sg_selection_counts(sg_report or {}, tier_sg, sg_picks, sg_shadow_only)
         projection_odds_report["discovery"] = projection_discovery_report
         # Aces line-first candidate (PR #1798): virtual Shadow-testing rows only.
         # Reuses already captured Prop-Line offers and the RapidAPI cache
@@ -2953,7 +3039,10 @@ def main():
                     if local is not None:
                         selected_aces.append(local)
             ace_picks = selected_aces
+            before_price = _sg_counts(sg_picks)
             sg_picks = [row for row in sg_picks if publishable_api_price(row)]
+            priced = _sg_counts(sg_picks)
+            sg_counts["price_rejected"] = {m: before_price[m] - priced[m] for m in priced}
             # Value gate: publish SETS/GAMES only where the model sees more than
             # the bookmaker (direction probability x real odds > 1).
             def sg_has_value(row):
@@ -2963,6 +3052,8 @@ def main():
                     return False
             sg_value_dropped = sum(not sg_has_value(row) for row in sg_picks)
             sg_picks = [row for row in sg_picks if sg_has_value(row)]
+            after_value = _sg_counts(sg_picks)
+            sg_counts["value_rejected"] = {m: priced[m] - after_value[m] for m in priced}
             projection_odds_report["sg_value_gate_dropped"] = sg_value_dropped
         # Ten per independent category, sorted by validated projection
         # confidence and evidence, NOT simply by the highest bookmaker price.
@@ -2980,7 +3071,10 @@ def main():
             return [row for _, row in chosen]
 
         ace_picks = priced_first_ten(ace_picks)
+        sg_counts["before_limit"] = _sg_counts(sg_picks)
         sg_picks = priced_first_ten(sg_picks)
+        sg_counts["after_limit"] = _sg_counts(sg_picks)
+        print("BLINQ_SG_SELECTION " + json.dumps(sg_counts))
         projection_odds_report["published_priced_cards"] = {
             metric: sum(
                 row.get("market") == metric
@@ -3171,7 +3265,7 @@ def main():
                                    projection_market_cache, prop_market_payloads,
                                    {**(sg_report or {}).get("adaptive_confidence_floor", {}),
                                     **(sg_report or {}).get("shadow_confidence_floor", {})})
-                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather)
+                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather=weather, sk_links=sk_links)
     elif _late_point_shadow(datetime.now(timezone.utc), args.morning_refresh):
         # Offer rows keep their morning quote; this run freezes its own fresh ones.
         _point_shadow_after_offer(upcoming, predictions, challenger_predictions, model_dir / "model.joblib",
@@ -3180,7 +3274,7 @@ def main():
                                    projection_market_cache, prop_market_payloads,
                                    {**(sg_report or {}).get("adaptive_confidence_floor", {}),
                                     **(sg_report or {}).get("shadow_confidence_floor", {})})
-                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather={})
+                                  if os.getenv("BLINQ_POINT_SG_SHADOW", "").lower() == "true" else None, weather={}, sk_links=sk_links)
     refresh_report = {
         "paired_market_shadow_status": paired_market_shadow_status,
         "row_quarantine": {"count": len(row_quarantine), "rows": row_quarantine},

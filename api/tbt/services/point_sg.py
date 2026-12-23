@@ -53,6 +53,40 @@ def quote_lines(payload, market, bookmaker):
             if all(len(v[s]) == 1 for s in ("over","under"))}
 
 
+def _sk_pair(row, proof, start, frozen):
+    """Only the exact two-sided market from the private Slovak offer handoff."""
+    try:
+        quote = proof["quote"]
+        market = row["market"]
+        line = quote["line"]
+        book_start = datetime.fromisoformat(proof["scheduled_at"])
+        captured = datetime.fromisoformat(proof["captured_at"])
+        if (quote.get("player") is not None or quote.get("conflict")
+                or proof["event_id"] != str(row["event_id"]) or proof["market"] != market
+                or not proof["bookmaker"] or proof["bookmaker"] != row["odds_bookmaker"]
+                or not proof["provider_event"] or proof["provider_event"] != row["odds_provider_event_id"]
+                or not quote["market_id"] or quote["market_id"] != row["odds_market_id"]
+                or proof["captured_at"] != row["captured_at"]
+                or proof["scheduled_at"] != row["odds_scheduled_at"]
+                or not captured <= frozen < min(book_start, start)
+                or abs((book_start - start).total_seconds()) > 1800
+                or (frozen - captured).total_seconds() > 8 * 3600
+                or not (line == row["market_line"] == row["reference_projection"])
+                or line % 1 != .5
+                or not (8 <= line <= 60.5 if market == "games" else 1.5 <= line <= 5.5)):
+            return None
+        prices = {side: quote[side] for side in ("over", "under")}
+        if not all(1.01 <= price <= 100 for price in prices.values()):
+            return None
+        if row["selection_id"] not in (f"{market}:over:{line:.1f}", f"{market}:under:{line:.1f}"):
+            return None
+        if prices[row["selection_id"].split(":")[1]] != row["odds"]:
+            return None
+        return {line: prices}
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
 def freeze(card, row, primary, alternatives, floor, frozen):
     market = row.get("market")
     if (market not in ("games","sets") or card["competition"] not in LEVELS
@@ -60,9 +94,22 @@ def freeze(card, row, primary, alternatives, floor, frozen):
             or str(row.get("event_id")) != card["event_id"]
             or [str((row.get(k) or {}).get("id")) for k in ("player1","player2")] != card["players"]):
         return None
-    start = datetime.fromisoformat(card["scheduled_at"])
+    try:
+        start = datetime.fromisoformat(card["scheduled_at"])
+        if datetime.fromisoformat(row["scheduled_at"]) != start:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    if row.get("odds_source") == "pulse_sk":
+        if not card.get("event_id") or any(p in ("", "None") for p in card["players"]):
+            return None
+        if row.get("provider_id") != 5 or not isinstance(alternatives, dict):
+            return None
+        pairs = _sk_pair(row, alternatives.get("pulse_sk"), start, frozen)
+        if not pairs:
+            return None
     quoted = datetime.fromisoformat(row["captured_at"])
-    if not quoted <= frozen < start or datetime.fromisoformat(row["scheduled_at"]) != start:
+    if not quoted <= frozen < start:
         return None
     source = row.get("odds_source")
     if source == "rapidapi" and row.get("provider_id") == 1:
@@ -72,13 +119,16 @@ def freeze(card, row, primary, alternatives, floor, frozen):
         if not book or alternatives.get("bookmaker") != book or alternatives.get("captured_at") != row["captured_at"]:
             return None
         payload = alternatives.get("payload")
+    elif source == "pulse_sk":
+        book = row["odds_bookmaker"]
     else:
         return None
     parts = row["selection_id"].split(":")
     if len(parts) != 3 or parts[0] != market or parts[1] not in ("over","under"):
         return None
     line, side, odds = float(row["market_line"]), parts[1], float(row["odds"])
-    pairs = quote_lines(payload, market, book)
+    if source != "pulse_sk":
+        pairs = quote_lines(payload, market, book)
     if (line != float(parts[2]) or line not in pairs or odds < 1.5
             or round(pairs[line][side], 3) != round(odds, 3)):
         return None

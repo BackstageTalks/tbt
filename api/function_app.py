@@ -2668,6 +2668,7 @@ def internal_api_budget_reserve(req):
         except Exception:
             logging.error("Shared API budget status unavailable: reason=unreadable")
             return response({"error":"api_budget_unavailable","reason":"unreadable"},503)
+    staged = False
     try:
         data=req.get_json()
         if not isinstance(data,dict):
@@ -2682,8 +2683,11 @@ def internal_api_budget_reserve(req):
             return response({"error":"invalid_budget_request"},400)
         result=reserve_shared_api_budget(purpose,count, paced=True, **({"staged": True} if staged else {}))
         return response({"ok":True,"budget":result})
-    except SharedBudgetExhausted:
-        return response({"error":"api_budget_exhausted"},429)
+    except SharedBudgetExhausted as exc:
+        body = {"error": "api_budget_exhausted"}
+        if staged:
+            body.update(exc.denial)
+        return response(body, 429)
     except SharedRateBusy as exc:
         out = response({"error":"api_rate_busy"},429)
         out.headers["Retry-After"] = str(max(0.02, min(exc.retry_after_seconds, 0.5)))
@@ -4040,6 +4044,8 @@ def push_config(req):
         cfg = webpush_config()
         return response({**cfg, "eligible": bool(eligible),
                          "offer_notifications_ready": bool(eligible and cfg["enabled"] and offer_push.enabled()),
+                         "tt_notifications_ready": bool(eligible and cfg["enabled"]
+                             and str(account.get("status")).lower() in ("active", "lifetime")),
                          "match_reminders": match_reminders.readiness() if eligible else {"ready": False}})
     except AuthUnavailable:
         return response({"error": "auth_unavailable"}, 503)
@@ -5710,3 +5716,83 @@ def internal_tennis_raw_cache(req):
     except Exception:
         logging.exception("Private Tennis API raw cache unavailable")
         return response({"error": "private_cache_unavailable"}, 503)
+
+
+def _notify_added_tt(board):
+    """Best effort: a push problem must never block the published board."""
+    from tbt.services import tt_push
+    try:
+        if not webpush_config()["enabled"]:
+            return
+        prefs = _reminder_table(PUSH_TABLE)
+        from tbt.services.entitlements import effective_plan
+        from tbt.services.tt_board import card_rule
+        ui = load_runtime_ui_config()
+
+        def recheck(row):
+            from tbt.services.auth import firebase_get_user
+            current = _get_subscription_row(prefs, tt_push.PARTITION, row["RowKey"])
+            if not current or dict(current) != dict(row):
+                return None
+            user = firebase_get_user(settings, current["user_id"])
+            if (not user or not user.get("email_verified") or user.get("firebase_disabled")
+                    or is_suspended(user)):
+                return None
+            account = public_account(user, cfg=settings, profile=_profile_for(user, required=True))
+            if str(account.get("status")).lower() not in ("active", "lifetime"):
+                return None
+            if card_rule(ui, "daily", effective_plan(account)) in ("hidden", "locked", 0):
+                return None
+            return _clean_subscription(_subscription_from_row(current))
+
+        result = tt_push.drain(
+            _reminder_table(offer_push.TABLE), board, now=datetime.now(timezone.utc),
+            recipients=lambda: prefs.query_entities(query_filter="PartitionKey eq 'tt'"),
+            recheck=recheck, send=offer_push.transport)
+        if result["attempts"]:
+            logging.info("TT added notices: %s", result)
+    except Exception:
+        logging.warning("TT added notices unavailable", exc_info=False)
+
+
+@app.route(route="v1/tt-board", methods=["GET","POST"])
+def tt_board(req):
+    from tbt.services.tt_board import publisher, snapshot
+    try:
+        if req.method=="POST":
+            token = req.headers.get("X-TTBT-Identity","")
+            if not token or len(token)>10000:
+                return response({"error":"invalid_request"},403)
+            try:
+                allowed = publisher(token)
+            except Exception:
+                allowed = False
+            if not allowed:
+                return response({"error":"forbidden"},403)
+            if len(req.get_body())>12000000:  # a year of full days is about 11.3 MB
+                return response({"error":"invalid_request"},413)
+            stored = snapshot(req.get_json())
+            _notify_added_tt(stored)
+            return response(stored)
+        user = _verified_user(req)
+        if not user:
+            return response({"error":"unauthorized"},401)
+        if not user.get("email_verified") or is_suspended(user):
+            return response({"error":"forbidden"},403)
+        account = public_account(user,cfg=settings,profile=_profile_for(user))
+        if str(account.get("status")).lower() not in ("active","lifetime"):
+            return response({"items":[]})
+        from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
+        from tbt.services.tt_board import card_rule, limited, results_view
+        plan = effective_plan(account)
+        ui = load_runtime_ui_config()
+        offer = card_rule(ui,"daily",plan)
+        if (req.params or {}).get("results")=="1":
+            hours = _results_history_hours(ui,plan)
+            if not _results_access_allowed(ui,plan) or hours==0 or card_rule(ui,"results",plan)!="all":
+                return response({"error":"results_access_denied"},403)
+            return response(results_view(snapshot(results=True),datetime.now(timezone.utc),hours,offer=="all"))
+        return response(limited(snapshot(),offer))
+    except Exception:
+        logging.warning("TT board unavailable")
+        return response({"error":"tt_unavailable"},503)

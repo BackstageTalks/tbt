@@ -9,6 +9,15 @@ from tbt.services.market_selection import (
     extract_match_winner_odds,
     select_market_sections,
 )
+from tbt.services import market_selection as ms_legacy
+
+
+@pytest.fixture(autouse=True)
+def _legacy_value_rule(monkeypatch):
+    """These cases document the pre-2026-12-20 VALUE rule (15 % gap, no cap)."""
+    monkeypatch.setattr(ms_legacy, "VALUE_MAX_ODDS_DIFFERENCE", 0.15)
+    monkeypatch.setattr(ms_legacy, "VALUE_LIMIT", None)
+
 
 
 def row(event_id, probability, odds, opponent_odds, *, depth=.9, surface1=12, surface2=12, matches1=50, matches2=50, rank1=None, rank2=None):
@@ -784,24 +793,43 @@ def test_locks_not_empty_off_season_with_only_lower_divisions():
     assert select_market_sections([high])["prime_picks"] == []
 
 
-def test_private_shadow_2266(monkeypatch):
-    from copy import deepcopy
-    from tbt.services.value_shadow_2266 import capture
-    monkeypatch.setenv("TBT_VALUE_SERVE_RETURN", "true")
-    monkeypatch.setenv("TBT_VALUE_LEVELS", "ATP,ITF-M")
-    cards = [dict(row(str(i), .70, 1.90, 2.05), serve_return_edge=e)
-             for i, e in enumerate([None, -.09, .07])]
-    cards.append(dict(row("w", .70, 1.90, 2.05), tour="WTA", competition="WTA"))
-    live = select_market_sections(cards)["value_picks"]
-    saved = deepcopy((cards, live))
-    args = dict(now=datetime(2026, 9, 7, 8, tzinfo=timezone.utc), day="2026-09-07")
-    batch = capture({"snapshots": []}, cards, live, **args)
-    assert [r["variant"] for r in batch["rows"]] == ["live"] + ["shadow_2266"] * 3
-    assert {r["event_id"] for r in batch["rows"]} == {"0", "1", "2"}
-    assert all(r["edge"] and r["competition"] == "ATP" for r in batch["rows"])
-    assert capture({"snapshots": [{"shadow_2266": batch}]}, cards, live, **args) is None
-    assert (cards, live) == saved
-    assert select_market_sections(cards)["value_picks"] == live
-    for hour in (6, 12):
-        args["now"] = args["now"].replace(hour=hour)
-        assert capture({"snapshots": []}, cards, live, **args) is None
+def test_live_top_150_floor_even_when_short_and_legacy_flags_present(monkeypatch):
+    monkeypatch.setenv("TBT_TOP_LOW_ODDS_FILL", "1.40")
+    monkeypatch.setenv("TBT_TOP_LOW_ODDS_FLOOR", "1.40")
+    for odds in (1.35, 1.40, 1.45, 1.49, 1.50):
+        sections = select_market_sections([row("boundary", .8, odds, 3.0)], top_min_odds=1.4)
+        assert bool(sections["top_daily_picks"]) == (odds >= 1.50)
+        assert bool(sections["prime_picks"]) == (odds < 1.50)
+
+
+def test_primary_audit_distinguishes_unrequested_rows_from_missing_quotes():
+    from morning_prices import public_odds_report
+
+    def candidate(key, **kwargs):
+        item = row(key, .90, 1.60, 2.60, **kwargs)
+        item.pop('betting', None)
+        item.pop('match_winner_market', None)
+        item['blinq_probability'] = .80
+        return item
+
+    rows = [
+        candidate('strong'), candidate('strong'),
+        candidate('top-only', depth=.30),
+        candidate('depth', depth=.29), candidate('surface', surface2=1),
+        dict(candidate('weak', depth=.29), blinq_probability=.51),
+        dict(candidate('old'), scheduled_at='2026-09-07T07:00:00Z'),
+        dict(candidate('later'), scheduled_at='2026-09-08T12:00:00Z'),
+        dict(candidate('no-time'), scheduled_at=None),
+    ]
+    provider = _OddsProvider()
+    _, report = enrich_current_betting_day_odds(
+        provider, rows, now=datetime(2026, 9, 7, 8, tzinfo=timezone.utc), max_events=1)
+    report['ineligible_standard_first_failure']['private'] = 999
+    counts = public_odds_report(report)
+    assert counts['input_rows'] == 9 and counts['indexed_rows'] == 8
+    assert counts['outside_window_or_unscheduled'] == 2
+    assert counts['started_predictions_skipped'] == 1
+    assert counts['ineligible_standard_first_failure'] == dict(probability=1, depth=1, surface=1)
+    assert counts['eligible_candidates'] == 2 and counts['limited_out'] == 1
+    assert counts['odds_requested'] == 1 and counts['missing_event_id_skipped'] == 0
+    assert provider.called == [('strong', 1)]

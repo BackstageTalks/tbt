@@ -342,7 +342,7 @@ body#blinqPremium .hub-logo-code.single small{display:none!important}
 body#blinqPremium .account-profile-head{grid-template-columns:auto minmax(0,1fr) auto!important;align-items:center!important}
 body#blinqPremium .account-profile-head-actions{display:grid!important;gap:10px!important;justify-items:end!important}
 body#blinqPremium .account-head-buttons{display:flex!important;gap:8px!important;flex-wrap:wrap!important;justify-content:flex-end!important}
-body#blinqPremium .account-profile-head h2,body#blinqPremium .account-access-card h2{font-size:24px!important;line-height:1.1!important}
+body#blinqPremium .account-profile-head h2,body#blinqPremium .account-access-card h2{font-size:24px!important;line-height:1.1!important;overflow-wrap:anywhere!important}
 body#blinqPremium .account-profile-head p,body#blinqPremium .account-access-status{font-size:13px!important}
 body#blinqPremium .account-card-kicker{font-size:11px!important}
 body#blinqPremium .account-profile-form{grid-template-columns:minmax(0,1fr) 190px!important;gap:14px!important}
@@ -6935,6 +6935,7 @@ body#blinqPremium .daily-hub-table tbody tr.hub-row-started td{background:rgba(5
 body#blinqPremium .daily-hub-table tbody tr.hub-row-started .hub-match-cell,
 body#blinqPremium .daily-hub-table tbody tr.hub-row-started .hub-pick{opacity:.82}
 body#blinqPremium .hub-offer-status{display:inline-flex!important;align-items:center!important;width:max-content!important;margin-top:2px!important;padding:2px 5px!important;border:1px solid rgba(215,190,91,.34)!important;border-radius:999px!important;color:#d9c56c!important;font-size:6.5px!important;font-style:normal!important;font-weight:900!important;letter-spacing:.07em!important;line-height:1!important}
+body#blinqPremium .hub-offer-status.is-added,body#blinqPremium #dailyHub .hub-mobile-started.is-added{border-color:rgba(190,200,196,.22)!important;color:#8e9a96!important;background:rgba(190,200,196,.04)!important}
 body#blinqPremium .hub-offer-status.is-started{border-color:rgba(215,190,91,.34)!important;color:#d9c56c!important;background:rgba(215,190,91,.06)!important}
 @media(max-width:760px){body#blinqPremium .hub-offer-status{font-size:6px!important;padding:2px 4px!important}}
 
@@ -8231,24 +8232,6 @@ body#blinqPremium.blinq-admin .admin-live-result-row .admin-insight-row-actions{
 body#blinqPremium.blinq-route .results-filter-bar.results-filter-bar-v683{
   grid-template-columns:repeat(7,minmax(0,1fr))!important;
 }
-body#blinqPremium.blinq-route .results-betting-day-toggle{
-  display:flex!important;align-items:center!important;gap:9px!important;min-width:0!important;
-  height:42px!important;align-self:end!important;padding:0 10px!important;margin:0!important;
-  border:1px solid rgba(54,115,90,.72)!important;border-radius:9px!important;
-  background:rgba(6,23,19,.9)!important;color:#dcebe5!important;cursor:pointer!important;
-}
-body#blinqPremium.blinq-route .results-betting-day-toggle input{
-  width:16px!important;height:16px!important;min-width:16px!important;margin:0!important;accent-color:#3be99b!important;
-}
-body#blinqPremium.blinq-route .results-betting-day-toggle>span{
-  display:grid!important;gap:1px!important;min-width:0!important;line-height:1.05!important;
-}
-body#blinqPremium.blinq-route .results-betting-day-toggle strong{
-  color:#dcebe5!important;font-size:9px!important;font-weight:850!important;white-space:nowrap!important;
-}
-body#blinqPremium.blinq-route .results-betting-day-toggle small{
-  color:#6f9184!important;font-size:7px!important;font-weight:700!important;white-space:nowrap!important;
-}
 
 @media(max-width:900px){
   html,body#blinqPremium{min-height:100dvh!important}
@@ -8358,9 +8341,6 @@ body#blinqPremium.blinq-route .results-betting-day-toggle small{
 
   body#blinqPremium.blinq-route:not(.blinq-admin) .results-filter-bar.results-filter-bar-v683{
     grid-template-columns:repeat(2,minmax(0,1fr))!important;padding:10px!important;
-  }
-  body#blinqPremium.blinq-route:not(.blinq-admin) .results-betting-day-toggle{
-    grid-column:1/-1!important;height:38px!important;justify-self:stretch!important;
   }
 }
 
@@ -12069,6 +12049,7 @@ html body#blinqPremium .site-footer-minimal .footer-locale:has(#footerLocale:foc
     flex-direction:row!important;align-items:center!important;justify-content:flex-end!important;
   }
 }
+.admin-table-wrap {max-width:100%;overflow-x:auto}
 .admin-bracket-select {display:flex;gap:.6rem;align-items:center;margin:.8rem 0}
 .admin-bracket-kpis {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.6rem;margin:.6rem 0 1rem}
 .admin-bracket-kpis .admin-kpi {padding:.6rem .8rem;border:1px solid rgba(255,255,255,.08);border-radius:10px}
@@ -12084,3 +12065,89 @@ body#blinqPremium #authSubmit[data-busy="1"]{background:#0d3a30!important;border
 body#blinqPremium #authMessage[data-tone="success"]{color:#8ff0c8!important}
 body#blinqPremium #authMessage[data-tone="info"]{color:#b7cbc4!important}
 @media(prefers-reduced-motion:reduce){.auth-ring{animation-duration:2.4s}}
+
+/* Results filters and KPI captions should stay legible on the glass surface. */
+body#blinqPremium.blinq-route[data-current-route="results"] #routePanel .results-filter-field > span:first-child,
+body#blinqPremium.blinq-route[data-current-route="results"] #routePanel .metric-cards .metric-card > :is(small,span){
+  font-size:11px!important;
+  line-height:1.35!important;
+  color:#aec8bc!important;
+  overflow-wrap:anywhere;
+}
+
+/* TT in the header: a navigation icon on desktop, an action icon on mobile. */
+body#blinqPremium .reference-topbar #ttNavLink{position:relative!important}
+body#blinqPremium:not(.bqm-enabled) .reference-topbar #ttNotifyButton{display:none!important}
+body#blinqPremium.bqm-enabled .reference-topbar .header-actions>#ttNotifyButton{position:relative!important;display:grid!important;place-items:center!important;color:#61ecac!important;border:0!important;background:transparent!important;box-shadow:none!important;cursor:pointer}
+body#blinqPremium .reference-topbar #ttNotifyButton>svg{width:24px!important;height:24px!important;display:block!important;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+body#blinqPremium .reference-topbar .tt-notify-count{position:absolute!important;right:0;top:0;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border-radius:999px;background:#35e98c;color:#03140c;font-size:9px;font-weight:800;line-height:1}
+body#blinqPremium .reference-topbar .tt-notify-count[hidden]{display:none!important}
+/* Quick panel chosen by the user. The logo menu still uses the hidden controls. */
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="predictions"] .reference-topbar .reference-navigation [data-route="predictions"]{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="tt"] .reference-topbar :is(#ttNavLink,#ttNotifyButton){display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="results"] .reference-topbar .reference-navigation [data-route="results"]{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="bracket"] .reference-topbar .reference-navigation [data-route="bracket"]{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="compare"] .reference-topbar .reference-navigation [data-route="compare"]{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="projects"] .reference-topbar #bqm-projects{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="live"] .reference-topbar #insightShortcut{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="upgrade"] .reference-topbar #topUpgradeButton{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium[data-panel-hide~="info"] .reference-topbar #insightBell{display:none!important}
+.account-panel-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;min-width:min(340px,100%)}
+.account-panel-options label{display:flex;align-items:center;gap:9px;font-size:14px;color:#e6f5ef;cursor:pointer}
+.account-panel-options input{width:18px;height:18px;flex:0 0 18px;accent-color:#3ee39a}
+#accountDialog .account-push-card+.account-push-card,#accountDialog .account-modal-main-card+.account-push-card{margin-top:12px}
+.account-push-card [data-tt-notify-toggle]{width:20px;height:20px;accent-color:#3ee39a;vertical-align:middle;margin-right:6px}
+/* The phone header has no navigation icons; the bottom bar covers them. */
+body.bqm-enabled .account-panel-options label:has([data-panel-item="predictions"],[data-panel-item="results"],[data-panel-item="bracket"],[data-panel-item="compare"],[data-panel-item="projects"]){display:none}
+
+/* Table tennis page: the home layout with its banner; KPIs show TT results. */
+body#blinqPremium.blinq-tt #dailyHub .daily-meta{display:none!important}
+body#blinqPremium #dailyHub .tt-detail{width:auto!important;min-width:0!important;max-width:100%!important;height:auto!important;min-height:34px!important;padding:6px 7px!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail:is(.is-pending,.is-void){color:#a9c2b9!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-win{border-color:rgba(69,237,165,.38)!important;background:rgba(69,237,165,.07)!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-win{color:#61eeb0!important}
+.tt-popover strong.is-win{color:#61eeb0}.tt-popover strong.is-loss{color:#ff9090}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-loss{border-color:rgba(255,120,120,.34)!important;background:rgba(255,120,120,.06)!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail.is-loss{color:#ff9090!important}
+.tt-popover{position:absolute;z-index:120;min-width:196px;max-width:calc(100vw - 16px);padding:10px 14px;border:1px solid #296554;border-radius:13px;background:#08241f;color:#eafff6;box-shadow:0 16px 38px rgba(0,0,0,.45);font-size:12.5px}
+.tt-popover>div{display:flex;justify-content:space-between;gap:20px;padding:5px 0}
+.tt-popover>div+div{border-top:1px solid rgba(120,190,165,.12)}
+.tt-popover span{color:#8ea9a0}.tt-popover strong{font-weight:800;text-align:right}
+.tt-popover i{font-style:normal;white-space:nowrap;margin-left:10px}.tt-popover i .tt-book-dot{margin-left:4px}
+@media(max-width:760px){
+}
+/* Admin: table tennis page cards */
+body#blinqPremium .admin-tt-list{display:grid;gap:10px;margin-top:14px}
+body#blinqPremium .admin-tt-row{display:grid;grid-template-columns:minmax(110px,1.1fr) auto minmax(120px,1.2fr) repeat(5,minmax(92px,1fr));gap:10px;align-items:end;padding:12px 14px;border:1px solid #1d4438;border-radius:12px;background:#061a17}
+body#blinqPremium .admin-tt-row.is-off{opacity:.62}
+body#blinqPremium .admin-tt-row>*{min-width:0}
+body#blinqPremium .admin-tt-row label:not(.admin-switch-compact){display:grid;gap:5px}
+body#blinqPremium .admin-tt-row label>span,body#blinqPremium .admin-tt-name small{font-size:11px;color:#8ea9a0}
+body#blinqPremium .admin-tt-name{display:grid;gap:4px}
+body#blinqPremium .admin-tt-row :is(select,input[type=text]){width:100%;min-width:0;min-height:40px;padding:6px 8px;border:1px solid #285244;border-radius:9px;background:#08241f;color:#e4fff6;font-size:12px}
+@media(max-width:1180px){body#blinqPremium .admin-tt-row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){body#blinqPremium .admin-tt-row{grid-template-columns:repeat(2,minmax(0,1fr))}body#blinqPremium .admin-tt-row :is(select,input[type=text]){font-size:16px;min-height:44px}}
+body#blinqPremium #dailyHub .tt-results-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 auto;padding:0 14px;color:#52efb6;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
+body#blinqPremium .results-sport-tabs{display:flex!important;gap:4px;margin:0 0 14px;border-bottom:1px solid rgba(120,190,165,.16)}
+body#blinqPremium .results-sport-tabs .daily-hub-tab{min-height:44px;padding:10px 18px}
+body#blinqPremium #dailyHub .daily-show-more-row:has(> .tt-results-link){display:flex}
+@media(min-width:901px) and (max-width:1439px){body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):last-child{width:88px!important;padding-left:4px!important;padding-right:10px!important}body#blinqPremium#blinqPremium.blinq-tt #dailyHub .daily-hub-table :is(th,td):nth-child(6){width:104px!important}}
+@media(max-width:900px){body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #dailyHub .tt-detail:is(.is-win,.is-loss){padding:4px 10px!important;border:1px solid!important;border-radius:9px!important}}
+body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check{display:flex;align-items:center;gap:9px;min-height:40px;font-size:13px;cursor:pointer}
+body#blinqPremium.blinq-admin .admin-dashboard-kpi-switches .admin-inline-check input{flex:none;width:17px;height:17px;min-width:17px;margin:0;accent-color:#2df2ad}
+/* Dots of the Slovak bookmakers that list the pick, always behind the odds. On a phone they stack, so the price never moves. */
+.tt-book-dot,.sk-marks i{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
+.sk-marks{display:inline-flex;gap:3px;margin-left:5px;vertical-align:middle}
+@media(max-width:900px){.sk-marks{flex-direction:column;gap:2px;margin-left:4px}.sk-marks :is(i,.tt-book-dot){width:5px;height:5px}}
+
+/* Admin: accounts by 20 and collapsed banner devices. */
+body#blinqPremium.blinq-admin .admin-user-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 4px}
+body#blinqPremium.blinq-admin .admin-user-pager[hidden]{display:none}
+body#blinqPremium.blinq-admin .admin-user-pager .btn{min-height:44px}
+body#blinqPremium.blinq-admin .admin-user-pager .btn:disabled{opacity:.4;cursor:default}
+body#blinqPremium.blinq-admin .admin-user-pager span{font-variant-numeric:tabular-nums;color:#a9c5bb;font-size:13px}
+body#blinqPremium.blinq-admin details.admin-banner-device-panel:not([open])>:not(summary){display:none!important}
+body#blinqPremium.blinq-admin summary.admin-banner-device-heading{cursor:pointer;list-style:none;min-height:44px}
+body#blinqPremium.blinq-admin summary.admin-banner-device-heading::-webkit-details-marker{display:none}
+body#blinqPremium.blinq-admin summary.admin-banner-device-heading::after{content:"Rozbaliť +";margin-left:auto;color:#5fe3b0;font-size:12px;font-weight:700;white-space:nowrap}
+body#blinqPremium.blinq-admin details[open]>summary.admin-banner-device-heading::after{content:"Zbaliť −"}

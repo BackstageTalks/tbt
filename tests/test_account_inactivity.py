@@ -472,3 +472,42 @@ def test_downgrade_never_triggers_same_run_inactivity_even_after_long_paid_absen
         assert len(access_writes) == 1 and access_writes[0][1]["plan"] == "rookie", plan
         assert access_writes[0][1]["status"] == "active", plan
         assert not any(recipient == account["email"] for recipient, _ in sent), plan
+
+
+def _due_for_expiry(uid):
+    user = {**rookie(31), "id": uid, "email": f"{uid}@example.test"}
+    return user, {"inactivity_deactivation_warning_sent_at": (NOW - timedelta(days=8)).isoformat()}
+
+
+def test_one_failed_inactivity_expiry_does_not_stop_other_accounts(monkeypatch):
+    first, first_meta = _due_for_expiry("u-first")
+    second, second_meta = _due_for_expiry("u-second")
+    setup(monkeypatch, [first, second], {"u-first": first_meta, "u-second": second_meta})
+    updated = []
+
+    def update(_cfg, uid, _payload, **_kwargs):
+        if uid == "u-first":
+            raise RuntimeError("transient")
+        updated.append(uid)
+
+    monkeypatch.setattr(lifecycle, "update_user_access", update)
+    result = lifecycle.run_inactivity_review(cfg(), {"account_inactivity": {}}, now=NOW)
+    assert updated == ["u-second"]
+    assert result["expired"] == 1
+
+
+def test_access_granted_during_review_is_not_overwritten_by_expiry(monkeypatch):
+    user, meta = _due_for_expiry("u-upgraded")
+    sent, markers, _, _ = setup(monkeypatch, [user], {"u-upgraded": meta})
+    seen = []
+
+    def update(_cfg, _uid, _payload, **kwargs):
+        seen.append(kwargs["expected_claims"])
+        raise lifecycle.AccessConflict("changed")
+
+    monkeypatch.setattr(lifecycle, "update_user_access", update)
+    result = lifecycle.run_inactivity_review(cfg(), {"account_inactivity": {}}, now=NOW)
+    assert seen == [{"role": None, "blinq_plan": "rookie", "blinq_status": "active", "blinq_expires_at": None}]
+    assert result["expired"] == 0
+    assert markers == []
+    assert not any(recipient == user["email"] for recipient, _ in sent)

@@ -7,7 +7,8 @@ One workflow run loops for about an hour and writes ONE gzip file to tbt-data:
     research/propline-odds-snapshots/<UTC day>/<HH>-<run>.json.gz
 
 The file holds event metadata, the first full state of the hour and then only
-changed quotes (event, book, market, outcome, point -> price, seen_at). From
+changed quotes (event, book, market, outcome, point -> price, seen_at). The 22:00
+UTC file also has one ``evening`` board with handicaps and rare markets. From
 these files we build our own closing lines (CLV) and intraday line movement
 without paid history endpoints. Read-only: no CDB, picks or UI are touched.
 """
@@ -24,18 +25,26 @@ from datetime import timedelta
 
 import httpx
 
-import propline_nightly_closeout as n
+import propline_archive as n
 from odds_snapshot import ACCOUNT_STOPS, hourly_supplemental_keys
-from propline_stats_harvest import reset_window
 
 ROOT = "research/propline-odds-snapshots"
 # Without "markets" the provider returns match winner only. All of these together
 # are still one request. Handicaps are left out: large and not predicted.
 MARKETS = ("h2h", "player_aces", "player_double_faults", "total_aces",
            "total_games", "total_sets", "totals")
+# Once an evening, the same request also asks for the markets that only the
+# former nightly closeout archived. They are kept apart, so hourly readers see no change.
+EVENING_MARKETS = ("spreads", "player_games_won", "total_tiebreaks", "player_break_points_won")
+EVENING_FROM = (22, 15)  # UTC
 INTERVAL = 120
 MAX_SNAPSHOTS = 3600 // INTERVAL
-RESERVE = 50      # leave room for the night harvest on every key
+RESERVE = 50      # leave room for the other PropLine jobs on every key
+
+
+def reset_window(t):
+    """Provider daily reset at 00:00 UTC: keep 23:55-00:05 UTC untouched."""
+    return (t.hour == 23 and t.minute >= 55) or (t.hour == 0 and t.minute < 5)
 
 
 def quotes(payload):
@@ -66,6 +75,12 @@ def quotes(payload):
     return meta, flat
 
 
+def evening_due(started, now, out):
+    """Two attempts at most: an unusable reply must not cost the hourly series."""
+    return (started.hour == EVENING_FROM[0] and (now.hour, now.minute) >= EVENING_FROM
+            and "evening" not in out and out.get("evening_attempts", 0) < 2)
+
+
 def row(quote, price, seen):
     """Schema-1 row; readers use the first seven fields, a player is appended."""
     return [*quote[:5], price, seen, *quote[5:]] if quote[5] else [*quote[:5], price, seen]
@@ -91,7 +106,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--snapshots", type=int, default=MAX_SNAPSHOTS)
     ap.add_argument("--interval", type=int, default=INTERVAL)
+    ap.add_argument("--quarter-hour", action="store_true",
+                    help="At most 12 five-minute slots with cumulative checkpoints")
     args = ap.parse_args()
+    if args.quarter_hour:
+        args.interval = 300
+        args.snapshots = min(args.snapshots, 12)
     if args.interval < INTERVAL:
         ap.error("minimum interval is 120 seconds")
     start = n.now()
@@ -104,11 +124,14 @@ def main():
     out = {"schema": 1, "started_at_utc": start.isoformat(), "events": {},
            "base": [], "changes": [], "snapshots": [], "attempts": {}}
     last, left = {}, {}
+    count = max(1, min(args.snapshots, MAX_SNAPSHOTS))
+    if args.quarter_hour:
+        out["checkpoints"] = []
     with httpx.Client(timeout=40, follow_redirects=False) as client:
         # Dispatch actually arrives around :06. Anchor a single hour to this
         # run, not the wall-clock hour. Workflow concurrency serializes runs.
         deadline = start + timedelta(hours=1)
-        for i in range(max(1, min(args.snapshots, MAX_SNAPSHOTS))):
+        for i in range(count):
             due = start + timedelta(seconds=i * args.interval)
             if due >= deadline:
                 break
@@ -126,8 +149,12 @@ def main():
                 out["stop"] = "limits"
                 break
             out["attempts"][k] = out["attempts"].get(k, 0) + 1
+            evening = evening_due(start, t, out)
+            if evening:
+                out["evening_attempts"] = out.get("evening_attempts", 0) + 1
+            markets = MARKETS + EVENING_MARKETS if evening else MARKETS
             try:
-                r = client.get(n.API + "/sports/tennis/odds", params={"markets": ",".join(MARKETS)},
+                r = client.get(n.API + "/sports/tennis/odds", params={"markets": ",".join(markets)},
                                headers={"X-API-Key": keys[k], "Accept": "application/json",
                                         "Accept-Encoding": "gzip"})
                 n.observe_quota("prop" + k, r)
@@ -145,6 +172,10 @@ def main():
                                      "events": len(meta), "quotes": len(flat)})
             if ok:
                 out["events"].update(meta)
+                if evening:
+                    extra = {q: flat.pop(q) for q in list(flat) if q[2] in EVENING_MARKETS}
+                    if extra:
+                        out["evening"] = {"at": seen, "rows": [row(q, price, seen) for q, price in extra.items()]}
                 first = not out["base"]
                 for q, price in flat.items():
                     if first:
@@ -156,11 +187,25 @@ def main():
                         out["changes"].append(row(q, None, seen))   # quote withdrawn
                 last = flat   # compare with the previous successful state only
             print(json.dumps(out["snapshots"][-1]), flush=True)
+            # Same path and cumulative schema: no duplicate series for existing readers.
+            if args.quarter_hour and (i + 1) % 3 == 0 and i + 1 < count and any(
+                sample["ok"] for sample in out["snapshots"][-3:]
+            ):
+                out["finished_at_utc"] = n.now().isoformat()
+                try:
+                    store(path, out)
+                except Exception:
+                    # Final upload remains mandatory. Never log response bodies.
+                    print("::warning::Intermediate snapshot upload failed; retry at next save")
+                else:
+                    out["checkpoints"].append({"slots": len(out["snapshots"]),
+                                               "available_at": n.now().isoformat()})
     out["remaining"] = left
     out["finished_at_utc"] = n.now().isoformat()
     archive_bytes = store(path, out) if any(s["ok"] for s in out["snapshots"]) else 0
     print(json.dumps({"path": path, "events": len(out["events"]), "base": len(out["base"]),
                       "changes": len(out["changes"]), "attempts": out["attempts"],
+                      "evening_by_market": dict(Counter(q[2] for q in out.get("evening", {}).get("rows", []))),
                       "base_by_market": dict(Counter(q[2] for q in out["base"])),
                       "remaining": left, "archive_bytes": archive_bytes}), flush=True)
     if not any(s["ok"] for s in out["snapshots"]) and not all(

@@ -116,7 +116,7 @@ def stats_of(row):
     return value if isinstance(value, dict) else {}
 
 
-def slim(row):
+def slim(row, *, totals=False):
     """Finished singles reduced to what pairing needs; None for anything else."""
     winner = row.get("winner_id")
     if winner is None or winner != winner or winner == "":
@@ -134,7 +134,8 @@ def slim(row):
         "Challenger/WTA125" if tier in ("Challenger", "WTA 125") else "main tour")
     return {"id": row["match_id"], "tour": tour, "day": day, "group": group, "winner": str(winner),
             "p": ((str(row["player1_id"]), row["player1_name"] or ""), (str(row["player2_id"]), row["player2_name"] or "")),
-            "st": {k: v for k, v in st.items() if k[3:] in CORE or k == "total_sets" or k[3:] == "games_won" or re.fullmatch(r"p[12]_set[1-5]_games", k)},
+            "st": {k: v for k, v in st.items() if k[3:] in CORE or (totals and k[3:] in ("service_points_total", "return_points_total"))
+                   or k == "total_sets" or k[3:] == "games_won" or re.fullmatch(r"p[12]_set[1-5]_games", k)},
             "gap": any(st.get(f"p{i}_{f}") is None for i in (1, 2) for f in CORE)}
 
 
@@ -275,7 +276,7 @@ def run(rows, key, limit, get=fetch):
             **{k: dict(v) for k, v in sorted(fills.items())}}
 
 
-def load(history, since):
+def load(history, since, *, totals=False, rounds=False):
     import pyarrow.parquet as pq
     rows = []
     for path in sorted(history.glob("history-*.parquet")):
@@ -284,8 +285,15 @@ def load(history, since):
             continue
         f = pq.ParquetFile(path)
         cols = [x for x in COLUMNS if x in f.schema_arrow.names]
+        if rounds and "round_name" in f.schema_arrow.names:
+            cols.append("round_name")
         for batch in f.iter_batches(batch_size=5000, columns=cols):
-            rows.extend(r for r in map(slim, batch.to_pylist()) if r)
+            for raw in batch.to_pylist():
+                r = slim(raw, totals=totals)
+                if r:
+                    if rounds and r["group"] == "Challenger/WTA125":
+                        r["round_name"] = raw.get("round_name")
+                    rows.append(r)
     return rows
 
 

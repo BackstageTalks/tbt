@@ -8,8 +8,10 @@ assert(begin>0&&end>begin,'Model Factory UI must exist');
 const state={};
 const escapeHtml=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-const ctx={state,escapeHtml,fmtStamp:s=>String(s)};
+const ctx={state,escapeHtml};
 vm.createContext(ctx);
+// The real helper from app.js: a stub here hid the Model Lab crash of 22 Dec 2026.
+vm.runInContext(src.match(/^  function fmtStamp\(.*$/m)[0],ctx);
 vm.runInContext(src.slice(src.indexOf('  function renderAdminTrainingProfile('),src.indexOf('  async function loadAdminTraining(')),ctx);
 vm.runInContext(src.slice(begin,end),ctx);
 

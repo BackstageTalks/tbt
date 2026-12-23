@@ -21,7 +21,8 @@ from tbt.data.history_snapshot import (
 )
 from tbt.data.history_safety import sanitize_history_identities, quarantine_budget, merge_trusted_history_batch
 from tbt.providers.budget import RequestBudgetExceeded
-from tbt.providers.quota_clock import daytime_history_cutoff, history_window as provider_history_phase
+from tbt.providers.shared_budget import ItfDailyExhausted, SharedBudgetExhausted, SharedBudgetUnavailable
+from tbt.providers.quota_clock import daytime_history_cutoff, provider_day_start, history_window as provider_history_phase
 from tbt.providers.rapidapi import RapidTennisClient
 from tbt.tour_scope import match_is_250_plus, match_is_250_plus_or_native_itf, match_is_itf_like
 from tbt.services.statistics_enrichment import StatisticsEnricher
@@ -35,13 +36,15 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 
 from release_store import ReleaseStore
 from date_window import history_window
+from empty_event_order import EmptyEventOrder
 from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
+from history_backfill import PROBE_DAYS, REQUEST_RESERVE, LegacyTwinFilter, next_task, rescan_days, split_years
 from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
 from audit_statistics_inventory import _quality_ready, statistics_value_change
 from adaptive_statistics_queue import AdaptiveStatisticsQueue
 from statistics_availability_circuit import DaytimeItfEmptyProbe, StatisticsAvailabilityCircuit
 from adaptive_verified_prior import read_prior
-from recover_native_event_id import candidate_days, recover_day, identity_gap_inventory
+from recover_native_event_id import candidate_days, recover_day, identity_gap_inventory, rejected_event_id_reason
 
 # Initial priorities use recent independently read-back CDB yield:
 # WTA 2021: 100 paid calls, 1,310 exact persisted CDB NULL-only cells
@@ -131,7 +134,8 @@ def _merge_completed_rows(matches, completed_rows, provider_years, quarantine=No
     return affected_years
 
 
-def download_days(provider, matches, progress, start, end, checkpoint, quarantine=None):
+def download_days(provider, matches, progress, start, end, checkpoint, quarantine=None,
+                  *, accept=None, keep_going=None):
     """Newest first. Mark a day complete only after BOTH tours succeed."""
     done = set(progress.get("completed_days", []))
     current = list(matches.values()) if isinstance(matches, dict) else list(matches)
@@ -177,6 +181,8 @@ def download_days(provider, matches, progress, start, end, checkpoint, quarantin
                     quarantine.extend(provider_events)
                     provider_events.clear()
             completed_rows = [match for match in rows if match.is_completed]
+            if accept is not None:
+                completed_rows = accept(completed_rows)
             affected_years = set()
             if completed_rows:
                 affected_years = _merge_completed_rows(
@@ -188,6 +194,8 @@ def download_days(provider, matches, progress, start, end, checkpoint, quarantin
             checkpoint(affected_years, count % 7 == 0)
             print(json.dumps({"completed_day": day.isoformat(), "rows": len(rows),
                               "requests": provider.request_count}), flush=True)
+            if keep_going is not None and not keep_going(count, len(matches)):
+                return
         day -= timedelta(days=1)
 
 
@@ -475,6 +483,7 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
 
     candidates = []
     skipped = Counter()
+    rejected_ids = Counter()
     eligibility_by_cohort = defaultdict(Counter)
     for match in in_window:
         stats = match.stats if isinstance(match.stats, dict) else {}
@@ -487,6 +496,7 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
             continue
         if targeted:
             if event_id(match) is None:
+                rejected_ids[rejected_event_id_reason(match)] += 1
                 skipped["missing_or_conflicting_event_id"] += 1
                 eligibility_by_cohort[cohort]["missing_or_conflicting_event_id"] += 1
                 continue
@@ -576,6 +586,7 @@ def _statistics_candidates(matches, start, end, *, targeted=False, historical_hi
         "recent_focus_years": [2024, 2025, 2026] if historical_high_yield else [],
         "planned_recent_baseline_share_if_all_families_available": 0.7 if historical_high_yield else None,
         "skipped": dict(skipped),
+        "rejected_event_id_reasons": dict(rejected_ids),
         "eligibility_by_tour_year": {
             cohort: dict(counts) for cohort, counts in sorted(eligibility_by_cohort.items())
         } if targeted else {},
@@ -616,6 +627,39 @@ def _extras_candidates(matches, start, end):
                 -match.scheduled_at.timestamp(), str(match.match_id))
     return sorted(rows, key=key)
 
+
+
+def _only_itf_denied(exc, match, now):
+    """The remaining queue still uses the normal reservation on every call."""
+    if not isinstance(exc, ItfDailyExhausted) or not match_is_itf_like(match):
+        return False
+    denial = getattr(exc, "denial", None)
+    if not isinstance(denial, dict) or denial.get("reason") != "itf_daily_limit":
+        return False
+    if type(denial.get("itf_remaining")) is not int or denial["itf_remaining"] != 0:
+        return False
+    if not all(type(denial.get(k)) is int and denial[k] > 0
+               for k in ("global_remaining", "purpose_remaining")):
+        return False
+    if denial["purpose_remaining"] != denial["global_remaining"]:
+        return False
+    try:
+        measured = datetime.fromisoformat(denial["observed_at_utc"].replace("Z", "+00:00"))
+    except (AttributeError, KeyError, ValueError):
+        return False
+    return (measured.utcoffset() == timedelta(0) and abs(now - measured) <= timedelta(seconds=60)
+            and provider_day_start(measured) == provider_day_start(now)
+            and provider_history_phase(measured) == provider_history_phase(now) == "day")
+
+
+def _record_budget_stop(report, exc):
+    report["budget_stopped"] = 1
+    if isinstance(exc, SharedBudgetExhausted):
+        if "budget_denial" in report:
+            report["prior_itf_denial"] = report["budget_denial"]
+        report["budget_denial"] = exc.denial
+        return exc.denial["reason"]
+    return str(exc)
 
 
 def auto_statistics_order(candidates, prediction_players, now, request_count=None):
@@ -856,8 +900,10 @@ def main():
     pending_years = set()
     pending_removals = set()
 
+    progress_pending = [False]  # Backfilled days without a match still count as collected.
+
     def checkpoint(years, publish=False):
-        if auto and not (years or pending_years or pending_removals):
+        if auto and not (years or pending_years or pending_removals or progress_pending[0]):
             return
         pending_years.update(years)
         for year in sorted(years):
@@ -895,6 +941,7 @@ def main():
                 store.upload_bundle(bundle)
             pending_years.clear()
             pending_removals.clear()
+            progress_pending[0] = False
 
     if hourly_phase in {"primary", "fallback"} and os.getenv("BLINQ_API_AUTOFILL_STOP_AT_UTC"):
         from historical_statistics_cohorts import deadline
@@ -932,6 +979,7 @@ def main():
     identity_recovered_expected = {}
     identity_changed_years = set()
     enricher = None
+    empty_events = None
     budget_stop_reason = None
     primary_error = None
     primary_traceback = None
@@ -1150,7 +1198,26 @@ def main():
                 players = _feed_player_ids(read_json(Path(os.environ["CDB_FILL_FEED"]), {}))
                 paid_statistics = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count)
+                paid_statistics = EmptyEventOrder(paid_statistics, matches, clock)
+            itf_denied = False
+            empty_events = paid_statistics if auto else None
+            # Crons backfill at night only: the daytime writer lock belongs to
+            # predictions. The owner may start one daytime block by hand.
+            task, block = next_task(progress, clock.date()) if auto else (None, None)
+            phases = {"night"} | ({"day"} if os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true" else set())
+            backfill_due = bool(block) and provider_history_phase(clock) in phases
+            queue_done = True
             for match in paid_statistics:
+                # New days are worth more than events known to have no statistics.
+                if backfill_due and (empty_events.deferred_asked or (
+                        allocation > REQUEST_RESERVE
+                        and provider.request_count >= allocation - REQUEST_RESERVE)):
+                    # A calendar day costs six calls and may prove statistics already paid for.
+                    queue_done = False
+                    break
+                if itf_denied and match_is_itf_like(match):
+                    report["itf_after_denial_skipped"] += 1
+                    continue
                 if daytime_itf_probe is not None and daytime_itf_probe.defer(match):
                     # No attempt, no write, no new cooldown marker: this row
                     # remains eligible on the next natural run.
@@ -1172,9 +1239,14 @@ def main():
                     if statistics_adaptive_queue is not None:
                         statistics_adaptive_queue.record(match, provider.request_count - requests_before, {})
                     break
-                except RequestBudgetExceeded:
+                except RequestBudgetExceeded as exc:
                     if statistics_adaptive_queue is not None:
                         statistics_adaptive_queue.record(match, provider.request_count - requests_before, {})
+                    if auto and _only_itf_denied(exc, match, datetime.now(timezone.utc)):
+                        report["budget_denial"] = exc.denial
+                        report["itf_daily_limit_reached"] = 1
+                        itf_denied = True
+                        continue
                     raise
                 if endpoint_calls(STATS) > prior_stats_calls:
                     endpoint_gains.setdefault(STATS, Counter()).update(paid_units(stats_before, match.stats or {}))
@@ -1238,16 +1310,81 @@ def main():
                     }, sort_keys=True), flush=True)
                     break
             checkpoint(changed, True)
+            if auto:
+                # Reached only when no quota or provider error ended the queue.
+                report["eligible_queue_empty"] = int(queue_done and not itf_denied)
+                backfill_due = (backfill_due and not itf_denied
+                                and provider_history_phase(datetime.now(timezone.utc)) in phases)
+                if backfill_due and task == "rescan":
+                    calls_before, counts = provider.request_count, {}
+                    progress_pending[0] = True
+                    try:
+                        rescan_days(provider, matches, block, progress, years=pending_years,
+                                    provider_id=_provider_event_id, counts=counts)
+                    except RequestBudgetExceeded:
+                        raise
+                    except ProviderError as exc:
+                        report["backfill_provider_error"] = 1
+                        print(json.dumps({"rescan_stopped": type(exc).__name__}), flush=True)
+                    finally:
+                        report.update({"rescan_" + name: value for name, value in counts.items()})
+                        report["rescan_requests"] = provider.request_count - calls_before
+                    # The independent readback compares these partitions with the release too.
+                    statistics_changed_years.update(pending_years)
+                    checkpoint(set(pending_years), True)
+                elif backfill_due:
+                    near, rest = split_years(matches, block)
+                    twins = LegacyTwinFilter(near, elsewhere=rest, provider_id=_provider_event_id)
+                    near_before = len(near)
+                    days_done = set(progress["completed_days"])
+                    before, days_before = len(matches), len(progress["completed_days"])
+                    calls_before = provider.request_count
+
+                    def save_days(years, _publish):
+                        # One release write per block: every write costs dozens of GitHub requests.
+                        progress_pending[0] = True
+                        pending_years.update(years)
+                        matches[:] = rest + near
+                        # Undecided pairs stay out of the CDB but remain on record.
+                        review = {row["match_id"]: row for row in progress.get("backfill_review", [])}
+                        review.update((row["match_id"], row) for row in twins.review)
+                        progress["backfill_review"] = list(review.values())
+                        fact_days = set(progress.get("fact_days", [])) | (
+                            set(progress["completed_days"]) - days_done)
+                        progress["fact_days"] = sorted(fact_days)
+                        progress.setdefault("legacy_event_links", {}).update(twins.links)
+
+                    try:
+                        download_days(
+                            provider, near, progress, *block, save_days, provider_quarantine,
+                            accept=twins,
+                            keep_going=lambda days, total: days < PROBE_DAYS or total > near_before)
+                    except RequestBudgetExceeded:
+                        raise
+                    except ProviderError as exc:
+                        # The day stays open; verified statistics must still be read back.
+                        report["backfill_provider_error"] = 1
+                        print(json.dumps({"backfill_stopped": type(exc).__name__}), flush=True)
+                    finally:
+                        report["backfill_days"] = len(progress["completed_days"]) - days_before
+                        report["backfill_new_matches"] = len(matches) - before
+                        report["backfill_legacy_twins_skipped"] = twins.skipped
+                        report["backfill_legacy_links"] = len(twins.links)
+                        report["backfill_review"] = len(twins.review)
+                        report["backfill_known_events_skipped"] = twins.known_skipped
+                        report["backfill_requests"] = provider.request_count - calls_before
+                    statistics_changed_years.update(pending_years)
+                    checkpoint(set(pending_years), True)
     except RequestBudgetExceeded as exc:
-        report["budget_stopped"] = 1
-        budget_stop_reason = str(exc)
+        budget_stop_reason = _record_budget_stop(report, exc)
         if auto:
-            from tbt.providers.shared_budget import SharedBudgetUnavailable
+            if isinstance(exc, ItfDailyExhausted):
+                report["itf_daily_limit_reached"] = 1
             if isinstance(exc, SharedBudgetUnavailable):
                 primary_error, primary_traceback = exc, exc.__traceback__
         if hourly_phase == "historical":
             report["historical_batch_cap_stop"] = int(str(exc) == "Per-run request limit exhausted")
-        print(str(exc), flush=True)
+        print(budget_stop_reason, flush=True)
     except Exception as exc:
         # Preserve the real provider/parser failure even if best-effort
         # checkpoint/report/cleanup work also fails. Secondary failures are
@@ -1258,6 +1395,8 @@ def main():
         try:
             # Includes partial statistics/history batches on a budget stop
             # or parser/provider error.
+            if auto:
+                statistics_changed_years.update(pending_years)
             checkpoint(set(pending_years), True)
         except Exception as exc:
             report["checkpoint_failed"] = 1
@@ -1270,6 +1409,9 @@ def main():
         if args.mode in {"statistics", "extras"}:
             report["itf_enrichment_max"] = itf_budget.maximum
             report["itf_enrichment_paid_requests"] = itf_budget.requests
+        if auto and empty_events is not None:
+            report["empty_events_deferred"] = empty_events.deferred
+            report["empty_events_asked_last"] = empty_events.deferred_asked
         report["existing_cdb_conflict_rows_preserved"] = int(
             history_safety.get("quarantined_rows") or 0
         )

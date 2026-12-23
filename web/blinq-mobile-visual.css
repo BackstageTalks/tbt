@@ -12,7 +12,7 @@
     width:80px!important; height:40px!important;
   }
   body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-top > .reference-navigation,
-  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions > :not(#insightBell):not(#insightShortcut):not(#topUpgradeButton):not(#profileShell) { display:none!important; }
+  body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions > :not(#insightBell):not(#insightShortcut):not(#topUpgradeButton):not(#profileShell):not(#ttNotifyButton) { display:none!important; }
   body#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not(.blinq-admin) .header-actions {
     display:flex!important; width:auto!important; gap:6px!important; margin:0!important;
   }
@@ -351,4 +351,22 @@
     font-size:11px!important;line-height:1.35!important;margin:3px 0 0!important;
     white-space:normal!important;overflow:visible!important;
   }
+}
+
+/* Below 360px five 44px targets do not fit. TT stays in the logo menu and the
+   offer tabs, and appears here once the user hides another panel icon. */
+@media(max-width:359px){
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.bqm-enabled:not([data-panel-hide~="live"],[data-panel-hide~="upgrade"],[data-panel-hide~="info"]) .reference-topbar #ttNotifyButton{display:none!important}
+}
+
+/* Admin on phones and tablets: the same single icon row as every other page. */
+@media(max-width:900px){
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.blinq-admin.bqm-enabled .header-top>.reference-navigation{display:none!important}
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.blinq-admin.bqm-enabled .reference-topbar .header-actions{
+    border:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;
+    grid-column:2/-1!important;justify-self:end!important;margin:0 4px 0 auto!important;
+    justify-content:flex-end!important;gap:clamp(2px,1.6vw,10px)!important;
+  }
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.blinq-admin.bqm-enabled .header-top::before,
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium.blinq-admin.bqm-enabled .reference-topbar .brand::after{display:none!important}
 }

@@ -24,7 +24,9 @@ blinq-quotas .track div{height:100%;background:var(--tone)}
 blinq-quotas .q-fields{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:8px 0}
 blinq-quotas label{flex:1 1 124px;min-width:0}
 blinq-quotas :is(select,input){display:block;width:100%;height:39px;border:1px solid #ffffff30;color:inherit;background:#10251c;border-radius:9px;padding:6px;box-sizing:border-box;color-scheme:dark;font:inherit}
-blinq-quotas form{margin-top:12px;border-top:1px solid #ffffff19;padding-top:12px}
+blinq-quotas form{padding-top:8px}
+blinq-quotas .q-reset{margin-top:10px;border-top:1px solid #ffffff19}
+blinq-quotas .q-reset summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
 blinq-quotas [hidden]{display:none!important}
 blinq-quotas .q-audit{margin:12px 0;padding:10px 12px;border-radius:12px;background:#80e7a00d;border-left:3px solid #87d69360}
 blinq-quotas .q-note{color:#ffd084}
@@ -37,8 +39,9 @@ blinq-quotas time{font-weight:700;color:#9be9ac;font-variant-numeric:tabular-num
 <div role="status">Načítavam údaje…</div><div class="q-list"></div>`;
 const formHtml = `
 <div class="q-summary"></div>
+<div class="q-preview"></div>
+<details class="q-reset"><summary>Nastaviť obnovu limitu · len pre prehľad</summary>
 <form>
-<strong>Obnova limitu</strong>
 <div class="q-fields">
 <label>Interval<select name="kind"><option value="">Nenastavené</option><option value="daily">Denne</option><option value="monthly">Mesačne</option><option value="rolling">Kĺzavé okno</option></select></label>
 <label>Deň v mesiaci<input name="day" type="number" min="1" max="31" required></label>
@@ -46,8 +49,8 @@ const formHtml = `
 <label>Časové pásmo<input name="zone" placeholder="Europe/Bratislava" required maxlength="64"></label>
 <button class="btn btn-primary" type="submit">Uložiť</button>
 </div>
-<div class="q-preview"></div><div role="status" class="q-note"></div>
-</form>
+<div role="status" class="q-note"></div>
+</form></details>
 <div class="q-quality"></div>`;
 
 function fields(form){
@@ -107,7 +110,7 @@ function renderAudit(box,a){
   period.textContent=stamp(a.start,'Europe/Bratislava')+' – '+stamp(a.end,'Europe/Bratislava')+' · Bratislava';
 }
 function summary(card,p){
-  const expanded=card.querySelector('details')?.open;
+  const expanded=card.querySelector('.q-summary details')?.open;
   if (['Zastarané','Pred obnovou · neoverené','Neúplné údaje'].includes(p.state) || /^HTTP /.test(p.state)) {
     p={...p,used:null,left:null};
   }

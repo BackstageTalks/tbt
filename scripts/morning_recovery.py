@@ -205,15 +205,44 @@ def confirmed_run(live, now):
     if not current_candidate(live, now) or not re.fullmatch(r"[a-f0-9]{64}", digest):
         return False
     repo = os.environ["GITHUB_REPOSITORY"]
+    counts = live.get("visible_counts") or {}
+    empty = all(counts.get(k) == 0 for k in ("top_daily_picks", "value_picks", "ace_picks"))
+    morning = []
+    later = {}
     for run in runs("data.yml"):
-        if not (run.get("display_title", "").startswith("BlinQ morning refresh ")
-                and same_day(run.get("created_at"), now)):
+        if not same_day(run.get("created_at"), now):
             continue
-        name = f"morning-confirmed-{digest}-{int(run['run_attempt'])}"
-        endpoint = f"repos/{repo}/actions/runs/{int(run['id'])}/artifacts?name={name}"
+        attempt = int(run["run_attempt"])
+        run_id = int(run["id"])
+        if not run.get("display_title", "").startswith("BlinQ morning refresh "):
+            later[run_id] = attempt
+            continue
+        name = f"morning-confirmed-{digest}-{attempt}"
+        endpoint = f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"
         raw = subprocess.check_output(["gh", "api", endpoint], timeout=20)
-        if any(a["name"] == name and not a["expired"] for a in json.loads(raw)["artifacts"]):
-            return True
+        for artifact in json.loads(raw)["artifacts"]:
+            if artifact["expired"]:
+                continue
+            if artifact["name"] == name:
+                return True
+            stamp = artifact.get("created_at")
+            if same_day(stamp, now) and re.fullmatch(
+                    rf"morning-confirmed-[a-f0-9]{{64}}-{attempt}", artifact["name"]):
+                morning.append(datetime.fromisoformat(stamp.replace("Z", "+00:00")))
+    # Only an exact, later deployment can supersede an independent morning receipt.
+    if morning and empty:
+        for attempt in set(later.values()):
+            name = f"intraday-confirmed-{digest}-{attempt}"
+            endpoint = f"repos/{repo}/actions/artifacts?name={name}"
+            raw = subprocess.check_output(["gh", "api", endpoint], timeout=20)
+            for artifact in json.loads(raw)["artifacts"]:
+                stamp = artifact.get("created_at")
+                run_id = (artifact.get("workflow_run") or {}).get("id")
+                if (artifact["name"] == name and not artifact["expired"]
+                        and later.get(run_id) == attempt and same_day(stamp, now)
+                        and min(morning) < datetime.fromisoformat(stamp.replace("Z", "+00:00"))):
+                    print("Confirmed empty intraday board after morning publication")
+                    return True
     return False
 
 

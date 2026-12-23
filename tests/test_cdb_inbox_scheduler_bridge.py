@@ -68,21 +68,3 @@ def test_cdb_writer_busy_is_checked_after_preparing_sources_and_deferred():
     assert "steps.writer_gate.outputs.ready == 'false'" in IMPORT
     assert "steps.writer.outputs.locked == 'true'" in IMPORT
 
-def test_protected_training_completion_triggers_safe_import_retry():
-    hook = (ROOT / ".github/workflows/cdb-drive-inbox-after-training.yml").read_text()
-    assert "workflow_run:" in hook
-    assert "BlinQ protected frozen-CDB candidate training" in hook
-    assert "completed" in hook
-    assert "head_branch == 'main'" in hook
-    assert "head_repository.full_name == 'BackstageTalks/tbt'" in hook
-    assert "actions: write" in hook
-    assert "gh workflow run cdb-drive-inbox.yml" in hook
-    assert "git/refs/tags" not in hook
-    assert "release delete" not in hook
-    assert "\\n  schedule:" not in hook
-    assert "Tennis data and predictions" in hook
-    assert "blinq-cdb-inbox-pending-v1" in hook
-    assert "PRIVATE_CDB_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}" in hook
-    assert "CDB_INBOX_NO_PREPARED_BATCH_AFTER_MAIN_WRITER" in hook
-    assert "CDB_INBOX_ALREADY_RUNNING_NO_DUPLICATE_RETRY" in hook
-    assert 'gh api -X GET' in hook

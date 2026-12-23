@@ -61,6 +61,25 @@ def capture_frozen_721_shadow(
     if any(row.get("model_version") != prod_version for row in production_predictions):
         raise ValueError("Serving predictions do not match loaded champion")
 
+    # Validate the existing evidence first: a ledger of another model pair rejects
+    # the capture, and that must not cost a full history replay.
+    ledger_store = ReleaseStore(data_repository, SHADOW_TAG, root / "frozen-721-shadow")
+    names = ledger_store._asset_names()
+    expected = {LEDGER_ASSET, REPORT_ASSET}
+    if names & expected and not expected <= names:
+        raise ValueError("Incomplete existing frozen-721 shadow release")
+    if expected <= names:
+        ledger_store.download(
+            extra_names=tuple(sorted(expected)),
+            required_names=tuple(sorted(expected)),
+            require_bundle_manifest=True,
+        )
+        prior = json.loads((ledger_store.directory / LEDGER_ASSET).read_text(encoding="utf-8"))
+        validate_frozen_evidence(prior, production_version=prod_version)
+        ledger = prior["rows"]
+    else:
+        ledger = []
+
     features = set(getattr(candidate, "feature_names", None) or ())
     needs_rank = (
         bool(features & set(ATP_RANK_HISTORY_FEATURE_NAMES)) and atp_rank_history is None
@@ -86,23 +105,6 @@ def capture_frozen_721_shadow(
         wta_season_stats=wta_season_stats,
     )
     captured_at = datetime.now(timezone.utc)
-    ledger_store = ReleaseStore(data_repository, SHADOW_TAG, root / "frozen-721-shadow")
-    names = ledger_store._asset_names()
-    expected = {LEDGER_ASSET, REPORT_ASSET}
-    if names & expected and not expected <= names:
-        raise ValueError("Incomplete existing frozen-721 shadow release")
-    if expected <= names:
-        ledger_store.download(
-            extra_names=tuple(sorted(expected)),
-            required_names=tuple(sorted(expected)),
-            require_bundle_manifest=True,
-        )
-        prior = json.loads((ledger_store.directory / LEDGER_ASSET).read_text(encoding="utf-8"))
-        validate_frozen_evidence(prior, production_version=prod_version)
-        ledger = prior["rows"]
-    else:
-        ledger = []
-
     updated = update_shadow_ledger(
         exclude_repeated_events(ledger),
         production_predictions=production_predictions,

@@ -109,7 +109,30 @@ concurrency:
   # Explicit replacement markers may cancel a stale writer; ordinary writers never cancel each other.
   cancel-in-progress: false  # Never auto-cancel a run that may own a global writer lock.
 jobs:
+  writer_wait:
+    # Wait for a long CDB import here, outside tbt-production-deploy, so web
+    # deploys are not held up. Read-only and advisory: pipeline still acquires
+    # the lock itself. The job always runs, because a skipped ancestor would
+    # also skip every later job that relies on the implicit success() check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: inputs.mode == 'refresh' || inputs.mode == 'current-refresh'
+        with:
+          persist-credentials: false
+      - name: Wait for the CDB writer without holding the deploy queue
+        if: inputs.mode == 'refresh' || inputs.mode == 'current-refresh'
+        continue-on-error: true
+        timeout-minutes: 32
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: python3 scripts/cdb_writer_wait.py --wait-seconds 1800
+
   pipeline:
+    needs: writer_wait
     if: (github.event_name == 'push' && (contains(github.event.head_commit.message, '[refresh-now]') || contains(github.event.head_commit.message, '[data-request]'))) || github.event_name == 'workflow_dispatch'
     # Refresh/results publication mutates tbt-predictions-v1, so it must also
     # share the exact production publication lock used by CI/player deploys.
@@ -189,6 +212,8 @@ jobs:
       # Champion ordering stays active unless the owner explicitly enables BOTH
       # the candidate mode and its independent approval gate. Merge is harmless.
       TBT_RANK_SOURCE: ${{ vars.TBT_MARKET_ANCHORED_OWNER_APPROVED == 'true' && vars.TBT_RANK_SOURCE == 'market_anchored' && 'market_anchored' || 'model' }}
+      # Frozen model+market blend for Match Winner. Both owner variables required; merge is harmless.
+      TBT_MARKET_BLEND: ${{ vars.TBT_MARKET_BLEND_OWNER_APPROVED == 'true' && vars.TBT_MARKET_BLEND == 'true' && 'true' || 'false' }}
       # Separate product-policy approval; emergency TOP fill is NEVER implicit.
       TBT_TOP_EMERGENCY_FILL: ${{ vars.TBT_TOP_EMERGENCY_FILL_OWNER_APPROVED == 'true' && vars.TBT_TOP_EMERGENCY_FILL == 'true' && 'true' || 'false' }}
       # Separate owner approval; a market disagreement may LOWER TOP coverage.
@@ -196,18 +221,16 @@ jobs:
       # Owner-gated daily TOP minimum (3-10). Reaches it only together with TBT_TOP_EMERGENCY_FILL.
       # Owner 2026-11-24: suspended by default (games 49.5 % hit, sets below base rate).
       # Owner 2026-12-19: 'sk' publishes only picks on real Slovak lines; a switch saved in admin still wins.
-      # Re-enable in admin Ponuka (saved 'false' overrides) or Variable TBT_GAMES_SUSPENDED=false.
-      TBT_GAMES_SUSPENDED: ${{ vars.TBT_GAMES_SUSPENDED == 'false' && 'false' || 'sk' }}
-      TBT_SETS_SUSPENDED: ${{ vars.TBT_SETS_SUSPENDED == 'false' && 'false' || 'sk' }}
+      # Admin Ponuka: paused = 'true', not paused = 'sk' (Slovak price only, owner 2026-12-22).
+      TBT_GAMES_SUSPENDED: sk
+      TBT_SETS_SUSPENDED: sk
       TBT_ACES_MIN_GAP: ${{ vars.TBT_ACES_MIN_GAP_OWNER_APPROVED == 'true' && vars.TBT_ACES_MIN_GAP || '' }}
       BLINQ_ACES_V2_SHADOW: ${{ vars.BLINQ_ACES_V2_SHADOW || 'false' }}
       TBT_ACES_REAL_LINE_STRICT: ${{ vars.TBT_ACES_REAL_LINE_STRICT_OWNER_APPROVED == 'true' && vars.TBT_ACES_REAL_LINE_STRICT == 'true' && 'true' || 'false' }}
       TBT_ACES_LINE_FIRST_CANDIDATE: ${{ vars.TBT_ACES_LINE_FIRST_CANDIDATE_OWNER_APPROVED == 'true' && vars.TBT_ACES_LINE_FIRST_CANDIDATE == 'true' && 'true' || 'false' }}
       TBT_ACES_CUSHION_RULE: ${{ vars.TBT_ACES_CUSHION_RULE_OWNER_APPROVED == 'true' && vars.TBT_ACES_CUSHION_RULE == 'true' && 'true' || 'false' }}
       BLINQ_SELECTION_V2_SHADOW: ${{ vars.BLINQ_SELECTION_V2_SHADOW || 'false' }}
-      TBT_VALUE_SERVE_RETURN: ${{ vars.TBT_VALUE_SERVE_RETURN == 'true' && 'true' || 'false' }}
       TBT_VALUE_LEVELS: ${{ vars.TBT_VALUE_LEVELS || 'ATP,ITF-M' }}
-      TBT_TOP_LOW_ODDS_FLOOR: ${{ vars.TBT_TOP_LOW_ODDS_FLOOR || '1.40' }}
       TBT_TOP_MIN_PICKS: ${{ vars.TBT_TOP_MIN_PICKS_OWNER_APPROVED == 'true' && vars.TBT_TOP_MIN_PICKS || '' }}
       TBT_TOP_REQUIRE_MARKET_SIDE: ${{ vars.TBT_TOP_REQUIRE_MARKET_SIDE_OWNER_APPROVED == 'true' && (vars.TBT_TOP_REQUIRE_MARKET_SIDE == 'true' || vars.TBT_TOP_REQUIRE_MARKET_SIDE == '1') && 'true' || 'false' }}
       # Explicit owner instruction 2026-11-21: run research-only candidate
@@ -713,6 +736,10 @@ jobs:
             else
               echo "::warning::Admin offer flags unavailable; using GitHub Variables"
             fi
+            # An older API or cached flags may still send 'false' = every price source.
+            for k in TBT_GAMES_SUSPENDED TBT_SETS_SUSPENDED; do
+              if [[ "${!k:-}" != true ]]; then export "$k=sk"; fi
+            done
             python scripts/pipeline.py "${args[@]}"
           fi
 
@@ -1215,7 +1242,8 @@ jobs:
     needs: pipeline
     if: ${{ always() && needs.pipeline.result != 'success' && needs.pipeline.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Allow one GitHub core quota reset plus checkout and verification.
+    timeout-minutes: 70
     permissions:
       contents: read
     env:
@@ -1508,6 +1536,22 @@ jobs:
           path: ${{ runner.temp }}/morning-confirmed.sha256
           retention-days: 2
 
+      - name: Identify confirmed intraday generation
+        id: intraday_receipt
+        if: (!inputs.morning_refresh && inputs.morning_parent_run_id == '') && env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        continue-on-error: true
+        run: |
+          sha256sum api/data/feed.json | cut -d' ' -f1 > "$RUNNER_TEMP/intraday-confirmed.sha256"
+          echo "sha=$(cat "$RUNNER_TEMP/intraday-confirmed.sha256")" >> "$GITHUB_OUTPUT"
+      - name: Record intraday feed digest for the deadline watchdog
+        if: steps.intraday_receipt.outputs.sha != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: intraday-confirmed-${{ steps.intraday_receipt.outputs.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/intraday-confirmed.sha256
+          retention-days: 2
+
       - name: Capture market immediately after publication
         # The zero-provider handoff only republishes an existing candidate.
         # Never dispatch optional PropLine/odds CLV jobs from that rescue.
@@ -1519,8 +1563,6 @@ jobs:
         run: |
           gh workflow run propline-clv-pilot.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f events_per_run=12
-          gh workflow run the-odds-clv.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f reason=publication
 
       # An automatic recovery must NOT report green without publishing. The
       # parent handoff job below handles stale ordinary refreshes; the bounded

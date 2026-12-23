@@ -1,8 +1,6 @@
-name: API.SH Tennis Abstract Elo snapshot (weekly, research)
-# One ASH account. elo = 2 free credits/week; probe = 6, manual. No CDB/model writes.
+name: API.SH Tennis Abstract Elo snapshot (manual, research)
+# One ASH account. elo = 2 free credits; probe = 6. Manual only: the source returns just 100 players. No CDB/model writes.
 on:
-  schedule:
-    - cron: '37 10 * * 2'
   workflow_dispatch:
     inputs:
       mode:

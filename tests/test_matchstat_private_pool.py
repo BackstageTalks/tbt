@@ -1,0 +1,129 @@
+import hashlib
+import json
+import zipfile
+from types import SimpleNamespace
+import pytest
+import matchstat_private_pool as pool
+
+A = "past-atp-1-2026.json"
+B = "draws-wta-2-2025.json"
+TAG = "blinq-matchstat-raw-20261222-1"
+
+
+def meta(name, data):
+    return dict(name=name, digest="sha256:" + hashlib.sha256(data).hexdigest(),
+                id=3, size=len(data))
+
+
+def test_cache_pinned_by_raw_assets(tmp_path, monkeypatch):
+    folder, raw = tmp_path / "pool", tmp_path / "raw"
+    folder.mkdir()
+    raw.mkdir()
+    (folder / A).write_bytes(b"old")
+    (raw / A).write_bytes(b"new")
+    (raw / B).write_bytes(b"two")
+    (raw / "state.json").write_bytes(b"state")
+    path = tmp_path / pool.CACHE
+    pool.pack(folder, raw, path)
+    with zipfile.ZipFile(path) as archive:
+        assert set(archive.namelist()) == {A, B}
+        assert archive.read(A) == b"new"
+    payload = path.read_bytes()
+    def download(*args, stdout, **kwargs):
+        stdout.write(payload)
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(pool.subprocess, "run", download)
+    calls = []
+    def gh(*args):
+        calls.append(args)
+        if args[0] == "api":
+            return json.dumps({"resources": {"core": {"remaining": 5000}}})
+        assert args[-2:] == ("-p", B)
+        (tmp_path / "delta" / B).write_bytes(b"xyz")
+    monkeypatch.setattr(pool, "gh", gh)
+    files, cache = pool.inventory([dict(tag_name=TAG, assets=[
+        meta(A, b"new"), meta(B, b"two"), meta(pool.CACHE, payload)])])
+    pool.restore(files, cache, tmp_path / "full")
+    assert not calls
+    files[B] = (TAG, meta(B, b"xyz"))
+    pool.restore(files, cache, tmp_path / "delta")
+    assert len(calls) == 2
+    assert (tmp_path / "delta" / B).read_bytes() == b"xyz"
+    del files[B]
+    pool.restore(files, cache, tmp_path / "single")
+    assert not (tmp_path / "single" / B).exists()
+    def cold(*args):
+        if args[0] == "api":
+            return '{"resources":{"core":{"remaining":5000}}}'
+        assert args[-2:] == ("-p", A)
+        (tmp_path / "tampered" / A).write_bytes(b"new")
+    monkeypatch.setattr(pool, "gh", cold)
+    pool.restore(files, dict(cache, digest="bad"), tmp_path / "tampered")
+    assert (tmp_path / "tampered" / A).read_bytes() == b"new"
+
+
+def test_low_budget_stops_before_file_requests(tmp_path, monkeypatch):
+    def gh(*args):
+        assert args == ("api", "rate_limit")
+        return '{"resources":{"core":{"remaining":1}}}'
+    monkeypatch.setattr(pool, "gh", gh)
+    with pytest.raises(RuntimeError, match="headroom"):
+        pool.restore({A: (TAG, meta(A, b"one"))}, None, tmp_path)
+
+
+def test_partial_pool_is_not_accepted(tmp_path, monkeypatch):
+    monkeypatch.setattr(pool, "gh", lambda *a: '{"resources":{"core":{"remaining":5000}}}')
+    with pytest.raises(RuntimeError, match="Incomplete"):
+        pool.restore({A: (TAG, meta(A, b"one"))}, None, tmp_path)
+
+
+def test_untrusted_raw_path():
+    with pytest.raises(ValueError):
+        pool.inventory([dict(tag_name=TAG, assets=[meta("past-../../bad.json", b"x")])])
+
+
+def test_full_incident_scale_cache_uses_one_asset_get(tmp_path, monkeypatch):
+    folder = tmp_path / "pool"
+    folder.mkdir()
+    assets = []
+    for i in range(1, 2005):
+        name = f"past-atp-{i}-2026.json"
+        data = json.dumps({"synthetic": i}).encode()
+        (folder / name).write_bytes(data)
+        assets.append(meta(name, data))
+    path = tmp_path / pool.CACHE
+    pool.pack(folder, tmp_path / "empty", path)
+    payload = path.read_bytes()
+    calls = []
+    def fetch(args, stdout, **kwargs):
+        calls.append(args)
+        stdout.write(payload)
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(pool.subprocess, "run", fetch)
+    assets.append(meta(pool.CACHE, payload))
+    pool.restore(*pool.inventory([dict(tag_name=TAG, assets=assets)]), tmp_path / "out")
+    assert len(calls) == 1
+    assert len(list((tmp_path / "out").iterdir())) == 2004
+
+
+def test_concurrent_budget_drain_blocks_next_batch(tmp_path, monkeypatch):
+    remaining = iter([5000, 100])
+    downloads = []
+    def gh(*args):
+        if args[0] == "api":
+            return json.dumps({"resources": {"core": {"remaining": next(remaining)}}})
+        downloads.append(args.count("-p"))
+    monkeypatch.setattr(pool, "gh", gh)
+    files = {f"past-wta-{i}-2026.json": (TAG, meta(A, b"x")) for i in range(101)}
+    with pytest.raises(RuntimeError, match="headroom"):
+        pool.restore(files, None, tmp_path)
+    assert downloads == [100]
+
+
+def test_cache_upload_cannot_fail_a_stored_collection():
+    from pathlib import Path
+    text = (Path(__file__).parents[1] / ".github/workflows/matchstat-bulk-collect.yml").read_text()
+    block = text[text.index("gh release create \"$tag\" -R \"$CDB_REPO\" --title \"$tag\" \\"):]
+    assert block.index("work/raw/*.json") < block.index("pack work/pool")
+    assert '|| gh release create' not in block[:block.index("pack work/pool")]
+    assert "matchstat-pool-v1.zip; } ||" in block

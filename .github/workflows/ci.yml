@@ -610,6 +610,7 @@ jobs:
           python tests/browser_daily_hub_zero_allocation.py
           python tests/browser_daily_offer_separate_aces_20261115.py
           python tests/browser_access_odds.py
+          python tests/browser_sk_marks.py
           python tests/browser_preproduction_r61.py
           python tests/browser_match_detail_skin.py
           python tests/browser_banner_editor_r62.py
@@ -618,6 +619,7 @@ jobs:
           python tests/browser_admin_unified_visibility.py
           python tests/browser_admin_ux_audit_navigation.py
           PYTHONPATH=api:scripts python tests/browser_admin_split.py
+          PYTHONPATH=api:scripts python tests/browser_admin_cleanup.py
           python tests/browser_admin_pick_diagnostics.py
           python tests/browser_all_market_stats_exclusion.py
           python tests/browser_admin_dashboard_setting.py

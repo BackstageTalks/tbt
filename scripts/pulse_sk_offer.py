@@ -1,14 +1,12 @@
 """Real Slovak lines (aces, more aces, double faults, sets, games) from PulseScore: bounded collector and free reader.
 
-The collector (own workflow) is the only code that calls the provider, with ordered credentials and
-shared daily and monthly budgets. The model process reads the private result and prepares a pick on
+The collector (own workflow) is the only code that calls the provider. One paid key (PULSE_PRO, 30,000 calls a month)
+reads every bookmaker; the plan allows one call a minute per bookmaker, so pages are read in rounds. The model process reads the private result and prepares a pick on
 an offered line only; nothing here invents a line, a side or a price.
 """
 from collections import defaultdict
 from copy import deepcopy
-from zoneinfo import ZoneInfo
-from datetime import date, datetime, timedelta, timezone
-import calendar
+from datetime import datetime, timedelta, timezone
 import gzip
 import json
 import math
@@ -18,10 +16,11 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK", "doxxbet-sk": "DOXXbet"}
-MONTH_PLAN, DAY_CAP, MORNING, PAGES = 500, 30, 12, 5
-LOCAL = ZoneInfo("Europe/Bratislava")
-BT_DAY = date(2026, 12, 20)
-KEY_ORDER = ("PULSE", "PULSE_BT", "PULSE_K")
+READ = ("nike-sk", "tipsport", "fortuna-sk")  # the bookmakers read; BOOKS names old prices too
+KEY = "PULSE_PRO"
+MARKS = {"nike-sk": "n", "tipsport": "t", "fortuna-sk": "f"}  # public dots, never the names
+MONTH_PLAN, PAGES = 30_000, 5  # calls per UTC month, the only stop; pages per bookmaker in one scan
+GAP = 61  # seconds between two calls to one bookmaker (STARTER: 1 request a minute per bookmaker)
 SOURCE, PROVIDER_ID = "pulse_sk", 5
 MAX_AGE = timedelta(hours=8)  # owner 2026-12-20: a late morning offer still gets the 04:45 collection
 MIN_PROBABILITY = 0.60
@@ -158,30 +157,9 @@ def compact(book, events, captured):
     return kept
 
 
-def daily_usage(data, local_day):
-    if "daily_calls" in data:
-        return int(data["daily_calls"].get(local_day.isoformat(), 0))
-    # Legacy runs kept only the last UTC date. Either overlapping UTC date
-    # could contain local-day calls, including a lost pre-UTC-midnight run.
-    # On first migration only, bound ambiguous usage by the monthly totals.
-    dates = (local_day - timedelta(days=1), local_day)
-    if any(data.get("runs", {}).get(d.isoformat()) for d in dates):
-        months = {d.strftime("%Y-%m") for d in dates}
-        return min(DAY_CAP, sum(int(data["months"][m]) for m in months if m in data["months"]))
-    return 0
-
-
-def allowance(used, today, utc):
-    local = utc.astimezone(LOCAL)
-    # Reserve the former full scan budget per future morning. A local
-    # midnight before UTC rollover must not spend tomorrow's daily reserve.
-    before_scan = (local.hour, local.minute) < (4, 45)
-    remaining = calendar.monthrange(utc.year, utc.month)[1] - utc.day
-    if local.date() == utc.date() and before_scan:
-        remaining += 1
-    return min(DAY_CAP - today - (MORNING if before_scan else 0),
-               MONTH_PLAN - used - MORNING * remaining,
-               len(BOOKS) * PAGES + len(KEY_ORDER) - 1)
+def usage(data, month):
+    """Calls of the paid key in this UTC month. Counts of the former free keys do not belong to it."""
+    return int((data.get("usage") or {}).get(KEY, {}).get(month, 0))
 
 
 def fetch(book, page, key):
@@ -193,140 +171,99 @@ def fetch(book, page, key):
     return json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)
 
 
-def configured_keys(env):
-    keys = {}
-    for alias in KEY_ORDER:
-        value = env.get(alias, "").strip()
-        if value and value not in keys.values():
-            keys[alias] = value
-    return keys
+def repeatable(error):
+    """One more try after a full pause: the minute limit, an outage or an unreadable answer. Never a refused key."""
+    if isinstance(error, HTTPError):
+        return error.code in (429, 500, 502, 503, 504)
+    return True
 
 
-def can_switch(error):
-    if not isinstance(error, HTTPError):
-        return isinstance(error, (URLError, TimeoutError, ConnectionError))
-    if error.code == 429:
-        if error.headers and error.headers.get("Retry-After"):
-            return False
-        # The provider also uses 429 for short rate limits. Only an explicit
-        # monthly quota message identifies an exhausted individual account.
-        try:
-            body = error.read(2048).decode("utf-8", errors="replace").casefold() if error.fp else ""
-        except (OSError, ValueError):
-            return False
-        finally:
-            error.close()
-        return any(marker in body for marker in ("monthly quota exceeded", "monthly quota exhausted"))
-    return error.code in (401, 403, 500, 502, 503, 504)
-
-
-def collect(state, now, get=None, pause=None, keys=None, clock=None):
-    if pause is None:
-        pause = time.sleep
-    if get is None:
-        get = fetch
-        keys = configured_keys(os.environ) if keys is None else keys
+def collect(state, now, get=None, pause=None, key=None, clock=None):
+    pause = pause or time.sleep
+    get = get or fetch
+    key = (os.environ.get(KEY, "") if key is None else key).strip()
+    if not key:
+        raise ValueError(f"No {KEY} credential configured")
     utc = now.astimezone(timezone.utc)
-    local_day = utc.astimezone(LOCAL).date()
-    order = KEY_ORDER
-    if (local_day - BT_DAY).days % 2 == 0:
-        order = ("PULSE_BT", "PULSE", "PULSE_K")
-    aliases = [alias for alias in order if alias in keys] if keys is not None else [None]
-    if not aliases or aliases == ["PULSE_K"]:
-        raise ValueError("No primary PulseScore credential configured")
-    active = 0
-    switches = []
-    successful_pages = 0
-    month, day = utc.strftime("%Y-%m"), local_day.isoformat()
-    months = state.data.setdefault("months", {})
-    used, today = int(months.get(month, 0)), daily_usage(state.data, local_day)
-    cap = allowance(used, today, utc)
-    if cap <= 0:
-        if "runs" in state.data and "daily_calls" not in state.data:
-            state.data["daily_calls"] = {day: today}
-            del state.data["runs"]
-            state.save()
-        return {"status": "plan_reserved", "used_this_month": used, "calls": 0}
-    months[month] = used + cap
-    state.data["daily_calls"] = {day: today + cap}
-    state.data.pop("runs", None)
-    state.save()  # A crash leaves both reservations charged.
-    calls, offer, report = 0, [], {}
-    markets = {name: [] for name in SECTIONS}
-    refreshed = set()
-    rate_limited = False
-    for book in BOOKS:
-        if rate_limited:
-            report[book] = {"status": "skipped_rate_limit", "events": 0, "events_with_aces": 0, "lines": 0}
-            continue
-        events, status = [], "ok"
-        for page in range(1, PAGES + 1):
+    month = utc.strftime("%Y-%m")
+    before = usage(state.data, month)
+    cap = max(0, min(MONTH_PLAN - before, 2 * PAGES * len(READ)))
+    if not cap:
+        return {"status": "plan_reserved", "used_this_month": before, "calls": 0}
+
+    def charge(calls):
+        state.data["usage"] = {KEY: {month: before + calls}}
+        for old in ("months", "daily_calls", "runs"):
+            state.data.pop(old, None)
+        state.save()
+
+    charge(cap)  # A crash leaves the whole reservation charged.
+    calls, successful_pages, last, refreshed = 0, 0, {}, set()
+    events, status = {book: [] for book in READ}, dict.fromkeys(READ, "ok")
+    waiting = list(READ)
+
+    def read(book, page):
+        """The page or None; the status says why."""
+        nonlocal calls
+        for attempt in (0, 1):
             if calls >= cap:
-                status = "run_cap"
-                break
-            payload = None
-            while calls < cap:
-                if clock is not None:
-                    current = clock()
-                    if current.astimezone(LOCAL).date() != local_day or current.astimezone(timezone.utc).month != utc.month:
-                        status = "period_changed"
-                        break
-                calls += 1
-                alias = aliases[active]
-                try:
-                    candidate = get(book, page) if alias is None else get(book, page, keys[alias])
-                    page_events = candidate["events"]
-                    if not isinstance(page_events, list) or not all(isinstance(row, dict) for row in page_events):
-                        raise ValueError("Invalid PulseScore events page")
-                    events += page_events
-                    successful_pages += 1
-                    refreshed.add(book)
-                    payload = candidate
-                    pause(1.3)
-                    break
-                except (URLError, OSError, ValueError, KeyError, TypeError) as error:
-                    status = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
-                    switchable = can_switch(error)
-                    if not switchable or active + 1 == len(aliases):
-                        rate_limited = status == "HTTP_429"
-                        if isinstance(error, HTTPError):
-                            error.close()
-                        break
-                    if isinstance(error, HTTPError):
-                        error.close()
-                    active += 1
-                    switches.append({"from": alias, "to": aliases[active], "reason": status})
-                    status = "ok"
-                    pause(1.3)
+                status[book] = "run_cap"
+                return None
+            if book in last and (wait := GAP - (time.monotonic() - last[book])) > 0:
+                pause(wait)
+            if clock is not None and clock().astimezone(timezone.utc).month != utc.month:
+                status[book] = "period_changed"
+                return None
+            calls += 1
+            last[book] = time.monotonic()
+            try:
+                payload = get(book, page, key)
+                if not isinstance(payload["events"], list) or not all(isinstance(row, dict) for row in payload["events"]):
+                    raise ValueError("Invalid PulseScore events page")
+                status[book] = "ok"
+                return payload
+            except (URLError, OSError, ValueError, KeyError, TypeError) as error:
+                status[book] = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
+                if isinstance(error, HTTPError):
+                    error.close()
+                if not repeatable(error):
+                    return None
+        return None
+
+    # Page 1 of every bookmaker, then page 2 and so on: one pause serves all three.
+    for page in range(1, PAGES + 1):
+        for book in list(waiting):
+            payload = read(book, page)
             if payload is None:
-                if status == "ok":
-                    status = "run_cap"
-                break
+                waiting.remove(book)
+                continue
+            events[book] += payload["events"]
+            successful_pages += 1
+            refreshed.add(book)
             if not payload.get("hasNextPage"):
-                break
-        else:
-            status = "page_cap"
-        rows = compact(book, events, now)
+                waiting.remove(book)
+            elif page == PAGES:
+                status[book] = "page_cap"
+    offer, report, markets = [], {}, {name: [] for name in SECTIONS}
+    for book in READ:
+        rows = compact(book, events[book], now)
         offer += rows
-        for name, matches in sections(book, events, now).items():
+        for name, matches in sections(book, events[book], now).items():
             markets[name] += matches
-        report[book] = {"status": status, "events": len(events), "events_with_aces": sum("lines" in row for row in rows),
+        report[book] = {"status": status[book], "events": len(events[book]), "events_with_aces": sum("lines" in row for row in rows),
                         "lines": sum(len(row.get("lines") or []) for row in rows)}
-    months[month] = used + calls
-    state.data["daily_calls"][day] = today + calls
     coverage = {book: row["status"] for book, row in report.items()}
     if successful_pages:
         # A partial scan must not refresh (or claim to have read) unseen bookmakers.
         # Keep still-eligible lines from unseen books under their original row timestamps.
-        retained = [row for row in load_offer(state, now) if row.get("book") in BOOKS
-                    and row["book"] not in refreshed]
+        retained = [row for row in load_offer(state, now) if row.get("book") in READ and row["book"] not in refreshed]
         state.data["offer"] = {"captured_at": now.isoformat(), "events": offer + retained,
                                "coverage": coverage}
-    state.save()
+    charge(calls)
     result = {"status": "partial" if any(status != "ok" for status in coverage.values()) else "ok",
-              "calls": calls, "successful_pages": successful_pages, "used_this_month": used + calls, "books": report,
-              "matches_by_section": {name: len(matches) for name, matches in markets.items()},
-              "key_switches": switches}
+              "calls": calls, "successful_pages": successful_pages,
+              "used_this_month": before + calls, "books": report,
+              "matches_by_section": {name: len(matches) for name, matches in markets.items()}}
     if not successful_pages:
         result["status"] = "unavailable"
         return result
@@ -536,6 +473,35 @@ def price_totals(sg_picks, links, now):
     return rows, {"priced": priced}
 
 
+def shadow_totals(fresh, links, alternatives):
+    """Pass only a unique compact market from the already matched private offer."""
+    out = dict(alternatives)
+    for row in fresh:
+        if row.get("odds_source") != SOURCE or row.get("market") not in ("games", "sets"):
+            continue
+        eid, metric = str(row.get("event_id")), row["market"]
+        matches = [(event, line) for event, _ in links.get(eid, ())
+                   if BOOKS.get(event.get("book")) == row.get("odds_bookmaker")
+                   and event.get("event_id") == row.get("odds_provider_event_id")
+                   and event.get("captured_at") == row.get("captured_at")
+                   and event.get("scheduled_at") == row.get("odds_scheduled_at")
+                   for line in event.get(metric) or []
+                   if line.get("line") == row.get("market_line")
+                   and line.get("market_id") == row.get("odds_market_id")]
+        if len(matches) != 1:
+            continue
+        event, line = matches[0]
+        if event.get("book") not in BOOKS or line.get("player") is not None or line.get("conflict"):
+            continue
+        proof = dict(event_id=eid, market=metric, bookmaker=BOOKS[event["book"]],
+                     provider_event=event["event_id"], captured_at=event["captured_at"],
+                     scheduled_at=event["scheduled_at"], quote=dict(line))
+        markets = dict(out.get(eid) or {})
+        markets[metric] = dict(markets.get(metric) or {}, pulse_sk=proof)
+        out[eid] = markets
+    return out
+
+
 def price_most_aces(cards, links, now):
     """The model's player on the real three-way market instead of BlinQ's own price."""
     rows, priced, low = [], 0, 0
@@ -555,6 +521,68 @@ def price_most_aces(cards, links, now):
         priced += bool(best)
         rows.append(best or card)
     return rows, {"priced": priced, "below_minimum_odds": low}
+
+
+def _offers(event, order, row):
+    """True when this bookmaker's event has exactly the shown pick: market, player, line and side."""
+    market, bet = str(row.get("market") or "").lower(), row.get("betting") or {}
+    if market in ("aces", "double_faults"):
+        slot, line, side = _slot(row), _number(row.get("market_line")), str(row.get("ou_side") or "").lower()
+        return slot is not None and any(order[item["player"]] == slot and item["line"] == line and item.get(side)
+                                        for item in event.get("lines" if market == "aces" else "double_faults") or [])
+    if market == "most_aces":
+        return _slot(row) is not None and bool(event.get("most"))
+    if market in ("games", "sets"):
+        parts = str(row.get("selection_id") or "").split(":")
+        return (len(parts) == 3 and parts[0] == market
+                and any(item["line"] == _number(parts[2]) and item.get(parts[1]) for item in event.get(market) or []))
+    return bet.get("market") == "match_winner" and bool(event.get("winner"))
+
+
+def _mark_links(events, rows):
+    """{event_id: [(event, order)]}. Bookmakers move start times, so here the same two players within 12 hours are enough."""
+    from propline_evening_quotes import _event_identity
+    linked = defaultdict(list)
+    for event in events:
+        start, hits = _clock(event.get("scheduled_at")), []
+        for row in rows:
+            other = _clock(row.get("scheduled_at"))
+            if start and other and abs(start - other) <= timedelta(hours=12):
+                order = _event_identity({**event, "scheduled_at": row["scheduled_at"]}, row)
+                if order is not None:
+                    hits.append((row, order))
+        if len(hits) == 1:
+            linked[str(hits[0][0].get("event_id"))].append((event, hits[0][1]))
+    return linked
+
+
+MARKED = ("top_daily_picks", "prime_picks", "value_picks", "ace_picks", "sg_picks")
+
+
+def _mark_key(row):
+    bet = row.get("betting") or {}
+    return (str(row.get("event_id")), str(row.get("market") or bet.get("market")), row.get("market_line"), row.get("ou_side"),
+            str(row.get("selection_id") or bet.get("selection_id") or row.get("winner_id")))
+
+
+def mark_books(feed, prior, offer, now):
+    """`sk_books` of every shown pick: which of the three bookmakers list it, whoever set the price. Display only."""
+    seen = {}
+    for section in MARKED:
+        for row in (prior or {}).get(section) or []:
+            seen.setdefault(_mark_key(row), set()).update(row.get("sk_books") or [])
+    events = [event for event in offer.get("events") or [] if event.get("book") in MARKS
+              and (captured := _clock(event.get("captured_at"))) and timedelta(0) <= now - captured <= timedelta(hours=24)]
+    unique = {str(row.get("event_id")): row for section in MARKED for row in feed.get(section) or []}
+    links, counts = _mark_links(events, list(unique.values())), dict.fromkeys(MARKS.values(), 0)
+    for section in MARKED:
+        for row in feed.get(section) or []:
+            found = seen.get(_mark_key(row), set()) | {MARKS[event["book"]] for event, order in links.get(str(row.get("event_id")), ())
+                                                       if _offers(event, order, row)}
+            row["sk_books"] = [mark for mark in MARKS.values() if mark in found]
+            for mark in row["sk_books"]:
+                counts[mark] += 1
+    return counts
 
 
 def verified_contract(row):
@@ -584,11 +612,10 @@ def quota_sample(result, now):
 
 def main():
     from tennis_state import State
-    keys = configured_keys(os.environ)
-    if not keys:
-        raise SystemExit("No PulseScore secret is configured")
+    if not os.environ.get(KEY, "").strip():
+        raise SystemExit(f"Secret {KEY} is not configured")
     now = datetime.now(timezone.utc)
-    result = collect(State("pulse-sk"), now, keys=keys, clock=lambda: datetime.now(timezone.utc))
+    result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc))
     if result["calls"] and os.getenv("RUNNER_TEMP"):
         from tbt.providers.quota_sample import _stage
         _stage("pulse", quota_sample(result, now))

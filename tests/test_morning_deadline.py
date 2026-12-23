@@ -95,3 +95,27 @@ def test_empty_confirmed_generation_does_not_force_paid_run(monkeypatch):
     monkeypatch.setattr(recovery.subprocess, "check_output", lambda *a, **k: recovery.json.dumps(
         {"artifacts": [{"name": f"morning-confirmed-{digest}-1", "expired": False}]}))
     assert recovery.confirmed_run(live, now)
+
+
+@pytest.mark.parametrize("case", ["ok", "expired", "different", "earlier", "unknown", "missing", "nonempty"])
+def test_empty_intraday_needs_both_receipts(monkeypatch, case):
+    now = datetime(2026, 12, 21, 17, tzinfo=recovery.ZONE)
+    digest = "a" * 64
+    live = {"file_sha256": digest, "generated_at": now.isoformat(), "ready": True, "stale": False,
+            "betting_day": now.date().isoformat(),
+            "visible_counts": {"top_daily_picks": int(case == "nonempty"), "value_picks": 0, "ace_picks": 0}}
+    monkeypatch.setenv("GITHUB_REPOSITORY", "test/repo")
+    runs = [{"display_title": title, "id": i, "run_attempt": 1, "created_at": "2026-12-21T04:00:00Z"}
+            for i, title in enumerate(["BlinQ morning refresh 123", "Tennis data and predictions"], 1)]
+    monkeypatch.setattr(recovery, "runs", lambda _: runs)
+    morning = {"name": "morning-confirmed-" + "b"*64 + "-1", "expired": case == "missing",
+               "created_at": "2026-12-21T05:30:00Z"}
+    later = {"name": "intraday-confirmed-" + ("b"*64 if case == "different" else digest) + "-1",
+             "expired": case == "expired", "workflow_run": {"id": 3 if case == "unknown" else 2},
+             "created_at": "2026-12-21T04:30:00Z" if case == "earlier" else "2026-12-21T15:00:00Z"}
+
+    def fetch(args, **kwargs):
+        return recovery.json.dumps({"artifacts": [morning if "/runs/1/" in args[-1] else later]})
+
+    monkeypatch.setattr(recovery.subprocess, "check_output", fetch)
+    assert recovery.confirmed_run(live, now) is (case == "ok")
