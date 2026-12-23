@@ -171,12 +171,17 @@ def validate(board, now):
 
 
 def added_board(board, now):
-    """Matches of today's cards for the notices, each once."""
-    day, rows = str(betting_day(now)), {}
-    for days in (board.get("cards") or {}).values():
-        for r in days.get(day, []):
-            rows.setdefault((r["start"], *r["players"]), r)
-    return {"day": day, "items": list(rows.values())}
+    """Today's rows of every card for the notices. A match in more cards stays in each of them,
+    so the added flag and the access of each card count; the claim keeps it to one notice."""
+    day = str(betting_day(now))
+    return {"day": day, "items": [{**r, "card": card} for card, days in (board.get("cards") or {}).items()
+                                  for r in days.get(day, [])]}
+
+
+def sees(ui, plan, row):
+    """The same cut as offer_view: the first rows of the card up to the level's rule."""
+    rule = card_rule(ui, row["card"], plan)
+    return rule == "all" or type(rule) is int and row["rank"] <= rule
 
 
 def snapshot(incoming=None):

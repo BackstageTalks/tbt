@@ -216,7 +216,7 @@
         closeMenu();
         document.querySelector('.reference-navigation [data-route="predictions"]')?.click();
       }));
-      section(uiText('Predictions', 'Predikcie', 'Predikce'), 'predictions');
+      section(uiText('Tennis', 'Tenis', 'Tenis'), 'predictions');
       nav.append(button(uiText('Table tennis', 'Stolný tenis', 'Stolní tenis') + (byId('ttNavLink')?.classList.contains('is-tt-locked') ? ' 🔒' : ''), () => {
         closeMenu();
         byId('ttNavLink')?.click();
