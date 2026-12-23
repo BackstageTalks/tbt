@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import gzip
 import json
+from pathlib import Path
+import sys
 from unittest.mock import MagicMock
 from zoneinfo import ZoneInfo
 
@@ -156,3 +158,60 @@ def test_blob_url_falls_back_to_media_connection_string(monkeypatch):
     import pytest
     with pytest.raises(RuntimeError):
         b.publish({})
+
+
+def test_cards_of_the_previous_anchor_stay_readable(monkeypatch):
+    from io import BytesIO
+    from tbt.models.point_anchor import CANDIDATE, MODEL_SHA, READABLE
+    assert len(READABLE) == 2 and CANDIDATE in READABLE and len(MODEL_SHA) == 64
+
+    def stored(name):
+        reply = MagicMock()
+        body = json.dumps({"schema": 3, "candidate": name, "cards": {"a": {"p": .6}}}).encode()
+        reply.__enter__.return_value.read.return_value = BytesIO(gzip.compress(body)).read()
+        monkeypatch.setattr(blob, "urlopen", lambda *a, **k: reply)
+        return blob.read_blob("https://example.invalid/private")[0]
+
+    for name in READABLE:
+        assert stored(name) == {"a": {"p": .6}}
+    with pytest.raises(ValueError):
+        stored("another-model")
+    assert blob.envelope({})["candidate"] == CANDIDATE
+
+
+def test_health_check_imports_without_pythonpath():
+    import os
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    subprocess.run([sys.executable, "-c", "import runpy; runpy.run_path('scripts/health_morning.py', run_name='x')"],
+                   cwd=Path(__file__).resolve().parents[1], check=True,
+                   env={**env, "PYTHONPATH": "scripts"})
+
+
+def test_serving_champion_needs_no_shadow_candidate(tmp_path, monkeypatch):
+    import pipeline
+    import point_shadow_job
+    from tbt.models import point_anchor
+    monkeypatch.setenv("BLINQ_POINT_MODEL_SHADOW", "true")
+    monkeypatch.setattr(pipeline, "_optional_allowed", lambda phase: True)
+    model = tmp_path / "model"
+    model.write_bytes(b"champion")
+    monkeypatch.setattr(point_anchor, "MODEL_SHA", sha256(b"champion").hexdigest())
+    staged = []
+    monkeypatch.setattr(point_shadow_job, "stage", lambda *args: staged.append(args[1]))
+    # The morning run has no candidate predictions; the champion's own are used.
+    pipeline._point_shadow_after_offer([], ["champion row"], [], model, tmp_path / "absent", [])
+    assert staged == [["champion row"]]
+
+
+def test_rolling_report_excludes_an_earlier_anchor(monkeypatch):
+    from tbt.models.point_anchor import CANDIDATE
+    from tbt.services import admin_storage
+    row = {"level": "ATP", "markets": json.dumps([["tiebreak", .6, True]]), "scheduled": datetime.now(UTC).isoformat()}
+    rows = [dict(row, model_version="point-model-v2:" + CANDIDATE),
+            dict(row, model_version="point-model-v2:blinq-candidate-frozen-45525499354-1")]
+    monkeypatch.setattr(admin_storage, "_table", lambda name: None)
+    monkeypatch.setattr(results, "recent_records", lambda *args: iter(rows))
+    report = results.rolling()
+    assert report["count"] == 1 and report["earlier_model_count"] == 1
+    assert report["model_version"].endswith(CANDIDATE)

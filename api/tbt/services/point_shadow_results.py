@@ -6,6 +6,7 @@ import json
 
 from . import point_model_shadow
 from .match_status import classify_finished_event, explicit_actual_start, provider_event_schedule
+from ..models.point_anchor import CANDIDATE
 from ..models.point_rules import completed_set
 
 LEVELS = ("ATP", "WTA", "Challenger", "WTA 125")
@@ -169,4 +170,8 @@ def summarize(records):
 def rolling():
     from .admin_storage import UI_TABLE, _table
     now = datetime.now(timezone.utc)
-    return summarize(recent_records(_table(UI_TABLE), now - timedelta(days=90), now))
+    # Another anchor is another model: its settled matches never enter this report.
+    version = "point-model-v2:" + CANDIDATE
+    records = list(recent_records(_table(UI_TABLE), now - timedelta(days=90), now))
+    current = [record for record in records if record.get("model_version") == version]
+    return {**summarize(current), "model_version": version, "earlier_model_count": len(records) - len(current)}

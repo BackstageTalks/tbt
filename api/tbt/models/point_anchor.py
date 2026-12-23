@@ -5,8 +5,12 @@ from math import isfinite
 from .point_rules import STANDARD
 from .point_simulation import _winner_only
 
-CANDIDATE = "blinq-candidate-frozen-45525499354-1"
-MODEL_SHA = "f94e8feb5e5ef2726dd4409f623e14cda4383c9df20f76684385b2403c766acc"
+# Model 7.2.3, the serving champion since 23 December 2026. Change both together
+# whenever another model starts serving, otherwise the shadow stops.
+CANDIDATE = "blinq-candidate-frozen-51211851463-1"
+MODEL_SHA = "fa4f0d0758804b133b04b4c0a791b0b7a224a70970de838a2accbc35ccac7c5b"
+# Stored cards name their own anchor, so earlier ones stay readable.
+READABLE = frozenset({CANDIDATE, "blinq-candidate-frozen-45525499354-1"})
 
 
 @lru_cache(maxsize=8192)
