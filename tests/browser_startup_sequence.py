@@ -1,9 +1,8 @@
 """Startup is one BlinQ logo: the ball bounces off the ground and the strings and covers
 its imprint above the "i", rests there and repeats after seven seconds."""
 import os
-from io import BytesIO
+from base64 import b64encode
 from urllib.parse import urlparse
-from PIL import Image
 from playwright.sync_api import sync_playwright
 from browser_runtime_r43 import ORIGIN, WEB, static_route, browser_path
 
@@ -70,8 +69,11 @@ def main():
           return [r.width,r.x+r.width/2,r.y+r.height/2-innerHeight/2];}""")
         assert seam == [235, 204, 3.5], seam
         page.evaluate("document.querySelector('.boot-logo').style.visibility='hidden'")
-        shot = Image.open(BytesIO(page.screenshot())).convert('RGB')
-        assert shot.getcolors() == [(408 * 815, (3, 19, 20))], 'the startup background is not plain'
+        colours = page.evaluate("""async png=>{const i=new Image();i.src='data:image/png;base64,'+png;await i.decode();
+          const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.drawImage(i,0,0);
+          return [...new Set(new Uint32Array(x.getImageData(0,0,i.width,i.height).data.buffer))].map(v=>[v&255,v>>8&255,v>>16&255]);}""",
+                                b64encode(page.screenshot()).decode())
+        assert colours == [[3, 19, 20]], ('the startup background is not plain', colours[:5])
         assert 'top:50vh;top:50lvh' in css  # headless Chromium has no toolbar, so the unit itself is checked
         print('PASS installed phone', seam)
         # The real boot may finish sooner; the startup screen stays until the first ball lands.
