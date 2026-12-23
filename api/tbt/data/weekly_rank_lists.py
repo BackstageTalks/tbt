@@ -111,6 +111,7 @@ def extend_history(history, tour: str, lists: Iterable[tuple[date, list[list]]],
         for row in rows:
             names[norm(_clean(row[1]))].add(row[0])
     claimed = Counter(archive_name.values())
+    archived = set(history._dates)  # before any weekly list adds newcomers
     for day, rows in lists:
         if day <= archive_end:
             continue
@@ -123,10 +124,9 @@ def extend_history(history, tour: str, lists: Iterable[tuple[date, list[list]]],
                 continue
             keys = keys_of(old) if old is not None else []
             if len(names[name]) == 1 and name != old:
-                # An archive name may belong to somebody else: it is taken only
-                # by a player who was not in the shared list at all.
-                known = f"{prefix}{name}" in history._dates
-                if not known or (old is None and player not in listed):
+                # A name alone proves nothing: an archive player missing from the
+                # shared list may be a namesake, so this rank stays unknown.
+                if f"{prefix}{name}" not in archived:
                     keys = keys + [key for key in keys_of(name) if key not in keys]
             best = [history._career_best[key][-1] for key in keys if history._career_best.get(key)]
             for key in keys:
