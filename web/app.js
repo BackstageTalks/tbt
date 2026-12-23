@@ -7786,7 +7786,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       (d?.can_start===false?d.reason:training?.reason)||d?.reason||'Načítavam aktuálny stav…';
     const latestCandidate=training?.candidates?.find(c=>c.complete===true)?.tag||'Zatiaľ bez dokončeného modelu';
     const productionVersion=String(state.adminCalibration?.production_version||'');
-    const productionName=/^v7\.2\.1(?:-|$)/.test(productionVersion)?'BlinQ 7.2.1':productionVersion||'Čaká sa na overenie verzie';
+    const productionName=modelReleaseName(productionVersion)||'Čaká sa na overenie verzie';
     const productionDigest=/^[0-9a-f]{64}$/.test(String(d?.champion_sha256||''))
       ?String(d.champion_sha256):'';
     const calibrationStale=state.adminCalibration?.stale===true;
@@ -7971,6 +7971,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       '<p>Úplný priebeh tréningu a uložené kandidáty možno overiť v GitHub Actions a súkromnom dátovom repozitári. Produkcia sa pri tréningu ani pri shadow aktivácii nepovyšuje.</p>'+
       '</details></section>';
   }
+  // "v7.2.3-v201-…" -> "BlinQ 7.2.3"; any other version stays as stored.
+  function modelReleaseName(version){
+    const release=/^v(7\.\d+\.\d+)(?:-|$)/.exec(String(version||''));
+    return release?'BlinQ '+release[1]:String(version||'');
+  }
   function confirmAdminModelOperation(message, sourceTag=''){
     if(document.getElementById('adminModelConfirmDialog'))return Promise.resolve(null);
     return new Promise(resolve=>{
@@ -8034,7 +8039,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       promotion.run?.conclusion==='success';
     // Preserve P0: never default to 7.2.2 before the operator's verified switch.
     const selected=state.adminTrainingProfile||'top-7.2.1';
-    const options=[['top-7.2.1','BlinQ 7.2.1 · aktuálna priorita',false],
+    const options=[['top-7.2.1','BlinQ 7.2.1 · menší model, dáta od 2024',false],
       ['accuracy-7.2.2','BlinQ 7.2.2 · až po overenom championovi',!nextUnlocked],
       ['boost-7.2.3','BlinQ 7.2.3 · väčší model, dáta od 2022',false],
       ['standard','Štandardný model (bez auto-shadow)',false]];
@@ -8132,10 +8137,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       &&String(offline.candidate_sha256)==='7ac60b0b671091a7f620cca80a7c558b417e20c9448f577878625447e565c141'
       &&String(offline.production_version||'')===String(d.production_version||''));
     const shadowModel711=model711&&String(d.candidate_version||'')===String(offline.candidate_version||'');
-    const shadowCandidateName=shadowModel711?'BlinQ 7.1.1':shadow722?'BlinQ 7.2.2':/^v7\.2\.3-/.test(shadowVersion)?'BlinQ 7.2.3':shadowVersion||'—';
+    const shadowCandidateName=shadowModel711?'BlinQ 7.1.1':shadow722?'BlinQ 7.2.2':modelReleaseName(shadowVersion)||'—';
     const newCandidateTitle=model711?'BlinQ 7.1.1':'Nový kandidát na aktuálnej CDB';
     const productionVersion=String(d.production_version||'');
-    const productionName=/^v7\.2\.1(?:-|$)/.test(productionVersion)?'BlinQ 7.2.1':productionVersion||'—';
+    const productionName=modelReleaseName(productionVersion)||'—';
     const productionHint=productionName!==productionVersion?'Nemenné ID: '+productionVersion:'Produkčná verzia';
     const offlinePanel=offline&&offlineRows?`<article class="admin-calibration-panel" aria-label="Nový kandidát na CDB – oddelený offline holdout">
       <h3>${escapeHtml(newCandidateTitle)} · offline holdout</h3>
