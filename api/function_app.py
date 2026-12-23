@@ -2248,6 +2248,10 @@ def admin_tournament_brackets(req):
         return response({"error": "brackets_unavailable"}, 503)
 
 
+RESULTS_PAGE_MAX = 2000
+RESULTS_WINDOWS = ("", *map(str, range(1, 31)))
+
+
 @app.route(route="v1/results", methods=["GET"])
 def results_page(req):
     """Deterministically page the exact complete member-authorized Results view.
@@ -2263,7 +2267,10 @@ def results_page(req):
     except (TypeError, ValueError):
         return response({"error": "invalid_results_page"}, 400)
     window_days = str(params.get("window_days") or "")
-    if not 0 <= page <= 100000 or not 1 <= size <= 500 or window_days not in ("", "1", "30"):
+    # Every page re-runs the complete authorized ledger, so a few large pages are
+    # much cheaper than many small ones. Windows count whole betting days.
+    if (not 0 <= page <= 100000 or not 1 <= size <= RESULTS_PAGE_MAX
+            or window_days not in RESULTS_WINDOWS):
         return response({"error": "invalid_results_page"}, 400)
 
     # Returning the private in-process payload avoids a wasteful serialize +
@@ -2280,7 +2287,7 @@ def results_page(req):
         return response({"error": "results_snapshot_changed"}, 409)
     start = page * size
     scope_day = None
-    if window_days in ("1", "30"):
+    if window_days:
         # Filter only AFTER the existing auth, settlement, exclusion and tier
         # gates. The unscoped endpoint still returns complete authorized rows.
         zone = ZoneInfo("Europe/Bratislava")
@@ -2289,7 +2296,7 @@ def results_page(req):
         expected_scope_day = str(params.get("scope_day") or "")
         if expected_scope_day and expected_scope_day != scope_day:
             return response({"error": "results_snapshot_changed"}, 409)
-        first = betting_day - timedelta(days=29 if window_days == "30" else 0)
+        first = betting_day - timedelta(days=int(window_days) - 1)
         lower = datetime.combine(first, datetime.min.time().replace(hour=6), tzinfo=zone).timestamp()
         upper = datetime.combine(betting_day + timedelta(days=1),
                                  datetime.min.time().replace(hour=6), tzinfo=zone).timestamp()
