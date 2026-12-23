@@ -23,6 +23,7 @@ from tbt.services.publication import (
     validate_market_publication_candidate,
     restore_published_market_snapshots,
     validate_publication_candidate,
+    omit_expired_intraday_rows,
     validate_no_late_telegram_offer_rows,
     build_confirmed_daily_offer_snapshot,
     prepared_offer_clock,
@@ -872,6 +873,9 @@ def _prepare_package(stage: Path) -> None:
             # C-011: a pre-06:00 prepared offer is fenced against its own day.
             offer_now = (prepared_offer_clock(payload, fence_now)
                          if early_publication_enabled() else fence_now)
+            payload, expired = omit_expired_intraday_rows(payload, ledger, now=fence_now)
+            if expired:
+                print("Expired unissued intraday picks left out:", json.dumps(expired, sort_keys=True))
             print("Morning offer freeze preflight:", json.dumps(
                 _validate_serving_morning_offer(payload, ledger, now=fence_now, offer_now=offer_now),
                 sort_keys=True,

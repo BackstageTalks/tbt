@@ -20,6 +20,7 @@ from morning_clock import early_publication_enabled
 from tbt.services.publication import (
     assert_no_prepared_offer_regression,
     build_confirmed_daily_offer_snapshot,
+    omit_expired_intraday_rows,
     prepared_offer_clock,
     confirm_market_publications,
     confirm_publication,
@@ -352,7 +353,10 @@ def main(argv=None):
 
     if deployed_feed is None:
         deployed_feed = feed
-    elif not _matches_private_publication_candidate(deployed_feed, released_feed, feed):
+    elif not _matches_private_publication_candidate(
+            deployed_feed,
+            *(omit_expired_intraday_rows(source, ledger, deployed=deployed_feed)[0]
+              for source in (released_feed, feed))):
         raise RuntimeError(
             "Deployed feed does not match the current private publication candidate; "
             "refusing to confirm issuance"

@@ -1060,6 +1060,87 @@ def daily_telegram_offer_locked(
     )
 
 
+# A deployment takes minutes, so a pick this close to its cutoff is left out at once.
+EXPIRED_INTRADAY_MARGIN_MINUTES = 10
+
+
+def omit_expired_intraday_rows(
+    feed, ledger, *, now=None, deployed=None, timezone_name="Europe/Bratislava", start_hour=6,
+):
+    """Leave out never-issued intraday picks that reached their start cutoff.
+
+    Such a pick can no longer be published and must not stop the whole deploy.
+    Issued rows, rows of any other origin and rows without a valid start clock
+    stay, so the freeze guard below still judges them.
+
+    ``deployed`` is the feed prepared earlier in the same release: only rows it
+    already left out are removed, so later steps compare equal content.
+    """
+    if not isinstance(feed, dict) or not isinstance(ledger, list):
+        raise ValueError("Invalid frozen offer inputs")
+    now = now or datetime.now(timezone.utc)
+    # A release may be prepared just before the betting day turns and be
+    # confirmed after it, so later steps also accept the day it started on.
+    clocks = [now] if deployed is None else [now, now - timedelta(hours=2)]
+    days = {
+        _current_betting_day(clock, timezone_name=timezone_name, start_hour=start_hour)
+        for clock in clocks
+        if daily_telegram_offer_locked(
+            ledger, now=clock, timezone_name=timezone_name, start_hour=start_hour)
+    }
+    if not days:
+        return feed, {}
+    index = _market_ledger_index(ledger)
+    default_cutoff = intraday_append_settings()[1]
+    result, omitted = feed, {}
+    for key in DAILY_TELEGRAM_MARKET_KEYS:
+        rows = feed.get(key) or []
+        if not isinstance(rows, list):
+            raise ValueError("Invalid frozen offer category: " + key)
+        retained = None if deployed is None else {
+            _market_commitment_from_feed_row(row, _market_row_section(key, row))
+            for row in deployed.get(key) or []
+            if isinstance(row, dict) and row.get("publication_source") == "intraday"
+        }
+        kept = []
+        for row in rows:
+            expired = (
+                isinstance(row, dict)
+                and row.get("publication_source") == "intraday"
+                and _row_betting_day(row, timezone_name=timezone_name, start_hour=start_hour) in days
+                and not _issued_exact_market_row(row, key, index)
+                and _market_row_starts_by(
+                    row, now + timedelta(minutes=_row_intraday_cutoff(row, default_cutoff)
+                                         + EXPIRED_INTRADAY_MARGIN_MINUTES))
+                and (retained is None or _market_commitment_from_feed_row(
+                    row, _market_row_section(key, row)) not in retained)
+            )
+            if not expired:
+                kept.append(row)
+        if len(kept) != len(rows):
+            if result is feed:
+                result = dict(feed)
+            result[key] = kept
+            omitted[key] = len(rows) - len(kept)
+    return result, omitted
+
+
+def _market_row_starts_by(row, limit):
+    """True only when every known start clock is valid and one is not after limit."""
+    starts = []
+    for field in ("scheduled_at", "start_at", "start_time"):
+        if row.get(field) is None:
+            continue
+        try:
+            start = datetime.fromisoformat(str(row[field]).replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        if start.utcoffset() is None:
+            return False
+        starts.append(start)
+    return any(start <= limit for start in starts)
+
+
 def validate_no_late_telegram_offer_rows(
     feed, ledger, *, now=None, timezone_name="Europe/Bratislava", start_hour=6,
 ):
