@@ -25,6 +25,9 @@ FEEDS = {"results": "results?sport=tennis&", "events": "tennis/events?"}
 MONTH_CAP = 8_000   # of the 30,000 shared with the Slovak offer and TTBT
 MAX_PAGES = 300     # per bookmaker and run: about five hours at one call a minute
 CHUNK = 10          # pages in one private file
+# Everything created before this is in the archive of run 51163092826. A bookmaker without an entry starts from its end.
+ARCHIVED = {"bet365": "2026-12-22T12:00:00+00:00"}
+SEEN = 5            # results are newest first: this many matches of the previous run's first page end the reading
 DEADLINE = 320 * 60  # seconds; the job ends at 355 minutes and the last pages must still be saved
 
 
@@ -128,6 +131,9 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
                     return None
         return None
 
+    # Prices change, so only finished matches can be skipped.
+    seen = dict(state.data.get("seen") or {}) if feed == "results" else {}
+    marks = {}
     waiting = list(books)
     for page in range(1, pages + 1):  # one pause serves every bookmaker
         for book in list(waiting):
@@ -141,7 +147,14 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
             chunk[book].append({"page": page, "received_at": datetime.now(timezone.utc).isoformat(), "rows": found})
             if len(chunk[book]) >= CHUNK:
                 flush(book)
-            if not found or not payload.get("hasNextPage"):
+            ids = [str(row.get("eventId")) for row in found]
+            marks.setdefault(book, ids)
+            archived = _clock(ARCHIVED.get(book)) if feed == "results" else None
+            if len(set(ids) & set(seen.get(book, ()))) >= SEEN or (archived and found and all(
+                    (made := _clock(row.get("createdAt"))) and made < archived for row in found)):
+                status[book] = "caught_up"
+                waiting.remove(book)
+            elif not found or not payload.get("hasNextPage"):
                 waiting.remove(book)
             elif page == pages:
                 status[book] = "page_cap"
@@ -150,6 +163,11 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
             break
     for book in books:
         flush(book)
+    # Only a run that closed the gap sets or moves the mark, so an interrupted one is read again.
+    seen.update({book: ids for book, ids in marks.items()
+                 if ids and status[book] in ("ok", "caught_up")})
+    if feed == "results":
+        state.data["seen"] = seen
     charge(calls)
     return {"status": "ok" if any(rows.values()) else "unavailable", "feed": feed, "calls": calls,
             "used_this_month": before + calls,
