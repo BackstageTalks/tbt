@@ -131,4 +131,23 @@ Definitions stay in Git at 86a995736ff8eeec46d5a32410ed74ef9461eef0.
 - `nightly-data-maintenance.yml` with its request file: last real run 1 October; every scheduled run was skipped. `data.yml`, `environment-enrichment.yml` and the preflight still run its scripts, which stay. Nothing reads its `derived/nightly` output.
 - `cdb-drive-inbox-after-training.yml`: opt-in retry, off since 5 November. `match-status.yml` still starts the guarded Drive import twice a day.
 
+- `propline-nightly-closeout.yml` with its collector: on 22 December the evening board of the snapshots held all 1,494 quotes of its extra markets. Archives in `tbt-data/research/propline_closeout` stay. Its storage helpers live in `propline_archive.py`.
+
 `telegram-offer.yml` stays: it alone delivers the Admin button for a one-off send. Only its idle GitHub schedule was removed.
+
+## Retired finished one-shots (2026-12-22, second batch)
+
+- `.github/workflows/721-identity-probe-readonly.yml`
+- `.github/workflows/blinq-bp-opponent-2023-24-guarded.yml`
+- `.github/workflows/cdb-urgent-recover-20261106.yml`
+- `.github/workflows/clv-linkage-audit.yml`
+- `.github/workflows/current-model-top-readonly.yml`
+- `.github/workflows/livetennisapi-public-sample.yml`
+- `.github/workflows/most-aces-roi-readonly.yml`
+- `.github/workflows/tennisapi-contract-live-probe.yml`
+- `.github/workflows/trust-evidence-readback.yml`
+- `.github/workflows/wimbledon-research.yml`
+
+None ran in the 30 days before removal, and nothing in tbt or tbt-data starts them.
+Three request markers used only by them went too. Scripts and imported data stay.
+Definitions stay in Git at 23fd13a2e96614f715fb627225a4d7655da04e79.

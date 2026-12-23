@@ -126,7 +126,8 @@ def _memory_checkpoint(phase: str) -> int:
 # (10,518 MiB, run 46801318871), so a peak-based gate skipped them every morning.
 # point_handoff only streams staged history to a blob; gate it on real free
 # memory like the other post-offer phases, not on the earlier process peak.
-_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536, "point_handoff": 1536}
+_HEADROOM_PHASES = {"selection_diagnostics": 1536, "paired_capture": 1536, "point_handoff": 1536,
+                    "settlement_backfill": 1536}
 
 
 def _read_int_file(path: Path) -> int | None:
@@ -927,6 +928,26 @@ def _remote_daily_offer_snapshot(repository):
         return read_json(Path(directory) / "daily_offer_snapshot.json", None)
 
 
+def _published_comparator(repository, directory, *, model_version, cutoff):
+    """Today's comparator of this champion, if a checksum-verified one is published.
+
+    It only uses matches before ``cutoff`` (UTC midnight), so an hourly rebuild
+    repeats the same replay. The workflow still reads it back independently.
+    """
+    from tbt.services.comparator_index import INDEX_ASSET, index_core
+    try:
+        store = ReleaseStore(repository, "tbt-predictions-v1", directory)
+        names = ("comparator.json.gz", INDEX_ASSET)
+        store.download(extra_names=names, required_names=names, require_bundle_manifest=True)
+        core = index_core(directory / INDEX_ASSET)
+        if (model_version and (core.get("model") or {}).get("model_version") == model_version
+                and core.get("cutoff_utc") == cutoff.isoformat()):
+            return {"model": core["model"], "source": core.get("source") or {}, "reused": True}
+    except Exception as exc:  # optional shortcut: build it as before
+        print(json.dumps({"comparator_reuse": "unavailable", "error_type": type(exc).__name__}), flush=True)
+    return None
+
+
 def _publish_predictions(
     store, ledger, predictions, matches, model, report, upcoming,
     *, odds_report=None, ace_picks=None, ace_report=None, ace_winner_picks=None,
@@ -981,8 +1002,10 @@ def _publish_predictions(
     if morning_refresh and settlement_backfill_attempts is not None:
         count = settlement_safeguard.void_unresolved(
             records, now, settlement_backfill_attempts, morning_refresh=morning_refresh
-        )
-        print(json.dumps({"settlement_safeguard": {"void_unresolved": count}}), flush=True)
+        ) if settlement_safeguard.AUTO_VOID else 0
+        print(json.dumps({"settlement_safeguard": {
+            "void_unresolved": count, "auto_void": settlement_safeguard.AUTO_VOID,
+            "failed_lookups": len(settlement_backfill_attempts.failures)}}), flush=True)
     feed_upcoming = list(upcoming) + list(doubles_upcoming or [])
     feed = serving_feed(records, model, matches, report, feed_upcoming, now)
     # Market presentation fields are derived from current odds-backed predictions
@@ -1283,7 +1306,7 @@ def _publish_predictions(
     ]
     if archive_ready and not morning_refresh:
         bundle.append(candidate_month_path)
-    if isinstance(comparator_artifact, dict):
+    if isinstance(comparator_artifact, dict) and not comparator_artifact.get("reused"):
         from tbt.services.comparator_index import cache_serving_index
         comparator_path = store.directory / "comparator.json.gz"
         try:
@@ -2194,9 +2217,11 @@ def main():
             # ordinary reconciliation still gets priority before 72h VOID.
             settlement_backfill_attempts = settlement_safeguard.deferred_attempts(prediction_ledger, now)
         try:
-            if not _optional_allowed("settlement_statistics"):
-                raise MemoryError("morning memory budget")
+            # The targeted lookup needs little memory, so it checks free memory. The
+            # whole-history ACES/DF index below keeps the stricter peak limit.
             if args.morning_refresh:
+                if not _optional_allowed("settlement_backfill"):
+                    raise MemoryError("morning memory budget")
                 settlement_backfill_evidence, settlement_backfill_attempts, targeted_report = (
                     settlement_safeguard.collect(provider, prediction_ledger, matches, now)
                 )
@@ -2211,6 +2236,8 @@ def main():
                 )
                 print(json.dumps({"ace_df_settlement_backfill": ace_backfill_report}), flush=True)
                 recent_ledger = prediction_ledger
+            if not _optional_allowed("settlement_statistics"):
+                raise MemoryError("morning memory budget")
             # Existing recent ACES/DF enrichment remains intact.
             ace_df_settlement_stats_report = _enrich_pending_ace_df_settlement_stats(
                 provider, recent_ledger, matches, now=now
@@ -2304,7 +2331,10 @@ def main():
         )
         comparator_artifact = None
         try:
-            comparator_artifact = build_serving_artifact(
+            comparator_artifact = _published_comparator(
+                args.data_repository, cache / "comparator-today",
+                model_version=str(getattr(model, "version", "") or ""), cutoff=prediction_context["cutoff"],
+            ) or build_serving_artifact(
                 model,
                 matches,
                 now=prediction_now,
@@ -2318,7 +2348,7 @@ def main():
             )
             print(json.dumps({
                 "comparator_artifact": {
-                    "status": "ready",
+                    "status": "reused_today" if comparator_artifact.get("reused") else "ready",
                     "model_version": comparator_artifact["model"]["model_version"],
                     "players": comparator_artifact["source"]["players"],
                     "canonical_matches_replayed": comparator_artifact["source"]["canonical_matches_replayed"],

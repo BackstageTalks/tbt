@@ -25,6 +25,7 @@ def test_real_failure_still_fails(failure):
     assert _run(f"def main():\n    {failure}\nrun(main)").returncode != 0
 
 
-@pytest.mark.parametrize("name", ["import_cdb_staged_stats.py", "import_offline_linked_serve_return.py"])
+@pytest.mark.parametrize("name", ["import_cdb_staged_stats.py", "import_offline_linked_serve_return.py",
+                                  "link_offline_serve_return.py"])
 def test_cdb_importers_use_it(name):
     assert (ROOT / "scripts" / name).read_text(encoding="utf-8").rstrip().endswith("run(main)")

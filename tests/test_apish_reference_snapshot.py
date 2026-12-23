@@ -59,7 +59,7 @@ def test_one_tour_failure_keeps_the_other():
 def test_store_waits_for_github_read_lag_and_checks_digest(monkeypatch):
     import base64
     import json
-    import propline_nightly_closeout as n
+    import propline_archive as n
     import pytest
     monkeypatch.setattr(s, "sleep", lambda _: None)
 
