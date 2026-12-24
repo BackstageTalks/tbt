@@ -44,11 +44,12 @@
   const safePhotoUrl = value => { const url=String(value||'').trim(); if(/^\/assets\/[A-Za-z0-9_.\/-]+(?:\?[A-Za-z0-9_=&.%-]+)?$/.test(url)&&!url.split('?')[0].split('/').includes('..'))return url; if(/^\/api\/v1\/tournament-logo\/[0-9]{1,12}$/.test(url))return url; if(/^\/api\/v1\/media\/[A-Za-z0-9._-]+(?:\?[A-Za-z0-9_=&.%-]+)?$/.test(url))return url; if(/^https:\/\//i.test(url)){try{const parsed=new URL(url);if(parsed.protocol==='https:'&&parsed.host&&!parsed.username&&!parsed.password)return parsed.href;}catch{}} return ''; };
   const safeUiAsset = value => { const url=String(value||'').trim(); if(!/^\/assets\/[A-Za-z0-9_.\/-]+$/.test(url)||url.split('/').includes('..'))return ''; return url; };
   const webPatch = () => String(document.querySelector('meta[name="blinq-web-patch"]')?.content||'736').trim();
-  const versionedPlayerAsset = value => { const url=String(value||'').trim(); return /^\/assets\/(?:players\/|missing_foto_)/.test(url)?`${url}${url.includes('?')?'&':'?'}p=${encodeURIComponent(webPatch())}&photo-pairs=1`:url; };
+  const versionedPlayerAsset = value => { const url=String(value||'').trim(); return /^\/assets\/(?:players\/|player-photos\/|missing_foto_)/.test(url)?`${url}${url.includes('?')?'&':'?'}p=${encodeURIComponent(webPatch())}&photo-pairs=1`:url; };
   const avatarAssetSrc = value => { const url=safeUiAsset(value); return url ? `${url}?v=20261213` : ''; };
   function playerFallbackUrl(tour,gender=''){
     const key=String(tour||'').trim().toLowerCase();
     const g=String(gender||'').trim().toLowerCase();
+    if(key==='tt')return /^[fw]/.test(g)?'/assets/missing_foto_w_tt.webp':'/assets/missing_foto_m_tt.webp';
     const map=state.ui?.assets?.player_fallback||{};
     const women=safeUiAsset(map.wta)||'/assets/missing_foto_w.webp';
     const men=safeUiAsset(map.atp)||'/assets/missing_foto_m.webp';
@@ -74,7 +75,7 @@
     const actual=safeBase&&safeBase!==fallbackBase?versionedPlayerAsset(safeBase):'';
     const fallback=versionedPlayerAsset(fallbackBase);
     const initial=initials(name);
-    const fallbackClass=fallbackBase.includes('missing_foto_w.webp')?'player-fallback-wta':'player-fallback-atp';
+    const fallbackClass=fallbackBase.includes('_tt.webp')?(fallbackBase.includes('missing_foto_w')?'player-fallback-tt-w':'player-fallback-tt-m'):fallbackBase.includes('missing_foto_w.webp')?'player-fallback-wta':'player-fallback-atp';
     return {actual,fallback,initial,fallbackClass};
   }
   function playerAvatarInnerHtml(parts){
@@ -118,7 +119,7 @@
   function applyPlayerAvatarHost(host,photo,name,tour,gender=''){
     if(!host)return;
     const parts=playerAvatarParts(photo,name,tour,gender);
-    host.classList.remove('has-photo','player-fallback-wta','player-fallback-atp','using-fallback','using-initials');
+    host.classList.remove('has-photo','player-fallback-wta','player-fallback-atp','player-fallback-tt-m','player-fallback-tt-w','using-fallback','using-initials');
     host.classList.add('layered-player-avatar',parts.fallbackClass);
     if(parts.fallback||parts.actual)host.classList.add('has-photo');
     host.innerHTML=playerAvatarInnerHtml(parts);
@@ -148,7 +149,9 @@
       const host=img.parentElement;
       // An Admin-configured fallback can point to an old or missing asset.
       // Retry the shipped local ATP/WTA fallback once before showing initials.
-      const localFallback=host?.classList.contains('player-fallback-wta')
+      const localFallback=host?.classList.contains('player-fallback-tt-w')?'/assets/missing_foto_w_tt.webp'
+        :host?.classList.contains('player-fallback-tt-m')?'/assets/missing_foto_m_tt.webp'
+        :host?.classList.contains('player-fallback-wta')
         ?'/assets/missing_foto_w.webp':'/assets/missing_foto_m.webp';
       // Even the shipped fallback can fail once due to a transient/cached 404.
       // Give it one versioned re-fetch before exposing the initials layer.
@@ -3798,9 +3801,19 @@
     const added=showAdded&&p.added===true?'<span class="hub-mobile-started is-added">'+escapeHtml(addedBadgeText())+'</span>':'';
     return '<span class="hub-tournament hub-tournament-pro">'+badge+'<span class="hub-tournament-copy"><b>'+escapeHtml(name)+'</b>'+(country||added?'<small>'+country+added+'</small>':'')+'</span></span>';
   }
+  // Portraits in /assets/player-photos/tt, built by scripts/build_tt_player_photos.py.
+  // A name outside the list, or a photo that fails to load, shows missing_foto_m_tt/_w_tt.
+  const TT_PHOTOS=new Set('adamus-kacper adamus-mariusz adrian-panczyk adrian-wiecek andrzej-krezel arkadiusz-skupinski baran-mateusz bartlomiej-mleczko bartlomiej-mrugala bernacki-lukasz blazej-warpas blocho-przemyslaw boguslaw-madej braun-josef brud-szymon brunner-marian buczynski-witold cesarz-milosz damian-fira dawid-dytko dawid-jadam dawid-pelczar dzida-karol fabian-sikora fomin-yurij gajda-rafal gasiorski-pawel glanowski-waldemar gracjan-kesik gronowski-wojciech grzegorz-mucha grzegorz-poliniewicz grzegorz-sawicki idaczyk-rafal jakub-kuzmicz jakub-lamperski jakub-michalski jakub-pruszkowski jakub-skorupa janus-slawomir jedrzejak-patryk jerzy-pelka jozala-waldemar juszczyk-krzysztof kacper-kwiatkowski kacper-slawinski kaczynski-piotr kamil-klocek kamil-rudomina karol-sulkowski karpiuk-mateusz koczyba-mariusz kolek-maciej krupa-sebastian krutak-michal krzysztof-schaniel kukawka-milosz lamer-maciej leszek-maduzia lewczuk-miroslaw lukasz-oracz maksymilian-rus malachowski-michal mateusz-sikon mecik-patryk michal-natkaniec michal-olbrycht michal-oracz michal-wolny miroslaw-warzecha nocun-zbigniew przebierala-tomasz rafal-skotniczny rafal-stapor roman-wiza tobiasz-wojciech'.split(' '));
+  const TT_MEN_IN_A=new Set(['barnaba','bonawentura','danila','ilia','illia','ilya','jarema','jura','kosma','kuba','luca','luka','mikita','minda','mykola','mykyta','nikita','nikola','sasha','sava']);
+  function ttPlayer(p,i){
+    const name=p.players[i],words=String(name).replace(/[łŁ]/g,'l').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z]+/g)||[];
+    const key=[...words].sort().join('-'),league=String(p.league??p.competition??'tt-elite-series').trim().toLowerCase().replace(/\s+/g,'-');
+    const woman=words.some(w=>/(?:ova|ska|cka|dzka)$/.test(w))&&words.every(w=>w.endsWith('a'))||(words[0]||'').length>2&&words[0].endsWith('a')&&!TT_MEN_IN_A.has(words[0]);
+    return {name,gender:woman?'w':'m',photo_url:league==='tt-elite-series'&&TT_PHOTOS.has(key)?'/assets/player-photos/tt/'+key+'.webp':''};
+  }
   function ttRow(p,index){
     const player=p.players[p.side];
-    const match=dailyHubMatch({player1_name:p.players[0],player2_name:p.players[1],pick:player});
+    const match=dailyHubMatch({tour:'tt',player1:ttPlayer(p,0),player2:ttPlayer(p,1),pick:player});
     const result=ttOutcome(p);
     const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttPrice(p)+ttDots(p)+'</strong><small>'+escapeHtml(lcopy('Odds','Kurz','Kurz'))+'</small></span>';
     const time=p.added===true?'<span class="hub-time-stack"><strong>'+escapeHtml(fmtTime(p.start))+'</strong><small>'+escapeHtml(fmtCompactDate(p.start))+'</small><em class="hub-offer-status is-added">'+escapeHtml(addedBadgeText())+'</em></span>':timeDateHtml(p.start);
@@ -3942,7 +3955,7 @@
   function ttResultsRow(p){
     const outcome=ttOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void';
     const side=i=>'<strong>'+escapeHtml(p.players[i])+'</strong>'+(i===p.side?'<i class="results-pick-mark" aria-label="Predikovaný hráč">TIP</i>':'');
-    const who=i=>sideAvatarHtml({},{name:p.players[i]},'player'+(i+1),'hub-avatar')+side(i),state=i=>i===p.side?' is-pick':' is-opponent';
+    const who=i=>sideAvatarHtml({tour:'tt'},ttPlayer(p,i),'player'+(i+1),'hub-avatar')+side(i),state=i=>i===p.side?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
     const units=p.winner||outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';

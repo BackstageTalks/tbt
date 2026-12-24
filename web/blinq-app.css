@@ -10270,6 +10270,12 @@ body#blinqPremium#blinqPremium .layered-player-avatar.player-fallback-wta{
   background-size:cover!important;
   background-repeat:no-repeat!important;
 }
+body#blinqPremium#blinqPremium .layered-player-avatar.player-fallback-tt-m{
+  background:url('/assets/missing_foto_m_tt.webp') center/cover no-repeat!important;
+}
+body#blinqPremium#blinqPremium .layered-player-avatar.player-fallback-tt-w{
+  background:url('/assets/missing_foto_w_tt.webp') center/cover no-repeat!important;
+}
 body#blinqPremium .layered-player-avatar.has-photo .player-avatar-initials{
   background:transparent!important;
 }
