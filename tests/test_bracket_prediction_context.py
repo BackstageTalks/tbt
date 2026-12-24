@@ -243,3 +243,16 @@ def test_hall_is_never_inherited_from_another_match_of_the_edition(ground, feed,
                                        lambda pair, context: seen.update({tuple(pair): context}), lambda: NOW, lambda: True)
     assert seen[("10", "20")]["indoor"] is True
     assert seen[("30", "40")]["surface"] == "clay" and seen[("30", "40")].get("indoor") is hall
+
+
+@pytest.mark.parametrize("change,hall", [
+    ({}, True), ({"edition_id": EDITION}, True), ({"edition_id": "12:99"}, None), ({"season_id": "99"}, None),
+    ({"tournament_logo_id": "99"}, None), ({"surface": "indoor_hard"}, None), ({"surface": "hard"}, None),
+])
+@pytest.mark.parametrize("ground", ["Clay", "Clay - I"])
+def test_only_a_feed_row_of_this_edition_and_court_can_prove_a_hall(change, hall, ground):
+    event, row = inputs("ATP", source="provider_payload")
+    event.update(groundType=ground, bestOf=3)
+    row.update({"surface": "clay", "indoor": True, **change})
+    _, attempts, _, _ = run(event, row)
+    assert attempts[0][1]["surface"] == "clay" and attempts[0][1].get("indoor") is hall

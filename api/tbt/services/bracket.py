@@ -837,15 +837,25 @@ def _comparison_context(event):
     return None
 
 
-def _with_own_hall(context, event, rows, pair):
+def _foreign_edition(fixture, edition):
+    """True when a feed fixture names another edition, season or tournament. The same rule for the context and the hall."""
+    return (fixture.get("edition_id") not in (None, "", edition)
+            or fixture.get("season_id") not in (None, "") and native_id(fixture["season_id"]) != edition.split(":")[-1]
+            or fixture.get("tournament_logo_id") not in (None, "")
+            and native_id(fixture["tournament_logo_id"]) != edition.split(":")[0])
+
+
+def _with_own_hall(context, event, rows, pair, edition):
     """The hall for the model: only this match's raw event and its own feed rows, never another match of the edition."""
-    witnesses = [*event_hall_witnesses(event)]
+    witnesses, unproven = [*event_hall_witnesses(event)], tournament_key(event) != edition
     for row in rows:
         fixture = row.get("fixture") if isinstance(row.get("fixture"), dict) else row
         ids = sorted(native_id((fixture.get(side) or {}).get("id") or fixture.get(side + "_id")) for side in ("player1", "player2"))
-        if ids == pair:
+        if ids != pair or _foreign_edition(fixture, edition) or normalize_surface(fixture.get("surface")) != context.get("surface"):
+            unproven = True    # a row of this event that does not belong to it, or names another court
+        else:
             witnesses += [fixture.get("surface"), fixture.get("indoor") if type(fixture.get("indoor")) is bool else None]
-    return {**{key: value for key, value in context.items() if key != "indoor"}, **clay_hall(context.get("surface"), *witnesses)}
+    return {**{key: value for key, value in context.items() if key != "indoor"}, **({} if unproven else clay_hall(context.get("surface"), *witnesses))}
 
 
 _PREDICTION_PROVIDER_FORMAT_SOURCES = {"provider", "provider_payload", "provider_detail"}
@@ -890,12 +900,7 @@ def _normalized_prediction_context(rows, event, edition, pair):
         if row_eid != eid or ids != pair:
             rejected = "feed_identity_mismatch"
             continue
-        if fixture.get("edition_id") not in (None, "", edition):
-            return None, "feed_edition_mismatch"
-        if fixture.get("season_id") not in (None, "") and native_id(fixture["season_id"]) != edition.split(":")[-1]:
-            return None, "feed_edition_mismatch"
-        if (fixture.get("tournament_logo_id") not in (None, "")
-                and native_id(fixture["tournament_logo_id"]) != edition.split(":")[0]):
+        if _foreign_edition(fixture, edition):
             return None, "feed_edition_mismatch"
         tour = str(fixture.get("tour") or "").strip().casefold()
         surface = normalize_surface(fixture.get("surface"))
@@ -1553,7 +1558,7 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                             else:
                                 context_reason = "prematch_event_" + context_reason
                     if context:
-                        context = _with_own_hall(context, event, fixtures.get(eid, ()), pair)
+                        context = _with_own_hall(context, event, fixtures.get(eid, ()), pair, entry["id"])
                     candidates = [row for row in offers.get(eid, [])
                                   if (issued := _instant(row["issued_at"])) is not None and issued <= checked]
                     selected = _offer_prediction(candidates, pair)
