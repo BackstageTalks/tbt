@@ -176,3 +176,83 @@ def test_issued_offer_probability_keeps_existing_precedence_over_new_context_fal
     record = snapshot["prediction_history"][EDITION]["predictions"]["900:10:20"]
     assert record["source"] == "offer" and record["probability"] == .99 and record["predicted_winner_id"] == "20"
     assert diagnostics["offer_frozen"] == 1 and diagnostics["fallback_attempts"] == 0
+
+
+@pytest.mark.parametrize("ground,surface,indoor", [
+    ("Red clay indoor", "clay", True), ("Clay - I", "clay", True), ("Clay - O", "clay", None), ("Red clay", "clay", None),
+    ("Hardcourt indoor", "indoor_hard", None), ("Hardcourt outdoor", "hard", None),
+])
+@pytest.mark.parametrize("explicit", [True, False])
+def test_proven_clay_hall_reaches_the_forecast(ground, surface, indoor, explicit):
+    event, row = inputs("ATP" if explicit else "ITF Men", source="provider_payload" if explicit else "inferred_atp_standard")
+    event["groundType"], row["surface"] = ground, surface
+    if explicit:
+        event["bestOf"] = 3
+    snapshot, attempts, _, keys = run(event, row)
+    assert keys == {(EDITION, "900:10:20")}
+    assert (attempts[0][1]["surface"], attempts[0][1].get("indoor")) == (surface, indoor)
+    record = snapshot["tournaments"][0]["predictions"]["900:10:20"]
+    assert record["forecast_context"].get("indoor") is indoor
+
+
+def test_clay_hall_in_a_prematch_event_and_in_current_analysis():
+    event, _ = inputs()
+    event["groundType"] = "Red clay indoor"
+    context, _ = bracket._prematch_event_prediction_context(event, EDITION, ["10", "20"], START)
+    assert (context["surface"], context["indoor"]) == ("clay", True)
+    current = bracket._current_analysis_context([], event, EDITION, bracket.observed_match(event)[3], NOW)
+    assert (current["surface"], current["indoor"]) == ("clay", True)
+
+
+@pytest.mark.parametrize("raw,ground,feed,hall", [
+    (None, "Red clay indoor", None, True), (True, "Red clay", None, True), (None, "Red clay", True, True),
+    (None, "Clay - I", False, None), (False, "Clay - I", None, None), (True, "Clay - O", None, None), (None, "Clay - O", True, None),
+])
+def test_contradicting_hall_witnesses_stay_unknown(raw, ground, feed, hall):
+    event, row = inputs()
+    event["groundType"], row["surface"], row["indoor"] = ground, "clay", feed
+    if raw is not None:
+        event["indoor"] = raw
+    context, _ = bracket._normalized_prediction_context([row], event, EDITION, ["10", "20"])
+    current = bracket._current_analysis_context([row], event, EDITION, bracket.observed_match(event)[3], NOW)
+    assert context.get("indoor") is current.get("indoor") is hall
+
+
+@pytest.mark.parametrize("ground,feed,hall", [("Clay - I", False, None), ("Clay - I", None, True), ("Clay - I", True, True), ("Clay", True, True)])
+def test_explicit_context_is_weighed_with_the_feed_before_the_model(ground, feed, hall):
+    event, row = inputs("ATP", source="provider_payload")
+    event.update(groundType=ground, bestOf=3)
+    row.update(surface="clay", indoor=feed)
+    snapshot, attempts, _, _ = run(event, row)
+    assert attempts[0][1]["surface"] == "clay" and attempts[0][1].get("indoor") is hall
+    assert snapshot["tournaments"][0]["predictions"]["900:10:20"]["forecast_context"].get("indoor") is hall
+
+
+@pytest.mark.parametrize("ground,feed,hall", [("Clay - O", False, None), ("Clay", None, None), ("Clay - I", None, True)])
+def test_hall_is_never_inherited_from_another_match_of_the_edition(ground, feed, hall):
+    first, first_row = inputs("ATP", source="provider_payload")
+    first.update(groundType="Clay - I", bestOf=3)
+    first_row.update(surface="clay", indoor=True)
+    second, second_row = inputs("ATP")
+    second.update(id=901, homeTeam={"id": 30, "name": "Fixture Three"}, awayTeam={"id": 40, "name": "Fixture Four"}, groundType=ground)
+    second_row.update(event_id="901", player1={"id": "30"}, player2={"id": "40"}, winner_id="40", surface="clay", indoor=feed)
+    payload = {"generated_at": (NOW - timedelta(hours=1)).isoformat(), "upcoming": [first_row, second_row]}
+    snapshot, _ = bracket.build_feed(payload, {"events": [first, second]}, {}, NOW.date(), lambda *_: {}, 0)
+    seen = {}
+    bracket.update_bracket_predictions(snapshot, payload, {"900": first, "901": second}, {},
+                                       lambda pair, context: seen.update({tuple(pair): context}), lambda: NOW, lambda: True)
+    assert seen[("10", "20")]["indoor"] is True
+    assert seen[("30", "40")]["surface"] == "clay" and seen[("30", "40")].get("indoor") is hall
+
+
+@pytest.mark.parametrize("change,hall", [
+    ({}, True), ({"edition_id": EDITION}, True), ({"edition_id": "12:99"}, None), ({"season_id": "99"}, None),
+    ({"tournament_logo_id": "99"}, None), ({"surface": "indoor_hard"}, None), ({"surface": "hard"}, None),
+])
+@pytest.mark.parametrize("ground", ["Clay", "Clay - I"])
+def test_only_a_feed_row_of_this_edition_and_court_can_prove_a_hall(change, hall, ground):
+    event, row = inputs("ATP", source="provider_payload")
+    event.update(groundType=ground, bestOf=3)
+    row.update({"surface": "clay", "indoor": True, **change})
+    _, attempts, _, _ = run(event, row)
+    assert attempts[0][1]["surface"] == "clay" and attempts[0][1].get("indoor") is hall

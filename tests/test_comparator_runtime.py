@@ -239,3 +239,15 @@ def test_card_workload_has_strict_cutoff_and_does_not_invent_missing_sets():
     assert first["fatigue_7d"] == {"matches": 4, "sets": None}
     assert first["fatigue_14d"] == {"matches": 7, "sets": None}
     assert answer["match_context"]["setting"] is None
+
+
+def test_proven_clay_hall_reaches_the_model_snapshot(monkeypatch):
+    from tbt.services import comparator_runtime as runtime
+
+    artifact, seen = build_serving_artifact(_model(), _history(), now=NOW), []
+    original = runtime.FeatureBuilder.snapshot
+    monkeypatch.setattr(runtime.FeatureBuilder, "snapshot", lambda self, match: seen.append(original(self, match)) or seen[-1])
+    for surface, indoor, setting in (("clay", True, "indoor"), ("clay", None, None), ("hard", None, None), ("indoor_hard", None, "indoor")):
+        result = compare_from_artifact(artifact, player1="a", player2="b", tour="atp", surface=surface, now=NOW, indoor=indoor)
+        assert result["match_context"]["setting"] == setting and result["surface"] == surface
+        assert seen[-1]["indoor"] == float(setting == "indoor")

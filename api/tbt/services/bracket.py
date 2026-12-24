@@ -11,7 +11,7 @@ from tbt.services.match_status import bracket_fixture_context
 from tbt.services.media_storage import _blob_service, _container, _container_name
 from tbt.match_format import explicit_best_of_from_event, infer_best_of
 from tbt.services.match_status import classify_finished_event, explicit_actual_start, provider_event_schedule
-from tbt.utils import normalize_surface
+from tbt.utils import clay_hall, event_hall_witnesses, normalize_surface
 
 OFFER_FIELDS = (
     "upcoming", "prime_picks", "top_daily_picks", "daily_picks",
@@ -832,8 +832,30 @@ def _comparison_context(event):
                                 or tournament.get("groundType") or unique.get("groundType"))
     best_of = explicit_best_of_from_event(event)
     if tour and surface in {"hard", "clay", "grass", "indoor_hard"} and best_of in (3, 5):
-        return {"tour": tour, "surface": surface, "best_of": best_of}
+        return {"tour": tour, "surface": surface, "best_of": best_of,
+                **clay_hall(surface, *event_hall_witnesses(event))}
     return None
+
+
+def _foreign_edition(fixture, edition):
+    """True when a feed fixture names another edition, season or tournament. The same rule for the context and the hall."""
+    return (fixture.get("edition_id") not in (None, "", edition)
+            or fixture.get("season_id") not in (None, "") and native_id(fixture["season_id"]) != edition.split(":")[-1]
+            or fixture.get("tournament_logo_id") not in (None, "")
+            and native_id(fixture["tournament_logo_id"]) != edition.split(":")[0])
+
+
+def _with_own_hall(context, event, rows, pair, edition):
+    """The hall for the model: only this match's raw event and its own feed rows, never another match of the edition."""
+    witnesses, unproven = [*event_hall_witnesses(event)], tournament_key(event) != edition
+    for row in rows:
+        fixture = row.get("fixture") if isinstance(row.get("fixture"), dict) else row
+        ids = sorted(native_id((fixture.get(side) or {}).get("id") or fixture.get(side + "_id")) for side in ("player1", "player2"))
+        if ids != pair or _foreign_edition(fixture, edition) or normalize_surface(fixture.get("surface")) != context.get("surface"):
+            unproven = True    # a row of this event that does not belong to it, or names another court
+        else:
+            witnesses += [fixture.get("surface"), fixture.get("indoor") if type(fixture.get("indoor")) is bool else None]
+    return {**{key: value for key, value in context.items() if key != "indoor"}, **({} if unproven else clay_hall(context.get("surface"), *witnesses))}
 
 
 _PREDICTION_PROVIDER_FORMAT_SOURCES = {"provider", "provider_payload", "provider_detail"}
@@ -868,7 +890,7 @@ def _normalized_prediction_context(rows, event, edition, pair):
     live_format = explicit_best_of_from_event(event)
     provider_sources = _PREDICTION_PROVIDER_FORMAT_SOURCES
     inferred_sources = _PREDICTION_INFERRED_FORMAT_SOURCES
-    contexts = []
+    contexts, halls = [], [*event_hall_witnesses(event)]
     rejected = "missing_feed_context"
     for row in rows:
         fixture = row.get("fixture") if isinstance(row.get("fixture"), dict) else row
@@ -878,12 +900,7 @@ def _normalized_prediction_context(rows, event, edition, pair):
         if row_eid != eid or ids != pair:
             rejected = "feed_identity_mismatch"
             continue
-        if fixture.get("edition_id") not in (None, "", edition):
-            return None, "feed_edition_mismatch"
-        if fixture.get("season_id") not in (None, "") and native_id(fixture["season_id"]) != edition.split(":")[-1]:
-            return None, "feed_edition_mismatch"
-        if (fixture.get("tournament_logo_id") not in (None, "")
-                and native_id(fixture["tournament_logo_id"]) != edition.split(":")[0]):
+        if _foreign_edition(fixture, edition):
             return None, "feed_edition_mismatch"
         tour = str(fixture.get("tour") or "").strip().casefold()
         surface = normalize_surface(fixture.get("surface"))
@@ -933,10 +950,13 @@ def _normalized_prediction_context(rows, event, edition, pair):
             return None, "conflicting_live_context"
         context = {"tour": tour, "surface": surface, "best_of": best_of,
                    "source": "normalized_feed_fixture", "best_of_source": source}
+        halls += [fixture.get("surface"), fixture.get("indoor") if type(fixture.get("indoor")) is bool else None]
         if contexts and any(context[key] != contexts[0][key] for key in ("tour", "surface", "best_of")):
             return None, "conflicting_feed_context"
         contexts.append(context)
-    return (contexts[0], "") if contexts else (None, rejected)
+    if not contexts:
+        return None, rejected
+    return {**contexts[0], **clay_hall(contexts[0]["surface"], *halls)}, ""
 
 
 def _prematch_format_source(marker):
@@ -1014,7 +1034,7 @@ def _prematch_event_prediction_context(event, edition, pair, scheduled):
         "event_id": native_id(event.get("id")), "edition_id": edition,
         "season_id": edition.split(":")[-1], "tournament_logo_id": edition.split(":")[0],
         "player1_id": normalized.player1_id, "player2_id": normalized.player2_id,
-        "tour": normalized.tour, "surface": normalized.surface,
+        "tour": normalized.tour, "surface": normalized.surface, "indoor": normalized.indoor,
         "tournament": normalized.tournament, "competition": normalized.tournament_level,
         "round_name": normalized.round_name, "best_of": normalized.best_of, "best_of_source": source,
     }
@@ -1044,9 +1064,9 @@ def _bound_current_analysis_context(context, match, edition):
             or context.get("source") not in {"normalized_feed_fixture", "normalized_provider_event"}
             or context.get("best_of_source") not in _CURRENT_ANALYSIS_FORMAT_SOURCES):
         return None
-    return {field: deepcopy(context[field]) for field in (
+    return {**{field: deepcopy(context[field]) for field in (
         "event_id", "edition_id", "player_ids", "tour", "surface", "best_of", "best_of_source", "source",
-    )}
+    )}, **clay_hall(context["surface"], context.get("indoor"))}
 
 
 def _current_analysis_context(rows, event, edition, match, checked_at):
@@ -1120,9 +1140,14 @@ def _current_analysis_context(rows, event, edition, match, checked_at):
                 provider_context = {
                     "tour": tour, "surface": normalized.surface, "best_of": normalized.best_of,
                     "source": "normalized_provider_event", "best_of_source": source,
+                    **clay_hall(normalized.surface, normalized.indoor),
                 }
     if context and provider_context and any(context[key] != provider_context[key] for key in ("tour", "surface", "best_of")):
         return None
+    if context and provider_context:
+        # The feed context weighed the event and the feed together; the event alone must not overrule it.
+        provider_context = {key: value for key, value in provider_context.items() if key != "indoor"}
+        provider_context.update(clay_hall(provider_context["surface"], context.get("indoor")))
     context = provider_context or context
     if context is None:
         return None
@@ -1404,7 +1429,7 @@ def _freeze_prediction(candidate, selected, frozen, fixtures=(), *, price_cutoff
     })
     if isinstance(context, dict):
         record["forecast_context"] = {field: deepcopy(context[field]) for field in (
-            "tour", "surface", "best_of", "source", "best_of_source", "inherited",
+            "tour", "surface", "indoor", "best_of", "source", "best_of_source", "inherited",
         ) if field in context}
     if _valid_prediction(record, key, entry["id"]):
         entry["predictions"][key] = record
@@ -1532,6 +1557,8 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                                 count("normalized_prematch_context")
                             else:
                                 context_reason = "prematch_event_" + context_reason
+                    if context:
+                        context = _with_own_hall(context, event, fixtures.get(eid, ()), pair, entry["id"])
                     candidates = [row for row in offers.get(eid, [])
                                   if (issued := _instant(row["issued_at"])) is not None and issued <= checked]
                     selected = _offer_prediction(candidates, pair)

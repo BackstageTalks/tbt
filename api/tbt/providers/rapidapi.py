@@ -28,6 +28,9 @@ from ..utils import (
     dig,
     first_present,
     normalize_surface,
+    agreed_setting,
+    event_hall_witnesses,
+    surface_is_indoor,
     normalize_rate,
     parse_datetime,
     safe_int,
@@ -2841,10 +2844,9 @@ class RapidTennisClient:
             surface_value
         )
 
-        if (
-            surface
-            == "indoor_hard"
-        ):
+        if surface == "clay":
+            indoor = agreed_setting(*event_hall_witnesses(raw))
+        elif surface_is_indoor(surface_value):
             indoor = True
 
         normalized_stats = cls._stats(raw)

@@ -870,6 +870,25 @@ def comparator_compare(req):
     if not re.fullmatch(r"[1-9][0-9]{0,17}", fixture_id):
         fixture_id = ""
 
+    requested_at, authorized_once = datetime.now(timezone.utc), []
+
+    def authorized_feed():
+        # One authorized snapshot per request: the model and the card must describe the same fixture.
+        if not authorized_once:
+            authorized_once.append(_authorized_feed_payload(req))
+        return authorized_once[0]
+
+    hall = {}
+    if surface == "clay" and fixture_id:
+        # Clay does not say whether it is a hall. The card's own checks (players, tour, future start, status) decide.
+        try:
+            from tbt.services.comparator_card import match_card_context
+            pair = {"surface": surface, "tour": tour, "player1": {"player_id": player1}, "player2": {"player_id": player2}}
+            if match_card_context(pair, feed=authorized_feed(), event_id=fixture_id, now=requested_at)["setting"] == "indoor":
+                hall = {"indoor": True}
+        except Exception:
+            logging.exception("Comparator hall unavailable")
+
     def public_result(result, cache):
         from tbt.services.comparator_card import apply_issued_probabilities, match_card_context
 
@@ -890,7 +909,7 @@ def comparator_compare(req):
             # The same entitlement filter as the user's Dashboard. Keep
             # account-specific offer values outside the pair-result cache.
             try:
-                authorized = _authorized_feed_payload(req)
+                authorized = authorized_feed()
                 from tbt.services import point_model_shadow
                 opts = {}
                 if point_model_shadow.enabled() and os.getenv("BLINQ_POINT_MODEL_CARD", "").lower() == "true":
@@ -898,7 +917,7 @@ def comparator_compare(req):
                     runtime_ui, _, _ = load_effective_ui_config()
                     opts["point_analysis"] = _comparator_access(account, runtime_ui, "bracket_analysis")[0]
                 out["match_context"] = match_card_context(
-                    result, feed=authorized, event_id=fixture_id, now=datetime.now(timezone.utc), **opts,
+                    result, feed=authorized, event_id=fixture_id, now=requested_at, **opts,
                 )
                 out = apply_issued_probabilities(out, out["match_context"])
             except Exception:
@@ -909,7 +928,7 @@ def comparator_compare(req):
         directory = _load_comparator_players()
         model_version = str(directory.get("model_version") or "")
         generated_at = str(directory.get("generated_at") or "")
-        cache_key = "|".join((generated_at, model_version, tour, surface, str(best_of), player1, player2))
+        cache_key = "|".join((generated_at, model_version, tour, surface + ("|indoor" if hall else ""), str(best_of), player1, player2))
         now_mono = time.monotonic()
         with _COMPARATOR_RESULT_CACHE_LOCK:
             cached = _COMPARATOR_RESULT_CACHE.get(cache_key)
@@ -925,6 +944,7 @@ def comparator_compare(req):
             tour=tour,
             surface=surface,
             best_of=best_of,
+            **hall,
         )
         result["_court_speed_display"] = artifact.get("court_speed_display")
         with _COMPARATOR_RESULT_CACHE_LOCK:
@@ -3415,6 +3435,7 @@ def internal_match_status_worker(req):
                             artifact = load_pair_artifact(COMPARATOR_INDEX, directory, **args)
                             compared = compare_from_artifact(
                                 artifact, **args, surface=context["surface"], best_of=context["best_of"],
+                                **({"indoor": True} if context.get("indoor") is True else {}),
                             )
                         except Exception as error:
                             # Record why, so a stale index is visible in the run report.
