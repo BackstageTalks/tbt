@@ -1,13 +1,15 @@
 """Point-by-point of finished Challenger and ITF singles from API PRO: bounded private collector.
 
 It asks only for matches that have serve statistics but no break point totals. Matches without statistics never had
-points (5,598 asked, none found), so they are left out. The points go to tbt-data unchanged in content, in a shorter form.
+points (5,598 asked, none found), so they are left out. The points go to tbt-data unchanged in content, in a shorter form,
+each with the result of the comparison with the CDB. Only "agrees" is verified; everything else is kept for review.
+It works only from 22:00 Bratislava to 22:05 UTC, so it uses what the day leaves and never touches the next provider day.
 No CDB write, no model input. The log is public and shows only counts. Every call is reserved in the shared budget.
 """
 import _bootstrap  # noqa: F401
 import argparse
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -16,6 +18,7 @@ import tempfile
 
 from tbt.errors import ProviderError
 from tbt.providers.budget import RequestBudgetExceeded
+from tbt.providers.quota_clock import BRATISLAVA, next_provider_reset
 from tbt.providers.shared_budget import ITF_CANDIDATE
 from tbt.providers.tennisapi_pbp_replay import replay_point_by_point
 
@@ -26,7 +29,17 @@ COLUMNS = ["scheduled_at", "tournament_level", "status", "player1_id", "player2_
 CHUNK = 400         # matches in one private file; a crash loses at most this many paid answers
 MAX_CALLS = 9000    # the shared daily limit of ITF calls
 MAX_ERRORS = 5      # failed answers in a row that stop the run
+EVENING = time(22)                      # Bratislava
+STOP_BEFORE = timedelta(minutes=4)      # 22:05 UTC; the shared guard itself stops at 22:07
 BP = ("p1_break_point_serve_win_total_n", "p2_break_point_serve_win_total_n")
+
+
+def in_window(instant):
+    reset = next_provider_reset(instant)
+    start = datetime.combine((reset - STOP_BEFORE).astimezone(BRATISLAVA).date(), EVENING, BRATISLAVA)
+    if start > reset:       # in summer the reset is after local midnight
+        start = datetime.combine(start.date() - timedelta(days=1), EVENING, BRATISLAVA)
+    return start <= instant < reset - STOP_BEFORE
 
 
 def candidate(row, now):
@@ -39,6 +52,8 @@ def candidate(row, now):
     stats = json.loads(row["stats_json"] or "{}")
     if stats.get("p1_aces") is None or all(stats.get(name) is not None for name in BP):
         return None
+    if any(stats.get(f"{name}_service_points_total_n") is None for name in ("p1", "p2")):
+        return None     # nothing to verify the points against
     context = json.loads(row["provider_context_json"] or "{}")
     marker = context.get("_tbt_tennisapi_pbp") or {}
     if marker.get("status") == "unavailable":
@@ -89,9 +104,9 @@ def shorten(payload):
 
 
 def check(payload, item):
-    """Do the points give the serve totals the CDB already has? Only matches without a tie-break can be compared."""
-    if item["tiebreaks"] != 0 or None in item["serve"]:
-        return "not_compared"
+    """Do the points give the serve totals the CDB already has? The replay does not support a tie-break yet."""
+    if item["tiebreaks"] != 0:
+        return "tiebreak"
     try:
         counts = replay_point_by_point(payload, event_id=item["id"])["counts"]
     except ProviderError:
@@ -100,8 +115,8 @@ def check(payload, item):
     return "agrees" if same else "differs"
 
 
-def collect(state, client, items, now, calls):
-    done, empty = set(state.data.get("done", [])), set(state.data.get("empty", []))
+def collect(state, client, items, now, calls, clock=lambda: datetime.now(timezone.utc)):
+    known = {name: set(state.data.get(name, [])) for name in ("verified", "review", "empty")}
     tally, chunk, files, errors, reason = Counter(), [], 0, 0, "queue_done"
 
     def flush():
@@ -109,86 +124,94 @@ def collect(state, client, items, now, calls):
         if chunk:
             state.archive(f"pbp/{now:%Y-%m-%d-%H%M%S}-{files:03d}", {"schema": 1, "source": "tennisapi1", "matches": chunk})
             files += 1
-            done.update(row["id"] for row in chunk)
+            for row in chunk:
+                known["verified" if row["check"] == "agrees" else "review"].add(row["id"])
             chunk = []
-        state.data.update(done=sorted(done), empty=sorted(empty))
+        state.data.update({name: sorted(ids) for name, ids in known.items()})
         state.save()
+
+    def ask(item):
+        """(answer or None, stop reason or None). A paid answer that came with a stop is kept and counted."""
+        before, answer, stop = client.attempts, None, None
+        token = ITF_CANDIDATE.set(item["level"].startswith("ITF"))
+        try:
+            answer = client.get(f"https://{HOST}/api/tennis/event/{item['id']}/point-by-point")
+        except RequestBudgetExceeded as error:
+            answer, stop = getattr(error, "response", None), "daily_budget"
+        except Exception as error:  # network: the answer is unknown, the match stays in the queue
+            tally[type(error).__name__] += 1
+        finally:
+            ITF_CANDIDATE.reset(token)
+            tally["calls"] += client.attempts - before
+        return answer, stop
+
+    def keep(item, answer):
+        """True when the answer is settled, False when the match must be asked again."""
+        if answer.status_code == 204:
+            known["empty"].add(item["id"])
+            tally["empty"] += 1
+            return True
+        try:
+            if answer.status_code != 200:
+                raise ValueError("no data")
+            payload = answer.json()
+            claimed = payload.get("eventId", payload.get("event_id"))
+            if claimed is not None and str(claimed) != str(item["id"]):
+                raise ValueError("other match")
+            points = shorten(payload)
+            if not any(game[5] for _, games in points for game in games):
+                raise ValueError("no points")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            tally[f"unreadable_{answer.status_code}"] += 1
+            return False
+        verdict = check(payload, item)
+        tally["stored"] += 1
+        tally[verdict] += 1
+        chunk.append({key: item[key] for key in ("id", "start", "level", "home", "away")}
+                     | {"received_at": clock().isoformat(), "check": verdict, "sets": points})
+        return True
 
     try:
         for item in items:
             if tally["calls"] >= calls:
                 reason = "run_cap"
                 break
-            token = ITF_CANDIDATE.set(item["level"].startswith("ITF"))
-            try:
-                tally["calls"] += 1
-                answer = client.get(f"https://{HOST}/api/tennis/event/{item['id']}/point-by-point")
-            except RequestBudgetExceeded:
-                tally["calls"] -= 1
-                reason = "daily_budget"
+            if not in_window(clock()):
+                reason = "outside_window"
                 break
-            except Exception as error:  # network; the answer is unknown and the match stays in the queue
-                tally[type(error).__name__] += 1
-                errors += 1
-                if errors >= MAX_ERRORS:
-                    reason = "provider_errors"
-                    break
-                continue
-            finally:
-                ITF_CANDIDATE.reset(token)
-            if answer.status_code in (204, 404):
-                empty.add(item["id"])
-                tally["empty"] += 1
-                errors = 0
-                continue
-            try:
-                if answer.status_code != 200:
-                    raise ValueError(f"HTTP_{answer.status_code}")
-                payload = answer.json()
-                claimed = payload.get("eventId", payload.get("event_id"))
-                if claimed is not None and str(claimed) != str(item["id"]):
-                    raise ValueError("other match")
-                points = shorten(payload)
-            except (ValueError, KeyError, TypeError, AttributeError):
-                tally[f"unreadable_{answer.status_code}"] += 1
-                errors += 1
-                if errors >= MAX_ERRORS:
-                    reason = "provider_errors"
-                    break
-                continue
-            errors = 0
-            if not any(game[5] for _, games in points for game in games):
-                empty.add(item["id"])
-                tally["empty"] += 1
-                continue
-            tally["stored"] += 1
-            tally[check(payload, item)] += 1
-            chunk.append({key: item[key] for key in ("id", "start", "level", "home", "away")}
-                         | {"received_at": datetime.now(timezone.utc).isoformat(), "sets": points})
+            answer, stop = ask(item)
+            errors = 0 if answer is not None and keep(item, answer) else errors + 1
+            if stop or errors >= MAX_ERRORS:
+                reason = stop or "provider_errors"
+                break
             if len(chunk) >= CHUNK:
                 flush()
     finally:
         flush()
     return {"status": reason, "queue": len(items), "left": len(items) - tally["stored"] - tally["empty"],
-            "stored_total": len(done), "files": files, **dict(sorted(tally.items()))}
+            "verified_total": len(known["verified"]), "review_total": len(known["review"]), "files": files,
+            **dict(sorted(tally.items()))}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--calls", type=int, default=3000)
-    parser.add_argument("--seasons", type=int, default=2, help="this year and the years before it")
+    parser.add_argument("--seasons", type=int, default=1, help="this year and the years before it")
     args = parser.parse_args()
     if not 1 <= args.calls <= MAX_CALLS or not 1 <= args.seasons <= 3:
         raise SystemExit("Invalid limits")
     from tbt.providers.guarded_rapidapi import GuardedRapidApiHttp
     from tennis_state import REPO, State
     now = datetime.now(timezone.utc)
+    if not in_window(now):
+        print('BLINQ_PBP_ARCHIVE {"status": "outside_window", "calls": 0}')
+        return
     state = State("pbp")
     with tempfile.TemporaryDirectory() as folder:
         for year in range(now.year, now.year - args.seasons, -1):
             subprocess.run(["gh", "release", "download", "tbt-data-v1", "-R", REPO, "-p", f"history-{year}.parquet", "-D", folder],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        items = queue(sorted(Path(folder).glob("*.parquet")), set(state.data.get("done", [])) | set(state.data.get("empty", [])), now)
+        items = queue(sorted(Path(folder).glob("*.parquet")), {i for name in ("verified", "review", "empty") for i in state.data.get(name, [])}, now)
     with GuardedRapidApiHttp(os.environ.get("RAPIDAPI_KEY", ""), HOST) as client:
         report = collect(state, client, items, now, args.calls)
     print("BLINQ_PBP_ARCHIVE " + json.dumps(report))

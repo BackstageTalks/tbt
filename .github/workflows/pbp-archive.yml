@@ -1,16 +1,14 @@
 name: BlinQ priebeh bod po bode (API PRO)
 # Uses what is left of the daily API PRO limit, after 22:00 Bratislava. The shared budget stops it: no other job loses calls.
 # Private archive in tbt-data only: no CDB, no publication, no model input.
-# The external cron should start it at 22:02 Bratislava. The GitHub schedule is a backup, it is often late; both may run.
+# Started by hand; later by the external cron at 22:02 Bratislava. The script makes no call before 22:00 or after 22:05 UTC.
 on:
   workflow_dispatch:
     inputs:
       calls:
         description: Most requests of this run, 1 to 9000
         type: string
-        default: '3000'
-  schedule:
-    - cron: '12 21 * * *'
+        default: '200'
 permissions:
   contents: read
 concurrency:
@@ -32,7 +30,7 @@ jobs:
       - name: Collect with what is left of the day
         env:
           PYTHONPATH: api:scripts
-          CALLS: ${{ inputs.calls || '3000' }}
+          CALLS: ${{ inputs.calls || '200' }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}

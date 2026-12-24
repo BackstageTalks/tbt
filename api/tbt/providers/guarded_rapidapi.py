@@ -137,13 +137,15 @@ class GuardedRapidApiHttp:
                 raise ValueError("Missing or invalid provider quota")
             self.remaining = int(remaining)
         except (ValueError, TypeError) as exc:
-            raise RequestBudgetExceeded(
-                "Provider remaining-call header unavailable or malformed"
-            ) from exc
+            stop = RequestBudgetExceeded("Provider remaining-call header unavailable or malformed")
+            stop.response = response  # already paid; the caller may keep it, but must stop
+            raise stop from exc
         # Current billable attempt has already happened. Never allow another
         # request once the provider has reached the safety reserve.
         if self.remaining <= reserve and self.provider_reserve is None:
-            raise RequestBudgetExceeded("Provider remaining reserve reached")
+            stop = RequestBudgetExceeded("Provider remaining reserve reached")
+            stop.response = response
+            raise stop
         # Small-plan hosts: keep the already-paid payload; the pre-request
         # check above blocks any further call once the reserve is reached.
         return response
