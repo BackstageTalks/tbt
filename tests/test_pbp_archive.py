@@ -9,19 +9,34 @@ from tbt.providers.budget import RequestBudgetExceeded  # noqa: E402
 from tbt.providers.shared_budget import ITF_CANDIDATE  # noqa: E402
 
 NOW = datetime(2026, 12, 24, 21, 30, tzinfo=timezone.utc)
-GAME = {"game": 1, "score": {"serving": 1, "scoring": 1, "homeScore": 1, "awayScore": 0},
-        "points": [{"homePoint": h, "awayPoint": "0", "pointDescription": 0, "homePointType": 1, "awayPointType": 5}
-                   for h in ("15", "30", "40")]}
-PAYLOAD = {"pointByPoint": [{"set": 1, "games": [GAME]}]}
+
+
+def tape(home_wins=True, games=6):
+    """Two sets, every game four points, the server alternates."""
+    def points():
+        return [{"homePoint": n if home_wins else "0", "awayPoint": "0" if home_wins else n, "pointDescription": 0,
+                 "homePointType": 1, "awayPointType": 5} for n in ("15", "30", "40")]
+    return {"pointByPoint": [{"set": number, "games": [
+        {"game": n, "points": points(), "score": {
+            "serving": 1 if (first + n) % 2 == 0 else 2, "scoring": 1 if home_wins else 2,
+            "homeScore": n if home_wins else 0, "awayScore": 0 if home_wins else n}} for n in range(1, games + 1)]}
+        for number, first in ((1, 1), (2, 1))]}
+
+
+PAYLOAD = tape()
+# Home is player 2 of the CDB and won 6:0 6:0.
+STATS = {"p1_aces": 1, "p1_service_points_total_n": 24, "p2_service_points_total_n": 24, "tiebreak_sets": 0, "total_sets": 2,
+         "p1_games_won": 0, "p2_games_won": 12, "p1_sets_won": 0, "p2_sets_won": 2,
+         "p1_set1_games": 0, "p2_set1_games": 6, "p1_set2_games": 0, "p2_set2_games": 6}
 
 
 def row(event="5", level="ITF Men", stats=None, marker=None, day=1, **extra):
     context = {"_tbt_provider_event_id": event, "_tbt_event_identity": {"event_id": event, "home": "2", "away": "1"}}
     if marker:
         context["_tbt_tennisapi_pbp"] = {"status": marker}
-    stats = {"p1_aces": 1, "p1_service_points_total_n": 0, "p2_service_points_total_n": 4, "tiebreak_sets": 0} if stats is None else stats
+    stats = STATS if stats is None else stats
     return {"scheduled_at": datetime(2026, 12, day, tzinfo=timezone.utc), "tournament_level": level, "status": "finished",
-            "player1_id": "1", "player2_id": "2", "player1_name": "A", "player2_name": "B", "stats_json": json.dumps(stats),
+            "player1_id": "1", "player2_id": "2", "winner_id": "2", "player1_name": "A", "player2_name": "B", "stats_json": json.dumps(stats),
             "provider_context_json": json.dumps(context)} | extra
 
 
@@ -68,8 +83,8 @@ def item(event, **extra):
 
 
 def test_only_matches_that_can_have_points_and_miss_break_points():
-    assert item("5")["serve"] == [4, 0]     # home is player 2 of the CDB
-    full = {"p1_aces": 1, p.BP[0]: 3, p.BP[1]: 2}
+    assert (item("5")["serve"], item("5")["score"]) == ([24, 24], [(6, 0), (6, 0)])     # home is player 2 of the CDB
+    full = STATS | {p.BP[0]: 3, p.BP[1]: 2}
     for bad in (row(stats={}), row(stats=full), row(stats={"p1_aces": 1, "p1_service_points_total_n": 4}), row(level="ATP"), row(marker="unavailable"), row(status="canceled"),
                 row(player1_name="A/C"), row(player1_id="9"), row(day=25)):
         assert p.candidate(bad, NOW) is None
@@ -91,7 +106,8 @@ def test_points_are_stored_empty_is_remembered_and_budget_ends_the_run():
     assert client.itf == [False, True, True] and ITF_CANDIDATE.get() is False
     assert state.data == {"verified": [5], "review": [], "empty": [6]}
     (stored,), = [f["matches"] for f in state.files.values()]
-    assert stored["sets"] == [[1, [[1, 1, 1, 1, 0, "15:0:0:1:5 30:0:0:1:5 40:0:0:1:5"]]]]
+    assert stored["sets"][0][1][0] == [1, 1 if tape()["pointByPoint"][0]["games"][0]["score"]["serving"] == 1 else 2, 1, 1, 0,
+                                       "15:0:0:1:5 30:0:0:1:5 40:0:0:1:5"]
 
 
 def test_failed_answers_stay_in_the_queue_and_stop_the_run():
@@ -107,10 +123,32 @@ def test_run_cap_and_other_match():
     assert (report["status"], state.data["verified"]) == ("run_cap", [2])
 
 
-def test_difference_from_the_cdb_is_reported():
-    assert p.check(PAYLOAD, item("5") | {"serve": [5, 0]}) == "differs"
-    assert p.check(PAYLOAD, item("5") | {"tiebreaks": 1}) == "tiebreak"
-    assert p.check({"pointByPoint": []}, item("5")) == "not_replayed"
+def test_only_the_whole_match_confirmed_by_the_cdb_is_verified():
+    good = item("5")
+    assert p.check(PAYLOAD, good) == "agrees"
+    # The same serve totals with the players swapped: 0:6 0:6.
+    assert p.check(tape(home_wins=False), good) == "not_replayed"
+    assert p.check({"pointByPoint": PAYLOAD["pointByPoint"][:1]}, good) == "not_replayed"
+    assert p.check(PAYLOAD, good | {"serve": [25, 24]}) == "differs"
+    assert p.check(PAYLOAD, good | {"serve": [24, 0]}) == "no_serve_total"
+    assert p.check(PAYLOAD, good | {"score": None}) == "no_set_score"
+    assert p.check(PAYLOAD, good | {"tiebreaks": 1}) == "tiebreak"
+
+
+def test_set_scores_must_be_complete_and_consistent():
+    scores = lambda winner="2", **change: p.candidate(row(stats=STATS | change, winner_id=winner), NOW)
+    assert scores()["score"] == [(6, 0), (6, 0)]
+    assert scores(p1_set2_games=None, p2_set2_games=None)["score"] == [(6, 0), (6, 0)]       # the total gives one missing set
+    for change in ({"p1_set2_games": None}, {"p2_games_won": 13}, {"total_sets": 3}, {"p2_sets_won": 1}, {"p2_set1_games": 5.5}, {"tiebreak_sets": 1}):
+        assert scores(**change) is None
+    assert scores(winner="1") is None and scores(winner=None) is None
+
+
+def test_rate_limit_ends_the_run_at_once():
+    state = State()
+    report = run(state, Client(*[Answer(429)] * 5), [item(n) for n in "123"])
+    assert (report["status"], report["calls"], report["limited_429"]) == ("rate_limited", 1, 1)
+    assert state.data == {"verified": [], "review": [], "empty": []}
 
 
 def test_paid_answer_that_came_with_a_stop_is_counted_and_kept():
@@ -122,7 +160,7 @@ def test_paid_answer_that_came_with_a_stop_is_counted_and_kept():
 
 def test_unverified_points_are_kept_apart_and_not_bought_again():
     state = State()
-    run(state, Client(Answer(200, PAYLOAD), Answer(200, {"pointByPoint": []})), [item("1") | {"serve": [5, 0]}, item("2")])
+    run(state, Client(Answer(200, PAYLOAD), Answer(200, {"pointByPoint": []})), [item("1") | {"serve": [25, 24]}, item("2")])
     assert state.data == {"verified": [], "review": [1], "empty": []}      # an empty 200 proves nothing, 2 is asked again
     assert [m["check"] for f in state.files.values() for m in f["matches"]] == ["differs"]
 

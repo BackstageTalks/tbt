@@ -24,7 +24,7 @@ from tbt.providers.tennisapi_pbp_replay import replay_point_by_point
 
 HOST = "tennisapi1.p.rapidapi.com"
 LEVELS = {"Challenger": 0, "ITF Women": 1, "ITF Men": 1}   # lower number is asked first
-COLUMNS = ["scheduled_at", "tournament_level", "status", "player1_id", "player2_id", "player1_name", "player2_name",
+COLUMNS = ["scheduled_at", "tournament_level", "status", "player1_id", "player2_id", "winner_id", "player1_name", "player2_name",
            "stats_json", "provider_context_json"]
 CHUNK = 400         # matches in one private file; a crash loses at most this many paid answers
 MAX_CALLS = 9000    # the shared daily limit of ITF calls
@@ -40,6 +40,28 @@ def in_window(instant):
     if start > reset:       # in summer the reset is after local midnight
         start = datetime.combine(start.date() - timedelta(days=1), EVENING, BRATISLAVA)
     return start <= instant < reset - STOP_BEFORE
+
+
+def set_scores(stats, side, other, home_won):
+    """The final games of every set as (home, away) from the CDB, or None when they are missing or contradict each other."""
+    def whole(name):
+        value = stats.get(name)
+        return int(value) if isinstance(value, (int, float)) and value >= 0 and value == int(value) else None
+    count, games = whole("total_sets"), [whole(f"{name}_games_won") for name in (side, other)]
+    if count is None or not 2 <= count <= 5 or None in games:
+        return None
+    sets = [[whole(f"{name}_set{n}_games") for name in (side, other)] for n in range(1, count + 1)]
+    missing = [n for n, pair in enumerate(sets) if pair == [None, None]]
+    if len(missing) == 1:       # the total gives the one set that is not stored
+        sets[missing[0]] = [total - sum(pair[i] for pair in sets if pair[i] is not None) for i, total in enumerate(games)]
+    if any(None in pair or min(pair) < 0 or pair[0] == pair[1] for pair in sets):
+        return None
+    won = sum(home > away for home, away in sets)
+    if [sum(pair[i] for pair in sets) for i in (0, 1)] != games or (won > count - won) is not home_won:
+        return None
+    if [won, count - won] != [whole(f"{name}_sets_won") for name in (side, other)]:
+        return None
+    return [tuple(pair) for pair in sets]
 
 
 def candidate(row, now):
@@ -65,9 +87,14 @@ def candidate(row, now):
         return None
     side = "p1" if home == str(row["player1_id"]) else "p2"
     other = "p2" if side == "p1" else "p1"
+    winner = str(row["winner_id"] or "")
+    score = set_scores(stats, side, other, winner == home) if winner in (home, away) else None
+    if not score or stats.get("tiebreak_sets") != 0:
+        return None     # its points could not be verified, so they are not bought
     return {"id": int(event), "start": row["scheduled_at"].isoformat(), "level": level, "home": home, "away": away,
             "serve": [stats.get(f"{name}_service_points_total_n") for name in (side, other)],
-            "tiebreaks": stats.get("tiebreak_sets")}
+            "tiebreaks": stats.get("tiebreak_sets"),
+            "score": score}
 
 
 def queue(paths, done, now):
@@ -104,13 +131,17 @@ def shorten(payload):
 
 
 def check(payload, item):
-    """Do the points give the serve totals the CDB already has? The replay does not support a tie-break yet."""
+    """"agrees" only when the points give every set score and both serve totals that the CDB already has."""
     if item["tiebreaks"] != 0:
-        return "tiebreak"
+        return "tiebreak"       # the replay does not support it yet
+    if any(type(n) not in (int, float) or n <= 0 or n != int(n) for n in item["serve"]):
+        return "no_serve_total"
+    if not item["score"]:
+        return "no_set_score"
     try:
-        counts = replay_point_by_point(payload, event_id=item["id"])["counts"]
+        counts = replay_point_by_point(payload, event_id=item["id"], expected_sets=item["score"])["counts"]
     except ProviderError:
-        return "not_replayed"
+        return "not_replayed"   # also when the points end in another score, for example with the players swapped
     same = [counts.get(f"p{side}_service_points_played", 0) for side in (1, 2)] == [int(n) for n in item["serve"]]
     return "agrees" if same else "differs"
 
@@ -180,6 +211,10 @@ def collect(state, client, items, now, calls, clock=lambda: datetime.now(timezon
                 reason = "outside_window"
                 break
             answer, stop = ask(item)
+            if answer is not None and answer.status_code == 429:
+                tally["limited_429"] += 1
+                reason = "rate_limited"
+                break
             errors = 0 if answer is not None and keep(item, answer) else errors + 1
             if stop or errors >= MAX_ERRORS:
                 reason = stop or "provider_errors"
@@ -215,7 +250,7 @@ def main():
     with GuardedRapidApiHttp(os.environ.get("RAPIDAPI_KEY", ""), HOST) as client:
         report = collect(state, client, items, now, args.calls)
     print("BLINQ_PBP_ARCHIVE " + json.dumps(report))
-    if report["status"] == "provider_errors":
+    if report["status"] in ("provider_errors", "rate_limited"):
         raise SystemExit(1)
 
 
