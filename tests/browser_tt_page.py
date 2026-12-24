@@ -132,7 +132,8 @@ def main():
             page.wait_for_selector('[data-tt-result]')
             assert page.url.endswith('#resultstt') and page.locator('[data-results-sport].active').inner_text().strip() == 'TT'
             # Today is the betting day; the late night pick before 06:00 belongs to it.
-            assert page.locator('[data-tt-result]').count() == 7 and page.locator('.result-pending').count() == 4
+            assert page.locator('[data-tt-result]').count() == 3 and not page.locator('.result-pending').count()  # open matches stay out
+            assert '/7' in page.locator('#routePanel').inner_text()
             assert 'Niké' not in page.locator('#routePanel').inner_html()
             assert page.locator('#ttWindow option').evaluate_all('o=>o.map(x=>x.value)') == ['today', 'all', '2', '3', '7', '10', '14', '30', '90', '365', 'custom']
             assert page.locator('.results-betting-day-toggle').count() == 0
@@ -143,13 +144,13 @@ def main():
             page.evaluate("document.querySelectorAll('.results-filter-shell:not(.is-open)').forEach(n=>n.classList.add('keep'))")
             shot('results')
             page.locator('[data-tt-page="1"]').click()
-            assert page.locator('[data-tt-result]').count() == 17
+            assert page.locator('[data-tt-result]').count() == 13
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()
             assert page.locator('#ttCategory option').evaluate_all('o=>o.map(x=>x.value)') == ['daily', 'winner']
             page.locator('#ttCategory').select_option('winner')
-            assert page.locator('[data-tt-result]').count() == 4
-            assert page.locator('.result-units').all_inner_texts() == ['—'] * 4
+            assert page.locator('[data-tt-result]').count() == 2
+            assert page.locator('.result-units').all_inner_texts() == ['—'] * 2
             panel = page.locator('#routePanel').inner_text()
             assert '1-1-0' in panel and 'ROI' not in panel
             shot('results-winner')
@@ -157,7 +158,7 @@ def main():
             page.locator('#resultsDateRange').click()
             page.locator('#resultsRangeDialog [aria-current=date]').click()
             page.locator('#resultsRangeDialog [data-range-apply]').click()
-            assert page.locator('[data-tt-result]').count() == 7 and page.locator('#ttWindow').input_value() == 'custom'
+            assert page.locator('[data-tt-result]').count() == 3 and page.locator('#ttWindow').input_value() == 'custom'
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             page.locator('[data-results-sport=results]').click()
             assert page.url.endswith('#results') and not page.locator('[data-tt-result]').count()
