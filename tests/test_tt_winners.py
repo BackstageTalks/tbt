@@ -2,7 +2,7 @@
 import copy
 import pytest
 from datetime import datetime, timezone
-from tbt.services.tt_board import card_rule, limited, limited_winners, results_view, today_total, validate, validate_cards
+from tbt.services.tt_board import card_rule, limited, limited_winners, member_offer, results_view, today_total, validate, validate_cards
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
@@ -17,7 +17,7 @@ def board(rows, **extra):
 
 
 def test_accepted_with_and_without_winners():
-    for b in (board([row(books=[{"book": "Niké SK", "price": 1.05}]), row(2)]), board([row(n) for n in range(1, 26)]),
+    for b in (board([row(books=[{"book": "Niké SK", "price": 1.05}]), row(2)]), board([row(n) for n in range(1, 111)]),
               {k: v for k, v in board([]).items() if k != "winners"}):
         assert validate(copy.deepcopy(b), NOW) == b
 
@@ -25,7 +25,7 @@ def test_accepted_with_and_without_winners():
 @pytest.mark.parametrize("rows", [
     [row(2)], [row(price=1.5)], [row(probability=.4)], [row(observed="2026-12-23T15:00:00Z")], [row(score=[2, 2])],
     [row(start="2026-12-24T15:00:00Z")], [row(books=[{"book": "X", "price": 1.2}])], [row(books=[{"book": "Niké SK", "price": 1}])],
-    [row(books=[{"book": "Niké SK", "price": 1.2}] * 2)], [row(n) for n in range(1, 102)], "x"])
+    [row(books=[{"book": "Niké SK", "price": 1.2}] * 2)], [row(n) for n in range(1, 112)], "x"])
 def test_bad_rows_are_rejected(rows):
     with pytest.raises(ValueError):
         validate(board(rows), NOW)
@@ -44,6 +44,21 @@ def test_locked_overlap_counts_once():
     r = [{"start": str(n), "players": ["a", "b"]} for n in range(4)]
     b = {"items": r[:3], "winners": r[1:]}
     assert today_total(b, (1, "locked")) == 4 and today_total(b, ("all", "hidden")) == 3 and today_total({}, ("all", "all")) == 0
+
+
+def test_match_moved_to_top_leaves_the_offer_but_not_the_results():
+    top = {"players": ["a", "b"], "rank": 1, "side": 0, "probability": .8, "score": [3, 1], "price": 1.5, "book": "Niké SK",
+           "start": "2026-12-23T15:00:00Z", "observed": "2026-12-23T09:00:00Z"}
+    day = [row(score=[3, 1]), row(2, players=["c", "d"]), row(3, players=["e", "f"])]
+    full = board(day, items=[top], generated="2026-12-23T18:00:00+00:00")
+    validate(copy.deepcopy(full), datetime(2026, 12, 23, 18, tzinfo=timezone.utc))
+    today = {**full, "winners": day}
+    ranks = lambda *rules: [r["rank"] for r in member_offer(today, rules)["winners"]]
+    assert ranks("all", "all") == [2, 3] and member_offer(today, ("all", "all"))["total"] == 3
+    assert ranks("all", 2) == [2]                                          # no extra row beyond the member's ranks
+    assert ranks("locked", "all") == ranks("hidden", "all") == [1, 2, 3]   # TOP is closed: LOCKS keeps the row
+    kept = results_view(full, NOW, None)["winners"]
+    assert sorted(r["rank"] for r in kept) == [1, 2, 3] and [r["side"] for r in kept if r["score"]] == [1]
 
 
 def test_unset_card_follows_top():

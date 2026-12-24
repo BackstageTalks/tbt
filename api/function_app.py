@@ -5825,7 +5825,7 @@ def tt_board(req):
         if str(account.get("status")).lower() not in ("active","lifetime"):
             return response({"items":[]})
         from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
-        from tbt.services.tt_board import card_rule, limited, limited_winners, results_view, today_total
+        from tbt.services.tt_board import card_rule, member_offer, results_view
         plan = effective_plan(account)
         ui = load_runtime_ui_config()
         offer,winner = card_rule(ui,"daily",plan),card_rule(ui,"winner",plan)
@@ -5838,7 +5838,7 @@ def tt_board(req):
             stored = sport_exclusions.without(snapshot(results=True),"tt",sport_exclusions.load("tt"))
             return response(results_view(stored,datetime.now(timezone.utc),hours,offer=="all",winner=="all"))
         board = snapshot()
-        return response({**limited_winners(limited(board,offer),winner),"total":today_total(board,(offer,winner))})
+        return response(member_offer(board,(offer,winner)))
     except Exception:
         logging.warning("TT board unavailable")
         return response({"error":"tt_unavailable"},503)
