@@ -153,8 +153,11 @@ def test_owner_local_most_aces_is_frozen_full_value_with_readback():
         "return_units": 1.59, "profit_units": 0.59,
     }
     report = _betting_metrics([(frozen, publication)])
-    assert report["n"] == 1 and report["staked_units"] == 1.0
-    assert report["avg_odds"] == 1.59 and report["roi"] == pytest.approx(0.59)
+    # Our own estimate grades the pick, but it is no market price: no odds, no ROI.
+    assert report["n"] == 1 and report["wins"] == 1 and report["staked_units"] == 0
+    assert report["avg_odds"] is None and report["roi"] is None
+    quoted = {**publication, "provider_id": 1, "odds_source": "rapidapi", "captured_at": "2026-11-08T06:00:00+00:00"}
+    assert _betting_metrics([(frozen, quoted)])["roi"] == pytest.approx(0.59)
 
 
 def test_api_precedes_local_and_old_issued_rows_never_change():

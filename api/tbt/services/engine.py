@@ -921,6 +921,7 @@ def _projection_metrics(publications):
     }
 
 
+from .ace_market_price import ace_without_market_odds
 from .local_ace_results import local_ace_result_odds
 
 
@@ -1009,7 +1010,7 @@ def _betting_metrics(publications):
     losses = sum(1 for _, p in graded if p["result"].get("correct") is False)
     # Count approved frozen BlinQ local Aces on exactly the same 1u basis.
     local_prices = [local_ace_result_odds(row, p) for row, p in graded]
-    quotes = [local if local is not None else _genuine_publication_odds(p)
+    quotes = [None if ace_without_market_odds(p) else local if local is not None else _genuine_publication_odds(p)
               for (_, p), local in zip(graded, local_prices)]
     odds = [quote for quote in quotes if quote is not None]
     stakes = []

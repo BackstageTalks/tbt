@@ -50,10 +50,10 @@ assert.deepEqual(appContext.projectionOddsHtml({...exact,odds_source:'rapidapi',
 const local={...stats,projection_model:'ace-count-projection-v4',projection_confidence:.70,
  projection:8,opponent_projection:5,price_basis:'blinq_user_most_aces_confidence_band_v1',
  odds_contract_version:'most_aces_local_statistical_v1'};
-assert.deepEqual(appContext.projectionOddsHtml(local),['1.64','Kurz','']);
+assert.deepEqual(appContext.projectionOddsHtml(local),['—','Bez overeného kurzu','']);
 const localSignal={...local,price_status:'projection_only',odds:null,odds_source:null,
  ace_winner_source:'issued_aces_signal_only',statistical_more_aces_price_basis:'blinq_user_most_aces_confidence_band_v1'};
-assert.deepEqual(appContext.projectionOddsHtml(localSignal),['1.64','Kurz','']);
+assert.deepEqual(appContext.projectionOddsHtml(localSignal),['—','Bez overeného kurzu','']);
 assert.deepEqual(appContext.projectionOddsHtml({...localSignal,statistical_more_aces_odds:1.55}),
  ['—','Bez overeného kurzu','']);
 const dots=appContext.skMarksHtml(appContext.skMarks({sk_books:['f','n','x'],betting:{odds_source:'pulse_sk',provider_id:5,odds_bookmaker:'Tipsport'}}));
@@ -61,7 +61,7 @@ assert.deepEqual(dots.match(/#[0-9a-f]{6}/g),['#ff922b','#459dff','#ffda35']);
 assert.match(dots,/aria-label="Dostupné na SK: 3 z 3"/);
 assert.doesNotMatch(dots,/Nik|Tipsport|Fortuna/); // names never reach the page
 assert.equal(appContext.skMarksHtml(appContext.skMarks({})),'');
-assert.deepEqual(appContext.projectionOddsHtml({...local,sk_books:['t']}),['1.64','Kurz','t']);
+assert.deepEqual(appContext.projectionOddsHtml({...local,sk_books:['t']}),['—','Bez overeného kurzu','t']);
 assert.match(source.slice(cardStart,cardEnd),/acesPrice=aceOfferPrice\(row\)/);
 const total={...exact,market:'aces',price_contract:'player_total_ou',
  odds_contract_version:'ace_df_real_api_v1',market_line:6.5,ou_side:'under',
@@ -73,6 +73,7 @@ assert.deepEqual(appContext.projectionOddsHtml(total),['1.87','Kurz','f']);
 const {player1,player2,...flatTotal}=total;
 const propline={...flatTotal,odds_source:'propline',provider_id:2,odds_bookmaker:'Example Book',odds:2.125};
 assert.deepEqual(appContext.projectionOddsHtml(propline),['2.13','Kurz','']);
+assert.notEqual(appContext.projectionOddsHtml({...propline,odds_bookmaker:'PrizePicks'})[0],'2.13');
 assert.deepEqual(appContext.projectionOddsHtml({...propline,captured_at:propline.scheduled_at}),
  ['—','Bez O/U kurzu',undefined]);
 assert.deepEqual(appContext.projectionOddsHtml(flatTotal),['—','Bez O/U kurzu',undefined]);

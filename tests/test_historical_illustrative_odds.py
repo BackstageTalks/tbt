@@ -147,7 +147,7 @@ const code=fs.readFileSync('web/app.js','utf8');
 const start=code.indexOf('  function aceDfLegacyResultDisplayOdds(');
 const end=code.indexOf('  function aceDfResultKpiOdds(',start);
 assert(start>=0&&end>start);
-const sandbox={};
+const sandbox={aceWithoutMarketOdds:row=>row.market==='aces'};
 vm.createContext(sandbox);
 vm.runInContext(code.slice(start,end),sandbox);
 const sample={
@@ -155,7 +155,7 @@ const sample={
     issued_at:'2026-10-31T18:00:00Z'
 };
 const before=sandbox.aceDfLegacyResultDisplayOdds(sample);
-assert(before>=1.50&&before<=1.70);
+assert(Number.isNaN(before));
 assert(Number.isNaN(sandbox.aceDfLegacyResultDisplayOdds({...sample,issued_at:'2026-11-01T05:00:00Z'})));
 assert(Number.isNaN(sandbox.aceDfLegacyResultDisplayOdds({...sample,issued_at:'2026-11-02T12:00:00Z'})));
 assert(Number.isNaN(sandbox.aceDfLegacyResultDisplayOdds({...sample,issued_at:null})));
