@@ -1,8 +1,9 @@
 """Winner predictions next to the TT offer: checks, member rules and results."""
 import copy
+import json
 import pytest
-from datetime import datetime, timezone
-from tbt.services.tt_board import card_rule, limited, limited_winners, member_offer, results_view, today_total, validate, validate_cards
+from datetime import datetime, timedelta, timezone
+from tbt.services.tt_board import card_rule, limited, limited_winners, member_offer, results_view, MAX_BODY, MAX_DAILY, MAX_WINNERS, today_total, validate, validate_cards
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
@@ -59,6 +60,23 @@ def test_match_moved_to_top_leaves_the_offer_but_not_the_results():
     assert ranks("locked", "all") == ranks("hidden", "all") == [1, 2, 3]   # TOP is closed: LOCKS keeps the row
     kept = results_view(full, NOW, None)["winners"]
     assert sorted(r["rank"] for r in kept) == [1, 2, 3] and [r["side"] for r in kept if r["score"]] == [1]
+
+
+def test_a_year_at_both_limits_passes_the_transport():
+    books = [{"book": "Niké SK", "price": 1.5}, {"book": "Tipsport", "price": 1.6}]
+    names = ["Przemyslaw Walaszek", "Krzysztof Kolodziejczyk"]
+    def day(n):
+        at = lambda hour: (NOW - timedelta(days=n)).replace(hour=hour).isoformat()
+        base = lambda rank: {"players": names, "rank": rank, "side": 1, "probability": .7654321098765432, "score": [1, 3],
+                             "books": books, "start": at(9), "observed": at(8)}
+        return ([{**base(r), "price": 1.55, "book": "Niké SK", "added": True} for r in range(1, MAX_DAILY + 1)],
+                [base(r) for r in range(1, MAX_WINNERS + 1)])
+    days = {str((NOW - timedelta(days=n)).date()): day(n) for n in range(366)}
+    today = str(NOW.date())
+    full = {"day": today, "generated": NOW.isoformat(), "items": days[today][0],
+            "history": {k: v[0] for k, v in days.items() if k != today}, "winners": {k: v[1] for k, v in days.items()}}
+    size = len(json.dumps(validate(full, NOW)).encode())
+    assert 12_000_000 < size < MAX_BODY < 30 * 1024 * 1024, size
 
 
 def test_unset_card_follows_top():

@@ -5799,7 +5799,7 @@ def _notify_added_tt(board, sport="tt"):
 
 @app.route(route="v1/tt-board", methods=["GET","POST"])
 def tt_board(req):
-    from tbt.services.tt_board import publisher, snapshot
+    from tbt.services.tt_board import publisher, snapshot, MAX_BODY
     try:
         if req.method=="POST":
             token = req.headers.get("X-TTBT-Identity","")
@@ -5811,7 +5811,7 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
-            if len(req.get_body())>12000000:  # a year of full days is about 11.3 MB
+            if len(req.get_body())>MAX_BODY:
                 return response({"error":"invalid_request"},413)
             stored = snapshot(req.get_json())
             _notify_added_tt(stored)

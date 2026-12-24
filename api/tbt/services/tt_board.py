@@ -17,6 +17,7 @@ PLANS = ("rookie","pro","elite","legend","goat")
 KPI_DAYS = ("3","7","14","30","180","365","all")
 KPI_METRICS = ("today_picks","success","avg_odds","roi","units")
 KEEP_DAYS = 366
+MAX_BODY = 28_000_000  # a year of days at both row limits is about 24 MB; Azure Static Web Apps accepts 30 MB
 DAY_START = 6  # the offer and results count betting days, 06:00 to 06:00 Bratislava
 
 
