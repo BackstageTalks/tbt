@@ -130,11 +130,10 @@ def parse_event_score(
     total_sets = len(period_pairs)
     tiebreak_sets = sum({h, a} == {6, 7} for h, a in period_pairs)
     straight_sets = int(min(home_sets, away_sets) == 0)
-    deciding_set = 0
-    if best_of in {3, 5}:
-        deciding_set = int(total_sets == int(best_of))
-    elif total_sets in {3, 5}:
-        deciding_set = 1
+    # From the sets themselves: 3-0 in an unlabelled best-of-five has three sets
+    # but no decider. A missing best_of must not turn it into one.
+    winner_sets, loser_sets = max(home_sets, away_sets), min(home_sets, away_sets)
+    deciding_set = int(winner_sets >= 2 and loser_sets == winner_sets - 1)
 
     home_values = {
         "sets_won": float(home_sets),
