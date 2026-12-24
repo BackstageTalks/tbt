@@ -1,3 +1,5 @@
+import pytest
+
 from tbt.providers.rapidapi import RapidTennisClient
 
 
@@ -385,5 +387,23 @@ def test_indoor_clay_is_clay_played_indoors():
     assert (match.surface, match.indoor) == ("clay", True)
     match = RapidTennisClient.normalize_match({**raw, "groundType": "Clay"}, "atp", historical=False)
     assert (match.surface, match.indoor) == ("clay", None)
-    for text, flag, indoor in (("Clay - I", False, None), ("Clay", True, True), ("Clay", False, False)):
-        assert RapidTennisClient.normalize_match({**raw, "groundType": text, "indoor": flag}, "atp", historical=False).indoor is indoor
+
+
+@pytest.mark.parametrize("court,indoor", [
+    ({"groundType": "Clay - O"}, False), ({"groundType": "Clay - I"}, True), ({"groundType": "Clay"}, None),
+    ({"groundType": "Clay", "indoor": True}, True), ({"groundType": "Clay", "indoor": False}, False),
+    ({"groundType": "Clay - O", "indoor": True}, None), ({"groundType": "Clay - I", "indoor": False}, None),
+    ({"groundType": "Clay", "indoor": True, "isIndoor": False}, None), ({"groundType": "Clay - I", "surface": "Clay - O"}, None),
+    ({"groundType": "Clay - I", "tournament": "Clay - O"}, None), ({"tournament": "Red clay indoor"}, True),
+    ({"groundType": "Clay", "tournament": "Red clay indoor"}, True), ({"groundType": "Clay", "isIndoor": "true"}, True),
+])
+def test_parser_and_bracket_agree_about_a_clay_hall(court, indoor):
+    from tbt.services.bracket import _comparison_context
+
+    ground = court.pop("tournament", None) if "tournament" in (court := dict(court)) else None
+    raw = {"id": 1, "homeTeam": {"id": 1, "name": "A"}, "awayTeam": {"id": 2, "name": "B"}, "startTimestamp": 1764100000,
+           "status": {"type": "notstarted"}, "bestOf": 3,
+           "tournament": {"name": "Open", "groundType": ground, "category": {"name": "ATP"}}, **court}
+    match = RapidTennisClient.normalize_match(raw, "atp", historical=False)
+    assert (match.surface, match.indoor) == ("clay", indoor)
+    assert _comparison_context(raw).get("indoor") is (True if indoor else None)
