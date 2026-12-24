@@ -134,7 +134,7 @@ def proven(rows, frame):
 def stage(directory):
     out, totals = [], {}
     for y in _years(directory):
-        frame = pd.read_parquet(partition_path(directory, y), columns=COLS + twins.EXTRA_COLS + context.COLS + ["best_of", "tournament_id", "surface", "status"])
+        frame = pd.read_parquet(partition_path(directory, y), columns=COLS + twins.EXTRA_COLS + context.COLS + ["best_of", "tournament_id", "surface", "indoor", "status"])
         rows, c = plan_year(frame, y)
         rows, refused = proven(rows, frame)
         c.update(refused)

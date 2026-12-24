@@ -56,9 +56,51 @@ def partial_block(old, new, turned):
     return next((k for k in (*MARKETS, ENVIRONMENT) if a.get(k) and b.get(k) and leaves_missing(a[k], b[k])), None)
 
 
-def _surface(row):
-    text = str(getattr(row, "surface", None) or "").strip().lower()
-    return "" if text in ("unknown", "nan", "none") else text.removeprefix("indoor_")
+MATERIALS = ("clay", "grass", "carpet", "hard")
+
+
+def _witnesses(value):
+    """Every court statement inside the stored context, however deep."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key in ("indoor", "isIndoor", "setting", "ground_type", "groundType", "surface") and not isinstance(inner, (dict, list)):
+                yield ("indoor" if key == "isIndoor" else key), inner
+            else:
+                yield from _witnesses(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _witnesses(inner)
+
+
+def court(row, context):
+    """({materials}, {indoor: True or False}) from every statement of the row. An unmarked court stays unknown, never outdoor."""
+    materials, settings = set(), set()
+    said = [("surface", getattr(row, "surface", None)), ("indoor", getattr(row, "indoor", None))]
+    said += [w for key in ("_tbt_match_facts", ENVIRONMENT) for w in _witnesses(context.get(key))]
+    for key, value in said:
+        if value is None or pd.isna(value):
+            continue
+        text = str(value).strip().lower().replace("_", " ")
+        if key == "indoor":
+            settings |= {{"true": True, "1": True, "1.0": True, "false": False, "0": False, "0.0": False}.get(text)} - {None}
+            continue
+        materials |= {m for m in MATERIALS if m in text}
+        if "indoor" in text or text.endswith("- i") or text.startswith("i.hard"):
+            settings.add(True)
+        if "outdoor" in text or text.endswith("- o"):
+            settings.add(False)
+    return materials, settings
+
+
+def court_loss(old, new, a, b):
+    first, second = court(old, a), court(new, b)
+    if any(len(said) > 1 for said in (*first, *second)):
+        return "court_contradictory"    # a row that disagrees with itself proves nothing
+    if first[0] and first[0] != second[0]:
+        return "surface"
+    if first[1] and first[1] != second[1]:
+        return "indoor"
+    return None
 
 
 def loss(old, new, turned):
@@ -69,8 +111,8 @@ def loss(old, new, turned):
     known = {*MARKETS, ENVIRONMENT, PROVENANCE}
     if any(k.startswith("_tbt_") and k not in known and leaves_missing(v, b.get(k)) for k, v in a.items()):
         return "other_context"
-    if _surface(old) and _surface(old) != _surface(new):
-        return "surface"    # unknown on the kept row, or the sources disagree
+    if reason := court_loss(old, new, a, b):
+        return reason
     if str(getattr(old, "status", "completed")) != "completed" or str(getattr(new, "status", "finished")) != "finished":
         return "status"
     formats = [_rank(getattr(x, "best_of", None)) for x in (old, new)]
