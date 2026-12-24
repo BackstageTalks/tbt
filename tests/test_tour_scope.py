@@ -70,7 +70,8 @@ def test_daily_provider_opens_offer_tiers_and_itf_singles():
     assert called == [72, 785, 3, -100, 213, 871, 6, -100]
     called.clear()
     client.doubles_for_day(day, historical=True)
-    assert called == [3, 6, -100]
+    # Doubles read the same categories as singles, so the day cache already holds them.
+    assert called == [72, 213, 785, 871, 3, 6, -100]
 
 
 def test_native_main_category_event_below_tier_is_blocked_even_if_id_is_valid():
@@ -105,7 +106,7 @@ def test_match_winner_extended_scope_only(tour, category, label, expected):
     assert is_match_winner_offer_scope(tour, category_id=category, labels=(label,)) is expected
 
 
-def test_extended_discovery_visits_approved_categories_without_lower_doubles():
+def test_extended_discovery_visits_approved_categories():
     client = object.__new__(RapidTennisClient)
     called = []
     categories = [
@@ -124,7 +125,7 @@ def test_extended_discovery_visits_approved_categories_without_lower_doubles():
     assert called == [72, 82001, 785, 871, 82002, 213]
     called.clear()
     client.doubles_for_day(day, historical=False)
-    assert called == []
+    assert called == [72, 871, 785, 213]  # team cups stay out
 
 
 def test_cup_event_tour_requires_explicit_competition_and_singles():

@@ -1,7 +1,7 @@
 from copy import deepcopy
 
 from audit_most_aces_roi import audit
-from tbt.services.most_aces_pricing import PRICE_BASIS
+from tbt.services.most_aces_pricing import LOCAL_ODDS_SOURCE, PRICE_BASIS
 from tbt.services.dashboard_kpis import published_results_metrics
 
 
@@ -10,7 +10,7 @@ def feed():
         "market_publications": [{"publication_key": "one-A", "market": "most_aces",
             "section": "ace_winner", "selection_id": "A", "price_contract": "player_superiority",
             "issued_at": "2026-11-08T10:00:00Z", "price_status": "priced_projection",
-            "price_basis": PRICE_BASIS, "odds": 1.6,
+            "provider_id": 1, "odds_source": "rapidapi", "captured_at": "2026-11-08T09:00:00Z", "odds": 1.6,
             "result": {"status": "hit", "correct": True, "staked_units": 1, "profit_units": .6}}]}]}
 
 
@@ -42,6 +42,19 @@ def test_frozen_win_and_loss_accounting_and_duplicate():
     assert result["settled_priced"] == 2
     assert abs(result["roi"] + .2) < 1e-9
     assert result["counts"]["identical_duplicates"] == 1
+
+
+def test_own_estimate_is_checked_but_never_becomes_roi():
+    data = feed()
+    p = data["results"][0]["market_publications"][0]
+    p.update(price_basis=PRICE_BASIS, odds_source=LOCAL_ODDS_SOURCE, provider_id=None, captured_at=None)
+    result = audit(data)
+    assert result["status"] == "INSUFFICIENT_SETTLED_EVIDENCE" and result["roi"] is None
+    assert result["counts"]["own_estimate_not_in_roi"] == 1
+    metrics = published_results_metrics(data, "all")
+    assert metrics["wins"] == 1 and metrics["stake_count"] == 0 and metrics["avg_odds"] is None
+    p["result"]["profit_units"] = .9
+    assert audit(data)["errors"] == {"frozen_quote_accounting_mismatch": 1}
 
 
 def test_changed_quote_fails_even_if_result_still_says_win():

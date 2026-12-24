@@ -847,7 +847,7 @@ def prefetch_projection_market_board(
     }
 
 
-_DFS_BOOKS = ("prizepicks", "underdog", "sleeper", "betr", "dabble")
+_DFS_BOOKS = ("prizepicks", "underdog", "sleeper", "betr", "dabble", "parlayplay", "pick6")
 
 
 def _is_dfs_book(name: Any) -> bool:

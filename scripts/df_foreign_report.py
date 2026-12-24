@@ -12,7 +12,8 @@ import gzip
 import json
 from pathlib import Path
 
-from pulse_sk_offer import MIN_PROBABILITY, _clock, _number, event_identity, markets_of
+from propline_evening_quotes import _event_identity
+from pulse_sk_offer import MIN_PROBABILITY, _clock, _number, markets_of
 
 BOOKS = ("bet365", "betfair-sb")
 MIN_ODDS = 1.5  # the owner's minimum for a published pick
@@ -92,7 +93,7 @@ def report(rows, prices, finished):
         slot = ids.index(str(row["selected_player_id"]))
         for book in BOOKS:
             hits = [(event, order) for event in prices if event["book"] == book
-                    and (order := event_identity(event, card)) is not None]
+                    and (order := _event_identity(event, card)) is not None]
             if len(hits) != 1:
                 continue
             event, order = hits[0]

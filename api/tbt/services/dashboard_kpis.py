@@ -14,6 +14,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from .ace_market_price import ace_without_market_odds
 from .local_ace_results import local_ace_result_odds
 
 WINDOW_DAYS = (3, 7, 14, 30, 180, 365)
@@ -223,6 +224,8 @@ def published_results_metrics(feed: dict, period: str, category: str = "all",
             losses += 1
         else:
             continue
+        if ace_without_market_odds(p):
+            continue  # counted in the hit rate above, never priced
         local = local_ace_result_odds(entry["row"], p)
         status = str(p.get("price_status") or "").strip().lower()
         market = str(p.get("market") or "").strip().lower()

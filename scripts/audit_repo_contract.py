@@ -219,6 +219,8 @@ critical_assets = [
     WEB / 'assets' / 'blinq_logo.svg',
     WEB / 'assets' / 'missing_foto_m.webp',
     WEB / 'assets' / 'missing_foto_w.webp',
+    WEB / 'assets' / 'missing_foto_m_tt.webp',
+    WEB / 'assets' / 'missing_foto_w_tt.webp',
     WEB / 'assets' / 'tournament-fallbacks' / 'tennis.svg',
 ]
 for path in critical_assets:

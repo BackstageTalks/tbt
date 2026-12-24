@@ -44,11 +44,12 @@
   const safePhotoUrl = value => { const url=String(value||'').trim(); if(/^\/assets\/[A-Za-z0-9_.\/-]+(?:\?[A-Za-z0-9_=&.%-]+)?$/.test(url)&&!url.split('?')[0].split('/').includes('..'))return url; if(/^\/api\/v1\/tournament-logo\/[0-9]{1,12}$/.test(url))return url; if(/^\/api\/v1\/media\/[A-Za-z0-9._-]+(?:\?[A-Za-z0-9_=&.%-]+)?$/.test(url))return url; if(/^https:\/\//i.test(url)){try{const parsed=new URL(url);if(parsed.protocol==='https:'&&parsed.host&&!parsed.username&&!parsed.password)return parsed.href;}catch{}} return ''; };
   const safeUiAsset = value => { const url=String(value||'').trim(); if(!/^\/assets\/[A-Za-z0-9_.\/-]+$/.test(url)||url.split('/').includes('..'))return ''; return url; };
   const webPatch = () => String(document.querySelector('meta[name="blinq-web-patch"]')?.content||'736').trim();
-  const versionedPlayerAsset = value => { const url=String(value||'').trim(); return /^\/assets\/(?:players\/|missing_foto_)/.test(url)?`${url}${url.includes('?')?'&':'?'}p=${encodeURIComponent(webPatch())}&photo-pairs=1`:url; };
+  const versionedPlayerAsset = value => { const url=String(value||'').trim(); return /^\/assets\/(?:players\/|player-photos\/|missing_foto_)/.test(url)?`${url}${url.includes('?')?'&':'?'}p=${encodeURIComponent(webPatch())}&photo-pairs=1`:url; };
   const avatarAssetSrc = value => { const url=safeUiAsset(value); return url ? `${url}?v=20261213` : ''; };
   function playerFallbackUrl(tour,gender=''){
     const key=String(tour||'').trim().toLowerCase();
     const g=String(gender||'').trim().toLowerCase();
+    if(key==='tt')return /^[fw]/.test(g)?'/assets/missing_foto_w_tt.webp':'/assets/missing_foto_m_tt.webp';
     const map=state.ui?.assets?.player_fallback||{};
     const women=safeUiAsset(map.wta)||'/assets/missing_foto_w.webp';
     const men=safeUiAsset(map.atp)||'/assets/missing_foto_m.webp';
@@ -74,7 +75,7 @@
     const actual=safeBase&&safeBase!==fallbackBase?versionedPlayerAsset(safeBase):'';
     const fallback=versionedPlayerAsset(fallbackBase);
     const initial=initials(name);
-    const fallbackClass=fallbackBase.includes('missing_foto_w.webp')?'player-fallback-wta':'player-fallback-atp';
+    const fallbackClass=fallbackBase.includes('_tt.webp')?(fallbackBase.includes('missing_foto_w')?'player-fallback-tt-w':'player-fallback-tt-m'):fallbackBase.includes('missing_foto_w.webp')?'player-fallback-wta':'player-fallback-atp';
     return {actual,fallback,initial,fallbackClass};
   }
   function playerAvatarInnerHtml(parts){
@@ -118,7 +119,7 @@
   function applyPlayerAvatarHost(host,photo,name,tour,gender=''){
     if(!host)return;
     const parts=playerAvatarParts(photo,name,tour,gender);
-    host.classList.remove('has-photo','player-fallback-wta','player-fallback-atp','using-fallback','using-initials');
+    host.classList.remove('has-photo','player-fallback-wta','player-fallback-atp','player-fallback-tt-m','player-fallback-tt-w','using-fallback','using-initials');
     host.classList.add('layered-player-avatar',parts.fallbackClass);
     if(parts.fallback||parts.actual)host.classList.add('has-photo');
     host.innerHTML=playerAvatarInnerHtml(parts);
@@ -148,7 +149,9 @@
       const host=img.parentElement;
       // An Admin-configured fallback can point to an old or missing asset.
       // Retry the shipped local ATP/WTA fallback once before showing initials.
-      const localFallback=host?.classList.contains('player-fallback-wta')
+      const localFallback=host?.classList.contains('player-fallback-tt-w')?'/assets/missing_foto_w_tt.webp'
+        :host?.classList.contains('player-fallback-tt-m')?'/assets/missing_foto_m_tt.webp'
+        :host?.classList.contains('player-fallback-wta')
         ?'/assets/missing_foto_w.webp':'/assets/missing_foto_m.webp';
       // Even the shipped fallback can fail once due to a transient/cached 404.
       // Give it one versioned re-fetch before exposing the initials layer.
@@ -3197,6 +3200,7 @@
   // Once the new real-odds API writes the explicit verified contract marker,
   // that real quote is shown instead. Ledger/ROI/Units remain untouched.
   function aceDfLegacyResultDisplayOdds(row){
+    if(aceWithoutMarketOdds(row))return NaN;
     const realApiContract=String(row?.odds_contract_version||'')==='ace_df_real_api_v1';
     const realApiOdds=row?.odds==null?NaN:Number(row.odds);
     if(realApiContract&&Number.isFinite(realApiOdds)&&realApiOdds>1)return NaN;
@@ -3224,6 +3228,7 @@
     return Math.round((1.50+step/100)*100)/100;
   }
   function aceDfResultKpiOdds(publication){
+    if(aceWithoutMarketOdds(publication))return NaN;
     const market=String(publication?.market||publication?.projection_metric||'').toLowerCase();
     if(!['aces','double_faults'].includes(market))return NaN;
     if(market==='aces'){
@@ -3240,6 +3245,7 @@
   // never a historical bookmaker price and never included in actual ROI.
   // Client fallback also covers older public feeds before the next refresh.
   function projectionIndicativeOdds(row){
+    if(aceWithoutMarketOdds(row))return NaN;
     const market=String(row?.market||row?.projection_metric||'').toLowerCase();
     if(!['aces','double_faults','sets','games'].includes(market))return NaN;
     if(row?.odds!=null&&Number.isFinite(Number(row.odds))&&Number(row.odds)>1)return NaN;
@@ -3373,6 +3379,15 @@
     const label=lcopy('Available in Slovakia: '+dots.length+' of 3','Dostupné na SK: '+dots.length+' z 3','Dostupné na SK: '+dots.length+' z 3');
     return `<span class="sk-marks" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${dots.map(mark=>`<i style="background:${SK_MARK_COLORS[mark]}"></i>`).join('')}</span>`;
   }
+  // Aces have a price only when a sportsbook quoted exactly this pick. BlinQ's own
+  // 1.50-1.80 estimates and DFS pick'em multipliers are not odds: no price, units or ROI.
+  const DFS_BOOK_RE=/prizepicks|underdog|sleeper|betr(?![a-z])|dabble|parlayplay|pick6/;
+  function aceWithoutMarketOdds(row){
+    const market=String(row?.market||row?.projection_metric||'').toLowerCase();
+    if(market!=='aces'&&market!=='most_aces')return false;
+    if(DFS_BOOK_RE.test(String(row?.odds_bookmaker||'').toLowerCase()))return true;
+    return !Number.isFinite(market==='aces'?verifiedAceProviderOdds(row):verifiedMostAcesApiProOdds(row));
+  }
   function aceOfferPrice(row){
     const market=String(row?.market||'').toLowerCase();
     const isMost=market==='most_aces', isTotal=market==='aces';
@@ -3389,16 +3404,13 @@
     // Verified PropLine/RapidAPI totals can use the established flat selection
     // identity. Never require evidence unique to the newer exact Fortuna shape.
     const flatVerifiedTotal=isTotal&&!fortuna&&!p1&&!p2&&selection;
-    if(Number.isFinite(provider)&&provider>=1.01&&row?.event_id
+    if(Number.isFinite(provider)&&provider>=1.01&&!aceWithoutMarketOdds(row)&&row?.event_id
       &&(exactPlayer||flatVerifiedTotal)&&captured<scheduled
       &&(issued===null||(captured<=issued&&issued<scheduled))){
       return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),marks:skMarks(row)};
     }
     if(isTotal)return null;
-    const frozen=verifiedFrozenMostAcesLocalOdds(row);
-    const local=Number.isFinite(frozen)?frozen:localMostAcesDisplayOdds(row);
-    return Number.isFinite(local)?{value:local.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),marks:skMarks({sk_books:row?.sk_books})}:
-      {value:'—',label:lcopy('No verified bookmaker odds','Bez overeného kurzu','Bez ověřeného kurzu'),marks:skMarks({sk_books:row?.sk_books})};
+    return {value:'—',label:lcopy('No verified bookmaker odds','Bez overeného kurzu','Bez ověřeného kurzu'),marks:skMarks({sk_books:row?.sk_books})};
   }
   // Locally statistically grounded ACES odds: approved 1.60–1.80 range.
   // Stable event/selection hash chooses cents inside that range. These local
@@ -3502,14 +3514,10 @@
   function projectionOddsHtml(row){
     const odds=[row?.odds,row?.betting?.odds].map(value=>firstFinite(value)).find(value=>Number.isFinite(value)&&value>1);
     const realOddsText=Number.isFinite(odds)&&odds>1?odds.toFixed(2):'—';
-    // An exact provider O/U wins; otherwise show the local BlinQ O/U price.
+    // Only an exact provider O/U is a price; otherwise show the model range.
     const price=aceOfferPrice(row);
     if(price)return hubNumberHtml(price.value,price.label,price.marks);
     if(String(row?.market||'').toLowerCase()==='aces'){
-      const local=row?.statistical_ace_odds==null?NaN:Number(row.statistical_ace_odds);
-      const line=row?.ui_local_ace_ou_line==null?NaN:Number(row.ui_local_ace_ou_line);
-      if(Number.isFinite(line)&&Number.isFinite(local)&&local>=1.60&&local<=1.80)
-        return hubNumberHtml(local.toFixed(2),'',skMarks(row));
       const modelBand=localAceOuModelBand(row);
       if(modelBand)
         return hubNumberHtml(modelBand,lcopy('MODEL RANGE · No O/U price','MODELOVÉ PÁSMO · Bez O/U kurzu','MODELOVÉ PÁSMO · Bez O/U kurzu'),skMarks(row));
@@ -3798,9 +3806,19 @@
     const added=showAdded&&p.added===true?'<span class="hub-mobile-started is-added">'+escapeHtml(addedBadgeText())+'</span>':'';
     return '<span class="hub-tournament hub-tournament-pro">'+badge+'<span class="hub-tournament-copy"><b>'+escapeHtml(name)+'</b>'+(country||added?'<small>'+country+added+'</small>':'')+'</span></span>';
   }
+  // Portraits in /assets/player-photos/tt, built by scripts/build_tt_player_photos.py.
+  // A name outside the list, or a photo that fails to load, shows missing_foto_m_tt/_w_tt.
+  const TT_PHOTOS=new Set('adamus-kacper adamus-mariusz adrian-panczyk adrian-wiecek andrzej-krezel arkadiusz-skupinski baran-mateusz bartlomiej-mleczko bartlomiej-mrugala bernacki-lukasz blazej-warpas blocho-przemyslaw boguslaw-madej braun-josef brud-szymon brunner-marian buczynski-witold cesarz-milosz damian-fira dawid-dytko dawid-jadam dawid-pelczar dzida-karol fabian-sikora fomin-yurij gajda-rafal gasiorski-pawel glanowski-waldemar gracjan-kesik gronowski-wojciech grzegorz-mucha grzegorz-poliniewicz grzegorz-sawicki idaczyk-rafal jakub-kuzmicz jakub-lamperski jakub-michalski jakub-pruszkowski jakub-skorupa janus-slawomir jedrzejak-patryk jerzy-pelka jozala-waldemar juszczyk-krzysztof kacper-kwiatkowski kacper-slawinski kaczynski-piotr kamil-klocek kamil-rudomina karol-sulkowski karpiuk-mateusz koczyba-mariusz kolek-maciej krupa-sebastian krutak-michal krzysztof-schaniel kukawka-milosz lamer-maciej leszek-maduzia lewczuk-miroslaw lukasz-oracz maksymilian-rus malachowski-michal mateusz-sikon mecik-patryk michal-natkaniec michal-olbrycht michal-oracz michal-wolny miroslaw-warzecha nocun-zbigniew przebierala-tomasz rafal-skotniczny rafal-stapor roman-wiza tobiasz-wojciech'.split(' '));
+  const TT_MEN_IN_A=new Set(['barnaba','bonawentura','danila','ilia','illia','ilya','jarema','jura','kosma','kuba','luca','luka','mikita','minda','mykola','mykyta','nikita','nikola','sasha','sava']);
+  function ttPlayer(p,i){
+    const name=p.players[i],words=String(name).replace(/[łŁ]/g,'l').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z]+/g)||[];
+    const key=[...words].sort().join('-'),league=String(p.league??p.competition??'tt-elite-series').trim().toLowerCase().replace(/\s+/g,'-');
+    const woman=words.some(w=>/(?:ova|ska|cka|dzka)$/.test(w))&&words.every(w=>w.endsWith('a'))||(words[0]||'').length>2&&words[0].endsWith('a')&&!TT_MEN_IN_A.has(words[0]);
+    return {name,gender:woman?'w':'m',photo_url:league==='tt-elite-series'&&TT_PHOTOS.has(key)?'/assets/player-photos/tt/'+key+'.webp':''};
+  }
   function ttRow(p,index){
     const player=p.players[p.side];
-    const match=dailyHubMatch({player1_name:p.players[0],player2_name:p.players[1],pick:player});
+    const match=dailyHubMatch({tour:'tt',player1:ttPlayer(p,0),player2:ttPlayer(p,1),pick:player});
     const result=ttOutcome(p);
     const odds='<span class="hub-number-stack"><strong style="white-space:nowrap">'+ttPrice(p)+ttDots(p)+'</strong><small>'+escapeHtml(lcopy('Odds','Kurz','Kurz'))+'</small></span>';
     const time=p.added===true?'<span class="hub-time-stack"><strong>'+escapeHtml(fmtTime(p.start))+'</strong><small>'+escapeHtml(fmtCompactDate(p.start))+'</small><em class="hub-offer-status is-added">'+escapeHtml(addedBadgeText())+'</em></span>':timeDateHtml(p.start);
@@ -3942,7 +3960,7 @@
   function ttResultsRow(p){
     const outcome=ttOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void';
     const side=i=>'<strong>'+escapeHtml(p.players[i])+'</strong>'+(i===p.side?'<i class="results-pick-mark" aria-label="Predikovaný hráč">TIP</i>':'');
-    const who=i=>sideAvatarHtml({},{name:p.players[i]},'player'+(i+1),'hub-avatar')+side(i),state=i=>i===p.side?' is-pick':' is-opponent';
+    const who=i=>sideAvatarHtml({tour:'tt'},ttPlayer(p,i),'player'+(i+1),'hub-avatar')+side(i),state=i=>i===p.side?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
     const units=p.winner||outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
@@ -4097,22 +4115,43 @@
     const value={success:(100*m.hit).toFixed(1)+'%',settled:String(m.n),avg_odds:Number(m.avg).toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
     return {label,value,note:caption?ttKpiLabel(v):''};
   }
+  // Ž marks women; the id is ours (hbt_feed.py in HBT).
   const HB_LEAGUES=new Map([
-    ['de-hbl',['Bundesliga','DE','GER']],['fr-starligue',['Starligue','FR','FRA']],['es-asobal',['ASOBAL','ES','ESP']],
-    ['dk-herreligaen',['Herreligaen','DK','DEN']],['se-handbollsligan',['Handbollsligan','SE','SWE']]]);
+    ['de-hbl',['Bundesliga','DE','GER']],['de-2hbl',['2. Bundesliga','DE','GER']],['de-women',['Bundesliga Ž','DE','GER']],['de-2women',['2. Bundesliga Ž','DE','GER']],
+    ['fr-starligue',['Starligue','FR','FRA']],['fr-proligue',['Proligue','FR','FRA']],['fr-women',['LFH Ž','FR','FRA']],['es-asobal',['ASOBAL','ES','ESP']],
+    ['es-plata',['Honor Plata','ES','ESP']],['es-women',['Liga Guerreras Ž','ES','ESP']],['dk-herreligaen',['Herreligaen','DK','DEN']],['dk-1division',['1. Division','DK','DEN']],
+    ['dk-women',['Kvindeligaen Ž','DK','DEN']],['se-handbollsligan',['Handbollsligan','SE','SWE']],['se-allsvenskan',['Allsvenskan','SE','SWE']],['se-women',['Handbollsligan Ž','SE','SWE']],
+    ['no-eliteserien',['Eliteserien','NO','NOR']],['no-1division',['1. Divisjon','NO','NOR']],['no-women',['Eliteserien Ž','NO','NOR']],['no-1women',['1. Divisjon Ž','NO','NOR']],
+    ['pl-superliga',['Superliga','PL','POL']],['pl-women',['Superliga Ž','PL','POL']],['hu-nb1',['NB I','HU','HUN']],['hu-women',['NB I Ž','HU','HUN']],
+    ['pt-andebol1',['Andebol 1','PT','POR']],['ch-nla',['NLA','CH','SUI']],['cz-extraliga',['Extraliga','CZ','CZE']],['sk-extraliga',['Extraliga','SK','SVK']],
+    ['at-hla',['HLA','AT','AUT']],['si-1drl',['1. liga','SI','SLO']],['ro-liga',['Liga Națională','RO','ROU']],['hr-premijer',['Premijer liga','HR','CRO']],
+    ['ru-superleague',['Superliga','RU','RUS']],['ru-women',['Superliga Ž','RU','RUS']],['is-urvalsdeild',['Úrvalsdeild','IS','ISL']],['nl-eredivisie',['Eredivisie','NL','NED']],
+    ['ua-superleague',['Superliga','UA','UKR']]]);
+  // Logos and flags are our own files. logos.json: league id -> file, league id -> team name -> file.
+  const HB_ART='/assets/handball/';
+  let hbLogos=null,hbLogosAsked=false;
+  function loadHBLogos(){
+    if(hbLogosAsked)return;
+    hbLogosAsked=true;
+    fetch(HB_ART+'logos.json?v=1').then(r=>r.ok?r.json():Promise.reject()).then(data=>{hbLogos=data;if(hbVisible())renderHB();else if(hbResultsVisible())renderRoute('results');}).catch(()=>{});
+  }
+  function hbLogo(kind,file){return '<img src="'+HB_ART+kind+'/'+Number(file)+'.webp" alt="" loading="lazy" decoding="async">';}
+  function hbFlag(country){return '<span class="country-flag hub-flag is-compact" title="'+country+'"><img src="'+HB_ART+'flags/'+country.toLowerCase()+'.png" alt="" loading="lazy"></span>';}
   function hbLeagueName(id){return HB_LEAGUES.get(id)?.[0]||hbName();}
   function hbLeagueVisual(p,showAdded=false){
     const [,country,code]=HB_LEAGUES.get(p.league)||[],added=showAdded&&p.added===true?'<span class="hub-mobile-started is-added">'+escapeHtml(addedBadgeText())+'</span>':'';
-    const badge='<span class="hub-tournament-logo hub-tournament-badge" aria-hidden="true">'+(country||'HB')+'</span>';
-    return '<span class="hub-tournament hub-tournament-pro">'+badge+'<span class="hub-tournament-copy"><b>'+escapeHtml(hbLeagueName(p.league))+'</b>'+(country||added?'<small>'+(country?'<span>'+flagIconHtml(country,true)+' '+code+'</span>':'')+added+'</small>':'')+'</span></span>';
+    const logo=hbLogos?.leagues?.[p.league],badge='<span class="hub-tournament-logo hub-tournament-badge'+(logo?' hb-has-logo':'')+'" aria-hidden="true">'+(logo?hbLogo('leagues',logo):country||'HB')+'</span>';
+    return '<span class="hub-tournament hub-tournament-pro">'+badge+'<span class="hub-tournament-copy"><b>'+escapeHtml(hbLeagueName(p.league))+'</b>'+(country||added?'<small>'+(country?'<span>'+hbFlag(country)+' '+code+'</span>':'')+added+'</small>':'')+'</span></span>';
   }
   // Teams carry initials: the tennis photo placeholder would show a player.
-  function hbTeamBadge(name){
+  function hbTeamBadge(name,league){
+    const logo=hbLogos?.teams?.[league]?.[name];
+    if(logo)return '<span class="hub-avatar hb-team-badge hb-has-logo" aria-hidden="true">'+hbLogo('teams',logo)+'</span>';
     const words=String(name).split(/[\s.-]+/).filter(Boolean);
     return '<span class="hub-avatar hb-team-badge" aria-hidden="true">'+escapeHtml((words.length>1?words[0][0]+words.at(-1)[0]:String(name).slice(0,2)).toUpperCase())+'</span>';
   }
   function hbMatch(p){
-    const line=i=>'<span class="hub-match-player'+(p.card!=='goals'&&i===p.side?' is-pick':'')+'"><span class="hub-match-player-main">'+hbTeamBadge(p.players[i])+'<b title="'+escapeHtml(p.players[i])+'">'+escapeHtml(p.players[i])+'</b></span></span>';
+    const line=i=>'<span class="hub-match-player'+(p.card!=='goals'&&i===p.side?' is-pick':'')+'"><span class="hub-match-player-main">'+hbTeamBadge(p.players[i],p.league)+'<b title="'+escapeHtml(p.players[i])+'">'+escapeHtml(p.players[i])+'</b></span></span>';
     return '<span class="hub-match hub-match-pro">'+line(0)+'<i class="hub-match-divider" aria-hidden="true"></i>'+line(1)+'</span>';
   }
   function hbRow(p,index){
@@ -4132,7 +4171,9 @@
       (result.profit===null?'':line(lcopy('Units','Jednotky','Jednotky'),(result.profit>0?'+':'')+result.profit.toFixed(2)+'u',result.kind));
   }
   async function loadHB(){
-    if(hbPending||Date.now()<hbUntil||!hbOn())return;
+    if(!hbOn())return;
+    loadHBLogos();
+    if(hbPending||Date.now()<hbUntil)return;
     hbPending=true;
     const results=hbResultsAllowed()?BlinqAuth.handballResults().then(data=>{hbResultsCache=data;},error=>{if(error?.status===403)hbResultsCache=null;}):Promise.resolve(hbResultsCache=null);
     try{hbCache=await BlinqAuth.handballBoard();hbUntil=Date.now()+60000;}
@@ -4164,7 +4205,7 @@
   }
   function hbResultsRow(p){
     const outcome=hbOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void',tip=i=>p.card!=='goals'&&i===p.side;
-    const who=i=>hbTeamBadge(p.players[i])+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">TIP</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
+    const who=i=>hbTeamBadge(p.players[i],p.league)+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">TIP</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     return `<tr class="results-card-row result-${outcome.kind}" data-hb-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(hbCardLabel(p.card))}</span></td><td class="result-tournament">${hbLeagueVisual(p)}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(hbPick(p))}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${hbPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${p.score?'<span class="results-actual">'+escapeHtml(p.score.join(' : '))+'</span>':''}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
@@ -4180,7 +4221,7 @@
     if(!options.some(([v])=>v===f.window))Object.assign(f,{window:options.at(-1)[0]==='custom'?'30':options.at(-1)[0],dateFrom:'',dateTo:''});
     f.membership=selectedResultsMembership(f);
     const cards=hbVisibleCards(),memberships=resultsMembershipOptions(),category=cards.includes(f.category)?f.category:cards[0]||'daily';
-    const leagues=[...new Set([...HB_LEAGUES.keys(),...(hbResultsCache.cards?.[category]||[]).map(p=>p.league)])],league=leagues.includes(f.league)?f.league:'';
+    const played=new Set((hbResultsCache.cards?.[category]||[]).map(p=>p.league)),leagues=[...[...HB_LEAGUES.keys()].filter(id=>played.has(id)),...[...played].filter(id=>!HB_LEAGUES.has(id))],league=leagues.includes(f.league)?f.league:'';
     const rule=f.membership?hbRule(category,f.membership):'all',limit=rule==='all'?Infinity:Number(rule)||0;
     const rows=hbPeriod(f.window,f.dateFrom,f.dateTo,category).filter(p=>p.rank<=limit&&(!league||p.league===league));
     const m=hbSummary(rows),pending=rows.filter(p=>hbOutcome(p).kind==='pending').length,voids=rows.length-m.n-pending,settled=lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy');
@@ -4188,7 +4229,7 @@
     const field=(label,id,body)=>`<label class="results-filter-field${id==='hbMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
     const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',hbCardLabel(category),options.find(([v])=>v===f.window)[1]].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
       field(publicText('Category'),'hbCategory',cards.map(id=>option(id,hbCardLabel(id),category)).join(''))}${
-      field(lcopy('Competition','Súťaž','Soutěž'),'hbLeague',option('',lcopy('All','Všetky','Všechny'),league)+leagues.map(id=>option(id,hbLeagueName(id),league)).join(''))}${
+      field(lcopy('Competition','Súťaž','Soutěž'),'hbLeague',option('',lcopy('All','Všetky','Všechny'),league)+leagues.map(id=>option(id,hbLeagueName(id)+(HB_LEAGUES.has(id)?' ('+HB_LEAGUES.get(id)[2]+')':''),league)).join(''))}${
       field(publicText('Period'),'hbWindow',options.map(([v,l])=>option(v,l,f.window)).join(''))}${hours?'':resultsRangeButton(f)}${
       memberships.length?field(lcopy('Membership','Členstvo','Členství'),'hbMembership',memberships.map(([v,l])=>option(v,l,f.membership)).join('')):''}</div></section>`;
     const metrics=metricCards([
@@ -4337,7 +4378,7 @@
 
   function marketPreviewCard(row,key,index=0,locked=false,compact=false){
     if(locked)return lockedPickCard(key,index);
-    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const aceLocal=row?.ui_local_ace_ou_line!=null&&Number.isFinite(Number(row.ui_local_ace_ou_line))?Number(row?.statistical_ace_odds):NaN;const odds=key==='ace'&&row?.market==='aces'?aceLocal:row?.market==='most_aces'?NaN:Number(row?.odds);
+    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const odds=['aces','most_aces'].includes(row?.market)?NaN:Number(row?.odds);
     const acesPrice=aceOfferPrice(row);
     const projection=Number(row?.projection),opponentProjection=Number(row?.opponent_projection),projectionGap=Number(row?.projection_gap),projectionConfidence=Number(row?.projection_confidence);const samples=row?.projection_samples||{};const projectionOnly=(row?.price_status==='projection_only'||(key==='ace'&&row?.market==='aces'&&row?.ui_local_ace_ou_line!=null))&&Number.isFinite(projection);
     let badge='',mainValue='—',confidenceClass='low',pickLabel=publicText(key==='prime'?'LOCKS Prediction':key==='value'?'Value Prediction':key==='ace'?'Ace / DF Prediction':key==='sg'?'Set / Game Prediction':'TOP Prediction'),note='',metrics=[];
@@ -5310,6 +5351,7 @@
     return [...unique.values()].sort((a,b)=>new Date(b.row?.scheduled_at||0)-new Date(a.row?.scheduled_at||0));
   }
   function approvedLocalAceResultOdds(publication){
+    if(aceWithoutMarketOdds(publication))return NaN;
     // Equal flat-1u Results/ROI treatment for frozen BlinQ local Aces O/U.
     // The original source/Telegram price and settlement are never rewritten.
     if(String(publication?.market||'').toLowerCase()!=='aces'
@@ -5329,6 +5371,7 @@
     return Number.isFinite(local)&&local>=1.60&&local<=1.80?local:NaN;
   }
   function resultVisibleOdds(publication){
+    if(aceWithoutMarketOdds(publication))return NaN;
     const actual=publication?.odds==null?NaN:Number(publication.odds);
     const normalized=String(publication?.market||'').toLowerCase()==='aces'?Number(publication?.statistical_ace_odds):NaN;
     if(Number.isFinite(normalized)&&normalized>=1.60&&normalized<=1.80)return normalized;
@@ -5343,6 +5386,7 @@
   }
   function resultVisibleUnits(publication,outcome,odds){
     if(outcome.kind==='void')return 0;
+    if(aceWithoutMarketOdds(publication))return NaN;
     const localAceOdds=approvedLocalAceResultOdds(publication);
     if(Number.isFinite(localAceOdds)&&localAceOdds>=1.60&&localAceOdds<=1.80
       &&['win','loss'].includes(outcome.kind))
@@ -5365,6 +5409,7 @@
     const aceDfCategory=!filters?.membership&&(category==='ace'||category==='double_faults');
     let stake=0,profit=0,oddsTotal=0,oddsSample=0,unitSample=0,roiOddsSum=0,roiOddCount=0,ledgerDiscrepancies=0;
     for(const {publication} of graded){
+      if(aceWithoutMarketOdds(publication))continue;
       const localAceQuote=approvedLocalAceResultOdds(publication);
       if(Number.isFinite(localAceQuote)){
         // Treat frozen BlinQ Aces quotes as ordinary 1u Results stakes in
@@ -5531,7 +5576,7 @@
     if(Number.isFinite(local)&&['win','loss'].includes(outcome))
       return {profit:outcome==='win'?local-1:-1,stake:1,priced:true,odds:local};
     if(outcome==='void')return {profit:0,stake:0,priced:false};
-    if(!['win','loss'].includes(outcome))return null;
+    if(!['win','loss'].includes(outcome)||aceWithoutMarketOdds(publication))return null;
     // The Aces/DF-only Results view uses its approved local quote, not a
     // generic projection placeholder. Keep its standalone cohort identical.
     if(!membership&&['ace','double_faults'].includes(category)){
@@ -5565,7 +5610,7 @@
     const n=priced.length;
     // Match Results' quoted-odds sample independently of ROI staking eligibility.
     const quoteOdds=all.map(x=>{
-      if(!['win','loss'].includes(x.outcome))return NaN;
+      if(!['win','loss'].includes(x.outcome)||aceWithoutMarketOdds(x.publication))return NaN;
       const local=approvedLocalAceResultOdds(x.publication);
       if(Number.isFinite(local))return local;
       if(!membership&&['ace','double_faults'].includes(category))return aceDfResultKpiOdds(x.publication);
@@ -5907,7 +5952,7 @@
       const tournamentCell=tournamentIdentityHtml(r);
       if(projection){
         const displayPick=projectionResultSelectionText(publication,pickName),projectionText=projectionResultProjectionText(publication),actualText=projectionResultActualText(publication);
-        const projectionOdds=publication?.odds==null?NaN:Number(publication?.odds),projectionUnits=publication?.result?.profit_units==null?NaN:Number(publication?.result?.profit_units);
+        const projectionOdds=publication?.odds==null||aceWithoutMarketOdds(publication)?NaN:Number(publication?.odds),projectionUnits=publication?.result?.profit_units==null?NaN:Number(publication?.result?.profit_units);
         const estimatedProjectionOdds=Number.isFinite(projectionOdds)&&projectionOdds>1?NaN:projectionIndicativeOdds(publication);
         const realProjectionOddsText=Number.isFinite(projectionOdds)&&projectionOdds>1?projectionOdds.toFixed(2):'—';
         // Historic backfills are deliberately NON-QUOTE illustrations. Never
@@ -5917,7 +5962,7 @@
         const legacyAces=String(publication?.market||'').toLowerCase()==='aces';
         const issued=Date.parse(String(publication?.issued_at||r?.scheduled_at||r?.date||''));
         const historicalEligible=projectionMarket!=='most_aces'&&(!legacyAces||(Number.isFinite(issued)&&issued<Date.parse('2026-11-01T05:00:00Z')));
-        const illustrativeOnly=historicalEligible&&publication?.historical_display_placeholder_source==='synthetic_illustrative_not_bookmaker'
+        const illustrativeOnly=!legacyAces&&historicalEligible&&publication?.historical_display_placeholder_source==='synthetic_illustrative_not_bookmaker'
           &&Number.isFinite(placeholderOdds)&&placeholderOdds>=1.50&&placeholderOdds<=1.70;
         const normalizedAceOdds=String(publication?.market||'').toLowerCase()==='aces'
           ?aceDfResultKpiOdds(publication):NaN;
@@ -8708,7 +8753,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return settledPublishedEntries(state.feed?.results||[],'all',null).map(entry=>{
       const row=entry.row||{},p=entry.publication||{},outcome=publicationOutcome(p);
       const projection=isProjectionPublication(p),identity=resultPickIdentity(p,row);
-      const rawOdds=p.odds==null?NaN:Number(p.odds);
+      const rawOdds=p.odds==null||aceWithoutMarketOdds(p)?NaN:Number(p.odds);
       const pick=projection?projectionResultSelectionText(p,identity.name):identity.name;
       if(!projection){
         const rawUnits=p?.result?.profit_units==null?NaN:Number(p.result.profit_units);
@@ -8726,7 +8771,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const legacyAces=String(p.market||'').toLowerCase()==='aces';
       const issued=Date.parse(String(p.issued_at||row.scheduled_at||row.date||''));
       const historicEligible=!legacyAces||(Number.isFinite(issued)&&issued<Date.parse('2026-11-01T05:00:00Z'));
-      const illustrative=historicEligible&&p.historical_display_placeholder_source==='synthetic_illustrative_not_bookmaker'
+      const illustrative=!legacyAces&&historicEligible&&p.historical_display_placeholder_source==='synthetic_illustrative_not_bookmaker'
         &&Number.isFinite(placeholder)&&placeholder>=1.50&&placeholder<=1.70;
       let displayOdds='',displayOddsType='bez_kurzu';
       if(Number.isFinite(local)){displayOdds=local.toFixed(2);displayOddsType='schvaleny_lokalny_kurz';}

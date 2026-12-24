@@ -26,7 +26,11 @@ def test_daytime_refresh_hands_over_and_health_reads_the_stored_result(monkeypat
     monkeypatch.setattr(pipeline, "_available_mib", lambda: 2000)
     assert pipeline._late_point_shadow(now, False)
     assert not pipeline._late_point_shadow(now, True)  # the morning path has its own call
-    assert not pipeline._late_point_shadow(now + timedelta(hours=3), False)
+    # 12:15 with the noon Slovak prices, even when it gets here after 13:00.
+    assert pipeline._late_point_shadow(now + timedelta(hours=4), False)
+    assert pipeline._late_point_shadow(now + timedelta(hours=5), False)
+    assert not pipeline._late_point_shadow(now + timedelta(hours=6), False)
+    assert not pipeline._late_point_shadow(now - timedelta(hours=1), False)
     monkeypatch.setattr(pipeline, "_available_mib", lambda: 900)
     assert not pipeline._late_point_shadow(now, False)
 

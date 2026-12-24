@@ -44,7 +44,6 @@ if __name__=="__main__":
     print("Results archive aggregate-only readback contract: PASS")
 
 def _settled_ace_winner_record():
-    from tbt.services.most_aces_pricing import PRICE_BASIS
     return {
         "event_id": "issued-most-aces-one",
         "scheduled_at": "2026-11-09T12:00:00Z",
@@ -55,7 +54,8 @@ def _settled_ace_winner_record():
             "publication_status": "published",
             "issued_at": "2026-11-09T05:00:00Z",
             "price_status": "priced_projection",
-            "price_basis": PRICE_BASIS, "odds": 1.6,
+            "provider_id": 1, "odds_source": "rapidapi",
+            "captured_at": "2026-11-09T04:00:00Z", "odds": 1.6,
             "result": {"status": "hit", "correct": True,
                        "staked_units": 1, "profit_units": 0.6},
         }],
@@ -65,7 +65,7 @@ def _settled_ace_winner_record():
 def test_exact_nineteen_bet_archive_matches_dashboard_accounting():
     """Paired fixture for browser VIAC ES parity: 21 valid Results + 1 bad quote status.
 
-    Only actual pre-match frozen paid/fallback Most Aces settlements count
+    Only actual pre-match bookmaker-priced Most Aces settlements count
     as financial stakes; a void and a legacy 'priced' projection do not.
     """
     from tbt.services.most_aces_roi_accounting import audit

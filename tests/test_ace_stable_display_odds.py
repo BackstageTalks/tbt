@@ -24,7 +24,8 @@ const sandbox = {
   hubNumberHtml: (value, label) => value + ' ' + label,
   lcopy: (_en, sk) => sk,
   escapeHtml: value => value,
-  aceDfLegacyResultDisplayOdds: () => NaN
+  aceDfLegacyResultDisplayOdds: () => NaN,
+  authenticLocalAceProjection: () => false
 };
 vm.createContext(sandbox);
 vm.runInContext(app.slice(start, end), sandbox);
@@ -55,7 +56,7 @@ const local={
 sandbox.normalizeFeedAceOdds({ace_picks:[local],results:[]});
 assert.equal(local.ui_local_ace_ou_line,9.5);
 assert.equal(local.statistical_ace_odds,value,'BlinQ local fallback restored');
-assert(sandbox.projectionOddsHtml(local).includes(value.toFixed(2)));
+assert(sandbox.projectionOddsHtml(local).includes('Bez O/U kurzu'),'own estimate is not shown as odds');
 assert.equal(local.price_status,'projection_only');
 assert.equal(local.odds,null);
 assert(Number.isNaN(sandbox.localAceOuDisplayLine({...local,selection_id:'wrong'})));
@@ -68,7 +69,7 @@ const legacy2={...local,odds:2,price_status:'priced_projection',
   odds_bookmaker:'Book',captured_at:'2026-11-02T07:00:00Z'};
 sandbox.normalizeFeedAceOdds({ace_picks:[legacy2],results:[]});
 assert.equal(legacy2.statistical_ace_odds,value);
-assert(sandbox.projectionOddsHtml(legacy2).includes(value.toFixed(2)));
+assert(sandbox.projectionOddsHtml(legacy2).includes('Bez O/U kurzu'));
 assert.equal(legacy2.odds,2);
 
 
@@ -105,7 +106,7 @@ for(const [event_id,selection_id,scheduled_at,telegramOdds] of novemberPicks){
   const results={event_id,scheduled_at,market_publications:[{...pick,statistical_ace_odds:undefined}]};
   sandbox.normalizeFeedAceOdds({ace_picks:[],results:[results]});
   assert.equal(results.market_publications[0].statistical_ace_odds,expected);
-  assert.equal(sandbox.aceDfResultKpiOdds(results.market_publications[0]),expected);
+  assert(Number.isNaN(sandbox.aceDfResultKpiOdds(results.market_publications[0])));
   const future={...pick,statistical_ace_odds:undefined,scheduled_at:'2026-11-02T13:00:00Z'};
   sandbox.normalizeFeedAceOdds({ace_picks:[future],results:[]});
   assert.equal(future.statistical_ace_odds,undefined,'No future quote without an O/U contract');
@@ -136,7 +137,7 @@ const result = {
 };
 sandbox.normalizeFeedAceOdds({ace_picks:[],results:[result]});
 assert.equal(result.market_publications[0].statistical_ace_odds,value);
-assert.equal(sandbox.aceDfResultKpiOdds(result.market_publications[0]),value);
+assert(Number.isNaN(sandbox.aceDfResultKpiOdds(result.market_publications[0])));
 assert.equal(result.market_publications[0].odds,2.0);
 
 const realResult = {

@@ -17,6 +17,8 @@ def issued(event, section, market, odds, profit, *, days=1,
             "issued_at": (NOW - timedelta(days=days, hours=3)).isoformat(),
             "market": market, "section": section, "odds": odds,
             "price_status": price_status, "selection_id": event,
+            "provider_id": 1, "captured_at": (NOW - timedelta(days=days, hours=4)).isoformat(),
+            "odds_contract_version": "ace_df_real_api_v1",
             "result": {
                 "correct": correct, "status": status,
                 "staked_units": 1 if price_status in {"priced", "priced_projection"} else 0,
