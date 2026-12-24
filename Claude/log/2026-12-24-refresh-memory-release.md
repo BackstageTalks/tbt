@@ -21,5 +21,16 @@
 
 Candidate mean peak 1052.3 MiB versus 1241.5 MiB (-15.2%), RSS 1019.9 vs 1218.9 MiB (-16.3%), load 14.77 vs 13.55 s (+9.0%). All six 225,000-record digests match `a4ab3b0b487e0a9c6cc52fd98c3ac48e8a70453594d93256fa867400fefd8ccc`. Synthetic input generation and comparison are private/offline, no production data disclosed. This is not a full pipeline benchmark.
 
+## Measured on the current CDB (Claude, 24 December 13:20)
+Read-only copy of the release partitions 2024 to 2026, 299,233 records, two fresh processes per variant, compact load:
+
+| Variant | RSS MiB | Peak MiB | Seconds |
+|---|---:|---:|---:|
+| baseline | 5493 / 5478 | 5506 / 5492 | 52.7 / 46.6 |
+| system + release | 3249 / 3275 | 3883 / 3950 | 51.6 / 44.9 |
+
+Peak -29 %, RSS -41 %, no slower, identical digest of all ordered records. The whole refresh is measured by its own memory checkpoints in the first run after the merge.
+The allocator is exported before one shared pipeline call, because an older test reads that block of the workflow up to the call.
+
 ## Risk, rollback, acceptance gate
 Native memory pooling/fragmentation and run time depend on the real corpus and allocator. No claim that the 13 GiB guard is met: current CDB binary assets were not available to the verifier, and an older authorized archive could not be downloaded because it exceeds the connector size limit. **Keep draft until Claude independently measures both variants on identical current read-only 2024–2026/full frozen inputs (including peak entire refresh and offer equivalence); confirm the time and headroom after the planned history increase.** No manual live provider workflow is needed. Roll back by reverting this one commit; no persisted data format, model, or state migration.

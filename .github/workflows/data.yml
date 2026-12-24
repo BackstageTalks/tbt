@@ -742,11 +742,10 @@ jobs:
             done
             # This allocator is selected before Python starts. Restrict it to
             # the two compact daily offer paths, not training or backtests.
-            if [[ "$MODE" == current-refresh || ( "$MODE" == refresh && "$MORNING_REFRESH" == true ) ]]; then
-              ARROW_DEFAULT_MEMORY_POOL=system python scripts/pipeline.py "${args[@]}"
-            else
-              python scripts/pipeline.py "${args[@]}"
+            if [[ "${MODE:-}" == current-refresh || ( "${MODE:-}" == refresh && "${MORNING_REFRESH:-}" == true ) ]]; then
+              export ARROW_DEFAULT_MEMORY_POOL=system
             fi
+            python scripts/pipeline.py "${args[@]}"
           fi
 
       # The selected operation has already reconciled results and written the

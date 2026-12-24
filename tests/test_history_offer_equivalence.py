@@ -95,8 +95,8 @@ def test_allocator_only_applies_to_compact_refresh_workflow():
     if bash is None:
         pytest.skip("Bash not installed outside workflow runner")
     workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/data.yml").read_text()
-    start = workflow.index('            if [[ "$MODE" == current-refresh || ( "$MODE" == refresh && "$MORNING_REFRESH" == true ) ]]')
-    end = workflow.index("            fi", start) + len("            fi")
+    start = workflow.index('            if [[ "${MODE:-}" == current-refresh || ( "${MODE:-}" == refresh && "${MORNING_REFRESH:-}" == true ) ]]')
+    end = workflow.index('scripts/pipeline.py "${args[@]}"', start) + len('scripts/pipeline.py "${args[@]}"')
     # Exercise the actual command block without a provider, model or workflow.
     script = 'python() { printf "%s" "${ARROW_DEFAULT_MEMORY_POOL-unset}"; }\nargs=("$MODE")\n' + workflow[start:end]
     env = {k: v for k, v in os.environ.items() if k != "ARROW_DEFAULT_MEMORY_POOL"}
