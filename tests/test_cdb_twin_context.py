@@ -101,3 +101,19 @@ def test_a_lost_best_of_five_keeps_both_rows():
     rows = [{"remove_id": "hist-js:1", "keep_id": "n1"}]
     for formats, kept in (((5, None), 0), ((3, None), 1), ((5, 5), 1)):
         assert len(ctx.guard(rows, _frame().assign(best_of=pd.Series(formats, dtype=float)))[0]) == kept
+
+
+def test_ranks_formats_and_unknown_blocks_are_not_lost():
+    rows = [{"remove_id": "hist-js:1", "keep_id": "n1"}]
+    def reason(frame):
+        return next(iter(ctx.guard(rows, frame)[1]), None)
+    claim = {"_tbt_rank_provenance": CLAIM}
+    assert reason(_frame(claim, claim)) == "left_rank"                          # the kept row claims ranks it lacks
+    assert reason(_frame(claim)) is None                                        # these move
+    assert reason(_frame(claim, new_ranks=(8, None))) == "left_rank"            # another rank is already there
+    later = {"_tbt_rank_provenance": {**CLAIM, "as_of": "2024-07-03T00:00:00+00:00"}}
+    assert reason(_frame(later)) is None and reason(_frame()) is None           # unusable for the model, kept as evidence
+    assert reason(_frame({"_tbt_new": {"x": 0}})) == "left_other_context"
+    assert reason(_frame({"_tbt_new": {"x": 0}}, {"_tbt_new": {"x": 1}})) is None
+    for formats in ((5, 3), (3, 5)):
+        assert reason(_frame().assign(best_of=pd.Series(formats, dtype=float))) == "left_best_of"

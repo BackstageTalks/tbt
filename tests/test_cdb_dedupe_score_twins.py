@@ -87,7 +87,25 @@ def test_equal_totals_with_other_sets_are_another_match():
 
 @pytest.mark.parametrize("legacy,native,ok", [
     ("M25 Antalya 1", "ITF M25 Antalya 2 Men", False), ("M15 Antalya", "ITF M25 Antalya Men", False),
-    ("M25 Antalya", "ITF M25 Antalya 2 Men", True), ("M25 Antalya 2", "ITF M25 Antalya 2 Men", True)])
+    ("M25 Antalya", "ITF M25 Antalya 2 Men", False), ("m15 Antalya 1", "ITF M25 Antalya 1 Men", False),
+    ("M25 Antalya", "Antalya, Singles Main, M-ITF", True), ("M25 Antalya 2", "ITF M25 Antalya 2 Men", True)])
 def test_another_edition_or_prize_level_is_another_event(legacy, native, ok):
     rows = _plan(_row("n1", event=native), _row("hist-js:a", **{**LEGACY, "event": legacy, "days": -5}))
     assert bool(rows) is ok
+
+
+def test_the_first_rule_needs_the_same_proof():
+    def left(*rows):
+        frame = pd.DataFrame(rows)
+        planned, _ = dd.plan_year(frame, 2024)
+        assert len(planned) == 1
+        return dd.proven(planned, frame)
+    old = {**LEGACY, "p1": "7", "p2": "8", "winner": "7"}
+    kept, counts = left(_row("n1"), _row("hist-js:a", **old))
+    assert len(kept) == 1 and counts == {}
+    for change, reason in (({"event": "M25 Antalya"}, "event_unproven"), ({"g": (14, 11)}, "sets_differ"),
+                           ({"sets": ()}, "sets_unproven")):
+        assert left(_row("n1"), _row("hist-js:a", **{**old, **change})) == ([], {"first_rule_" + reason: 1})
+    assert left(_row("n1"), _row("hist-js:a", **old), _row("hist-js:b", **old)) == ([], {"first_rule_ambiguous": 1})
+    odd = {"p1": "7", "p2": "8", "winner": "9"}
+    assert left(_row("n1", **odd), _row("hist-js:a", **{**old, **odd})) == ([], {"first_rule_winner_unproven": 1})

@@ -66,13 +66,15 @@ def event_agrees(old, new):
 
 
 def edition_differs(old, new):
-    """Different prize levels (M15, M25) or numbers (Antalya 1, Antalya 2) name different events."""
+    """Different prize levels (M15, M25) or numbers (Antalya 1, Antalya 2) name different events.
+
+    A number that only one name carries leaves the edition open, so it counts as a difference. A missing prize
+    level does not: one source writes "M15 Antalya", the other "Antalya, Singles Main, M-ITF".
+    """
     names = [str(row.tournament or "").split(",")[0] for row in (old, new)]
-    for marks in ([set(re.findall(r"\b[MW](\d{2,3})\b", name)) for name in names],
-                  [set(re.findall(r"\b\d{1,2}\b", name)) for name in names]):
-        if all(marks) and marks[0] != marks[1]:
-            return True
-    return False
+    levels, numbers = ([set(re.findall(mark, name, re.I)) for name in names]
+                       for mark in (r"\b[MW](\d{2,3})\b", r"\b\d{1,2}\b"))
+    return all(levels) and levels[0] != levels[1] or numbers[0] != numbers[1]
 
 
 def _name(value):
@@ -107,6 +109,22 @@ def set_scores(stats):
     return sets if {1, 2} <= set(sets) else None
 
 
+def unproven(old, new, old_stats, new_stats):
+    """Why two rows of the same players are not surely one match, or None. The stats list the players alike."""
+    if not rounds_agree(round_key(old.round_name), round_key(new.round_name)):
+        return "round_unproven"
+    if not event_agrees(old, new):
+        return "event_unproven"
+    if edition_differs(old, new):
+        return "edition_differs"
+    # Equal totals can hide another meeting of the same two players.
+    scores = set_scores(old_stats), set_scores(new_stats)
+    if None in scores:
+        return "sets_unproven"
+    games = [[s.get(f"p{p}_games_won") for p in (1, 2)] for s in (old_stats, new_stats)]
+    return "sets_differ" if scores[0] != scores[1] or games[0] != games[1] else None
+
+
 def plan_year(frame, year, *, skip=(), parse, swap, valid):
     rows, counts, groups = [], Counter(), defaultdict(lambda: ([], []))
     for row in frame.itertuples(index=False):
@@ -126,21 +144,10 @@ def plan_year(frame, year, *, skip=(), parse, swap, valid):
             if left[old.match_id] != 1 or right[new.match_id] != 1:
                 counts["score_twin_ambiguous"] += 1
                 continue
-            if not rounds_agree(round_key(old.round_name), round_key(new.round_name)):
-                counts["score_twin_round_unproven"] += 1
-                continue
-            if not event_agrees(old, new):
-                counts["score_twin_event_unproven"] += 1
-                continue
-            if edition_differs(old, new):
-                counts["score_twin_edition_differs"] += 1
-                continue
             same = _name(old.player1_name) == _name(new.player1_name)
             old_stats = old_stats if same else swap(old_stats)
-            # Equal totals can hide another meeting of the same two players.
-            scores = set_scores(old_stats), set_scores(new_stats)
-            if None in scores or scores[0] != scores[1]:
-                counts["score_twin_sets_unproven" if None in scores else "score_twin_sets_differ"] += 1
+            if reason := unproven(old, new, old_stats, new_stats):
+                counts["score_twin_" + reason] += 1
                 continue
             # It is the same match, so every value the kept row lacks moves with it.
             missing = {k: v for k, v in sorted(old_stats.items()) if v is not None and new_stats.get(k) is None}

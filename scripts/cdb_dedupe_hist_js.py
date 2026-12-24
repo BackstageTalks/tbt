@@ -97,11 +97,43 @@ def plan_year(frame: pd.DataFrame, year: int):
     return rows, c
 
 
+def proven(rows, frame):
+    """Rows of the first rule that pass the proof of the second one: event, round, sets, and a single candidate."""
+    if not rows:
+        return [], {}
+    ids = frame["match_id"].astype(str)
+    by_id = {str(r.match_id): r for r in
+             frame[ids.isin({r[k] for r in rows for k in ("remove_id", "keep_id")})].itertuples(index=False)}
+    week = pd.to_datetime(frame["scheduled_at"], utc=True).dt.isocalendar()
+    legacy = [(a, b, frozenset((str(c), str(d)))) if str(i).startswith("hist-js") else None for a, b, c, d, i in
+              zip(week.year, week.week, frame.player1_id, frame.player2_id, ids)]
+    key = dict(zip(ids, legacy))
+    kept, counts = [], {}
+    for row in rows:
+        old, new = by_id[row["remove_id"]], by_id[row["keep_id"]]
+        same = str(old.player1_id) == str(new.player1_id)
+        stats = _stats(old.stats_json), _stats(new.stats_json)
+        if any(str(r.winner_id) not in (str(r.player1_id), str(r.player2_id)) or str(r.player1_id) == str(r.player2_id)
+               for r in (old, new)):
+            reason = "winner_unproven"
+        elif legacy.count(key[row["remove_id"]]) != 1:
+            reason = "ambiguous"
+        else:
+            reason = twins.unproven(old, new, stats[0] if same else _swap(stats[0]), stats[1])
+        if reason:
+            counts["first_rule_" + reason] = counts.get("first_rule_" + reason, 0) + 1
+        else:
+            kept.append(row)
+    return kept, counts
+
+
 def stage(directory):
     out, totals = [], {}
     for y in _years(directory):
         frame = pd.read_parquet(partition_path(directory, y), columns=COLS + twins.EXTRA_COLS + context.COLS + ["best_of"])
         rows, c = plan_year(frame, y)
+        rows, refused = proven(rows, frame)
+        c.update(refused)
         if frame["match_id"].astype(str).str.startswith("hist-js").nunique() == 2:
             more, extra = twins.plan_year(
                 frame, y, skip={r[k] for r in rows for k in ("remove_id", "keep_id")},

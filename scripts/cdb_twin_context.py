@@ -49,18 +49,38 @@ def partial_block(old, new, turned):
     return next((k for k in (*MARKETS, ENVIRONMENT) if a.get(k) and b.get(k) and leaves_missing(a[k], b[k])), None)
 
 
+def loss(old, new, turned):
+    """What would leave the CDB for good with the removed row, or None. Later rank claims are left out on purpose."""
+    if key := partial_block(old, new, turned):
+        return "partial" + key.removeprefix("_tbt")
+    a, b = (json.loads(x.provider_context_json or "{}") for x in (old, new))
+    known = {*MARKETS, ENVIRONMENT, PROVENANCE}
+    if any(k.startswith("_tbt_") and k not in known and leaves_missing(v, b.get(k)) for k, v in a.items()):
+        return "other_context"
+    formats = [_rank(getattr(x, "best_of", None)) for x in (old, new)]
+    if formats[0] is not None and formats[0] != formats[1] and (formats[1] is not None or formats[0] != 3):
+        return "best_of"    # a missing format means three sets to the model
+    ranks = [[_rank(getattr(x, k)) for k in RANKS] for x in (old, new)]
+    ranks[0] = ranks[0][::-1 if turned else 1]
+    if any(o is not None and n is None for o, n in zip(*ranks)):
+        if b.get(PROVENANCE):
+            return "rank"
+        # The model reads a rank only with its provenance. One without it stays in the private evidence.
+        if a.get(PROVENANCE) and rank_move(a[PROVENANCE], *ranks, new.scheduled_at)[1] not in ("", "later_than_start"):
+            return "rank"
+    return None
+
+
 def guard(rows, frame):
-    """Drop planned removals that would lose part of a block. Both rows stay."""
+    """Drop planned removals that would lose a value. Both rows stay."""
     ids = {r[k] for r in rows for k in ("remove_id", "keep_id")}
     by_id = {str(r.match_id): r for r in frame[frame["match_id"].astype(str).isin(ids)].itertuples(index=False)}
     kept, counts = [], Counter()
     for row in rows:
         old, new = by_id[row["remove_id"]], by_id[row["keep_id"]]
         turned = (str(old.winner_id) == str(old.player1_id)) != (str(new.winner_id) == str(new.player1_id))
-        if key := partial_block(old, new, turned):
-            counts["left_partial" + key.removeprefix("_tbt")] += 1
-        elif _rank(getattr(old, "best_of", None)) == 5 and _rank(getattr(new, "best_of", None)) is None:
-            counts["left_best_of_five"] += 1    # the model reads this format; a missing one means three sets
+        if reason := loss(old, new, turned):
+            counts["left_" + reason] += 1
         else:
             kept.append(row)
     return kept, counts

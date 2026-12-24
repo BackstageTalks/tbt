@@ -1,8 +1,10 @@
-# CDB duplicates: other editions and partly filled blocks stay
+# CDB duplicates: open editions, lost values and the first rule
 
-- Change: a pair stays when the tournament names carry different prize levels (M15, M25) or edition numbers (Antalya 1, Antalya 2), and when the removed row holds an odds or venue value that the kept row lacks inside a block both have. Blocks are never mixed.
-- Why: both cases were reproduced by an independent review of #2666.
-- Evidence: read-only run of the full plan on the CDB of 24 December. The first rule (same IDs and week) plans 0 rows today, so all 8,008 came from the score rule. 2 pairs differ in the prize level, 75 would lose part of the market history. 3 more would lose that the match was best of five. The plan is now 7,928 removals; all have equal set scores. The only column not moved is `best_of` = 3 on 7,217 kept rows without a value; the model treats both the same.
-- Not changed: the first rule still ignores tournament, round and sets. It plans nothing now and must not be used for new rows before it gets the same proof.
+- Change: a pair stays when prize levels differ (any letter case), when an edition number is on one side only or differs, and when removing a row would lose part of an odds or venue block, an unknown context block, a match format, or a rank whose provenance the kept row already claims.
+- Change: the first rule (same IDs and week) needs the same proof as the second one: event, round, edition, equal sets, one legacy candidate and a valid winner.
+- Why: cases reproduced by an independent review of #2666 and #2667.
+- Evidence: read-only run of the full plan on the CDB of 24 December. 7,818 removals (was 7,928), all from the score rule and all with equal stored sets. Kept: 110 editions, 75 market blocks, 4 unknown blocks, 3 formats, 2 ranks. The first rule plans 0.
+- A missing prize level alone does not keep a pair: 6,728 kept rows name the event like "Antalya, Singles Main, M-ITF". Base rate on native rows of the same six years: of 1,752 repeat meetings within 8 days, 23 had equal sets, the same winner and a compatible round at another event.
+- Not moved, kept in the private evidence: `best_of` = 3 (7,159 rows, the model reads a missing format the same way) and ranks without provenance (5,598 and 4,442 values, stripped by `_enforce_rank_provenance` before any feature).
 - Risk: none for data, planner only. The old request file with mode=write is untouched. A sharp run needs the owner's separate consent.
 - Rollback: revert this commit.
