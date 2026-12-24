@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.iscool.blinq",
+      "sha256_cert_fingerprints": ["5E:95:9F:49:55:92:9E:CE:DE:E6:A7:2D:6E:86:8D:AF:5E:81:EA:0B:EE:05:CD:92:B4:3A:FA:A0:0A:9D:91:85"]
+    }
+  }
+]

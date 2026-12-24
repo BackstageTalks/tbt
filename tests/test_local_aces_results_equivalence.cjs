@@ -10,13 +10,20 @@ const context={
   Date,Number,String,Math
 };
 vm.createContext(context);
-vm.runInContext(source.slice(start,end),context);
+context.verifiedMostAcesApiProOdds=()=>NaN;
+vm.runInContext(source.slice(source.indexOf('  const DFS_BOOK_RE='),source.indexOf('  function aceOfferPrice(row){'))+source.slice(start,end),context);
 const odds=context.approvedLocalAceResultOdds;
 const frozen={market:'aces',price_contract:'player_total_ou',ou_side:'over',market_line:4.5,
   selection_id:'270414',issued_at:'2026-11-02T09:27:00Z',price_status:'projection_only',
   statistical_ace_odds:1.79};
-assert.equal(odds(frozen),1.79);
-assert.equal(odds({...frozen,price_status:'priced_projection',price_basis:'local_aces_statistical_v1',odds:1.79}),1.79);
+// BlinQ's own price never becomes result odds.
+assert(Number.isNaN(odds(frozen)));
+assert(Number.isNaN(odds({...frozen,price_status:'priced_projection',price_basis:'local_aces_statistical_v1',odds:1.79})));
+const quoted={market:'aces',odds_contract_version:'ace_df_real_api_v1',captured_at:'x',odds:1.9,odds_bookmaker:'DraftKings'};
+assert.equal(context.aceWithoutMarketOdds(quoted),false);
+assert.equal(context.aceWithoutMarketOdds({...quoted,odds_bookmaker:'PrizePicks'}),true);
+assert.equal(context.aceWithoutMarketOdds({market:'most_aces',odds:1.62,odds_source:'blinq_statistical'}),true);
+assert.equal(context.aceWithoutMarketOdds({market:'match_winner',odds:1.62}),false);
 assert(Number.isNaN(odds({...frozen,issued_at:'2026-10-31T09:27:00Z'})));
 assert(Number.isNaN(odds({...frozen,market_line:null})));
 assert(Number.isNaN(odds({...frozen,price_contract:'player_superiority'})));
@@ -45,18 +52,19 @@ const all=context.localResultMetrics([aceWin,aceLoss,winnerWin,winnerLoss],'all'
 assert.equal(all.wins,2);
 assert.equal(all.losses,2);
 assert.equal(all.sample,4);
-assert.equal(all.unitSample,4);
-assert(Math.abs(all.profit+.23)<1e-9);
-assert(Math.abs(all.roi+.0575)<1e-9);
-assert(Math.abs(all.avgOdds-1.8125)<1e-9);
+assert.equal(all.unitSample,2);
+assert(Math.abs(all.profit+.02)<1e-9);
+assert(Math.abs(all.roi+.01)<1e-9);
+assert(Math.abs(all.avgOdds-1.865)<1e-9);
 const aceOnly=context.localResultMetrics([aceWin,aceLoss],'ace',{membership:'elite'});
-assert.equal(aceOnly.unitSample,2);
-assert(Math.abs(aceOnly.profit+.21)<1e-9);
+assert.equal(aceOnly.wins,1);
+assert.equal(aceOnly.unitSample,0);
+assert.equal(aceOnly.roi,null);
 const monthlyStart=source.indexOf('  function monthlyFinancialRecord(publication');
 const monthlyEnd=source.indexOf('  function renderMonthlyPerformance(){',monthlyStart);
 assert(monthlyStart>0&&monthlyEnd>monthlyStart);
 vm.runInContext(source.slice(monthlyStart,monthlyEnd),context);
-assert(Math.abs(context.monthlyFinancialRecord(aceWin).profit-.79)<1e-9);
-assert.equal(context.monthlyFinancialRecord(aceLoss).profit,-1);
+assert.equal(context.monthlyFinancialRecord(aceWin),null);
+assert.equal(context.monthlyFinancialRecord(aceLoss),null);
 
 console.log('Local Aces Results/ELITE/monthly numeric parity: PASS');

@@ -10270,6 +10270,12 @@ body#blinqPremium#blinqPremium .layered-player-avatar.player-fallback-wta{
   background-size:cover!important;
   background-repeat:no-repeat!important;
 }
+body#blinqPremium#blinqPremium .layered-player-avatar.player-fallback-tt-m{
+  background:url('/assets/missing_foto_m_tt.webp') center/cover no-repeat!important;
+}
+body#blinqPremium#blinqPremium .layered-player-avatar.player-fallback-tt-w{
+  background:url('/assets/missing_foto_w_tt.webp') center/cover no-repeat!important;
+}
 body#blinqPremium .layered-player-avatar.has-photo .player-avatar-initials{
   background:transparent!important;
 }
@@ -12319,3 +12325,8 @@ body#blinqPremium#blinqPremium .membership-unavailable{font-size:11.5px!importan
 }
 body#blinqPremium#blinqPremium .account-modal-plan .membership-term>*{grid-column:1!important;grid-row:auto!important;justify-self:center!important}
 @media(max-width:650px){body#blinqPremium#blinqPremium .account-modal-plan .membership-term>.account-plan-upgrade{justify-self:stretch!important}}
+
+/* Handball: logos of leagues and teams stand on a light plate, many are drawn dark. */
+body#blinqPremium .hb-has-logo.hub-avatar,body#blinqPremium .hb-has-logo.hub-tournament-logo{background:#f3f6f7!important;border-color:rgba(243,246,247,.55)!important;overflow:hidden!important;display:inline-grid!important;place-items:center!important;padding:0!important}
+body#blinqPremium .hb-has-logo.hub-avatar{border-radius:8px!important}
+body#blinqPremium .hb-has-logo>img{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important;padding:3px!important;border-radius:0!important;box-sizing:border-box!important}

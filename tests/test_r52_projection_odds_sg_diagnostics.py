@@ -49,7 +49,7 @@ def test_projection_odds_attach_real_total_games_price_and_report_reason():
 
 
 def test_missing_projection_odds_render_as_dash_not_zero():
-    assert "projectionOdds=publication?.odds==null?NaN:Number(publication?.odds)" in APP
+    assert "projectionOdds=publication?.odds==null||aceWithoutMarketOdds(publication)?NaN:Number(publication?.odds)" in APP
     assert "Number.isFinite(projectionOdds)&&projectionOdds>1?projectionOdds.toFixed(2):'—'" in APP
 
 

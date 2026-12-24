@@ -356,6 +356,8 @@ def main():
                      market_publications:[{section:'ace',market:'aces',selection_id:'ace-win',
                       issued_at:new Date(base-172800000).toISOString(),
                       price_status:'priced_projection',odds:2.2,
+                      odds_contract_version:'ace_df_real_api_v1',odds_source:'propline',provider_id:2,
+                      odds_bookmaker:'DraftKings',captured_at:new Date(base-176400000).toISOString(),
                       result:{status:'hit',correct:true,staked_units:1,profit_units:1.2}}]},
                     {event_id:'void',scheduled_at:new Date(base-86400000).toISOString(),
                      market_publications:[{section:'top_daily',market:'match_winner',

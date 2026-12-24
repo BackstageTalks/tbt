@@ -56,7 +56,58 @@ def sg_freezes(cards, now):
     return days
 
 
-def shadow_findings(now):
+SG_NAMES = {"sets": "SETY", "games": "GEMY"}
+
+
+def sg_records(logs):
+    """Selection, handoff failures and freeze counters printed by the prediction runs."""
+    selected, failures, freezes = [], [], []
+    for log in logs:
+        candidates, late = [], False
+        for _, msg in reports(log):
+            if msg.startswith("BLINQ_SG_SELECTION "):
+                candidates.append(json.loads(msg.split(" ", 1)[1])["candidates"])
+            elif msg.startswith("BLINQ_SG_FREEZE "):
+                freezes.append(json.loads(msg.split(" ", 1)[1]) or {})
+            elif msg.startswith('{"BLINQ_SG_HANDOFF"'):
+                row = json.loads(msg)
+                if row.get("warning") or row["BLINQ_SG_HANDOFF"].get("reason") in ("memory_gate", "low_memory", "memory_unavailable"):
+                    failures.append(str(row["BLINQ_SG_HANDOFF"]["reason"]))
+                late |= row["BLINQ_SG_HANDOFF"].get("reason") == "outside_window"
+        if not late:  # afternoon runs never freeze by design
+            selected += candidates
+    return selected, failures, freezes
+
+
+def sg_capture_findings(logs, stored, day):
+    """Yesterday had candidates (ITF never is one) but the private measurement kept none.
+
+    Rows that only lacked a price are normal. No candidates means silence.
+    """
+    selected, failures, freezes = sg_records(logs)
+    if not selected:
+        return {f"SG meranie {day}: chýbajú počty výberu"}
+    errors = set()
+    for market, name in SG_NAMES.items():
+        candidates = max((row.get(market) or 0) for row in selected)
+        if not candidates or stored.get(market):
+            continue
+        offered = sum(row.get(market, {}).get("offered", 0) for row in freezes)
+        # Matches that started before the freeze are lost to the clock, not to a fault.
+        excused = sum(row.get(market, {}).get(k, 0) for row in freezes for k in ("unpriced", "started"))
+        if offered > excused:
+            why = f"ponúknutých {offered}, bez kurzu alebo po začiatku {excused}"
+        elif not offered and failures:
+            why = "odovzdanie zlyhalo: " + ", ".join(sorted(set(failures)))
+        elif not freezes:
+            why = "meranie sa nespustilo"
+        else:
+            continue
+        errors.add(f"SG meranie {day} {name}: kandidátov {candidates}, uložených 0 ({why})")
+    return errors
+
+
+def shadow_findings(now, day_logs=None):
     try:
         cards, etag = read_blob(_url("READ"))
         if not etag:  # read_blob returns ({}, None) on 404.
@@ -68,9 +119,16 @@ def shadow_findings(now):
         print('BLINQ_SG_READBACK {"status":"unavailable"}')
         return {"SG shadow sa nepodarilo načítať"}
     print("BLINQ_SG_READBACK " + json.dumps({"status": "read", "daily": daily}))
+    errors = set()
+    if day_logs is not None:
+        day = max(daily)  # the last completed local day
+        try:
+            errors |= sg_capture_findings(day_logs(day), daily[day], day)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError):
+            errors.add(f"SG meranie {day}: nedostupné podklady")
     if not recent:
-        return {"SG shadow: za posledných 26 hodín nie je uložený žiadny zápas"}
-    return set()
+        errors.add("SG shadow: za posledných 26 hodín nie je uložený žiadny zápas")
+    return errors
 
 
 def morning_findings(log, jobs, day):
@@ -185,8 +243,18 @@ def collect(now):
     def fetch_jobs(rid):
         return json.loads(gh("run", "view", rid, "--json", "jobs"))["jobs"]
 
-    errors = morning_group_findings(runs("data.yml", today), fetch_log, fetch_jobs, today)
-    errors.update(shadow_findings(now))
+    today_runs = runs("data.yml", today)
+    errors = morning_group_findings(today_runs, fetch_log, fetch_jobs, today)
+
+    def day_logs(day):
+        # Deploy-only handoffs never select or freeze anything.
+        done = {run["databaseId"] for run in today_runs}
+        for run in runs("data.yml", day):
+            if (run["databaseId"] not in done and run["status"] == "completed"
+                    and "deploy handoff" not in run["displayTitle"]):
+                yield fetch_log(run["databaseId"])
+
+    errors.update(shadow_findings(now, day_logs))
     candidates = frozen = ticks = 0
     coverage = None
     for run in runs("match-status.yml", after):

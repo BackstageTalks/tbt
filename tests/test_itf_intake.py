@@ -67,7 +67,7 @@ def test_partial_or_conflicting_event_rejected(change):
     assert native_itf_event_identity(row, "atp", 785) is None
 
 
-def test_itf_opens_both_modes_but_doubles_and_unsafe_stay_closed():
+def test_itf_opens_both_modes_but_unsafe_stays_closed():
     client = object.__new__(RapidTennisClient)
     calls = []
     client.calendar_categories = lambda _: [
@@ -82,7 +82,7 @@ def test_itf_opens_both_modes_but_doubles_and_unsafe_stay_closed():
         assert calls == [785,72,213,871]
     calls.clear()
     client.doubles_for_day(date(2026,12,4), historical=False)
-    assert calls == []
+    assert calls == [785,213,72,871]  # doubles reuse the singles days; juniors stay closed
 
 
 def test_section_policy_stays_explicit(monkeypatch):
