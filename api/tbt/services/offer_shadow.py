@@ -56,6 +56,10 @@ VARIANT_LABELS = {
     "top_market_guard": "TOP · favorit trhu + rozdiel model−trh ≤ 15 b.",
     "top_market": "TOP · favorit trhu od 55 %, model súhlasí",
     "top_market_refused": "TOP · favorit trhu od 55 %, model nesúhlasí (vyradené)",
+    "top_history_skip": "TOP · história: PRESKOČIŤ (pauza, počet zápasov, Elo)",
+    "top_history_keep": "TOP · história: nechať",
+    "top_drop_skip": "TOP · šanca podľa kurzu klesla o 3 b.: PRESKOČIŤ",
+    "top_drop_keep": "TOP · šanca podľa kurzu neklesla: nechať",
     "calibrated_model": "TOP + Value · kalibrovaný model",
     "aces_all_levels": "Viac es / Dvojchyby · všetky súťaže",
     "aces_line_first": "Esá · line-first (Prop-Line)",
@@ -259,6 +263,88 @@ def market_rows(predictions) -> tuple[list[dict], list[dict]]:
     return sorted(picks, key=order)[:MARKET_DAILY_LIMIT], sorted(refused, key=order)
 
 
+# 24.12.2026: which live TOP picks should have been skipped? Study on 208,854 favourites
+# with an opening price: long break and many more matches than the opponent, plus Elo below
+# the market, lose 4 points more than the price says (2023-25, H1 2026 and H2 2026 alike).
+# Weights were fitted before 2026 and the limit is the top fifth of H1 2026; do not tune here.
+HISTORY_WEIGHTS = {"elo": -0.056, "surface_elo": -0.095, "rest": 0.101, "matches": 0.057}
+HISTORY_SKIP = 0.114
+DROP_SKIP = 0.03
+
+
+def _logit(p, low, high):
+    import math
+    p = min(high, max(low, p))
+    return math.log(p / (1.0 - p))
+
+
+def history_risk(card, source) -> float | None:
+    """Risk of the selected market favourite from its history; None when anything is unknown."""
+    import math
+    from .market_anchored_rank import valid_prestart_fair
+    fair = valid_prestart_fair(card)
+    ids = [str((source.get(k) or {}).get("id") or "") for k in ("player1", "player2")]
+    selected = str((card.get("betting") or {}).get("selection_id") or "")
+    if fair is None or fair < 0.5 or selected not in ids:
+        return None
+    order = ("player1", "player2") if selected == ids[0] else ("player2", "player1")
+    profiles = [(source[k].get("presentation") or {}) for k in order]
+    values = {key: [_num((p.get("context") or {}).get(key)) for p in profiles]
+              for key in ("overall_elo", "surface_elo", "rest_days")}
+    values["matches"] = [_num(p.get("history_matches")) for p in profiles]
+    if any(v is None for pair in values.values() for v in pair) or min(values["matches"]) < 0:
+        return None
+    market = _logit(fair, .5, .97)
+    elo = lambda pair: _logit(1.0 / (1.0 + 10 ** ((pair[1] - pair[0]) / 400.0)), .02, .98) - market
+    rest = [math.log1p(min(60.0, max(0.0, v))) for v in values["rest_days"]]
+    played = [math.log1p(v) for v in values["matches"]]
+    w = HISTORY_WEIGHTS
+    return (w["elo"] * elo(values["overall_elo"]) + w["surface_elo"] * elo(values["surface_elo"])
+            + w["rest"] * (rest[0] - rest[1]) + w["matches"] * (played[0] - played[1]))
+
+
+def implied_drop(card, source) -> float | None:
+    """How much the selected side's market chance fell since the first quote; None when unknown."""
+    from .market_anchored_rank import valid_prestart_fair
+    fair, market = valid_prestart_fair(card), source.get("match_winner_market") or {}
+    selected = str((card.get("betting") or {}).get("selection_id") or "")
+    ids = [str((source.get(k) or {}).get("id") or "") for k in ("player1", "player2")]
+    if fair is None or selected not in ids:
+        return None
+    for kind in ("t24", "opening"):
+        first = [_num(market.get(f"player{n}_{kind}_odds")) for n in (1, 2)]
+        if all(v is not None and v > 1 for v in first):
+            shares = [1.0 / v for v in first]
+            return shares[ids.index(selected)] / sum(shares) - fair
+    return None
+
+
+def skip_rows(cards, by_event) -> dict[str, list[dict]]:
+    """The live TOP picks split by two private skip rules. A pick without evidence is in neither half.
+
+    ``published`` stays False: these are the live picks themselves and must not be left out.
+    """
+    out = {f"top_{rule}_{half}": [] for rule in ("history", "drop") for half in ("skip", "keep")}
+    for card in cards:
+        source = by_event.get(str(card.get("event_id") or ""))
+        if source is None:
+            continue
+        bet = card.get("betting") or {}
+        for rule, value, limit in (("history", history_risk(card, source), HISTORY_SKIP),
+                                   ("drop", implied_drop(card, source), DROP_SKIP)):
+            if value is None:
+                continue
+            out[f"top_{rule}_{'skip' if value >= limit else 'keep'}"].append({
+                "section": "top", "category": category(card), "event_id": str(source["event_id"]),
+                "match_id": str(source.get("id") or ""), "selected_player_id": str(bet["selection_id"]),
+                "player1_id": str(source["player1"]["id"]), "player2_id": str(source["player2"]["id"]),
+                "scheduled_at": str(source.get("scheduled_at")), "odds": _num(bet.get("odds")),
+                "probability": _num(card.get("probability")), "tier": rule, "value": round(value, 4),
+                "published": False,
+            })
+    return out
+
+
 def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_variants=None, tier_picks=None):
     from .market_selection import (select_market_sections, value_level_ok,
                                    _belongs_to_public_offer_day)
@@ -331,6 +417,7 @@ def build_offer_shadow(predictions, *, observed_at, public_offer_day, extra_vari
         variants[name] = rows
     variants["top_itf_w35"] = itf_w35_rows(prepared)
     variants["top_market"], variants["top_market_refused"] = market_rows(prepared)
+    variants.update(skip_rows(live.get(SECTIONS["top"], []), by_event))
     for name, rows in (extra_variants or {}).items():
         if name in VARIANT_LABELS and isinstance(rows, list):
             # AUD-19: only fixtures of today's prepared pre-start slate.
