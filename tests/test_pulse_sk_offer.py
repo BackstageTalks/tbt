@@ -309,3 +309,18 @@ def test_a_rate_limit_stops_one_book_and_keeps_it_under_its_own_time():
         offer_now = sk.load_offer(store, NOW)
         assert [(row["book"], row["captured_at"]) for row in offer_now] == [(failing, (NOW - age).isoformat())]
         assert sk.load_offer(store, NOW + timedelta(hours=6, minutes=1)) == []
+
+
+def test_double_faults_under_other_are_recognised_by_name():
+    def kind(name, **extra):
+        return sk.markets_of(event(market("OTHER", line=2.5, rawName=name, **extra)))[0]["canonicalMarket"]
+    assert kind("Zverev A. Total Double Faults") == kind("Počet dvojchýb Zverev") == "HOME_DOUBLE_FAULTS"
+    assert kind("Double Fault Totals", moreInfo={"subMarket": "Ben Shelton"}) == "AWAY_DOUBLE_FAULTS"
+    assert kind("Počet dvojchyb v zápasu") == kind("Dvojchyby Zverev - Shelton") == "TOTAL_DOUBLE_FAULTS"
+    assert kind("Viac dvojchýb") == "MOST_DOUBLE_FAULTS"
+    for other in ("Počet vyhraných setů v zápasu — Zverev", "1. set: dvojchyby Zverev", "Zverev esá a dvojchyby", "Handicap dvojchýb"):
+        assert kind(other) == "OTHER"
+    assert kind("Dvojchyby Zverev", period="FIRST_SET") == "OTHER"
+    row = offer(event(market("OTHER", line=2.5, rawName="Dvojchyby Zverev")))[0]
+    assert row["double_faults"] == [{"player": 0, "line": 2.5, "market_id": "m1", "over": 1.85, "under": 1.9}]
+    assert "double_faults" not in (offer(event(market("OTHER", line=2.5, rawName="Dvojchyby spolu"), two_way()))[0])

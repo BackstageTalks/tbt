@@ -11,7 +11,9 @@ import gzip
 import json
 import math
 import os
+import re
 import time
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -56,6 +58,39 @@ SECTIONS = {
 DOUBLES_SECTION = "stvorhra"  # winner prices of pairs, kept apart from the singles sections
 
 
+def _words(value):
+    """Lower-case words without accents."""
+    plain = unicodedata.normalize("NFKD", str(value or "").casefold())
+    return re.findall(r"[a-z0-9]+", "".join(c for c in plain if not unicodedata.combining(c)))
+
+
+DF_NAME = re.compile(r"\b(dvojchyb\w*|double ?faults?)\b")
+DF_OTHER = re.compile(r"\b(sets?|set[uy]|gemy?|gemov|gam\w*|games?|tie ?break\w*|aces?|esa?|handicap|first|prv\w+|odd|even|(ne)?parny)\b")
+DF_MOST = re.compile(r"\b(most|more|viac|vice)\b")
+
+
+def markets_of(event):
+    """The markets of a match. PulseScore files double faults of some bookmakers under OTHER; their name decides.
+
+    A player's total needs exactly one of the two players in the name. Anything unclear becomes a match total,
+    which is archived but never priced.
+    """
+    out = []
+    for market in event.get("markets") or []:
+        if market.get("canonicalMarket") == "OTHER" and market.get("period") == "FULL_TIME":
+            label = _words(f"{market.get('rawName')} {(market.get('moreInfo') or {}).get('subMarket') or ''}")
+            text = " ".join(label)
+            sides = [{word for word in _words(event.get(side)) if len(word) > 2} for side in ("home", "away")]
+            named = [bool((own - other) & set(label)) for own, other in (sides, sides[::-1])]
+            rest = " ".join(word for word in label if word not in sides[0] | sides[1])
+            if DF_NAME.search(text) and not DF_OTHER.search(rest):
+                kind = ("MOST" if DF_MOST.search(rest) else "HOME" if named == [True, False]
+                        else "AWAY" if named == [False, True] else "TOTAL")
+                market = {**market, "canonicalMarket": f"{kind}_DOUBLE_FAULTS"}
+        out.append(market)
+    return out
+
+
 def sections(book, events, captured):
     """{section: [match with its open prices]} of upcoming singles. Research data, not read by the model."""
     out = {name: [] for name in SECTIONS}
@@ -68,7 +103,7 @@ def sections(book, events, captured):
         for section, keys in SECTIONS.items():
             prices = [[market["canonicalMarket"], market.get("period"), choice.get("canonicalOutcome"),
                        _number(choice.get("line")), choice.get("rawName"), odds]
-                      for market in event.get("markets") or []
+                      for market in markets_of(event)
                       if market.get("canonicalMarket") in keys and market.get("isActive") is True
                       and market.get("suspended") is not True
                       for choice in market.get("selections") or []
@@ -148,6 +183,7 @@ def compact(book, events, captured):
                 or event.get("live") is True or not event.get("eventId") or not all(names)
                 or any("/" in name for name in names)):
             continue
+        event = {**event, "markets": markets_of(event)}
         offered = {"lines": ace_lines(event), "most": most_aces(event), "winner": match_winner(event),
                    "double_faults": total_lines(event, {"HOME_DOUBLE_FAULTS": 0, "AWAY_DOUBLE_FAULTS": 1}),
                    "games": total_lines(event, {"TOTAL_GAMES": None}), "sets": total_lines(event, {"TOTAL_SETS": None})}
