@@ -204,6 +204,7 @@
       "/*.css",
       "/*.js",
       "/*.webmanifest",
+      "/.well-known/*",
       "/assets/*"
     ]
   },
