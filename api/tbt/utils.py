@@ -181,6 +181,21 @@ def normalize_surface(value: Any) -> str:
     return "unknown"
 
 
+def event_surface_text(event: dict[str, Any]) -> Any:
+    tournament = event.get("tournament") or {}
+    unique = tournament.get("uniqueTournament") or {}
+    return event.get("groundType") or event.get("surface") or tournament.get("groundType") or unique.get("groundType")
+
+
+def clay_hall(surface: str, *witnesses: Any) -> dict[str, bool]:
+    """{"indoor": True} for clay with a proven hall, otherwise nothing. Indoor hard already says it in the surface.
+
+    A witness is a surface text or a stored flag. An unmarked court stays unknown.
+    """
+    proven = any(value is True or isinstance(value, str) and surface_is_indoor(value) for value in witnesses)
+    return {"indoor": True} if surface == "clay" and proven else {}
+
+
 def first_present(mapping: dict[str, Any], *keys: str) -> Any:
     for key in keys:
         if key in mapping and mapping[key] not in (None, ""):

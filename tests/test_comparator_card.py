@@ -120,3 +120,28 @@ def test_twenty_issued_matches_match_authorized_offer_on_cold_and_warm_requests(
                 assert context[field] == bet[field]
             assert result["player1"]["probability"] == row["player2"]["probability"]
             assert result["player2"]["probability"] == row["player1"]["probability"]
+
+
+def test_clay_hall_comes_from_the_authorized_fixture_and_has_its_own_cache(monkeypatch):
+    from types import SimpleNamespace
+    import function_app as api
+    row = {"event_id": "123", "player1": {"id": "11"}, "player2": {"id": "22"}, "tour": "ATP", "surface": "clay", "indoor": True,
+           "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()}
+    calls = []
+    monkeypatch.setattr(api, "_comparator_user", lambda *args: ({}, None))
+    monkeypatch.setattr(api, "_COMPARATOR_RESULT_CACHE", {})
+    monkeypatch.setattr(api, "_load_comparator_players", lambda: {"generated_at": "fixture", "model_version": "v"})
+    monkeypatch.setattr(api, "load_pair_artifact", lambda *args, **kw: {})
+    monkeypatch.setattr(api, "compare_from_artifact", lambda *a, **kw: calls.append(kw.get("indoor")) or {
+        "player1": {"player_id": "11"}, "player2": {"player_id": "22"}, "surface": "clay", "tour": "atp"})
+    monkeypatch.setattr(api, "_authorized_feed_payload", lambda req: {"upcoming": [row]})
+    monkeypatch.setattr(api, "response", lambda body, status=200: body)
+
+    def ask(event_id, player="22"):
+        body = {"player1_id": "11", "player2_id": player, "event_id": event_id, "tour": "atp", "surface": "clay"}
+        return api.comparator_compare(SimpleNamespace(params={}, get_json=lambda: body))["cache"]
+
+    assert [ask("123"), ask("123"), ask("124"), ask("123", "33")] == ["miss", "hit", "miss", "miss"]
+    assert calls == [True, None, None]
+    row["indoor"] = None
+    assert ask("123") == "hit" and calls == [True, None, None]

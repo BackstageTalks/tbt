@@ -870,6 +870,15 @@ def comparator_compare(req):
     if not re.fullmatch(r"[1-9][0-9]{0,17}", fixture_id):
         fixture_id = ""
 
+    hall = {}
+    if surface == "clay" and fixture_id:
+        # Clay does not say whether it is a hall; the authorized fixture may.
+        try:
+            from tbt.services.comparator_card import fixture_hall
+            hall = fixture_hall(_authorized_feed_payload(req), fixture_id, (player1, player2))
+        except Exception:
+            logging.exception("Comparator hall unavailable")
+
     def public_result(result, cache):
         from tbt.services.comparator_card import apply_issued_probabilities, match_card_context
 
@@ -909,7 +918,7 @@ def comparator_compare(req):
         directory = _load_comparator_players()
         model_version = str(directory.get("model_version") or "")
         generated_at = str(directory.get("generated_at") or "")
-        cache_key = "|".join((generated_at, model_version, tour, surface, str(best_of), player1, player2))
+        cache_key = "|".join((generated_at, model_version, tour, surface + ("|indoor" if hall else ""), str(best_of), player1, player2))
         now_mono = time.monotonic()
         with _COMPARATOR_RESULT_CACHE_LOCK:
             cached = _COMPARATOR_RESULT_CACHE.get(cache_key)
@@ -925,6 +934,7 @@ def comparator_compare(req):
             tour=tour,
             surface=surface,
             best_of=best_of,
+            **hall,
         )
         result["_court_speed_display"] = artifact.get("court_speed_display")
         with _COMPARATOR_RESULT_CACHE_LOCK:
@@ -3415,6 +3425,7 @@ def internal_match_status_worker(req):
                             artifact = load_pair_artifact(COMPARATOR_INDEX, directory, **args)
                             compared = compare_from_artifact(
                                 artifact, **args, surface=context["surface"], best_of=context["best_of"],
+                                **({"indoor": True} if context.get("indoor") is True else {}),
                             )
                         except Exception as error:
                             # Record why, so a stale index is visible in the run report.

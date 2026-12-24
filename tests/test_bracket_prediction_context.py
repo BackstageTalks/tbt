@@ -176,3 +176,29 @@ def test_issued_offer_probability_keeps_existing_precedence_over_new_context_fal
     record = snapshot["prediction_history"][EDITION]["predictions"]["900:10:20"]
     assert record["source"] == "offer" and record["probability"] == .99 and record["predicted_winner_id"] == "20"
     assert diagnostics["offer_frozen"] == 1 and diagnostics["fallback_attempts"] == 0
+
+
+@pytest.mark.parametrize("ground,surface,indoor", [
+    ("Red clay indoor", "clay", True), ("Clay - I", "clay", True), ("Clay - O", "clay", None), ("Red clay", "clay", None),
+    ("Hardcourt indoor", "indoor_hard", None), ("Hardcourt outdoor", "hard", None),
+])
+@pytest.mark.parametrize("explicit", [True, False])
+def test_proven_clay_hall_reaches_the_forecast(ground, surface, indoor, explicit):
+    event, row = inputs("ATP" if explicit else "ITF Men", source="provider_payload" if explicit else "inferred_atp_standard")
+    event["groundType"], row["surface"] = ground, surface
+    if explicit:
+        event["bestOf"] = 3
+    snapshot, attempts, _, keys = run(event, row)
+    assert keys == {(EDITION, "900:10:20")}
+    assert (attempts[0][1]["surface"], attempts[0][1].get("indoor")) == (surface, indoor)
+    record = snapshot["tournaments"][0]["predictions"]["900:10:20"]
+    assert record["forecast_context"].get("indoor") is indoor
+
+
+def test_clay_hall_in_a_prematch_event_and_in_current_analysis():
+    event, _ = inputs()
+    event["groundType"] = "Red clay indoor"
+    context, _ = bracket._prematch_event_prediction_context(event, EDITION, ["10", "20"], START)
+    assert (context["surface"], context["indoor"]) == ("clay", True)
+    current = bracket._current_analysis_context([], event, EDITION, bracket.observed_match(event)[3], NOW)
+    assert (current["surface"], current["indoor"]) == ("clay", True)

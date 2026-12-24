@@ -1181,7 +1181,7 @@ def _provider_event_id(event: dict[str, Any]) -> str:
 def bracket_fixture_context(event, match, verified_at):
     """Only explicit fixture metadata bound to the bracket participants."""
     from tbt.match_format import explicit_best_of_from_event
-    from tbt.utils import normalize_surface
+    from tbt.utils import clay_hall, event_surface_text, normalize_surface
 
     event_id = _provider_event_id(event)
     if not event_id or event_id != str(match.get("event_id") or ""):
@@ -1215,7 +1215,8 @@ def bracket_fixture_context(event, match, verified_at):
             or best_of not in (3, 5) or scheduled is None):
         return None
     return {"tour": tour, "surface": surface, "best_of": best_of,
-            "scheduled_at": scheduled.isoformat(), "verified_at": verified_at.isoformat()}
+            "scheduled_at": scheduled.isoformat(), "verified_at": verified_at.isoformat(),
+            **clay_hall(surface, event_surface_text(event))}
 
 
 def _status_text(event: dict[str, Any]) -> str:

@@ -11,7 +11,7 @@ from tbt.services.match_status import bracket_fixture_context
 from tbt.services.media_storage import _blob_service, _container, _container_name
 from tbt.match_format import explicit_best_of_from_event, infer_best_of
 from tbt.services.match_status import classify_finished_event, explicit_actual_start, provider_event_schedule
-from tbt.utils import normalize_surface
+from tbt.utils import clay_hall, event_surface_text, normalize_surface
 
 OFFER_FIELDS = (
     "upcoming", "prime_picks", "top_daily_picks", "daily_picks",
@@ -417,6 +417,8 @@ def build_feed(feed, evidence, previous, day, fetch, limit):
             values = {ctx.get(field) for ctx in verified if ctx.get(field) is not None}
             if len(values) == 1:
                 shared[field], = values
+        if verified and all(ctx.get("indoor") is True for ctx in verified):
+            shared.update(clay_hall(shared.get("surface"), True))
         if {"tour", "surface"} <= set(shared):
             for match in matches:
                 if (not match.get("analysis_context")
@@ -832,7 +834,8 @@ def _comparison_context(event):
                                 or tournament.get("groundType") or unique.get("groundType"))
     best_of = explicit_best_of_from_event(event)
     if tour and surface in {"hard", "clay", "grass", "indoor_hard"} and best_of in (3, 5):
-        return {"tour": tour, "surface": surface, "best_of": best_of}
+        return {"tour": tour, "surface": surface, "best_of": best_of,
+                **clay_hall(surface, event_surface_text(event))}
     return None
 
 
@@ -932,7 +935,8 @@ def _normalized_prediction_context(rows, event, edition, pair):
                 or (live_format is not None and live_format != best_of)):
             return None, "conflicting_live_context"
         context = {"tour": tour, "surface": surface, "best_of": best_of,
-                   "source": "normalized_feed_fixture", "best_of_source": source}
+                   "source": "normalized_feed_fixture", "best_of_source": source,
+                   **clay_hall(surface, fixture.get("surface"), fixture.get("indoor"), event_surface_text(event))}
         if contexts and any(context[key] != contexts[0][key] for key in ("tour", "surface", "best_of")):
             return None, "conflicting_feed_context"
         contexts.append(context)
@@ -1014,7 +1018,7 @@ def _prematch_event_prediction_context(event, edition, pair, scheduled):
         "event_id": native_id(event.get("id")), "edition_id": edition,
         "season_id": edition.split(":")[-1], "tournament_logo_id": edition.split(":")[0],
         "player1_id": normalized.player1_id, "player2_id": normalized.player2_id,
-        "tour": normalized.tour, "surface": normalized.surface,
+        "tour": normalized.tour, "surface": normalized.surface, "indoor": normalized.indoor,
         "tournament": normalized.tournament, "competition": normalized.tournament_level,
         "round_name": normalized.round_name, "best_of": normalized.best_of, "best_of_source": source,
     }
@@ -1044,9 +1048,9 @@ def _bound_current_analysis_context(context, match, edition):
             or context.get("source") not in {"normalized_feed_fixture", "normalized_provider_event"}
             or context.get("best_of_source") not in _CURRENT_ANALYSIS_FORMAT_SOURCES):
         return None
-    return {field: deepcopy(context[field]) for field in (
+    return {**{field: deepcopy(context[field]) for field in (
         "event_id", "edition_id", "player_ids", "tour", "surface", "best_of", "best_of_source", "source",
-    )}
+    )}, **clay_hall(context["surface"], context.get("indoor"))}
 
 
 def _current_analysis_context(rows, event, edition, match, checked_at):
@@ -1120,6 +1124,7 @@ def _current_analysis_context(rows, event, edition, match, checked_at):
                 provider_context = {
                     "tour": tour, "surface": normalized.surface, "best_of": normalized.best_of,
                     "source": "normalized_provider_event", "best_of_source": source,
+                    **clay_hall(normalized.surface, normalized.indoor),
                 }
     if context and provider_context and any(context[key] != provider_context[key] for key in ("tour", "surface", "best_of")):
         return None
@@ -1404,7 +1409,7 @@ def _freeze_prediction(candidate, selected, frozen, fixtures=(), *, price_cutoff
     })
     if isinstance(context, dict):
         record["forecast_context"] = {field: deepcopy(context[field]) for field in (
-            "tour", "surface", "best_of", "source", "best_of_source", "inherited",
+            "tour", "surface", "indoor", "best_of", "source", "best_of_source", "inherited",
         ) if field in context}
     if _valid_prediction(record, key, entry["id"]):
         entry["predictions"][key] = record
