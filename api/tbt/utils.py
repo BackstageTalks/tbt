@@ -160,12 +160,18 @@ def parse_datetime(value: Any) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def surface_is_indoor(value: Any) -> bool:
+    """True only when the surface text itself says indoor: "Red clay indoor", "Hard - I", "I.hard"."""
+    text = str(value or "").strip().lower()
+    return "indoor" in text or text.startswith("i.hard") or text.endswith("- i")
+
+
 def normalize_surface(value: Any) -> str:
     text = str(value or "").strip().lower()
-    if any(token in text for token in ("i.hard", "indoor hard", "indoor")):
-        return "indoor_hard"
-    if "clay" in text:
+    if "clay" in text:    # indoor clay is clay; the hall is a separate fact
         return "clay"
+    if surface_is_indoor(text):
+        return "indoor_hard"
     if "grass" in text:
         return "grass"
     if "carpet" in text:
