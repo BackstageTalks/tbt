@@ -1,4 +1,4 @@
-"""TT offer and results: portraits, and missing_foto_m/_w when there is none or it fails."""
+"""TT offer and results: portraits, and missing_foto_m_tt/_w_tt when there is none or it fails."""
 import os
 from pathlib import Path
 from urllib.parse import urlparse
@@ -51,7 +51,7 @@ def main():
                     league = row.locator(".hub-tournament-copy b").inner_text()
                     seen[name,league] = host.evaluate("""h=>{const p=h.querySelector('[data-player-photo]'),f=h.querySelector('[data-player-fallback]');
                       return [p&&!p.hidden&&p.naturalWidth>0?p.getAttribute('src').split('/').pop().split('.')[0]:null,
-                              f&&!f.hidden&&f.naturalWidth>0?f.getAttribute('src').match(/missing_foto_(.)/)[1]:null];}""")
+                              f&&!f.hidden&&f.naturalWidth>0?f.getAttribute('src').match(/missing_foto_(.)_tt/)?.[1]??'tennis':null];}""")
                 for name,league,photo,fallback in CASES:
                     got = seen.get((name,"TT Cup" if league else "TT Elite Series"))
                     if got is not None or route=="tt":
