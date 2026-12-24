@@ -204,3 +204,50 @@ def test_sg_readback_distinguishes_unavailable_and_zero(monkeypatch, capsys):
     monkeypatch.setattr(health, "read_blob", lambda url: ({}, "etag"))
     assert health.shadow_findings(now)
     assert '"sets": 0, "games": 0' in capsys.readouterr().out
+
+
+def _sg_log(candidates, freeze=None, failure=None):
+    rows = ["BLINQ_SG_SELECTION " + json.dumps({"candidates": candidates})]
+    if failure:
+        rows.append(json.dumps({"BLINQ_SG_HANDOFF": {"phase": "candidate", "reason": failure},
+                                "warning": "point_model_shadow_failed"}))
+    if freeze:
+        rows.append("BLINQ_SG_FREEZE " + json.dumps({"sets": freeze, "games": {"offered": 0}}))
+    return "\n".join(f"pipeline\tstep\t2026-12-20T09:00:00.0Z {row}" for row in rows)
+
+
+def test_sg_alarm_only_when_candidates_were_lost():
+    def check(*logs, stored=0):
+        return health.sg_capture_findings(logs, {"sets": stored, "games": 0}, "2026-12-20")
+    some, none = {"sets": 3, "games": 0}, {"sets": 0, "games": 0}
+    assert not check(_sg_log(none))  # only ITF, or nothing on the board
+    assert not check(_sg_log(none, failure="MissingCandidatePredictions"))
+    assert not check(_sg_log(some, {"offered": 3, "unpriced": 3}))  # nobody listed a price
+    assert not check(_sg_log(some, {"offered": 3, "unpriced": 1, "started": 2}))
+    assert not check(_sg_log(some, {"offered": 3, "contract_rejected": 2, "prepared": 1}), stored=1)
+    rejected, = check(_sg_log(some, {"offered": 3, "unpriced": 1, "contract_rejected": 2}))
+    assert "SETY" in rejected and "kandidátov 3" in rejected
+    lost, = check(_sg_log(some, {"offered": 2, "prepared": 2}))  # prepared, but storage kept nothing
+    assert "uložených 0" in lost
+    failed, = check(_sg_log(some, failure="MissingCandidatePredictions"))
+    assert "MissingCandidatePredictions" in failed
+    assert "nespustilo" in next(iter(check(_sg_log(some))))
+    late = _sg_log(some) + '\npipeline\tstep\t2026-12-20T14:00:00.0Z {"BLINQ_SG_HANDOFF": {"phase": "daytime", "reason": "outside_window"}}'
+    assert not check(_sg_log(none), late)
+    assert check("") == {"SG meranie 2026-12-20: chýbajú počty výberu"}
+
+
+def test_sg_alarm_reads_the_last_completed_day(monkeypatch):
+    from datetime import datetime
+    now = datetime.fromisoformat("2026-12-21T06:00:00+00:00")
+    cards = {"x": {"frozen_at": "2026-12-20T11:00:00Z", "scheduled_at": "2026-12-20T14:00:00Z"}}
+    monkeypatch.setattr(health, "_url", lambda kind: "private")
+    monkeypatch.setattr(health, "read_blob", lambda url: (cards, "etag"))
+    days = []
+    def logs(day):
+        days.append(day)
+        yield _sg_log({"sets": 1, "games": 0}, failure="MissingCandidatePredictions")
+    assert len(health.shadow_findings(now, logs)) == 1 and days == ["2026-12-20"]
+    def broken(day):
+        raise OSError
+    assert health.shadow_findings(now, broken) == {"SG meranie 2026-12-20: nedostupné podklady"}
