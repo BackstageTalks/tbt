@@ -128,3 +128,14 @@ def test_a_list_must_hold_every_removed_element():
     block = lambda *quotes: {"_tbt_tennisapi_markets": {"quotes": list(quotes)}}
     assert ctx.guard(rows, _frame(block(first, second), block(first)))[1] == {"left_other_context": 1}
     assert ctx.guard(rows, _frame(block(first), block(first, second)))[0] == rows
+
+
+def test_surface_and_status_must_be_held_by_the_kept_row():
+    rows = [{"remove_id": "hist-js:1", "keep_id": "n1"}]
+    left = lambda **columns: next(iter(ctx.guard(rows, _frame().assign(**columns))[1]), None)
+    for surfaces, reason in ((("hard", "indoor_hard"), None), (("Clay", "clay"), None), ((None, "clay"), None),
+                             (("hard", "unknown"), "left_surface"), (("hard", None), "left_surface"),
+                             (("hard", "clay"), "left_surface"), (("carpet", "indoor_hard"), "left_surface")):
+        assert left(surface=list(surfaces)) == reason
+    assert left(status=["completed", "finished"]) is None
+    assert left(status=["retired", "finished"]) == left(status=["completed", "cancelled"]) == "left_status"

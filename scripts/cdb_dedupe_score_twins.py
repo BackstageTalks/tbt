@@ -19,7 +19,9 @@ from tbt.data.player_identity import normalize_player_name
 
 POLICY = "hist_js_score_proven_duplicate_removal_v1"
 EXTRA_COLS = ["tour", "player1_name", "player2_name", "round_name", "tournament", "tournament_level"]
-EVENT_MATCHES = 3  # matches that must link the same two tournament records
+EVENT_MATCHES = 3  # matches that must link the same two tournament IDs
+EDITION_DAYS = 14  # a longer span of one ID means several editions
+ROUND_DAYS = 3
 MAX_DAYS = 14
 # One week apart, the same pair can meet again in the same town at the next event.
 WEEK_DAYS = 6
@@ -129,18 +131,46 @@ def unproven(old, new, old_stats, new_stats):
 
 
 def witnessed(rows, frame):
-    """Pairs whose event is proven by at least two other matches that link the same two tournament records.
+    """Pairs whose two tournament IDs are proven to be one edition; every other pair stays.
 
-    The legacy source dates every match with the start of its event, so name and date identify one edition.
+    Both IDs must cover a single edition in this partition, belong to each other only, and be linked by at least
+    three matches. Matches of one round must also be close in time.
     """
-    ids = {r[k] for r in rows for k in ("remove_id", "keep_id")}
-    by_id = {str(r.match_id): r for r in frame[frame["match_id"].astype(str).isin(ids)].itertuples(index=False)}
-    def event(row):
-        old, new = by_id[row["remove_id"]], by_id[row["keep_id"]]
-        return str(old.tour).lower(), str(old.tournament), pd.Timestamp(old.scheduled_at), str(new.tournament)
-    size = Counter(map(event, rows))
-    kept = [r for r in rows if size[event(r)] >= EVENT_MATCHES]
-    return kept, {"left_event_unwitnessed": len(rows) - len(kept)} if len(kept) < len(rows) else {}
+    if not rows:
+        return [], {}
+    def key(tour, value):
+        text = "" if value is None or pd.isna(value) else str(value).strip()
+        return (str(tour).lower(), text) if text else None
+    ids = frame["match_id"].astype(str)
+    wanted = {r[k] for r in rows for k in ("remove_id", "keep_id")}
+    by_id, first, last = {}, {}, {}
+    for mid, tour, event, at, name in zip(ids, frame["tour"], frame["tournament_id"],
+                                          pd.to_datetime(frame["scheduled_at"], utc=True), frame["round_name"]):
+        if edition := key(tour, event):
+            side = mid.startswith("hist-js"), edition
+            first[side], last[side] = min(first.get(side, at), at), max(last.get(side, at), at)
+        if mid in wanted:
+            by_id[mid] = edition, at, round_key(name)
+    links, partners = defaultdict(list), defaultdict(set)
+    for row in rows:
+        old, new = by_id[row["remove_id"]][0], by_id[row["keep_id"]][0]
+        if old and new:
+            links[old, new].append(row)
+            partners[True, old].add(new)
+            partners[False, new].add(old)
+    good = set()
+    for (old, new), group in links.items():
+        sides = (True, old), (False, new)
+        rounds = defaultdict(list)
+        for row in group:
+            _, at, name = by_id[row["keep_id"]]
+            rounds[name].append(at)
+        if (len(group) >= EVENT_MATCHES and all(len(partners[s]) == 1 for s in sides)
+                and all(last[s] - first[s] <= pd.Timedelta(days=EDITION_DAYS) for s in sides)
+                and all(max(v) - min(v) <= pd.Timedelta(days=ROUND_DAYS) for v in rounds.values())):
+            good |= {row["remove_id"] for row in group}
+    kept = [r for r in rows if r["remove_id"] in good]
+    return kept, {"left_event_unproven": len(rows) - len(kept)} if len(kept) < len(rows) else {}
 
 
 def plan_year(frame, year, *, skip=(), parse, swap, valid):

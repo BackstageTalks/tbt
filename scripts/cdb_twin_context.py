@@ -56,6 +56,11 @@ def partial_block(old, new, turned):
     return next((k for k in (*MARKETS, ENVIRONMENT) if a.get(k) and b.get(k) and leaves_missing(a[k], b[k])), None)
 
 
+def _surface(row):
+    text = str(getattr(row, "surface", None) or "").strip().lower()
+    return "" if text in ("unknown", "nan", "none") else text.removeprefix("indoor_")
+
+
 def loss(old, new, turned):
     """What would leave the CDB for good with the removed row, or None. Later rank claims are left out on purpose."""
     if key := partial_block(old, new, turned):
@@ -64,6 +69,10 @@ def loss(old, new, turned):
     known = {*MARKETS, ENVIRONMENT, PROVENANCE}
     if any(k.startswith("_tbt_") and k not in known and leaves_missing(v, b.get(k)) for k, v in a.items()):
         return "other_context"
+    if _surface(old) and _surface(old) != _surface(new):
+        return "surface"    # unknown on the kept row, or the sources disagree
+    if str(getattr(old, "status", "completed")) != "completed" or str(getattr(new, "status", "finished")) != "finished":
+        return "status"
     formats = [_rank(getattr(x, "best_of", None)) for x in (old, new)]
     if formats[0] is not None and formats[0] != formats[1] and (formats[1] is not None or formats[0] != 3):
         return "best_of"    # a missing format means three sets to the model

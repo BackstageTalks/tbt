@@ -113,14 +113,29 @@ def test_the_first_rule_needs_the_same_proof():
     assert left(_row("n1", **odd), _row("hist-js:a", **{**old, **odd})) == ([], {"first_rule_winner_unproven": 1})
 
 
-def test_an_event_needs_two_other_matches_as_witnesses():
-    def rows(n, event="Antalya, Singles Main, M-ITF"):
-        pairs = [(_row(f"n{i}", p1=f"{i}1", p2=f"{i}2", event=event, days=2),
-                  _row(f"hist-js:{i}", p1=f"{i}1", p2=f"{i}2", event="M15 Antalya")) for i in range(n)]
-        return [dict(remove_id=b["match_id"], keep_id=a["match_id"]) for a, b in pairs], [r for p in pairs for r in p]
-    three, frame = rows(3)
-    assert twins.witnessed(three, pd.DataFrame(frame)) == (three, {})
-    assert twins.witnessed(three[:2], pd.DataFrame(frame)) == ([], {"left_event_unwitnessed": 2})
-    frame[0]["tournament"] = "Antalya, Singles Main 2, M-ITF"
-    assert twins.witnessed(three, pd.DataFrame(frame)) == ([], {"left_event_unwitnessed": 3})
-    assert twins.witnessed([], pd.DataFrame(frame)) == ([], {})
+def test_an_edition_needs_exclusive_ids_and_three_matches():
+    def rows(n, native="161143", legacy="2025-560"):
+        frame = []
+        for i in range(n):
+            players = dict(p1=f"{i}1", p2=f"{i}2")
+            frame += [{**_row(f"n{i}", **players, days=i % 2), "tournament_id": native},
+                      {**_row(f"hist-js:{i}", **players, days=-1), "tournament_id": legacy}]
+        return [dict(remove_id=f"hist-js:{i}", keep_id=f"n{i}") for i in range(n)], frame
+    def left(pairs, frame):
+        kept, counts = twins.witnessed(pairs, pd.DataFrame(frame))
+        assert len(kept) + counts.get("left_event_unproven", 0) == len(pairs)
+        return len(kept)
+    four, frame = rows(4)
+    def change(row, **values):
+        return [{**r, **values} if i == row else r for i, r in enumerate(frame)]
+    assert left(four, frame) == 4 and left(four[:2], frame) == 0 and left([], frame) == 0
+    # The third match of the round is six days later: another edition under a reused ID.
+    assert left(four, change(4, scheduled_at=T + pd.Timedelta(days=6))) == 0
+    # One match belongs to another native or legacy tournament.
+    assert left(four, change(4, tournament_id="161144")) == 0 and left(four, change(5, tournament_id="2025-561")) == 0
+    for missing in (None, float("nan"), " "):
+        assert left(four, change(4, tournament_id=missing)) == 3
+    # The ID is used again weeks later, by a match outside the plan.
+    for mid in ("n9", "hist-js:9"):
+        event = "161143" if mid == "n9" else "2025-560"
+        assert left(four, frame + [{**_row(mid, days=40), "tournament_id": event}]) == 0
