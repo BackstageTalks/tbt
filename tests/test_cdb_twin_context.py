@@ -117,3 +117,14 @@ def test_ranks_formats_and_unknown_blocks_are_not_lost():
     assert reason(_frame({"_tbt_new": {"x": 0}}, {"_tbt_new": {"x": 1}})) is None
     for formats in ((5, 3), (3, 5)):
         assert reason(_frame().assign(best_of=pd.Series(formats, dtype=float))) == "left_best_of"
+
+
+def test_a_list_must_hold_every_removed_element():
+    first, second = {"odds": 1.5}, {"odds": 1.6}
+    assert ctx.leaves_missing([first, second], [first]) and ctx.leaves_missing([first, first], [first])
+    assert ctx.leaves_missing([first], [second]) and ctx.leaves_missing([first], None)
+    assert not ctx.leaves_missing([first], [second, first]) and not ctx.leaves_missing([], None)
+    rows = [{"remove_id": "hist-js:1", "keep_id": "n1"}]
+    block = lambda *quotes: {"_tbt_tennisapi_markets": {"quotes": list(quotes)}}
+    assert ctx.guard(rows, _frame(block(first, second), block(first)))[1] == {"left_other_context": 1}
+    assert ctx.guard(rows, _frame(block(first), block(first, second)))[0] == rows

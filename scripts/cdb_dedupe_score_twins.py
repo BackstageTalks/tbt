@@ -19,6 +19,7 @@ from tbt.data.player_identity import normalize_player_name
 
 POLICY = "hist_js_score_proven_duplicate_removal_v1"
 EXTRA_COLS = ["tour", "player1_name", "player2_name", "round_name", "tournament", "tournament_level"]
+EVENT_MATCHES = 3  # matches that must link the same two tournament records
 MAX_DAYS = 14
 # One week apart, the same pair can meet again in the same town at the next event.
 WEEK_DAYS = 6
@@ -71,10 +72,12 @@ def edition_differs(old, new):
     A number that only one name carries leaves the edition open, so it counts as a difference. A missing prize
     level does not: one source writes "M15 Antalya", the other "Antalya, Singles Main, M-ITF".
     """
-    names = [str(row.tournament or "").split(",")[0] for row in (old, new)]
-    levels, numbers = ([set(re.findall(mark, name, re.I)) for name in names]
-                       for mark in (r"\b[MW](\d{2,3})\b", r"\b\d{1,2}\b"))
-    return all(levels) and levels[0] != levels[1] or numbers[0] != numbers[1]
+    names = [str(row.tournament or "") for row in (old, new)]
+    levels = [set(re.findall(r"\b[MW](\d{2,3})\b", name, re.I)) for name in names]
+    # Behind the comma stand draws and dates as well, so only a named edition counts there.
+    numbers = [set(re.findall(r"\b\d{1,2}\b", name.split(",")[0]))
+               | set(re.findall(r"\bedition\s*(\d{1,2})\b", name, re.I)) for name in names]
+    return bool(all(levels) and levels[0] != levels[1] or numbers[0] != numbers[1])
 
 
 def _name(value):
@@ -123,6 +126,21 @@ def unproven(old, new, old_stats, new_stats):
         return "sets_unproven"
     games = [[s.get(f"p{p}_games_won") for p in (1, 2)] for s in (old_stats, new_stats)]
     return "sets_differ" if scores[0] != scores[1] or games[0] != games[1] else None
+
+
+def witnessed(rows, frame):
+    """Pairs whose event is proven by at least two other matches that link the same two tournament records.
+
+    The legacy source dates every match with the start of its event, so name and date identify one edition.
+    """
+    ids = {r[k] for r in rows for k in ("remove_id", "keep_id")}
+    by_id = {str(r.match_id): r for r in frame[frame["match_id"].astype(str).isin(ids)].itertuples(index=False)}
+    def event(row):
+        old, new = by_id[row["remove_id"]], by_id[row["keep_id"]]
+        return str(old.tour).lower(), str(old.tournament), pd.Timestamp(old.scheduled_at), str(new.tournament)
+    size = Counter(map(event, rows))
+    kept = [r for r in rows if size[event(r)] >= EVENT_MATCHES]
+    return kept, {"left_event_unwitnessed": len(rows) - len(kept)} if len(kept) < len(rows) else {}
 
 
 def plan_year(frame, year, *, skip=(), parse, swap, valid):

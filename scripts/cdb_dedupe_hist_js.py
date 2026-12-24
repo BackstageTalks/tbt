@@ -119,7 +119,11 @@ def proven(rows, frame):
         elif legacy.count(key[row["remove_id"]]) != 1:
             reason = "ambiguous"
         else:
-            reason = twins.unproven(old, new, stats[0] if same else _swap(stats[0]), stats[1])
+            moved = stats[0] if same else _swap(stats[0])
+            reason = twins.unproven(old, new, moved, stats[1])
+            if not reason and any(v is not None and stats[1].get(k) is None and k not in row["stat_additions"]
+                                  for k, v in moved.items()):
+                reason = "stat_lost"
         if reason:
             counts["first_rule_" + reason] = counts.get("first_rule_" + reason, 0) + 1
         else:
@@ -140,8 +144,9 @@ def stage(directory):
                 parse=_stats, swap=_swap, valid=_valid)
             rows = rows + more
             c.update(extra)
-        rows, left = context.guard(rows, frame)
-        c.update(left)
+        for keep in (twins.witnessed, context.guard):
+            rows, left = keep(rows, frame)
+            c.update(left)
         c.update(context.enrich(rows, frame, parse=_stats, swap=_swap))
         out.extend(rows)
         for k, v in c.items():

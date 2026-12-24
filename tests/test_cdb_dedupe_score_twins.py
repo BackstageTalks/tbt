@@ -88,7 +88,9 @@ def test_equal_totals_with_other_sets_are_another_match():
 @pytest.mark.parametrize("legacy,native,ok", [
     ("M25 Antalya 1", "ITF M25 Antalya 2 Men", False), ("M15 Antalya", "ITF M25 Antalya Men", False),
     ("M25 Antalya", "ITF M25 Antalya 2 Men", False), ("m15 Antalya 1", "ITF M25 Antalya 1 Men", False),
-    ("M25 Antalya", "Antalya, Singles Main, M-ITF", True), ("M25 Antalya 2", "ITF M25 Antalya 2 Men", True)])
+    ("M25 Antalya", "Antalya, Singles Main, M-ITF", True),
+    ("M15 Antalya", "Antalya, M25, Singles Main, M-ITF", False),
+    ("M25 Antalya, edition 1", "M25 Antalya, edition 2", False), ("M25 Antalya 2", "ITF M25 Antalya 2 Men", True)])
 def test_another_edition_or_prize_level_is_another_event(legacy, native, ok):
     rows = _plan(_row("n1", event=native), _row("hist-js:a", **{**LEGACY, "event": legacy, "days": -5}))
     assert bool(rows) is ok
@@ -104,8 +106,21 @@ def test_the_first_rule_needs_the_same_proof():
     kept, counts = left(_row("n1"), _row("hist-js:a", **old))
     assert len(kept) == 1 and counts == {}
     for change, reason in (({"event": "M25 Antalya"}, "event_unproven"), ({"g": (14, 11)}, "sets_differ"),
-                           ({"sets": ()}, "sets_unproven")):
+                           ({"sets": ()}, "sets_unproven"), ({"p1_first_set_won": 1}, "stat_lost")):
         assert left(_row("n1"), _row("hist-js:a", **{**old, **change})) == ([], {"first_rule_" + reason: 1})
     assert left(_row("n1"), _row("hist-js:a", **old), _row("hist-js:b", **old)) == ([], {"first_rule_ambiguous": 1})
     odd = {"p1": "7", "p2": "8", "winner": "9"}
     assert left(_row("n1", **odd), _row("hist-js:a", **{**old, **odd})) == ([], {"first_rule_winner_unproven": 1})
+
+
+def test_an_event_needs_two_other_matches_as_witnesses():
+    def rows(n, event="Antalya, Singles Main, M-ITF"):
+        pairs = [(_row(f"n{i}", p1=f"{i}1", p2=f"{i}2", event=event, days=2),
+                  _row(f"hist-js:{i}", p1=f"{i}1", p2=f"{i}2", event="M15 Antalya")) for i in range(n)]
+        return [dict(remove_id=b["match_id"], keep_id=a["match_id"]) for a, b in pairs], [r for p in pairs for r in p]
+    three, frame = rows(3)
+    assert twins.witnessed(three, pd.DataFrame(frame)) == (three, {})
+    assert twins.witnessed(three[:2], pd.DataFrame(frame)) == ([], {"left_event_unwitnessed": 2})
+    frame[0]["tournament"] = "Antalya, Singles Main 2, M-ITF"
+    assert twins.witnessed(three, pd.DataFrame(frame)) == ([], {"left_event_unwitnessed": 3})
+    assert twins.witnessed([], pd.DataFrame(frame)) == ([], {})

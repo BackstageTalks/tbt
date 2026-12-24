@@ -39,6 +39,13 @@ def leaves_missing(old, new):
     """Whether the old block holds a value the new one lacks. False and 0 are values."""
     if isinstance(old, dict):
         return any(leaves_missing(v, new.get(k) if isinstance(new, dict) else None) for k, v in old.items())
+    if isinstance(old, list):    # an element that differs is an element the new list lacks
+        rest = list(new) if isinstance(new, list) else []
+        for item in old:
+            if item not in rest:
+                return True
+            rest.remove(item)
+        return False
     return _holds(old) and not _holds(new)
 
 
