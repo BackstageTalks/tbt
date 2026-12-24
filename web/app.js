@@ -3709,11 +3709,11 @@
   let ttFilters={category:'',window:'today',dateFrom:'',dateTo:'',membership:''};
   function ttVisible(){return ttSelected&&state.route==='predictions';}
   function ttResultsVisible(){return ttResultsOn&&state.route==='results';}
-  // TT has its own markets in the home layout. TOP holds priced picks, winner the surest predictions at any price.
+  // TT has its own markets in the home layout. TOP holds picks with odds from 1.50, LOCKS (id winner) the surest predictions at any price.
   // The other markets stay hidden on the web until TTBT publishes them: add their id to TT_READY then. Admin → Stolný tenis sets names, cards and levels
   // in dashboard.tt_hub; the API enforces the same rule: 'all', 'locked', 'hidden' or a row count.
   const TT_READY=['daily','winner'];
-  function ttMarkets(){return {daily:'TOP',winner:lcopy('WINNER','VÍŤAZ','VÍTĚZ'),sets:lcopy('SETS','SETY','SETY'),points:lcopy('POINTS','BODY','BODY'),first_points:lcopy('POINTS SET 1','BODY 1. SET','BODY 1. SET'),handicap:'HANDICAP',first_handicap:lcopy('HANDICAP SET 1','HANDICAP 1. SET','HANDICAP 1. SET')};}
+  function ttMarkets(){return {daily:'TOP',winner:'LOCKS',sets:lcopy('SETS','SETY','SETY'),points:lcopy('POINTS','BODY','BODY'),first_points:lcopy('POINTS SET 1','BODY 1. SET','BODY 1. SET'),handicap:'HANDICAP',first_handicap:lcopy('HANDICAP SET 1','HANDICAP 1. SET','HANDICAP 1. SET')};}
   function ttCards(){return [...Object.keys(ttMarkets()),'results'];}
   function ttCard(id){return state.ui?.dashboard?.tt_hub?.tabs?.[id]||{};}
   function ttCardName(id){return ttMarkets()[id]||lcopy('Results','Výsledky','Výsledky');}
@@ -3898,6 +3898,10 @@
     const bets=items.map(p=>({p,...ttOutcome(p)})).filter(x=>['win','loss'].includes(x.kind)),n=bets.length,wins=bets.filter(x=>x.kind==='win').length,profit=bets.reduce((a,x)=>a+x.profit,0);
     return {n,wins,profit,hit:n?wins/n:null,roi:n?profit/n:null,avg:n?bets.reduce((a,x)=>a+x.p.price,0)/n:null};
   }
+  // Settled against published while something is still open, as on the tennis results.
+  function resultsSample(n,closed,issued){
+    return [publicText('Sample'),closed<issued?n+'/'+issued:String(n),closed<issued?lcopy('settled from '+issued+' published picks','vyhodnotené z '+issued+' vydaných tipov','vyhodnocené z '+issued+' vydaných tipů'):lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')];
+  }
   function ttItems(){return TT_READY.includes(ttView)?ttOffer(ttView).items:[];}
   // A match that is both a pick and a winner prediction counts once. The server counts locked rows too.
   function ttToday(){
@@ -3909,9 +3913,9 @@
   function ttEmptyText(){
     const hour=Number(new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:'Europe/Bratislava'}).format(new Date()));
     if(hour>=6&&hour<10)return lcopy('The first TT predictions arrive at 10:00.','Prvé TT predikcie pribudnú o 10:00.','První TT predikce přibudou v 10:00.');
-    if(ttView==='winner')return lcopy('No winner predictions today yet.','Dnes zatiaľ nemáme predikcie víťaza.','Dnes zatím nemáme predikce vítěze.');
+    if(ttView==='winner')return lcopy('No LOCKS predictions today yet.','Dnes zatiaľ nemáme predikcie LOCKS.','Dnes zatím nemáme predikce LOCKS.');
     const more=ttVisibleCards().includes('winner')&&ttOffer('winner').items.length?' '+lcopy('See the card ','Pozri kartu ','Podívej se na kartu ')+ttCardLabel('winner')+'.':'';
-    return lcopy('No TT pick with odds from 1.40 today yet.','Dnes zatiaľ nemáme TT tip s kurzom od 1,40.','Dnes zatím nemáme TT tip s kurzem od 1,40.')+more;
+    return lcopy('No TT pick with odds from 1.50 today yet.','Dnes zatiaľ nemáme TT tip s kurzom od 1,50.','Dnes zatím nemáme TT tip s kurzem od 1,50.')+more;
   }
   async function loadTT(){
     if(ttPending||Date.now()<ttUntil)return;
@@ -3989,12 +3993,14 @@
     if(!options.some(([v])=>v===f.window))Object.assign(f,{window:options.at(-1)[0]==='custom'?'30':options.at(-1)[0],dateFrom:'',dateTo:''});
     f.membership=selectedResultsMembership(f);
     const markets=ttVisibleCards(),memberships=resultsMembershipOptions();
-    // Picks and predictions are never summed together. Unless chosen, a period without picks opens on the predictions.
-    const chosen=markets.includes(f.category)?f.category:'',category=chosen||(!ttPeriod(f.window,f.dateFrom,f.dateTo).length&&markets.includes('winner')&&ttPeriod(f.window,f.dateFrom,f.dateTo,'winner').length?'winner':markets[0]||'daily'),winner=category==='winner';
+    // Results list settled matches only, like tennis. Open ones stay in the offer and only count in the sample.
+    const closed=p=>ttOutcome(p).kind!=='pending',settledIn=id=>ttPeriod(f.window,f.dateFrom,f.dateTo,id).some(closed);
+    // Picks and predictions are never summed together. Unless chosen, a period without settled picks opens on the predictions.
+    const chosen=markets.includes(f.category)?f.category:'',category=chosen||(!settledIn('daily')&&markets.includes('winner')&&settledIn('winner')?'winner':markets[0]||'daily'),winner=category==='winner';
     // Rows a level sees under its current TOP rule: the first ranks of each day.
     const rule=f.membership?ttRule(category,f.membership):'all',limit=rule==='all'?Infinity:Number(rule)||0;
-    const rows=ttPeriod(f.window,f.dateFrom,f.dateTo,category).filter(p=>p.rank<=limit);
-    const m=ttSummary(rows),pending=rows.filter(p=>ttOutcome(p).kind==='pending').length,voids=rows.length-m.n-pending;
+    const issued=ttPeriod(f.window,f.dateFrom,f.dateTo,category).filter(p=>p.rank<=limit),rows=issued.filter(closed);
+    const m=ttSummary(rows),voids=rows.length-m.n;
     const option=(v,l,on)=>`<option value="${escapeHtml(v)}"${v===on?' selected':''}>${escapeHtml(l)}</option>`;
     const field=(label,id,body)=>`<label class="results-filter-field${id==='ttMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
     const periodLabel=options.find(([v])=>v===f.window)[1];
@@ -4009,8 +4015,8 @@
       ...(winner?[]:[[publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')],
       ['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled pick','1u na každý vyhodnotený tip','1u na každý vyhodnocený tip')],
       [publicText('Units'),m.n?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')]]),
-      [publicText('Sample'),String(m.n),pending?lcopy('pending','čaká na výsledok','čeká na výsledek')+' · '+pending:lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')]]);
-    if(!rows.length)return filters+cards+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No TT picks in this period.','V tomto období nie sú TT tipy.','V tomto období nejsou TT tipy.'))+'</div></div>';
+      resultsSample(m.n,rows.length,issued.length)]);
+    if(!rows.length)return filters+cards+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No settled TT picks in this period.','V tomto období nie sú vyhodnotené TT tipy.','V tomto období nejsou vyhodnocené TT tipy.'))+'</div></div>';
     const pages=Math.ceil(rows.length/50);ttResultsPage=Math.max(0,Math.min(ttResultsPage,pages-1));
     const start=ttResultsPage*50,shown=rows.slice(start,start+50);
     const head='<tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th>BlinQ %</th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr>';
@@ -4223,8 +4229,9 @@
     const cards=hbVisibleCards(),memberships=resultsMembershipOptions(),category=cards.includes(f.category)?f.category:cards[0]||'daily';
     const played=new Set((hbResultsCache.cards?.[category]||[]).map(p=>p.league)),leagues=[...[...HB_LEAGUES.keys()].filter(id=>played.has(id)),...[...played].filter(id=>!HB_LEAGUES.has(id))],league=leagues.includes(f.league)?f.league:'';
     const rule=f.membership?hbRule(category,f.membership):'all',limit=rule==='all'?Infinity:Number(rule)||0;
-    const rows=hbPeriod(f.window,f.dateFrom,f.dateTo,category).filter(p=>p.rank<=limit&&(!league||p.league===league));
-    const m=hbSummary(rows),pending=rows.filter(p=>hbOutcome(p).kind==='pending').length,voids=rows.length-m.n-pending,settled=lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy');
+    // Settled matches only, like tennis and TT.
+    const issued=hbPeriod(f.window,f.dateFrom,f.dateTo,category).filter(p=>p.rank<=limit&&(!league||p.league===league)),rows=issued.filter(p=>hbOutcome(p).kind!=='pending');
+    const m=hbSummary(rows),voids=rows.length-m.n,settled=lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy');
     const option=(v,l,on)=>`<option value="${escapeHtml(v)}"${v===on?' selected':''}>${escapeHtml(l)}</option>`;
     const field=(label,id,body)=>`<label class="results-filter-field${id==='hbMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
     const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',hbCardLabel(category),options.find(([v])=>v===f.window)[1]].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
@@ -4237,8 +4244,8 @@
       [publicText('Hit rate'),m.n?pct(m.hit):'—',settled],
       [publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',settled],['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled pick','1u na každý vyhodnotený tip','1u na každý vyhodnocený tip')],
         [publicText('Units'),m.n?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
-      [publicText('Sample'),String(m.n),pending?lcopy('pending','čaká na výsledok','čeká na výsledek')+' · '+pending:settled]]);
-    if(!rows.length)return filters+metrics+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No handball predictions in this period.','V tomto období nie sú predikcie z hádzanej.','V tomto období nejsou predikce z házené.'))+'</div></div>';
+      resultsSample(m.n,rows.length,issued.length)]);
+    if(!rows.length)return filters+metrics+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No settled handball predictions in this period.','V tomto období nie sú vyhodnotené predikcie z hádzanej.','V tomto období nejsou vyhodnocené predikce z házené.'))+'</div></div>';
     const pages=Math.ceil(rows.length/50);hbResultsPage=Math.max(0,Math.min(hbResultsPage,pages-1));
     const start=hbResultsPage*50,shown=rows.slice(start,start+50);
     const head='<tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th>BlinQ %</th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr>';
@@ -6461,7 +6468,7 @@
         return `<div class="admin-panel-item${hidden.includes(id)?' is-off':''}" data-admin-panel-item="${id}"><div class="admin-panel-move"><button type="button" ${data('left',id)} aria-label="${escapeHtml(label)}: posunúť doľava" ${i?'':'disabled'}>←</button><strong>${escapeHtml(label)}</strong><button type="button" ${data('right',id)} aria-label="${escapeHtml(label)}: posunúť doprava" ${i<order.length-1?'':'disabled'}>→</button></div>
           <label class="admin-switch-compact"><input type="checkbox" ${data('show',id)} ${hidden.includes(id)?'':'checked'} ${fixed?'disabled':''}><span>Zobraziť</span></label>
           <label class="admin-switch-compact"><input type="checkbox" ${data('lock',id)} ${locked.includes(id)?'checked':''} ${fixed?'disabled':''}><span>Zamknúť</span></label></div>`;}).join('')}</div>`;}).join('');
-    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL</small><h2>Ikony podľa levelu</h2><p>Pre každý level nastav ikony na mobile a ich poradie zľava doprava. Nastavenie platí, kým si ho používateľ sám nezmení. Zamknutú ikonu zmeniť nemôže. Upgrade je pre expirované konto a Bronze vždy zobrazený. Na PC sú vždy všetky ikony. Zmeny sú live až po Publikovať.</p></div></div>
+    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL</small><h2>Ikony podľa levelu</h2><p>Pre každý level nastav ikony na mobile a ich poradie zľava doprava. Nastavenie platí, kým si ho používateľ sám nezmení. Zamknutú ikonu zmeniť nemôže. Upgrade je pre expirované konto a Bronze vždy zobrazený. Na PC sú vždy všetky ikony. Tenis a Výsledky sú na mobile v spodnej lište, Porovnávač v menu Viac. Ikonu skupín vidí iba ich člen. Zmeny sú live až po Publikovať.</p></div></div>
       <div class="admin-level-focus-card"><div><small>NÁHĽAD A NASTAVENIE PRE</small><strong>${escapeHtml(adminTierLabel(selected))}</strong><span>Takto uvidí horný panel na mobile tento level.</span></div>${adminLevelChips(selected,'admin-plan-chip',true)}</div>
       ${adminPanelPreview(selected)}<div class="admin-tt-list">${rows}</div></section>`;
   }

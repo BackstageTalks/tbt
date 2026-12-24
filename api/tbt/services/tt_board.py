@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from math import isfinite
 from zoneinfo import ZoneInfo
 import json
+import zlib
 
 TZ = ZoneInfo("Europe/Bratislava")
 ISSUER = "https://token.actions.githubusercontent.com"
@@ -11,12 +12,14 @@ BOOKS = ("Niké SK","Fortuna SK","Tipsport SK","Tipsport")
 MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filters
 
 
-MAX_WINNERS = 10  # winner predictions a day
+MAX_WINNERS = 10+MAX_DAILY  # LOCKS a day: the ten surest and every pick below the TOP odds; a safety bound
 CARDS = ("daily","winner","sets","points","first_points","handicap","first_handicap","results")
 PLANS = ("rookie","pro","elite","legend","goat")
 KPI_DAYS = ("3","7","14","30","180","365","all")
 KPI_METRICS = ("today_picks","success","avg_odds","roi","units")
 KEEP_DAYS = 366
+MAX_BODY = 28_000_000  # as received; Azure Static Web Apps accepts 30 MB
+MAX_BOARD = 80_000_000  # unpacked; the largest board that validate() accepts is about 66 MB, 15 MB packed (test)
 DAY_START = 6  # the offer and results count betting days, 06:00 to 06:00 Bratislava
 
 
@@ -121,6 +124,29 @@ def limited_winners(board,rule):
     """The same cut for today's winner predictions, which travel next to the offer."""
     cut = limited({"items":board.get("winners") or []},rule)
     return {**board,"winners":cut["items"],"winners_locked":cut.get("locked",0)}
+
+
+def read_body(body):
+    """The published board, plain or gzip. The unpacked size is bounded while reading."""
+    if len(body)>MAX_BODY:
+        raise ValueError("too large")
+    if body[:2]==b"\x1f\x8b":
+        stream = zlib.decompressobj(31)
+        body = stream.decompress(body,MAX_BOARD)
+        if not stream.eof or stream.unused_data:
+            raise ValueError("too large or damaged")
+    return json.loads(body)
+
+
+def member_offer(board,rules):
+    """Today's cards of one member. A LOCKS row leaves the offer once the member sees the match in TOP.
+
+    Ranks and results are untouched: the results keep every issued row.
+    """
+    cut = limited_winners(limited(board,rules[0]),rules[1])
+    seen = {(r["start"],*r["players"]) for r in cut.get("items") or []}
+    return {**cut,"winners":[r for r in cut["winners"] if (r["start"],*r["players"]) not in seen],
+            "total":today_total(board,rules)}
 
 
 def valid_books(row):
