@@ -78,6 +78,7 @@ from tbt.services.propline_live import (
     PropLineClient, discover_propline_fallback,
     PROVIDER_DAILY_PLAN_LIMIT, MIN_PROVIDER_REMAINING, supplemental_keys,
 )
+from tbt.tour_scope import doubles_match_scope
 from tbt.services.doubles_selection import (
     build_predictions as build_doubles_predictions,
     select_picks as select_doubles_picks,
@@ -516,6 +517,47 @@ def _load_prediction_ledger(store):
         feed = restore_published_market_snapshots(feed, ledger)
         validate_market_publication_candidate(feed, ledger)
     return ledger
+
+def attach_propline_doubles(rows, payloads, betting_day):
+    """PropLine median for a pair without a price; the primary provider is asked later and wins."""
+    if os.getenv("BLINQ_PROPLINE_WINNER_FALLBACK", "true").strip().lower() == "false":
+        return rows, 0
+    out, attached = [], 0
+    for row in rows:
+        quote = (payloads.get(str(row.get("event_id") or "").strip()) or {}).get("match_winner")
+        captured_at = None
+        if isinstance(quote, dict) and not (row.get("betting") or {}).get("odds"):
+            try:
+                captured_at = datetime.fromisoformat(str(quote.get("captured_at") or "").replace("Z", "+00:00"))
+            except ValueError:
+                pass
+        if captured_at is not None and captured_at.tzinfo is not None:
+            market = extract_match_winner_odds(
+                quote.get("payload"), str((row.get("player1") or {}).get("name") or ""),
+                str((row.get("player2") or {}).get("name") or ""))
+            if market is not None:
+                market.update(quote.get("provenance") or {})
+                row = attach_match_winner_market(row, market, captured_at=captured_at,
+                                                 provider_id=2, betting_day=betting_day)
+                attached += 1
+        out.append(row)
+    return out, attached
+
+
+def doubles_shadow_rows(predictions):
+    """Compact ITF doubles predictions for a later evaluation. Private, never part of the offer."""
+    rows = []
+    for row in predictions:
+        betting = row.get("betting") or {}
+        rows.append({
+            **{key: row.get(key) for key in ("event_id", "model_version", "generated_at", "scheduled_at", "tour",
+                                             "tournament", "surface", "winner_id", "confidence", "data_depth")},
+            **{f"{side}_id": (row.get(side) or {}).get("id") for side in ("player1", "player2")},
+            "odds": betting.get("odds"), "fair": betting.get("fair_implied_probability"),
+            "odds_bookmaker": betting.get("odds_bookmaker"), "odds_captured_at": betting.get("captured_at"),
+        })
+    return rows
+
 
 DOUBLES_HISTORY_ASSET = "doubles_history.json"
 DOUBLES_REPORT_ASSET = "doubles_history_report.json"
@@ -2331,6 +2373,14 @@ def main():
             doubles_history, doubles_upcoming, now=now
         )
         del doubles_history
+        # Only the offer scope may be priced by paid calls, shown or settled. ITF is measured privately.
+        offer_ids = {str(ledger_event_id(match)) for match in doubles_upcoming
+                     if doubles_match_scope(match) == "offer"}
+        doubles_shadow = [row for row in doubles_predictions if str(row.get("event_id")) not in offer_ids]
+        doubles_predictions = [row for row in doubles_predictions if str(row.get("event_id")) in offer_ids]
+        doubles_upcoming_seen = len(doubles_upcoming)
+        doubles_upcoming = [match for match in doubles_upcoming if doubles_match_scope(match) == "offer"]
+        doubles_completed = [match for match in doubles_completed if doubles_match_scope(match) == "offer"]
         _memory_checkpoint("doubles_built")
         doubles_odds_report = {}
         # Odds-first for ACES/DF/GAMES/SETS: obtain actual available offers
@@ -2660,7 +2710,8 @@ def main():
                 )
 
                 match_winner_fallback_attached = 0
-                doubles_match_winner_fallback_attached = 0
+                doubles_predictions, doubles_match_winner_fallback_attached = attach_propline_doubles(
+                    doubles_predictions, prop_market_payloads, odds_report.get("betting_day"))
                 for target_predictions in (predictions,):
                     for index, row in enumerate(target_predictions):
                         event_id = str(row.get("event_id") or "").strip()
@@ -2695,10 +2746,7 @@ def main():
                             provider_id=2, betting_day=odds_report.get("betting_day"),
                         )
                         target_predictions[index] = enriched
-                        if row.get("prediction_family") == "doubles":
-                            doubles_match_winner_fallback_attached += 1
-                        else:
-                            match_winner_fallback_attached += 1
+                        match_winner_fallback_attached += 1
 
                 for rapid_id, by_metric in prop_market_payloads.items():
                     for metric, quote in by_metric.items():
@@ -2776,7 +2824,35 @@ def main():
                 candidate_min_probability=0.55, candidate_min_data_depth=0.35,
                 candidate_min_surface_matches=2, prefetched_at={},
             )
+        # Stored Slovak prices fill pairs still without a price and price the ITF measurement; no provider call.
+        doubles_sk = {}
+        doubles_now = datetime.now(timezone.utc)
+        try:
+            from pulse_sk_offer import attach_winners, load_offer, match_doubles
+            from tennis_state import State
+            pairs = load_offer(State("pulse-sk"), doubles_now, "doubles")
+            doubles_predictions, doubles_sk["offer"] = attach_winners(
+                doubles_predictions, pairs, odds_report.get("betting_day"), doubles_now, match_doubles)
+            doubles_shadow, doubles_sk["shadow"] = attach_winners(
+                doubles_shadow, pairs, odds_report.get("betting_day"), doubles_now, match_doubles)
+            doubles_sk["stored"] = len(pairs)
+        except Exception as exc:
+            doubles_sk["status"] = "unavailable:" + type(exc).__name__
+        if doubles_shadow:
+            try:
+                from tennis_state import State
+                State("doubles-itf").archive(f"doubles-itf/{doubles_now:%Y-%m-%d-%H%M%S}", {
+                    "schema": 1, "captured_at": doubles_now.isoformat(), "rows": doubles_shadow_rows(doubles_shadow)})
+            except Exception as exc:
+                doubles_sk["shadow_archive"] = type(exc).__name__
         doubles_picks, doubles_selection_report = select_doubles_picks(doubles_predictions)
+        print(json.dumps({"doubles_funnel": {
+            "upcoming": doubles_upcoming_seen, "upcoming_offer_scope": len(doubles_upcoming),
+            "predicted": len(doubles_predictions), "predicted_itf_shadow": len(doubles_shadow),
+            "priced": sum(bool((row.get("betting") or {}).get("odds")) for row in doubles_predictions),
+            "selected": len(doubles_picks), "model_rejected": doubles_model_report.get("rejected"),
+            "selection_rejected": doubles_selection_report.get("rejected"), "slovak": doubles_sk,
+        }}), flush=True)
         doubles_report = {
             "history": doubles_history_state,
             "model": doubles_model_report,

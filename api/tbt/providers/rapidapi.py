@@ -20,7 +20,7 @@ from .budget import RequestBudgetExceeded
 from .quota_clock import rollover_pause, rollover_pause_message
 from .score import parse_event_score
 from ..schemas import MatchRecord
-from ..tour_scope import (is_250_plus, is_match_winner_offer_scope, team_cup_tour,
+from ..tour_scope import (doubles_scope, is_match_winner_offer_scope, team_cup_tour,
                           native_itf_event_identity, match_is_native_itf_singles)
 from ..match_format import exact_best_of_from_score_stats, explicit_best_of_from_event, infer_best_of
 from ..utils import (
@@ -1714,7 +1714,8 @@ class RapidTennisClient:
                 or first_present(nested_category, "name", "title", "slug")
                 or ""
             )
-            if not any(is_250_plus(tour, category_id=category_id, labels=(category_name,))
+            # Challenger, WTA 125 and ITF days are already read for singles, so the cache serves them.
+            if not any(doubles_scope(tour, category_id=category_id, labels=(category_name,))
                        for tour in ("atp", "wta")):
                 continue
             for raw in self.category_events(category_id, day):
@@ -1729,11 +1730,12 @@ class RapidTennisClient:
                 event_tour = self._event_tour(raw, category_id, category_name)
                 if event_tour not in {"atp", "wta"}:
                     continue
-                if not is_250_plus(event_tour, category_id=category_id,
-                                   labels=(category_name, text)):
+                scope = doubles_scope(event_tour, category_id=category_id, labels=(category_name, text))
+                if scope is None:
                     continue
                 event = self._annotate_event(raw, category_id, category_name)
                 event["_tbt_doubles"] = True
+                event["_tbt_doubles_scope"] = scope
                 try:
                     match = self.normalize_match(event, tour=event_tour, historical=historical)
                 except ValueError as exc:

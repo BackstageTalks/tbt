@@ -53,6 +53,7 @@ SECTIONS = {
     "gemy": {"TOTAL_GAMES", "GAME_HANDICAP", "HOME_OVER_UNDER", "AWAY_OVER_UNDER"},
     "vitaz": {"MATCH_RESULT"},
 }
+DOUBLES_SECTION = "stvorhra"  # winner prices of pairs, kept apart from the singles sections
 
 
 def sections(book, events, captured):
@@ -157,6 +158,67 @@ def compact(book, events, captured):
     return kept
 
 
+def compact_doubles(book, events, captured):
+    """Upcoming doubles with an open winner price; both sides must be a pair."""
+    kept = []
+    for event in events:
+        start, updated = _clock(event.get("startTime")), _clock(event.get("updatedAt"))
+        names = [str(event.get(side) or "").strip() for side in ("home", "away")]
+        if (not start or start <= captured or not updated or captured - updated > timedelta(hours=1)
+                or event.get("live") is True or not event.get("eventId")
+                or any(len(_pair(name)) != 2 for name in names) or not (winner := match_winner(event))):
+            continue
+        kept.append({"book": book, "event_id": str(event["eventId"]), "players": names, "league": event.get("league"),
+                     "scheduled_at": start.isoformat(), "captured_at": captured.isoformat(), "winner": winner})
+    return kept
+
+
+def _pair(name):
+    """[tokens of one player, tokens of the other] of 'Shao/Shek' or 'Drzewiecki K. / Matuszewski P.'."""
+    from propline_evening_quotes import _tokens
+    parts = [list(_tokens(part)) for part in str(name or "").split("/")]
+    return parts if len(parts) == 2 and all(any(len(token) > 1 for token in part) for part in parts) else []
+
+
+def _same_member(book, member):
+    """Every written name must be the member's, one of them beyond the first name; initials must fit another name."""
+    from propline_evening_quotes import _tokens
+    full = list(_tokens(member))
+    words, initials = [token for token in book if len(token) > 1], [token for token in book if len(token) == 1]
+    if len(full) < 2 or not words or not set(words) <= set(full) or not set(words) & set(full[1:]):
+        return False
+    rest = [token[0] for token in full if token not in words]
+    return all(letter in rest for letter in initials)
+
+
+def _same_pair(name, side):
+    members = [str(item.get("name") or "") for item in side.get("members") or [] if isinstance(item, dict)]
+    pair = _pair(name)
+    if len(pair) != 2 or len(members) != 2:
+        return False
+    return any(_same_member(pair[0], members[a]) and _same_member(pair[1], members[b]) for a, b in ((0, 1), (1, 0)))
+
+
+def match_doubles(offer, predictions, tolerance=timedelta(hours=6)):
+    """Like match_events for pairs. Doubles start 'to follow', so the hour may move; all four players must agree."""
+    linked = defaultdict(list)
+    for event in offer:
+        start, hits = _clock(event.get("scheduled_at")), []
+        for row in predictions:
+            other = _clock(row.get("scheduled_at"))
+            if not start or not other or abs(start - other) > tolerance:
+                continue
+            sides = (row.get("player1") or {}, row.get("player2") or {})
+            orders = [{0: a, 1: b} for a, b in ((0, 1), (1, 0))
+                      if _same_pair(event["players"][0], sides[a]) and _same_pair(event["players"][1], sides[b])]
+            if len(orders) == 1:
+                hits.append((row, orders[0]))
+        if len(hits) == 1:
+            linked[str(hits[0][0].get("event_id"))].append((event, hits[0][1]))
+    return {key: rows for key, rows in linked.items()
+            if key and len({event["book"] for event, _ in rows}) == len(rows)}
+
+
 def usage(data, month):
     """Calls of the paid key in this UTC month. Counts of the former free keys do not belong to it."""
     return int((data.get("usage") or {}).get(KEY, {}).get(month, 0))
@@ -244,10 +306,14 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
                 waiting.remove(book)
             elif page == PAGES:
                 status[book] = "page_cap"
-    offer, report, markets = [], {}, {name: [] for name in SECTIONS}
+    offer, doubles, report = [], [], {}
+    markets = {name: [] for name in (*SECTIONS, DOUBLES_SECTION)}
     for book in READ:
         rows = compact(book, events[book], now)
         offer += rows
+        pairs = compact_doubles(book, events[book], now)
+        doubles += pairs
+        markets[DOUBLES_SECTION] += pairs
         for name, matches in sections(book, events[book], now).items():
             markets[name] += matches
         report[book] = {"status": status[book], "events": len(events[book]), "events_with_aces": sum("lines" in row for row in rows),
@@ -256,9 +322,10 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
     if successful_pages:
         # A partial scan must not refresh (or claim to have read) unseen bookmakers.
         # Keep still-eligible lines from unseen books under their original row timestamps.
-        retained = [row for row in load_offer(state, now) if row.get("book") in READ and row["book"] not in refreshed]
+        retained, pairs_kept = ([row for row in load_offer(state, now, key) if row.get("book") in READ
+                                 and row["book"] not in refreshed] for key in ("events", "doubles"))
         state.data["offer"] = {"captured_at": now.isoformat(), "events": offer + retained,
-                               "coverage": coverage}
+                               "doubles": doubles + pairs_kept, "coverage": coverage}
     charge(calls)
     result = {"status": "partial" if any(status != "ok" for status in coverage.values()) else "ok",
               "calls": calls, "successful_pages": successful_pages,
@@ -277,13 +344,13 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
     return result
 
 
-def load_offer(state, now):
-    """Fresh upcoming events, or [] when the collector has nothing current."""
+def load_offer(state, now, part="events"):
+    """Fresh upcoming singles (or part="doubles"), or [] when the collector has nothing current."""
     offer = state.data.get("offer") or {}
     captured = _clock(offer.get("captured_at"))
     if not captured or not timedelta(0) <= now - captured <= MAX_AGE:
         return []
-    return [event for event in offer.get("events") or []
+    return [event for event in offer.get(part) or []
             if (event_captured := _clock(event.get("captured_at"))) is not None
             and timedelta(0) <= now - event_captured <= MAX_AGE
             and (_clock(event.get("scheduled_at")) or now) > now]
@@ -408,11 +475,11 @@ def apply_offer(ace_picks, links, predictions, select, now):
                      if (row.get("market"), str(row.get("event_id"))) not in taken], stats
 
 
-def attach_winners(predictions, offer, day, now):
+def attach_winners(predictions, offer, day, now, match=match_events):
     """Slovak winner price for today's matches no other provider priced: best book for the model's pick, its own pair."""
     from tbt.services.market_selection import (_belongs_to_public_offer_day, attach_match_winner_market,
                                                extract_match_winner_odds)
-    links, rows, attached = match_events(offer, predictions), [], 0
+    links, rows, attached = match(offer, predictions), [], 0
     for row in predictions:
         slots = [i for i, side in enumerate(("player1", "player2"))
                  if str((row.get(side) or {}).get("id") or "") == str(row.get("winner_id") or "-")]
@@ -568,14 +635,17 @@ def _mark_key(row):
 def mark_books(feed, prior, offer, now):
     """`sk_books` of every shown pick: which of the three bookmakers list it, whoever set the price. Display only."""
     seen = {}
-    for section in MARKED:
+    for section in (*MARKED, "doubles_picks"):
         for row in (prior or {}).get(section) or []:
             seen.setdefault(_mark_key(row), set()).update(row.get("sk_books") or [])
     events = [event for event in offer.get("events") or [] if event.get("book") in MARKS
               and (captured := _clock(event.get("captured_at"))) and timedelta(0) <= now - captured <= timedelta(hours=24)]
     unique = {str(row.get("event_id")): row for section in MARKED for row in feed.get(section) or []}
     links, counts = _mark_links(events, list(unique.values())), dict.fromkeys(MARKS.values(), 0)
-    for section in MARKED:
+    pairs = [event for event in offer.get("doubles") or [] if event.get("book") in MARKS
+             and (captured := _clock(event.get("captured_at"))) and timedelta(0) <= now - captured <= timedelta(hours=24)]
+    links.update(match_doubles(pairs, feed.get("doubles_picks") or []))
+    for section in (*MARKED, "doubles_picks"):
         for row in feed.get(section) or []:
             found = seen.get(_mark_key(row), set()) | {MARKS[event["book"]] for event, order in links.get(str(row.get("event_id")), ())
                                                        if _offers(event, order, row)}
