@@ -14,6 +14,7 @@ import json
 import re
 import os
 import time
+import zlib
 import smtplib
 
 import azure.functions as func
@@ -5799,7 +5800,7 @@ def _notify_added_tt(board, sport="tt"):
 
 @app.route(route="v1/tt-board", methods=["GET","POST"])
 def tt_board(req):
-    from tbt.services.tt_board import publisher, snapshot
+    from tbt.services.tt_board import publisher, read_body, snapshot
     try:
         if req.method=="POST":
             token = req.headers.get("X-TTBT-Identity","")
@@ -5811,9 +5812,11 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
-            if len(req.get_body())>12000000:  # a year of full days is about 11.3 MB
+            try:
+                board = read_body(req.get_body())
+            except (ValueError,zlib.error):
                 return response({"error":"invalid_request"},413)
-            stored = snapshot(req.get_json())
+            stored = snapshot(board)
             _notify_added_tt(stored)
             return response(stored)
         user = _verified_user(req)
@@ -5825,7 +5828,7 @@ def tt_board(req):
         if str(account.get("status")).lower() not in ("active","lifetime"):
             return response({"items":[]})
         from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
-        from tbt.services.tt_board import card_rule, limited, limited_winners, results_view, today_total
+        from tbt.services.tt_board import card_rule, member_offer, results_view
         plan = effective_plan(account)
         ui = load_runtime_ui_config()
         offer,winner = card_rule(ui,"daily",plan),card_rule(ui,"winner",plan)
@@ -5838,7 +5841,7 @@ def tt_board(req):
             stored = sport_exclusions.without(snapshot(results=True),"tt",sport_exclusions.load("tt"))
             return response(results_view(stored,datetime.now(timezone.utc),hours,offer=="all",winner=="all"))
         board = snapshot()
-        return response({**limited_winners(limited(board,offer),winner),"total":today_total(board,(offer,winner))})
+        return response(member_offer(board,(offer,winner)))
     except Exception:
         logging.warning("TT board unavailable")
         return response({"error":"tt_unavailable"},503)

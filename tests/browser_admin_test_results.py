@@ -151,7 +151,7 @@ def main():
                     if width==390: page.locator('[data-admin-tab-select]').select_option(tab)
                     else: page.locator(f'[data-admin-tab={tab}]').click()
                     page.wait_for_selector('[data-admin-test-check]')
-                for tab, sport, options in (('tttest','tt',['Všetky','TOP','VÍŤAZ']),('hbtest','hb',['Všetky','TOP','U/O'])):
+                for tab, sport, options in (('tttest','tt',['Všetky','TOP','LOCKS']),('hbtest','hb',['Všetky','TOP','U/O'])):
                     open_tab(tab)
                     rows=page.locator('.admin-test-table tbody tr')
                     assert rows.count()==(2 if sport=='tt' else 1), (width,tab)
