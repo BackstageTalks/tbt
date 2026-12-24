@@ -135,12 +135,12 @@ def test_a_list_must_hold_every_removed_element():
 def test_surface_and_status_must_be_held_by_the_kept_row():
     rows = [{"remove_id": "hist-js:1", "keep_id": "n1"}]
     left = lambda **columns: next(iter(ctx.guard(rows, _frame().assign(**columns))[1]), None)
-    for surfaces, reason in ((("hard", "indoor_hard"), None), (("Clay", "clay"), None), ((None, "clay"), None),
+    for surfaces, reason in ((("hard", "indoor_hard"), "left_indoor_unproven"), (("Clay", "clay"), None), ((None, "clay"), None),
                              (("hard", "unknown"), "left_surface"), (("hard", None), "left_surface"),
                              (("hard", "clay"), "left_surface"), (("carpet", "indoor_hard"), "left_surface")):
         assert left(surface=list(surfaces)) == reason
     for surfaces, indoor, reason in ((("indoor_hard", "hard"), (True, None), "left_indoor"), (("clay", "clay"), (True, False), "left_indoor"),
-                                     (("clay", "clay"), (False, None), "left_indoor"), (("clay", "clay"), (None, True), None),
+                                     (("clay", "clay"), (False, None), "left_indoor"), (("clay", "clay"), (None, True), "left_indoor_unproven"), (("clay", "clay"), (None, False), None),
                                      (("hard", "hard"), (None, None), None), (("indoor_hard", "indoor_hard"), (False, True), "left_court_contradictory")):
         assert left(surface=list(surfaces), indoor=list(indoor)) == reason
     assert left(status=["completed", "finished"]) is None
@@ -150,7 +150,8 @@ def test_surface_and_status_must_be_held_by_the_kept_row():
 def test_nested_court_witnesses_count_and_missing_is_not_outdoor():
     row = SimpleNamespace(surface="clay", indoor=None)
     inside, outside = ({"_tbt_environment": {"court": {"setting": v}}} for v in ("indoor", "outdoor"))
-    assert ctx.court_loss(row, row, inside, inside) is ctx.court_loss(row, row, {}, inside) is None
+    assert ctx.court_loss(row, row, inside, inside) is ctx.court_loss(row, row, {}, outside) is None
+    assert ctx.court_loss(row, row, {}, inside) == "indoor_unproven"
     assert ctx.court_loss(row, row, inside, outside) == ctx.court_loss(row, row, outside, {}) == "indoor"
     assert ctx.court_loss(row, row, {"_tbt_environment": {"indoor": True}}, {"_tbt_environment": {"indoor": False}}) == "indoor"
     assert ctx.court_loss(row, row, {}, {"_tbt_match_facts": {"ground_type": "Hardcourt outdoor"}}) == "court_contradictory"

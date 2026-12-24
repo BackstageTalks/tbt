@@ -100,6 +100,8 @@ def court_loss(old, new, a, b):
         return "surface"
     if first[1] and first[1] != second[1]:
         return "indoor"
+    if second[1] == {True} and not first[1]:
+        return "indoor_unproven"    # ITF pages show outdoor editions that the kept source calls indoor
     return None
 
 
