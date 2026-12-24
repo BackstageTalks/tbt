@@ -1,0 +1,232 @@
+"""Offline aggregate CLV for issued Pulse SK contracts. No provider or GitHub calls.
+
+Input archives are the original schema-1 research boards plus independently
+verified collection completion times, not filesystem mtimes. The start of a
+collection is a lower bound, its completion an upper bound. Without both,
+the quote is not usable. Output is aggregate only.
+"""
+import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import random
+
+from closing_receipts import price, stamp
+from issued_replay_evidence import frozen_snapshot
+
+BOOKS = {"nike-sk": "Niké", "tipsport": "Tipsport", "fortuna-sk": "Fortuna SK"}
+CATEGORIES = ("TOP", "VALUE", "LOCKS", "SETS", "GAMES")
+
+
+def category(x):
+    return {"top_daily": "TOP", "value": "VALUE", "locks": "LOCKS", "prime": "LOCKS",
+            "sets": "SETS", "games": "GAMES"}.get(x.get("section"))
+
+
+def archive_quotes(board, completed_at):
+    """Only unique, full-time two-way contracts; historical IDs are book-local."""
+    start, end = stamp(board.get("captured_at")), stamp(completed_at)
+    if board.get("schema") != 1 or not start or not end or end < start:
+        return
+    if board.get("price") != ["market", "period", "outcome", "line", "name", "odds"]:
+        return
+    for section, market, outcomes in (("vitaz", "MATCH_RESULT", {"HOME", "AWAY"}),
+                                      ("sety", "TOTAL_SETS", {"OVER", "UNDER"}),
+                                      ("gemy", "TOTAL_GAMES", {"OVER", "UNDER"})):
+        for event in board.get("sections", {}).get(section, []):
+            book = BOOKS.get(event.get("book"))
+            scheduled, updated = stamp(event.get("scheduled_at")), stamp(event.get("updated_at"))
+            names = event.get("players")
+            if (not book or not event.get("event_id") or not scheduled or end >= scheduled
+                    or not updated or not timedelta(0) <= start - updated <= timedelta(hours=1)
+                    or not isinstance(names, list) or len(names) != 2 or names[0] == names[1]
+                    or not all(isinstance(n, str) and n.strip() for n in names)):
+                continue
+            pairs = defaultdict(list)
+            for raw in event.get("prices", []):
+                if not isinstance(raw, list) or len(raw) != 6:
+                    continue
+                m, period, side, line, _, odds = raw
+                if m != market or period != "FULL_TIME":
+                    continue
+                if (market == "MATCH_RESULT" and line is not None
+                        or market != "MATCH_RESULT" and (type(line) not in (int,float)
+                            or not 0.5 <= line <= 60.5 or line % 1 != 0.5)):
+                    continue
+                pairs[line].append((side, odds))
+            for line, items in pairs.items():
+                if len(items) != 2 or {side for side, _ in items} != outcomes:
+                    continue
+                if not all(price(odds) for _, odds in items):
+                    continue
+                for side, odds in items:
+                    yield dict(provider="pulse_sk", bookmaker=book, event_id=str(event["event_id"]),
+                               home=names[0], away=names[1], market=market, line=line, selection=side,
+                               odds=odds, captured_at=start, completed_at=end, scheduled_at=scheduled)
+
+
+def contract(row, pub, proof):
+    """The selected side and bookmaker must come from the frozen publication."""
+    betting = proof.get("betting") or {}
+    winner = proof.get("two_way_match_winner") or {}
+    def field(key):
+        values = [d[key] for d in (betting, winner, proof) if d.get(key) is not None]
+        return values[0] if values and all(v == values[0] for v in values) and pub.get(key, values[0]) in (None,values[0]) else None
+    if field("odds_source") != "pulse_sk" or field("odds_bookmaker") not in BOOKS.values():
+        return None
+    if any(d.get("odds_price_basis") == "classical_median" or
+           d.get("odds_bookmaker_count", 1) != 1 for d in (betting,winner,proof,pub)):
+        return None
+    event = field("odds_provider_event_id")
+    players = proof.get("players") or {}
+    p1, p2 = (players.get(k) or {} for k in ("player1", "player2"))
+    if not event or not all(p.get("name") and p.get("id") for p in (p1,p2)) or p1["name"] == p2["name"]:
+        return None
+    market = pub.get("market")
+    if market == "match_winner":
+        selected = [p["name"] for p in (p1,p2) if str(p["id"]) == str(pub.get("selection_id"))]
+        if len(selected) != 1:
+            return None
+        side, line = selected[0], None
+    elif market in ("sets", "games"):
+        line = pub.get("market_line")
+        side = pub.get("ou_side")
+        if side not in ("over", "under"):
+            parts = str(pub.get("selection_id")).split(":")
+            if len(parts) != 3 or parts[0] != market or parts[1] not in ("over","under"):
+                return None
+            try:
+                if float(parts[2]) != line:
+                    return None
+            except ValueError:
+                return None
+            side = parts[1]
+        if type(line) not in (int,float) or not 0.5 <= line <= 60.5 or line % 1 != 0.5:
+            return None
+        side = side.upper()
+    else:
+        return None
+    return dict(provider="pulse_sk", bookmaker=field("odds_bookmaker"), event_id=str(event),
+                players=(p1["name"], p2["name"]), market={"match_winner":"MATCH_RESULT","sets":"TOTAL_SETS",
+                "games":"TOTAL_GAMES"}[market], line=line, side=side)
+
+
+def same_pulse_contract(c, q):
+    if not c or any(c[k] != q.get(k) for k in ("provider","bookmaker","event_id","market","line")):
+        return False
+    if set(c["players"]) != {q.get("home"),q.get("away")}:
+        return False
+    if c["market"] == "MATCH_RESULT":
+        return q.get("selection") in ("HOME","AWAY") and q[
+            "home" if q["selection"] == "HOME" else "away"] == c["side"]
+    return c["side"] == q.get("selection")
+
+
+def measure(ledger, archives, now):
+    index = defaultdict(list)
+    for board, end in archives:
+        for q in archive_quotes(board, end):
+            index[q["bookmaker"],q["event_id"]].append(q)
+    excluded = Counter()
+    groups = {c: [] for c in CATEGORIES}
+    seen = defaultdict(list)
+    for row in ledger:
+        for pub in row.get("market_publications") or []:
+            cat = category(pub)
+            if cat and pub.get("publication_status") == "published":
+                seen[pub.get("publication_key")].append((row,pub,cat))
+    for key, records in seen.items():
+        if not key or len(records) != 1:
+            excluded["duplicate_or_missing_key"] += len(records)
+            continue
+        row,pub,cat = records[0]
+        if pub.get("excluded_reason"):
+            excluded["excluded_publication"] += 1
+            continue
+        proof = frozen_snapshot(row,pub)
+        if not proof:
+            excluded["unproven_publication"] += 1
+            continue
+        issued = stamp(pub.get("issued_at"))
+        result = pub.get("result") or {}
+        actual = stamp(result.get("actual_started_at") or result.get("actual_start_at"))
+        scheduled = stamp(proof.get("scheduled_at"))
+        updated_schedule = stamp(result.get("scheduled_at")) or scheduled
+        opening = pub.get("odds")
+        if not actual or not scheduled or not issued or not issued < min(actual,scheduled) or actual > now:
+            excluded["missing_or_invalid_actual_start"] += 1
+            continue
+        c = contract(row,pub,proof)
+        if not c or not price(opening) or proof.get("odds") != opening:
+            excluded["unverified_book_or_contract"] += 1
+            continue
+        # A verified changed schedule may be used, but only with the same provider event.
+        quotes = [q for q in index[c["bookmaker"],c["event_id"]] if same_pulse_contract(c,q)
+                  and issued < q["captured_at"] <= q["completed_at"] < actual
+                  and q["scheduled_at"] == updated_schedule]
+        if not quotes:
+            excluded["no_comparable_close"] += 1
+            continue
+        # Overlapping capture intervals or conflicting same-time prices cannot establish last quote.
+        last = max(q["captured_at"] for q in quotes)
+        possible = [q for q in quotes if q["completed_at"] >= last]
+        if len({q["odds"] for q in possible}) != 1:
+            excluded["ambiguous_close"] += 1
+            continue
+        close = possible[0]["odds"]
+        settled = stamp(result.get("corrected_at") or result.get("settled_at"))
+        profit = None
+        if settled and actual <= settled <= now and result.get("status") not in ("void","push"):
+            if result.get("correct") is True:
+                profit = opening - 1
+            elif result.get("correct") is False:
+                profit = -1
+        groups[cat].append((str(row["event_id"]), 100*(opening/close-1),profit))
+    return {"groups":{c:summarize(rows) for c,rows in groups.items()},"exclusions":dict(excluded)}
+
+
+def summarize(rows):
+    n = len(rows)
+    clusters = defaultdict(list)
+    for event, clv, _ in rows:
+        clusters[event].append(clv)
+    values = list(clusters.values())
+    ci = None
+    if len(values) >= 2:
+        rng = random.Random(42)
+        samples = []
+        for _ in range(2000):
+            chosen = rng.choices(values,k=len(values))
+            samples.append(sum(map(sum,chosen))/sum(map(len,chosen)))
+        samples.sort()
+        ci = [samples[50], samples[1949]]
+    decided = [profit for _,_,profit in rows if profit is not None]
+    return dict(n=n, match_clusters=len(values), mean_clv_pct=sum(r[1] for r in rows)/n if n else None,
+                positive_rate=sum(r[1]>0 for r in rows)/n if n else None, cluster_95_pct=ci,
+                settled_n=len(decided), roi_pct=100*sum(decided)/len(decided) if decided else None)
+
+
+def cli():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--ledger",type=Path,required=True)
+    p.add_argument("--archives",type=Path,required=True,
+                   help="JSON list of {path, sha256, completed_at}; caller verifies completion receipt")
+    args = p.parse_args()
+    ledger = json.loads(args.ledger.read_bytes())
+    archives = []
+    for item in json.loads(args.archives.read_bytes()):
+        raw = Path(item["path"]).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != item["sha256"]:
+            raise ValueError("Archive digest mismatch")
+        archives.append((json.loads(gzip.decompress(raw)),item["completed_at"]))
+    print(json.dumps(measure(ledger,archives,datetime.now(timezone.utc)),allow_nan=False))
+
+
+if __name__ == "__main__":
+    try:
+        cli()
+    except Exception:
+        raise SystemExit("Pulse SK offline audit unavailable") from None
