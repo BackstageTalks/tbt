@@ -216,3 +216,30 @@ def test_contradicting_hall_witnesses_stay_unknown(raw, ground, feed, hall):
     context, _ = bracket._normalized_prediction_context([row], event, EDITION, ["10", "20"])
     current = bracket._current_analysis_context([row], event, EDITION, bracket.observed_match(event)[3], NOW)
     assert context.get("indoor") is current.get("indoor") is hall
+
+
+@pytest.mark.parametrize("ground,feed,hall", [("Clay - I", False, None), ("Clay - I", None, True), ("Clay - I", True, True), ("Clay", True, True)])
+def test_explicit_context_is_weighed_with_the_feed_before_the_model(ground, feed, hall):
+    event, row = inputs("ATP", source="provider_payload")
+    event.update(groundType=ground, bestOf=3)
+    row.update(surface="clay", indoor=feed)
+    snapshot, attempts, _, _ = run(event, row)
+    assert attempts[0][1]["surface"] == "clay" and attempts[0][1].get("indoor") is hall
+    assert snapshot["tournaments"][0]["predictions"]["900:10:20"]["forecast_context"].get("indoor") is hall
+
+
+@pytest.mark.parametrize("ground,feed,hall", [("Clay - O", False, None), ("Clay", None, None), ("Clay - I", None, True)])
+def test_hall_is_never_inherited_from_another_match_of_the_edition(ground, feed, hall):
+    first, first_row = inputs("ATP", source="provider_payload")
+    first.update(groundType="Clay - I", bestOf=3)
+    first_row.update(surface="clay", indoor=True)
+    second, second_row = inputs("ATP")
+    second.update(id=901, homeTeam={"id": 30, "name": "Fixture Three"}, awayTeam={"id": 40, "name": "Fixture Four"}, groundType=ground)
+    second_row.update(event_id="901", player1={"id": "30"}, player2={"id": "40"}, winner_id="40", surface="clay", indoor=feed)
+    payload = {"generated_at": (NOW - timedelta(hours=1)).isoformat(), "upcoming": [first_row, second_row]}
+    snapshot, _ = bracket.build_feed(payload, {"events": [first, second]}, {}, NOW.date(), lambda *_: {}, 0)
+    seen = {}
+    bracket.update_bracket_predictions(snapshot, payload, {"900": first, "901": second}, {},
+                                       lambda pair, context: seen.update({tuple(pair): context}), lambda: NOW, lambda: True)
+    assert seen[("10", "20")]["indoor"] is True
+    assert seen[("30", "40")]["surface"] == "clay" and seen[("30", "40")].get("indoor") is hall

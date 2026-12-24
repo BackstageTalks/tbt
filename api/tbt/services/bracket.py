@@ -417,8 +417,6 @@ def build_feed(feed, evidence, previous, day, fetch, limit):
             values = {ctx.get(field) for ctx in verified if ctx.get(field) is not None}
             if len(values) == 1:
                 shared[field], = values
-        if verified and all(ctx.get("indoor") is True for ctx in verified):
-            shared.update(clay_hall(shared.get("surface"), True))
         if {"tour", "surface"} <= set(shared):
             for match in matches:
                 if (not match.get("analysis_context")
@@ -837,6 +835,17 @@ def _comparison_context(event):
         return {"tour": tour, "surface": surface, "best_of": best_of,
                 **clay_hall(surface, *event_hall_witnesses(event))}
     return None
+
+
+def _with_own_hall(context, event, rows, pair):
+    """The hall for the model: only this match's raw event and its own feed rows, never another match of the edition."""
+    witnesses = [*event_hall_witnesses(event)]
+    for row in rows:
+        fixture = row.get("fixture") if isinstance(row.get("fixture"), dict) else row
+        ids = sorted(native_id((fixture.get(side) or {}).get("id") or fixture.get(side + "_id")) for side in ("player1", "player2"))
+        if ids == pair:
+            witnesses += [fixture.get("surface"), fixture.get("indoor") if type(fixture.get("indoor")) is bool else None]
+    return {**{key: value for key, value in context.items() if key != "indoor"}, **clay_hall(context.get("surface"), *witnesses)}
 
 
 _PREDICTION_PROVIDER_FORMAT_SOURCES = {"provider", "provider_payload", "provider_detail"}
@@ -1543,6 +1552,8 @@ def update_bracket_predictions(snapshot, feed, events, statuses, predict, clock,
                                 count("normalized_prematch_context")
                             else:
                                 context_reason = "prematch_event_" + context_reason
+                    if context:
+                        context = _with_own_hall(context, event, fixtures.get(eid, ()), pair)
                     candidates = [row for row in offers.get(eid, [])
                                   if (issued := _instant(row["issued_at"])) is not None and issued <= checked]
                     selected = _offer_prediction(candidates, pair)
