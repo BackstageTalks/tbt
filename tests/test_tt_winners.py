@@ -17,7 +17,7 @@ def board(rows, **extra):
 
 
 def test_accepted_with_and_without_winners():
-    for b in (board([row(books=[{"book": "Niké SK", "price": 1.05}]), row(2)]), board([row(n) for n in range(1, 11)]),
+    for b in (board([row(books=[{"book": "Niké SK", "price": 1.05}]), row(2)]), board([row(n) for n in range(1, 26)]),
               {k: v for k, v in board([]).items() if k != "winners"}):
         assert validate(copy.deepcopy(b), NOW) == b
 
@@ -25,7 +25,7 @@ def test_accepted_with_and_without_winners():
 @pytest.mark.parametrize("rows", [
     [row(2)], [row(price=1.5)], [row(probability=.4)], [row(observed="2026-12-23T15:00:00Z")], [row(score=[2, 2])],
     [row(start="2026-12-24T15:00:00Z")], [row(books=[{"book": "X", "price": 1.2}])], [row(books=[{"book": "Niké SK", "price": 1}])],
-    [row(books=[{"book": "Niké SK", "price": 1.2}] * 2)], [row(n) for n in range(1, 12)], "x"])
+    [row(books=[{"book": "Niké SK", "price": 1.2}] * 2)], [row(n) for n in range(1, 102)], "x"])
 def test_bad_rows_are_rejected(rows):
     with pytest.raises(ValueError):
         validate(board(rows), NOW)

@@ -58,8 +58,8 @@ def main():
             page.evaluate("document.querySelector('#ttNavLink').click()")
             page.wait_for_selector('[data-tt-rank="5"]')
             assert page.url.endswith('#tt') and page.title() == 'Stolný tenis · BlinQ'
-            markets = ['TOP', 'VÍŤAZ', 'SETY', 'BODY', 'BODY 1. SET', 'HANDICAP', 'HANDICAP 1. SET']
-            cards = ['TOP', 'VÍŤAZ']  # markets without published predictions stay off the web
+            markets = ['TOP', 'LOCKS', 'SETY', 'BODY', 'BODY 1. SET', 'HANDICAP', 'HANDICAP 1. SET']
+            cards = ['TOP', 'LOCKS']  # markets without published predictions stay off the web
             assert page.evaluate(names) == cards
             assert page.locator('#dashboardHero').is_visible() and page.locator('#dashboardKpis').is_visible()
             assert {t.strip().lower() for t in page.locator('.tt-detail').all_inner_texts()} == {'detail'}
@@ -293,7 +293,7 @@ def main():
 
             # A day without a pick opens on the predictions; the morning says when the first ones arrive.
             page.evaluate("()=>{countTest.state.ui.dashboard.tt_hub={tabs:{}};}")
-            for hour, winners, view, text in (('08', 0, 'daily', '10:00'), ('14', 0, 'daily', '1,40'), ('14', 3, 'winner', '')):
+            for hour, winners, view, text in (('08', 0, 'daily', '10:00'), ('14', 0, 'daily', '1,50'), ('14', 3, 'winner', '')):
                 fresh = browser.new_page(viewport=dict(width=width, height=950))
                 fresh.route("**/*", route_request)
                 fresh.clock.install(time=f'2026-12-23T{hour}:30:00+01:00')

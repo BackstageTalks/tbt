@@ -11,7 +11,7 @@ BOOKS = ("Niké SK","Fortuna SK","Tipsport SK","Tipsport")
 MAX_DAILY = 100  # safety bound; TTBT publishes every match that passes its filters
 
 
-MAX_WINNERS = 10  # winner predictions a day
+MAX_WINNERS = 100  # LOCKS a day: the ten surest and every pick below the TOP odds; a safety bound
 CARDS = ("daily","winner","sets","points","first_points","handicap","first_handicap","results")
 PLANS = ("rookie","pro","elite","legend","goat")
 KPI_DAYS = ("3","7","14","30","180","365","all")

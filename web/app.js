@@ -3709,11 +3709,11 @@
   let ttFilters={category:'',window:'today',dateFrom:'',dateTo:'',membership:''};
   function ttVisible(){return ttSelected&&state.route==='predictions';}
   function ttResultsVisible(){return ttResultsOn&&state.route==='results';}
-  // TT has its own markets in the home layout. TOP holds priced picks, winner the surest predictions at any price.
+  // TT has its own markets in the home layout. TOP holds picks with odds from 1.50, LOCKS (id winner) the surest predictions at any price.
   // The other markets stay hidden on the web until TTBT publishes them: add their id to TT_READY then. Admin → Stolný tenis sets names, cards and levels
   // in dashboard.tt_hub; the API enforces the same rule: 'all', 'locked', 'hidden' or a row count.
   const TT_READY=['daily','winner'];
-  function ttMarkets(){return {daily:'TOP',winner:lcopy('WINNER','VÍŤAZ','VÍTĚZ'),sets:lcopy('SETS','SETY','SETY'),points:lcopy('POINTS','BODY','BODY'),first_points:lcopy('POINTS SET 1','BODY 1. SET','BODY 1. SET'),handicap:'HANDICAP',first_handicap:lcopy('HANDICAP SET 1','HANDICAP 1. SET','HANDICAP 1. SET')};}
+  function ttMarkets(){return {daily:'TOP',winner:'LOCKS',sets:lcopy('SETS','SETY','SETY'),points:lcopy('POINTS','BODY','BODY'),first_points:lcopy('POINTS SET 1','BODY 1. SET','BODY 1. SET'),handicap:'HANDICAP',first_handicap:lcopy('HANDICAP SET 1','HANDICAP 1. SET','HANDICAP 1. SET')};}
   function ttCards(){return [...Object.keys(ttMarkets()),'results'];}
   function ttCard(id){return state.ui?.dashboard?.tt_hub?.tabs?.[id]||{};}
   function ttCardName(id){return ttMarkets()[id]||lcopy('Results','Výsledky','Výsledky');}
@@ -3909,9 +3909,9 @@
   function ttEmptyText(){
     const hour=Number(new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:'Europe/Bratislava'}).format(new Date()));
     if(hour>=6&&hour<10)return lcopy('The first TT predictions arrive at 10:00.','Prvé TT predikcie pribudnú o 10:00.','První TT predikce přibudou v 10:00.');
-    if(ttView==='winner')return lcopy('No winner predictions today yet.','Dnes zatiaľ nemáme predikcie víťaza.','Dnes zatím nemáme predikce vítěze.');
+    if(ttView==='winner')return lcopy('No LOCKS predictions today yet.','Dnes zatiaľ nemáme predikcie LOCKS.','Dnes zatím nemáme predikce LOCKS.');
     const more=ttVisibleCards().includes('winner')&&ttOffer('winner').items.length?' '+lcopy('See the card ','Pozri kartu ','Podívej se na kartu ')+ttCardLabel('winner')+'.':'';
-    return lcopy('No TT pick with odds from 1.40 today yet.','Dnes zatiaľ nemáme TT tip s kurzom od 1,40.','Dnes zatím nemáme TT tip s kurzem od 1,40.')+more;
+    return lcopy('No TT pick with odds from 1.50 today yet.','Dnes zatiaľ nemáme TT tip s kurzom od 1,50.','Dnes zatím nemáme TT tip s kurzem od 1,50.')+more;
   }
   async function loadTT(){
     if(ttPending||Date.now()<ttUntil)return;
