@@ -23,20 +23,6 @@ def _number(value, low, high):
     return value if math.isfinite(value) and low <= value <= high else None
 
 
-def fixture_hall(feed, event_id, players):
-    """{"indoor": True} when every row of this exact clay fixture that states the setting says indoor."""
-    said = set()
-    for section in ("daily_picks", "prime_picks", "top_daily_picks", "value_picks", "upcoming", "board_upcoming"):
-        for row in (feed or {}).get(section) or []:
-            fixture = row.get("fixture") or row
-            sides = {str((fixture.get(side) or row.get(side) or {}).get("id") or "") for side in ("player1", "player2")}
-            if (str(row.get("event_id") or fixture.get("event_id") or row.get("id") or "") == event_id
-                    and sides == set(players) and type(fixture.get("indoor")) is bool
-                    and (fixture.get("surface") or row.get("surface")) == "clay"):
-                said.add(fixture["indoor"])
-    return {"indoor": True} if said == {True} else {}
-
-
 def match_card_context(result, *, feed=None, event_id="", now, point_analysis=False):
     context = {"setting": "indoor" if result.get("surface") == "indoor_hard" else None,
                "court_speed": None, "blinq_probability": None, "odds": None, "selection_id": None}

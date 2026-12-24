@@ -181,19 +181,33 @@ def normalize_surface(value: Any) -> str:
     return "unknown"
 
 
+def surface_setting(value: Any) -> bool | None:
+    """True indoor, False outdoor, None when neither a flag nor the surface text says it."""
+    if isinstance(value, bool):
+        return value
+    if surface_is_indoor(value):
+        return True
+    text = str(value or "").strip().lower()
+    return False if "outdoor" in text or text.endswith("- o") else None
+
+
 def event_surface_text(event: dict[str, Any]) -> Any:
     tournament = event.get("tournament") or {}
     unique = tournament.get("uniqueTournament") or {}
     return event.get("groundType") or event.get("surface") or tournament.get("groundType") or unique.get("groundType")
 
 
-def clay_hall(surface: str, *witnesses: Any) -> dict[str, bool]:
-    """{"indoor": True} for clay with a proven hall, otherwise nothing. Indoor hard already says it in the surface.
+def event_hall_witnesses(event: dict[str, Any]) -> tuple:
+    return event_surface_text(event), *(event.get(key) if type(event.get(key)) is bool else None for key in ("indoor", "isIndoor"))
 
-    A witness is a surface text or a stored flag. An unmarked court stays unknown.
+
+def clay_hall(surface: str, *witnesses: Any) -> dict[str, bool]:
+    """{"indoor": True} for clay when every witness that states the setting says indoor, otherwise nothing.
+
+    Indoor hard already says it in the surface. An unmarked court and contradicting witnesses stay unknown.
     """
-    proven = any(value is True or isinstance(value, str) and surface_is_indoor(value) for value in witnesses)
-    return {"indoor": True} if surface == "clay" and proven else {}
+    said = {surface_setting(value) for value in witnesses} - {None}
+    return {"indoor": True} if surface == "clay" and said == {True} else {}
 
 
 def first_present(mapping: dict[str, Any], *keys: str) -> Any:

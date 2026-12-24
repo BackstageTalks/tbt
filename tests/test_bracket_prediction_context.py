@@ -202,3 +202,17 @@ def test_clay_hall_in_a_prematch_event_and_in_current_analysis():
     assert (context["surface"], context["indoor"]) == ("clay", True)
     current = bracket._current_analysis_context([], event, EDITION, bracket.observed_match(event)[3], NOW)
     assert (current["surface"], current["indoor"]) == ("clay", True)
+
+
+@pytest.mark.parametrize("raw,ground,feed,hall", [
+    (None, "Red clay indoor", None, True), (True, "Red clay", None, True), (None, "Red clay", True, True),
+    (None, "Clay - I", False, None), (False, "Clay - I", None, None), (True, "Clay - O", None, None), (None, "Clay - O", True, None),
+])
+def test_contradicting_hall_witnesses_stay_unknown(raw, ground, feed, hall):
+    event, row = inputs()
+    event["groundType"], row["surface"], row["indoor"] = ground, "clay", feed
+    if raw is not None:
+        event["indoor"] = raw
+    context, _ = bracket._normalized_prediction_context([row], event, EDITION, ["10", "20"])
+    current = bracket._current_analysis_context([row], event, EDITION, bracket.observed_match(event)[3], NOW)
+    assert context.get("indoor") is current.get("indoor") is hall

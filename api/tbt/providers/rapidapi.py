@@ -2843,7 +2843,8 @@ class RapidTennisClient:
         )
 
         if surface_is_indoor(surface_value):
-            indoor = True
+            # A clay label against an explicit "not indoor" proves neither.
+            indoor = None if surface == "clay" and indoor is False else True
 
         normalized_stats = cls._stats(raw)
         # Completed category/event payloads may already contain final structured

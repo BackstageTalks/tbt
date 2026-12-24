@@ -385,3 +385,5 @@ def test_indoor_clay_is_clay_played_indoors():
     assert (match.surface, match.indoor) == ("clay", True)
     match = RapidTennisClient.normalize_match({**raw, "groundType": "Clay"}, "atp", historical=False)
     assert (match.surface, match.indoor) == ("clay", None)
+    for text, flag, indoor in (("Clay - I", False, None), ("Clay", True, True), ("Clay", False, False)):
+        assert RapidTennisClient.normalize_match({**raw, "groundType": text, "indoor": flag}, "atp", historical=False).indoor is indoor

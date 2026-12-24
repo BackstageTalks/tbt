@@ -431,8 +431,8 @@ def predict(
                 match_format = marker if isinstance(marker, dict) else {}
                 explicit_indoor = next((value for key in ("indoor", "isIndoor")
                                         if type(value := match.provider_payload.get(key)) is bool), None)
-            if match.surface == "clay" and match.indoor is True:
-                explicit_indoor = True    # the provider says it only in the surface text
+            if match.surface == "clay" and match.indoor is not False:
+                explicit_indoor = match.indoor    # weighed with the surface text: a hall, or unknown
             evidence = coverage(builder, match)
             # Descriptive PRE-MATCH feature availability, separate from count-based
             # data_depth. Never reinterpret this as calibrated model confidence.

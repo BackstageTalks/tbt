@@ -11,7 +11,7 @@ from tbt.services.match_status import bracket_fixture_context
 from tbt.services.media_storage import _blob_service, _container, _container_name
 from tbt.match_format import explicit_best_of_from_event, infer_best_of
 from tbt.services.match_status import classify_finished_event, explicit_actual_start, provider_event_schedule
-from tbt.utils import clay_hall, event_surface_text, normalize_surface
+from tbt.utils import clay_hall, event_hall_witnesses, normalize_surface
 
 OFFER_FIELDS = (
     "upcoming", "prime_picks", "top_daily_picks", "daily_picks",
@@ -835,7 +835,7 @@ def _comparison_context(event):
     best_of = explicit_best_of_from_event(event)
     if tour and surface in {"hard", "clay", "grass", "indoor_hard"} and best_of in (3, 5):
         return {"tour": tour, "surface": surface, "best_of": best_of,
-                **clay_hall(surface, event_surface_text(event))}
+                **clay_hall(surface, *event_hall_witnesses(event))}
     return None
 
 
@@ -871,7 +871,7 @@ def _normalized_prediction_context(rows, event, edition, pair):
     live_format = explicit_best_of_from_event(event)
     provider_sources = _PREDICTION_PROVIDER_FORMAT_SOURCES
     inferred_sources = _PREDICTION_INFERRED_FORMAT_SOURCES
-    contexts = []
+    contexts, halls = [], [*event_hall_witnesses(event)]
     rejected = "missing_feed_context"
     for row in rows:
         fixture = row.get("fixture") if isinstance(row.get("fixture"), dict) else row
@@ -935,12 +935,14 @@ def _normalized_prediction_context(rows, event, edition, pair):
                 or (live_format is not None and live_format != best_of)):
             return None, "conflicting_live_context"
         context = {"tour": tour, "surface": surface, "best_of": best_of,
-                   "source": "normalized_feed_fixture", "best_of_source": source,
-                   **clay_hall(surface, fixture.get("surface"), fixture.get("indoor"), event_surface_text(event))}
+                   "source": "normalized_feed_fixture", "best_of_source": source}
+        halls += [fixture.get("surface"), fixture.get("indoor") if type(fixture.get("indoor")) is bool else None]
         if contexts and any(context[key] != contexts[0][key] for key in ("tour", "surface", "best_of")):
             return None, "conflicting_feed_context"
         contexts.append(context)
-    return (contexts[0], "") if contexts else (None, rejected)
+    if not contexts:
+        return None, rejected
+    return {**contexts[0], **clay_hall(contexts[0]["surface"], *halls)}, ""
 
 
 def _prematch_format_source(marker):
@@ -1128,6 +1130,10 @@ def _current_analysis_context(rows, event, edition, match, checked_at):
                 }
     if context and provider_context and any(context[key] != provider_context[key] for key in ("tour", "surface", "best_of")):
         return None
+    if context and provider_context:
+        # The feed context weighed the event and the feed together; the event alone must not overrule it.
+        provider_context = {key: value for key, value in provider_context.items() if key != "indoor"}
+        provider_context.update(clay_hall(provider_context["surface"], context.get("indoor")))
     context = provider_context or context
     if context is None:
         return None

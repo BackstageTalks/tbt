@@ -127,21 +127,39 @@ def test_clay_hall_comes_from_the_authorized_fixture_and_has_its_own_cache(monke
     import function_app as api
     row = {"event_id": "123", "player1": {"id": "11"}, "player2": {"id": "22"}, "tour": "ATP", "surface": "clay", "indoor": True,
            "scheduled_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()}
-    calls = []
+    calls, said = [], []
     monkeypatch.setattr(api, "_comparator_user", lambda *args: ({}, None))
     monkeypatch.setattr(api, "_COMPARATOR_RESULT_CACHE", {})
     monkeypatch.setattr(api, "_load_comparator_players", lambda: {"generated_at": "fixture", "model_version": "v"})
     monkeypatch.setattr(api, "load_pair_artifact", lambda *args, **kw: {})
     monkeypatch.setattr(api, "compare_from_artifact", lambda *a, **kw: calls.append(kw.get("indoor")) or {
-        "player1": {"player_id": "11"}, "player2": {"player_id": "22"}, "surface": "clay", "tour": "atp"})
-    monkeypatch.setattr(api, "_authorized_feed_payload", lambda req: {"upcoming": [row]})
+        "player1": {"player_id": kw["player1"]}, "player2": {"player_id": kw["player2"]}, "surface": "clay", "tour": "atp"})
+    feed, loads = {"upcoming": [row]}, []
+    monkeypatch.setattr(api, "_authorized_feed_payload", lambda req: loads.append(1) or feed)
     monkeypatch.setattr(api, "response", lambda body, status=200: body)
 
     def ask(event_id, player="22"):
         body = {"player1_id": "11", "player2_id": player, "event_id": event_id, "tour": "atp", "surface": "clay"}
-        return api.comparator_compare(SimpleNamespace(params={}, get_json=lambda: body))["cache"]
+        loads.clear()
+        answer = api.comparator_compare(SimpleNamespace(params={}, get_json=lambda: body))
+        assert len(loads) == 1, "the model and the card read one authorized snapshot"
+        said.append(answer["match_context"]["setting"])
+        return answer["cache"]
 
     assert [ask("123"), ask("123"), ask("124"), ask("123", "33")] == ["miss", "hit", "miss", "miss"]
     assert calls == [True, None, None]
-    row["indoor"] = None
-    assert ask("123") == "hit" and calls == [True, None, None]
+    assert said == ["indoor", "indoor", None, None]
+    good = dict(row)
+    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    for change in ({"indoor": None}, {"scheduled_at": past}, {"status": "finished"}, {"tour": "WTA"}, {"surface": "hard"}):
+        row.clear()
+        row.update({**good, **change})
+        api._COMPARATOR_RESULT_CACHE.clear()
+        assert ask("123") == "miss" and calls[-1] is None and said[-1] is None, change
+    row.clear()
+    row.update(good)
+    feed["board_upcoming"] = [{**good, "indoor": False}]
+    assert ask("123") == "hit" and said[-1] is None, "contradicting rows prove no hall"
+    feed.pop("board_upcoming")
+    feed["match_statuses"] = {"123": {"status": "win"}}
+    assert ask("123") == "hit" and said[-1] is None
