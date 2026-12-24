@@ -78,3 +78,26 @@ def test_conflict_keeps_both_values_and_the_point_count_names_the_right_source()
     assert row["conflict_supported"] == "removed" and row["removed_stats"]["p2_aces"] == 8
     assert counts["ace_or_double_fault_conflicts"] == 1
     assert ctx.verdict(good, bad, {}) == "unknown"
+
+
+def test_a_block_that_would_lose_a_value_keeps_both_rows():
+    # The rows list the players in the other order, so player1 of one is player2 of the other.
+    def left(old, new):
+        frame = _frame({"_tbt_market_history": old}, {"_tbt_market_history": new} if new else {})
+        kept, counts = ctx.guard([{"remove_id": "hist-js:1", "keep_id": "n1"}], frame)
+        assert len(kept) + counts["left_partial_market_history"] == 1
+        return not kept
+    full = {"opening": {"player1_odds": 1.5, "player2_odds": 2.6}, "moves": 0, "closed": False}
+    turned = {"opening": {"player1_odds": 2.6, "player2_odds": 1.5}, "moves": 0, "closed": False}
+    assert not left(full, None) and not left(full, turned) and not left({}, turned)
+    assert not left({**full, "note": None}, turned)                            # nothing is lost with an empty value
+    assert not left(full, {**turned, "opening": {"player1_odds": 2.4, "player2_odds": 1.6}})    # other values, none missing
+    assert left(full, {**turned, "opening": {"player1_odds": 2.6}})
+    for key in ("moves", "closed"):                                            # 0 and False are values
+        assert left(full, {k: v for k, v in turned.items() if k != key})
+
+
+def test_a_lost_best_of_five_keeps_both_rows():
+    rows = [{"remove_id": "hist-js:1", "keep_id": "n1"}]
+    for formats, kept in (((5, None), 0), ((3, None), 1), ((5, 5), 1)):
+        assert len(ctx.guard(rows, _frame().assign(best_of=pd.Series(formats, dtype=float)))[0]) == kept

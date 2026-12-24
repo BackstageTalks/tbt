@@ -31,6 +31,41 @@ def turn(value):
     return {(other[k[:8]] + k[8:] if k[:8] in other else k): turn(v) for k, v in value.items()}
 
 
+def _holds(value):
+    return value is not None and value != "" and value != [] and value != {}
+
+
+def leaves_missing(old, new):
+    """Whether the old block holds a value the new one lacks. False and 0 are values."""
+    if isinstance(old, dict):
+        return any(leaves_missing(v, new.get(k) if isinstance(new, dict) else None) for k, v in old.items())
+    return _holds(old) and not _holds(new)
+
+
+def partial_block(old, new, turned):
+    """A block both rows have, but the removed row more completely. It cannot move whole and is never mixed."""
+    a, b = (json.loads(x.provider_context_json or "{}") for x in (old, new))
+    a = turn(a) if turned else a
+    return next((k for k in (*MARKETS, ENVIRONMENT) if a.get(k) and b.get(k) and leaves_missing(a[k], b[k])), None)
+
+
+def guard(rows, frame):
+    """Drop planned removals that would lose part of a block. Both rows stay."""
+    ids = {r[k] for r in rows for k in ("remove_id", "keep_id")}
+    by_id = {str(r.match_id): r for r in frame[frame["match_id"].astype(str).isin(ids)].itertuples(index=False)}
+    kept, counts = [], Counter()
+    for row in rows:
+        old, new = by_id[row["remove_id"]], by_id[row["keep_id"]]
+        turned = (str(old.winner_id) == str(old.player1_id)) != (str(new.winner_id) == str(new.player1_id))
+        if key := partial_block(old, new, turned):
+            counts["left_partial" + key.removeprefix("_tbt")] += 1
+        elif _rank(getattr(old, "best_of", None)) == 5 and _rank(getattr(new, "best_of", None)) is None:
+            counts["left_best_of_five"] += 1    # the model reads this format; a missing one means three sets
+        else:
+            kept.append(row)
+    return kept, counts
+
+
 def _rank(value):
     return None if value is None or pd.isna(value) else float(value)
 

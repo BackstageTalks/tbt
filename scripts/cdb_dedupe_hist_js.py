@@ -100,7 +100,7 @@ def plan_year(frame: pd.DataFrame, year: int):
 def stage(directory):
     out, totals = [], {}
     for y in _years(directory):
-        frame = pd.read_parquet(partition_path(directory, y), columns=COLS + twins.EXTRA_COLS + context.COLS)
+        frame = pd.read_parquet(partition_path(directory, y), columns=COLS + twins.EXTRA_COLS + context.COLS + ["best_of"])
         rows, c = plan_year(frame, y)
         if frame["match_id"].astype(str).str.startswith("hist-js").nunique() == 2:
             more, extra = twins.plan_year(
@@ -108,6 +108,8 @@ def stage(directory):
                 parse=_stats, swap=_swap, valid=_valid)
             rows = rows + more
             c.update(extra)
+        rows, left = context.guard(rows, frame)
+        c.update(left)
         c.update(context.enrich(rows, frame, parse=_stats, swap=_swap))
         out.extend(rows)
         for k, v in c.items():

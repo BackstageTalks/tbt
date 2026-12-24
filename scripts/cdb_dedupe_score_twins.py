@@ -65,6 +65,16 @@ def event_agrees(old, new):
     return long_event or gap <= pd.Timedelta(days=WEEK_DAYS)
 
 
+def edition_differs(old, new):
+    """Different prize levels (M15, M25) or numbers (Antalya 1, Antalya 2) name different events."""
+    names = [str(row.tournament or "").split(",")[0] for row in (old, new)]
+    for marks in ([set(re.findall(r"\b[MW](\d{2,3})\b", name)) for name in names],
+                  [set(re.findall(r"\b\d{1,2}\b", name)) for name in names]):
+        if all(marks) and marks[0] != marks[1]:
+            return True
+    return False
+
+
 def _name(value):
     parts = normalize_player_name(value).split()
     # An initial is not proof of a person.
@@ -121,6 +131,9 @@ def plan_year(frame, year, *, skip=(), parse, swap, valid):
                 continue
             if not event_agrees(old, new):
                 counts["score_twin_event_unproven"] += 1
+                continue
+            if edition_differs(old, new):
+                counts["score_twin_edition_differs"] += 1
                 continue
             same = _name(old.player1_name) == _name(new.player1_name)
             old_stats = old_stats if same else swap(old_stats)

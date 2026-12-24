@@ -83,3 +83,11 @@ def test_equal_totals_with_other_sets_are_another_match():
     # The set scores follow the players when the rows list them the other way round.
     turned = _row("n1", p1="8", n1="Bea Beta", p2="7", n2="Ann Alpha", winner="7", g=(13, 16), sets=[s[::-1] for s in a])
     assert len(_plan(turned, _row("hist-js:a", g=(16, 13), sets=a, **LEGACY))) == 1
+
+
+@pytest.mark.parametrize("legacy,native,ok", [
+    ("M25 Antalya 1", "ITF M25 Antalya 2 Men", False), ("M15 Antalya", "ITF M25 Antalya Men", False),
+    ("M25 Antalya", "ITF M25 Antalya 2 Men", True), ("M25 Antalya 2", "ITF M25 Antalya 2 Men", True)])
+def test_another_edition_or_prize_level_is_another_event(legacy, native, ok):
+    rows = _plan(_row("n1", event=native), _row("hist-js:a", **{**LEGACY, "event": legacy, "days": -5}))
+    assert bool(rows) is ok
