@@ -14,6 +14,7 @@ import json
 import re
 import os
 import time
+import zlib
 import smtplib
 
 import azure.functions as func
@@ -5799,7 +5800,7 @@ def _notify_added_tt(board, sport="tt"):
 
 @app.route(route="v1/tt-board", methods=["GET","POST"])
 def tt_board(req):
-    from tbt.services.tt_board import publisher, snapshot, MAX_BODY
+    from tbt.services.tt_board import publisher, read_body, snapshot
     try:
         if req.method=="POST":
             token = req.headers.get("X-TTBT-Identity","")
@@ -5811,9 +5812,11 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
-            if len(req.get_body())>MAX_BODY:
+            try:
+                board = read_body(req.get_body())
+            except (ValueError,zlib.error):
                 return response({"error":"invalid_request"},413)
-            stored = snapshot(req.get_json())
+            stored = snapshot(board)
             _notify_added_tt(stored)
             return response(stored)
         user = _verified_user(req)

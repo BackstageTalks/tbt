@@ -1,9 +1,12 @@
 """Winner predictions next to the TT offer: checks, member rules and results."""
 import copy
+import gzip
 import json
+import random
+import zlib
 import pytest
 from datetime import datetime, timedelta, timezone
-from tbt.services.tt_board import card_rule, limited, limited_winners, member_offer, results_view, MAX_BODY, MAX_DAILY, MAX_WINNERS, today_total, validate, validate_cards
+from tbt.services.tt_board import card_rule, limited, limited_winners, member_offer, read_body, results_view, BOOKS, MAX_BOARD, MAX_BODY, MAX_DAILY, MAX_WINNERS, today_total, validate, validate_cards
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
@@ -62,21 +65,40 @@ def test_match_moved_to_top_leaves_the_offer_but_not_the_results():
     assert sorted(r["rank"] for r in kept) == [1, 2, 3] and [r["side"] for r in kept if r["score"]] == [1]
 
 
-def test_a_year_at_both_limits_passes_the_transport():
-    books = [{"book": "Niké SK", "price": 1.5}, {"book": "Tipsport", "price": 1.6}]
-    names = ["Przemyslaw Walaszek", "Krzysztof Kolodziejczyk"]
-    def day(n):
+def test_the_largest_valid_board_passes_the_transport():
+    # Every limit of validate() at once: rows, bookmakers and 100 letters with diacritics, different in each row.
+    draw = random.Random(1)
+    letters = "aąbcćdeęfghijklłmnńoóprsśtuwyzźż"
+    def row_(n, r, **extra):
         at = lambda hour: (NOW - timedelta(days=n)).replace(hour=hour).isoformat()
-        base = lambda rank: {"players": names, "rank": rank, "side": 1, "probability": .7654321098765432, "score": [1, 3],
-                             "books": books, "start": at(9), "observed": at(8)}
-        return ([{**base(r), "price": 1.55, "book": "Niké SK", "added": True} for r in range(1, MAX_DAILY + 1)],
-                [base(r) for r in range(1, MAX_WINNERS + 1)])
-    days = {str((NOW - timedelta(days=n)).date()): day(n) for n in range(366)}
+        people = ["".join(draw.choices(letters, k=100)) for _ in range(2)]
+        return {"players": people, "rank": r, "side": 1, "probability": .5 + draw.random() / 2, "score": [1, 3],
+                "books": [{"book": b, "price": 1.55} for b in BOOKS], "start": at(9), "observed": at(8), **extra}
+    # A tenth of a year; the size grows with the days.
+    days = {str((NOW - timedelta(days=n)).date()): (
+        [row_(n, r, price=1.55, book=BOOKS[0], added=True) for r in range(1, MAX_DAILY + 1)],
+        [row_(n, r) for r in range(1, MAX_WINNERS + 1)]) for n in range(37)}
     today = str(NOW.date())
     full = {"day": today, "generated": NOW.isoformat(), "items": days[today][0],
             "history": {k: v[0] for k, v in days.items() if k != today}, "winners": {k: v[1] for k, v in days.items()}}
-    size = len(json.dumps(validate(full, NOW)).encode())
-    assert 12_000_000 < size < MAX_BODY < 30 * 1024 * 1024, size
+    plain = json.dumps(validate(full, NOW)).encode()
+    packed = gzip.compress(plain, 6)
+    year = 366 / len(days)
+    assert len(plain) * year < MAX_BOARD and len(packed) * year < MAX_BODY < 30_000_000, (len(plain) * year, len(packed) * year)
+    assert read_body(packed) == read_body(plain) == full
+
+
+def test_bad_bodies_are_refused(monkeypatch):
+    packed = gzip.compress(b'{"day": "' + b"a" * 5000 + b'"}')
+    for body in (packed[:-9], packed + b"x", b"not json"):
+        with pytest.raises((ValueError, zlib.error)):
+            read_body(body)
+    monkeypatch.setattr("tbt.services.tt_board.MAX_BOARD", 1000)
+    with pytest.raises(ValueError):
+        read_body(packed)
+    monkeypatch.setattr("tbt.services.tt_board.MAX_BODY", 10)
+    with pytest.raises(ValueError):
+        read_body(packed)
 
 
 def test_unset_card_follows_top():

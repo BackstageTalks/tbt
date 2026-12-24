@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from math import isfinite
 from zoneinfo import ZoneInfo
 import json
+import zlib
 
 TZ = ZoneInfo("Europe/Bratislava")
 ISSUER = "https://token.actions.githubusercontent.com"
@@ -17,7 +18,8 @@ PLANS = ("rookie","pro","elite","legend","goat")
 KPI_DAYS = ("3","7","14","30","180","365","all")
 KPI_METRICS = ("today_picks","success","avg_odds","roi","units")
 KEEP_DAYS = 366
-MAX_BODY = 28_000_000  # a year of days at both row limits is about 24 MB; Azure Static Web Apps accepts 30 MB
+MAX_BODY = 28_000_000  # as received; Azure Static Web Apps accepts 30 MB
+MAX_BOARD = 80_000_000  # unpacked; the largest board that validate() accepts is about 66 MB, 15 MB packed (test)
 DAY_START = 6  # the offer and results count betting days, 06:00 to 06:00 Bratislava
 
 
@@ -122,6 +124,18 @@ def limited_winners(board,rule):
     """The same cut for today's winner predictions, which travel next to the offer."""
     cut = limited({"items":board.get("winners") or []},rule)
     return {**board,"winners":cut["items"],"winners_locked":cut.get("locked",0)}
+
+
+def read_body(body):
+    """The published board, plain or gzip. The unpacked size is bounded while reading."""
+    if len(body)>MAX_BODY:
+        raise ValueError("too large")
+    if body[:2]==b"\x1f\x8b":
+        stream = zlib.decompressobj(31)
+        body = stream.decompress(body,MAX_BOARD)
+        if not stream.eof or stream.unused_data:
+            raise ValueError("too large or damaged")
+    return json.loads(body)
 
 
 def member_offer(board,rules):
