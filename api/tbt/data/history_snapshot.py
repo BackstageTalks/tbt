@@ -462,12 +462,35 @@ def sync_year_partition(
     return None, bool(had_file or had_manifest_entry)
 
 
+def _release_partition_memory() -> None:
+    """Best effort: return unused native allocator buffers, never live records."""
+    import sys
+
+    try:
+        import pyarrow as pa
+        pa.default_memory_pool().release_unused()
+    except (ImportError, AttributeError, OSError, RuntimeError, NotImplementedError):
+        pass
+
+    if sys.platform == "linux":
+        try:
+            import ctypes
+            # Available with glibc; musl/other allocators need not export it.
+            trim = ctypes.CDLL(None).malloc_trim
+            trim.argtypes = [ctypes.c_size_t]
+            trim.restype = ctypes.c_int
+            trim(0)
+        except (ImportError, AttributeError, OSError, RuntimeError, NotImplementedError):
+            pass
+
+
 def load_partitions(
     directory: str | Path,
     *,
     years: Iterable[int] | None = None,
     before: datetime | None = None,
     compact: bool = False,
+    release_unused_memory: bool = False,
 ) -> list[MatchRecord]:
     directory = Path(directory)
     manifest_file = manifest_path(directory)
@@ -523,6 +546,8 @@ def load_partitions(
     matches: list[MatchRecord] = []
     for year in selected_years:
         matches.extend(load_snapshot(partition_path(directory, year), before=before, compact=compact))
+        if release_unused_memory:
+            _release_partition_memory()
 
     matches.sort(key=lambda item: (item.scheduled_at, str(item.match_id)))
     return matches
