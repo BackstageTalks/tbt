@@ -4,7 +4,7 @@ The first rule in ``cdb_dedupe_hist_js`` needs identical player IDs, so it canno
 see a legacy row whose player has a ``hist-js`` ID and the native row of the same
 match. Here a legacy row is a duplicate only when ALL of these agree with exactly
 one native row of the same UTC year, and that native row with exactly one legacy row:
-tour, both full names, winner, games won by each player, round, tournament place and dates of one edition.
+tour, both full names, winner, games won by each player, the score of every set, round, tournament place and dates of one edition.
 Anything ambiguous stays. ``player_links`` keeps the proven legacy -> native IDs,
 because the removed row is their only proof. Pure planning: nothing is written here.
 """
@@ -82,6 +82,21 @@ def _key(row, stats):
     return (str(row.tour).lower(), winner, *sorted(((a, float(games[0])), (b, float(games[1])))))
 
 
+def set_scores(stats):
+    """Stored games of both players set by set, or None without the first two sets.
+
+    Many rows keep only two sets. The third then follows from the total games, which must agree as well.
+    """
+    sets = {}
+    for n in range(1, 6):
+        pair = stats.get(f"p1_set{n}_games"), stats.get(f"p2_set{n}_games")
+        if None not in pair:
+            sets[n] = float(pair[0]), float(pair[1])
+        elif pair != (None, None):
+            return None
+    return sets if {1, 2} <= set(sets) else None
+
+
 def plan_year(frame, year, *, skip=(), parse, swap, valid):
     rows, counts, groups = [], Counter(), defaultdict(lambda: ([], []))
     for row in frame.itertuples(index=False):
@@ -109,6 +124,11 @@ def plan_year(frame, year, *, skip=(), parse, swap, valid):
                 continue
             same = _name(old.player1_name) == _name(new.player1_name)
             old_stats = old_stats if same else swap(old_stats)
+            # Equal totals can hide another meeting of the same two players.
+            scores = set_scores(old_stats), set_scores(new_stats)
+            if None in scores or scores[0] != scores[1]:
+                counts["score_twin_sets_unproven" if None in scores else "score_twin_sets_differ"] += 1
+                continue
             # It is the same match, so every value the kept row lacks moves with it.
             missing = {k: v for k, v in sorted(old_stats.items()) if v is not None and new_stats.get(k) is None}
             if not all(map(valid, missing.values())):
