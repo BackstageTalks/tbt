@@ -19,6 +19,7 @@ const sandbox={
  bratislavaBettingDayKey:x=>typeof x==='number'?'2026-11-07':String(x||'').slice(0,10),
  publicationOutcome:p=>({kind:p?.result?.outcome||'pending'}),
  approvedLocalAceResultOdds:()=>NaN,
+ aceWithoutMarketOdds:()=>false,
  statsHaveExcludedMarkets:()=>false,
  resultPublicationMatchesWindow:()=>true,
  localResultMetrics:()=>({wins:0,losses:0,voids:0,profit:0}),

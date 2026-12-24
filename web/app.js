@@ -3200,6 +3200,7 @@
   // Once the new real-odds API writes the explicit verified contract marker,
   // that real quote is shown instead. Ledger/ROI/Units remain untouched.
   function aceDfLegacyResultDisplayOdds(row){
+    if(aceWithoutMarketOdds(row))return NaN;
     const realApiContract=String(row?.odds_contract_version||'')==='ace_df_real_api_v1';
     const realApiOdds=row?.odds==null?NaN:Number(row.odds);
     if(realApiContract&&Number.isFinite(realApiOdds)&&realApiOdds>1)return NaN;
@@ -3227,6 +3228,7 @@
     return Math.round((1.50+step/100)*100)/100;
   }
   function aceDfResultKpiOdds(publication){
+    if(aceWithoutMarketOdds(publication))return NaN;
     const market=String(publication?.market||publication?.projection_metric||'').toLowerCase();
     if(!['aces','double_faults'].includes(market))return NaN;
     if(market==='aces'){
@@ -3243,6 +3245,7 @@
   // never a historical bookmaker price and never included in actual ROI.
   // Client fallback also covers older public feeds before the next refresh.
   function projectionIndicativeOdds(row){
+    if(aceWithoutMarketOdds(row))return NaN;
     const market=String(row?.market||row?.projection_metric||'').toLowerCase();
     if(!['aces','double_faults','sets','games'].includes(market))return NaN;
     if(row?.odds!=null&&Number.isFinite(Number(row.odds))&&Number(row.odds)>1)return NaN;
@@ -3376,6 +3379,15 @@
     const label=lcopy('Available in Slovakia: '+dots.length+' of 3','Dostupné na SK: '+dots.length+' z 3','Dostupné na SK: '+dots.length+' z 3');
     return `<span class="sk-marks" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${dots.map(mark=>`<i style="background:${SK_MARK_COLORS[mark]}"></i>`).join('')}</span>`;
   }
+  // Aces have a price only when a sportsbook quoted exactly this pick. BlinQ's own
+  // 1.50-1.80 estimates and DFS pick'em multipliers are not odds: no price, units or ROI.
+  const DFS_BOOK_RE=/prizepicks|underdog|sleeper|betr(?![a-z])|dabble|parlayplay|pick6/;
+  function aceWithoutMarketOdds(row){
+    const market=String(row?.market||row?.projection_metric||'').toLowerCase();
+    if(market!=='aces'&&market!=='most_aces')return false;
+    if(DFS_BOOK_RE.test(String(row?.odds_bookmaker||'').toLowerCase()))return true;
+    return !Number.isFinite(market==='aces'?verifiedAceProviderOdds(row):verifiedMostAcesApiProOdds(row));
+  }
   function aceOfferPrice(row){
     const market=String(row?.market||'').toLowerCase();
     const isMost=market==='most_aces', isTotal=market==='aces';
@@ -3392,16 +3404,13 @@
     // Verified PropLine/RapidAPI totals can use the established flat selection
     // identity. Never require evidence unique to the newer exact Fortuna shape.
     const flatVerifiedTotal=isTotal&&!fortuna&&!p1&&!p2&&selection;
-    if(Number.isFinite(provider)&&provider>=1.01&&row?.event_id
+    if(Number.isFinite(provider)&&provider>=1.01&&!aceWithoutMarketOdds(row)&&row?.event_id
       &&(exactPlayer||flatVerifiedTotal)&&captured<scheduled
       &&(issued===null||(captured<=issued&&issued<scheduled))){
       return {value:provider.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),marks:skMarks(row)};
     }
     if(isTotal)return null;
-    const frozen=verifiedFrozenMostAcesLocalOdds(row);
-    const local=Number.isFinite(frozen)?frozen:localMostAcesDisplayOdds(row);
-    return Number.isFinite(local)?{value:local.toFixed(2),label:lcopy('Odds','Kurz','Kurz'),marks:skMarks({sk_books:row?.sk_books})}:
-      {value:'—',label:lcopy('No verified bookmaker odds','Bez overeného kurzu','Bez ověřeného kurzu'),marks:skMarks({sk_books:row?.sk_books})};
+    return {value:'—',label:lcopy('No verified bookmaker odds','Bez overeného kurzu','Bez ověřeného kurzu'),marks:skMarks({sk_books:row?.sk_books})};
   }
   // Locally statistically grounded ACES odds: approved 1.60–1.80 range.
   // Stable event/selection hash chooses cents inside that range. These local
@@ -3505,14 +3514,10 @@
   function projectionOddsHtml(row){
     const odds=[row?.odds,row?.betting?.odds].map(value=>firstFinite(value)).find(value=>Number.isFinite(value)&&value>1);
     const realOddsText=Number.isFinite(odds)&&odds>1?odds.toFixed(2):'—';
-    // An exact provider O/U wins; otherwise show the local BlinQ O/U price.
+    // Only an exact provider O/U is a price; otherwise show the model range.
     const price=aceOfferPrice(row);
     if(price)return hubNumberHtml(price.value,price.label,price.marks);
     if(String(row?.market||'').toLowerCase()==='aces'){
-      const local=row?.statistical_ace_odds==null?NaN:Number(row.statistical_ace_odds);
-      const line=row?.ui_local_ace_ou_line==null?NaN:Number(row.ui_local_ace_ou_line);
-      if(Number.isFinite(line)&&Number.isFinite(local)&&local>=1.60&&local<=1.80)
-        return hubNumberHtml(local.toFixed(2),'',skMarks(row));
       const modelBand=localAceOuModelBand(row);
       if(modelBand)
         return hubNumberHtml(modelBand,lcopy('MODEL RANGE · No O/U price','MODELOVÉ PÁSMO · Bez O/U kurzu','MODELOVÉ PÁSMO · Bez O/U kurzu'),skMarks(row));
@@ -4373,7 +4378,7 @@
 
   function marketPreviewCard(row,key,index=0,locked=false,compact=false){
     if(locked)return lockedPickCard(key,index);
-    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const aceLocal=row?.ui_local_ace_ou_line!=null&&Number.isFinite(Number(row.ui_local_ace_ou_line))?Number(row?.statistical_ace_odds):NaN;const odds=key==='ace'&&row?.market==='aces'?aceLocal:row?.market==='most_aces'?NaN:Number(row?.odds);
+    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const odds=['aces','most_aces'].includes(row?.market)?NaN:Number(row?.odds);
     const acesPrice=aceOfferPrice(row);
     const projection=Number(row?.projection),opponentProjection=Number(row?.opponent_projection),projectionGap=Number(row?.projection_gap),projectionConfidence=Number(row?.projection_confidence);const samples=row?.projection_samples||{};const projectionOnly=(row?.price_status==='projection_only'||(key==='ace'&&row?.market==='aces'&&row?.ui_local_ace_ou_line!=null))&&Number.isFinite(projection);
     let badge='',mainValue='—',confidenceClass='low',pickLabel=publicText(key==='prime'?'LOCKS Prediction':key==='value'?'Value Prediction':key==='ace'?'Ace / DF Prediction':key==='sg'?'Set / Game Prediction':'TOP Prediction'),note='',metrics=[];
@@ -5346,6 +5351,7 @@
     return [...unique.values()].sort((a,b)=>new Date(b.row?.scheduled_at||0)-new Date(a.row?.scheduled_at||0));
   }
   function approvedLocalAceResultOdds(publication){
+    if(aceWithoutMarketOdds(publication))return NaN;
     // Equal flat-1u Results/ROI treatment for frozen BlinQ local Aces O/U.
     // The original source/Telegram price and settlement are never rewritten.
     if(String(publication?.market||'').toLowerCase()!=='aces'
@@ -5365,6 +5371,7 @@
     return Number.isFinite(local)&&local>=1.60&&local<=1.80?local:NaN;
   }
   function resultVisibleOdds(publication){
+    if(aceWithoutMarketOdds(publication))return NaN;
     const actual=publication?.odds==null?NaN:Number(publication.odds);
     const normalized=String(publication?.market||'').toLowerCase()==='aces'?Number(publication?.statistical_ace_odds):NaN;
     if(Number.isFinite(normalized)&&normalized>=1.60&&normalized<=1.80)return normalized;
@@ -5379,6 +5386,7 @@
   }
   function resultVisibleUnits(publication,outcome,odds){
     if(outcome.kind==='void')return 0;
+    if(aceWithoutMarketOdds(publication))return NaN;
     const localAceOdds=approvedLocalAceResultOdds(publication);
     if(Number.isFinite(localAceOdds)&&localAceOdds>=1.60&&localAceOdds<=1.80
       &&['win','loss'].includes(outcome.kind))
@@ -5401,6 +5409,7 @@
     const aceDfCategory=!filters?.membership&&(category==='ace'||category==='double_faults');
     let stake=0,profit=0,oddsTotal=0,oddsSample=0,unitSample=0,roiOddsSum=0,roiOddCount=0,ledgerDiscrepancies=0;
     for(const {publication} of graded){
+      if(aceWithoutMarketOdds(publication))continue;
       const localAceQuote=approvedLocalAceResultOdds(publication);
       if(Number.isFinite(localAceQuote)){
         // Treat frozen BlinQ Aces quotes as ordinary 1u Results stakes in
@@ -5567,7 +5576,7 @@
     if(Number.isFinite(local)&&['win','loss'].includes(outcome))
       return {profit:outcome==='win'?local-1:-1,stake:1,priced:true,odds:local};
     if(outcome==='void')return {profit:0,stake:0,priced:false};
-    if(!['win','loss'].includes(outcome))return null;
+    if(!['win','loss'].includes(outcome)||aceWithoutMarketOdds(publication))return null;
     // The Aces/DF-only Results view uses its approved local quote, not a
     // generic projection placeholder. Keep its standalone cohort identical.
     if(!membership&&['ace','double_faults'].includes(category)){
@@ -5601,7 +5610,7 @@
     const n=priced.length;
     // Match Results' quoted-odds sample independently of ROI staking eligibility.
     const quoteOdds=all.map(x=>{
-      if(!['win','loss'].includes(x.outcome))return NaN;
+      if(!['win','loss'].includes(x.outcome)||aceWithoutMarketOdds(x.publication))return NaN;
       const local=approvedLocalAceResultOdds(x.publication);
       if(Number.isFinite(local))return local;
       if(!membership&&['ace','double_faults'].includes(category))return aceDfResultKpiOdds(x.publication);
@@ -5943,7 +5952,7 @@
       const tournamentCell=tournamentIdentityHtml(r);
       if(projection){
         const displayPick=projectionResultSelectionText(publication,pickName),projectionText=projectionResultProjectionText(publication),actualText=projectionResultActualText(publication);
-        const projectionOdds=publication?.odds==null?NaN:Number(publication?.odds),projectionUnits=publication?.result?.profit_units==null?NaN:Number(publication?.result?.profit_units);
+        const projectionOdds=publication?.odds==null||aceWithoutMarketOdds(publication)?NaN:Number(publication?.odds),projectionUnits=publication?.result?.profit_units==null?NaN:Number(publication?.result?.profit_units);
         const estimatedProjectionOdds=Number.isFinite(projectionOdds)&&projectionOdds>1?NaN:projectionIndicativeOdds(publication);
         const realProjectionOddsText=Number.isFinite(projectionOdds)&&projectionOdds>1?projectionOdds.toFixed(2):'—';
         // Historic backfills are deliberately NON-QUOTE illustrations. Never
@@ -5953,7 +5962,7 @@
         const legacyAces=String(publication?.market||'').toLowerCase()==='aces';
         const issued=Date.parse(String(publication?.issued_at||r?.scheduled_at||r?.date||''));
         const historicalEligible=projectionMarket!=='most_aces'&&(!legacyAces||(Number.isFinite(issued)&&issued<Date.parse('2026-11-01T05:00:00Z')));
-        const illustrativeOnly=historicalEligible&&publication?.historical_display_placeholder_source==='synthetic_illustrative_not_bookmaker'
+        const illustrativeOnly=!legacyAces&&historicalEligible&&publication?.historical_display_placeholder_source==='synthetic_illustrative_not_bookmaker'
           &&Number.isFinite(placeholderOdds)&&placeholderOdds>=1.50&&placeholderOdds<=1.70;
         const normalizedAceOdds=String(publication?.market||'').toLowerCase()==='aces'
           ?aceDfResultKpiOdds(publication):NaN;
@@ -8744,7 +8753,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return settledPublishedEntries(state.feed?.results||[],'all',null).map(entry=>{
       const row=entry.row||{},p=entry.publication||{},outcome=publicationOutcome(p);
       const projection=isProjectionPublication(p),identity=resultPickIdentity(p,row);
-      const rawOdds=p.odds==null?NaN:Number(p.odds);
+      const rawOdds=p.odds==null||aceWithoutMarketOdds(p)?NaN:Number(p.odds);
       const pick=projection?projectionResultSelectionText(p,identity.name):identity.name;
       if(!projection){
         const rawUnits=p?.result?.profit_units==null?NaN:Number(p.result.profit_units);
@@ -8762,7 +8771,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const legacyAces=String(p.market||'').toLowerCase()==='aces';
       const issued=Date.parse(String(p.issued_at||row.scheduled_at||row.date||''));
       const historicEligible=!legacyAces||(Number.isFinite(issued)&&issued<Date.parse('2026-11-01T05:00:00Z'));
-      const illustrative=historicEligible&&p.historical_display_placeholder_source==='synthetic_illustrative_not_bookmaker'
+      const illustrative=!legacyAces&&historicEligible&&p.historical_display_placeholder_source==='synthetic_illustrative_not_bookmaker'
         &&Number.isFinite(placeholder)&&placeholder>=1.50&&placeholder<=1.70;
       let displayOdds='',displayOddsType='bez_kurzu';
       if(Number.isFinite(local)){displayOdds=local.toFixed(2);displayOddsType='schvaleny_lokalny_kurz';}

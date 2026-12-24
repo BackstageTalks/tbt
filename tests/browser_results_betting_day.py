@@ -644,7 +644,8 @@ def main():
                     issued_at:'2026-11-09T05:00:00Z',
                     betting_day:'2026-11-09',offer_position:i+1,
                     price_status:invalid?'priced':'priced_projection',
-                    odds:1.60,
+                    odds:1.60,provider_id:1,odds_source:'rapidapi',
+                    captured_at:'2026-11-09T04:00:00Z',odds_market_name:'Most Aces',
                     result:{
                       status:voided?'void':win?'hit':'miss',
                       correct:voided?null:win,void:voided,
@@ -757,11 +758,12 @@ def main():
                 s.feed=savedFeed;s.resultsFilters=savedFilters;s.resultsPage=savedPage;
                 return outcomeRows;
             }""")
+            # Aces without a sportsbook quote are graded, but have no units.
             assert ace_outcomes == {
-                "CASE-hit-leader-loss-ou": {"balls":1,"win":False,"loss":True,"units":"-1.00u"},
-                "CASE-miss-leader-win-ou": {"balls":0,"win":True,"loss":False,"units":"+0.80u"},
-                "CASE-tie": {"balls":0,"win":False,"loss":True,"units":"-1.00u"},
-                "CASE-missing": {"balls":0,"win":False,"loss":True,"units":"-1.00u"},
+                "CASE-hit-leader-loss-ou": {"balls":1,"win":False,"loss":True,"units":"—"},
+                "CASE-miss-leader-win-ou": {"balls":0,"win":True,"loss":False,"units":"—"},
+                "CASE-tie": {"balls":0,"win":False,"loss":True,"units":"—"},
+                "CASE-missing": {"balls":0,"win":False,"loss":True,"units":"—"},
                 "CASE-not-aces": {"balls":0,"win":False,"loss":True,"units":"-1.00u"}
             }, ace_outcomes
 

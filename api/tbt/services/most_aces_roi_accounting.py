@@ -10,6 +10,7 @@ from datetime import datetime
 import json
 import math
 
+from .ace_market_price import ace_without_market_odds
 from .dashboard_kpis import published_results_metrics
 from .most_aces_pricing import PRICE_BASIS
 
@@ -89,8 +90,10 @@ def audit(feed: dict) -> dict:
             if stake != 1 or gain is None or not math.isclose(gain, expected, abs_tol=1e-9):
                 errors["frozen_quote_accounting_mismatch"] += 1
                 continue
+            if ace_without_market_odds(p):
+                counts["own_estimate_not_in_roi"] += 1
+                continue
             counts["wins" if correct else "losses"] += 1
-            counts["local_priced" if p.get("price_basis") == PRICE_BASIS else "other_priced"] += 1
             profit += expected
             accepted.append({**row, "market_publications": [p]})
     n = counts["wins"] + counts["losses"]
