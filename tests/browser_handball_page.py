@@ -4,10 +4,10 @@ from browser_tt_page import MOCK, ORIGIN, SCENARIO, browser_path, route_request,
 
 DATA = """() => {
   const day=countTest.bratislavaBettingDayKey(Date.now(),6),base=Date.parse(day+'T10:00:00Z');
-  const row=(i,o={})=>({league:'de-hbl',players:['THW Kiel','SC Magdeburg '+i],side:0,rank:i+1,start:new Date(base+i*600000).toISOString(),
+  const row=(i,o={})=>({league:'de-hbl',players:['Füchse Berlin','SC Magdeburg '+i],side:0,rank:i+1,start:new Date(base+i*600000).toISOString(),
     observed:new Date(Date.now()-600000).toISOString(),price:1.4,probability:.78,score:null,...o});
   const top=[row(0,{score:[31,25]}),row(1,{score:[28,28],league:'fr-starligue'}),row(2,{league:'dk-herreligaen',side:1,price:1.85,start:new Date(Date.now()+600000).toISOString()}),row(3,{added:true,league:'es-asobal'})];
-  const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],score:i%5?[30,25]:[22,30],start:new Date(base-(3+i%20)*86400000).toISOString()}));
+  const old=Array.from({length:60},(_,i)=>row(i,{players:['Starý '+i,'Súper'],...(i===59?{league:'pl-women'}:{}),score:i%5?[30,25]:[22,30],start:new Date(base-(3+i%20)*86400000).toISOString()}));
   const goals=[row(0,{line:57.5,side:1,price:1.9,score:[31,25]})];
   window.hbCalls=0;
   BlinqAuth.ttBoard=async()=>({day,items:[],winners:[]});BlinqAuth.ttResults=async()=>({day,hours:null,items:[],winners:[]});
@@ -66,6 +66,9 @@ def main():
             page.wait_for_selector('[data-hb-rank="4"]')
             assert page.url.endswith('#handball') and page.title() == 'Hádzaná · BlinQ'
             assert page.locator('#dailyHub .daily-title-group h2').inner_text() == 'Hádzaná'
+            page.wait_for_function("document.querySelectorAll('.hb-has-logo img').length>3&&[...document.querySelectorAll('.hb-has-logo img')].filter(x=>x.getBoundingClientRect().top<innerHeight).every(x=>x.naturalWidth>0)")
+            assert page.locator('[data-hb-rank="1"] .hb-team-badge.hb-has-logo').count() == 1  # the unknown team keeps its initials
+            assert page.locator('#dailyHubBody img[src^="http"]').count() == 0
             tabs = page.locator('#dailyHubTabs [role=tab] .daily-hub-tab-copy').all_inner_texts()
             assert tabs == ['TOP', 'U/O'], tabs
             assert page.locator('#hbNavLink.active').count() == 1 and page.locator('#ttNavLink.active').count() == 0
@@ -98,6 +101,7 @@ def main():
             shot('results')
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()
+            assert page.locator('#hbLeague option').all_inner_texts() == ['Všetky', 'Bundesliga (GER)', 'Starligue (FRA)', 'ASOBAL (ESP)', 'Herreligaen (DEN)', 'Superliga Ž (POL)'], width
             page.locator('#hbLeague').select_option('fr-starligue')
             assert page.locator('[data-hb-result]').count() == 1
             page.locator('#hbCategory').select_option('goals')

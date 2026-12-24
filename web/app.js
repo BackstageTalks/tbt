@@ -4110,22 +4110,43 @@
     const value={success:(100*m.hit).toFixed(1)+'%',settled:String(m.n),avg_odds:Number(m.avg).toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
     return {label,value,note:caption?ttKpiLabel(v):''};
   }
+  // Ž marks women; the id is ours (hbt_feed.py in HBT).
   const HB_LEAGUES=new Map([
-    ['de-hbl',['Bundesliga','DE','GER']],['fr-starligue',['Starligue','FR','FRA']],['es-asobal',['ASOBAL','ES','ESP']],
-    ['dk-herreligaen',['Herreligaen','DK','DEN']],['se-handbollsligan',['Handbollsligan','SE','SWE']]]);
+    ['de-hbl',['Bundesliga','DE','GER']],['de-2hbl',['2. Bundesliga','DE','GER']],['de-women',['Bundesliga Ž','DE','GER']],['de-2women',['2. Bundesliga Ž','DE','GER']],
+    ['fr-starligue',['Starligue','FR','FRA']],['fr-proligue',['Proligue','FR','FRA']],['fr-women',['LFH Ž','FR','FRA']],['es-asobal',['ASOBAL','ES','ESP']],
+    ['es-plata',['Honor Plata','ES','ESP']],['es-women',['Liga Guerreras Ž','ES','ESP']],['dk-herreligaen',['Herreligaen','DK','DEN']],['dk-1division',['1. Division','DK','DEN']],
+    ['dk-women',['Kvindeligaen Ž','DK','DEN']],['se-handbollsligan',['Handbollsligan','SE','SWE']],['se-allsvenskan',['Allsvenskan','SE','SWE']],['se-women',['Handbollsligan Ž','SE','SWE']],
+    ['no-eliteserien',['Eliteserien','NO','NOR']],['no-1division',['1. Divisjon','NO','NOR']],['no-women',['Eliteserien Ž','NO','NOR']],['no-1women',['1. Divisjon Ž','NO','NOR']],
+    ['pl-superliga',['Superliga','PL','POL']],['pl-women',['Superliga Ž','PL','POL']],['hu-nb1',['NB I','HU','HUN']],['hu-women',['NB I Ž','HU','HUN']],
+    ['pt-andebol1',['Andebol 1','PT','POR']],['ch-nla',['NLA','CH','SUI']],['cz-extraliga',['Extraliga','CZ','CZE']],['sk-extraliga',['Extraliga','SK','SVK']],
+    ['at-hla',['HLA','AT','AUT']],['si-1drl',['1. liga','SI','SLO']],['ro-liga',['Liga Națională','RO','ROU']],['hr-premijer',['Premijer liga','HR','CRO']],
+    ['ru-superleague',['Superliga','RU','RUS']],['ru-women',['Superliga Ž','RU','RUS']],['is-urvalsdeild',['Úrvalsdeild','IS','ISL']],['nl-eredivisie',['Eredivisie','NL','NED']],
+    ['ua-superleague',['Superliga','UA','UKR']]]);
+  // Logos and flags are our own files. logos.json: league id -> file, league id -> team name -> file.
+  const HB_ART='/assets/handball/';
+  let hbLogos=null,hbLogosAsked=false;
+  function loadHBLogos(){
+    if(hbLogosAsked)return;
+    hbLogosAsked=true;
+    fetch(HB_ART+'logos.json?v=1').then(r=>r.ok?r.json():Promise.reject()).then(data=>{hbLogos=data;if(hbVisible())renderHB();else if(hbResultsVisible())renderRoute('results');}).catch(()=>{});
+  }
+  function hbLogo(kind,file){return '<img src="'+HB_ART+kind+'/'+Number(file)+'.webp" alt="" loading="lazy" decoding="async">';}
+  function hbFlag(country){return '<span class="country-flag hub-flag is-compact" title="'+country+'"><img src="'+HB_ART+'flags/'+country.toLowerCase()+'.png" alt="" loading="lazy"></span>';}
   function hbLeagueName(id){return HB_LEAGUES.get(id)?.[0]||hbName();}
   function hbLeagueVisual(p,showAdded=false){
     const [,country,code]=HB_LEAGUES.get(p.league)||[],added=showAdded&&p.added===true?'<span class="hub-mobile-started is-added">'+escapeHtml(addedBadgeText())+'</span>':'';
-    const badge='<span class="hub-tournament-logo hub-tournament-badge" aria-hidden="true">'+(country||'HB')+'</span>';
-    return '<span class="hub-tournament hub-tournament-pro">'+badge+'<span class="hub-tournament-copy"><b>'+escapeHtml(hbLeagueName(p.league))+'</b>'+(country||added?'<small>'+(country?'<span>'+flagIconHtml(country,true)+' '+code+'</span>':'')+added+'</small>':'')+'</span></span>';
+    const logo=hbLogos?.leagues?.[p.league],badge='<span class="hub-tournament-logo hub-tournament-badge'+(logo?' hb-has-logo':'')+'" aria-hidden="true">'+(logo?hbLogo('leagues',logo):country||'HB')+'</span>';
+    return '<span class="hub-tournament hub-tournament-pro">'+badge+'<span class="hub-tournament-copy"><b>'+escapeHtml(hbLeagueName(p.league))+'</b>'+(country||added?'<small>'+(country?'<span>'+hbFlag(country)+' '+code+'</span>':'')+added+'</small>':'')+'</span></span>';
   }
   // Teams carry initials: the tennis photo placeholder would show a player.
-  function hbTeamBadge(name){
+  function hbTeamBadge(name,league){
+    const logo=hbLogos?.teams?.[league]?.[name];
+    if(logo)return '<span class="hub-avatar hb-team-badge hb-has-logo" aria-hidden="true">'+hbLogo('teams',logo)+'</span>';
     const words=String(name).split(/[\s.-]+/).filter(Boolean);
     return '<span class="hub-avatar hb-team-badge" aria-hidden="true">'+escapeHtml((words.length>1?words[0][0]+words.at(-1)[0]:String(name).slice(0,2)).toUpperCase())+'</span>';
   }
   function hbMatch(p){
-    const line=i=>'<span class="hub-match-player'+(p.card!=='goals'&&i===p.side?' is-pick':'')+'"><span class="hub-match-player-main">'+hbTeamBadge(p.players[i])+'<b title="'+escapeHtml(p.players[i])+'">'+escapeHtml(p.players[i])+'</b></span></span>';
+    const line=i=>'<span class="hub-match-player'+(p.card!=='goals'&&i===p.side?' is-pick':'')+'"><span class="hub-match-player-main">'+hbTeamBadge(p.players[i],p.league)+'<b title="'+escapeHtml(p.players[i])+'">'+escapeHtml(p.players[i])+'</b></span></span>';
     return '<span class="hub-match hub-match-pro">'+line(0)+'<i class="hub-match-divider" aria-hidden="true"></i>'+line(1)+'</span>';
   }
   function hbRow(p,index){
@@ -4145,7 +4166,9 @@
       (result.profit===null?'':line(lcopy('Units','Jednotky','Jednotky'),(result.profit>0?'+':'')+result.profit.toFixed(2)+'u',result.kind));
   }
   async function loadHB(){
-    if(hbPending||Date.now()<hbUntil||!hbOn())return;
+    if(!hbOn())return;
+    loadHBLogos();
+    if(hbPending||Date.now()<hbUntil)return;
     hbPending=true;
     const results=hbResultsAllowed()?BlinqAuth.handballResults().then(data=>{hbResultsCache=data;},error=>{if(error?.status===403)hbResultsCache=null;}):Promise.resolve(hbResultsCache=null);
     try{hbCache=await BlinqAuth.handballBoard();hbUntil=Date.now()+60000;}
@@ -4177,7 +4200,7 @@
   }
   function hbResultsRow(p){
     const outcome=hbOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void',tip=i=>p.card!=='goals'&&i===p.side;
-    const who=i=>hbTeamBadge(p.players[i])+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">TIP</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
+    const who=i=>hbTeamBadge(p.players[i],p.league)+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">TIP</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     return `<tr class="results-card-row result-${outcome.kind}" data-hb-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(hbCardLabel(p.card))}</span></td><td class="result-tournament">${hbLeagueVisual(p)}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(hbPick(p))}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${hbPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${p.score?'<span class="results-actual">'+escapeHtml(p.score.join(' : '))+'</span>':''}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
@@ -4193,7 +4216,7 @@
     if(!options.some(([v])=>v===f.window))Object.assign(f,{window:options.at(-1)[0]==='custom'?'30':options.at(-1)[0],dateFrom:'',dateTo:''});
     f.membership=selectedResultsMembership(f);
     const cards=hbVisibleCards(),memberships=resultsMembershipOptions(),category=cards.includes(f.category)?f.category:cards[0]||'daily';
-    const leagues=[...new Set([...HB_LEAGUES.keys(),...(hbResultsCache.cards?.[category]||[]).map(p=>p.league)])],league=leagues.includes(f.league)?f.league:'';
+    const played=new Set((hbResultsCache.cards?.[category]||[]).map(p=>p.league)),leagues=[...[...HB_LEAGUES.keys()].filter(id=>played.has(id)),...[...played].filter(id=>!HB_LEAGUES.has(id))],league=leagues.includes(f.league)?f.league:'';
     const rule=f.membership?hbRule(category,f.membership):'all',limit=rule==='all'?Infinity:Number(rule)||0;
     const rows=hbPeriod(f.window,f.dateFrom,f.dateTo,category).filter(p=>p.rank<=limit&&(!league||p.league===league));
     const m=hbSummary(rows),pending=rows.filter(p=>hbOutcome(p).kind==='pending').length,voids=rows.length-m.n-pending,settled=lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy');
@@ -4201,7 +4224,7 @@
     const field=(label,id,body)=>`<label class="results-filter-field${id==='hbMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
     const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',hbCardLabel(category),options.find(([v])=>v===f.window)[1]].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
       field(publicText('Category'),'hbCategory',cards.map(id=>option(id,hbCardLabel(id),category)).join(''))}${
-      field(lcopy('Competition','Súťaž','Soutěž'),'hbLeague',option('',lcopy('All','Všetky','Všechny'),league)+leagues.map(id=>option(id,hbLeagueName(id),league)).join(''))}${
+      field(lcopy('Competition','Súťaž','Soutěž'),'hbLeague',option('',lcopy('All','Všetky','Všechny'),league)+leagues.map(id=>option(id,hbLeagueName(id)+(HB_LEAGUES.has(id)?' ('+HB_LEAGUES.get(id)[2]+')':''),league)).join(''))}${
       field(publicText('Period'),'hbWindow',options.map(([v,l])=>option(v,l,f.window)).join(''))}${hours?'':resultsRangeButton(f)}${
       memberships.length?field(lcopy('Membership','Členstvo','Členství'),'hbMembership',memberships.map(([v,l])=>option(v,l,f.membership)).join('')):''}</div></section>`;
     const metrics=metricCards([
