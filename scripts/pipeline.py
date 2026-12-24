@@ -1514,7 +1514,9 @@ def _late_point_shadow(now, morning):
     Cards freeze once per match and only before its start (point_shadow_blob)."""
     if morning:
         return False
-    if not 8 <= now.astimezone(ZoneInfo("Europe/Bratislava")).hour <= 10:
+    # Until 13:59: the 12:15 refresh carries the noon Slovak prices and reaches this
+    # point well after its start. The next refresh is at 14:15 or later.
+    if not 8 <= now.astimezone(ZoneInfo("Europe/Bratislava")).hour <= 13:
         _sg_handoff_stopped("outside_window", "daytime")
         return False
     available = _available_mib()
