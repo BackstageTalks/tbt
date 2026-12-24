@@ -1,0 +1,79 @@
+# Owner explicitly approved: Schvaľujem read-only auditný workflow.
+name: BlinQ one-time CDB dedupe audit (read-only canonical)
+on:
+  push:
+    branches: ['codex/one-time-dedupe-audit-20261224']
+    paths: ['.github/workflows/one-time-dedupe-audit-20261224.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/codex/one-time-dedupe-audit-20261224' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PYTHONPATH: api:scripts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install audit dependencies
+        run: python -m pip install -r api/requirements-train.txt
+      - name: Read verified private canonical snapshot
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view BackstageTalks/tbt-data --json visibility -q .visibility)" = PRIVATE
+          mkdir -p .cache/one-time-audit/evidence
+          python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/one-time-audit/history --report .cache/one-time-audit/evidence/source.json > .cache/one-time-audit/evidence/source.log 2>&1 || { echo "Verified snapshot unavailable"; exit 1; }
+      - name: Stage and independently audit (no network)
+        run: |
+          set -euo pipefail
+          root=.cache/one-time-audit
+          python scripts/cdb_dedupe_hist_js.py --mode stage --history-dir "$root/history" --out-dir "$root/stage" > "$root/evidence/stage.log" 2>&1 || { echo "Stage failed"; exit 1; }
+          cat "$root/stage/report.json"
+          python scripts/one_time_dedupe_audit_20261224.py "$root" > "$root/evidence/audit.log" 2>&1 || { echo "Independent audit failed"; exit 1; }
+          cat "$root/evidence/audit-summary.json"
+          cp "$root/stage/stage.jsonl" "$root/stage/report.json" "$root/evidence/"
+      - name: Rehearse locally and restore original affected partitions and both manifests
+        run: |
+          set -euo pipefail
+          root=.cache/one-time-audit
+          cp -a "$root/history" "$root/before"
+          python scripts/cdb_dedupe_hist_js.py --mode write --history-dir "$root/history" --stage-file "$root/stage/stage.jsonl" --out-dir "$root/write" > "$root/evidence/write.log" 2>&1 || { echo "Local rehearsal failed"; exit 1; }
+          python scripts/cdb_dedupe_hist_js.py --mode verify --history-dir "$root/history" --before-dir "$root/before" --stage-file "$root/stage/stage.jsonl" --out-dir "$root/readback" > "$root/evidence/readback.log" 2>&1 || { echo "Local readback failed"; exit 1; }
+          cp "$root/write/report.json" "$root/evidence/rehearsal-report.json"
+          cp "$root/readback/report.json" "$root/evidence/rehearsal-readback.json"
+          python - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          root=Path('.cache/one-time-audit')
+          def sha(f):
+              with f.open('rb') as s:return hashlib.file_digest(s,'sha256').hexdigest()
+          r=json.loads((root/'stage/report.json').read_text())
+          names=['history_manifest.json','_tbt_bundle_manifest.json']+[f'history-{y:04d}.parquet' for y in r['changed_years']]
+          for n in names:shutil.copyfile(root/'restore'/n,root/'history'/n)
+          verified={n:sha(root/'history'/n)==sha(root/'before'/n)==sha(root/'restore'/n) for n in names}
+          assert all(verified.values())
+          out=dict(restored=verified,provider_requests=0,production_mutated=False)
+          (root/'evidence/restore-readback.json').write_text(json.dumps(out,indent=2))
+          print(json.dumps(out))
+          PY
+      - name: Save audit evidence solely to a new private research release
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          root=.cache/one-time-audit
+          test -s "$root/evidence/source.json" || exit 0
+          test "$(gh repo view BackstageTalks/tbt-data --json visibility -q .visibility)" = PRIVATE
+          tag="blinq-dedupe-audit-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          (cd "$root/evidence" && sha256sum * > SHA256SUMS)
+          gh release create "$tag" "$root/evidence/"* -R BackstageTalks/tbt-data --target main --title "Read-only dedupe audit evidence" --notes "No canonical writes or provider calls; dry-run sample and local restore evidence only."
+          mkdir -p "$root/private-readback"
+          gh release download "$tag" -R BackstageTalks/tbt-data -D "$root/private-readback"
+          (cd "$root/private-readback" && sha256sum -c SHA256SUMS)
+          echo "Private evidence checksum-verified: $tag"
