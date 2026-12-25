@@ -10896,14 +10896,16 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return panelPhone.matches?['tennis',...rule.order,'projects','results','bracket','compare']
       :['tennis','tt','hb','results','bracket','compare','projects','live','upgrade','info'];
   }
+  // Admin hides icons to save space on phones; desktop has the room and shows them.
   function panelNormalize(raw,rule=panelRule()){
     const defaults=panelDefaultOrder(rule),valid=raw?.version===1&&Array.isArray(raw.order)?raw.order.filter((id,i,a)=>PANEL_PERSONAL_IDS.includes(id)&&a.indexOf(id)===i):[];
     const complete=[...valid,...defaults.filter(id=>!valid.includes(id))];
     const flexible=complete.filter(id=>!rule.locked.includes(id));
     // Keep Admin-locked items at the default position, including mandatory Upgrade.
     const order=defaults.map(id=>rule.locked.includes(id)?id:flexible.shift());
-    const own=raw?.version===1&&Array.isArray(raw.hidden)?raw.hidden:rule.hidden;
-    return {version:1,order,hidden:PANEL_PERSONAL_IDS.filter(id=>(rule.locked.includes(id)?rule.hidden:own).includes(id))};
+    const admin=panelPhone.matches?rule.hidden:[];
+    const own=raw?.version===1&&Array.isArray(raw.hidden)?raw.hidden:admin;
+    return {version:1,order,hidden:PANEL_PERSONAL_IDS.filter(id=>(rule.locked.includes(id)?admin:own).includes(id))};
   }
   function panelDecodeRecord(raw){
     if(!raw||raw.version!==1||!Number.isSafeInteger(raw.revision)||raw.revision<0||typeof raw.reset!=='boolean')return null;
@@ -11024,6 +11026,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function panelHydrateAccount(account){
     const key=panelAccountKey(),epoch=panelEpoch();
     if(!key||String(account?.id)!==String(state.feed?.account?.id))return;
+    if(panelSessionBinding?.key!==key)panelRevealed=null;
     panelSessionBinding={key,epoch};
     const remote=panelDecodeRecord(account?.navigation_preferences),local=panelReadRecord(key);
     if(!remote)return; // storage unavailable: preserve verified local/default
@@ -11064,6 +11067,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   let panelRevealed=null;
   function panelRevealActive(){
     const rail=$('headerIconRail'),active=rail?.querySelector('[aria-current="page"]:not([data-panel-personal-hidden]),.active:not([data-panel-personal-hidden])');
+    if(!active)panelRevealed=null;
     if(!rail||!active||active===panelRevealed||!active.getClientRects().length)return;
     panelRevealed=active;
     const bounds=rail.getBoundingClientRect(),at=active.getBoundingClientRect();
@@ -12260,7 +12264,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     cancelResultsPreload();
     resultsLoadVersion++;todayResultsNonce++;recentResultsNonce++;todayResultsFlight=null;fullResultsFlight=null;recentResultsFlight=null;todayResultsError='';fullResultsError='';recentResultsError='';todayResultsSnapshot='';completeResultsSnapshot='';recentResultsSnapshot='';todayResultsDay='';recentResultsDay='';
     state.feed={upcoming:[],results:[],performance:{},history:{},model:null};
-    panelSessionBinding=null;panelSyncStates.clear();panelMemoryRecords.clear();panelMemoryOnly.clear();applyPanel();
+    panelRevealed=null;panelSessionBinding=null;panelSyncStates.clear();panelMemoryRecords.clear();panelMemoryOnly.clear();applyPanel();
     lastFeedVisualSignature='';lastFeedBettingDay='';
     state.morningOfferPreparing=false;
     state.insights=[];state.insightsUnread=0;state.insightsLoading=false;state.insightsStorageUnavailable=false;

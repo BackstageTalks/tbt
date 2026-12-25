@@ -22,6 +22,7 @@ def check_scrolling_header(page,width):
       return {fixed:a.left>=-1&&c.right<=innerWidth+1&&a.right<=b.left+1&&b.right<=c.left+1,
               overflow:document.documentElement.scrollWidth-innerWidth,railWidth:b.width};
     }""")
+    assert page.locator('#profileButton').bounding_box()['height']>=(44 if width<=900 else 36),width
     assert fixed['fixed'] and fixed['overflow']<=2 and fixed['railWidth']>=44,(width,fixed)
     # Native TT/HB representation: no old crowded-header suppression and no
     # duplicate notification buttons in the visible rail.
@@ -79,6 +80,15 @@ def check_scrolling_header(page,width):
           return r.left>=rr.left-1&&r.right<=rr.right+1&&scrollY===y;
         }""")
         assert active,(width,'active route not revealed under reduced motion')
+        again=page.evaluate("""()=>{
+          const rail=document.querySelector('#headerIconRail'),links=[...rail.querySelectorAll('a.nav-icon-link')].filter(n=>n.getClientRects().length),last=links.at(-1);
+          const old=links.map(n=>[n,n.classList.contains('active'),n.getAttribute('aria-current')]);
+          const light=on=>{links.forEach(n=>{n.classList.remove('active');n.removeAttribute('aria-current')});last.classList.toggle('active',on);rail.scrollLeft=0;mobileTest.panelRevealActive();return rail.scrollLeft;};
+          light(false);const first=light(true),repaint=light(true);light(false);const back=light(true);
+          old.forEach(([n,cls,aria])=>{n.classList.toggle('active',cls);if(aria!==null)n.setAttribute('aria-current',aria)});
+          return {first,repaint,back};
+        }""")
+        assert again['repaint']==0 and again['back']==again['first'],(width,'reveal once per page change',again)
         page.emulate_media(reduced_motion='no-preference')
         page.evaluate("document.querySelectorAll('[data-synthetic-capacity]').forEach(n=>n.remove());document.querySelector('#headerIconRail').scrollLeft=0;mobileTest.panelUpdateEdges()")
     if os.getenv('BLINQ_SCREENSHOTS') and width in (320,360,390,768,1348,1440):

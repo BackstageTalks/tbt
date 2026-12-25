@@ -7,9 +7,10 @@ synthetic session; real application boot, feed rendering and loader are intact.
 from __future__ import annotations
 import argparse, contextlib, datetime as dt, json, math, mimetypes, os
 from pathlib import Path
-import statistics, subprocess, tempfile, threading
+import statistics, subprocess, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, unquote
+from urllib.request import urlopen
 
 LOOPBACK = "127.0.0.1"
 TOKEN = "SYNTHETIC_LOCAL_ONLY"
@@ -167,25 +168,87 @@ def score_report(raw):
         raise RuntimeError("Lighthouse score not measured")
     # Keep raw values for threshold checks; never round a failing number into a pass.
     return {"lcp_ms":lcp,**{k:100*v for k,v in scores.items()}}
+# Only emit fixed classifications, never Lighthouse raw logs or URLs.
+def diagnostic_code(data):
+    lower=data.lower()
+    patterns=(
+      ("unknown argument","CLI_ARGUMENT"),("invalid values","CLI_ARGUMENT"),
+      ("cannot find module","CLI_MODULE"),("econnrefused","CDP_REFUSED"),
+      ("chrome could not be started","CHROME_START"),("devtools port","CDP_PORT"),
+      ("no usable sandbox","CHROME_SANDBOX"),("error while loading shared libraries","CHROME_LIBRARIES"),
+      ("protocol timeout","CDP_TIMEOUT"),("page_hung","PAGE_HUNG"),
+      ("no_fcp","NO_FCP"),("no_lcp","NO_LCP"),("err_connection_refused","NAVIGATION_REFUSED"),
+      ("target closed","CDP_TARGET_CLOSED"),("socket hang up","CDP_SOCKET_CLOSED"),
+      ("runtime error","LIGHTHOUSE_RUNTIME_ERROR"),("net::err_","NAVIGATION_ERROR"),
+    )
+    return next((code for pattern,code in patterns if pattern in lower),"UNCLASSIFIED")
+def safe_runtime_code(raw):
+    code=raw.get("runtimeError",{}).get("code") if isinstance(raw.get("runtimeError"),dict) else None
+    known={"NO_FCP","NO_LCP","PAGE_HUNG","ERRORED_DOCUMENT_REQUEST","CHROME_INTERSTITIAL_ERROR",
+           "PROTOCOL_TIMEOUT","NO_DCL","TRACING_ALREADY_STARTED","NO_SCREENSHOTS","NO_NAVSTART"}
+    return code if code in known else "UNCLASSIFIED"
+@contextlib.contextmanager
+def local_chrome(chrome,work):
+    # The same Playwright-installed executable used by the successful screenshots.
+    # A fresh user-data dir and a kernel-selected loopback CDP port on each run.
+    profile=work/"chrome-profile";profile.mkdir()
+    log=work/"chrome-stderr.txt"
+    env=safe_environment(work/"home",chrome)
+    with log.open("wb") as stream:
+        proc=subprocess.Popen([str(chrome),*CHROME_FLAGS,"--remote-debugging-address=127.0.0.1",
+            "--remote-debugging-port=0",f"--user-data-dir={profile}","about:blank"],
+            cwd=work,env=env,stdout=stream,stderr=stream)
+        try:
+            active=profile/"DevToolsActivePort"
+            deadline=time.monotonic()+15
+            while time.monotonic()<deadline and proc.poll() is None:
+                if active.is_file():
+                    try:
+                        port=int(active.read_text().splitlines()[0])
+                        if not 1024<=port<=65535:raise ValueError("invalid loopback port")
+                        with urlopen(f"http://127.0.0.1:{port}/json/version",timeout=1) as response:
+                            if response.status==200:
+                                break
+                    except (OSError,ValueError,IndexError):
+                        pass
+                time.sleep(.1)
+            else:
+                code=diagnostic_code(log.read_bytes()[-131072:].decode(errors="replace"))
+                raise RuntimeError("CHROME_ATTACH_"+code)
+            yield port,env
+        finally:
+            # Only terminate this newly launched process, never an existing browser.
+            if proc.poll() is None:
+                proc.terminate()
+                try:proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
 def lighthouse(server,chrome,cli,work,label,index):
     before_ready,before_feed=len(server.ready_times),server.feed_count
     with tempfile.TemporaryDirectory(prefix=f"lh-{label}-{index}-",dir=work) as d:
         d=Path(d);report=d/"report.json"
-        flags=" ".join(CHROME_FLAGS)
-        proc=subprocess.run([str(cli),server.url,"--quiet","--no-enable-error-reporting",
-            "--output=json",f"--output-path={report}",
-            "--only-categories=performance,accessibility","--form-factor=mobile",
-            "--screenEmulation.mobile","--screenEmulation.width=390","--screenEmulation.height=844",
-            "--screenEmulation.deviceScaleFactor=2","--throttling-method=devtools",
-            "--throttling.requestLatencyMs=150","--throttling.downloadThroughputKbps=1638.4",
-            "--throttling.uploadThroughputKbps=750","--throttling.cpuSlowdownMultiplier=4",
-            "--max-wait-for-load=45000",f"--chrome-flags={flags}"],
-            cwd=d,env=safe_environment(d/"home",chrome),stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,timeout=100,check=False)
-        if proc.returncode or not report.is_file():raise RuntimeError("Lighthouse CLI failed")
+        with local_chrome(chrome,d) as (port,env):
+            try:
+                proc=subprocess.run([str(cli),server.url,"--no-enable-error-reporting",
+                    "--output=json",f"--output-path={report}",
+                    "--only-categories=performance,accessibility","--form-factor=mobile",
+                    "--screenEmulation.mobile","--screenEmulation.width=390","--screenEmulation.height=844",
+                    "--screenEmulation.deviceScaleFactor=2","--throttling-method=devtools",
+                    "--throttling.requestLatencyMs=150","--throttling.downloadThroughputKbps=1638.4",
+                    "--throttling.uploadThroughputKbps=750","--throttling.cpuSlowdownMultiplier=4",
+                    "--max-wait-for-load=45000",f"--port={port}","--hostname=127.0.0.1"],
+                    cwd=d,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=100,check=False)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("LIGHTHOUSE_CLI_TIMEOUT") from None
+        try:raw=json.loads(report.read_text()) if report.is_file() else {}
+        except (ValueError,OSError):raise RuntimeError("LIGHTHOUSE_REPORT_INVALID") from None
+        if not isinstance(raw,dict):raise RuntimeError("LIGHTHOUSE_REPORT_INVALID")
+        if proc.returncode or not raw:
+            code=safe_runtime_code(raw)
+            if code=="UNCLASSIFIED":
+                code=diagnostic_code((proc.stdout+proc.stderr)[-262144:].decode(errors="replace"))
+            raise RuntimeError(f"LIGHTHOUSE_CLI_{code}_EXIT_{proc.returncode}")
         if len(server.ready_times)!=before_ready+1 or server.feed_count<=before_feed:
             raise RuntimeError("Lighthouse did not render full authenticated synthetic dashboard")
-        raw=json.loads(report.read_text())
         if raw.get("finalDisplayedUrl")!=server.url:raise RuntimeError("Lighthouse navigation mismatch")
         return {**score_report(raw),"dashboard_ready_ms":server.ready_times[-1]}
 def passes(row):
@@ -202,7 +265,14 @@ def main():
         servers={"before":base,"after":candidate}
         for label,server in servers.items():screenshot(server,chrome,a.out,label)
         for i in range(3):
-            for label,server in servers.items():rows[label].append(lighthouse(server,chrome,cli,a.work,label,i))
+            for label,server in servers.items():
+                rows[label].append(lighthouse(server,chrome,cli,a.work,label,i))
+                # Retain actual partial numerical observations even if a later
+                # audit fails; never promote an incomplete run to acceptance.
+                (a.out/"lighthouse-partial.json").write_text(json.dumps({
+                    "status":"INCOMPLETE","acceptance_measurement":False,"samples":rows,
+                    "version":"13.0.0","screen_emulation":SCREEN,"throttling":THROTTLING,
+                },indent=2)+"\n")
     medians={k:{field:statistics.median(r[field] for r in samples)
         for field in ("lcp_ms","performance","accessibility","dashboard_ready_ms")} for k,samples in rows.items()}
     result={"fixture":"same synthetic authenticated full startup with real loader",
@@ -212,6 +282,7 @@ def main():
             "samples":rows,"medians":medians,"baseline_pass":passes(medians["before"]),
             "candidate_pass":passes(medians["after"])}
     (a.out/"lighthouse-numeric.json").write_text(json.dumps(result,indent=2)+"\n")
+    (a.out/"lighthouse-partial.json").unlink(missing_ok=True)
     print("Synthetic Lighthouse report emitted; candidate "+("PASS" if result["candidate_pass"] else "FAIL"))
     return 0 if result["candidate_pass"] else 1
 if __name__=="__main__":raise SystemExit(main())

@@ -113,14 +113,15 @@ def check_panel(page, width):
     page.evaluate("""()=>{countTest.state.ui.dashboard.mobile_panel={
       elite:{order:['info','tt','upgrade','live'],hidden:['live','upgrade'],locked:['live','tt']}};}""")
     page.evaluate(ACCOUNT, ['elite', 'active', None])
-    assert 'live' not in shown() and 'upgrade' not in shown() and 'tt' in shown(), shown()
     if width < 760:
-        assert shown()[:3] == ['tennis', 'info', 'tt'], shown()
+        assert 'live' not in shown() and 'upgrade' not in shown() and shown()[:3] == ['tennis', 'info', 'tt'], shown()
+    else:
+        assert shown() == DESKTOP, shown()  # Admin's default saves space on phones only
     dialog(True)
     assert panel.locator('[data-panel-item]:disabled').evaluate_all("n=>n.map(x=>x.dataset.panelItem).sort()") == ['live', 'tt']
     dialog(False)
     page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['tt', 'info'])])
-    assert 'tt' in shown() and 'info' not in shown() and 'live' not in shown(), shown()
+    assert 'tt' in shown() and 'info' not in shown() and ('live' in shown()) == (width > 760), shown()
     # Upgrade stays on Bronze and expired accounts whatever the member chose earlier.
     for plan, status in (('rookie', 'active'), ('rookie', 'trial'), ('elite', 'expired')):
         page.evaluate(ACCOUNT, [plan, status, dict(order=[], hidden=['upgrade'])])
