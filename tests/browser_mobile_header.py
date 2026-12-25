@@ -88,7 +88,7 @@ def check_scrolling_header(page,width):
           old.forEach(([n,cls,aria])=>{n.classList.toggle('active',cls);if(aria!==null)n.setAttribute('aria-current',aria)});
           return {first,repaint,back};
         }""")
-        assert again['repaint']==0 and again['back']==again['first'],(width,'reveal once per page change',again)
+        assert again['repaint']==0 and again['back']==again['first'] and (width>390 or again['first']>0),(width,'reveal once per page change',again)
         page.emulate_media(reduced_motion='no-preference')
         page.evaluate("document.querySelectorAll('[data-synthetic-capacity]').forEach(n=>n.remove());document.querySelector('#headerIconRail').scrollLeft=0;mobileTest.panelUpdateEdges()")
     if os.getenv('BLINQ_SCREENSHOTS') and width in (320,360,390,768,1348,1440):
