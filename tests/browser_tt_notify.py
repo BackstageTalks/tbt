@@ -68,6 +68,13 @@ def check_panel(page, width):
     def dialog(is_open):
         page.evaluate("open=>open?document.querySelector('#profileAccountLink').click():document.querySelector('#accountDialog').close()", is_open)
 
+    def fixed_rows(expected):
+        """Exactly these rows are grey: no checkbox, arrow or dragging works; every other row stays editable."""
+        rows = panel.locator('[data-panel-option]').evaluate_all("""n=>n.map(x=>[x.dataset.panelOption,x.classList.contains('is-fixed'),
+          [...x.querySelectorAll('input,button')].every(b=>b.disabled),x.querySelector('input').disabled,x.draggable])""")
+        assert sorted(r[0] for r in rows if r[1]) == sorted(expected), rows
+        assert all(r[2] and not r[4] if r[1] else not r[3] and r[4] for r in rows), rows
+
     def synced():
         page.wait_for_function("document.querySelector('#accountDialog [data-panel-status]').textContent==='Uložené a synchronizované'")
 
@@ -115,8 +122,9 @@ def check_panel(page, width):
     page.evaluate(ACCOUNT, ['elite', 'active', None])
     assert 'live' not in shown() and 'upgrade' not in shown() and shown()[:3] == ['tennis', 'info', 'tt'], shown()  # phone and desktop
     dialog(True)
-    # A locked icon looks normal in the header and has no setting and no padlock in the profile.
-    assert panel.locator('[data-panel-item=live],[data-panel-item=tt]').count() == 0 and '🔒' not in panel.inner_text()
+    # A locked icon looks normal in the header; its row in the profile is grey, without a padlock.
+    fixed_rows(['live', 'tt'])
+    assert panel.locator('[data-panel-item=tt]').is_checked() and not panel.locator('[data-panel-item=live]').is_checked() and '🔒' not in panel.inner_text()
     assert page.locator('#ttNavLink .comparator-access-lock').is_hidden()
     dialog(False)
     page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['tt', 'info'])])
@@ -134,7 +142,7 @@ def check_panel(page, width):
     dialog(True)
     assert panel.locator('[data-panel-item=tt]').count() == 0 and panel.locator('[data-panel-item=info]').count() == 1
     dialog(False)
-    # Shown and locked by Admin: the icon returns with its padlock and offers the upgrade, but no setting.
+    # Shown and locked by Admin: the icon returns with its padlock and offers the upgrade; its row is grey.
     lock = "([hidden,locked])=>{countTest.state.ui.dashboard.mobile_panel={elite:{order:['live','upgrade','tt','hb','info'],hidden,locked}};countTest.refreshTopPlanCta();}"
     page.evaluate(lock, [['tt'], ['tt']])
     assert 'tt' not in shown(), shown()
@@ -148,25 +156,29 @@ def check_panel(page, width):
     assert page.locator('#accessHint').is_visible(), page.locator('#accessHint').inner_text()
     assert page.url == url
     page.evaluate("document.querySelector('#accessHint').hidden=true")
-    # Every icon locked: the card disappears.
+    # Every icon locked: all rows stay grey and there is nothing to restore.
     dialog(True)
-    assert panel.is_visible() and panel.locator('[data-panel-item=tt]').count() == 0
+    fixed_rows(['tt'])
     dialog(False)
     page.evaluate(lock.replace("['live','upgrade','tt','hb','info']", "['tennis','live','upgrade','tt','hb','info','projects','results','bracket','compare']"),
                   [[], ['tennis', 'live', 'upgrade', 'tt', 'hb', 'info', 'projects', 'results', 'bracket', 'compare']])
     dialog(True)
-    assert panel.is_hidden()
+    fixed_rows(panel.locator('[data-panel-item]').evaluate_all('n=>n.map(x=>x.dataset.panelItem)'))
+    assert panel.is_visible() and panel.locator('[data-panel-reset]').count() == 0
     dialog(False)
     page.evaluate("()=>{delete countTest.state.ui.dashboard.mobile_panel}")
     page.evaluate(tt, True)
     page.evaluate("countPanel.paintTTLock()")
     assert 'tt' in shown() and 'info' not in shown(), shown()
-    # Upgrade stays on Bronze and expired accounts whatever the member chose earlier.
+    # Until Admin sets the level, Upgrade stays on Bronze and expired accounts whatever the member chose earlier.
     for plan, status in (('rookie', 'active'), ('rookie', 'trial'), ('elite', 'expired')):
         page.evaluate(ACCOUNT, [plan, status, dict(order=[], hidden=['upgrade'])])
         assert 'upgrade' in shown(), (plan, status)
         dialog(True)
-        assert panel.locator('[data-panel-item=upgrade]').count() == 0 and panel.locator('[data-panel-item=tennis]').count() == 1
+        fixed_rows(['upgrade'])
+        if os.getenv('BLINQ_SHOTS') and status == 'active':
+            panel.scroll_into_view_if_needed()
+            panel.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/panel-bronze-{width}.png")
         dialog(False)
     page.evaluate(ACCOUNT, ['pro', 'active', dict(order=[], hidden=['upgrade'])])
     assert 'upgrade' not in shown(), shown()
@@ -206,7 +218,8 @@ def check_admin(browser, width):
     for plan in ('expired', 'rookie'):
         level(plan)
         for kind in ('show', 'lock'):
-            assert cell(plan, kind, 'upgrade').is_disabled() and cell(plan, kind, 'upgrade').is_checked()
+            assert cell(plan, kind, 'upgrade').is_enabled() and cell(plan, kind, 'upgrade').is_checked()
+        assert page.locator('[data-admin-panel-item] input:disabled').count() == 0
     level('elite')
     assert icons()[1:5] == ['upgrade', 'tt', 'hb', 'info'], icons()
     # Access is set in Zobrazenie (Live in INFO & LIVE) and always wins; the row says where.
@@ -237,6 +250,10 @@ def check_admin(browser, width):
         page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/admin-elite-{width}.png", full_page=True)
     level('rookie')
     cell('rookie', 'show', 'info').uncheck()
+    # Nothing is fixed for Admin: Upgrade on Bronze can be hidden and unlocked, and back.
+    cell('rookie', 'show', 'upgrade').uncheck()
+    cell('rookie', 'lock', 'upgrade').uncheck()
+    assert 'upgrade' not in icons() and page.evaluate("(({hidden,locked})=>[hidden,locked])(countTest.state.ui.dashboard.mobile_panel.rookie)") == [['upgrade', 'info'], []]
     from tbt.services.admin_storage import validate_mobile_panel
     validate_mobile_panel(page.evaluate("countTest.state.ui.dashboard.mobile_panel"))
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
