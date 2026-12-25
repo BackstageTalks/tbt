@@ -2,7 +2,8 @@
 Run manually with a clean, pinned source checkout, a local immutable CDB
 release, a trusted frozen champion feature JSON, and a fresh scratch --out.
 No artifact pickle is loaded. A positive diagnostic never starts a pilot.
-Missing production contract or canonical snapshot is a HOLD, not a result.
+Missing production contract, canonical snapshot or required auxiliary asset bytes
+is a HOLD, not a result.
 """
 from __future__ import annotations
 from collections import Counter, defaultdict, deque
@@ -11,6 +12,7 @@ import argparse, hashlib, json, math, os, re, stat, sys, tempfile
 from pathlib import Path
 import numpy as np
 import pandas as pd
+import bp_holdout_aux as auxiliary
 
 BASE = "bd15c662a7271e7f51f5f85aa1b33bd59cd8bcdb"
 EXTRAS = ["bp_faced_mean_diff", "bp_created_mean_diff", "bp_saved_mean_diff"]
@@ -171,7 +173,7 @@ def gates(reports, sizes):
 
 
 
-def validate_paths(source, history, contract, out):
+def validate_paths(source, history, contract, out, auxiliary_dir=None):
     if Path(out).is_symlink():
         raise ValueError("report path cannot be a symbolic link")
     source, history, contract, out = [Path(p).resolve() for p in (source,history,contract,out)]
@@ -182,6 +184,11 @@ def validate_paths(source, history, contract, out):
     # Reject symlinks, and never replace an existing report/model/other input.
     if out.exists():
         raise ValueError("report path already exists; choose a fresh scratch path")
+    if auxiliary_dir is not None:
+        aux=Path(auxiliary_dir).resolve()
+        if (aux in (source,history,out) or source in aux.parents or history in aux.parents
+                or aux in source.parents or aux in history.parents or aux in out.parents):
+            raise ValueError("auxiliary inputs, CDB, source and report must be disjoint; HOLD")
 
 
 def validate_contract(contract, known_features=None):
@@ -203,6 +210,17 @@ def validate_contract(contract, known_features=None):
         raise ValueError("invalid or contaminated production feature contract; HOLD")
     return contract
 
+
+
+def read_contract_document(path,expected_sha256=None):
+    raw=Path(path).read_bytes()
+    doc=json.loads(raw,object_pairs_hook=unique_json_pairs)
+    envelope=doc if isinstance(doc,dict) and "contract_fields" in doc else None
+    if envelope is not None or expected_sha256 is not None:
+        if (not isinstance(expected_sha256,str) or not re.fullmatch(r"[a-f0-9]{64}",expected_sha256)
+                or hashlib.sha256(raw).hexdigest()!=expected_sha256):
+            raise ValueError("trusted frozen contract digest missing or different; HOLD")
+    return raw,envelope,validate_contract(envelope["contract_fields"] if envelope else doc)
 
 def validate_source(source):
     import subprocess
@@ -409,13 +427,15 @@ def main():
     ap.add_argument("--source",type=Path,required=True,help="exact authorized detached BackstageTalks/tbt checkout")
     ap.add_argument("--history",type=Path,required=True,help="existing local immutable manifest and partitions")
     ap.add_argument("--contract",type=Path,required=True,help="frozen trusted production feature JSON; no pickle")
+    ap.add_argument("--contract-sha256",help="independently pinned SHA256 of exact contract envelope; mandatory for auxiliary inputs")
+    ap.add_argument("--auxiliary",type=Path,help="local flat verified frozen auxiliary asset export, required for champion auxiliary features")
     ap.add_argument("--out",type=Path,required=True)
     a=ap.parse_args()
-    validate_paths(a.source, a.history, a.contract, a.out)
+    validate_paths(a.source,a.history,a.contract,a.out,a.auxiliary)
     a.source,a.history,a.contract,a.out=(p.resolve() for p in (a.source,a.history,a.contract,a.out))
     # Inspect the frozen feature contract before touching the local history.
-    contract_bytes=a.contract.read_bytes()
-    contract=validate_contract(json.loads(contract_bytes))
+    contract_bytes,envelope,contract=read_contract_document(a.contract,a.contract_sha256)
+    if a.auxiliary is not None:a.auxiliary=a.auxiliary.resolve()
     validate_source(a.source)
     a.out.parent.mkdir(parents=True,exist_ok=True)
     sys.dont_write_bytecode=True
@@ -423,14 +443,39 @@ def main():
     from tbt.data.history_snapshot import load_partitions
     from tbt.data.history_safety import sanitize_history_identities
     from tbt.services.data_quality import audit_history
-    from tbt.services.training import _enforce_rank_provenance
+    from tbt.services.training import (_enforce_rank_provenance, _augment_atp_leaderboard_features,
+                                       _augment_atp_rank_history_features, _augment_wta_rank_history_features,
+                                       _augment_wta_season_features)
+    from tbt.data.atp_leaderboards import ATP_LEADERBOARD_FEATURE_NAMES, ATPLeaderboardPriors, _surface_key
+    from tbt.data.atp_rank_history import ATP_RANK_HISTORY_FEATURE_NAMES
+    from tbt.data.wta_rank_history import WTA_RANK_HISTORY_FEATURE_NAMES
+    from tbt.data.wta_season_stats import WTA_SEASON_FEATURE_NAMES, WTASeasonPriors
     from tbt.models.feature_builder import FeatureBuilder
     from tbt.models.ensemble import TennisEnsemble
     from tbt.models.symmetry import MODEL_FEATURE_CONTRACT
     validate_contract(contract,known_features=MODEL_FEATURE_CONTRACT)
+    groups={"atp_leaderboards":ATP_LEADERBOARD_FEATURE_NAMES,"atp_rank_history":ATP_RANK_HISTORY_FEATURE_NAMES,
+            "wta_rank_history":WTA_RANK_HISTORY_FEATURE_NAMES,"wta_season_stats":WTA_SEASON_FEATURE_NAMES}
+    active=auxiliary.required_groups(contract["feature_names"],groups)
+    specs={}
+    if active:
+        if a.auxiliary is None:
+            raise ValueError("champion auxiliary source bytes are required; HOLD before CDB access")
+        specs,active=auxiliary.asset_contract(envelope,contract,groups)
+        aux_tokens=auxiliary.verify_auxiliary(a.auxiliary,specs,check_digest)
     raw,manifest_raw,manifest_token,entries,tokens=verified_history(a.history,a.out.parent,load_partitions)
     source_hash=hashlib.sha256(manifest_raw).hexdigest()
     raw,identity=sanitize_history_identities(raw)
+    if active:
+        import rank_feature_inputs as rank
+        # The production pipeline constructs identity/rank priors from
+        # sanitized history before train_from_matches applies quality/rank
+        # filtering. Keep that identity-only boundary here as well.
+        with auxiliary.auxiliary_copy(a.auxiliary,a.out.parent,specs,check_digest) as (root,replay_tokens):
+            if aux_tokens!=replay_tokens:raise ValueError("auxiliary inputs changed after preflight; HOLD")
+            providers=auxiliary.local_priors(root,raw,rank,ATPLeaderboardPriors,WTASeasonPriors,
+                     envelope["frozen_auxiliary_inputs"]["weekly_lists_expected"])
+        providers=auxiliary.checked_providers(providers,groups,active,_surface_key)
     accepted,quality=audit_history(raw,now=datetime.fromisoformat(TEST_END).replace(tzinfo=timezone.utc))
     cleaned,ranks=_enforce_rank_provenance(accepted)
     del raw,accepted
@@ -443,6 +488,14 @@ def main():
             "coverage":coverage.to_dict("records"),"provider_calls":0,"production_mutated":False,"status":"HOLD"}
     builder=FeatureBuilder(**{k:contract[k] for k in ("independent_serve_return","independent_direct_rates","point_weighted_quality")})
     frame=builder.build_training_frame(cleaned).merge(h,on="match_id",validate="one_to_one")
+    if active:
+        augmenters={"atp_leaderboards":_augment_atp_leaderboard_features,
+                    "atp_rank_history":_augment_atp_rank_history_features,
+                    "wta_rank_history":_augment_wta_rank_history_features,
+                    "wta_season_stats":_augment_wta_season_features}
+        frame,aux_coverage=auxiliary.augment(frame,cleaned,providers,groups,active,augmenters)
+        result["auxiliary_replay"]={"verified":True,"groups":active,"coverage":aux_coverage,
+                                    "frozen_manifest_sha256":envelope["frozen_auxiliary_inputs"]["frozen_manifest_sha256"]}
     if len(frame)!=len(h) or not (frame.target==frame.audit_target).all():raise ValueError("baseline orientation mismatch")
     names=contract["feature_names"]
     if not set(names)<=set(MODEL_FEATURE_CONTRACT) or not set(names)<=set(frame.columns):raise ValueError("production features unavailable in baseline frame; HOLD")
@@ -454,10 +507,17 @@ def main():
     # Primary result is present-current-total subset; missing-current-total subset is sensitivity.
     sizes={g:[int((x.segment.eq(g)&x.totals_present).sum()) for x in (train,cal,test)] for g in ("ATP/WTA","Challenger","ITF")}
     result["paired_sample_sizes"]=sizes
+    if active:
+        result["auxiliary_replay"]["pit_availability"]={
+            name:auxiliary.cohort_availability(part,active) for name,part in
+            (("train",train),("calibration",cal),("holdout",test))}
+    def finish_report():
+        final_integrity(a.history,manifest_raw,manifest_token,entries,tokens,a.contract,contract_bytes)
+        if active:auxiliary.verify_auxiliary(a.auxiliary,specs,check_digest,aux_tokens)
+        save_report(a.out,result)
     if len(train)<MIN_COUNTS[0] or len(cal)<MIN_COUNTS[1] or len(test)<MIN_COUNTS[2]:
         result["status"]="HOLD_INSUFFICIENT_OVERALL"
-        final_integrity(a.history,manifest_raw,manifest_token,entries,tokens,a.contract,contract_bytes)
-        save_report(a.out,result); return
+        finish_report(); return
     for name,features in (("baseline",names),("candidate",names+EXTRAS)):
         model=TennisEnsemble(list(features),objective=contract["objective"])
         model.excluded_features=set(contract["excluded_features"])
@@ -470,7 +530,6 @@ def main():
     result["baseline_break_point_features"]=[k for k in names if "break_point" in k]
     result["baseline_break_point_rate_control"]=[k for k in names if "break_point" in k and k not in contract["excluded_features"]]
     result["status"]="HOLD_OFFLINE_DIAGNOSTIC_ONLY"
-    final_integrity(a.history,manifest_raw,manifest_token,entries,tokens,a.contract,contract_bytes)
-    save_report(a.out,result)
+    finish_report()
 
 if __name__=="__main__":main()
