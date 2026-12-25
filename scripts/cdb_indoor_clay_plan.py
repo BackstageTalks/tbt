@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 
@@ -20,7 +21,9 @@ from tbt.utils import event_hall_witnesses, normalize_surface, surface_setting
 RAW = "Red clay indoor"
 OLD = "indoor_hard"
 NEW = "clay"
-GUARDS = ("match_id", "tour", "scheduled_at", "tournament_id", "player1_id", "player2_id", "surface", "indoor", "ground_type")
+GUARDS = ("match_id", "tour", "scheduled_at", "tournament_id", "player1_id", "player2_id", "surface", "indoor", "round_name", "winner_id", "ground_type", "context_sha256")
+RECEIPT_KEYS = ("match_id", "tour", "scheduled_at", "tournament_id", "player1_id", "player2_id", "round_name", "winner_id")
+DERIVED = {"ground_type", "context_sha256"}
 
 
 def _text(value) -> str:
@@ -30,8 +33,8 @@ def _text(value) -> str:
 def _row(row) -> dict:
     context = json.loads(row.provider_context_json or "{}")
     facts = context.get("_tbt_match_facts") or {}
-    values = {key: _text(getattr(row, key)) for key in GUARDS if key != "ground_type"}
-    return {**values, "ground_type": _text(facts.get("ground_type")), "_context": context}
+    values = {key: _text(getattr(row, key)) for key in GUARDS if key not in DERIVED}
+    return {**values, "ground_type": _text(facts.get("ground_type")), "context_sha256": hashlib.sha256(row.provider_context_json.encode()).hexdigest(), "_context": context}
 
 
 def _refusal(item) -> str | None:
@@ -40,9 +43,19 @@ def _refusal(item) -> str | None:
     event = item["_context"]
     environment = event.get("_tbt_environment") if isinstance(event.get("_tbt_environment"), dict) else {}
     witnesses = [w for scope in (event, environment) for w in event_hall_witnesses(scope)]
-    court = environment.get("court") if isinstance(environment.get("court"), dict) else {}
-    witnesses += [value for value in (court.get("setting"), court.get("surface")) if value is not None]
-    if any(normalize_surface(text) not in (NEW, "unknown") and _material(text) for text in witnesses if isinstance(text, str)):
+    # Inspect explicit structured material/setting on BOTH native and compact witnesses.
+    # Shared helper does not include these nested fields.
+    for scope in (event, environment):
+        tournament = scope.get("tournament") if isinstance(scope.get("tournament"), dict) else {}
+        unique = tournament.get("uniqueTournament") if isinstance(tournament.get("uniqueTournament"), dict) else {}
+        for node in (scope, tournament, unique):
+            court = node.get("court") if isinstance(node.get("court"), dict) else {}
+            for part in (node, court):
+                witnesses.extend(part[key] for key in ("surface", "setting", "groundType", "ground_type") if key in part and part[key] is not None)
+                for key in ("indoor", "isIndoor"):
+                    if key in part:
+                        witnesses.append({"true": True, "1": True, "false": False, "0": False}.get(str(part[key]).strip().lower()))
+    if any(_material(text) for text in witnesses if isinstance(text, str)):
         return "other_material"
     if any(surface_setting(value) is False for value in witnesses):
         return "other_setting"
@@ -60,6 +73,8 @@ def load_editions(path) -> dict:
     when the event has none. Linz 2025 was indoor hard and carries the clay label of 2026.
     """
     found = {}
+    seen_matches = set()
+    proof_root = Path(path).resolve().parent
     for row in json.loads(Path(path).read_text()):
         key = str(row["tour"]).lower(), str(row["tournament_id"])
         first, last = (pd.Timestamp(row[name], tz="UTC") for name in ("first_day", "last_day"))
@@ -67,13 +82,42 @@ def load_editions(path) -> dict:
             raise SystemExit("Edition list needs unique, evidenced indoor clay editions")
         if not pd.Timedelta(0) <= last - first <= pd.Timedelta(days=14):
             raise SystemExit("An edition covers at most 15 days")
-        found[key] = first, last + pd.Timedelta(days=1)
+        receipts = {}
+        for receipt in row.get("match_receipts", []):
+            rid = receipt.get("match_id")
+            if (not isinstance(rid, str) or not rid or rid in seen_matches
+                    or any(not isinstance(receipt.get(k), str) or not receipt[k] for k in RECEIPT_KEYS)
+                    or (receipt["tour"].lower(), receipt["tournament_id"]) != key
+                    or receipt["player1_id"] == receipt["player2_id"]
+                    or receipt["winner_id"] not in (receipt["player1_id"], receipt["player2_id"])
+                    or not str(receipt.get("official_match_url") or "").startswith("https://")
+                    or not re.fullmatch(r"[a-f0-9]{64}", str(receipt.get("source_sha256") or ""))):
+                raise SystemExit("Invalid, incomplete or duplicated match-level receipt")
+            # Verify the exact independently reviewed source bytes; path is local and contained.
+            source_rel = Path(str(receipt.get("source_file") or ""))
+            source = (proof_root / source_rel).resolve()
+            if source_rel.is_absolute() or not source.is_relative_to(proof_root) or not source.is_file():
+                raise SystemExit("Match receipt source file missing or outside proof directory")
+            if hashlib.sha256(source.read_bytes()).hexdigest() != receipt["source_sha256"]:
+                raise SystemExit("Match receipt source SHA256 mismatch")
+            stamp = pd.Timestamp(receipt["scheduled_at"])
+            if stamp.tz is None or not first <= stamp < last + pd.Timedelta(days=1):
+                raise SystemExit("Match receipt outside its edition")
+            seen_matches.add(rid)
+            receipts[rid] = receipt
+        found[key] = first, last + pd.Timedelta(days=1), receipts
     return found
 
 
 def _confirmed(item, editions) -> bool:
     window = editions.get((item["tour"].lower(), item["tournament_id"]))
-    return bool(window) and window[0] <= pd.Timestamp(item["scheduled_at"]) < window[1]
+    if not window or not window[0] <= pd.Timestamp(item["scheduled_at"]) < window[1]:
+        return False
+    receipt = window[2].get(item["match_id"])
+    if not receipt or not item["round_name"] or not item["winner_id"]:
+        return False
+    return (all(item[k] == receipt[k] for k in RECEIPT_KEYS if k != "scheduled_at")
+            and pd.Timestamp(item["scheduled_at"]) == pd.Timestamp(receipt["scheduled_at"]))
 
 
 def check_input(directory) -> str:
@@ -96,7 +140,7 @@ def check_input(directory) -> str:
 def plan(directory, editions) -> tuple[list[dict], dict]:
     rows, counts = [], {}
     for year in list_partition_years(directory):
-        frame = pd.read_parquet(partition_path(directory, year), columns=[k for k in GUARDS if k != "ground_type"] + ["provider_context_json"])
+        frame = pd.read_parquet(partition_path(directory, year), columns=[k for k in GUARDS if k not in DERIVED] + ["provider_context_json"])
         named = frame[frame["surface"].eq(OLD) & frame["provider_context_json"].fillna("").str.contains(RAW, regex=False)]
         for row in named.itertuples(index=False):
             item = _row(row)
@@ -114,10 +158,14 @@ def digest(rows) -> str:
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
 
 
-def apply(directory, rows) -> list[int]:
+def apply(directory, rows, editions, *, expected_input_sha256: str) -> list[int]:
     """Change only `surface`. Every row of every year is validated before the first partition is replaced."""
     years, ready = sorted({row["utc_year"] for row in rows}), []
-    check_input(directory)
+    if check_input(directory) != expected_input_sha256:
+        raise SystemExit("Rehearsal input changed since plan")
+    expected, _ = plan(directory, editions)
+    if rows != expected:
+        raise SystemExit("Rehearsal plan differs from independently regenerated exact plan")
     for year in years:
         batch = {row["match_id"]: row for row in rows if row["utc_year"] == year}
         path = partition_path(directory, year)
@@ -174,7 +222,7 @@ def main() -> None:
         args.rehearse.mkdir(parents=True, exist_ok=True)
         for source in [manifest_path(args.directory), *(partition_path(args.directory, y) for y in list_partition_years(args.directory))]:
             shutil.copy2(source, args.rehearse / source.name)
-        apply(args.rehearse, rows)
+        apply(args.rehearse, rows, editions, expected_input_sha256=pinned)
         again, _ = plan(args.rehearse, editions)
         print(json.dumps({"mode": "rehearsal_copy", "changed": len(rows), "left_after": len(again)}))
 
