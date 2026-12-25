@@ -90,10 +90,136 @@ def save_daily_access_allocations(user_id: object, *, day: str, allocations: dic
     return load_account_metadata(uid)
 
 
+# Presentation preferences only. This registry mirrors the existing real
+# header controls; it never grants access to a route or modifies Admin rules.
+NAVIGATION_IDS = ("tennis", "results", "bracket", "compare", "projects", "live", "upgrade", "tt", "hb", "info")
+_NAV_MAX_REVISION = 2**53 - 1
+
+
+class NavigationPreferenceConflict(ValueError):
+    def __init__(self, current):
+        super().__init__("navigation_preference_conflict")
+        self.current = current
+
+
+def _navigation_ids(value):
+    if not isinstance(value, list) or len(value) > 32:
+        raise ValueError("Invalid navigation preference list")
+    if any(type(item) is not str or len(item) > 32 for item in value):
+        raise ValueError("Invalid navigation preference identifier")
+    # Ignore retired/unknown identifiers, never interpret them as routes.
+    return list(dict.fromkeys(item for item in value if item in NAVIGATION_IDS))
+
+
+def normalize_navigation_update(value):
+    if not isinstance(value, dict) or set(value) != {"version", "expected_revision", "reset", "order", "hidden"}:
+        raise ValueError("Invalid navigation preference schema")
+    revision = value["expected_revision"]
+    if type(value["version"]) is not int or value["version"] != 1 or type(revision) is not int or not 0 <= revision < _NAV_MAX_REVISION or type(value["reset"]) is not bool:
+        raise ValueError("Invalid navigation preference version or revision")
+    order, hidden = _navigation_ids(value["order"]), _navigation_ids(value["hidden"])
+    if value["reset"]:
+        if value["order"] or value["hidden"]:
+            raise ValueError("Navigation reset must not specify icons")
+        order, hidden = [], []
+    else:
+        # Keep user order, append newly supported IDs deterministically.
+        order += [item for item in NAVIGATION_IDS if item not in order]
+    return {"version": 1, "expected_revision": revision, "reset": value["reset"], "order": order, "hidden": hidden}
+
+
+def _decode_navigation(value):
+    if value in (None, ""):
+        return {"version": 1, "revision": 0, "reset": True, "order": [], "hidden": []}
+    try:
+        raw = json.loads(value)
+        if not isinstance(raw, dict) or set(raw) != {"version", "revision", "reset", "order", "hidden"}:
+            return None
+        revision = raw["revision"]
+        if type(revision) is not int or not 1 <= revision <= _NAV_MAX_REVISION:
+            return None
+        request = normalize_navigation_update({**{k: v for k, v in raw.items() if k != "revision"},
+                                               "expected_revision": min(revision, _NAV_MAX_REVISION - 1)})
+        return {"version": 1, "revision": revision, "reset": request["reset"], "order": request["order"], "hidden": request["hidden"]}
+    except (TypeError, ValueError):
+        # A corrupt saved value is not a default and may not be overwritten
+        # on a guessed revision. The frontend keeps the last verified cache.
+        return None
+
+
+def _nav_storage_conflict(exc):
+    return getattr(exc, "status_code", None) in (409, 412, 404) or any(
+        name in type(exc).__name__.lower() for name in ("resourceexists", "precondition", "conditionnotmet")
+    )
+
+
+def save_navigation_preferences(user_id: object, payload: object) -> dict:
+    """Conditional nav-only merge on the authenticated account row.
+
+    Retry unrelated metadata ETag conflicts at most three times; a changed
+    navigation revision is never overwritten. No Firebase claims or access
+    fields are written. Reset retains an incremented revision tombstone.
+    """
+    from azure.core import MatchConditions
+
+    uid = str(user_id or "").strip()
+    key = _key(uid)
+    request = normalize_navigation_update(payload)
+    client = _table(ACCOUNT_TABLE)
+    for _ in range(3):
+        try:
+            row = client.get_entity(partition_key="account", row_key=key)
+        except Exception as exc:
+            if _not_found(exc):
+                row = None
+            else:
+                raise AdminStorageUnavailable("Unable to load navigation preference") from exc
+        if row is not None and str(row.get("user_id") or "") != uid:
+            raise AdminStorageUnavailable("Account metadata integrity check failed")
+        current = _decode_navigation(row.get("navigation_preferences_json") if row is not None else None)
+        if current is None:
+            raise AdminStorageUnavailable("Stored navigation preference is invalid")
+        if request["expected_revision"] != current["revision"]:
+            raise NavigationPreferenceConflict(current)
+        new = {"version": 1, "revision": current["revision"] + 1,
+               "reset": request["reset"], "order": request["order"], "hidden": request["hidden"]}
+        entity = {"PartitionKey": "account", "RowKey": key, "user_id": uid,
+                  "navigation_preferences_json": json.dumps(new, ensure_ascii=False, separators=(",", ":"), sort_keys=True)}
+        try:
+            if row is None:
+                client.create_entity(entity)
+            else:
+                etag = getattr(row, "metadata", {}).get("etag")
+                if not etag:
+                    raise AdminStorageUnavailable("Conditional account metadata storage unavailable")
+                client.update_entity(entity, mode="merge", etag=etag, match_condition=MatchConditions.IfNotModified)
+        except Exception as exc:
+            if _nav_storage_conflict(exc):
+                continue
+            if isinstance(exc, AdminStorageUnavailable):
+                raise
+            raise AdminStorageUnavailable("Unable to save navigation preference") from exc
+        # Read back from the same authorized row. Another concurrent device
+        # may have already advanced the revision; return a conflict rather
+        # than claim that stale settings are currently synchronized.
+        verified = load_account_metadata(uid)
+        persisted = verified.get("navigation_preferences")
+        if persisted == new:
+            return verified
+        if persisted is not None and persisted["revision"] > new["revision"]:
+            raise NavigationPreferenceConflict(persisted)
+        raise AdminStorageUnavailable("Navigation preference readback mismatch")
+    latest = load_account_metadata(uid).get("navigation_preferences")
+    if latest is not None and latest["revision"] != request["expected_revision"]:
+        raise NavigationPreferenceConflict(latest)
+    raise AdminStorageUnavailable("Account metadata changed during navigation save")
+
+
 def _public_entity(entity: dict | None) -> dict:
     row = entity or {}
     return {
         "telegram_nick": str(row.get("telegram_nick") or "")[:33],
+        "navigation_preferences": _decode_navigation(row.get("navigation_preferences_json")),
         "payment_reference": str(row.get("payment_reference") or "")[:120],
         # Admin-only operational metadata. These values are intentionally kept
         # outside Firebase custom claims and are never returned by public_account().
@@ -212,6 +338,10 @@ def delete_account_metadata(user_id: object) -> None:
 def normalize_profile_update(payload: object) -> dict:
     if not isinstance(payload, dict):
         raise ValueError("Invalid profile update")
+    if "navigation_preferences" in payload:
+        if set(payload) != {"navigation_preferences"}:
+            raise ValueError("Navigation preference update must be isolated")
+        return {"navigation_preferences": normalize_navigation_update(payload["navigation_preferences"])}
     allowed = {"telegram_nick", "blinq_avatar_variant", "display_name", "legal_consent_version", "legal_consent_locale"}
     unknown = set(payload) - allowed
     if unknown:
@@ -248,6 +378,8 @@ def save_profile_metadata(user_id: object, payload: object) -> dict:
     uid = str(user_id or "").strip()
     key = _key(uid)
     values = normalize_profile_update(payload)
+    if "navigation_preferences" in values:
+        return save_navigation_preferences(uid, payload["navigation_preferences"])
     if set(payload) == {"blinq_avatar_variant"}:
         return load_account_metadata(uid)
     now = datetime.now(timezone.utc).isoformat()

@@ -248,3 +248,58 @@
     align-self: stretch !important;
   }
 }
+
+/* #2675: one existing navigation, with a native scrolling central rail. */
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar .header-top{
+  display:grid!important;grid-template-columns:auto minmax(0,1fr) auto!important;grid-template-areas:none!important;
+  align-items:center!important;gap:6px!important;min-width:0!important;max-width:100%!important;
+}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar .header-top>.brand{
+  grid-column:1!important;grid-row:1!important;flex:none!important;min-height:44px!important;margin:0!important
+}
+body#blinqPremium .header-icon-frame{position:relative;min-width:0;grid-column:2;grid-row:1}
+body#blinqPremium .header-icon-frame::before,body#blinqPremium .header-icon-frame::after{
+  content:"";position:absolute;inset-block:0;width:12px;pointer-events:none;z-index:2;opacity:0;
+}
+body#blinqPremium .header-icon-frame::before{left:0;background:linear-gradient(to right,#0a2b20,transparent)}
+body#blinqPremium .header-icon-frame::after{right:0;background:linear-gradient(to left,#0a2b20,transparent)}
+body#blinqPremium .header-icon-frame[data-more-before="1"]::before,body#blinqPremium .header-icon-frame[data-more-after="1"]::after{opacity:1}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar #headerIconRail{
+  display:flex!important;position:relative!important;align-items:center!important;justify-content:safe center!important;
+  min-width:0!important;width:100%!important;max-width:100%!important;flex-wrap:nowrap!important;gap:4px!important;
+  height:auto!important;min-height:50px!important;max-height:none!important;margin:0!important;padding:3px 4px!important;
+  overflow-x:auto!important;overflow-y:hidden!important;scroll-snap-type:x proximity;scroll-padding-inline:6px;
+  scrollbar-width:none;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box!important
+}
+body#blinqPremium #headerIconRail::-webkit-scrollbar{display:none}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar #headerIconRail>:is(a.nav-icon-link,button.nav-action-icon,#bqm-projects):not([hidden]):not(.ui-state-hidden):not([data-panel-personal-hidden]){
+  display:grid!important;place-items:center!important;position:relative!important;
+  flex:0 0 44px!important;width:44px!important;min-width:44px!important;max-width:none!important;
+  height:44px!important;min-height:44px!important;max-height:44px!important;
+  margin:0!important;padding:0!important;scroll-snap-align:center;order:0!important
+}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar #headerIconRail>:is([hidden],.ui-state-hidden,[data-panel-personal-hidden],#ttNotifyButton,#hbNotifyButton){display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar .header-profile-actions{
+  display:flex!important;grid-column:3!important;grid-row:1!important;flex:none!important;margin:0!important;padding:0!important;
+  min-width:44px!important;overflow:visible!important;
+}
+@media(max-width:900px){
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar .header-profile-actions>#profileShell,
+  body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference-topbar .header-profile-actions #profileButton{
+    min-width:44px!important;width:44px!important;max-width:44px!important;flex-basis:44px!important
+  }
+}
+body#blinqPremium .account-panel-card{display:grid!important}
+body#blinqPremium .account-panel-options{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;width:100%}
+body#blinqPremium .account-panel-option{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center}
+body#blinqPremium .account-panel-option label{display:flex;align-items:center;min-height:44px;min-width:0}
+body#blinqPremium .account-panel-option svg{width:24px;height:24px;flex:none;stroke:currentColor;fill:none}
+body#blinqPremium .account-panel-option button,body#blinqPremium [data-panel-reset],body#blinqPremium [data-panel-import]{min-width:44px;min-height:44px}
+body#blinqPremium .account-panel-option button:disabled{opacity:.35}
+body#blinqPremium .account-panel-fixed{display:flex;gap:8px;align-items:center;min-height:44px}
+body#blinqPremium #headerIconRail:focus-visible,body#blinqPremium .account-panel-card button:focus-visible{outline:2px solid #5ef0a7;outline-offset:1px}
+@media(prefers-reduced-motion:reduce){body#blinqPremium #headerIconRail{scroll-behavior:auto!important}}
+/* The legacy group-bar is the source of the existing rocket/menu, not a second rail. */
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium #headerIconRail>#projectGroupBar{display:none!important}
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .header-profile-actions>#profileShell,
+body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .header-profile-actions #profileButton{min-height:44px!important;height:44px!important;max-height:44px!important}

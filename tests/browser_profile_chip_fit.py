@@ -66,7 +66,7 @@ def main():
                 centers=[item["rect"]["centerY"] for item in controls]
                 assert max(heights)-min(heights)<=0.5,(width,heights,result)
                 assert max(centers)-min(centers)<=1.0,(width,centers,result)
-                assert all(abs(h-42)<=0.5 for h in heights),(width,heights,result)
+                assert all(abs(h-44)<=0.5 for h in heights),(width,heights,result)
                 page.locator('#profileButton').click()
                 assert page.locator('#bqm-dialog').is_visible(),(width,'shared dialog missing')
                 assert page.locator('#bqm-account-panel').is_visible(),(width,'account section not expanded')

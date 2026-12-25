@@ -610,6 +610,9 @@ jobs:
           node tests/test_top_blend_display.cjs
           node tests/test_match_detail_clv.cjs
           node tests/test_frontend_runtime_contract.js
+          python tests/navigation_storage_contract.py api/tbt/services/account_storage.py
+          python tests/navigation_endpoint_contract.py api
+          node tests/navigation_sync_contract.cjs web/app.js
           node tests/test_static_cache_and_push_origin.cjs
           node tests/test_offer_push_controls.cjs
           node tests/test_player_avatar_fallback.cjs

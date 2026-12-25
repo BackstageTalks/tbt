@@ -547,7 +547,7 @@ def account_access(user, *, cfg=None, now=None):
     }
 
 
-def public_account(user, *, cfg=None, now=None, profile=None):
+def public_account(user, *, cfg=None, now=None, profile=None, include_navigation=False):
     metadata = user.get("user_metadata") or {}
     access = account_access(user, cfg=cfg, now=now)
     # Advertising is no longer plan-gated. Every membership level follows the
@@ -565,6 +565,7 @@ def public_account(user, *, cfg=None, now=None, profile=None):
         "last_sign_in_at": user.get("last_sign_in_at"),
         **access,
         "telegram_nick": telegram_nick,
+        **({"navigation_preferences": profile.get("navigation_preferences")} if include_navigation else {}),
         "hide_ads_allowed": hide_ads_allowed,
         "hide_ads": hide_ads,
     }
