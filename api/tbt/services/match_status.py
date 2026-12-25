@@ -23,6 +23,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from tbt.services.bracket_observations import collect_bracket_events
+from tbt.services.actual_start_receipts import explicit, update as update_actual_start_receipt, clean_map as clean_actual_start_receipts
 
 TERMINAL_STATUSES = {"win", "loss", "retired", "void"}
 
@@ -1243,15 +1244,7 @@ def _status_text(event: dict[str, Any]) -> str:
 
 def explicit_actual_start(event):
     """Read explicit kickoff evidence separately from the fixture schedule."""
-    raw_start = event.get("actualStartTimestamp")
-    actual_start = _parse_time(event.get("actual_started_at"))
-    raw_start = float(raw_start) if isinstance(raw_start, str) and raw_start.isdigit() else raw_start
-    if type(raw_start) in (int, float):
-        try:
-            actual_start = datetime.fromtimestamp(raw_start / 1000 if raw_start > 1e12 else raw_start, timezone.utc)
-        except (ValueError, OverflowError, OSError):
-            actual_start = None
-    return actual_start
+    return explicit(event)[1]
 
 
 def classify_finished_event(
@@ -1306,9 +1299,7 @@ def classify_finished_event(
         return None
     base["provider_home_id"] = str(home.get("id") or "")
     base["provider_away_id"] = str(away.get("id") or "")
-    actual_start = explicit_actual_start(event)
-    if actual_start is not None and actual_start <= checked_at:
-        base["actual_started_at"] = actual_start.isoformat()
+    # Explicit kickoff evidence is kept in the separate private receipt map.
     if retired:
         return {**base, "status": "retired"}
     if void:
@@ -1806,6 +1797,7 @@ def scan_match_statuses(
         if str(eid) in tracked_ids
         and (fresh := _fresh_start_observation(value, now=now)) is not None
     }
+    actual_start_receipts = clean_actual_start_receipts(prior.get("actual_start_receipts"), now, tracked_ids)
     def observed_rows(payload):
         candidates = _provider_rows(payload)
         # Share the fresh response with the independent draw tracker. Generic
@@ -1827,6 +1819,7 @@ def scan_match_statuses(
         if observed is not None:
             schedule_updates[eid] = observed
             schedule_verified_this_run += 1
+        update_actual_start_receipt(actual_start_receipts, row, event, now)
         started = start_observation(row, event, now)
         if started is not None:
             start_observations[eid] = started
@@ -1943,6 +1936,7 @@ def scan_match_statuses(
                 live_row = rows.get(live_eid)
                 if live_row is None or live_eid in statuses:
                     continue
+                update_actual_start_receipt(actual_start_receipts, live_row, live_event, now)
                 started = start_observation(live_row, live_event, now)
                 if started is not None:
                     start_observations[live_eid] = started
@@ -2386,6 +2380,7 @@ def scan_match_statuses(
         "prestart_checked": prestart_checked,
         "prestart_verified": prestart_verified,
         "prestart_attempts": prestart_attempts,
+        "actual_start_receipts": actual_start_receipts,
         "start_observations": start_observations,
         "start_observation_coverage": start_observation_coverage(
             rows, start_observations, set(statuses), now,
