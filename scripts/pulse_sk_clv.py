@@ -16,6 +16,7 @@ import random
 
 from _bootstrap import ROOT  # noqa: F401
 from tbt.services.actual_start_receipts import aware, compatible_row, verified_for_row
+from tbt.services.actual_start_archive import ArchiveEvidence
 from closing_receipts import price, stamp
 from issued_replay_evidence import frozen_snapshot
 
@@ -144,7 +145,8 @@ def verified_actual(row, pub, proof, receipts, now):
                   tournament_id=proof.get("tournament_id"), season_id=proof.get("season_id"),
                   seasonId=proof.get("seasonId"), tournamentId=proof.get("tournamentId"),
                   scheduled_at=proof.get("scheduled_at"), date=proof.get("date"))
-    receipt = verified_for_row(receipts, frozen, now)
+    receipt = (receipts.verified(frozen, now) if isinstance(receipts, ArchiveEvidence)
+               else verified_for_row(receipts, frozen, now))
     if not receipt or not compatible_row(row, receipt):
         return None
     actual = aware(receipt["actual_started_at"])
@@ -216,7 +218,9 @@ def measure(ledger, archives, now, actual_start_receipts=None):
             elif result.get("correct") is False:
                 profit = -1
         groups[cat].append((str(row["event_id"]), 100*(opening/close-1),profit))
-    return {"groups":{c:summarize(rows) for c,rows in groups.items()},"exclusions":dict(excluded)}
+    return {"evidence_basis": "immutable_actual_start_archive" if isinstance(actual_start_receipts, ArchiveEvidence)
+            else "runtime_receipt_diagnostic_not_historical_clv",
+            "groups":{c:summarize(rows) for c,rows in groups.items()},"exclusions":dict(excluded)}
 
 
 def summarize(rows):
@@ -245,8 +249,13 @@ def cli():
     p.add_argument("--ledger",type=Path,required=True)
     p.add_argument("--archives",type=Path,required=True,
                    help="JSON list of {path, sha256, completed_at}; caller verifies completion receipt")
-    p.add_argument("--actual-start-receipts", type=Path,
-                   help="private independently verified actual-start receipt map; no receipt means no strict CLV")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--actual-start-receipts", type=Path,
+                        help="private runtime transfer buffer, diagnostic only (not historical CLV)")
+    source.add_argument("--actual-start-archive", type=Path,
+                        help="independently verified private actual-start archive manifest")
+    p.add_argument("--actual-start-archive-sha256")
+    p.add_argument("--actual-start-archive-commit")
     args = p.parse_args()
     ledger = json.loads(args.ledger.read_bytes())
     archives = []
@@ -258,6 +267,13 @@ def cli():
     receipts = json.loads(args.actual_start_receipts.read_bytes()) if args.actual_start_receipts else None
     if isinstance(receipts, dict) and "actual_start_receipts" in receipts:
         receipts = receipts["actual_start_receipts"]
+    if args.actual_start_archive:
+        from actual_start_archive import load_pinned_archive
+        receipts = load_pinned_archive(args.actual_start_archive,
+                                      manifest_sha256=args.actual_start_archive_sha256,
+                                      private_commit=args.actual_start_archive_commit)
+    elif args.actual_start_archive_sha256 or args.actual_start_archive_commit:
+        raise ValueError("Archive pins require the actual-start archive manifest")
     print(json.dumps(measure(ledger, archives, datetime.now(timezone.utc), receipts), allow_nan=False))
 
 
