@@ -1,5 +1,6 @@
 """TT notices: settings switch, header icon, badge and return to off. No live credentials or sends."""
 import os
+from urllib.parse import urlparse
 from browser_daily_hub_visible_count_2019 import SCENARIO, route_request, ORIGIN, browser_path, sync_playwright
 
 MOCK = """() => {document.querySelectorAll('dialog[open]').forEach(d=>d.close());
@@ -22,64 +23,114 @@ MOCK = """() => {document.querySelectorAll('dialog[open]').forEach(d=>d.close())
 
 
 ACCOUNT = """([plan,status,own])=>{const s=countTest.state;Object.assign(s.feed.account,{plan,status});
-  own===null?localStorage.removeItem('blinq.panel.hidden'):localStorage.setItem('blinq.panel.hidden',JSON.stringify(own));
+  Object.keys(localStorage).filter(k=>k.startsWith('blinq.panel')).forEach(k=>localStorage.removeItem(k));
+  s.feed.account.id='u-'+(window.panelUser=(window.panelUser||0)+1);
+  window.saved={version:1,revision:own?1:0,reset:!own,order:own?own.order:[],hidden:own?own.hidden:[]};
+  BlinqAuth.updateNavigationPreferences=async p=>{if(window.offline)throw new Error('offline');
+    window.saved={version:1,revision:p.expected_revision+1,reset:p.reset,order:p.order,hidden:p.hidden};
+    return {id:s.feed.account.id,navigation_preferences:saved};};
+  s.feed.account.navigation_preferences=saved;countPanel.panelHydrateAccount(s.feed.account);
   document.querySelector('#insightShortcut').hidden=false;document.querySelector('#insightBell').hidden=false;countTest.refreshTopPlanCta();}"""
-ICONS = dict(live='#insightShortcut', upgrade='#topUpgradeButton', tt='#ttNotifyButton', info='#insightBell')
+PHONE = ['tennis', 'live', 'upgrade', 'tt', 'info', 'results', 'bracket', 'compare']
+DESKTOP = ['tennis', 'tt', 'results', 'bracket', 'compare', 'live', 'upgrade', 'info']
 
 
-def check_panel(page, width, tt_icon):
-    """Phone icons: level default, order, lock and the user's own choice. Desktop always shows all."""
+def panel_route(route):
+    """The shared fixture plus the one function the account response calls."""
+    if urlparse(route.request.url).path != '/app.js':
+        return route_request(route)
+    hook = '  window.countPanel={panelHydrateAccount};\n  boot();'
+    real = route.fulfill
+
+    class Hooked:
+        request = route.request
+
+        @staticmethod
+        def fulfill(**kw):
+            body = kw['body'].replace('  boot();', hook)
+            assert hook in body
+            real(**{**kw, 'body': body})
+    route_request(Hooked)
+
+
+def check_panel(page, width):
+    """One icon strip: Admin's level default and lock, then the member's own icons and order kept with the account."""
     panel = page.locator('#accountDialog [data-panel-settings]')
-    phone = width < 760
+    nodes = dict(tennis='[data-route=predictions]', results='[data-route=results]', bracket='[data-route=bracket]',
+                 compare='[data-route=compare]', live='#insightShortcut', upgrade='#topUpgradeButton', tt='#ttNavLink',
+                 hb='#hbNavLink', info='#insightBell', projects='#bqm-projects')
 
     def shown():
-        found = [(page.locator(css).bounding_box()['x'], name) for name, css in ICONS.items() if page.locator(css).is_visible()]
-        return [name for _, name in sorted(found)]
+        return page.evaluate("""nodes=>{const rail=document.querySelector('#headerIconRail');
+          return Object.entries(nodes).map(([id,css])=>[id,rail.querySelector(css)]).filter(([,n])=>n&&n.getClientRects().length)
+            .sort((a,b)=>a[1].getBoundingClientRect().x-b[1].getBoundingClientRect().x).map(([id])=>id)}""", nodes)
 
     def dialog(is_open):
         page.evaluate("open=>open?document.querySelector('#profileAccountLink').click():document.querySelector('#accountDialog').close()", is_open)
 
-    page.evaluate("""()=>{countTest.state.ui.dashboard.mobile_panel={
-      elite:{order:['info','tt','upgrade','live'],hidden:['live','upgrade'],locked:['live','tt']},
-      rookie:{order:['live','upgrade','tt','info'],hidden:['upgrade','info'],locked:[]}};}""")
+    def synced():
+        page.wait_for_function("document.querySelector('#accountDialog [data-panel-status]').textContent==='Uložené a synchronizované'")
+
+    page.evaluate("()=>{delete countTest.state.ui.dashboard.mobile_panel}")
     page.evaluate(ACCOUNT, ['elite', 'active', None])
-    if not phone:
-        page.evaluate(ACCOUNT, ['elite', 'active', ['tt', 'live', 'upgrade', 'info']])
-        assert tt_icon.is_visible() and shown() == ['live', 'upgrade', 'info'], shown()  # TT sits in the navigation
-        for admin in (False, True):
-            page.evaluate("on=>document.body.classList.toggle('blinq-admin',on)", admin)
-            dialog(True)
-            assert not panel.is_visible()
-            dialog(False)
-        page.evaluate("document.body.classList.remove('blinq-admin')")
-        return
-    assert shown() == ['info', 'tt'], shown()
+    assert shown() == (PHONE if width < 760 else DESKTOP), shown()
+    # The member hides one icon and moves another; both reach the account and survive on another device.
     dialog(True)
-    assert panel.locator('[data-panel-item]').evaluate_all("n=>n.map(x=>[x.dataset.panelItem,x.checked,x.disabled])") == [
-        ['info', True, False], ['tt', True, True], ['upgrade', False, False], ['live', False, True]]
+    rows = panel.locator('[data-panel-option]').evaluate_all("n=>n.map(x=>x.dataset.panelOption)")
+    assert rows == shown(), rows
     if os.getenv('BLINQ_SHOTS'):
         panel.scroll_into_view_if_needed()
         page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/panel-{width}.png")
-    panel.locator('[data-panel-item=upgrade]').check()
+    panel.locator('[data-panel-item=bracket]').uncheck()
+    synced()
+    panel.locator('[data-panel-id=info][data-panel-move="-1"]').click()
+    synced()
+    expected = [x for x in rows if x != 'bracket']
+    at = expected.index('info')
+    expected[at - 1], expected[at] = expected[at], expected[at - 1]
+    assert shown() == expected, (shown(), expected)
+    own = page.evaluate('({order:saved.order,hidden:saved.hidden})')
+    assert own['hidden'] == ['bracket'], own
+    page.evaluate(ACCOUNT, ['elite', 'active', own])
+    assert shown() == expected, shown()
+    # Without a connection the choice still works here and says so.
     dialog(False)
-    assert shown() == ['info', 'tt', 'upgrade'], shown()  # everything on is the user's own choice, the lock still holds
-    assert page.evaluate("localStorage.getItem('blinq.panel.hidden')") == '[]'
-    page.evaluate(ACCOUNT, ['elite', 'active', ['tt', 'info']])
-    assert shown() == ['tt', 'upgrade'], shown()
+    dialog(True)
+    page.evaluate('window.offline=true')
+    panel.locator('[data-panel-item=results]').uncheck()
+    page.wait_for_function("document.querySelector('#accountDialog [data-panel-status]').textContent.includes('synchronizácia zlyhala')")
+    assert 'results' not in shown()
+    page.evaluate('window.offline=false')
+    panel.locator('[data-panel-reset]').click()
+    synced()
+    assert shown() == rows and page.evaluate('saved.reset'), shown()
+    dialog(False)
     page.locator('.header-top .brand').click()
     menu = page.locator('dialog[open]').inner_text()
     assert 'Stolný tenis' in menu and 'Výsledky' in menu and 'Porovnávač' in menu, menu
     page.keyboard.press('Escape')
-    # Upgrade stays on Bronze and expired accounts whatever Admin or the device says.
+    # Admin's default and lock still hold, also against an older own choice.
+    page.evaluate("""()=>{countTest.state.ui.dashboard.mobile_panel={
+      elite:{order:['info','tt','upgrade','live'],hidden:['live','upgrade'],locked:['live','tt']}};}""")
+    page.evaluate(ACCOUNT, ['elite', 'active', None])
+    if width < 760:
+        assert 'live' not in shown() and 'upgrade' not in shown() and shown()[:3] == ['tennis', 'info', 'tt'], shown()
+    else:
+        assert shown() == DESKTOP, shown()  # Admin's default saves space on phones only
+    dialog(True)
+    assert panel.locator('[data-panel-item]:disabled').evaluate_all("n=>n.map(x=>x.dataset.panelItem).sort()") == ['live', 'tt']
+    dialog(False)
+    page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['tt', 'info'])])
+    assert 'tt' in shown() and 'info' not in shown() and ('live' in shown()) == (width > 760), shown()
+    # Upgrade stays on Bronze and expired accounts whatever the member chose earlier.
     for plan, status in (('rookie', 'active'), ('rookie', 'trial'), ('elite', 'expired')):
-        for own in (None, ['upgrade']):
-            page.evaluate(ACCOUNT, [plan, status, own])
-            assert 'upgrade' in shown(), (plan, status, own)
+        page.evaluate(ACCOUNT, [plan, status, dict(order=[], hidden=['upgrade'])])
+        assert 'upgrade' in shown(), (plan, status)
         dialog(True)
-        assert panel.locator('[data-panel-item=upgrade]').count() == 0
+        assert panel.locator('[data-panel-item=upgrade]').is_disabled()
         dialog(False)
-    page.evaluate(ACCOUNT, ['pro', 'active', ['upgrade']])
-    assert shown() == ['live', 'tt', 'info'], shown()
+    page.evaluate(ACCOUNT, ['pro', 'active', dict(order=[], hidden=['upgrade'])])
+    assert 'upgrade' not in shown(), shown()
 
 
 def check_admin(browser, width):
@@ -138,18 +189,18 @@ def main():
         browser = pw.chromium.launch(headless=True, executable_path=browser_path())
         for width in (390, 1440):
             page = browser.new_page(viewport=dict(width=width, height=950))
-            page.route("**/*", route_request)
+            page.route("**/*", panel_route)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
             page.evaluate(MOCK)
             page.evaluate(SCENARIO, 'elite')
             page.evaluate("countTest.state.feed.account.email='test@example.com'")
-            icon = page.locator('#ttNotifyButton' if width < 760 else '#ttNavLink')
+            icon = page.locator('#ttNavLink')
             badge = icon.locator('[data-tt-count]')
             assert icon.is_visible() and not badge.is_visible()
             if width > 760:
-                order = page.evaluate("[...document.querySelector('.reference-navigation').children].map(n=>n.id||n.dataset.route)")
+                order = page.evaluate("[...document.querySelectorAll('.reference-navigation>.nav-icon-link')].map(n=>n.id||n.dataset.route)")
                 assert order[:4] == ['predictions', 'ttNavLink', 'hbNavLink', 'results'], order
             page.evaluate("document.querySelector('#profileAccountLink').click()")
             assert page.locator('#accountDialogTitle').inner_text() == 'Profil a nastavenia'
@@ -169,6 +220,7 @@ def main():
             page.wait_for_function("[...document.querySelectorAll('[data-tt-count]')].every(b=>b.textContent==='3'&&!b.hidden)")
             assert icon.is_visible()
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+            icon.scroll_into_view_if_needed()
             box = icon.bounding_box()
             assert box['x'] >= 0 and box['x'] + box['width'] <= width
             if folder:
@@ -178,7 +230,7 @@ def main():
             assert page.url.endswith('#tt')
             assert not badge.is_visible()
             if width > 760:
-                assert page.evaluate("[...document.querySelectorAll('.reference-navigation .active')].map(n=>n.id)") == ['ttNavLink']
+                assert page.evaluate("[...document.querySelectorAll('.reference-navigation>.nav-icon-link.active')].map(n=>n.id)") == ['ttNavLink']
                 page.locator('.reference-navigation [data-route=predictions]').click()
                 assert page.evaluate("[...document.querySelectorAll('.reference-navigation .active')].map(n=>n.dataset.route)") == ['predictions']
             page.evaluate("document.querySelector('#profileAccountLink').click()")
@@ -186,7 +238,7 @@ def main():
             toggle.uncheck()
             page.wait_for_function("window.tt===false")
             page.evaluate("document.querySelector('#accountDialog').close()")
-            check_panel(page, width, icon)
+            check_panel(page, width)
             assert page.evaluate('calls') == [['on', 'tt'], ['off', 'tt']]
             assert not errors, errors
             page.close()

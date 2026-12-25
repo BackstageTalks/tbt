@@ -131,7 +131,7 @@ def main():
                       clamp:tournament?getComputedStyle(tournament).webkitLineClamp:'',
                       whiteSpace:tournament?getComputedStyle(tournament).whiteSpace:'',
                       filterCollisions:collisions(labels),kpiCollisions:collisions(kpis),
-                      header:rect(header),brand:rect(brand),profile:rect(profile),info:rect(info),
+                      header:rect(header),brand:rect(brand),rail:rect(css('#headerIconRail')),profile:rect(profile),info:rect(info),
                       projects:rect(projects),projectChip:rect(projectChip),live:rect(live),
                       filterToggleVisible:filterToggle&&getComputedStyle(filterToggle).display!=='none',
                       filterBarDisplay:filterBar?getComputedStyle(filterBar).display:'',
@@ -164,8 +164,22 @@ def main():
                         assert report["cardRadius"] == "11px", (width,report)
                     assert report["projectChip"]["top"]>=report["header"]["top"]-2,(width,report)
                     assert report["projectChip"]["bottom"]<=report["header"]["bottom"]+2,(width,report)
-                    assert report["projectChip"]["right"]<=report["info"]["left"]+2,(width,report)
-                    assert report["info"]["right"]<=report["profile"]["left"]+2,(width,report)
+                    # The icons scroll between the fixed logo and profile and never cover each other.
+                    assert report["projectChip"]["right"]<=report["info"]["left"]+2 or report["info"]["right"]<=report["projectChip"]["left"]+2,(width,report)
+                    assert report["brand"]["right"]<=report["rail"]["left"]+2 and report["rail"]["right"]<=report["profile"]["left"]+2,(width,report)
+                    # Each icon can be scrolled into the strip and tapped while logo and profile stay in place.
+                    reach=page.evaluate("""async()=>{
+                      const rail=document.querySelector('#headerIconRail'),out={flow:getComputedStyle(rail).overflowX,start:rail.scrollLeft,icons:[]};
+                      const ends=()=>['.reference-topbar .brand','#profileShell'].map(s=>Math.round(document.querySelector(s).getBoundingClientRect().left)).join();
+                      const fixed=ends();
+                      for(const id of ['bqm-projects','insightBell']){
+                        const node=document.getElementById(id);node.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'});
+                        await new Promise(r=>setTimeout(r,60));
+                        const r=node.getBoundingClientRect(),b=rail.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                        out.icons.push([id,r.width>=44&&r.height>=44,r.left>=b.left-1&&r.right<=b.right+1,!!hit&&node.contains(hit),ends()===fixed]);
+                      }
+                      rail.scrollLeft=out.start;return out;}""")
+                    assert reach["flow"] in ("auto","scroll") and all(all(x[1:]) for x in reach["icons"]),(width,reach)
                     assert report["table"]["right"]<=width+2,(width,report)
                     assert report["wrap"]["right"]<=width+2,(width,report)
                     assert report["first"]["right"]<=width+2,(width,report)

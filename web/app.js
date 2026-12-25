@@ -10808,6 +10808,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const tt=ttVisible(),handball=hbVisible();
     [['ttNavLink',tt],['hbNavLink',handball],['ttNotifyButton',tt],['hbNotifyButton',handball]].forEach(([id,on])=>{const link=$(id);if(!link)return;link.classList.toggle('active',on);if(on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
     if(tt||handball)document.querySelectorAll('.reference-navigation [data-route="predictions"]').forEach(node=>{node.classList.remove('active');node.removeAttribute('aria-current');});
+    requestAnimationFrame(panelRevealActive);
   }
   // Handball icon: shown once Admin turns the page on, with the same badge, padlock and hint as TT.
   const HB_SEEN_KEY='blinq.hb.seen';
@@ -10864,13 +10865,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(location.hash!=='#tt')history.pushState(null,'','#tt');
     setRoute('tt',false);
   }
-  // Quick panel on phones: which header icons this device shows. Desktop always shows all of them
-  // and the logo menu always lists everything. Admin sets order, default and lock for each level.
   const PANEL_KEY='blinq.panel.hidden',PANEL_IDS=['live','upgrade','tt','hb','info'];
   // Bronze and expired accounts always keep Upgrade; only Silver and higher may hide it.
   function panelUpgradeFixed(plan=accountPlan()){return ['expired','rookie','free'].includes(plan);}
   function panelLabel(id){
-    return {live:'Live radar',upgrade:'Upgrade',tt:lcopy('Table tennis','Stolný tenis','Stolní tenis'),hb:hbName(),info:lcopy('Notifications','Notifikácie','Notifikace')}[id];
+    return {tennis:lcopy('Tennis','Tenis','Tenis'),results:lcopy('Results','Výsledky','Výsledky'),bracket:lcopy('Tournament draw','Pavúk turnaja','Pavouk turnaje'),compare:lcopy('Match Comparator','Porovnávač','Porovnávač'),projects:lcopy('My project groups','Moje projektové skupiny','Moje projektové skupiny'),live:'Live radar',upgrade:'Upgrade',tt:lcopy('Table tennis','Stolný tenis','Stolní tenis'),hb:hbName(),info:lcopy('Notifications','Notifikácie','Notifikace')}[id];
   }
   function panelRule(plan=accountPlan()){
     const own=state.ui?.dashboard?.mobile_panel?.[plan]||{},list=key=>Array.isArray(own[key])?PANEL_IDS.filter(id=>own[key].includes(id)):[];
@@ -10881,28 +10880,315 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return {order:[...order,...PANEL_IDS.filter(id=>!order.includes(id))],hidden:list('hidden').filter(id=>!(fixed&&id==='upgrade')),
       locked:fixed&&!locked.includes('upgrade')?[...locked,'upgrade']:locked};
   }
-  function panelHidden(){
-    if(!state.feed?.account)return [];
-    const {hidden,locked}=panelRule();let own=null;
-    try{own=JSON.parse(ttStored(PANEL_KEY)||'null');}catch{}
-    if(!Array.isArray(own))return hidden;
-    return PANEL_IDS.filter(id=>(locked.includes(id)?hidden:own).includes(id));
+  // Same real controls; TT/HB have one logical ID despite legacy icon
+  // duplicates. Keep Admin's five existing policy IDs unchanged.
+  const PANEL_PERSONAL_IDS=['tennis','results','bracket','compare','projects',...PANEL_IDS];
+  const PANEL_NODES={tennis:'.reference-navigation [data-route="predictions"]',results:'.reference-navigation [data-route="results"]',bracket:'.reference-navigation [data-route="bracket"]',compare:'.reference-navigation [data-route="compare"]',projects:'#bqm-projects',live:'#insightShortcut',upgrade:'#topUpgradeButton',tt:'#ttNavLink',hb:'#hbNavLink',info:'#insightBell'};
+  const PANEL_PREF_PREFIX='blinq.panel.preferences.v1.';
+  function panelAccountKey(){
+    const id=state.feed?.account?.id;
+    return (typeof id==='string'||typeof id==='number')&&String(id).trim()&&!state.demoMode?PANEL_PREF_PREFIX+encodeURIComponent(String(id)):null;
   }
+  // Desktop keeps its familiar order. A phone shows about five icons at once, so the sport in use and the
+  // quick icons in Admin's order come first; Results also has its own place in the bottom bar.
+  const panelPhone=window.matchMedia('(max-width:900px)');
+  function panelDefaultOrder(rule=panelRule()){
+    return panelPhone.matches?['tennis',...rule.order,'projects','results','bracket','compare']
+      :['tennis','tt','hb','results','bracket','compare','projects','live','upgrade','info'];
+  }
+  // Admin hides icons to save space on phones; desktop has the room and shows them.
+  function panelNormalize(raw,rule=panelRule()){
+    const defaults=panelDefaultOrder(rule),valid=raw?.version===1&&Array.isArray(raw.order)?raw.order.filter((id,i,a)=>PANEL_PERSONAL_IDS.includes(id)&&a.indexOf(id)===i):[];
+    const complete=[...valid,...defaults.filter(id=>!valid.includes(id))];
+    const flexible=complete.filter(id=>!rule.locked.includes(id));
+    // Keep Admin-locked items at the default position, including mandatory Upgrade.
+    const order=defaults.map(id=>rule.locked.includes(id)?id:flexible.shift());
+    const admin=panelPhone.matches?rule.hidden:[];
+    const own=raw?.version===1&&Array.isArray(raw.hidden)?raw.hidden:admin;
+    return {version:1,order,hidden:PANEL_PERSONAL_IDS.filter(id=>(rule.locked.includes(id)?admin:own).includes(id))};
+  }
+  function panelDecodeRecord(raw){
+    if(!raw||raw.version!==1||!Number.isSafeInteger(raw.revision)||raw.revision<0||typeof raw.reset!=='boolean')return null;
+    const validList=value=>Array.isArray(value)&&value.length<=32&&value.every(id=>typeof id==='string'&&id.length<=32);
+    if(!validList(raw.order)||!validList(raw.hidden)||(raw.reset&&(raw.order.length||raw.hidden.length)))return null;
+    const clean=value=>[...new Set(value.filter(id=>PANEL_PERSONAL_IDS.includes(id)))];
+    return {version:1,revision:raw.revision,reset:raw.reset,order:clean(raw.order),hidden:clean(raw.hidden),
+      pending:raw.pending===true,edit:typeof raw.edit==='string'?raw.edit:''};
+  }
+  const panelMemoryRecords=new Map(),panelMemoryOnly=new Set();
+  function panelReadRecord(key=panelAccountKey()){
+    if(!key)return null;
+    if(panelMemoryOnly.has(key))return panelMemoryRecords.get(key)||null;
+    try{return panelDecodeRecord(JSON.parse(ttStored(key)||'null'))||panelMemoryRecords.get(key)||null;}
+    catch{return panelMemoryRecords.get(key)||null;}
+  }
+  function panelWriteRecord(key,record,allowMemory=false){
+    if(!key)return false;
+    try{
+      localStorage.setItem(key,JSON.stringify(record));panelMemoryRecords.set(key,record);panelMemoryOnly.delete(key);return true;
+    }catch{
+      if(!allowMemory)return false;
+      panelMemoryRecords.set(key,record);panelMemoryOnly.add(key);return true;
+    }
+  }
+  function panelPreference(){
+    const record=panelReadRecord();
+    return panelNormalize(record&&!record.reset?record:null);
+  }
+  const panelSyncFlights=new Map(),panelSyncStates=new Map();
+  let panelSessionBinding=null,panelEditSequence=0;
+  function panelEpoch(){
+    try{return localStorage.getItem(BlinqAuth.sessionEpochKey())||'';}catch{return '';}
+  }
+  function panelSessionIsCurrent(key,epoch){
+    return Boolean(key)&&key===panelAccountKey()&&panelSessionBinding?.key===key&&panelSessionBinding.epoch===epoch&&panelEpoch()===epoch;
+  }
+  function panelSyncMessage(key=panelAccountKey()){
+    const status=panelSyncStates.get(key);
+    if(status==='saved'&&!panelReadRecord(key)?.pending)return lcopy('Saved and synced','Uložené a synchronizované','Uloženo a synchronizováno');
+    if(status==='conflict'&&!panelReadRecord(key)?.pending)return lcopy('Settings changed on another device. Latest saved settings loaded; adjust again if needed.','Nastavenia sa zmenili na inom zariadení. Načítali sme posledné uložené nastavenia; podľa potreby ich uprav znova.','Nastavení se změnilo na jiném zařízení. Načetli jsme poslední uložené nastavení; podle potřeby jej uprav znovu.');
+    if(status==='error')return lcopy('Saved on this device; sync failed. Will retry after reconnect or refresh.','Uložené v tomto zariadení; synchronizácia zlyhala. Zopakuje sa po pripojení alebo obnovení.','Uloženo v tomto zařízení; synchronizace selhala. Zopakuje se po připojení nebo obnovení.');
+    if(status==='pending'||panelReadRecord(key)?.pending)return lcopy('Saved on this device; waiting to sync.','Uložené v tomto zariadení; čaká na synchronizáciu.','Uloženo v tomto zařízení; čeká na synchronizaci.');
+    return '';
+  }
+  function panelSetSyncState(key,status){
+    if(key!==panelAccountKey())return;
+    panelSyncStates.set(key,status);
+    document.querySelectorAll('[data-panel-status]').forEach(node=>node.textContent=panelSyncMessage(key));
+  }
+  function panelSameIntent(a,b){
+    return a.reset===b.reset&&JSON.stringify(a.order)===JSON.stringify(b.order)&&JSON.stringify(a.hidden)===JSON.stringify(b.hidden);
+  }
+  function panelRefreshCards(){
+    // Re-render only the settings card, not the dashboard or KPI. Restore
+    // focused control (if still present) and both settings surfaces.
+    document.querySelectorAll('[data-panel-settings]').forEach(card=>{
+      const active=card.contains(document.activeElement)?document.activeElement:null;
+      const item=active?.dataset.panelItem||active?.dataset.panelId||'';
+      const move=active?.dataset.panelMove||'';
+      const type=active?.hasAttribute('data-panel-reset')?'reset':active?.hasAttribute('data-panel-import')?'import':'';
+      const template=document.createElement('template');template.innerHTML=panelCard();const next=template.content.firstElementChild;
+      card.replaceWith(next);wirePanelCard(next);
+      let focus=null;
+      if(item)focus=move?next.querySelector(`[data-panel-id="${item}"][data-panel-move="${move}"]`):next.querySelector(`[data-panel-item="${item}"]`);
+      else if(type)focus=next.querySelector(`[data-panel-${type}]`);
+      focus?.focus({preventScroll:true});
+    });
+  }
+  function panelAdoptRemote(key,remote,status='saved'){
+    if(!panelWriteRecord(key,{...remote,pending:false,edit:''},true))return false;
+    applyPanel();panelSetSyncState(key,status);panelRefreshCards();return true;
+  }
+  function panelScheduleSync(key=panelAccountKey()){
+    if(!key||panelSyncFlights.has(key)||navigator.onLine===false)return;
+    const epoch=panelEpoch(),pending=panelReadRecord(key);
+    if(!panelSessionIsCurrent(key,epoch)||!pending?.pending)return;
+    const request={version:1,expected_revision:pending.revision,reset:pending.reset,
+      order:pending.reset?[]:pending.order,hidden:pending.reset?[]:pending.hidden};
+    panelSetSyncState(key,'pending');
+    const flight=Promise.resolve().then(()=>{
+      if(!panelSessionIsCurrent(key,epoch))throw Object.assign(new Error('Session changed'),{code:'PROFILE_SESSION_CHANGED'});
+      return BlinqAuth.updateNavigationPreferences(request);
+    });
+    panelSyncFlights.set(key,flight);
+    let next=false;
+    const accept=(accountId,value,conflict)=>{
+      if(!panelSessionIsCurrent(key,epoch)||String(accountId)!==String(state.feed?.account?.id))return;
+      const remote=panelDecodeRecord(value),current=panelReadRecord(key);
+      if(!remote||remote.revision<pending.revision||!current?.pending)return;
+      if(!conflict&&remote.revision!==pending.revision+1){panelSetSyncState(key,'error');return;}
+      // A newer explicit edit made during this request remains pending only
+      // if the previous write succeeded (or was already committed).
+      if(current.edit!==pending.edit&&(!conflict||panelSameIntent(remote,pending))){
+        if(panelWriteRecord(key,{...current,revision:remote.revision},true))next=true;
+        return;
+      }
+      const accepted=panelSameIntent(remote,pending);
+      if(!conflict&&!accepted){panelSetSyncState(key,'error');return;}
+      panelAdoptRemote(key,remote,conflict&&!accepted?'conflict':'saved');
+    };
+    flight.then(data=>accept(data?.id,data?.navigation_preferences,false),error=>{
+      if(!panelSessionIsCurrent(key,epoch))return;
+      if(error?.code==='navigation_preference_conflict'&&error.navigationConflict){
+        accept(error.navigationConflict.account_id,error.navigationConflict.navigation_preferences,true);
+      }else if(error?.code!=='PROFILE_SESSION_CHANGED')panelSetSyncState(key,'error');
+    }).finally(()=>{
+      if(panelSyncFlights.get(key)!==flight)return;
+      panelSyncFlights.delete(key);
+      const currentEpoch=panelEpoch();
+      if(next&&panelSessionIsCurrent(key,epoch))panelScheduleSync(key);
+      // Same account can sign in again while the old network request is
+      // settling. Requeue a current-epoch pending edit after releasing that
+      // old flight; ordinary failures in the same epoch do not loop.
+      else if(currentEpoch!==epoch&&panelSessionIsCurrent(key,currentEpoch)&&panelReadRecord(key)?.pending)panelScheduleSync(key);
+    });
+  }
+  function panelHydrateAccount(account){
+    const key=panelAccountKey(),epoch=panelEpoch();
+    if(!key||String(account?.id)!==String(state.feed?.account?.id))return;
+    if(panelSessionBinding?.key!==key)panelRevealed=null;
+    panelSessionBinding={key,epoch};
+    const remote=panelDecodeRecord(account?.navigation_preferences),local=panelReadRecord(key);
+    if(!remote)return; // storage unavailable: preserve verified local/default
+    if(local?.pending){
+      if(remote.revision>local.revision){
+        // Feed can overlap an in-flight save; its authoritative response
+        // settles that request. Never overwrite another device silently.
+        if(!panelSyncFlights.has(key))panelAdoptRemote(key,remote,panelSameIntent(remote,local)?'saved':'conflict');
+      }else if(remote.revision===local.revision){panelScheduleSync(key);}
+      return;
+    }
+    if(!local||remote.revision>local.revision){
+      panelAdoptRemote(key,remote,'saved');
+    }else if(remote.revision===local.revision&&!panelSameIntent(remote,local)){
+      // Exact server revision is authoritative if local cache was corrupted.
+      panelAdoptRemote(key,remote,'saved');
+    }
+  }
+  window.addEventListener('online',()=>panelScheduleSync());
+  window.addEventListener('storage',event=>{
+    const key=panelAccountKey();
+    if(key&&event.key===key&&event.storageArea===localStorage){
+      panelMemoryOnly.delete(key);panelMemoryRecords.delete(key);
+      applyPanel();panelRefreshCards();
+    }
+  });
+  function panelHidden(){return panelPreference().hidden;}
+  function panelNodes(){
+    return PANEL_PERSONAL_IDS.map(id=>[id,document.querySelector(PANEL_NODES[id])]).filter(([,n])=>n);
+  }
+  function panelUpdateEdges(){
+    const rail=$('headerIconRail');if(!rail)return;
+    const frame=rail.parentElement,max=Math.max(0,rail.scrollWidth-rail.clientWidth);
+    frame.dataset.moreBefore=rail.scrollLeft>1?'1':'0';
+    frame.dataset.moreAfter=max-rail.scrollLeft>1?'1':'0';
+  }
+  // Once per page change: a background refresh must not pull the strip back while the member scrolls it.
+  let panelRevealed=null;
+  function panelRevealActive(){
+    const rail=$('headerIconRail'),active=rail?.querySelector('[aria-current="page"]:not([data-panel-personal-hidden]),.active:not([data-panel-personal-hidden])');
+    if(!active)panelRevealed=null;
+    if(!rail||!active||active===panelRevealed||!active.getClientRects().length)return;
+    panelRevealed=active;
+    const bounds=rail.getBoundingClientRect(),at=active.getBoundingClientRect();
+    if(at.left<bounds.left+26||at.right>bounds.right-26)rail.scrollBy({left:at.left-bounds.left-(bounds.width-at.width)/2,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  }
+  let panelRailObserver=null,panelRailResize=null;
   function applyPanel(){
-    document.body.dataset.panelHide=panelHidden().join(' ');
+    const pref=panelPreference(),rail=$('headerIconRail');
+    document.body.dataset.panelHide=pref.hidden.join(' ');
     panelRule().order.forEach((id,i)=>document.body.style.setProperty('--panel-'+id,String(i+1)));
+    if(!rail)return;
+    const nodes=new Map(panelNodes());
+    const desired=pref.order.map(id=>nodes.get(id)).filter(node=>node?.parentElement===rail);
+    for(const [id,node] of nodes)node.toggleAttribute('data-panel-personal-hidden',pref.hidden.includes(id));
+    // Reorder real DOM nodes, not CSS order; keyboard follows visual order.
+    // Avoid writes when unchanged so the observer cannot create a loop.
+    const actual=[...rail.children].filter(node=>desired.includes(node));
+    if(desired.some((node,i)=>node!==actual[i])){
+      desired.forEach(node=>rail.append(node));
+    }
+    if(!panelRailObserver){
+      panelPhone.addEventListener?.('change',()=>{panelRevealed=null;applyPanel();panelRevealActive();});
+      rail.addEventListener('scroll',panelUpdateEdges,{passive:true});
+      rail.addEventListener('focusin',panelUpdateEdges);
+      // A fine-pointer mouse wheel over the rail scrolls it horizontally.
+      // Keep native horizontal/Shift gestures and page scroll at either edge.
+      rail.addEventListener('wheel',event=>{
+        if(event.ctrlKey||event.shiftKey||event.deltaX!==0||!window.matchMedia('(pointer: fine)').matches)return;
+        const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?rail.clientWidth:1);
+        const max=Math.max(0,rail.scrollWidth-rail.clientWidth);
+        if((delta>0&&rail.scrollLeft<max-1)||(delta<0&&rail.scrollLeft>1)){
+          event.preventDefault();rail.scrollLeft=Math.max(0,Math.min(max,rail.scrollLeft+delta));
+        }
+      },{passive:false});
+      // A focused rail supports keyboard scroll without stealing page scroll.
+      rail.addEventListener('keydown',event=>{
+        if(event.target!==rail||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+        event.preventDefault();
+        if(event.key==='Home'||event.key==='End')rail.scrollTo({left:event.key==='Home'?0:rail.scrollWidth});
+        else rail.scrollBy({left:event.key==='ArrowLeft'?-48:48});
+      });
+      panelRailObserver=new MutationObserver(records=>{
+        if(records.some(record=>record.type==='childList'))applyPanel();
+        panelUpdateEdges();
+      });
+      panelRailObserver.observe(rail,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','class','data-ui-state']});
+      if(typeof ResizeObserver==='function'){panelRailResize=new ResizeObserver(panelUpdateEdges);panelRailResize.observe(rail);}
+    }
+    requestAnimationFrame(panelUpdateEdges);
+  }
+  function panelSaved(pref,reset=false){
+    const key=panelAccountKey(),epoch=panelEpoch();
+    if(!panelSessionIsCurrent(key,epoch))return false;
+    const cached=panelReadRecord(key),remote=panelDecodeRecord(state.feed?.account?.navigation_preferences);
+    // Without a known server revision, fail closed for synchronization. The
+    // preference may remain local only until the durable read recovers.
+    if(!cached&&!remote)return false;
+    const rule=panelRule(),normalized=reset?{order:[],hidden:[]}:panelNormalize(pref,rule);
+    // The stored intent is not the temporarily effective permission policy.
+    // If a member is downgraded, editing another icon must not erase an
+    // existing preference for an item now fixed by Admin (e.g. Upgrade).
+    const raw=cached??remote,defaults=panelDefaultOrder(rule);
+    const previousOrder=raw&&!raw.reset?[...raw.order,...defaults.filter(id=>!raw.order.includes(id))]:defaults;
+    const previousHidden=raw&&!raw.reset?raw.hidden:rule.hidden;
+    const unlocked=normalized.order.filter(id=>!rule.locked.includes(id));
+    const order=reset?[]:previousOrder.map(id=>rule.locked.includes(id)?id:unlocked.shift());
+    const hidden=reset?[]:PANEL_PERSONAL_IDS.filter(id=>(rule.locked.includes(id)?previousHidden:normalized.hidden).includes(id));
+    const record={version:1,revision:cached?.revision??remote.revision,reset,
+      order,hidden,pending:true,edit:`${Date.now()}:${++panelEditSequence}`};
+    if(!panelWriteRecord(key,record))return false;
+    applyPanel();panelSetSyncState(key,'pending');panelScheduleSync(key);return true;
   }
   function panelCard(){
-    const hidden=panelHidden(),{order,locked}=panelRule(),title=lcopy('Quick panel','Horný panel','Horní panel');
-    return `<article class="account-push-card account-panel-card" data-panel-settings aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('Choose the icons shown in the top panel. The menu under the logo always lists everything.','Vyber si ikony v hornom paneli. V menu pod logom zostáva vždy všetko.','Vyber si ikony v horním panelu. V menu pod logem zůstává vždy vše.'))}</p><small>${escapeHtml(lcopy('Saved for this device.','Uloží sa pre toto zariadenie.','Uloží se pro toto zařízení.'))}</small></div><div class="account-panel-options">${order.filter(id=>!(id==='upgrade'&&panelUpgradeFixed())&&(id!=='hb'||hbOn())).map(id=>`<label><input type="checkbox" data-panel-item="${id}" ${hidden.includes(id)?'':'checked'} ${locked.includes(id)?'disabled':''}> ${escapeHtml(panelLabel(id))}${locked.includes(id)?` <span role="img" aria-label="${escapeHtml(lcopy('Locked','Zamknuté','Zamčeno'))}">🔒</span>`:''}</label>`).join('')}</div></article>`;
+    const pref=panelPreference(),{locked}=panelRule(),title=lcopy('Icons in the top panel','Ikony v hornom paneli','Ikony v horním panelu'),nodes=new Map(panelNodes());
+    const available=pref.order.filter(id=>{const node=nodes.get(id);return node&&!node.hidden&&!node.classList.contains('ui-state-hidden')&&node.dataset.uiState!=='hidden';});
+    // Old per-device data has no owner. Do not copy it silently to a new
+    // account. Allow only an explicit import by the current authenticated user.
+    let canImport=false;try{const record=panelReadRecord();canImport=Boolean(panelAccountKey()&&(!record||record.revision===0&&record.reset&&!record.pending)&&Array.isArray(JSON.parse(ttStored(PANEL_KEY)||'null')));}catch{}
+    return `<article class="account-push-card account-panel-card" data-panel-settings aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('Choose and arrange the icons. The logo menu still lists every available feature.','Vyber a usporiadaj ikony. V menu pod logom zostáva všetko dostupné.','Vyber a uspořádej ikony. V menu pod logem zůstává vše dostupné.'))}</p><small>${escapeHtml(lcopy('Your account settings sync across devices when connected.','Nastavenia účtu sa po pripojení synchronizujú medzi zariadeniami.','Nastavení účtu se po připojení synchronizují mezi zařízeními.'))}</small></div><div class="account-panel-options"><div class="account-panel-fixed">🔒 BlinQ</div>${available.map((id,i)=>{
+      const fixed=locked.includes(id),label=panelLabel(id),icon=nodes.get(id)?.querySelector('svg')?.outerHTML||'';
+      return `<div class="account-panel-option" data-panel-option="${id}" draggable="${fixed?'false':'true'}"><label>${icon}<input type="checkbox" data-panel-item="${id}" ${pref.hidden.includes(id)?'':'checked'} ${fixed?'disabled':''}> ${escapeHtml(label)}${fixed?' 🔒':''}</label><button type="button" data-panel-move="-1" data-panel-id="${id}" aria-label="${escapeHtml(label)}: ${escapeHtml(lcopy('Move up','Posunúť hore','Posunout nahoru'))}" ${fixed||!available.slice(0,i).some(x=>!locked.includes(x))?'disabled':''}>↑</button><button type="button" data-panel-move="1" data-panel-id="${id}" aria-label="${escapeHtml(label)}: ${escapeHtml(lcopy('Move down','Posunúť dole','Posunout dolů'))}" ${fixed||!available.slice(i+1).some(x=>!locked.includes(x))?'disabled':''}>↓</button></div>`;
+    }).join('')}<div class="account-panel-fixed">🔒 ${escapeHtml(lcopy('Profile','Profil','Profil'))}</div><button type="button" data-panel-reset>${escapeHtml(lcopy('Restore defaults','Obnoviť predvolené nastavenia','Obnovit výchozí nastavení'))}</button>${canImport?`<button type="button" data-panel-import>${escapeHtml(lcopy('Import previous device visibility','Prevziať pôvodné nastavenie zariadenia','Převzít původní nastavení zařízení'))}</button>`:''}<small role="status" data-panel-status>${escapeHtml(panelSyncMessage())}</small></div></article>`;
   }
   function wirePanelCard(card){
-    card?.querySelectorAll('[data-panel-item]').forEach(box=>box.onchange=()=>{
-      const off=[...card.querySelectorAll('[data-panel-item]')].filter(x=>!x.checked&&!x.disabled).map(x=>x.dataset.panelItem);
-      // An empty list is a choice too: it keeps every icon even when the level default hides some.
-      ttStore(PANEL_KEY,JSON.stringify(off));
-      applyPanel();
+    if(!card)return;
+    let dragged='';
+    const status=(ok)=>{const n=card.querySelector('[data-panel-status]');if(n)n.textContent=ok?panelSyncMessage():lcopy('Could not save your settings','Nastavenia sa nepodarilo uložiť','Nastavení se nepodařilo uložit');};
+    const redraw=(id,focusKind,ok)=>{
+      const template=document.createElement('template');template.innerHTML=panelCard();const next=template.content.firstElementChild;
+      card.replaceWith(next);card=next;wirePanelCard(next);status(ok);
+      const n=id?next.querySelector(`[data-panel-item="${id}"]`):next.querySelector(`[data-panel-${focusKind}]`);n?.focus({preventScroll:true});
+    };
+    const move=(id,to)=>{
+      const pref=panelPreference(),locked=panelRule().locked;
+      if(locked.includes(id)||locked.includes(to))return;
+      const unlocked=pref.order.filter(x=>!locked.includes(x)),from=unlocked.indexOf(id),target=unlocked.indexOf(to);
+      if(from<0||target<0||from===target)return;
+      unlocked.splice(from,1);unlocked.splice(target,0,id);
+      pref.order=pref.order.map(x=>locked.includes(x)?x:unlocked.shift());
+      redraw(id,'item',panelSaved(pref));
+    };
+    card.querySelectorAll('[data-panel-item]').forEach(box=>box.onchange=()=>{
+      const pref=panelPreference(),id=box.dataset.panelItem;if(panelRule().locked.includes(id))return;
+      pref.hidden=[...pref.hidden.filter(x=>x!==id),...(!box.checked?[id]:[])];
+      const ok=panelSaved(pref);if(!ok)box.checked=!box.checked;status(ok);
     });
+    card.querySelectorAll('[data-panel-move]').forEach(btn=>btn.onclick=()=>{
+      const id=btn.dataset.panelId,locked=panelRule().locked,visible=[...card.querySelectorAll('[data-panel-option]')].map(n=>n.dataset.panelOption).filter(x=>!locked.includes(x));
+      const target=visible[visible.indexOf(id)+Number(btn.dataset.panelMove)];if(target)move(id,target);
+    });
+    card.querySelectorAll('[data-panel-option]').forEach(row=>{
+      row.ondragstart=event=>{if(panelRule().locked.includes(row.dataset.panelOption)){event.preventDefault();return;}dragged=row.dataset.panelOption;event.dataTransfer?.setData('text/plain',dragged);};
+      row.ondragover=event=>{if(dragged&&!panelRule().locked.includes(row.dataset.panelOption))event.preventDefault();};
+      row.ondrop=event=>{event.preventDefault();const id=dragged;dragged='';if(id)move(id,row.dataset.panelOption);};
+      row.ondragend=()=>{dragged='';};
+    });
+    const reset=card.querySelector('[data-panel-reset]');if(reset)reset.onclick=()=>redraw(null,'reset',panelSaved(null,true));
+    const legacy=card.querySelector('[data-panel-import]');if(legacy)legacy.onclick=()=>{
+      const pref=panelPreference();try{const old=JSON.parse(ttStored(PANEL_KEY)||'null');if(Array.isArray(old))pref.hidden=[...pref.hidden.filter(id=>!PANEL_IDS.includes(id)),...old.filter(id=>PANEL_IDS.includes(id))];}catch{}
+      redraw(null,'reset',panelSaved(pref));
+    };
   }
   async function refreshTTNotify(){
     if(ttNotifyBusy||document.hidden||$('appShell')?.hidden||state.demoMode||!state.feed?.account?.email||Date.now()<ttNotifyUntil)return;
@@ -11978,6 +12264,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     cancelResultsPreload();
     resultsLoadVersion++;todayResultsNonce++;recentResultsNonce++;todayResultsFlight=null;fullResultsFlight=null;recentResultsFlight=null;todayResultsError='';fullResultsError='';recentResultsError='';todayResultsSnapshot='';completeResultsSnapshot='';recentResultsSnapshot='';todayResultsDay='';recentResultsDay='';
     state.feed={upcoming:[],results:[],performance:{},history:{},model:null};
+    panelRevealed=null;panelSessionBinding=null;panelSyncStates.clear();panelMemoryRecords.clear();panelMemoryOnly.clear();applyPanel();
     lastFeedVisualSignature='';lastFeedBettingDay='';
     state.morningOfferPreparing=false;
     state.insights=[];state.insightsUnread=0;state.insightsLoading=false;state.insightsStorageUnavailable=false;
@@ -12368,7 +12655,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function feedVisualSignature(feed){
     // Ignore server-side timings: they change on every request without changing the UI.
-    return JSON.stringify(feed,(key,value)=>(key.startsWith('__blinq_')||key==='generated_at'||key==='morning_offer_preparing')?undefined:value);
+    return JSON.stringify(feed,(key,value)=>(key.startsWith('__blinq_')||key==='generated_at'||key==='morning_offer_preparing'||key==='navigation_preferences')?undefined:value);
   }
   async function loadFeed(showLoading=true,{skipUnchanged=false}={}){
     if(feedLoading)return;feedLoading=true;const generation=feedGeneration;
@@ -12387,6 +12674,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         // The server can advance its generation timestamp without changing a pick.
         // Update the freshness label only; never rebuild cards or reset Results.
         state.feed.generated_at=feed.generated_at;
+        panelHydrateAccount(feed.account);
         $('updatedAt').textContent=feed.generated_at?fmtTime(feed.generated_at):'—';
         window.BlinqUI.sync(feed.stale?'stale':'ready',feed.generated_at);
         if(statusChanged&&state.route==='predictions')renderDailyHub();
@@ -12401,6 +12689,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         todayResultsError='';fullResultsError='';recentResultsError='';
       }
       state.feed=normalizeFeedAceOdds(feed); state.feed.upcoming=Array.isArray(feed?.upcoming)?feed.upcoming:[]; state.feed.results=Array.isArray(feed?.results)?feed.results:[];
+      panelHydrateAccount(feed.account);
       // News/RSS is presentation-only. Never hold an authenticated workspace
       // behind a slow external feed. Render immediately, then refresh the hero
       // only if this session generation is still current when news arrives.

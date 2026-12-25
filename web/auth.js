@@ -174,6 +174,9 @@
         const error = new Error(errorMessage(data, response.status));
         error.status = response.status;
         error.code = typeof data?.error === 'object' ? data.error.message : data?.error;
+        if(url==='/api/v1/auth/profile'&&response.status===409&&error.code==='navigation_preference_conflict'){
+          error.navigationConflict={account_id:data.account_id,navigation_preferences:data.navigation_preferences};
+        }
         throw error;
       }
       return data;
@@ -566,6 +569,23 @@
   async function update(fields) {
     await ensureReady();
     return updateFirebase(fields);
+  }
+
+  async function updateNavigationPreferences(preferences) {
+    // Capture the session before restore: a click from the old UI must not
+    // accidentally save into a newly signed-in account after an await.
+    const expectedEpoch=epoch();
+    const s=await restore();
+    const token=s?.access_token;
+    const current=()=>Boolean(token)&&epoch()===expectedEpoch&&session()?.access_token===token;
+    const stale=()=>Object.assign(new Error('Session changed during profile request.'),{code:'PROFILE_SESSION_CHANGED'});
+    if(!current())throw stale();
+    try{
+      const data=await json('/api/v1/auth/profile',{method:'PUT',headers:{'X-Blinq-Access-Token':token},
+        body:JSON.stringify({navigation_preferences:preferences})});
+      if(!current())throw stale();
+      return data;
+    }catch(error){if(!current())throw stale();throw error;}
   }
 
   async function forceRefreshFirebaseSession() {
@@ -1087,7 +1107,7 @@
 
   window.BlinqAuth = {
     ttBoard, ttResults, handballBoard, handballResults,
-    init, ensureReady, status, restore, signIn, signUp, resendVerification, reset, update, reactivateFree, signOut, feed, feedDiagnostics, resultsPage, matchIntelligence, tournamentBrackets, adminTournamentBrackets,
+    init, ensureReady, status, restore, signIn, signUp, resendVerification, reset, update, updateNavigationPreferences, reactivateFree, signOut, feed, feedDiagnostics, resultsPage, matchIntelligence, tournamentBrackets, adminTournamentBrackets,
     projectGroups, joinProjectGroup, leaveProjectGroup, insights, liveRadar, adminLiveRadar, adminLiveResults, adminDeleteLiveResult, adminHistoryRetention, adminCleanupHistory, markInsightRead,
     adminProjectGroups, adminCreateProjectGroup, adminUpdateProjectGroup, adminDeleteProjectGroup, adminAddProjectMember, adminRemoveProjectMember, adminSetProjectMemberPayment,
     adminInsights, adminCreateInsight, adminUpdateInsight, adminDeleteInsight, adminInfoResults, adminSettleInfoResult, adminDeleteInfoResult, adminInfoResultRetention, adminDeleteAllInfoResults,

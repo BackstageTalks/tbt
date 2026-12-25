@@ -1,5 +1,6 @@
 """Offline real-renderer checks for mobile header, joined groups and prediction cards."""
 import os
+import json
 from pathlib import Path
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -8,20 +9,118 @@ from browser_runtime_r43 import WEB, ORIGIN, static_route, browser_path
 def route_request(route):
     if urlparse(route.request.url).path == '/app.js':
         source=(WEB/'app.js').read_text(encoding='utf-8')
-        source=source.replace('  boot();','  window.mobileTest={state,dailyHubRow,renderProjectGroupBar,renderInsightBell,applyManagedPageBackground};\n  boot();')
+        source=source.replace('  boot();','  window.mobileTest={state,dailyHubRow,renderProjectGroupBar,renderInsightBell,applyManagedPageBackground,applyPanel,panelRevealActive,panelUpdateEdges};\n  boot();')
         route.fulfill(content_type='application/javascript',body=source)
     else:
         static_route(route)
+
+def check_scrolling_header(page,width):
+    page.evaluate("document.querySelector('#authDialog')?.close()")
+    fixed=page.evaluate("""()=>{
+      const rail=document.querySelector('#headerIconRail'),logo=document.querySelector('.header-top>.brand'),profile=document.querySelector('#profileButton');
+      const a=logo.getBoundingClientRect(),b=rail.getBoundingClientRect(),c=profile.getBoundingClientRect();
+      return {fixed:a.left>=-1&&c.right<=innerWidth+1&&a.right<=b.left+1&&b.right<=c.left+1,
+              overflow:document.documentElement.scrollWidth-innerWidth,railWidth:b.width};
+    }""")
+    assert page.locator('#profileButton').bounding_box()['height']>=(44 if width<=900 else 36),width
+    assert fixed['fixed'] and fixed['overflow']<=2 and fixed['railWidth']>=44,(width,fixed)
+    # Native TT/HB representation: no old crowded-header suppression and no
+    # duplicate notification buttons in the visible rail.
+    assert page.locator('#ttNavLink').is_visible(),width
+    assert page.locator('#ttNotifyButton').is_hidden(),width
+    assert page.locator('#hbNotifyButton').is_hidden(),width
+    controls=page.locator('#headerIconRail > :is(a.nav-icon-link,button.nav-action-icon,#bqm-projects):visible')
+    for i in range(controls.count()):
+        n=controls.nth(i); n.evaluate("n=>n.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'})"); page.wait_for_timeout(40)
+        hit=n.evaluate("""node=>{
+          const box=node.getBoundingClientRect(),r=document.querySelector('#headerIconRail').getBoundingClientRect();
+          const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+          return box.width>=44&&box.height>=44&&box.left>=r.left-1&&box.right<=r.right+1&&!!hit&&node.contains(hit);
+        }""")
+        assert hit,(width,'rail control inaccessible',i)
+    if width<=900:
+        # Unnamed capacity probes only; no extra production route/handler.
+        page.evaluate("""()=>{
+          const rail=document.querySelector('#headerIconRail');for(let i=0;i<16;i++){const btn=document.createElement('button');btn.className='nav-action-icon';btn.dataset.syntheticCapacity='1';btn.textContent=String(i+1);rail.append(btn);}
+          rail.scrollLeft=0;mobileTest.panelUpdateEdges();
+        }""")
+        assert page.evaluate("document.querySelector('#headerIconRail').scrollWidth>document.querySelector('#headerIconRail').clientWidth"),width
+        frame=page.locator('.header-icon-frame')
+        assert frame.get_attribute('data-more-after')=='1',width
+        assert frame.get_attribute('data-more-before')=='0',width
+        def fixed_positions():
+            return page.evaluate("""()=>['.header-top>.brand','#profileButton'].map(sel=>{
+                const r=document.querySelector(sel).getBoundingClientRect();return [Math.round(r.left),Math.round(r.right),Math.round(r.top)]})""")
+        start_fixed=fixed_positions()
+        # Real mouse-wheel over the rail (fine pointer) and keyboard focus.
+        rail=page.locator('#headerIconRail')
+        if page.evaluate("matchMedia('(pointer: fine)').matches"):
+            rect=rail.bounding_box();page.mouse.move(rect['x']+rect['width']/2,rect['y']+rect['height']/2);page.mouse.wheel(0,120)
+            page.wait_for_function("document.querySelector('#headerIconRail').scrollLeft>0")
+        rail.focus();page.keyboard.press('End')
+        page.wait_for_function("(()=>{const r=document.querySelector('#headerIconRail');return r.scrollLeft>=r.scrollWidth-r.clientWidth-1})()")
+        page.evaluate('mobileTest.panelUpdateEdges()')
+        assert frame.get_attribute('data-more-before')=='1' and frame.get_attribute('data-more-after')=='0',width
+        assert fixed_positions()==start_fixed,(width,'logo/profile moved while rail scrolled')
+        last=page.locator('[data-synthetic-capacity]').last
+        assert last.evaluate("""node=>{const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !!hit&&node.contains(hit)}"""),width
+        page.keyboard.press('Home');page.wait_for_function("document.querySelector('#headerIconRail').scrollLeft<=1")
+        # A visible existing active route can be revealed without moving the
+        # whole page, and reduced-motion must use the immediate path.
+        page.emulate_media(reduced_motion='reduce')
+        active=page.evaluate("""()=>{
+          const rail=document.querySelector('#headerIconRail');
+          const links=[...rail.querySelectorAll('a.nav-icon-link')].filter(n=>n.getClientRects().length);
+          const active=links.at(-1),old=links.map(n=>[n,n.classList.contains('active'),n.getAttribute('aria-current')]);
+          links.forEach(n=>{n.classList.remove('active');n.removeAttribute('aria-current')});
+          active.classList.add('active');active.setAttribute('aria-current','page');
+          const y=scrollY;mobileTest.panelRevealActive();
+          const r=active.getBoundingClientRect(),rr=rail.getBoundingClientRect();
+          old.forEach(([n,cls,aria])=>{n.classList.toggle('active',cls);if(aria===null)n.removeAttribute('aria-current');else n.setAttribute('aria-current',aria)});
+          return r.left>=rr.left-1&&r.right<=rr.right+1&&scrollY===y;
+        }""")
+        assert active,(width,'active route not revealed under reduced motion')
+        again=page.evaluate("""()=>{
+          const rail=document.querySelector('#headerIconRail'),links=[...rail.querySelectorAll('a.nav-icon-link')].filter(n=>n.getClientRects().length),last=links.at(-1);
+          const old=links.map(n=>[n,n.classList.contains('active'),n.getAttribute('aria-current')]);
+          const light=on=>{links.forEach(n=>{n.classList.remove('active');n.removeAttribute('aria-current')});last.classList.toggle('active',on);rail.scrollLeft=0;mobileTest.panelRevealActive();return rail.scrollLeft;};
+          light(false);const first=light(true),repaint=light(true);light(false);const back=light(true);
+          old.forEach(([n,cls,aria])=>{n.classList.toggle('active',cls);if(aria!==null)n.setAttribute('aria-current',aria)});
+          return {first,repaint,back};
+        }""")
+        assert again['repaint']==0 and again['back']==again['first'] and (width>390 or again['first']>0),(width,'reveal once per page change',again)
+        page.emulate_media(reduced_motion='no-preference')
+        page.evaluate("document.querySelectorAll('[data-synthetic-capacity]').forEach(n=>n.remove());document.querySelector('#headerIconRail').scrollLeft=0;mobileTest.panelUpdateEdges()")
+    if os.getenv('BLINQ_SCREENSHOTS') and width in (320,360,390,768,1348,1440):
+        out=Path(os.environ['BLINQ_SCREENSHOTS'])/'header-scroll';out.mkdir(parents=True,exist_ok=True)
+        page.locator('.header-top').screenshot(path=str(out/f'after-{width}.png'))
 
 def main():
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,executable_path=os.getenv('BLINQ_BROWSER') or browser_path())
         try:
-            for width in (320,360,390,430,500,520,600,768,900,1440):
+            for width in (320,360,390,430,500,520,600,768,900,1348,1440):
                 page=browser.new_page(viewport={'width':width,'height':850})
                 errors=[]
                 page.on('pageerror',lambda e:errors.append(str(e)))
                 page.route('**/*',route_request)
+                # Real browser paint observations from the synthetic navigation,
+                # before any simulated user interaction. Diagnostic only: this
+                # fixture force-opens the app shell and does not model network
+                # throttling or authenticated production Lighthouse performance.
+                page.add_init_script("""() => {
+                    let latest = null;
+                    if (PerformanceObserver.supportedEntryTypes.includes('largest-contentful-paint')) {
+                        const observer = new PerformanceObserver(list => {
+                            for (const entry of list.getEntries()) latest = entry.startTime;
+                        });
+                        observer.observe({type:'largest-contentful-paint',buffered:true});
+                        window.__headerLcpDiagnostic = () => {
+                            for (const entry of observer.takeRecords()) latest = entry.startTime;
+                            return Number.isFinite(latest) ? Math.round(latest) : null;
+                        };
+                    }
+                }""")
                 page.goto(ORIGIN+'/index.html?lang=sk',wait_until='networkidle')
                 page.wait_for_function('window.mobileTest && mobileTest.state.ui')
                 page.evaluate('''() => {
@@ -29,12 +128,12 @@ def main():
                     document.querySelector('#cookieConsent')?.remove();
                     document.querySelectorAll('dialog[open]').forEach(d=>d.close());
                     document.getElementById('appShell').hidden=false;
-                    const h=mobileTest;h.state.feed.account={plan:'rookie',status:'active',project_groups:[{id:'one',name:'Platba PO',joined:true,active:true}]};
+                    const h=mobileTest;h.state.feed.account={id:'synthetic-header',plan:'rookie',status:'active',project_groups:[{id:'one',name:'Platba PO',joined:true,active:true}]};
                     h.state.insights=[
                       {id:'project-one',read:false,type:'info',audience_mode:'groups',group_ids:['one']},
                       {id:'info-one',read:false,type:'info',audience_mode:'levels'}
                     ];
-                    h.state.ui.notifications={enabled:true,live_min_level:'elite'};h.renderInsightBell();h.renderProjectGroupBar();
+                    h.state.ui.notifications={enabled:true,live_min_level:'elite'};h.renderInsightBell();h.renderProjectGroupBar();h.applyPanel();
                     const row={event_id:'test',scheduled_at:new Date(Date.now()+3600000).toISOString(),tour:'ATP',tournament:'Beijing, China',surface:'hard',player1:{id:'one',name:'Andrey Rublev',rank:26},player2:{id:'two',name:'Roman Safiullin',rank:102},pick:'Andrey Rublev',model_probability:.703,odds:1.67};
                     document.getElementById('dailyHubBody').innerHTML=h.dailyHubRow(row,'daily',false,0);
                     document.getElementById('dailyHub').dataset.tab='daily';
@@ -43,11 +142,22 @@ def main():
                     document.getElementById('projectGroupBar').onclick=e=>{const b=e.target.closest('[data-project-group-open]');if(b)groupCalls.push(b.dataset.projectGroupOpen);};
                 }''')
                 page.wait_for_timeout(200)
+                if width in (320,390,768,1440) and os.getenv('BLINQ_SCREENSHOTS'):
+                    lcp=page.evaluate("window.__headerLcpDiagnostic?.() ?? null")
+                    out=Path(os.environ['BLINQ_SCREENSHOTS'])/'header-scroll'
+                    out.mkdir(parents=True,exist_ok=True)
+                    (out/f'paint-diagnostic-{width}.json').write_text(json.dumps({
+                        'fixture':'synthetic-header-forced-shell-unthrottled',
+                        'viewport_width':width,'viewport_height':850,
+                        'observed_lcp_ms':lcp,
+                        'acceptance_measurement':False,
+                    })+'\n',encoding='utf-8')
+                check_scrolling_header(page,width)
                 if width <= 900:
-                    # Approved mobile shell deliberately moves the three primary
-                    # routes out of the header and into the bottom navigation.
+                    # #2675: the original route links become reachable in the
+                    # scrolling header; bottom route/menu controls stay intact.
                     page.wait_for_function("document.body.classList.contains('bqm-enabled')")
-                    assert page.locator('.header-top .reference-navigation .nav-icon-link:visible').count() == 0, width
+                    assert page.locator('#headerIconRail .nav-icon-link:visible').count() >= 4, width
                     assert page.locator('.mobile-icon-nav').is_hidden(), width
                     assert page.locator('#bqm-toggle').is_hidden(), width
                     assert page.locator('.header-top > .brand img.brand-source-logo').get_attribute('src') == '/assets/blinq_logo.svg'
@@ -58,8 +168,9 @@ def main():
                     for control in ('#insightShortcut', '#topUpgradeButton', '#insightBell', '#profileButton'):
                         node = page.locator(control)
                         if node.is_visible():
+                            node.scroll_into_view_if_needed()
                             box = node.bounding_box()
-                            assert box and box['width'] >= 43 and box['height'] >= 43, (width, control, box)
+                            assert box and box['width'] >= 44 and box['height'] >= 44, (width, control, box)
                             assert 0 <= box['x'] and box['x']+box['width'] <= width+1, (width, control, box)
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 2'), width
                     if width <= 600:
@@ -500,11 +611,11 @@ def main():
                                 border:getComputedStyle(n).borderTopWidth
                             }));
                     }''')
-                    assert [item['id'] for item in styles]==[
+                    assert set(item['id'] for item in styles)=={
                         'predictions','ttNavLink','results','bracket','compare','bqm-projects','insightBell',
-                    ],(width,styles)
+                    },(width,styles)
                     assert next(item for item in styles if item['id']=='bracket')['width']>0,(width,styles)
-                    assert all(x['width']<=42 and x['height']<=42 and x['border']=='0px' for x in styles),(width,styles)
+                    assert all(x['width']>=44 and x['height']>=44 and x['border']=='0px' for x in styles),(width,styles)
                     desktop_seam=page.evaluate("""() => {
                         const chart=document.querySelector('.header-top [data-route="compare"]').getBoundingClientRect();
                         const rocket=document.querySelector('#bqm-projects').getBoundingClientRect();
@@ -609,16 +720,14 @@ def main():
                     const outside=all.some(r=>r.left<-1||r.right>innerWidth+1);
                     return {header,nav,actions,overlap,outside,viewport:innerWidth};
                 }""")
-                assert [item['route'] for item in admin_layout['nav'] if item['visible']]==[
-                    'predictions','ttNavLink','results','compare',
-                ],(width,'admin navigation differs from the required routes',admin_layout)
+                assert {'predictions','ttNavLink','results','compare'} <= {item['route'] for item in admin_layout['nav'] if item['visible']},(width,'admin navigation differs from the required routes',admin_layout)
                 # Entitlement / group availability is authoritative; any control
                 # that is not hidden must keep its public-header presence.
                 for sel in ('#bqm-projects','#insightShortcut','#topUpgradeButton','#insightBell','#profileButton'):
                     icon_visible=next(a['visible'] for a in admin_layout['actions'] if a['selector']==sel)
                     expected=page.locator(sel).get_attribute('hidden') is None
                     assert icon_visible==expected,(width,'admin action visibility mismatch',sel,admin_layout)
-                assert not admin_layout['overlap'] and not admin_layout['outside'],(width,'admin header icons overlap/overflow',admin_layout)
+                assert not admin_layout['overlap'] and page.evaluate('document.documentElement.scrollWidth <= innerWidth+2'),(width,'admin header icons overlap/overflow',admin_layout)
                 page.evaluate("document.getElementById('bqm-projects').dataset.unread='12';document.getElementById('bqm-projects').classList.add('has-unread');document.getElementById('insightUnread').textContent='6';document.getElementById('insightUnread').hidden=false")
                 assert page.locator('#bqm-projects').evaluate("n=>getComputedStyle(n,'::after').content")=='"12"'
                 bell_box=page.locator('#insightBell').bounding_box()
