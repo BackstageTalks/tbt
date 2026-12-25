@@ -49,6 +49,11 @@ def main():
                 assert near(at(ms), 372, 84) and at(ms)['ball'] == 1, (width, ms, at(ms))
             assert at(7000 + 405)['screenX'] == ground['screenX'], width  # repeats after seven seconds
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            # A browser tab looks like the installed app: the same logo size on phones and one plain colour.
+            size = page.evaluate("()=>{const r=document.querySelector('.boot-logo').getBoundingClientRect();return [r.width,r.x+r.width/2-innerWidth/2,r.y+r.height/2-innerHeight/2];}")
+            assert [round(v, 1) for v in size] == [235 if width <= 760 else 340, 0, 0], (width, size)
+            look = page.evaluate("()=>{const s=document.querySelector('#bootSplash'),c=getComputedStyle(s);return [c.backgroundColor,c.backgroundImage,getComputedStyle(s,'::before').display,getComputedStyle(s,'::after').display];}")
+            assert look == ['rgb(3, 19, 20)', 'none', 'none', 'none'], (width, look)
             page.close()
             print('PASS', width)
         page = browser.new_page(viewport=dict(width=390, height=844), reduced_motion='reduce')
