@@ -3621,6 +3621,12 @@
     return `<tr class="hub-row-locked access-locked" data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="${escapeHtml(section)}"><td colspan="${colspan}"><span class="hub-locked-rank" aria-label="Pozícia ${index+1}">${index+1}.</span><span aria-hidden="true">🔒</span><div><em>${escapeHtml(uiCopyTemplate('access.requires',`Vyžaduje ${required}`,{plan:required}))}</em><b>${escapeHtml(uiCopy('access.locked_row',lcopy('Next pick is locked','Ďalší pick je zamknutý','Další tip je zamčený')))}</b><small>${escapeHtml(uiCopy('access.locked_row_body',lcopy('A higher tier unlocks more rows and prediction detail.','Vyššia úroveň odomkne ďalšie riadky a detail predikcie.','Vyšší úroveň odemkne další řádky a detail predikce.')))}</small></div></td></tr>`;
   }
   const offerUx=(key,en,sk,cz)=>window.BlinqOfferUx?.(locale,key,en)||lcopy(en,sk,cz);
+  function dailyHubNoPicksCopy(){
+    return offerUx('noPicks','No picks have been published in this category today','V tejto kategórii dnes nie sú vydané tipy','V této kategorii dnes nejsou vydané tipy');
+  }
+  function dailyHubNoAccessCopy(){
+    return lcopy('No predictions are unlocked for your level in this category.','Pre tvoj level nie sú v tejto kategórii odomknuté predikcie.','Pro tvůj level nejsou v této kategorii odemčené predikce.');
+  }
   function morningOfferEmptyMessage(){
     return state.morningOfferPreparing===true&&!state.demoMode
       ?offerUx('preparing','Preparing','Pripravuje sa','Připravuje se'):'';
@@ -3658,12 +3664,10 @@
     const preparing=morningOfferEmptyMessage();
     if(preparing)return {text:preparing};
     if(ent.enabled!==false&&String(ent.display_state||'active').toLowerCase()==='active'&&!dailyHubHasAllocatedRows(ent)){
-      return {text:lcopy('No predictions are unlocked for your level in this category.','Pre tvoj level nie sú v tejto kategórii odomknuté predikcie.','Pro tvůj level nejsou v této kategorii odemčené predikce.')};
+      return {text:dailyHubNoAccessCopy()};
     }
     if(!sourceRows.length&&ent.total!==null&&ent.total!==undefined&&Number(ent.total)===0&&state.feed?.ready===true&&state.feed?.stale===false){
-      return {text:tab==='value'
-        ?offerUx('noValue','No VALUE pick today','Dnes bez VALUE tipu','Dnes bez VALUE tipu')
-        :offerUx('noPicks','No picks have been published in this category today','V tejto kategórii dnes nie sú vydané tipy','V této kategorii dnes nejsou vydané tipy')};
+      return {text:dailyHubNoPicksCopy()};
     }
     if(includedButUnavailable&&Number(ent.total)>0){
       return {text:lcopy('Your included pick is temporarily unavailable in the current offer.','Tvoj zahrnutý tip momentálne nie je dostupný v aktuálnej ponuke.','Tvůj zahrnutý tip momentálně není dostupný v aktuální nabídce.')};
@@ -3930,14 +3934,6 @@
     const offers=TT_READY.filter(id=>ttRule(id)!=='hidden').map(id=>ttOffer(id));
     return new Set(offers.flatMap(o=>o.items.map(ttKey))).size+offers.reduce((n,o)=>n+o.locked,0);
   }
-  // The first run of the day is at 10:00 and betting days start at 06:00, so the morning has nothing to show yet.
-  function ttEmptyText(){
-    const hour=Number(new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:'Europe/Bratislava'}).format(new Date()));
-    if(hour>=6&&hour<10)return lcopy('The first TT predictions arrive at 10:00.','Prvé TT predikcie pribudnú o 10:00.','První TT predikce přibudou v 10:00.');
-    if(ttView==='winner')return lcopy('No LOCKS predictions today yet.','Dnes zatiaľ nemáme predikcie LOCKS.','Dnes zatím nemáme predikce LOCKS.');
-    const more=ttVisibleCards().includes('winner')&&ttOffer('winner').items.length?' '+lcopy('See the card ','Pozri kartu ','Podívej se na kartu ')+ttCardLabel('winner')+'.':'';
-    return lcopy('No TT pick with odds from 1.50 today yet.','Dnes zatiaľ nemáme TT tip s kurzom od 1,50.','Dnes zatím nemáme TT tip s kurzem od 1,50.')+more;
-  }
   async function loadTT(){
     if(ttPending||Date.now()<ttUntil)return;
     ttPending=true;
@@ -3979,7 +3975,8 @@
     if(ttCache)ttMarkSeen();
     empty.hidden=items.length+locked>0;
     empty.textContent=ttPending?lcopy('Loading TT…','Načítavam TT…','Načítám TT…')
-      :ttCache?ttEmptyText():lcopy('TT unavailable.','TT sa nepodarilo načítať.','TT se nepodařilo načíst.');
+      :ttCache?(TT_READY.includes(ttView)&&!ttLocked(ttView)?dailyHubNoPicksCopy():dailyHubNoAccessCopy())
+      :lcopy('TT unavailable.','TT sa nepodarilo načítať.','TT se nepodařilo načíst.');
   }
   // Same table, tags, cards and pager as the tennis results.
   function ttResultsRow(p){
@@ -4227,7 +4224,7 @@
     if(hbCache)hbMarkSeen();
     empty.hidden=items.length+locked>0;
     empty.textContent=hbPending?lcopy('Loading handball…','Načítavam hádzanú…','Načítám házenou…')
-      :hbCache?lcopy('No handball prediction today. The leagues do not play every day.','Dnes nemáme predikciu z hádzanej. Ligy sa nehrajú každý deň.','Dnes nemáme predikci z házené. Ligy se nehrají každý den.')
+      :hbCache?(HB_PICKS.includes(hbView)&&!hbLocked(hbView)?dailyHubNoPicksCopy():dailyHubNoAccessCopy())
       :lcopy('Handball unavailable.','Hádzanú sa nepodarilo načítať.','Házenou se nepodařilo načíst.');
   }
   function hbResultsRow(p){
