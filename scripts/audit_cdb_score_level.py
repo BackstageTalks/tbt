@@ -28,20 +28,48 @@ from recover_native_event_id import _round
 
 def _id(value):
     text = str(value) if type(value) in (str, int) else ""
-    return text if text.isascii() and text.isdecimal() and int(text) > 0 else None
+    # Native IDs are positive integers; normalize zero-padded numeric aliases
+    # so another representation cannot evade the duplicate-ID census.
+    return str(int(text)) if 0 < len(text) <= 64 and text.isascii() and text.isdecimal() and int(text) > 0 else None
+
+
+def _event_claims(row):
+    """Return all touched native IDs and a conflicting/malformed flag.
+
+    Count parseable aliases BEFORE deciding whether a canonical row itself is
+    admissible. A contradictory row must quarantine another clean row using
+    any of the same provider IDs, not disappear from the duplicate census.
+    """
+    aliases = ("_tbt_provider_event_id", "provider_event_id", "event_id", "eventId", "id")
+    claims = [row.get(k) for k in aliases if k != "id"]  # row.id may be an internal canonical key
+    malformed = False
+    ctx = row.get("provider_payload")
+    if ctx not in (None, "") and not isinstance(ctx, dict):
+        malformed = True
+    if isinstance(ctx, dict):
+        claims.extend(ctx.get(k) for k in aliases)
+        for key in ("_tbt_event_identity", "event"):
+            witness = ctx.get(key)
+            if witness in (None, ""):
+                continue
+            if not isinstance(witness, dict):
+                malformed = True
+                continue
+            claims.extend(witness.get(k) for k in aliases)
+            marker = witness.get("_tbt_event_identity")
+            if marker not in (None, ""):
+                if isinstance(marker, dict):
+                    claims.extend(marker.get(k) for k in aliases)
+                else:
+                    malformed = True
+    parsed = [_id(value) for value in claims if value not in (None, "")]
+    ids = {value for value in parsed if value is not None}
+    return ids, malformed or None in parsed or len(ids) > 1
 
 
 def _event_id(row):
-    ctx = row.get("provider_payload") or {}
-    if not isinstance(ctx, dict):
-        return None
-    identity = ctx.get("_tbt_event_identity") or {}
-    if not isinstance(identity, dict):
-        return None
-    claims = [ctx.get(key) for key in ("_tbt_provider_event_id", "provider_event_id", "event_id", "eventId", "id")]
-    claims.append(identity.get("event_id"))
-    native = {_id(v) for v in claims if v not in (None, "")}
-    return next(iter(native)) if len(native) == 1 and None not in native else None
+    ids, conflict = _event_claims(row)
+    return next(iter(ids)) if not conflict and len(ids) == 1 else None
 
 
 def _result(status, reason, changes=None):
@@ -77,10 +105,14 @@ def _identity(row, event):
     if not _id(row.get("tournament_id")) or _id(row.get("tournament_id")) != _id(tournament.get("id")):
         return "edition_mismatch"
     canonical_tournament = ctx.get("tournament") or {}
-    canonical_unique = _id((canonical_tournament.get("uniqueTournament") or {}).get("id"))
+    canonical_unique_raw = (canonical_tournament.get("uniqueTournament") or {}).get("id")
+    canonical_unique = _id(canonical_unique_raw)
     witness_unique = _id((tournament.get("uniqueTournament") or {}).get("id"))
-    if canonical_unique and canonical_unique != witness_unique:
+    if canonical_unique_raw not in (None, "") and (not canonical_unique or canonical_unique != witness_unique):
         return "unique_tournament_mismatch"
+    marker = ctx.get("_tbt_event_identity") or {}
+    if marker.get("status") not in (None, "", "finished", "completed"):
+        return "canonical_identity_status_conflict"
     raw_round = _round((event.get("roundInfo") or {}).get("name"))
     if not raw_round or raw_round != _round(row.get("round_name")):
         return "round_mismatch"
@@ -100,6 +132,11 @@ def _number(value):
 
 
 def _score(row, event):
+    # parse_event_score accepts wrappers, but this oracle admits only one
+    # already-validated native root. Never mix root periods with another
+    # nested event's aggregates.
+    if "event" in event:
+        return _blocked("nested_native_event_unsupported")
     best = row.get("best_of")
     if type(best) is not int or best not in (3, 5) or explicit_best_of_from_event(event) != best:
         return _blocked("explicit_format_unverified")
@@ -129,6 +166,14 @@ def _score(row, event):
         wins[int(b > a)] += 1
     if max(wins) != need or (wins[0] > wins[1]) != (_id(row["winner_id"]) == _id(row["player1_id"])):
         return _blocked("score_winner_mismatch")
+    # Independent arithmetic over the same validated oriented periods must
+    # agree with every core aggregate returned by the parser.
+    game_counts = [sum(pair[side] for pair in periods) for side in (0, 1)]
+    aggregate = {"p1_games_won": game_counts[0], "p2_games_won": game_counts[1],
+                 "total_games": sum(game_counts), "p1_sets_won": wins[0],
+                 "p2_sets_won": wins[1], "total_sets": len(periods)}
+    if any(expected.get(key) != value for key, value in aggregate.items()):
+        return _blocked("native_period_aggregate_conflict")
     stats = row.get("stats") or {}
     current = []
     for i in range(1, 6):
@@ -209,12 +254,16 @@ def _agree_ids(*values):
 
 
 def _optional_ids(expected, *values):
-    return not any(v not in (None,"") for v in values) or _agree_ids(expected,*values)==expected
+    return not any(v not in (None,"") for v in values) or (expected is not None and _agree_ids(expected,*values)==expected)
 
 
 def _native_aliases(row,event):
     """No root/nested metadata alias may contradict the native event witness."""
     ctx=row.get("provider_payload") or {}
+    # Nested event wrappers are not a supported compact canonical source;
+    # all their ID claims were nevertheless counted in the audit census.
+    if ctx.get("event") not in (None, ""):
+        return False
     tournament=event.get("tournament") or {}
     edition=_id(tournament.get("id"))
     if not edition or not _optional_ids(edition,tournament.get("tournamentId"),event.get("tournamentId"),event.get("tournament_id")):
@@ -224,6 +273,10 @@ def _native_aliases(row,event):
         return False
     unique=_id((tournament.get("uniqueTournament") or {}).get("id"))
     if not _optional_ids(unique,tournament.get("uniqueTournamentId"),event.get("uniqueTournamentId"),event.get("unique_tournament_id")):
+        return False
+    # Explicit malformed canonical unique aliases are not absence.
+    # The canonical nested unique ID is also independently checked in _identity.
+    if not _optional_ids(unique,ct.get("uniqueTournamentId"),ctx.get("uniqueTournamentId"),ctx.get("unique_tournament_id")):
         return False
     season=(event.get("season") or {}).get("id")
     season_aliases=(season,event.get("seasonId"),event.get("seasonid"),event.get("season_id"))
@@ -235,6 +288,14 @@ def _native_aliases(row,event):
     home,away=event.get("homeTeam") or {},event.get("awayTeam") or {}
     h,a=_id(home.get("id")),_id(away.get("id"))
     if not h or not a or h==a or not _optional_ids(h,event.get("homeTeamId"),event.get("home_team_id")) or not _optional_ids(a,event.get("awayTeamId"),event.get("away_team_id")):
+        return False
+    marker=ctx.get("_tbt_event_identity") or {}
+    ch,ca=ctx.get("homeTeam") or {},ctx.get("awayTeam") or {}
+    if (not _optional_ids(h,marker.get("home"),marker.get("home_id"),marker.get("homeTeamId"),
+                          ch.get("id"),ctx.get("homeTeamId"),ctx.get("home_team_id"),ctx.get("home_id"))
+            or not _optional_ids(a,marker.get("away"),marker.get("away_id"),marker.get("awayTeamId"),
+                                ca.get("id"),ctx.get("awayTeamId"),ctx.get("away_team_id"),ctx.get("away_id"))
+            or any(team.get("type") not in (None,"",1,"1") for team in (ch,ca))):
         return False
     code=event.get("winnerCode")
     if type(code) is not int or code not in (1,2):
@@ -292,8 +353,8 @@ def load_witnesses(manifest_path, manifest_sha256):
         if not isinstance(payload, dict) or not isinstance(payload.get("events"), list) or not _no_internal(payload):
             raise ValueError("not original raw native calendar body")
         for event in payload["events"]:
-            if not isinstance(event, dict) or not _id(event.get("id")):
-                raise ValueError("invalid native event in raw source")
+            if not isinstance(event, dict) or "event" in event or not _id(event.get("id")):
+                raise ValueError("invalid or nested native event in raw source")
             if _agree_ids(event.get("id"),event.get("eventId"),event.get("event_id")) != _id(event.get("id")):
                 # Any contradictory occurrence blocks the input, rather than
                 # filtering it out and falsely admitting a clean duplicate.
@@ -330,6 +391,11 @@ def _category_ok(row, event, receipt):
     old=ctx.get("_tbt_source_category_id")
     if old not in (None,"") and str(old) not in {str(wanted),"-100"}:
         return False
+    canonical_tournament=ctx.get("tournament") or {}
+    for value in ((canonical_tournament.get("category") or {}).get("id"),canonical_tournament.get("categoryId"),
+                  ctx.get("categoryId"),ctx.get("category_id"),(ctx.get("category") or {}).get("id")):
+        if value not in (None,"") and (type(value) not in (int,str) or str(value)!=str(category)):
+            return False
     return True
 
 def _level(row,event,receipt,score):
@@ -400,7 +466,13 @@ def audit(candidates_path, candidates_sha256, manifest_path, manifest_sha256, *,
     if not isinstance(rows,list) or not all(isinstance(r,dict) for r in rows):
         raise ValueError("expected canonical row list")
     by_id=load_witnesses(manifest_path,manifest_sha256)
-    native=Counter(_event_id(r) for r in rows)
+    native=Counter()
+    conflicted=set()
+    for row in rows:
+        claimed, conflict = _event_claims(row)
+        native.update(claimed)
+        if conflict:
+            conflicted.update(claimed)
     canonical=Counter(str(r.get("match_id") or "") for r in rows)
     scopes=("score_only","level","all_stat_swap")
     counts={s:Counter() for s in scopes}
@@ -408,7 +480,7 @@ def audit(candidates_path, candidates_sha256, manifest_path, manifest_sha256, *,
     for row in rows:
         event_id=_event_id(row); mid=str(row.get("match_id") or "")
         receipt=None
-        if not mid or canonical[mid]!=1 or not event_id or native[event_id]!=1 or len(by_id[event_id])!=1:
+        if not mid or canonical[mid]!=1 or not event_id or event_id in conflicted or native[event_id]!=1 or len(by_id[event_id])!=1:
             result=_blocked_scopes("missing_or_ambiguous_identity")
         else:
             receipt=by_id[event_id][0]

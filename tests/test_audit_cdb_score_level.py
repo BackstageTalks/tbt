@@ -292,3 +292,81 @@ def test_duplicate_canonical_match_ids_hold(pair):
     another=deepcopy(event);another["id"]=124
     result=audit([row,other],[event,another])
     assert result["counts"]["score_only"]=={"blocked:missing_or_ambiguous_identity":2}
+
+
+@pytest.mark.parametrize("bad_claims", [
+    {"_tbt_provider_event_id":"123","event_id":"999"},
+    {"_tbt_provider_event_id":"123","event_id":"BAD"},
+    {"_tbt_provider_event_id":"999","event":{"id":"123"}},
+    {"_tbt_provider_event_id":"00123","event_id":"999"},
+    {"_tbt_provider_event_id":"123","_tbt_event_identity":"malformed"},
+])
+def test_conflicting_candidate_aliases_quarantine_clean_rows(pair,bad_claims):
+    row,event=pair
+    other=deepcopy(row);other["match_id"]="different-synthetic-match"
+    other["provider_payload"]=bad_claims
+    result=audit([row,other],[event])
+    assert result["counts"]["score_only"]=={"blocked:missing_or_ambiguous_identity":2}
+    assert result["counts"]["level"]=={"blocked:missing_or_ambiguous_identity":2}
+
+
+def test_union_of_conflicting_native_claims_quarantines_all_touched_ids(pair):
+    row,event=pair
+    second=deepcopy(row);second["match_id"]="second-synthetic-match"
+    second["provider_payload"]={"_tbt_provider_event_id":"999"}
+    another=deepcopy(event);another["id"]=999
+    third=deepcopy(row);third["match_id"]="third-synthetic-match"
+    third["provider_payload"]={"_tbt_provider_event_id":"123","_tbt_event_identity":{"event_id":"999"}}
+    result=audit([row,second,third],[event,another])
+    assert result["counts"]["score_only"]=={"blocked:missing_or_ambiguous_identity":3}
+
+
+@pytest.mark.parametrize("witness", [
+    {"_tbt_event_identity":{"event_id":"123","status":"finished","home":"999","away":"22"}},
+    {"_tbt_event_identity":{"event_id":"123","status":"finished","home":"22","away":"11"}},
+    {"_tbt_event_identity":{"event_id":"123","status":"finished","home":"BAD","away":"22"}},
+    {"tournament":{"uniqueTournament":{"id":"BAD"}}},
+    {"tournament":{"category":{"id":3}}},
+    {"event":{"id":"999"}},
+    {"homeTeam":{"id":"11","type":2}},
+    {"homeTeam":{"id":"999","type":1}},
+])
+def test_explicit_canonical_identity_witnesses_cannot_be_ignored(pair,witness):
+    row,event=pair
+    row["provider_payload"].update(witness)
+    result=propose(row,event)
+    assert result["score_only"]["status"]=="blocked" and result["level"]["status"]=="blocked"
+
+
+@pytest.mark.parametrize("witness", [
+    {},
+    {"_tbt_event_identity":{"event_id":"123","status":"finished","home":"11","away":"22"}},
+    {"tournament":{"uniqueTournament":{"id":"2571"},"category":{"id":6}},"homeTeam":{"id":"11","type":1}},
+])
+def test_absent_or_consistent_canonical_optional_witnesses_are_allowed(pair,witness):
+    row,event=pair
+    row["provider_payload"].update(witness)
+    assert propose(row,event)["score_only"]["status"]=="proposal"
+
+
+def test_nested_native_event_never_supplies_different_aggregates(pair):
+    row,event=pair
+    event["event"]={"homeScore":{"period1":6,"period2":6,"current":2},
+                    "awayScore":{"period1":0,"period2":0,"current":0}}
+    row["stats"].update(p1_games_won=0,p2_games_won=12,total_games=12)
+    result=propose(row,event)
+    assert result["score_only"]["status"]=="blocked"
+    assert result["level"]["status"]=="blocked"
+
+
+def test_parser_aggregate_must_agree_with_oriented_root_periods(pair):
+    from unittest.mock import patch
+    import audit_cdb_score_level as oracle
+    row,event=pair
+    real=oracle.parse_event_score
+    def incompatible(*args,**kwargs):
+        result=real(*args,**kwargs)
+        return {**result,"p1_games_won":12,"p2_games_won":0,"total_games":12}
+    with patch.object(oracle,"parse_event_score",side_effect=incompatible):
+        result=propose(row,event)
+    assert result["score_only"]["reason"]=="native_period_aggregate_conflict"
