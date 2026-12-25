@@ -1125,13 +1125,16 @@
   // stylesheets and app.js. The app joins the running request, or takes over one that finished before it asked.
   if (typeof document !== 'undefined' && document.readyState === 'loading' && session()) {
     init().catch(() => {});
-    const early = feed();
-    early.then(() => {
-      const s = session();
-      if (feedJoined || signInFeed || !s?.access_token) return;
-      const ready = signInFeed = {epoch: epoch(), token: s.access_token, promise: early};
-      // Only the start may use it; a later refresh must read new data.
-      setTimeout(() => { if (signInFeed === ready) signInFeed = null; }, 15000);
-    }, () => {});
+    restore().then(start => {
+      if (!start?.access_token) return;
+      // The finished request belongs to the session that asked for it, never to whoever is signed in when it ends.
+      const asked = {epoch: epoch(), token: start.access_token}, promise = feed();
+      return promise.then(() => {
+        if (feedJoined || signInFeed || epoch() !== asked.epoch || session()?.access_token !== asked.token) return;
+        const ready = signInFeed = {...asked, promise};
+        // Only the start may use it; a later refresh must read new data.
+        setTimeout(() => { if (signInFeed === ready) signInFeed = null; }, 15000);
+      });
+    }).catch(() => {});
   }
 })();
