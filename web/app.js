@@ -3765,8 +3765,9 @@
   function ttResultsAllowed(){return ttRule('results')==='all';}
   function ttVisibleCards(){return TT_READY.filter(id=>ttRule(id)!=='hidden');}
   // Empty when no higher level has TT: then there is nothing to upgrade to.
+  // A trial account maps to Bronze but is not a member yet, so Bronze itself may be the level to offer.
   function ttPageUnlockPlan(){
-    const own=membershipHierarchy.indexOf(accountPlan());
+    const own=sportMember()?membershipHierarchy.indexOf(accountPlan()):-1;
     return membershipHierarchy.find((plan,i)=>i>own&&state.ui?.plans?.[plan]?.enabled!==false&&ttPageOpen(plan))||'';
   }
   function ttUnlockPlan(id,index=0){
@@ -4088,7 +4089,7 @@
   function hbResultsAllowed(){return hbRule('results')==='all';}
   function hbVisibleCards(){return HB_PICKS.filter(id=>hbRule(id)!=='hidden');}
   function hbHigherPlan(open){
-    const own=membershipHierarchy.indexOf(accountPlan());
+    const own=(sportMember()?membershipHierarchy.indexOf(accountPlan()):-1);
     return membershipHierarchy.find((plan,i)=>i>own&&state.ui?.plans?.[plan]?.enabled!==false&&open(plan))||'';
   }
   function hbUnlockPlan(id,index=0){return hbHigherPlan(plan=>{const rule=hbRule(id,plan);return rule==='all'||Number(rule)>index;})||'goat';}

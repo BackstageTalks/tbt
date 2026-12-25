@@ -256,7 +256,7 @@ def check_teaser(browser, width):
       window.repaint=()=>{const p=countPanel;p.renderInsightBell();p.paintHB();p.paintTTLock();p.setRoute('predictions');countTest.refreshTopPlanCta();};}""",
                   [ALL, ['upgrade', *nodes]])
 
-    def teaser(icon, css):
+    def teaser(icon, css, level):
         node = page.locator(css)
         assert node.is_visible(), (width, icon)
         node.evaluate("n=>n.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'})")
@@ -265,13 +265,19 @@ def check_teaser(browser, width):
         assert len(size) == 1 and min(size[0]) >= 11, (width, icon, size)
         page.evaluate("document.querySelector('#accessHint').hidden=true")
         url = page.url
-        node.click(force=True)
-        assert page.locator('#accessHint').is_visible() and page.url == url, (width, icon, page.url)
+        x, y, hit = node.evaluate("""n=>{const r=n.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,at=document.elementFromPoint(x,y);
+          return [x,y,Boolean(at)&&n.contains(at)]}""")
+        assert hit, (width, icon, 'covered or clipped')
+        page.mouse.click(x, y)
+        hint = page.locator('#accessHint')
+        assert hint.is_visible() and page.url == url, (width, icon, page.url)
+        assert level in hint.inner_text().upper() and level in page.locator('#accessHintUpgrade').inner_text().upper(), (width, icon, hint.inner_text())
+        assert node.get_attribute('data-upgrade-plan') and level in (node.get_attribute('aria-label') + ' ' + hint.inner_text()).upper()
 
     page.evaluate(ACCOUNT, ['rookie', 'active', None])
     page.evaluate("()=>{delete countTest.state.feed.entitlements;repaint();}")
     for icon, css in nodes.items():
-        teaser(icon, css)
+        teaser(icon, css, 'PLATINUM' if icon == 'live' else 'SILVER')
     if os.getenv('BLINQ_SHOTS'):
         page.evaluate("document.querySelector('#accessHint').hidden=true")
         page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/teaser-{width}.png", clip=dict(x=0, y=0, width=width, height=72))
@@ -283,8 +289,8 @@ def check_teaser(browser, width):
     for status in ('expired', 'trial'):
         page.evaluate(ACCOUNT, ['rookie', status, None])
         page.evaluate("repaint()")
-        teaser('tt ' + status, nodes['tt'])
-        teaser('hb ' + status, nodes['hb'])
+        teaser('tt ' + status, nodes['tt'], 'BRONZE')
+        teaser('hb ' + status, nodes['hb'], 'BRONZE')
     page.evaluate(ACCOUNT, ['rookie', 'active', None])
     page.evaluate("repaint()")
     assert page.locator(nodes['tt']).is_visible() and page.locator('#ttNavLink .comparator-access-lock').is_hidden()
