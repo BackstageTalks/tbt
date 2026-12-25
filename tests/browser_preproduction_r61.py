@@ -34,11 +34,13 @@ def main():
                     const splash=document.createElement('div');
                     splash.className='boot-splash boot-splash-tennis';
                     document.body.append(splash);
-                    const background=getComputedStyle(splash).backgroundImage;
+                    const own=getComputedStyle(splash);
+                    const look=[own.backgroundColor,own.backgroundImage,getComputedStyle(splash,'::before').display,getComputedStyle(splash,'::after').display];
                     splash.remove();
-                    return background;
+                    return look;
                 }''')
-                assert 'blinq_page_background.webp' in loader_background, (width, loader_background)
+                # One plain colour, as the installed app; sign-in below keeps the picture.
+                assert loader_background == ['rgb(3, 19, 20)', 'none', 'none', 'none'], (width, loader_background)
                 # Login watermark remains deliberately independent of home.
                 assert 'blinq_logo.svg' in page.evaluate('''() => {
                     const dialog=document.querySelector('#authDialog');
@@ -58,16 +60,7 @@ def main():
                     if(!wasOpen)dialog.removeAttribute('open');
                     return background;
                 }''')
-                assert loader_background == login_background, (width, loader_background, login_background)
-                # Verify the existing animation frame receives the shared site
-                # background, including if the boot JS already removed splash.
-                assert page.evaluate('''() => {
-                  let splash=document.querySelector('#bootSplash'),temporary=false;
-                  if(!splash){splash=document.createElement('div');splash.className='boot-splash boot-splash-tennis';document.body.append(splash);temporary=true;}
-                  const image=getComputedStyle(splash).backgroundImage;
-                  if(temporary)splash.remove();
-                  return image.includes('blinq_page_background.webp');
-                }'''), width
+                assert 'blinq_page_background.webp' in login_background, (width, login_background)
                 page.evaluate('''() => {
                   document.querySelector('#bootSplash')?.remove();
                   document.querySelector('#appShell').hidden=false;
