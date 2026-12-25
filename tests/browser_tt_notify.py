@@ -290,6 +290,16 @@ def check_teaser(browser, width):
     # The published setting allows Results but the server does not yet: that is no reason to offer an upgrade.
     page.evaluate("()=>{countTest.state.ui.elements.SIDEBAR_RESULTS.access.rookie='active';countTest.state.feed.entitlements={results:false};repaint();}")
     assert not page.locator(nodes['results']).is_visible()
+    # Results hidden for the level stay hidden whatever the server flag says, in the strip and in the member's card.
+    for flag in (False, True):
+        for locked in (['results'], []):
+            page.evaluate("""([results,locked])=>{const s=countTest.state;s.ui.elements.SIDEBAR_RESULTS.access.rookie='hidden';s.feed.entitlements={results};
+              s.ui.dashboard.mobile_panel.rookie={...s.ui.dashboard.mobile_panel.rookie,locked:['upgrade',...locked]};repaint();}""", [flag, locked])
+            assert not page.locator(nodes['results']).is_visible(), (width, flag, locked)
+            page.evaluate("document.querySelector('#profileAccountLink').click()")
+            assert page.locator('#accountDialog [data-panel-item=results]').count() == 0, (width, flag, locked)
+            page.evaluate("document.querySelector('#accountDialog').close()")
+    page.evaluate("()=>{const s=countTest.state;delete s.feed.entitlements;s.ui.dashboard.mobile_panel.rookie=s.ui.dashboard.mobile_panel.expired;}")
     # Expired and trial accounts get the upgrade even where Bronze has access; the endpoints serve them nothing.
     page.evaluate("()=>{const d=countTest.state.ui.dashboard;d.tt_hub.access={};d.handball_hub.access={};}")
     for status in ('expired', 'trial'):
