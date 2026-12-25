@@ -1,4 +1,5 @@
 name: CDB statistics fill
+run-name: ${{ inputs.night_followup_claim && format('CDB statistics fill night follow-up {0}', inputs.night_followup_claim) || 'CDB statistics fill' }}
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +17,10 @@ on:
         description: Owner-requested daytime block of missing history days (lane auto)
         type: boolean
         default: false
+      night_followup_claim:
+        description: Internal guarded night wrapper claim; leave blank for ordinary jobs
+        type: string
+        default: ''
   repository_dispatch:
     types: [blinq-cdb-fill-tick]
 permissions:
@@ -50,7 +55,7 @@ jobs:
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
           manual = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
           data = event.get("inputs" if manual else "client_payload") or {}
-          if not isinstance(data, dict) or set(data) - {"lane", "max_requests", "dry_run", "backfill_now"}:
+          if not isinstance(data, dict) or set(data) - {"lane", "max_requests", "dry_run", "backfill_now", "night_followup_claim"} or data.get("night_followup_claim"):
               raise SystemExit("Invalid cdb-fill input names")
           lane = data.get("lane", "atp_wta")
           cap = data.get("max_requests", 1000)
@@ -130,6 +135,7 @@ jobs:
       BLINQ_ITF_ENRICH_MAX: '3000'  # Same as the per-run cap; the shared ITF limit governs the day
       BLINQ_TENNIS_RAW_CACHE_URL: ${{ vars.BLINQ_TENNIS_RAW_CACHE_URL }}
       MAX_REQUESTS: ${{ inputs.max_requests }}
+      NIGHT_FOLLOWUP_CLAIM: ${{ inputs.night_followup_claim || '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -141,6 +147,8 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          NIGHT_PUBLIC_GH_TOKEN: ${{ github.token }}
+          NIGHT_PRIVATE_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
         run: |
           set -euo pipefail
           [[ "$MAX_REQUESTS" =~ ^[1-9][0-9]{0,3}$ && "$MAX_REQUESTS" -le 3000 ]]
@@ -166,6 +174,18 @@ jobs:
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                   print("eligible=true", file=out)
           PY
+          if [[ -n "$NIGHT_FOLLOWUP_CLAIM" ]]; then
+            [[ "$BLINQ_HISTORY_BACKFILL_NOW" == "false" ]]
+            python scripts/cdb_night_followup.py child-preflight
+            python - <<'PY' >> "$GITHUB_ENV"
+          from datetime import datetime,time,timezone
+          from zoneinfo import ZoneInfo
+          zone=ZoneInfo("Europe/Bratislava")
+          now=datetime.now(zone)
+          deadline=datetime.combine(now.date(),time(3,35),zone).astimezone(timezone.utc)
+          print("BLINQ_NIGHT_LAUNCH_DEADLINE_UTC="+deadline.isoformat())
+          PY
+          fi
       - name: Report skipped collection
         if: steps.plan.outputs.eligible != 'true'
         run: |
@@ -177,6 +197,8 @@ jobs:
         if: steps.plan.outputs.eligible == 'true' && !inputs.dry_run
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          NIGHT_PUBLIC_GH_TOKEN: ${{ github.token }}
+          NIGHT_PRIVATE_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
         run: |
           set -euo pipefail
           umask 077
@@ -185,6 +207,10 @@ jobs:
           export CDB_FILL_FEED="$RUNNER_TEMP/feed.json"
           python scripts/verify_primary_pilot_archive.py
           cutoff=$(date -d "$BLINQ_API_AUTOFILL_STOP_AT_UTC" +%s)
+          if [[ -n "$NIGHT_FOLLOWUP_CLAIM" ]]; then
+            launch_cutoff=$(date -d "${BLINQ_NIGHT_LAUNCH_DEADLINE_UTC:?missing launch deadline}" +%s)
+            if (( launch_cutoff < cutoff )); then cutoff=$launch_cutoff; fi
+          fi
           wait_seconds=$((cutoff - $(date -u +%s)))
           if (( wait_seconds <= 0 )); then
             echo "Collection window closed before lock acquisition." >> "$GITHUB_STEP_SUMMARY"
@@ -209,6 +235,9 @@ jobs:
             opening='{"status":"unavailable"}'
           fi
           gh release download tbt-predictions-v1 -R "$TBT_DATA_REPOSITORY" -p feed.json -D "$RUNNER_TEMP"
+          if [[ -n "$NIGHT_FOLLOWUP_CLAIM" ]]; then
+            python scripts/cdb_night_followup.py child-execute --budget-file "$RUNNER_TEMP/auto-budget.json"
+          fi
           python scripts/download_tennis_history.py --mode statistics --targeted-statistics --publish --lookback-days 36500 --max-requests "$MAX_REQUESTS" --data-repository "$TBT_DATA_REPOSITORY"
           python scripts/verify_targeted_statistics.py --data-repository "$TBT_DATA_REPOSITORY"
           root=.cache/tbt/history
