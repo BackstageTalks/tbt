@@ -38,7 +38,7 @@ def main():
                     splash.remove();
                     return background;
                 }''')
-                assert 'blinq_page_background.webp' in loader_background, (width, loader_background)
+                assert loader_background == 'none', (width, loader_background)  # one plain colour, as the installed app
                 # Login watermark remains deliberately independent of home.
                 assert 'blinq_logo.svg' in page.evaluate('''() => {
                     const dialog=document.querySelector('#authDialog');
@@ -58,7 +58,7 @@ def main():
                     if(!wasOpen)dialog.removeAttribute('open');
                     return background;
                 }''')
-                assert loader_background == login_background, (width, loader_background, login_background)
+                assert 'blinq_page_background.webp' in login_background, (width, login_background)
                 # Verify the existing animation frame receives the shared site
                 # background, including if the boot JS already removed splash.
                 assert page.evaluate('''() => {
