@@ -160,12 +160,18 @@ def parse_datetime(value: Any) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def surface_is_indoor(value: Any) -> bool:
+    """True only when the surface text itself says indoor: "Red clay indoor", "Hard - I", "I.hard"."""
+    text = str(value or "").strip().lower()
+    return "indoor" in text or text.startswith("i.hard") or text.endswith("- i")
+
+
 def normalize_surface(value: Any) -> str:
     text = str(value or "").strip().lower()
-    if any(token in text for token in ("i.hard", "indoor hard", "indoor")):
-        return "indoor_hard"
-    if "clay" in text:
+    if "clay" in text:    # indoor clay is clay; the hall is a separate fact
         return "clay"
+    if surface_is_indoor(text):
+        return "indoor_hard"
     if "grass" in text:
         return "grass"
     if "carpet" in text:
@@ -173,6 +179,49 @@ def normalize_surface(value: Any) -> str:
     if "hard" in text or "acrylic" in text:
         return "hard"
     return "unknown"
+
+
+def surface_setting(value: Any) -> bool | None:
+    """True indoor, False outdoor, None when neither a flag nor the surface text says it."""
+    if isinstance(value, bool):
+        return value
+    if surface_is_indoor(value):
+        return True
+    text = str(value or "").strip().lower()
+    return False if "outdoor" in text or text.endswith("- o") else None
+
+
+def event_surface_text(event: dict[str, Any]) -> Any:
+    tournament = event.get("tournament") or {}
+    unique = tournament.get("uniqueTournament") or {}
+    return event.get("groundType") or event.get("surface") or tournament.get("groundType") or unique.get("groundType")
+
+
+def event_hall_witnesses(event: dict[str, Any]) -> tuple:
+    """Every flag and court text of a raw event, its tournament and unique tournament. The parser and the brackets share it."""
+    tournament = event.get("tournament") if isinstance(event.get("tournament"), dict) else {}
+    unique = tournament.get("uniqueTournament") if isinstance(tournament.get("uniqueTournament"), dict) else {}
+    court = event.get("court")
+    flags = [{"true": True, "1": True, "false": False, "0": False}.get(str(event.get(key)).strip().lower())
+             for key in ("indoor", "isIndoor")]
+    texts = [event.get(key) for key in ("groundType", "surface", "courtName")]
+    texts += [court.get(key) for key in ("name", "court_name", "type")] if isinstance(court, dict) else [court]
+    texts += [scope.get(key) for scope in (tournament, unique) for key in ("groundType", "ground_type")]
+    return *flags, *(text for text in texts if isinstance(text, str))
+
+
+def agreed_setting(*witnesses: Any) -> bool | None:
+    """True or False when all witnesses that state the setting agree, otherwise None."""
+    said = {surface_setting(value) for value in witnesses} - {None}
+    return said.pop() if len(said) == 1 else None
+
+
+def clay_hall(surface: str, *witnesses: Any) -> dict[str, bool]:
+    """{"indoor": True} for clay when every witness that states the setting says indoor, otherwise nothing.
+
+    Indoor hard already says it in the surface. An unmarked court and contradicting witnesses stay unknown.
+    """
+    return {"indoor": True} if surface == "clay" and agreed_setting(*witnesses) is True else {}
 
 
 def first_present(mapping: dict[str, Any], *keys: str) -> Any:

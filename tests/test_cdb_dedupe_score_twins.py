@@ -10,7 +10,10 @@ T = pd.Timestamp("2024-03-05T10:00:00Z")
 
 
 def _row(mid, p1="7", n1="Ann Alpha", p2="8", n2="Bea Beta", winner=None, g=(12, 5), days=0, rnd="Round of 32",
-         event="ITF M25 Poznan Men", level="itf futures", **stats):
+         event="ITF M25 Poznan Men", level="itf futures", sets=None, **stats):
+    # Two sets that add up to the games won, unless given.
+    sets = ((g[0] - g[0] // 2, g[1] - g[1] // 2), (g[0] // 2, g[1] // 2)) if sets is None else sets
+    stats = {**{f"p{p}_set{n}_games": s[p - 1] for n, s in enumerate(sets, 1) for p in (1, 2)}, **stats}
     return {"match_id": mid, "scheduled_at": T + pd.Timedelta(days=days), "tour": "atp", "player1_id": p1,
             "player1_name": n1, "player2_id": p2, "player2_name": n2, "winner_id": winner or p1, "round_name": rnd,
             "tournament": event, "tournament_level": level,
@@ -67,3 +70,16 @@ def test_a_shared_country_is_not_the_same_event():
     def plan(event):
         return _plan(_row("n1", event=event), _row("hist-js:a", **{**LEGACY, "event": "M25 Antalya, Turkey"}))
     assert plan("ITF M25 Istanbul, Turkey") == [] and len(plan("ITF M25 Antalya, Turkey")) == 1
+
+
+def test_equal_totals_with_other_sets_are_another_match():
+    # 16:13 in both, but not the same match: found by an independent review on 24 December.
+    a, b = ((6, 4), (4, 6), (6, 3)), ((4, 6), (6, 3), (6, 4))
+    same = _plan(_row("n1", g=(16, 13), sets=a), _row("hist-js:a", g=(16, 13), sets=a, **LEGACY))
+    assert len(same) == 1
+    assert len(_plan(_row("n1", g=(16, 13), sets=a[:2]), _row("hist-js:a", g=(16, 13), sets=a[:2], **LEGACY))) == 1
+    for other in (b, (), a[:1], a[:2]):
+        assert _plan(_row("n1", g=(16, 13), sets=a), _row("hist-js:a", g=(16, 13), sets=other, **LEGACY)) == []
+    # The set scores follow the players when the rows list them the other way round.
+    turned = _row("n1", p1="8", n1="Bea Beta", p2="7", n2="Ann Alpha", winner="7", g=(13, 16), sets=[s[::-1] for s in a])
+    assert len(_plan(turned, _row("hist-js:a", g=(16, 13), sets=a, **LEGACY))) == 1

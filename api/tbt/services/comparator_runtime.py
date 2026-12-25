@@ -408,6 +408,7 @@ def compare_from_artifact(
     surface: str,
     best_of: int = 3,
     now: datetime | None = None,
+    indoor: bool | None = None,
 ) -> dict:
     if int(artifact.get("schema") or 0) != 1:
         raise RuntimeComparatorError("unsupported comparator artifact schema")
@@ -419,6 +420,7 @@ def compare_from_artifact(
         raise RuntimeComparatorError("tour must be atp or wta")
     if surface not in ALLOWED_SURFACES:
         raise RuntimeComparatorError("unsupported surface")
+    hall = surface == "indoor_hard" or indoor is True
     if best_of not in {3, 5} or (tour == "wta" and best_of == 5):
         raise RuntimeComparatorError("unsupported match format")
 
@@ -449,7 +451,7 @@ def compare_from_artifact(
         player1_rank=left.get("rank"),
         player2_rank=right.get("rank"),
         best_of=best_of,
-        indoor=surface == "indoor_hard",
+        indoor=hall,
         status="upcoming",
     )
     features = builder.snapshot(match)
@@ -522,7 +524,7 @@ def compare_from_artifact(
         "surface": surface,
         "best_of": best_of,
         "match_context": {
-            "setting": "indoor" if surface == "indoor_hard" else None,
+            "setting": "indoor" if hall else None,
             "court_speed": None, "blinq_probability": None, "odds": None, "selection_id": None,
         },
         "winner": {
