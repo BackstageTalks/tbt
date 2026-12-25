@@ -3622,7 +3622,7 @@
   }
   const offerUx=(key,en,sk,cz)=>window.BlinqOfferUx?.(locale,key,en)||lcopy(en,sk,cz);
   function dailyHubNoPicksCopy(){
-    return offerUx('noPicks','No picks have been published in this category today','V tejto kategórii dnes nie sú vydané tipy','V této kategorii dnes nejsou vydané tipy');
+    return offerUx('noPicks','No predictions have been published in this category today','V tejto kategórii dnes nie sú vydané predikcie','V této kategorii dnes nejsou vydané predikce');
   }
   function dailyHubNoAccessCopy(){
     return lcopy('No predictions are unlocked for your level in this category.','Pre tvoj level nie sú v tejto kategórii odomknuté predikcie.','Pro tvůj level nejsou v této kategorii odemčené predikce.');

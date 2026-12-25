@@ -174,7 +174,7 @@ EMPTY_COPY_CHECK = r"""() => {
     entitlements:{plan:'legend',sections:Object.fromEntries(tabs.map(id=>[id,{...all}]))}};
   const ttBoard={items:[],winners:[],locked:0,winners_locked:0,total:0};
   const hbBoard={cards:{daily:{items:[],locked:0},goals:{items:[],locked:0}},total:0};
-  const generic='V tejto kategórii dnes nie sú vydané tipy';
+  const generic='V tejto kategórii dnes nie sú vydané predikcie';
   const render=(sport,card,cache,pending=false)=>{t.emptySportFixture(sport,card,cache,pending);return empty.textContent.trim();};
   const assertText=(actual,expected,label)=>{
     if(empty.hidden||actual!==expected)throw Error(label+': '+actual+' expected '+expected);
