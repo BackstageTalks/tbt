@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from pulse_sk_clv import archive_quotes,same_pulse_contract,summarize, measure, contract
+from closing_receipts import receipt
 
 def board():
     return {"schema":1,"captured_at":"2026-12-24T11:00:00Z",
@@ -45,7 +46,8 @@ class PulseClv(unittest.TestCase):
                        "settled_at":"2026-12-24T13:00:00Z","correct":True}}
         prep={"schema":2,"source":"pre_deploy_feed","event_id":"model-1","section":"sets",
               "market":"sets","selection_id":"sets:over:2.5","model_version":"v","odds":2.2,
-              "scheduled_at":"2026-12-24T12:00:00Z","feed_generated_at":"2026-12-24T09:00:00Z",
+              "scheduled_at":"2026-12-24T12:00:00Z","tournament_id":"t9","season_id":"s26",
+              "feed_generated_at":"2026-12-24T09:00:00Z",
               "prepared_at":"2026-12-24T09:59:00Z","players":{"player1":{"id":"a","name":"A"},
               "player2":{"id":"b","name":"B"}},"betting":{"odds_source":"pulse_sk",
               "odds_bookmaker":"Niké","odds_provider_event_id":"1"}}
@@ -55,14 +57,40 @@ class PulseClv(unittest.TestCase):
         row["market_publications"]=[pub]
         now=datetime(2026,12,24,14,tzinfo=timezone.utc)
         archive=[(board(),"2026-12-24T11:03:00Z")]
-        report=measure([row],archive,now)["groups"]["SETS"]
+        actual={"model-1":{"event_id":"model-1","player1_id":"a","player2_id":"b","tournament_id":"t9","season_id":"s26",
+                 "scheduled_at":"2026-12-24T12:00:00Z","actual_started_at":"2026-12-24T12:01:00Z","observed_at":"2026-12-24T12:02:00Z",
+                 "status":"verified_explicit","source":"tennis_api_pro"}}
+        report=measure([row],archive,now,actual)["groups"]["SETS"]
         self.assertEqual(report["n"],1)
         self.assertAlmostEqual(report["mean_clv_pct"],10)
         self.assertAlmostEqual(report["roi_pct"],120)
-        pub["result"]["actual_started_at"]="2026-12-24T11:02:00Z"
-        self.assertEqual(measure([row],archive,now)["groups"]["SETS"]["n"],0)
-        pub["result"].pop("actual_started_at")
         self.assertEqual(measure([row],archive,now)["exclusions"]["missing_or_invalid_actual_start"],1)
+        pub["result"]["actual_start_at"]="2026-12-24T11:02:00Z"
+        self.assertEqual(measure([row],archive,now,actual)["groups"]["SETS"]["n"],0)
+        del pub["result"]["actual_start_at"]
+        pub["ou_side"]="under"
+        self.assertEqual(measure([row],archive,now,actual)["groups"]["SETS"]["n"],0)
+        del pub["ou_side"]
+        pub["market_line"]=3.5
+        self.assertEqual(measure([row],archive,now,actual)["groups"]["SETS"]["n"],0)
+        pub["market_line"]=2.5
+        pub["result"]["actual_started_at"]="2026-12-24T11:02:00Z"
+        self.assertEqual(measure([row],archive,now,actual)["groups"]["SETS"]["n"],0)
+        actual["model-1"]["actual_started_at"]="2026-12-24T11:02:00Z"
+        self.assertEqual(measure([row],archive,now,actual)["groups"]["SETS"]["n"],0)
+        actual["model-1"]["actual_started_at"]="2026-12-24T12:01:00Z"
+        pub["result"].pop("actual_started_at")
+        self.assertEqual(measure([row],archive,now,actual)["groups"]["SETS"]["n"],1)
+        row["season_id"]="wrong"
+        self.assertEqual(measure([row],archive,now,actual)["groups"]["SETS"]["n"],0)
+        del row["season_id"]
+        actual["model-1"]["season_id"]="wrong"
+        self.assertEqual(measure([row],archive,now,actual)["groups"]["SETS"]["n"],0)
+        actual["model-1"]["season_id"]="s26"
+        row["scheduled_at"]="2026-12-24T12:00:00Z"
+        q=list(archive_quotes(board(),"2026-12-24T11:03:00Z"))
+        self.assertIsNone(receipt("x",row,pub,0,q,now)["closing_odds"])
+        self.assertEqual(receipt("x",row,pub,0,q,now,actual_start_receipts=actual)["closing_odds"],2.0)
     def test_unproven(self):
         r=measure([{"market_publications":[{"section":"top_daily","publication_status":"published",
             "publication_key":"x"}]}],[],datetime.now(timezone.utc))

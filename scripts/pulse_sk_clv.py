@@ -14,6 +14,8 @@ import json
 from pathlib import Path
 import random
 
+from _bootstrap import ROOT  # noqa: F401
+from tbt.services.actual_start_receipts import aware, compatible_row, verified_for_row
 from closing_receipts import price, stamp
 from issued_replay_evidence import frozen_snapshot
 
@@ -93,20 +95,23 @@ def contract(row, pub, proof):
         side, line = selected[0], None
     elif market in ("sets", "games"):
         line = pub.get("market_line")
-        side = pub.get("ou_side")
-        if side not in ("over", "under"):
-            parts = str(pub.get("selection_id")).split(":")
-            if len(parts) != 3 or parts[0] != market or parts[1] not in ("over","under"):
-                return None
-            try:
-                if float(parts[2]) != line:
-                    return None
-            except ValueError:
-                return None
-            side = parts[1]
-        if type(line) not in (int,float) or not 0.5 <= line <= 60.5 or line % 1 != 0.5:
+        selection = str(proof.get("selection_id") or "")
+        if selection != str(pub.get("selection_id") or ""):
             return None
-        side = side.upper()
+        parts = selection.split(":")
+        if len(parts) != 3 or parts[0] != market or parts[1] not in ("over", "under"):
+            return None
+        if type(line) not in (int, float) or not 0.5 <= line <= 60.5 or line % 1 != 0.5:
+            return None
+        try:
+            if float(parts[2]) != line:
+                return None
+        except ValueError:
+            return None
+        for scope in (pub, proof, betting):
+            if scope.get("ou_side") not in (None, parts[1]) or scope.get("market_line") not in (None, line):
+                return None
+        side = parts[1].upper()
     else:
         return None
     return dict(provider="pulse_sk", bookmaker=field("odds_bookmaker"), event_id=str(event),
@@ -125,7 +130,33 @@ def same_pulse_contract(c, q):
     return c["side"] == q.get("selection")
 
 
-def measure(ledger, archives, now):
+def verified_actual(row, pub, proof, receipts, now):
+    """Require independent private receipt matching the entire frozen native fixture.
+
+    A ledger result scalar has no identity/source proof on its own. If the
+    ledger also reports explicit clock aliases, all must agree with the receipt.
+    """
+    players = proof.get("players") or {}
+    event = proof.get("event_id")
+    if not event or str(row.get("event_id")) != str(event):
+        return None
+    frozen = dict(event_id=event, player1=players.get("player1"), player2=players.get("player2"),
+                  tournament_id=proof.get("tournament_id"), season_id=proof.get("season_id"),
+                  seasonId=proof.get("seasonId"), tournamentId=proof.get("tournamentId"),
+                  scheduled_at=proof.get("scheduled_at"), date=proof.get("date"))
+    receipt = verified_for_row(receipts, frozen, now)
+    if not receipt or not compatible_row(row, receipt):
+        return None
+    actual = aware(receipt["actual_started_at"])
+    result = pub.get("result") or {}
+    for scope in (result, row):
+        for alias in ("actual_started_at", "actual_start_at", "actual_start"):
+            if scope.get(alias) not in (None, "") and aware(scope[alias]) != actual:
+                return None
+    return actual
+
+
+def measure(ledger, archives, now, actual_start_receipts=None):
     index = defaultdict(list)
     for board, end in archives:
         for q in archive_quotes(board, end):
@@ -152,11 +183,11 @@ def measure(ledger, archives, now):
             continue
         issued = stamp(pub.get("issued_at"))
         result = pub.get("result") or {}
-        actual = stamp(result.get("actual_started_at") or result.get("actual_start_at"))
+        actual = verified_actual(row, pub, proof, actual_start_receipts, now)
         scheduled = stamp(proof.get("scheduled_at"))
-        updated_schedule = stamp(result.get("scheduled_at")) or scheduled
+        updated_schedule = stamp(result.get("scheduled_at")) if result.get("scheduled_at") not in (None, "") else scheduled
         opening = pub.get("odds")
-        if not actual or not scheduled or not issued or not issued < min(actual,scheduled) or actual > now:
+        if not actual or not scheduled or updated_schedule != scheduled or not issued or not issued < min(actual,scheduled) or actual > now:
             excluded["missing_or_invalid_actual_start"] += 1
             continue
         c = contract(row,pub,proof)
@@ -165,7 +196,7 @@ def measure(ledger, archives, now):
             continue
         # A verified changed schedule may be used, but only with the same provider event.
         quotes = [q for q in index[c["bookmaker"],c["event_id"]] if same_pulse_contract(c,q)
-                  and issued < q["captured_at"] <= q["completed_at"] < actual
+                  and issued < q["captured_at"] <= q["completed_at"] < min(actual, scheduled)
                   and q["scheduled_at"] == updated_schedule]
         if not quotes:
             excluded["no_comparable_close"] += 1
@@ -214,6 +245,8 @@ def cli():
     p.add_argument("--ledger",type=Path,required=True)
     p.add_argument("--archives",type=Path,required=True,
                    help="JSON list of {path, sha256, completed_at}; caller verifies completion receipt")
+    p.add_argument("--actual-start-receipts", type=Path,
+                   help="private independently verified actual-start receipt map; no receipt means no strict CLV")
     args = p.parse_args()
     ledger = json.loads(args.ledger.read_bytes())
     archives = []
@@ -222,7 +255,10 @@ def cli():
         if hashlib.sha256(raw).hexdigest() != item["sha256"]:
             raise ValueError("Archive digest mismatch")
         archives.append((json.loads(gzip.decompress(raw)),item["completed_at"]))
-    print(json.dumps(measure(ledger,archives,datetime.now(timezone.utc)),allow_nan=False))
+    receipts = json.loads(args.actual_start_receipts.read_bytes()) if args.actual_start_receipts else None
+    if isinstance(receipts, dict) and "actual_start_receipts" in receipts:
+        receipts = receipts["actual_start_receipts"]
+    print(json.dumps(measure(ledger, archives, datetime.now(timezone.utc), receipts), allow_nan=False))
 
 
 if __name__ == "__main__":

@@ -23,7 +23,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from tbt.services.bracket_observations import collect_bracket_events
-from tbt.services.actual_start_receipts import explicit, update as update_actual_start_receipt, clean_map as clean_actual_start_receipts
+from tbt.services.actual_start_receipts import (explicit, update as update_actual_start_receipt,
+                                               clean_map as clean_actual_start_receipts, reconcile_rows)
 
 TERMINAL_STATUSES = {"win", "loss", "retired", "void"}
 
@@ -1299,7 +1300,11 @@ def classify_finished_event(
         return None
     base["provider_home_id"] = str(home.get("id") or "")
     base["provider_away_id"] = str(away.get("id") or "")
-    # Explicit kickoff evidence is kept in the separate private receipt map.
+    # Preserve the classifier compatibility field; this is not independently
+    # bound CLV evidence and the terminal storage allowlist still omits it.
+    actual_start = explicit_actual_start(event)
+    if actual_start is not None and actual_start <= checked_at:
+        base["actual_started_at"] = actual_start.isoformat()
     if retired:
         return {**base, "status": "retired"}
     if void:
@@ -1798,6 +1803,7 @@ def scan_match_statuses(
         and (fresh := _fresh_start_observation(value, now=now)) is not None
     }
     actual_start_receipts = clean_actual_start_receipts(prior.get("actual_start_receipts"), now, tracked_ids)
+    reconcile_rows(actual_start_receipts, rows, now)
     def observed_rows(payload):
         candidates = _provider_rows(payload)
         # Share the fresh response with the independent draw tracker. Generic
@@ -2380,7 +2386,7 @@ def scan_match_statuses(
         "prestart_checked": prestart_checked,
         "prestart_verified": prestart_verified,
         "prestart_attempts": prestart_attempts,
-        "actual_start_receipts": actual_start_receipts,
+        "actual_start_receipts": clean_actual_start_receipts(actual_start_receipts, now),
         "start_observations": start_observations,
         "start_observation_coverage": start_observation_coverage(
             rows, start_observations, set(statuses), now,

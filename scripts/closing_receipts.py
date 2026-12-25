@@ -115,7 +115,7 @@ def plan(ledger, now):
     return batches
 
 
-def receipt(key, r, x, lead, quotes, now):
+def receipt(key, r, x, lead, quotes, now, *, actual_start_receipts=None):
     start = stamp(r["scheduled_at"])
     issued = stamp(x["issued_at"])
     opening = x.get("odds")
@@ -127,9 +127,12 @@ def receipt(key, r, x, lead, quotes, now):
         for q in quotes:
             at = stamp(q.get("captured_at"))
             if q.get("provider") == "pulse_sk":
-                actual = stamp(r.get("actual_start"))
+                from pulse_sk_clv import verified_actual
+                from issued_replay_evidence import frozen_snapshot
+                proof = frozen_snapshot(r, x)
+                actual = verified_actual(r, x, proof, actual_start_receipts, now) if proof else None
                 completed = stamp(q.get("completed_at"))
-                if not actual or not at or not completed or not at <= completed < actual or completed > min(now, target):
+                if not actual or not at or not completed or not at <= completed < min(actual, cutoff) or completed > min(now, target):
                     continue
             if (at and issued < at < cutoff and at <= min(now, target)
                     and stamp(q.get("scheduled_at")) == start and same_contract(r, x, q)):
