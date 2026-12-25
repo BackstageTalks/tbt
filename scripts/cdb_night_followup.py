@@ -232,7 +232,9 @@ class Gateway:
         return self.request(f"https://api.github.com/repos/{REPO}/{path}", self.public)
 
     def private_get(self, path):
-        return self.request(f"https://api.github.com/repos/{PRIVATE}/{path}", self.private)
+        # GitHub's repository metadata endpoint is /repos/owner/repo (no trailing slash).
+        suffix = f"/{path}" if path else ""
+        return self.request(f"https://api.github.com/repos/{PRIVATE}{suffix}", self.private)
 
     def private_post(self, path, body):
         return self.request(f"https://api.github.com/repos/{PRIVATE}/{path}", self.private, data=body)

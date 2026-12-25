@@ -163,3 +163,16 @@ def test_night_followup_contract(monkeypatch):
         reject(lambda:Archive(meta,1).archive_bytes('example',['p.json'],True),'download unavailable')
     finally:m.tempfile.TemporaryDirectory=old_temp;m.Path=old_path
     assert N == 91
+
+
+def test_private_repository_metadata_url_has_no_trailing_slash(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'scripts'))
+    import cdb_night_followup as m
+    calls = []
+    gateway = m.Gateway('fake-public', 'fake-private', 'fake-worker',
+                        'https://synthetic.invalid/api/v1/internal/api-budget/reserve')
+    monkeypatch.setattr(gateway, 'request', lambda url, token, **kw: calls.append((url, token)) or {})
+    gateway.private_get('')
+    gateway.private_get('git/ref/heads/main')
+    assert calls == [('https://api.github.com/repos/BackstageTalks/tbt-data', 'fake-private'),
+                     ('https://api.github.com/repos/BackstageTalks/tbt-data/git/ref/heads/main', 'fake-private')]
