@@ -14,13 +14,13 @@ import shutil
 import pandas as pd
 
 from _bootstrap import ROOT  # noqa: F401
-from tbt.data.history_snapshot import list_partition_years, load_snapshot, manifest_path, partition_path, update_year_manifest
-from tbt.utils import agreed_setting, normalize_surface, surface_setting
+from tbt.data.history_snapshot import list_partition_years, load_manifest, load_snapshot, manifest_path, partition_path, update_year_manifest
+from tbt.utils import event_hall_witnesses, normalize_surface, surface_setting
 
 RAW = "Red clay indoor"
 OLD = "indoor_hard"
 NEW = "clay"
-GUARDS = ("match_id", "scheduled_at", "tournament_id", "player1_id", "player2_id", "surface", "indoor", "ground_type")
+GUARDS = ("match_id", "tour", "scheduled_at", "tournament_id", "player1_id", "player2_id", "surface", "indoor", "ground_type")
 
 
 def _text(value) -> str:
@@ -38,27 +38,71 @@ def _refusal(item) -> str | None:
     if item["indoor"] != "True":
         return "indoor_flag_differs"
     event = item["_context"]
-    environment = event.get("_tbt_environment") or {}
+    environment = event.get("_tbt_environment") if isinstance(event.get("_tbt_environment"), dict) else {}
+    witnesses = [w for scope in (event, environment) for w in event_hall_witnesses(scope)]
     court = environment.get("court") if isinstance(environment.get("court"), dict) else {}
-    texts = [text for text in (event.get("groundType"), event.get("surface"), court.get("surface")) if isinstance(text, str) and text]
-    if any(normalize_surface(text) not in (NEW, "unknown") for text in texts):
+    witnesses += [value for value in (court.get("setting"), court.get("surface")) if value is not None]
+    if any(normalize_surface(text) not in (NEW, "unknown") and _material(text) for text in witnesses if isinstance(text, str)):
         return "other_material"
-    settings = [environment.get("indoor"), court.get("setting"), event.get("indoor"), *texts]
-    if agreed_setting(True, *settings) is not True or any(surface_setting(value) is False for value in settings):
+    if any(surface_setting(value) is False for value in witnesses):
         return "other_setting"
     return None
 
 
-def plan(directory) -> tuple[list[dict], dict]:
+def _material(text) -> bool:
+    return any(word in text.lower() for word in ("hard", "grass", "carpet", "acrylic"))
+
+
+def load_editions(path) -> dict:
+    """Editions a person checked against an official page: {(tour, tournament_id): (first, last)}.
+
+    The stored label alone proves nothing: `match_facts` copies the tournament's current surface into old matches
+    when the event has none. Linz 2025 was indoor hard and carries the clay label of 2026.
+    """
+    found = {}
+    for row in json.loads(Path(path).read_text()):
+        key = str(row["tour"]).lower(), str(row["tournament_id"])
+        first, last = (pd.Timestamp(row[name], tz="UTC") for name in ("first_day", "last_day"))
+        if key in found or not str(row.get("evidence") or "").startswith("https://") or row.get("surface") != "clay indoor":
+            raise SystemExit("Edition list needs unique, evidenced indoor clay editions")
+        if not pd.Timedelta(0) <= last - first <= pd.Timedelta(days=14):
+            raise SystemExit("An edition covers at most 15 days")
+        found[key] = first, last + pd.Timedelta(days=1)
+    return found
+
+
+def _confirmed(item, editions) -> bool:
+    window = editions.get((item["tour"].lower(), item["tournament_id"]))
+    return bool(window) and window[0] <= pd.Timestamp(item["scheduled_at"]) < window[1]
+
+
+def check_input(directory) -> str:
+    """Every partition must match the manifest, and a match ID may exist only once in the whole history."""
+    years = load_manifest(directory).get("years") or {}
+    on_disk = list_partition_years(directory)
+    if sorted(int(y) for y in years) != on_disk:
+        raise SystemExit("Partitions and manifest differ")
+    ids = []
+    for year in on_disk:
+        path = partition_path(directory, year)
+        if hashlib.sha256(path.read_bytes()).hexdigest() != years[str(year)].get("sha256"):
+            raise SystemExit(f"Partition {year} does not match the manifest")
+        ids.append(pd.read_parquet(path, columns=["match_id"])["match_id"].astype(str))
+    if pd.concat(ids).duplicated().any():
+        raise SystemExit("A match ID exists more than once in the history")
+    return hashlib.sha256(json.dumps({y: years[y]["sha256"] for y in sorted(years)}, sort_keys=True).encode()).hexdigest()
+
+
+def plan(directory, editions) -> tuple[list[dict], dict]:
     rows, counts = [], {}
     for year in list_partition_years(directory):
         frame = pd.read_parquet(partition_path(directory, year), columns=[k for k in GUARDS if k != "ground_type"] + ["provider_context_json"])
-        if frame["match_id"].astype(str).duplicated().any():
-            raise SystemExit(f"Duplicate match identity in {year}")
         named = frame[frame["surface"].eq(OLD) & frame["provider_context_json"].fillna("").str.contains(RAW, regex=False)]
         for row in named.itertuples(index=False):
             item = _row(row)
             reason = "raw_label_differs" if item["ground_type"] != RAW else _refusal(item)
+            if reason is None and not _confirmed(item, editions):
+                reason = "edition_unconfirmed"
             counts[reason or "planned"] = counts.get(reason or "planned", 0) + 1
             if reason is None:
                 item.pop("_context")
@@ -71,8 +115,9 @@ def digest(rows) -> str:
 
 
 def apply(directory, rows) -> list[int]:
-    """Change only `surface`, and only in rows that still hold every guarded value of the plan."""
-    years = sorted({row["utc_year"] for row in rows})
+    """Change only `surface`. Every row of every year is validated before the first partition is replaced."""
+    years, ready = sorted({row["utc_year"] for row in rows}), []
+    check_input(directory)
     for year in years:
         batch = {row["match_id"]: row for row in rows if row["utc_year"] == year}
         path = partition_path(directory, year)
@@ -90,15 +135,21 @@ def apply(directory, rows) -> list[int]:
         pd.testing.assert_frame_equal(after.drop(columns="surface"), before.drop(columns="surface"), check_dtype=True)
         if set(ids[after["surface"].ne(before["surface"]) & ~(after["surface"].isna() & before["surface"].isna())]) != set(batch):
             raise ValueError("Unplanned surface change")
-        temporary = path.with_name(path.name + ".surface.tmp")
-        try:
+        ready.append((year, path, after))
+    staged = []
+    try:
+        for year, path, after in ready:
+            temporary = path.with_name(path.name + ".surface.tmp")
+            staged.append((year, path, temporary, len(after)))
             after.to_parquet(temporary, engine="pyarrow", compression="zstd", index=False)
             if len(load_snapshot(temporary)) != len(after):
                 raise ValueError("Candidate partition unreadable")
-            meta = {"sha256": hashlib.sha256(temporary.read_bytes()).hexdigest(), "bytes": temporary.stat().st_size, "rows": len(after)}
+        for year, path, temporary, count in staged:
+            meta = {"sha256": hashlib.sha256(temporary.read_bytes()).hexdigest(), "bytes": temporary.stat().st_size, "rows": count}
             temporary.replace(path)
             update_year_manifest(directory, year, meta)
-        finally:
+    finally:
+        for _, _, temporary, _ in staged:
             temporary.unlink(missing_ok=True)
     return years
 
@@ -106,12 +157,15 @@ def apply(directory, rows) -> list[int]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--editions", type=Path, required=True, help="private JSON of officially confirmed editions")
     parser.add_argument("--rehearse", type=Path, help="empty directory for a changed copy")
     parser.add_argument("--private-out", type=Path, help="full plan with match IDs; keep it out of public logs")
     args = parser.parse_args()
-    rows, counts = plan(args.directory)
+    pinned = check_input(args.directory)
+    editions = load_editions(args.editions)
+    rows, counts = plan(args.directory, editions)
     by_year = {str(y): sum(r["utc_year"] == y for r in rows) for y in sorted({r["utc_year"] for r in rows})}
-    print(json.dumps({"mode": "read_only", "planned": len(rows), "by_year": by_year, "counts": counts, "plan_sha256": digest(rows)}))
+    print(json.dumps({"mode": "read_only", "planned": len(rows), "by_year": by_year, "counts": counts, "plan_sha256": digest(rows), "input_sha256": pinned}))
     if args.private_out:
         args.private_out.write_text(json.dumps(rows, indent=1))
     if args.rehearse:
@@ -121,7 +175,7 @@ def main() -> None:
         for source in [manifest_path(args.directory), *(partition_path(args.directory, y) for y in list_partition_years(args.directory))]:
             shutil.copy2(source, args.rehearse / source.name)
         apply(args.rehearse, rows)
-        again, _ = plan(args.rehearse)
+        again, _ = plan(args.rehearse, editions)
         print(json.dumps({"mode": "rehearsal_copy", "changed": len(rows), "left_after": len(again)}))
 
 
