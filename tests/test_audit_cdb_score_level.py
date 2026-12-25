@@ -370,3 +370,79 @@ def test_parser_aggregate_must_agree_with_oriented_root_periods(pair):
     with patch.object(oracle,"parse_event_score",side_effect=incompatible):
         result=propose(row,event)
     assert result["score_only"]["reason"]=="native_period_aggregate_conflict"
+
+
+@pytest.mark.parametrize("aliases", [
+    {"best_of":5}, {"setsToPlay":5}, {"sets_to_play":5},
+    {"best_of":"BAD"}, {"setsToPlay":True}, {"sets_to_play":3.5},
+    {"best_of":"3e0"}, {"bestOf":None}, {"bestOf":""},
+])
+def test_native_format_aliases_must_be_explicit_valid_and_unanimous(pair,aliases):
+    row,event=pair
+    event.update(aliases)
+    result=propose(row,event)
+    assert result["score_only"]["status"]=="blocked"
+    assert result["level"]["status"]=="blocked"
+
+
+@pytest.mark.parametrize("aliases", [
+    {"best_of":"3","setsToPlay":3.0,"sets_to_play":"3.0"},
+    {"bestOf":None,"sets_to_play":3},
+    {"bestOf":None,"best_of":3,"setsToPlay":None},
+])
+def test_missing_or_unanimous_native_format_aliases_are_allowed(pair,aliases):
+    row,event=pair
+    event.update(aliases)
+    result=propose(row,event)
+    assert result["score_only"]["status"]=="proposal"
+    assert result["level"]["status"]=="proposal"
+
+
+@pytest.mark.parametrize("side,key,value", [
+    ("homeScore","display",0), ("homeScore","norm",1),
+    ("awayScore","display",2), ("awayScore","norm",1),
+    ("homeScore","display","BAD"), ("awayScore","norm",False),
+    ("homeScore","current",True), ("homeScore","norm",2.5),
+    ("awayScore","display","0e0"),
+])
+def test_all_native_summary_aliases_must_match_root_set_wins(pair,side,key,value):
+    row,event=pair
+    event[side][key]=value
+    result=propose(row,event)
+    assert result["score_only"]["status"]=="blocked"
+    assert result["level"]["status"]=="blocked"
+
+
+def test_consistent_score_summary_aliases_and_away_orientation(pair):
+    row,event=pair
+    event["homeScore"].update(display="2",norm=2.0)
+    event["awayScore"].update(display="0",norm=0)
+    assert propose(row,event)["score_only"]["status"]=="proposal"
+    event["homeTeam"],event["awayTeam"]=event["awayTeam"],event["homeTeam"]
+    event["homeScore"],event["awayScore"]=event["awayScore"],event["homeScore"]
+    event["winnerCode"]=2
+    assert propose(row,event)["score_only"]["status"]=="proposal"
+    event["awayScore"]["norm"]=0
+    assert propose(row,event)["score_only"]["status"]=="blocked"
+
+
+def test_absent_native_summary_is_not_a_contradictory_witness(pair):
+    row,event=pair
+    event["homeScore"].pop("current")
+    event["awayScore"].pop("current")
+    assert propose(row,event)["score_only"]["status"]=="proposal"
+
+
+@pytest.mark.parametrize("marker", [
+    {"best_of":5}, {"sets_to_play":"BAD"},
+    {"_tbt_match_format":{"status":"conflict","provider_best_of":3,"score_best_of":5}},
+    {"_tbt_match_format":{"source":"provider_payload","best_of":5}},
+    {"_tbt_score":{"best_of_source":"provider_payload","best_of":"BAD"}},
+    {"_tbt_match_format":[]}, {"_tbt_score":False},
+])
+def test_explicit_canonical_format_witness_conflict_remains_on_hold(pair,marker):
+    row,event=pair
+    row["provider_payload"].update(marker)
+    result=propose(row,event)
+    assert result["score_only"]["status"]=="blocked"
+    assert result["level"]["status"]=="blocked"

@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 from urllib.parse import urlsplit
 import re
@@ -131,6 +132,54 @@ def _number(value):
     return type(value) in (float, int) and 0 <= value <= 10000 and int(value) == value
 
 
+FORMAT_ALIASES = ("bestOf", "best_of", "setsToPlay", "sets_to_play")
+SUMMARY_ALIASES = ("current", "display", "norm")
+
+
+def _strict_count(value):
+    """Explicit native integer witness; not booleans, coercions or guesses."""
+    if type(value) is int:
+        return value if value >= 0 else None
+    if type(value) is float:
+        return int(value) if math.isfinite(value) and value >= 0 and value.is_integer() else None
+    if isinstance(value, str):
+        token = value.strip()
+        if 0 < len(token) <= 64 and re.fullmatch(r"[0-9]+(?:[.]0+)?", token):
+            return int(token.split(".", 1)[0])
+    return None
+
+
+def _unanimous_count(values, expected, *, require=False):
+    explicit = [v for v in values if v not in (None, "")]
+    return (bool(explicit) or not require) and all(_strict_count(v) == expected for v in explicit)
+
+
+def _format_matches(row, event, best):
+    # These are precisely the explicit fields recognized by
+    # match_format.explicit_best_of_from_event. Its normalizer selects the
+    # first valid value; this correction oracle must admit only unanimity.
+    if not _unanimous_count((event.get(key) for key in FORMAT_ALIASES), best, require=True):
+        return False
+    if explicit_best_of_from_event(event) != best:
+        return False
+    # Also refuse contradictory explicit canonical/compact format witnesses.
+    # A missing optional marker is not a contrary witness.
+    ctx = row.get("provider_payload") or {}
+    marker = ctx.get("_tbt_match_format")
+    score = ctx.get("_tbt_score")
+    if marker not in (None, "") and not isinstance(marker, dict):
+        return False
+    if score not in (None, "") and not isinstance(score, dict):
+        return False
+    marker, score = marker or {}, score or {}
+    if marker.get("status") == "conflict":
+        return False
+    stored = [scope.get(key) for scope in (row, ctx) for key in FORMAT_ALIASES]
+    stored.extend(marker.get(key) for key in ("best_of", "provider_best_of", "score_best_of"))
+    stored.append(score.get("best_of"))
+    return _unanimous_count(stored, best)
+
+
 def _score(row, event):
     # parse_event_score accepts wrappers, but this oracle admits only one
     # already-validated native root. Never mix root periods with another
@@ -138,7 +187,7 @@ def _score(row, event):
     if "event" in event:
         return _blocked("nested_native_event_unsupported")
     best = row.get("best_of")
-    if type(best) is not int or best not in (3, 5) or explicit_best_of_from_event(event) != best:
+    if type(best) is not int or best not in (3, 5) or not _format_matches(row, event, best):
         return _blocked("explicit_format_unverified")
     p1_home = _id(event["homeTeam"]["id"]) == _id(row["player1_id"])
     blocks = (event.get("homeScore") or {}, event.get("awayScore") or {})
@@ -166,6 +215,12 @@ def _score(row, event):
         wins[int(b > a)] += 1
     if max(wins) != need or (wins[0] > wins[1]) != (_id(row["winner_id"]) == _id(row["player1_id"])):
         return _blocked("score_winner_mismatch")
+    # The score normalizer checks only the first valid summary alias;
+    # all explicitly present aliases must agree with the same root periods.
+    home_wins, away_wins = wins if p1_home else wins[::-1]
+    for block, count in zip(blocks, (home_wins, away_wins)):
+        if not _unanimous_count((block.get(key) for key in SUMMARY_ALIASES), count):
+            return _blocked("conflicting_native_score_summary")
     # Independent arithmetic over the same validated oriented periods must
     # agree with every core aggregate returned by the parser.
     game_counts = [sum(pair[side] for pair in periods) for side in (0, 1)]
