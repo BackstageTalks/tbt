@@ -1,0 +1,1 @@
+{"name":"blinq-synthetic-lighthouse","version":"1.0.0","private":true,"type":"module","devDependencies":{"lighthouse":"13.0.0"},"engines":{"node":">=22.19"}}
