@@ -12160,20 +12160,16 @@ body#blinqPremium.blinq-admin details[open]>summary.admin-banner-device-heading:
 body#blinqPremium .boot-splash>.boot-logo{
   --boot-hit:1250px;grid-area:1/1;display:block;width:min(340px,76vw);height:auto;overflow:visible;pointer-events:none;
 }
-@media(max-width:760px){body#blinqPremium .boot-splash>.boot-logo{--boot-hit:985px}}
-body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{
-  content:""!important;display:block!important;position:absolute!important;inset:0!important;z-index:0!important;
-  background:#031314!important;opacity:0;pointer-events:none!important;animation:none!important;
-}
-body#blinqPremium .boot-splash>.boot-logo{position:relative;z-index:1}
-@keyframes blinqBootBackdrop{from{opacity:1}to{opacity:0}}
+@media(max-width:760px){body#blinqPremium .boot-splash>.boot-logo{--boot-hit:1050px;width:min(235px,76vw)}}
+/* One plain colour everywhere: Android and iPhone show the same one before the page opens. */
+body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis{background:#031314!important}
+body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{display:none!important;animation:none!important}
 .boot-logo .boot-ball-x{transform:translateX(372px)}
 .boot-logo .boot-ball-y{transform:translateY(84px)}
 .boot-logo .boot-racket{transform-box:view-box;transform-origin:862px 405px}
 .boot-logo .boot-wave{transform:translate(var(--boot-hit),99px)}
 .boot-logo .boot-wave ellipse{opacity:0}
 @media (prefers-reduced-motion:no-preference){
-  body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{animation:blinqBootBackdrop .6s ease-out both!important}
   .boot-logo .boot-ball-x{animation:blinqBallX 7s linear infinite}
   .boot-logo .boot-ball-y{animation:blinqBallY 7s linear infinite}
   .boot-logo .boot-ball-spin{animation:blinqBallSpin 7s linear infinite}
@@ -12181,14 +12177,11 @@ body#blinqPremium .boot-splash>.boot-logo{position:relative;z-index:1}
   .boot-logo .boot-wave ellipse{animation:blinqWave 7s ease-out infinite}
   .boot-logo .boot-wave ellipse+ellipse{animation-name:blinqWaveLate}
 }
-/* The installed phone app continues Android's own startup screen without a visible seam: the same
-   size (235 px), place and plain colour. Chrome lays the first frames out 56 px shorter, as if a
-   toolbar were shown, so a centred logo would jump down. 50lvh is the centre of the full height
-   from the first frame; 3.5 px is half the difference between the navigation and the status bar. */
+/* The installed phone app continues the system's own startup screen without a visible seam. Chrome lays the first
+   frames out 56 px shorter, as if a toolbar were shown, so a centred logo would jump down: boot-start.js gives the
+   centre of the final height; 3.5 px is half the difference between the navigation and the status bar. */
 @media(max-width:760px) and (display-mode:standalone){
-  body#blinqPremium .boot-splash>.boot-logo{--boot-hit:1050px;grid-area:auto;place-self:start;position:absolute;left:50%;top:50vh;top:var(--boot-center,50lvh);width:235px;translate:-50% calc(-50% + 3.5px)}
-  body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis{background:#031314!important}
-  body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{display:none!important;animation:none!important}
+  body#blinqPremium .boot-splash>.boot-logo{grid-area:auto;place-self:start;position:absolute;left:50%;top:50vh;top:var(--boot-center,50lvh);translate:-50% calc(-50% + 3.5px)}
 }
 @keyframes blinqBallX{
   0%{transform:translateX(calc(var(--boot-hit) + 480px))}
