@@ -119,6 +119,9 @@ def check_panel(page, width):
     dialog(False)
     page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['tt', 'info'])])
     assert 'tt' in shown() and 'info' not in shown() and 'live' not in shown(), shown()
+    for status in ('trial', 'expired'):
+        page.evaluate(ACCOUNT, ['elite', status, None])
+        assert 'tt' not in shown() and 'hb' not in shown(), (status, shown())
     # Zobrazenie comes first: without access there is no icon and no setting for it; access gives both back,
     # with the member's own choice untouched.
     page.evaluate("()=>{delete countTest.state.ui.dashboard.mobile_panel}")
@@ -189,6 +192,9 @@ def check_admin(browser, width):
     cell('elite', 'show', 'live').uncheck()
     cell('elite', 'lock', 'live').check()
     cell('elite', 'left', 'tt').click()
+    assert page.evaluate("document.activeElement.dataset.adminPanel+document.activeElement.dataset.adminPanelId") == 'lefttt'
+    for box in page.locator('[data-admin-panel-item] .admin-panel-move button').evaluate_all('n=>n.map(x=>{const r=x.getBoundingClientRect();return [r.width,r.height]})'):
+        assert min(box) >= 44, box
     assert cell('elite', 'left', 'tennis').is_disabled() and cell('elite', 'right', 'compare').is_disabled()
     assert page.evaluate("countTest.state.ui.dashboard.mobile_panel") == {
         'elite': {'order': ['tennis', 'live', 'tt', 'upgrade', 'hb', 'info'] + REST, 'hidden': ['live'], 'locked': ['live']}}

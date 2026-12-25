@@ -6501,6 +6501,9 @@
       [rule.order[from],rule.order[to]]=[rule.order[to],rule.order[from]];
     }else{const key=kind==='show'?'hidden':'locked',add=kind==='show'?!node.checked:node.checked;rule[key]=[...rule[key].filter(x=>x!==id),...(add?[id]:[])];}
     all[plan]={order:rule.order,hidden:rule.hidden,locked:rule.locked};applyPanel();rerenderAdmin();showStatus(`Horný panel · ${adminTierLabel(plan)} pripravené. Klikni Publikovať.`);
+    // The list was drawn again: stay on the same control, or on the opposite arrow at either end.
+    const at=k=>document.querySelector(`[data-admin-panel="${k}"][data-admin-panel-id="${id}"]:not(:disabled)`);
+    (at(kind)||at(kind==='left'?'right':'left'))?.focus({preventScroll:true});
   }
   function renderAdminTT(){
     const levels=membershipHierarchy,below=levels.filter(plan=>!ttPageOpen(plan)),rows=ttCards().map(id=>{
@@ -10886,7 +10889,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   // Zobrazenie (Live: INFO & LIVE) decides first: without access the level has no such icon in the header.
   function panelNoAccess(plan=accountPlan()){
-    const open={live:()=>membershipAtLeast(plan,notificationAudienceConfig().live_min_level),tt:()=>ttPageOpen(plan),hb:()=>hbPageOpen(plan),
+    // TT and handball are served to active members only, never to an expired or trial account.
+    const member=membershipHierarchy.includes(plan)&&(state.previewPlan||plan!==accountPlan()||String(state.feed?.account?.status||'').toLowerCase()!=='trial');
+    const open={live:()=>membershipAtLeast(plan,notificationAudienceConfig().live_min_level),tt:()=>member&&ttPageOpen(plan),hb:()=>member&&hbPageOpen(plan),
       results:()=>resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan)};
     return Object.keys(open).filter(id=>plan!=='admin'&&!open[id]());
   }
@@ -12134,6 +12139,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(delay)accessHintTimer=setTimeout(run,delay);else run();
   }
   function positionAccessHint(target){
+    // The logo menu may open a header link that has no icon in the strip; the hint then belongs to the logo.
+    if(target&&!target.getClientRects().length)target=document.querySelector('.header-top>.brand')||target;
     const hint=$('accessHint');if(!hint||hint.hidden||!target)return;
     const mobile=window.matchMedia('(max-width:720px)').matches;
     hint.classList.toggle('is-mobile',mobile);
