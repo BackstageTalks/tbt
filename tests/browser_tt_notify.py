@@ -39,7 +39,7 @@ def panel_route(route):
     """The shared fixture plus the one function the account response calls."""
     if urlparse(route.request.url).path != '/app.js':
         return route_request(route)
-    hook = '  window.countPanel={panelHydrateAccount,paintTTLock};\n  boot();'
+    hook = '  window.countPanel={panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute};\n  boot();'
     real = route.fulfill
 
     class Hooked:
@@ -240,6 +240,58 @@ def check_admin(browser, width):
     print('PASS admin', width)
 
 
+def check_teaser(browser, width):
+    """Zobraziť + Zamknúť without access: every such icon has a real padlock, offers the upgrade and opens nothing."""
+    page = browser.new_page(viewport=dict(width=width, height=900))
+    page.route("**/*", panel_route)
+    page.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
+    page.evaluate(MOCK)
+    page.evaluate(SCENARIO, 'rookie')
+    nodes = dict(live='#insightShortcut', tt='#ttNavLink', hb='#hbNavLink', results='.reference-navigation [data-route=results]',
+                 compare='.reference-navigation [data-route=compare]')
+    page.evaluate("""([order,locked])=>{const u=countTest.state.ui,d=u.dashboard;u.notifications={enabled:true,live_min_level:'legend'};
+      d.tt_hub={...d.tt_hub,access:{rookie:false}};d.handball_hub={...d.handball_hub,enabled:true,access:{rookie:false}};
+      d.comparator={...d.comparator,plans:{rookie:false,pro:true}};u.elements.SIDEBAR_RESULTS.access.rookie='locked';
+      const rule={order,hidden:[],locked};d.mobile_panel={rookie:rule,expired:rule};
+      window.repaint=()=>{const p=countPanel;p.renderInsightBell();p.paintHB();p.paintTTLock();p.setRoute('predictions');countTest.refreshTopPlanCta();};}""",
+                  [ALL, ['upgrade', *nodes]])
+
+    def teaser(icon, css):
+        node = page.locator(css)
+        assert node.is_visible(), (width, icon)
+        node.evaluate("n=>n.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'})")
+        page.wait_for_timeout(60)
+        size = node.evaluate("n=>[...n.querySelectorAll('.comparator-access-lock,.live-access-lock')].map(x=>x.getBoundingClientRect()).map(r=>[r.width,r.height])")
+        assert len(size) == 1 and min(size[0]) >= 11, (width, icon, size)
+        page.evaluate("document.querySelector('#accessHint').hidden=true")
+        url = page.url
+        node.click(force=True)
+        assert page.locator('#accessHint').is_visible() and page.url == url, (width, icon, page.url)
+
+    page.evaluate(ACCOUNT, ['rookie', 'active', None])
+    page.evaluate("()=>{delete countTest.state.feed.entitlements;repaint();}")
+    for icon, css in nodes.items():
+        teaser(icon, css)
+    if os.getenv('BLINQ_SHOTS'):
+        page.evaluate("document.querySelector('#accessHint').hidden=true")
+        page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/teaser-{width}.png", clip=dict(x=0, y=0, width=width, height=72))
+    # The published setting allows Results but the server does not yet: that is no reason to offer an upgrade.
+    page.evaluate("()=>{countTest.state.ui.elements.SIDEBAR_RESULTS.access.rookie='active';countTest.state.feed.entitlements={results:false};repaint();}")
+    assert not page.locator(nodes['results']).is_visible()
+    # Expired and trial accounts get the upgrade even where Bronze has access; the endpoints serve them nothing.
+    page.evaluate("()=>{const d=countTest.state.ui.dashboard;d.tt_hub.access={};d.handball_hub.access={};}")
+    for status in ('expired', 'trial'):
+        page.evaluate(ACCOUNT, ['rookie', status, None])
+        page.evaluate("repaint()")
+        teaser('tt ' + status, nodes['tt'])
+        teaser('hb ' + status, nodes['hb'])
+    page.evaluate(ACCOUNT, ['rookie', 'active', None])
+    page.evaluate("repaint()")
+    assert page.locator(nodes['tt']).is_visible() and page.locator('#ttNavLink .comparator-access-lock').is_hidden()
+    page.close()
+    print('PASS teaser', width)
+
+
 def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, executable_path=browser_path())
@@ -301,6 +353,8 @@ def main():
             print('PASS', width)
             check_admin(browser, width)
         check_admin(browser, 320)
+        for width in (320, 390, 1440):
+            check_teaser(browser, width)
 
 
 if __name__ == '__main__':

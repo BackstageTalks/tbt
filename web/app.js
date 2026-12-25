@@ -10786,8 +10786,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     paintTTLock();
   }
   // Without access the icon has the same padlock and "available from" hint as the Comparator.
+  // TT and handball are served to active members only. An expired or trial account gets the upgrade, not an empty page.
+  function sportMember(){
+    const account=state.feed?.account;
+    return !account||isAdminAccount()||['active','lifetime'].includes(String(account.status||'').toLowerCase());
+  }
   function paintTTLock(){
-    const locked=!ttPageOpen(),plan=locked?ttPageUnlockPlan():'',name=lcopy('Table tennis','Stolný tenis','Stolní tenis');
+    const locked=!ttPageOpen()||!sportMember(),plan=locked?ttPageUnlockPlan():'',name=lcopy('Table tennis','Stolný tenis','Stolní tenis');
     [$('ttNavLink'),$('ttNotifyButton')].forEach(node=>{
       if(!node)return;
       const was=node.classList.contains('is-tt-locked');node.classList.toggle('is-tt-locked',locked);
@@ -10831,7 +10836,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function hbMarkSeen(){if(hbCache)ttStore(HB_SEEN_KEY,JSON.stringify(hbNews()));paintHB();}
   function paintHB(){
-    const on=hbOn(),n=on?hbUnseen().length:0,name=hbName(),locked=on&&!hbPageOpen(),plan=locked?hbHigherPlan(hbPageOpen):'';
+    const on=hbOn(),n=on?hbUnseen().length:0,name=hbName(),locked=on&&(!hbPageOpen()||!sportMember()),plan=locked?hbHigherPlan(hbPageOpen):'';
     document.querySelectorAll('[data-hb-count]').forEach(badge=>{badge.hidden=!n;badge.textContent=n>9?'9+':String(n);});
     [$('hbNavLink'),$('hbNotifyButton')].forEach(node=>{
       if(!node)return;
@@ -10843,7 +10848,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function openHB(event){
     event?.preventDefault();event?.stopPropagation();
-    if(!hbPageOpen()){
+    if(!hbPageOpen()||!sportMember()){
       const plan=hbHigherPlan(hbPageOpen);
       if(plan)showAccessHint(event?.currentTarget||$('hbNavLink'),plan,hbName(),true);
       else showStatus(lcopy('Handball is not available right now.','Hádzaná teraz nie je dostupná.','Házená teď není dostupná.'));
@@ -10863,7 +10868,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function refreshSport(sport){if(sport==='tt'){ttUntil=0;loadTT();}else{hbUntil=0;loadHB();}}
   function openTT(event){
     event?.preventDefault();event?.stopPropagation();
-    if(!ttPageOpen()){
+    if(!ttPageOpen()||!sportMember()){
       const plan=ttPageUnlockPlan();
       if(plan)showAccessHint(event?.currentTarget||$('ttNavLink'),plan,'TT',true);
       else showStatus(lcopy('Table tennis is not available right now.','Stolný tenis teraz nie je dostupný.','Stolní tenis teď není dostupný.'));
@@ -10892,7 +10897,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   // Zobrazenie (Live: INFO & LIVE) decides first: without access the level has no such icon in the header.
   function panelNoAccess(plan=accountPlan()){
     // TT and handball are served to active members only, never to an expired or trial account.
-    const member=membershipHierarchy.includes(plan)&&(state.previewPlan||plan!==accountPlan()||String(state.feed?.account?.status||'').toLowerCase()!=='trial');
+    const member=membershipHierarchy.includes(plan)&&(state.previewPlan||plan!==accountPlan()||sportMember());
     const open={live:()=>membershipAtLeast(plan,notificationAudienceConfig().live_min_level),tt:()=>member&&ttPageOpen(plan),hb:()=>member&&hbPageOpen(plan),
       results:()=>resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan)};
     return Object.keys(open).filter(id=>plan!=='admin'&&!open[id]());
@@ -11090,7 +11095,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   let panelRailObserver=null,panelRailResize=null;
   function applyPanel(){
-    const pref=panelPreference(),rail=$('headerIconRail'),rule=panelRule(),off=[...pref.hidden,...(state.feed?.account?panelNoAccess().filter(id=>!panelTeaser(id,rule)):[])];
+    const pref=panelPreference(),rail=$('headerIconRail'),rule=panelRule(),off=[...pref.hidden,...(state.feed?.account?panelNoAccess().filter(id=>!panelTeaser(id,rule)||id==='results'&&resultsServerAccessMismatch()):[])];
     document.body.dataset.panelHide=off.join(' ');
     panelRule().order.forEach((id,i)=>document.body.style.setProperty('--panel-'+id,String(i+1)));
     if(!rail)return;
