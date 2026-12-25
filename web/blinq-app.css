@@ -12109,14 +12109,21 @@ body#blinqPremium .admin-panel-avatar{display:grid;place-items:center;width:28px
 body#blinqPremium .admin-panel-notes{display:grid;gap:5px;margin:0;padding:0;list-style:none;font-size:12px;line-height:1.45;color:#9db8ae}
 body#blinqPremium .admin-panel-notes strong{color:#e4fff6}
 @media(max-width:900px){body#blinqPremium .admin-panel-preview{grid-template-columns:minmax(0,1fr)}body#blinqPremium .admin-panel-phone{width:100%;max-width:390px}}
-body#blinqPremium .admin-panel-row{grid-template-columns:minmax(80px,.6fr) repeat(5,minmax(0,1fr));align-items:center}
-body#blinqPremium .admin-panel-item{display:grid;gap:8px;padding:8px;border:1px solid #1d4438;border-radius:10px}
-body#blinqPremium .admin-panel-item.is-off{opacity:.7}
-body#blinqPremium .admin-panel-move{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px;text-align:center}
-body#blinqPremium .admin-panel-move button{flex:0 0 32px;width:32px;height:32px;padding:0;border:1px solid #285244;border-radius:8px;background:#08241f;color:#e4fff6;cursor:pointer}
+body#blinqPremium .admin-panel-strip{display:flex;flex:1 1 0;min-width:0;gap:4px;overflow-x:auto;scrollbar-width:none;justify-content:safe center}
+body#blinqPremium .admin-panel-strip::-webkit-scrollbar{display:none}
+body#blinqPremium .admin-panel-strip>.admin-panel-icon{flex:0 0 42px}
+body#blinqPremium .admin-panel-list{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+body#blinqPremium .admin-panel-item{display:grid;grid-template-columns:40px minmax(0,1fr) auto auto;gap:4px 14px;align-items:center;padding:8px 12px;border:1px solid #1d4438;border-radius:12px}
+body#blinqPremium .admin-panel-item.is-off>:is(.admin-panel-icon,.admin-panel-name){opacity:.5}
+body#blinqPremium .admin-panel-name{display:grid;gap:2px;min-width:0}
+body#blinqPremium .admin-panel-name strong{color:#e4fff6;font-size:15px}
+body#blinqPremium .admin-panel-name small{color:#8fb0a4;font-size:12px;line-height:1.35}
+body#blinqPremium .admin-panel-name small.is-warn{color:#efc35a}
+body#blinqPremium .admin-panel-move{display:flex;gap:6px}
+body#blinqPremium .admin-panel-move button{width:44px;height:44px;padding:0;border:1px solid #285244;border-radius:10px;background:#08241f;color:#e4fff6;cursor:pointer}
 body#blinqPremium .admin-panel-move button:disabled{opacity:.3;cursor:default}
-@media(max-width:900px){body#blinqPremium .admin-panel-row{grid-template-columns:repeat(2,minmax(0,1fr))}body#blinqPremium .admin-panel-row .admin-tt-name{grid-column:1/-1}body#blinqPremium .admin-panel-move button{flex-basis:44px;width:44px;height:44px}}
-@media(max-width:560px){body#blinqPremium .admin-panel-row{grid-template-columns:minmax(0,1fr)}}
+body#blinqPremium .admin-panel-switches{display:flex;gap:18px}
+@media(max-width:700px){body#blinqPremium .admin-panel-item{grid-template-columns:40px minmax(0,1fr) auto}body#blinqPremium .admin-panel-switches{grid-column:2/-1}}
 body#blinqPremium #dailyHub .tt-results-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 auto;padding:0 14px;color:#52efb6;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
 body#blinqPremium #dailyHub .tt-results-link{display:flex;width:max-content}
 /* On desktop the link sits in the card row, so tennis, TT and handball keep the same heights. */

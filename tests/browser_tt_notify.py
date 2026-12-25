@@ -133,6 +133,10 @@ def check_panel(page, width):
     assert 'upgrade' not in shown(), shown()
 
 
+ALL = ['tennis', 'live', 'upgrade', 'tt', 'hb', 'info', 'projects', 'results', 'bracket', 'compare']
+REST = ALL[-4:]
+
+
 def check_admin(browser, width):
     page = browser.new_page(viewport=dict(width=width, height=950))
     page.route("**/*", route_request)
@@ -155,7 +159,10 @@ def check_admin(browser, width):
     for plan, expected in dict(expired=['upgrade', 'tt*'], rookie=['live*', 'upgrade', 'tt*', 'info'], pro=['live*', 'upgrade', 'tt', 'info'],
                                legend=['live', 'upgrade', 'tt', 'info'], goat=['live', 'tt', 'info']).items():
         level(plan)
-        assert icons() == expected, (plan, icons())
+        # Every level lists all ten icons; the ones after the quick icons follow the access rules too.
+        assert page.locator('[data-admin-panel-item]').evaluate_all("n=>n.map(x=>x.dataset.adminPanelItem)") == ALL, plan
+        assert icons()[0] == 'tennis' and icons()[1:-4] == expected, (plan, icons())
+        assert [x.strip('*') for x in icons()[-4:]] == REST, (plan, icons())
     page.evaluate("countTest.state.ui.dashboard.handball_hub.enabled=true")
     cell = lambda plan, kind, icon: page.locator(f'[data-admin-panel={kind}][data-admin-panel-id={icon}][data-admin-panel-plan={plan}]')
     for plan in ('expired', 'rookie'):
@@ -163,14 +170,21 @@ def check_admin(browser, width):
         for kind in ('show', 'lock'):
             assert cell(plan, kind, 'upgrade').is_disabled() and cell(plan, kind, 'upgrade').is_checked()
     level('elite')
-    assert icons() == ['live*', 'upgrade', 'tt', 'hb', 'info'], icons()
+    assert icons()[1:6] == ['live*', 'upgrade', 'tt', 'hb', 'info'], icons()
+    # Access is set in Zobrazenie (Live in INFO & LIVE) and always wins; the row says where.
+    note = lambda icon: page.locator(f'[data-admin-panel-item={icon}] small').inner_text()
+    assert note('live') == 'So zámkom: prístup zapni v INFO & LIVE' and note('tt') == 'Prístup zapnutý v Zobrazenie', (note('live'), note('tt'))
+    for on, mark in ((False, 'compare*'), (True, 'compare')):
+        page.evaluate("on=>{const d=countTest.state.ui.dashboard;d.comparator={...d.comparator,plans:{...d.comparator?.plans,elite:on}};}", on)
+        level('elite')
+        assert icons()[-1] == mark and note('compare') == ('Prístup zapnutý v Zobrazenie' if on else 'So zámkom: prístup zapni v Zobrazenie'), (on, icons())
     cell('elite', 'show', 'live').uncheck()
     cell('elite', 'lock', 'live').check()
     cell('elite', 'left', 'tt').click()
-    assert cell('elite', 'right', 'info').is_disabled()
+    assert cell('elite', 'left', 'tennis').is_disabled() and cell('elite', 'right', 'compare').is_disabled()
     assert page.evaluate("countTest.state.ui.dashboard.mobile_panel") == {
-        'elite': {'order': ['live', 'tt', 'upgrade', 'hb', 'info'], 'hidden': ['live'], 'locked': ['live']}}
-    assert icons() == ['tt', 'upgrade', 'hb', 'info'], icons()
+        'elite': {'order': ['tennis', 'live', 'tt', 'upgrade', 'hb', 'info'] + REST, 'hidden': ['live'], 'locked': ['live']}}
+    assert icons() == ['tennis', 'tt', 'upgrade', 'hb', 'info'] + REST, icons()
     if os.getenv('BLINQ_SHOTS'):
         page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/admin-elite-{width}.png", full_page=True)
     level('rookie')

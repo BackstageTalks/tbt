@@ -66,7 +66,7 @@ def check(browser, admin):
                 page.locator("[data-admin-panel=lock][data-admin-panel-id=live][data-admin-panel-plan=elite]").evaluate("n=>n.click()")
                 page.locator("[data-admin-panel=right][data-admin-panel-id=live][data-admin-panel-plan=elite]").evaluate("n=>n.click()")
                 rule = page.evaluate("splitTest.state.ui.dashboard.mobile_panel.elite")
-                assert rule == {"order": ["upgrade", "live", "tt", "hb", "info"], "hidden": [], "locked": ["live"]}, rule
+                assert rule == {"order": ["tennis", "upgrade", "live", "tt", "hb", "info", "projects", "results", "bracket", "compare"], "hidden": [], "locked": ["live"]}, rule
             if tab == "ttkpi":
                 page.locator("[data-admin-tt=kpi-metric][data-admin-tt-index='3']").evaluate(
                     "n=>{n.value='units';n.dispatchEvent(new Event('change',{bubbles:true}));}")
