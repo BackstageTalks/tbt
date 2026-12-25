@@ -22,7 +22,7 @@ def current_rss_mb():
 
 def main():
     destination = Path("/tmp/blinq-comparator-readonly-audit")
-    release = ReleaseStore("BackstageTalks/tbt-data", "tbt-predictions-v1", destination)
+    release = ReleaseStore("BackstageTalks/tbt-data", "tbt-predictions-v1", destination, require_existing=True)
     release.download(
         extra_names=("comparator.json.gz",),
         required_names=("comparator.json.gz",),

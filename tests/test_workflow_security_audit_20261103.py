@@ -121,7 +121,7 @@ def test_release_critical_data_cdb_model_actions_pinned():
                      "actions/upload-artifact": 18, "actions/download-artifact": 1},  # +1 intraday empty-offer receipt (#2538)
         "data-hourly-quota-gapfill.yml": {"actions/checkout": 1},
         "cdb-drive-inbox.yml": {"actions/checkout": 2, "actions/setup-python": 2},
-        "cdb-global-writer-validation.yml": {"actions/checkout": 2,
+        "cdb-global-writer-validation.yml": {"actions/checkout": 1,
                                             "actions/setup-python": 1},
         "model-factory-preflight.yml": {"actions/checkout": 1,
                                         "actions/setup-python": 1,
@@ -147,6 +147,25 @@ def test_release_critical_data_cdb_model_actions_pinned():
             assert blocks[0].count(
                 "uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
             ) == 1, step_id
+    # Private paired checkout is no longer an externally logging Action.
+    # Preserve the reviewed fixed-main read-only scope and process-local
+    # credentials while retaining the official SHA pin for app checkout.
+    lock = (WF / "cdb-global-writer-validation.yml").read_text(encoding="utf-8")
+    paired = lock.split("      - name: Checkout paired private data candidate\n", 1)[1].split("\n      - ", 1)[0]
+    assert lock.count("permission-contents: read") == 2
+    assert "uses: actions/checkout" not in paired
+    assert "python3 scripts/private_ci_guard.py cdb-lock-checkout" in paired
+    assert "GH_TOKEN: ${{ steps.research_token_2.outputs.token }}" in paired
+    assert "gh api --hostname github.com --method GET repos/BackstageTalks/tbt-data" in paired
+    assert '.private == true and .visibility == "private"' in paired
+    assert "git clone --quiet --depth=1 --single-branch --branch main --no-tags --no-recurse-submodules" in paired
+    assert "https://github.com/BackstageTalks/tbt-data.git private-data" in paired
+    assert "GIT_CONFIG_KEY_0=http.https://github.com/.extraheader" in paired
+    assert "GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false" in paired
+    assert "unset auth GH_TOKEN" in paired
+    assert "git -C private-data symbolic-ref --short HEAD" in paired
+    assert "git -C private-data rev-parse --verify refs/remotes/origin/main" in paired
+    assert "git -C private-data config --local --get-regexp" in paired
     shas = {
         "actions/checkout": "11bd71901bbe5b1630ceea73d27597364c9af683",
         "actions/setup-python": "a26af69be951a213d495a4c3e4e4022e16d87065",
