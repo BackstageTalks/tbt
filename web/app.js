@@ -6469,6 +6469,7 @@
     return order.map(id=>{
       const blocked=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
         :id==='upgrade'&&plan==='goat'?'najvyšší level nemá kam prejsť'
+        :id==='results'&&elements()?.SIDEBAR_RESULTS?.access?.[plan]==='hidden'?'Výsledky sú pre level skryté'
         :id==='hb'&&hbHub().enabled!==true?'zapni v Hádzaná karty':'';
       const where=place[id],shut=closed.includes(id),teaser=!blocked&&shut&&panelTeaser(id,{hidden,locked}),off=blocked||(shut&&!teaser?`bez prístupu, zapni v ${where}`:'');
       return {id,teaser,off:off||(hidden.includes(id)?'skryté v tomto nastavení':''),fixed:locked.includes(id),warn:Boolean(off)||teaser,

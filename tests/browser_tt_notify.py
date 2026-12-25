@@ -219,6 +219,12 @@ def check_admin(browser, width):
     cell('elite', 'lock', 'live').check()
     assert icons()[:2] == ['tennis', 'live'] and page.locator('[data-admin-panel-icon=live] .admin-panel-padlock').is_visible() and note('live').startswith('So zámkom, ponúka upgrade')
     cell('elite', 'show', 'live').uncheck()
+    # Results hidden for the level stay hidden in the header, so the preview shows no padlock either.
+    page.evaluate("()=>{const x=countTest.state.ui.elements.SIDEBAR_RESULTS.access;window.was=x.elite;x.elite='hidden';}")
+    cell('elite', 'lock', 'results').check()
+    assert 'results' not in icons() and note('results') == 'Nezobrazí sa: Výsledky sú pre level skryté', note('results')
+    page.evaluate("()=>{countTest.state.ui.elements.SIDEBAR_RESULTS.access.elite=window.was;}")
+    cell('elite', 'lock', 'results').uncheck()
     cell('elite', 'left', 'tt').click()
     assert page.evaluate("document.activeElement.dataset.adminPanel+document.activeElement.dataset.adminPanelId") == 'lefttt'
     for box in page.locator('[data-admin-panel-item] .admin-panel-move button').evaluate_all('n=>n.map(x=>{const r=x.getBoundingClientRect();return [r.width,r.height]})'):
