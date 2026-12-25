@@ -11,12 +11,15 @@ import json
 import re
 from pathlib import Path
 import shutil
+import tempfile
+from urllib.parse import urlsplit
 import unicodedata
 
 import pandas as pd
 
 from _bootstrap import ROOT  # noqa: F401
-from tbt.data.history_snapshot import list_partition_years, load_manifest, load_snapshot, manifest_path, partition_path, update_year_manifest
+from tbt.data.history_snapshot import (MANIFEST_SCHEMA_VERSION, SNAPSHOT_SCHEMA_VERSION, list_partition_years,
+                                       load_snapshot, manifest_path, partition_path, update_year_manifest)
 from tbt.utils import event_hall_witnesses, normalize_surface, surface_setting
 
 RAW = "Red clay indoor"
@@ -68,8 +71,119 @@ def _material(text) -> bool:
     return any(word in text.lower() for word in ("hard", "grass", "carpet", "acrylic"))
 
 
-def load_editions(path) -> dict:
-    """Editions a person checked against an official page: {(tour, tournament_id): (first, last)}.
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _json(raw):
+    return json.loads(raw, object_pairs_hook=_unique_pairs)
+
+
+def _native_id(value):
+    return str(value) if type(value) in (str, int) and str(value).isascii() and str(value).isdecimal() and int(value) > 0 else ""
+
+
+def _claims(*values):
+    ids = [_native_id(value) for value in values if value not in (None, "")]
+    return ids[0] if ids and all(i and i == ids[0] for i in ids) else ""
+
+
+def _round(value):
+    token = " ".join(re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).split())
+    aliases = {"final": "f", "semifinal": "sf", "semi final": "sf",
+               "quarterfinal": "qf", "quarter final": "qf",
+               **{f"round of {n}": f"r{n}" for n in (16, 32, 64, 128)}}
+    return aliases.get(token, token)
+
+
+def _native_only(value):
+    if isinstance(value, dict):
+        return all(not key.startswith("_tbt_") and _native_only(v) for key, v in value.items())
+    if isinstance(value, list):
+        return all(_native_only(v) for v in value)
+    return True
+
+
+def _native_receipt(receipt, raw, key):
+    """Parse only the original, existing TennisAPI category-calendar JSON shape.
+
+    This is the documented category_events route in tbt.providers.rapidapi;
+    neither a typed receipt nor a hash by itself proves the source's claims.
+    Unknown source hosts, shapes and categories HOLD. A trusted independent
+    archive index must attest the provenance of the pinned bytes separately.
+    """
+    if receipt.get("source_kind") != "tennisapi1_original_category_calendar":
+        raise SystemExit("Unsupported receipt source kind")
+    url = urlsplit(str(receipt.get("source_url") or ""))
+    stamp = pd.Timestamp(receipt["scheduled_at"]).tz_convert("UTC")
+    native_category = {"atp": 3, "wta": 6}.get(key[0])
+    path = f"/api/tennis/category/{native_category}/events/{stamp.day}/{stamp.month}/{stamp.year}"
+    if (native_category is None or url.scheme != "https" or url.netloc != "tennisapi1.p.rapidapi.com"
+            or url.path != path or url.query or url.fragment):
+        raise SystemExit("Native source URL is not the exact supported calendar route")
+    try:
+        payload = _json(raw)
+        if not isinstance(payload, dict) or not isinstance(payload.get("events"), list) or not _native_only(payload):
+            raise ValueError("non-native or merged source")
+        event_id = _native_id(receipt.get("native_event_id"))
+        events = [event for event in payload["events"] if isinstance(event, dict)
+                  and _claims(event.get("id"), event.get("eventId"), event.get("event_id")) == event_id]
+        if not event_id or len(events) != 1:
+            raise ValueError("missing or ambiguous native event")
+        event = events[0]
+        if not event.get("id") or not isinstance(event.get("tournament"), dict):
+            raise ValueError("missing native event/tournament")
+        tournament = event["tournament"]
+        if (_native_id(tournament.get("id")) != key[1]
+                or _native_id((tournament.get("category") or {}).get("id")) != str(native_category)
+                or not _native_id((event.get("season") or {}).get("id"))):
+            raise ValueError("native category or edition mismatch")
+        if type(event.get("startTimestamp")) is not int or pd.Timestamp(event["startTimestamp"], unit="s", tz="UTC") != stamp:
+            raise ValueError("native UTC start mismatch")
+        for field in ("scheduled_at", "scheduledAt", "startTime"):
+            if event.get(field) not in (None, ""):
+                v = event[field]
+                other = pd.Timestamp(v, unit="s", tz="UTC") if type(v) is int else pd.Timestamp(v)
+                if other.tz is None or other != stamp:
+                    raise ValueError("conflicting native schedule alias")
+        if not _round(receipt["round_name"]) or _round((event.get("roundInfo") or {}).get("name")) != _round(receipt["round_name"]):
+            raise ValueError("native round mismatch")
+        if (event.get("status") or {}).get("type") != "finished":
+            raise ValueError("native status not finished")
+        home, away = event["homeTeam"], event["awayTeam"]
+        h, a = _native_id(home.get("id")), _native_id(away.get("id"))
+        if (not h or not a or h == a or {h, a} != {receipt["player1_id"], receipt["player2_id"]}
+                or home.get("type") not in (1, "1") or away.get("type") not in (1, "1")
+                or type(event.get("winnerCode")) is not int or event["winnerCode"] not in (1, 2)):
+            raise ValueError("native singles identity mismatch")
+        w = h if event["winnerCode"] == 1 else a
+        if w != receipt["winner_id"]:
+            raise ValueError("native winner mismatch")
+        names = {h:home.get("name"), a:away.get("name")}
+        pair = (receipt["official_player1"], receipt["official_player2"])
+        if (not all(isinstance(n, str) and n.strip() for n in names.values())
+                or set(pair) != set(names.values()) or receipt["official_winner"] != names[w]):
+            raise ValueError("reported official names/winner differ from source bytes")
+        # Only the match's own raw groundType is sufficient. No current
+        # tournament fallback, reconstructed summary or conflicting raw witness.
+        surface = event.get("groundType")
+        if (not isinstance(surface, str) or normalize_surface(surface) != NEW
+                or surface_setting(surface) is not True or _material(surface)
+                or _refusal({"indoor": "True", "_context": event})
+                or receipt["official_surface"] != surface):
+            raise ValueError("source bytes do not prove own indoor clay surface")
+        return {"event_id": event_id, "season_id": _native_id(event["season"]["id"])}
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+        raise SystemExit("Native receipt semantic proof failed: " + str(exc)) from exc
+
+
+def load_editions(path, expected_sha256) -> dict:
+    """Independently pinned edition manifest with parsed native own-match receipts.
 
     The stored label alone proves nothing: `match_facts` copies the tournament's current surface into old matches
     when the event has none. Linz 2025 was indoor hard and carries the clay label of 2026.
@@ -77,7 +191,10 @@ def load_editions(path) -> dict:
     found = {}
     seen_matches = set()
     proof_root = Path(path).resolve().parent
-    for row in json.loads(Path(path).read_text()):
+    pinned = Path(path).read_bytes()
+    if not re.fullmatch(r"[a-f0-9]{64}", str(expected_sha256 or "")) or hashlib.sha256(pinned).hexdigest() != expected_sha256:
+        raise SystemExit("Edition receipt manifest digest mismatch")
+    for row in _json(pinned):
         key = str(row["tour"]).lower(), str(row["tournament_id"])
         first, last = (pd.Timestamp(row[name], tz="UTC") for name in ("first_day", "last_day"))
         if key in found or not str(row.get("evidence") or "").startswith("https://") or row.get("surface") != "clay indoor":
@@ -101,13 +218,15 @@ def load_editions(path) -> dict:
             source = (proof_root / source_rel).resolve()
             if source_rel.is_absolute() or not source.is_relative_to(proof_root) or not source.is_file():
                 raise SystemExit("Match receipt source file missing or outside proof directory")
-            if hashlib.sha256(source.read_bytes()).hexdigest() != receipt["source_sha256"]:
+            raw = source.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != receipt["source_sha256"]:
                 raise SystemExit("Match receipt source SHA256 mismatch")
             stamp = pd.Timestamp(receipt["scheduled_at"])
             if stamp.tz is None or not first <= stamp < last + pd.Timedelta(days=1):
                 raise SystemExit("Match receipt outside its edition")
             seen_matches.add(rid)
-            receipts[rid] = receipt
+            parsed = _native_receipt(receipt, raw, key)
+            receipts[rid] = {**receipt, "_native": parsed}
         found[key] = first, last + pd.Timedelta(days=1), receipts
     return found
 
@@ -134,25 +253,70 @@ def _confirmed(item, editions) -> bool:
     receipt = window[2].get(item["match_id"])
     if not receipt or not item["round_name"] or not item["winner_id"]:
         return False
+    ctx = item["_context"]
+    native = receipt["_native"]
+    identity = ctx.get("_tbt_event_identity") or {}
+    if not isinstance(identity, dict) or identity.get("status") in {"mismatch", "conflict"}:
+        return False
+    # Require the canonical native marker as well as consistent aliases.
+    if (_native_id(ctx.get("_tbt_provider_event_id")) != native["event_id"]
+            or _claims(ctx.get("_tbt_provider_event_id"), ctx.get("provider_event_id"),
+                       ctx.get("event_id"), ctx.get("eventId"), ctx.get("id"), identity.get("event_id")) != native["event_id"]):
+        return False
+    if isinstance(ctx.get("season"), dict) and ctx["season"].get("id") not in (None, "") and _native_id(ctx["season"]["id"]) != native["season_id"]:
+        return False
     return (all(item[k] == receipt[k] for k in RECEIPT_KEYS if k != "scheduled_at")
             and pd.Timestamp(item["scheduled_at"]) == pd.Timestamp(receipt["scheduled_at"]) and _same_people(item, receipt))
 
 
 def check_input(directory) -> str:
-    """Every partition must match the manifest, and a match ID may exist only once in the whole history."""
-    years = load_manifest(directory).get("years") or {}
-    on_disk = list_partition_years(directory)
-    if sorted(int(y) for y in years) != on_disk:
-        raise SystemExit("Partitions and manifest differ")
-    ids = []
-    for year in on_disk:
-        path = partition_path(directory, year)
-        if hashlib.sha256(path.read_bytes()).hexdigest() != years[str(year)].get("sha256"):
-            raise SystemExit(f"Partition {year} does not match the manifest")
-        ids.append(pd.read_parquet(path, columns=["match_id"])["match_id"].astype(str))
-    if pd.concat(ids).duplicated().any():
-        raise SystemExit("A match ID exists more than once in the history")
-    return hashlib.sha256(json.dumps({y: years[y]["sha256"] for y in sorted(years)}, sort_keys=True).encode()).hexdigest()
+    """Strict manifest, partition metadata, UTC year and global unique IDs."""
+    directory = Path(directory).resolve()
+    mp = manifest_path(directory)
+    if mp.is_symlink() or not mp.is_file():
+        raise SystemExit("Missing or linked history manifest")
+    raw = mp.read_bytes()
+    try:
+        manifest = _json(raw)
+        if (type(manifest.get("manifest_schema_version")) is not int
+                or manifest["manifest_schema_version"] != MANIFEST_SCHEMA_VERSION
+                or type(manifest.get("partition_schema_version")) is not int
+                or manifest["partition_schema_version"] != SNAPSHOT_SCHEMA_VERSION):
+            raise ValueError("invalid manifest schema")
+        years = manifest.get("years")
+        if not isinstance(years, dict) or not years or any(not re.fullmatch(r"[0-9]{4}", y) for y in years):
+            raise ValueError("invalid manifest years")
+        on_disk = list_partition_years(directory)
+        all_files = {p.name for p in directory.glob("history-*.parquet")}
+        if sorted(int(y) for y in years) != on_disk or all_files != {partition_path(directory, y).name for y in on_disk}:
+            raise ValueError("partitions and manifest differ")
+        seen = set()
+        for year in on_disk:
+            path = partition_path(directory, year)
+            entry = years[str(year)]
+            if (path.is_symlink() or not isinstance(entry, dict)
+                    or type(entry.get("year")) is not int or entry["year"] != year
+                    or entry.get("asset") != path.name
+                    or type(entry.get("rows")) is not int or entry["rows"] <= 0
+                    or type(entry.get("bytes")) is not int or entry["bytes"] != path.stat().st_size
+                    or not re.fullmatch(r"[a-f0-9]{64}", str(entry.get("sha256") or ""))
+                    or hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]):
+                raise ValueError(f"partition {year} metadata does not match manifest")
+            frame = pd.read_parquet(path, columns=["match_id", "scheduled_at"])
+            if len(frame) != entry["rows"]:
+                raise ValueError(f"partition {year} row count does not match manifest")
+            if any(not isinstance(mid, str) or not mid for mid in frame["match_id"]):
+                raise ValueError("missing or invalid match ID")
+            ids = set(frame["match_id"])
+            if len(ids) != len(frame) or seen & ids:
+                raise ValueError("A match ID exists more than once in the history")
+            if any(pd.isna(t) or pd.Timestamp(t).tz is None or pd.Timestamp(t).tz_convert("UTC").year != year for t in frame["scheduled_at"]):
+                raise ValueError("partition UTC year differs")
+            seen.update(ids)
+    except (ValueError, KeyError, AttributeError, TypeError, OSError) as exc:
+        raise SystemExit("Invalid history manifest: " + str(exc)) from exc
+    # Bind metadata as well as partition digests, including untouched years.
+    return hashlib.sha256(raw).hexdigest()
 
 
 def plan(directory, editions) -> tuple[list[dict], dict]:
@@ -176,73 +340,119 @@ def digest(rows) -> str:
     return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
 
 
-def apply(directory, rows, editions, *, expected_input_sha256: str) -> list[int]:
-    """Change only `surface`. Every row of every year is validated before the first partition is replaced."""
-    years, ready = sorted({row["utc_year"] for row in rows}), []
-    if check_input(directory) != expected_input_sha256:
+def _separate_output(source, proof, output):
+    output = Path(output)
+    if output.exists() or output.is_symlink():
+        raise SystemExit("Output must be a new path")
+    target = output.resolve()
+    for protected in (Path(source).resolve(), Path(proof).resolve()):
+        if target == protected or target.is_relative_to(protected) or protected.is_relative_to(target):
+            raise SystemExit("Output must be disjoint from input and proof")
+    if not target.parent.is_dir():
+        raise SystemExit("Output parent must already exist")
+    return target
+
+
+def rehearse(source, destination, rows, editions, *, proof, expected_input_sha256):
+    """Stage an independent copy; promote the complete directory or discard it.
+
+    No writer accepts the input directory. The mutator is a nested closure
+    operating only on the newly created temporary sibling candidate directory.
+    """
+    source = Path(source).resolve()
+    destination = _separate_output(source, proof, destination)
+    if check_input(source) != expected_input_sha256:
         raise SystemExit("Rehearsal input changed since plan")
-    expected, _ = plan(directory, editions)
+    expected, _ = plan(source, editions)
     if rows != expected:
         raise SystemExit("Rehearsal plan differs from independently regenerated exact plan")
-    for year in years:
-        batch = {row["match_id"]: row for row in rows if row["utc_year"] == year}
-        path = partition_path(directory, year)
-        before = pd.read_parquet(path, engine="pyarrow")
-        ids = before["match_id"].astype(str)
-        chosen = ids.isin(batch)
-        if ids.duplicated().any() or int(chosen.sum()) != len(batch):
-            raise SystemExit(f"Planned identity missing or duplicated in {year}")
-        for row in before[chosen].itertuples(index=False):
-            now, planned = _row(row), batch[str(row.match_id)]
-            if any(now[key] != planned[key] for key in GUARDS) or _refusal(now) or planned["surface"] != OLD or planned["new_surface"] != NEW:
-                raise SystemExit("Row changed since the plan: " + str(row.match_id))
-        after = before.copy(deep=True)
-        after.loc[chosen, "surface"] = NEW
-        pd.testing.assert_frame_equal(after.drop(columns="surface"), before.drop(columns="surface"), check_dtype=True)
-        if set(ids[after["surface"].ne(before["surface"]) & ~(after["surface"].isna() & before["surface"].isna())]) != set(batch):
-            raise ValueError("Unplanned surface change")
-        ready.append((year, path, after))
-    staged = []
-    try:
-        for year, path, after in ready:
-            temporary = path.with_name(path.name + ".surface.tmp")
-            staged.append((year, path, temporary, len(after)))
-            after.to_parquet(temporary, engine="pyarrow", compression="zstd", index=False)
-            if len(load_snapshot(temporary)) != len(after):
-                raise ValueError("Candidate partition unreadable")
-        for year, path, temporary, count in staged:
-            meta = {"sha256": hashlib.sha256(temporary.read_bytes()).hexdigest(), "bytes": temporary.stat().st_size, "rows": count}
-            temporary.replace(path)
-            update_year_manifest(directory, year, meta)
-    finally:
-        for _, _, temporary, _ in staged:
-            temporary.unlink(missing_ok=True)
-    return years
+
+    def change_stage(directory):
+        years, ready = sorted({row["utc_year"] for row in rows}), []
+        if check_input(directory) != expected_input_sha256:
+            raise SystemExit("Rehearsal input changed since plan")
+        expected, _ = plan(directory, editions)
+        if rows != expected:
+            raise SystemExit("Rehearsal plan differs from independently regenerated exact plan")
+        for year in years:
+            batch = {row["match_id"]: row for row in rows if row["utc_year"] == year}
+            path = partition_path(directory, year)
+            before = pd.read_parquet(path, engine="pyarrow")
+            ids = before["match_id"].astype(str)
+            chosen = ids.isin(batch)
+            if ids.duplicated().any() or int(chosen.sum()) != len(batch):
+                raise SystemExit(f"Planned identity missing or duplicated in {year}")
+            for row in before[chosen].itertuples(index=False):
+                now, planned = _row(row), batch[str(row.match_id)]
+                if any(now[key] != planned[key] for key in GUARDS) or _refusal(now) or planned["surface"] != OLD or planned["new_surface"] != NEW:
+                    raise SystemExit("Row changed since the plan: " + str(row.match_id))
+            after = before.copy(deep=True)
+            after.loc[chosen, "surface"] = NEW
+            pd.testing.assert_frame_equal(after.drop(columns="surface"), before.drop(columns="surface"), check_dtype=True)
+            if set(ids[after["surface"].ne(before["surface"]) & ~(after["surface"].isna() & before["surface"].isna())]) != set(batch):
+                raise ValueError("Unplanned surface change")
+            ready.append((year, path, after))
+        staged = []
+        try:
+            for year, path, after in ready:
+                temporary = path.with_name(path.name + ".surface.tmp")
+                staged.append((year, path, temporary, len(after)))
+                after.to_parquet(temporary, engine="pyarrow", compression="zstd", index=False)
+                if len(load_snapshot(temporary)) != len(after):
+                    raise ValueError("Candidate partition unreadable")
+            for year, path, temporary, count in staged:
+                meta = {"sha256": hashlib.sha256(temporary.read_bytes()).hexdigest(), "bytes": temporary.stat().st_size, "rows": count}
+                temporary.replace(path)
+                update_year_manifest(directory, year, meta)
+        finally:
+            for _, _, temporary, _ in staged:
+                temporary.unlink(missing_ok=True)
+        return years
+
+
+    with tempfile.TemporaryDirectory(prefix=".indoor-clay-", dir=destination.parent) as temp:
+        stage = Path(temp) / "candidate"
+        stage.mkdir()
+        for path in [manifest_path(source), *(partition_path(source, y) for y in list_partition_years(source))]:
+            shutil.copy2(path, stage / path.name)
+        changed = change_stage(stage)
+        check_input(stage)
+        again, _ = plan(stage, editions)
+        if again or check_input(source) != expected_input_sha256:
+            raise SystemExit("Rehearsal verification failed or input changed")
+        if destination.exists() or destination.is_symlink():
+            raise SystemExit("Rehearsal output now exists")
+        # Staged sibling has same filesystem; one directory rename is the
+        # only publication step. Any earlier I/O failure deletes the stage.
+        stage.rename(destination)
+    return changed
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--editions", type=Path, required=True, help="private JSON of officially confirmed editions")
-    parser.add_argument("--rehearse", type=Path, help="empty directory for a changed copy")
+    parser.add_argument("--editions-sha256", required=True, help="independently trusted receipt manifest SHA256")
+    parser.add_argument("--rehearse", type=Path, help="new disjoint directory for an atomically promoted changed copy")
     parser.add_argument("--private-out", type=Path, help="full plan with match IDs; keep it out of public logs")
     args = parser.parse_args()
+    proof = args.editions.resolve().parent
+    private_out = _separate_output(args.directory, proof, args.private_out) if args.private_out else None
+    target = _separate_output(args.directory, proof, args.rehearse) if args.rehearse else None
+    if private_out and target and (private_out == target or private_out.is_relative_to(target) or target.is_relative_to(private_out)):
+        raise SystemExit("Private plan and rehearsal destinations must be disjoint")
     pinned = check_input(args.directory)
-    editions = load_editions(args.editions)
+    editions = load_editions(args.editions, args.editions_sha256)
     rows, counts = plan(args.directory, editions)
     by_year = {str(y): sum(r["utc_year"] == y for r in rows) for y in sorted({r["utc_year"] for r in rows})}
     print(json.dumps({"mode": "read_only", "planned": len(rows), "by_year": by_year, "counts": counts, "plan_sha256": digest(rows), "input_sha256": pinned}))
-    if args.private_out:
-        args.private_out.write_text(json.dumps(rows, indent=1))
-    if args.rehearse:
-        if args.rehearse.exists() and any(args.rehearse.iterdir()):
-            raise SystemExit("The rehearsal directory must be empty")
-        args.rehearse.mkdir(parents=True, exist_ok=True)
-        for source in [manifest_path(args.directory), *(partition_path(args.directory, y) for y in list_partition_years(args.directory))]:
-            shutil.copy2(source, args.rehearse / source.name)
-        apply(args.rehearse, rows, editions, expected_input_sha256=pinned)
-        again, _ = plan(args.rehearse, editions)
-        print(json.dumps({"mode": "rehearsal_copy", "changed": len(rows), "left_after": len(again)}))
+    if private_out:
+        # Exclusive create; cannot overwrite any existing path or hardlink.
+        with private_out.open("x") as stream:
+            json.dump(rows, stream, indent=1)
+    if target:
+        rehearse(args.directory, target, rows, editions, proof=proof, expected_input_sha256=pinned)
+        print(json.dumps({"mode": "rehearsal_copy", "changed": len(rows), "left_after": 0}))
 
 
 if __name__ == "__main__":
