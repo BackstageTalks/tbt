@@ -168,11 +168,26 @@ def main():
                     dest=Path(screenshots)/"aces-local-odds"
                     dest.mkdir(parents=True,exist_ok=True)
                     card=page.locator('#dailyHubBody tr[data-hub-event="synthetic-local-ace-ui"]')
+                    # A locator can have valid geometry under a modal. Close
+                    # the login dialog only in this synthetic authorized fixture;
+                    # verify actual paint/hit-testing before each screenshot.
+                    page.evaluate("document.querySelector('#authDialog')?.close()")
+                    card.scroll_into_view_if_needed()
+                    def price_is_unobscured():
+                        return page.evaluate("""() => {
+                          const {cell}=window.blinqOfferTest.aceVisualEvidence;
+                          const num=cell.querySelector('strong');
+                          const r=num.getBoundingClientRect();
+                          const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+                          return !document.querySelector('dialog[open]') && !!hit && cell.contains(hit);
+                        }""")
                     # Same exact rendered synthetic row and CSS; only the
                     # previous price-cell markup is restored for before evidence.
                     page.evaluate("() => {const e=window.blinqOfferTest.aceVisualEvidence;e.cell.innerHTML=e.before;}")
+                    assert price_is_unobscured(), (width, "before price hidden by overlay")
                     card.screenshot(path=str(dest/f"before-{width}.png"))
                     page.evaluate("() => {const e=window.blinqOfferTest.aceVisualEvidence;e.cell.innerHTML=e.after;}")
+                    assert price_is_unobscured(), (width, "after price hidden by overlay")
                     card.screenshot(path=str(dest/f"after-{width}.png"))
                 assert not errors, (width, errors)
                 context.close()
