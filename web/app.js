@@ -1072,7 +1072,6 @@
     document.querySelectorAll('#mobileTabs [data-route="compare"]').forEach(decorateComparatorAccess);
     const profileAdmin=$('profileAdminLink');if(profileAdmin)profileAdmin.hidden=!isAdminAccount();
     paintTTActive();
-    requestAnimationFrame(panelRevealActive);
   }
 
   function safeLink(value, fallback='#predictions'){
@@ -10809,6 +10808,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const tt=ttVisible(),handball=hbVisible();
     [['ttNavLink',tt],['hbNavLink',handball],['ttNotifyButton',tt],['hbNotifyButton',handball]].forEach(([id,on])=>{const link=$(id);if(!link)return;link.classList.toggle('active',on);if(on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
     if(tt||handball)document.querySelectorAll('.reference-navigation [data-route="predictions"]').forEach(node=>{node.classList.remove('active');node.removeAttribute('aria-current');});
+    requestAnimationFrame(panelRevealActive);
   }
   // Handball icon: shown once Admin turns the page on, with the same badge, padlock and hint as TT.
   const HB_SEEN_KEY='blinq.hb.seen';
@@ -10889,7 +10889,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const id=state.feed?.account?.id;
     return (typeof id==='string'||typeof id==='number')&&String(id).trim()&&!state.demoMode?PANEL_PREF_PREFIX+encodeURIComponent(String(id)):null;
   }
-  function panelDefaultOrder(rule=panelRule()){return ['tennis','results','bracket','compare','projects',...rule.order];}
+  // Desktop keeps its familiar order. A phone shows about five icons at once, so the sport in use and the
+  // quick icons in Admin's order come first; Results also has its own place in the bottom bar.
+  const panelPhone=window.matchMedia('(max-width:900px)');
+  function panelDefaultOrder(rule=panelRule()){
+    return panelPhone.matches?['tennis',...rule.order,'projects','results','bracket','compare']
+      :['tennis','tt','hb','results','bracket','compare','projects','live','upgrade','info'];
+  }
   function panelNormalize(raw,rule=panelRule()){
     const defaults=panelDefaultOrder(rule),valid=raw?.version===1&&Array.isArray(raw.order)?raw.order.filter((id,i,a)=>PANEL_PERSONAL_IDS.includes(id)&&a.indexOf(id)===i):[];
     const complete=[...valid,...defaults.filter(id=>!valid.includes(id))];
@@ -11054,12 +11060,14 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     frame.dataset.moreBefore=rail.scrollLeft>1?'1':'0';
     frame.dataset.moreAfter=max-rail.scrollLeft>1?'1':'0';
   }
+  // Once per page change: a background refresh must not pull the strip back while the member scrolls it.
+  let panelRevealed=null;
   function panelRevealActive(){
     const rail=$('headerIconRail'),active=rail?.querySelector('[aria-current="page"]:not([data-panel-personal-hidden]),.active:not([data-panel-personal-hidden])');
-    if(!rail||!active||!active.getClientRects().length)return;
+    if(!rail||!active||active===panelRevealed||!active.getClientRects().length)return;
+    panelRevealed=active;
     const bounds=rail.getBoundingClientRect(),at=active.getBoundingClientRect();
-    const delta=at.left<bounds.left?at.left-bounds.left:at.right>bounds.right?at.right-bounds.right:0;
-    if(delta)rail.scrollBy({left:delta,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+    if(at.left<bounds.left+26||at.right>bounds.right-26)rail.scrollBy({left:at.left-bounds.left-(bounds.width-at.width)/2,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   }
   let panelRailObserver=null,panelRailResize=null;
   function applyPanel(){
@@ -11077,6 +11085,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       desired.forEach(node=>rail.append(node));
     }
     if(!panelRailObserver){
+      panelPhone.addEventListener?.('change',()=>{panelRevealed=null;applyPanel();panelRevealActive();});
       rail.addEventListener('scroll',panelUpdateEdges,{passive:true});
       rail.addEventListener('focusin',panelUpdateEdges);
       // A fine-pointer mouse wheel over the rail scrolls it horizontally.
@@ -11128,7 +11137,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     applyPanel();panelSetSyncState(key,'pending');panelScheduleSync(key);return true;
   }
   function panelCard(){
-    const pref=panelPreference(),{locked}=panelRule(),title=lcopy('Navigation personalisation','Personalizácia navigácie','Personalizace navigace'),nodes=new Map(panelNodes());
+    const pref=panelPreference(),{locked}=panelRule(),title=lcopy('Icons in the top panel','Ikony v hornom paneli','Ikony v horním panelu'),nodes=new Map(panelNodes());
     const available=pref.order.filter(id=>{const node=nodes.get(id);return node&&!node.hidden&&!node.classList.contains('ui-state-hidden')&&node.dataset.uiState!=='hidden';});
     // Old per-device data has no owner. Do not copy it silently to a new
     // account. Allow only an explicit import by the current authenticated user.

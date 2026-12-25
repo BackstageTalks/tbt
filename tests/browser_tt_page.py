@@ -250,12 +250,10 @@ def main():
               BlinqAuth.ttBoard=async()=>{const b=await openBoard();return {...b,items:[],winners:[],locked:b.items.length};};
               const now=Date.now;Date.now=()=>now()+61000;document.body.classList.remove('blinq-admin');countTest.setRoute('predictions');}""")
             # The icon behaves like the Comparator: a padlock and the first level with access, no navigation.
-            # Below 360 px both icons are hidden and only the logo menu opens TT, through the same link.
-            icon = next((n for n in (page.locator('#ttNavLink'), page.locator('#ttNotifyButton')) if n.is_visible()), None)
-            assert icon or width < 360
+            icon = page.locator('#ttNavLink')
             page.wait_for_function("document.querySelector('#ttNavLink').dataset.upgradePlan==='legend'&&document.querySelector('#ttNotifyButton').dataset.upgradePlan==='legend'")
-            assert not icon or icon.locator('.comparator-access-lock').is_visible()
-            icon.click() if icon else page.evaluate("document.querySelector('#ttNavLink').click()")
+            assert icon.locator('.comparator-access-lock').is_visible()
+            icon.click()
             assert page.locator('#accessHint').is_visible() and 'PLATINUM' in page.locator('#accessHint').inner_text().upper()
             assert page.evaluate("location.hash") != '#tt' and not page.evaluate("document.body.classList.contains('blinq-tt')")
             shot('icon-locked')

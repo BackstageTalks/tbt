@@ -29,7 +29,7 @@ def main():
             page.route("**/*", route_request)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
-            icon = '#hbNavLink' if width > 900 else '#hbNotifyButton'
+            icon = '#hbNavLink'
 
             def shot(name, full=False):
                 if folder:
@@ -52,19 +52,16 @@ def main():
 
             # On: the icon stands right after TT.
             page.evaluate(HUB, {"enabled": True})
-            # Every phone icon at once still fits the screen.
+            # Every icon at once: logo and profile stay on the screen, the icons between them scroll.
             page.evaluate("['insightShortcut','topUpgradeButton','insightBell'].forEach(i=>document.getElementById(i).hidden=false)")
-            right = page.locator('.header-actions>*').evaluate_all("n=>Math.max(...n.map(x=>x.getBoundingClientRect()).filter(r=>r.width).map(r=>r.right))")
-            assert width < 360 or right <= width, (width, right)
-            if width >= 375:
-                assert page.locator(icon).is_visible(), width
-                tt = page.locator('#ttNavLink' if width > 900 else '#ttNotifyButton').bounding_box()
-                box = page.locator(icon).bounding_box()
-                assert -1 <= box['x'] - tt['x'] - tt['width'] < 40 and abs(box['y'] - tt['y']) < 3, (width, tt, box)
-                assert min(box['width'], box['height']) >= 32 and box['x'] + box['width'] <= width
-                page.locator(icon).click()
-            else:
-                page.evaluate("document.querySelector('#hbNavLink').click()")
+            right = page.locator('#headerIconRail,#profileShell').evaluate_all("n=>Math.max(...n.map(x=>x.getBoundingClientRect().right))")
+            assert right <= width, (width, right)
+            page.locator(icon).scroll_into_view_if_needed()
+            tt = page.locator('#ttNavLink').bounding_box()
+            box = page.locator(icon).bounding_box()
+            assert -1 <= box['x'] - tt['x'] - tt['width'] < 40 and abs(box['y'] - tt['y']) < 3, (width, tt, box)
+            assert min(box['width'], box['height']) >= 44 and box['x'] + box['width'] <= width
+            page.locator(icon).click()
             page.wait_for_selector('[data-hb-rank="4"]')
             assert page.url.endswith('#handball') and page.title() == 'Hádzaná · BlinQ'
             assert page.locator('#dailyHub .daily-title-group h2').inner_text() == 'Hádzaná'
@@ -127,8 +124,7 @@ def main():
                 page.wait_for_timeout(150)
                 boxes[sport] = page.evaluate("[...document.querySelectorAll('#dashboardKpis,.dashboard-kpi,#dailyHub,.daily-tabs-row,#dailyHubHead')].map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y+scrollY,r.width,n.id==='dailyHub'?0:r.height].map(Math.round)})")
                 lit = page.locator('.reference-topbar :is(.nav-icon-link,.tt-notify-button).active').evaluate_all("n=>n.filter(x=>x.offsetWidth).map(x=>x.id||x.dataset.route)")
-                desktop, phone = dict(tennis=['predictions'], tt=['ttNavLink'], hb=['hbNavLink']), dict(tennis=[], tt=['ttNotifyButton'], hb=['hbNotifyButton'])
-                assert lit == (desktop if width > 900 else phone)[sport] or width < 375, (width, sport, lit)
+                assert lit == dict(tennis=['predictions'], tt=['ttNavLink'], hb=['hbNavLink'])[sport], (width, sport, lit)
                 assert page.locator('#mobileTabs .active').count() == (sport == 'tennis'), (width, sport)
                 shot('same-' + sport)
             assert boxes['tennis'] == boxes['tt'] == boxes['hb'], (width, boxes)

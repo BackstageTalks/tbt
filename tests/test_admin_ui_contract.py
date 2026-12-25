@@ -257,7 +257,7 @@ def test_current_section_access_inventory_and_public_header_are_clean():
         assert removed not in nav
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    assert '<nav class="reference-navigation"' in html
+    assert '<nav class="reference-navigation header-actions" id="headerIconRail"' in html
     assert 'data-route="predictions"' in html and 'data-route="results"' in html
     assert 'id="adminNavigationWrap"' not in html
     assert "btts" not in nav

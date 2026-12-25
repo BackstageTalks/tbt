@@ -30,7 +30,7 @@ def check_scrolling_header(page,width):
     assert page.locator('#hbNotifyButton').is_hidden(),width
     controls=page.locator('#headerIconRail > :is(a.nav-icon-link,button.nav-action-icon,#bqm-projects):visible')
     for i in range(controls.count()):
-        n=controls.nth(i); n.scroll_into_view_if_needed()
+        n=controls.nth(i); n.evaluate("n=>n.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'})"); page.wait_for_timeout(40)
         hit=n.evaluate("""node=>{
           const box=node.getBoundingClientRect(),r=document.querySelector('#headerIconRail').getBoundingClientRect();
           const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
@@ -38,9 +38,9 @@ def check_scrolling_header(page,width):
         }""")
         assert hit,(width,'rail control inaccessible',i)
     if width<=900:
-        # Four unnamed capacity probes only; no extra production route/handler.
+        # Unnamed capacity probes only; no extra production route/handler.
         page.evaluate("""()=>{
-          const rail=document.querySelector('#headerIconRail');for(let i=0;i<4;i++){const btn=document.createElement('button');btn.className='nav-action-icon';btn.dataset.syntheticCapacity='1';btn.textContent=String(i+1);rail.append(btn);}
+          const rail=document.querySelector('#headerIconRail');for(let i=0;i<16;i++){const btn=document.createElement('button');btn.className='nav-action-icon';btn.dataset.syntheticCapacity='1';btn.textContent=String(i+1);rail.append(btn);}
           rail.scrollLeft=0;mobileTest.panelUpdateEdges();
         }""")
         assert page.evaluate("document.querySelector('#headerIconRail').scrollWidth>document.querySelector('#headerIconRail').clientWidth"),width
