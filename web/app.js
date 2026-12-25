@@ -3148,10 +3148,14 @@
     metrics.push(metric(d.market,lcopy('Prediction','Predikcia','Predikce')+' '+d.projection.toFixed(2),true));
     const oddsPrice=aceOfferPrice(row);
     if(oddsPrice)metrics.push(metric(oddsPrice.label,oddsPrice.value,false,oddsPrice.marks));
+    const localPrice=!oddsPrice?localAceOfferDisplayPrice(row):null;
+    if(localPrice)metrics.push(metric(localPrice.label,localPrice.value));
+    const modelBand=!oddsPrice?localAceOuModelBand(row):null;
+    if(modelBand)metrics.push(metric(lcopy('Model range (not bookmaker odds)','Modelové pásmo (nie kurz bookmakera)','Modelové pásmo (nejde o kurz bookmakera)'),modelBand,true));
     if(Number.isFinite(d.opponentProjection)&&d.opponentProjection>0)metrics.push(metric(lcopy('Opponent prediction','Predikcia súpera','Predikce soupeře'),d.opponentProjection.toFixed(2)));
     if(Number.isFinite(d.gap)&&d.gap>0)metrics.push(metric(lcopy('Prediction gap','Rozdiel predikcie','Rozdíl predikce'),'+'+d.gap.toFixed(2)));
     if(Number.isFinite(d.confidence)&&d.confidence>0)metrics.push(metric(lcopy('Model confidence','Istota modelu','Jistota modelu'),pct(d.confidence)));
-    if(Number.isFinite(d.line)&&d.line>0)metrics.push(metric(lcopy('Market line','Hranica trhu','Hranice trhu'),`${d.side?d.side+' ':''}${d.line.toFixed(1)}`));
+    if(Number.isFinite(d.line)&&d.line>0)metrics.push(metric(localPrice?lcopy('Model line','Modelová hranica','Modelová hranice'):lcopy('Market line','Hranica trhu','Hranice trhu'),`${d.side?d.side+' ':''}${d.line.toFixed(1)}`));
     if(Number.isFinite(d.p1Samples)&&d.p1Samples>0)metrics.push(metric(d.p1Name+' · '+lcopy('sample','vzorka','vzorek'),Math.trunc(d.p1Samples)));
     if(Number.isFinite(d.p2Samples)&&d.p2Samples>0)metrics.push(metric(d.p2Name+' · '+lcopy('sample','vzorka','vzorek'),Math.trunc(d.p2Samples)));
     const surfaceParts=[];
@@ -3511,16 +3515,33 @@
     if(under>mean+1.0)options.push('U '+under.toFixed(1));
     return options.length?options.join(' / '):null;
   }
+  function localAceOfferDisplayPrice(row){
+    // Existing approved BlinQ statistical display basis, only for the exact
+    // locally prepared player-total OVER line. Never relabel as bookmaker odds
+    // and never put a number in row.odds or the issued-results ledger.
+    if(String(row?.market||'').toLowerCase()!=='aces'
+      ||row?.price_status!=='projection_only'||row?.odds!=null
+      ||row?.price_contract!=='player_total_ou'
+      ||row?.local_ou_line_basis!=='model_projection_min_gt_1_ace_v2')return null;
+    const p1=String(row?.player1?.id||''),p2=String(row?.player2?.id||'');
+    if(!p1||!p2||p1===p2||!authenticLocalAceProjection(row)||row?.betting?.odds!=null
+      ||row?.provider_id!=null||row?.odds_source||row?.odds_bookmaker||row?.odds_contract_version)return null;
+    if(row?.betting?.selection_id&&String(row.betting.selection_id)!==String(row?.selection_id||''))return null;
+    const line=localAceOuDisplayLine(row);
+    if(!Number.isFinite(line)||row?.ou_side!=='over'||Number(row?.market_line)!==line)return null;
+    const value=stableAceDisplayOdds(row);
+    return Number.isFinite(value)?{value:value.toFixed(2),label:lcopy('BlinQ odds','BlinQ kurz','BlinQ kurz')}:null;
+  }
   function projectionOddsHtml(row){
     const odds=[row?.odds,row?.betting?.odds].map(value=>firstFinite(value)).find(value=>Number.isFinite(value)&&value>1);
     const realOddsText=Number.isFinite(odds)&&odds>1?odds.toFixed(2):'—';
-    // Only an exact provider O/U is a price; otherwise show the model range.
+    // Verified exact bookmaker O/U has priority; local statistical odds
+    // are explicitly labelled, with no SK marks and no changes to source prices.
     const price=aceOfferPrice(row);
     if(price)return hubNumberHtml(price.value,price.label,price.marks);
     if(String(row?.market||'').toLowerCase()==='aces'){
-      const modelBand=localAceOuModelBand(row);
-      if(modelBand)
-        return hubNumberHtml(modelBand,lcopy('MODEL RANGE · No O/U price','MODELOVÉ PÁSMO · Bez O/U kurzu','MODELOVÉ PÁSMO · Bez O/U kurzu'),skMarks(row));
+      const localPrice=localAceOfferDisplayPrice(row);
+      if(localPrice)return hubNumberHtml(localPrice.value,localPrice.label);
       return hubNumberHtml('—',lcopy('No O/U price','Bez O/U kurzu','Bez O/U kurzu'));
     }
     if(authenticLiveProjection(row))return hubNumberHtml(realOddsText,lcopy('odds','kurz','kurz'),skMarks(row));
@@ -3600,6 +3621,12 @@
     return `<tr class="hub-row-locked access-locked" data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="${escapeHtml(section)}"><td colspan="${colspan}"><span class="hub-locked-rank" aria-label="Pozícia ${index+1}">${index+1}.</span><span aria-hidden="true">🔒</span><div><em>${escapeHtml(uiCopyTemplate('access.requires',`Vyžaduje ${required}`,{plan:required}))}</em><b>${escapeHtml(uiCopy('access.locked_row',lcopy('Next pick is locked','Ďalší pick je zamknutý','Další tip je zamčený')))}</b><small>${escapeHtml(uiCopy('access.locked_row_body',lcopy('A higher tier unlocks more rows and prediction detail.','Vyššia úroveň odomkne ďalšie riadky a detail predikcie.','Vyšší úroveň odemkne další řádky a detail predikce.')))}</small></div></td></tr>`;
   }
   const offerUx=(key,en,sk,cz)=>window.BlinqOfferUx?.(locale,key,en)||lcopy(en,sk,cz);
+  function dailyHubNoPicksCopy(){
+    return offerUx('noPicks','No predictions have been published in this category today','V tejto kategórii dnes nie sú vydané predikcie','V této kategorii dnes nejsou vydané predikce');
+  }
+  function dailyHubNoAccessCopy(){
+    return lcopy('No predictions are unlocked for your level in this category.','Pre tvoj level nie sú v tejto kategórii odomknuté predikcie.','Pro tvůj level nejsou v této kategorii odemčené predikce.');
+  }
   function morningOfferEmptyMessage(){
     return state.morningOfferPreparing===true&&!state.demoMode
       ?offerUx('preparing','Preparing','Pripravuje sa','Připravuje se'):'';
@@ -3637,12 +3664,10 @@
     const preparing=morningOfferEmptyMessage();
     if(preparing)return {text:preparing};
     if(ent.enabled!==false&&String(ent.display_state||'active').toLowerCase()==='active'&&!dailyHubHasAllocatedRows(ent)){
-      return {text:lcopy('No predictions are unlocked for your level in this category.','Pre tvoj level nie sú v tejto kategórii odomknuté predikcie.','Pro tvůj level nejsou v této kategorii odemčené predikce.')};
+      return {text:dailyHubNoAccessCopy()};
     }
     if(!sourceRows.length&&ent.total!==null&&ent.total!==undefined&&Number(ent.total)===0&&state.feed?.ready===true&&state.feed?.stale===false){
-      return {text:tab==='value'
-        ?offerUx('noValue','No VALUE pick today','Dnes bez VALUE tipu','Dnes bez VALUE tipu')
-        :offerUx('noPicks','No picks have been published in this category today','V tejto kategórii dnes nie sú vydané tipy','V této kategorii dnes nejsou vydané tipy')};
+      return {text:dailyHubNoPicksCopy()};
     }
     if(includedButUnavailable&&Number(ent.total)>0){
       return {text:lcopy('Your included pick is temporarily unavailable in the current offer.','Tvoj zahrnutý tip momentálne nie je dostupný v aktuálnej ponuke.','Tvůj zahrnutý tip momentálně není dostupný v aktuální nabídce.')};
@@ -3909,14 +3934,6 @@
     const offers=TT_READY.filter(id=>ttRule(id)!=='hidden').map(id=>ttOffer(id));
     return new Set(offers.flatMap(o=>o.items.map(ttKey))).size+offers.reduce((n,o)=>n+o.locked,0);
   }
-  // The first run of the day is at 10:00 and betting days start at 06:00, so the morning has nothing to show yet.
-  function ttEmptyText(){
-    const hour=Number(new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:'Europe/Bratislava'}).format(new Date()));
-    if(hour>=6&&hour<10)return lcopy('The first TT predictions arrive at 10:00.','Prvé TT predikcie pribudnú o 10:00.','První TT predikce přibudou v 10:00.');
-    if(ttView==='winner')return lcopy('No LOCKS predictions today yet.','Dnes zatiaľ nemáme predikcie LOCKS.','Dnes zatím nemáme predikce LOCKS.');
-    const more=ttVisibleCards().includes('winner')&&ttOffer('winner').items.length?' '+lcopy('See the card ','Pozri kartu ','Podívej se na kartu ')+ttCardLabel('winner')+'.':'';
-    return lcopy('No TT pick with odds from 1.50 today yet.','Dnes zatiaľ nemáme TT tip s kurzom od 1,50.','Dnes zatím nemáme TT tip s kurzem od 1,50.')+more;
-  }
   async function loadTT(){
     if(ttPending||Date.now()<ttUntil)return;
     ttPending=true;
@@ -3958,7 +3975,8 @@
     if(ttCache)ttMarkSeen();
     empty.hidden=items.length+locked>0;
     empty.textContent=ttPending?lcopy('Loading TT…','Načítavam TT…','Načítám TT…')
-      :ttCache?ttEmptyText():lcopy('TT unavailable.','TT sa nepodarilo načítať.','TT se nepodařilo načíst.');
+      :ttCache?(TT_READY.includes(ttView)&&!ttLocked(ttView)?dailyHubNoPicksCopy():dailyHubNoAccessCopy())
+      :lcopy('TT unavailable.','TT sa nepodarilo načítať.','TT se nepodařilo načíst.');
   }
   // Same table, tags, cards and pager as the tennis results.
   function ttResultsRow(p){
@@ -4206,7 +4224,7 @@
     if(hbCache)hbMarkSeen();
     empty.hidden=items.length+locked>0;
     empty.textContent=hbPending?lcopy('Loading handball…','Načítavam hádzanú…','Načítám házenou…')
-      :hbCache?lcopy('No handball prediction today. The leagues do not play every day.','Dnes nemáme predikciu z hádzanej. Ligy sa nehrajú každý deň.','Dnes nemáme predikci z házené. Ligy se nehrají každý den.')
+      :hbCache?(HB_PICKS.includes(hbView)&&!hbLocked(hbView)?dailyHubNoPicksCopy():dailyHubNoAccessCopy())
       :lcopy('Handball unavailable.','Hádzanú sa nepodarilo načítať.','Házenou se nepodařilo načíst.');
   }
   function hbResultsRow(p){

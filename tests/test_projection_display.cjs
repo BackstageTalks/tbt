@@ -18,13 +18,13 @@ console.log('Projection labels: SK/CZ/EN, duplicate contracts, explicit side and
 
 const priceStart=source.indexOf('  function verifiedFortunaAceContract(');
 const priceEnd=source.indexOf('  // Locally statistically grounded ACES odds:',priceStart);
-const tableStart=source.indexOf('  function projectionOddsHtml(');
+const tableStart=source.indexOf('  function stableAceDisplayOdds(');
 const tableEnd=source.indexOf('  function dailyHubRow(',tableStart);
 const cardStart=source.indexOf('  function marketPreviewCard(');
 const cardEnd=source.indexOf('  function renderMarketSection(',cardStart);
 const appContext={lcopy:(_en,sk)=>sk,firstFinite:Number,acePlaceholderOdds:()=>false,localAceOuModelBand:()=>null,escapeHtml:String,hubNumberHtml:(value,label,marks)=>[value,label,marks]};
 vm.createContext(appContext);
-const localWinnerStart=source.indexOf('  function authenticAceWinnerProjection(');
+const localWinnerStart=source.indexOf('  function authenticLocalAceProjection(');
 const localWinnerEnd=source.indexOf('  function authenticMarketSectionRow(',localWinnerStart);
 assert(localWinnerStart>=0&&localWinnerEnd>localWinnerStart);
 vm.runInContext(source.slice(localWinnerStart,localWinnerEnd)+source.slice(priceStart,priceEnd)+
@@ -79,4 +79,11 @@ assert.deepEqual(appContext.projectionOddsHtml({...propline,captured_at:propline
 assert.deepEqual(appContext.projectionOddsHtml(flatTotal),['—','Bez O/U kurzu',undefined]);
 assert.deepEqual(appContext.projectionOddsHtml({...total,ou_side:'over'}),['—','Bez O/U kurzu',undefined]);
 assert.deepEqual(appContext.projectionOddsHtml({...total,captured_at:'2026-12-06T13:00:01Z'}),['—','Bez O/U kurzu',undefined]);
-console.log('Most Aces offer: unverified price hidden, frozen BlinQ price plain, only exact Fortuna badged, no model mutation.');
+const localTotal={event_id:'synthetic-local-total',market:'aces',selection_id:'P1',player1:{id:'P1'},player2:{id:'P2'},
+ scheduled_at:'2026-12-06T15:00:00Z',price_status:'projection_only',price_contract:'player_total_ou',odds:null,
+ local_ou_line_basis:'model_projection_min_gt_1_ace_v2',market_line:6.5,ou_side:'over',
+ projection_model:'ace-count-projection-v4',projection:8.1,opponent_projection:5.1,projection_confidence:.79};
+assert.deepEqual(appContext.projectionOddsHtml(localTotal),[appContext.stableAceDisplayOdds(localTotal).toFixed(2),'BlinQ kurz',undefined]);
+assert.deepEqual(appContext.projectionOddsHtml({...localTotal,market_line:5.5}),['—','Bez O/U kurzu',undefined]);
+assert.equal(localTotal.odds,null);
+console.log('Most Aces offer: unverified price hidden, frozen BlinQ price plain, only exact Fortuna badged; local total visibly labelled, no model mutation.');
