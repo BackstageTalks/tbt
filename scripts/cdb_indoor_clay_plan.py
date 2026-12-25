@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 import shutil
+import unicodedata
 
 import pandas as pd
 
@@ -21,8 +22,9 @@ from tbt.utils import event_hall_witnesses, normalize_surface, surface_setting
 RAW = "Red clay indoor"
 OLD = "indoor_hard"
 NEW = "clay"
-GUARDS = ("match_id", "tour", "scheduled_at", "tournament_id", "player1_id", "player2_id", "surface", "indoor", "round_name", "winner_id", "ground_type", "context_sha256")
+GUARDS = ("match_id", "tour", "scheduled_at", "tournament_id", "player1_id", "player2_id", "player1_name", "player2_name", "surface", "indoor", "round_name", "winner_id", "ground_type", "context_sha256")
 RECEIPT_KEYS = ("match_id", "tour", "scheduled_at", "tournament_id", "player1_id", "player2_id", "round_name", "winner_id")
+OFFICIAL_KEYS = ("official_player1", "official_player2", "official_winner", "official_surface")
 DERIVED = {"ground_type", "context_sha256"}
 
 
@@ -86,7 +88,8 @@ def load_editions(path) -> dict:
         for receipt in row.get("match_receipts", []):
             rid = receipt.get("match_id")
             if (not isinstance(rid, str) or not rid or rid in seen_matches
-                    or any(not isinstance(receipt.get(k), str) or not receipt[k] for k in RECEIPT_KEYS)
+                    or any(not isinstance(receipt.get(k), str) or not receipt[k] for k in (*RECEIPT_KEYS, *OFFICIAL_KEYS))
+                    or normalize_surface(receipt["official_surface"]) != NEW or surface_setting(receipt["official_surface"]) is not True
                     or (receipt["tour"].lower(), receipt["tournament_id"]) != key
                     or receipt["player1_id"] == receipt["player2_id"]
                     or receipt["winner_id"] not in (receipt["player1_id"], receipt["player2_id"])
@@ -109,6 +112,21 @@ def load_editions(path) -> dict:
     return found
 
 
+def _name(value) -> set[str]:
+    plain = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode().lower()
+    return {word for word in re.split(r"[^a-z]+", plain) if len(word) > 2}
+
+
+def _same_people(item, receipt) -> bool:
+    """The official page names people, not our IDs. Both names and the winner must fit in exactly one orientation."""
+    ours = {item["player1_id"]: _name(item["player1_name"]), item["player2_id"]: _name(item["player2_name"])}
+    first, second, winner = (_name(receipt[key]) for key in ("official_player1", "official_player2", "official_winner"))
+    one, two = ours[item["player1_id"]], ours[item["player2_id"]]
+    straight, turned = bool(one & first and two & second), bool(one & second and two & first)
+    loser = next(names for key, names in ours.items() if key != item["winner_id"])
+    return straight != turned and bool(ours[item["winner_id"]] & winner) and not loser & winner
+
+
 def _confirmed(item, editions) -> bool:
     window = editions.get((item["tour"].lower(), item["tournament_id"]))
     if not window or not window[0] <= pd.Timestamp(item["scheduled_at"]) < window[1]:
@@ -117,7 +135,7 @@ def _confirmed(item, editions) -> bool:
     if not receipt or not item["round_name"] or not item["winner_id"]:
         return False
     return (all(item[k] == receipt[k] for k in RECEIPT_KEYS if k != "scheduled_at")
-            and pd.Timestamp(item["scheduled_at"]) == pd.Timestamp(receipt["scheduled_at"]))
+            and pd.Timestamp(item["scheduled_at"]) == pd.Timestamp(receipt["scheduled_at"]) and _same_people(item, receipt))
 
 
 def check_input(directory) -> str:

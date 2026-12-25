@@ -9,8 +9,8 @@ from tbt.data.history_snapshot import load_manifest, manifest_path, partition_pa
 
 
 def _record(match_id, ground="Red clay indoor", surface="indoor_hard", indoor=True, **context):
-    return {"match_id": match_id, "tour": "atp", "scheduled_at": pd.Timestamp("2026-02-03T10:00Z"), "player1_id": "1", "player1_name": "A",
-            "player2_id": "2", "player2_name": "B", "surface": surface, "tournament": "Open", "tournament_id": "9", "tournament_level": "ITF Men",
+    return {"match_id": match_id, "tour": "atp", "scheduled_at": pd.Timestamp("2026-02-03T10:00Z"), "player1_id": "1", "player1_name": "Novák J.",
+            "player2_id": "2", "player2_name": "Kovacs P.", "surface": surface, "tournament": "Open", "tournament_id": "9", "tournament_level": "ITF Men",
             "round_name": "r32", "player1_rank": None, "player2_rank": None, "winner_id": "1", "status": "finished", "best_of": 3, "indoor": indoor,
             "stats_json": "{}", "provider_context_json": json.dumps({"_tbt_match_facts": {"ground_type": ground}, **context})}
 
@@ -42,7 +42,8 @@ def _editions(tmp_path, rows=EDITIONS):
                 if (record["tour"] == edition["tour"] and record["tournament_id"] == edition["tournament_id"]
                         and first <= record["scheduled_at"] < last + pd.Timedelta(days=1)):
                     rec = {k: str(record[k]) for k in fix.RECEIPT_KEYS}
-                    rec.update(official_match_url="https://example.org/synthetic-match", source_file=evidence.name, source_sha256=source_digest)
+                    rec.update(official_player1="Peter Kovács", official_player2="Jan NOVAK", official_winner="Jan NOVAK", official_surface="Clay - I",
+                               official_match_url="https://example.org/synthetic-match", source_file=evidence.name, source_sha256=source_digest)
                     recs.append(rec)
         enriched.append({**edition, "match_receipts": recs})
     path.write_text(json.dumps(enriched))
@@ -120,6 +121,24 @@ def _apply(directory, rows):
     # Use the known synthetic cross-year edition for corresponding test.
     edition = {**EDITIONS[0], "first_day": "2025-12-29", "last_day": "2026-01-04"} if any(s.month in (1, 12) for s in stamps) else EDITIONS[0]
     return fix.apply(directory, rows, _editions(directory, [edition]), expected_input_sha256=fix.check_input(directory))
+
+
+@pytest.mark.parametrize("change,planned", [
+    ({}, 1), ({"official_player1": "Someone Else"}, 0), ({"official_winner": "Peter Kovács"}, 0), ({"official_player1": "Jan NOVAK"}, 0),
+    ({"official_surface": "Hard - I"}, None), ({"official_surface": "Clay - O"}, None), ({"official_surface": "Clay"}, None), ({"official_winner": ""}, None),
+])
+def test_the_official_names_winner_and_court_must_fit(tmp_path, change, planned):
+    _store(tmp_path, [_record("good")])
+    _editions(tmp_path)
+    path = tmp_path / "editions.txt"
+    rows = json.loads(path.read_text())
+    rows[0]["match_receipts"][0].update(change)
+    path.write_text(json.dumps(rows))
+    if planned is None:
+        with pytest.raises(SystemExit):
+            fix.load_editions(path)
+    else:
+        assert len(fix.plan(tmp_path, fix.load_editions(path))[0]) == planned
 
 
 def test_edition_without_match_receipt_is_not_authority(tmp_path):
