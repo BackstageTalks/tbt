@@ -39,7 +39,7 @@ def panel_route(route):
     """The shared fixture plus the one function the account response calls."""
     if urlparse(route.request.url).path != '/app.js':
         return route_request(route)
-    hook = '  window.countPanel={panelHydrateAccount};\n  boot();'
+    hook = '  window.countPanel={panelHydrateAccount,paintTTLock};\n  boot();'
     real = route.fulfill
 
     class Hooked:
@@ -134,7 +134,32 @@ def check_panel(page, width):
     dialog(True)
     assert panel.locator('[data-panel-item=tt]').count() == 0 and panel.locator('[data-panel-item=info]').count() == 1
     dialog(False)
+    # Shown and locked by Admin: the icon returns with its padlock and offers the upgrade, but no setting.
+    lock = "([hidden,locked])=>{countTest.state.ui.dashboard.mobile_panel={elite:{order:['live','upgrade','tt','hb','info'],hidden,locked}};countTest.refreshTopPlanCta();}"
+    page.evaluate(lock, [['tt'], ['tt']])
+    assert 'tt' not in shown(), shown()
+    page.evaluate(lock, [[], ['tt']])
+    assert 'tt' in shown(), shown()
+    page.evaluate("countPanel.paintTTLock()")
+    page.wait_for_function("document.querySelector('#ttNavLink').classList.contains('is-tt-locked')")
+    assert page.locator('#ttNavLink .comparator-access-lock').is_visible()
+    url = page.url
+    page.locator('#ttNavLink').click()
+    assert page.locator('#accessHint').is_visible(), page.locator('#accessHint').inner_text()
+    assert page.url == url
+    page.evaluate("document.querySelector('#accessHint').hidden=true")
+    # Every icon locked: the card disappears.
+    dialog(True)
+    assert panel.is_visible() and panel.locator('[data-panel-item=tt]').count() == 0
+    dialog(False)
+    page.evaluate(lock.replace("['live','upgrade','tt','hb','info']", "['tennis','live','upgrade','tt','hb','info','projects','results','bracket','compare']"),
+                  [[], ['tennis', 'live', 'upgrade', 'tt', 'hb', 'info', 'projects', 'results', 'bracket', 'compare']])
+    dialog(True)
+    assert panel.is_hidden()
+    dialog(False)
+    page.evaluate("()=>{delete countTest.state.ui.dashboard.mobile_panel}")
     page.evaluate(tt, True)
+    page.evaluate("countPanel.paintTTLock()")
     assert 'tt' in shown() and 'info' not in shown(), shown()
     # Upgrade stays on Bronze and expired accounts whatever the member chose earlier.
     for plan, status in (('rookie', 'active'), ('rookie', 'trial'), ('elite', 'expired')):
@@ -186,13 +211,14 @@ def check_admin(browser, width):
     assert icons()[1:5] == ['upgrade', 'tt', 'hb', 'info'], icons()
     # Access is set in Zobrazenie (Live in INFO & LIVE) and always wins; the row says where.
     note = lambda icon: page.locator(f'[data-admin-panel-item={icon}] small').inner_text()
-    assert note('live') == 'Nezobrazí sa: bez prístupu, zapni v INFO & LIVE' and note('tt') == 'Prístup zapnutý v Zobrazenie', (note('live'), note('tt'))
+    assert note('live') .startswith('Nezobrazí sa: bez prístupu, zapni v INFO & LIVE') and note('tt') == 'Prístup zapnutý v Zobrazenie', (note('live'), note('tt'))
     for on in (False, True):
         page.evaluate("on=>{const d=countTest.state.ui.dashboard;d.comparator={...d.comparator,plans:{...d.comparator?.plans,elite:on}};}", on)
         level('elite')
-        assert ('compare' in icons()) == on and note('compare') == ('Prístup zapnutý v Zobrazenie' if on else 'Nezobrazí sa: bez prístupu, zapni v Zobrazenie'), (on, icons())
-    cell('elite', 'show', 'live').uncheck()
+        assert ('compare' in icons()) == on and note('compare') == ('Prístup zapnutý v Zobrazenie' if on else 'Nezobrazí sa: bez prístupu, zapni v Zobrazenie. Zobraziť + Zamknúť ju ukáže so zámkom'), (on, icons())
     cell('elite', 'lock', 'live').check()
+    assert icons()[:2] == ['tennis', 'live'] and page.locator('[data-admin-panel-icon=live] .admin-panel-padlock').is_visible() and note('live').startswith('So zámkom, ponúka upgrade')
+    cell('elite', 'show', 'live').uncheck()
     cell('elite', 'left', 'tt').click()
     assert page.evaluate("document.activeElement.dataset.adminPanel+document.activeElement.dataset.adminPanelId") == 'lefttt'
     for box in page.locator('[data-admin-panel-item] .admin-panel-move button').evaluate_all('n=>n.map(x=>{const r=x.getBoundingClientRect();return [r.width,r.height]})'):

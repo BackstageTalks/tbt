@@ -6469,16 +6469,18 @@
       const blocked=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
         :id==='upgrade'&&plan==='goat'?'najvyšší level nemá kam prejsť'
         :id==='hb'&&hbHub().enabled!==true?'zapni v Hádzaná karty':'';
-      const off=blocked||(closed.includes(id)?`bez prístupu, zapni v ${place[id]}`:''),where=place[id];
-      return {id,off:off||(hidden.includes(id)?'skryté v tomto nastavení':''),fixed:locked.includes(id),warn:Boolean(off),
-        status:off?`Nezobrazí sa: ${off}`:id==='projects'?'Vidí ju iba člen skupiny':where?`Prístup zapnutý v ${where}`:'Bez obmedzenia prístupu'};
+      const where=place[id],shut=closed.includes(id),teaser=!blocked&&shut&&panelTeaser(id,{hidden,locked}),off=blocked||(shut&&!teaser?`bez prístupu, zapni v ${where}`:'');
+      return {id,teaser,off:off||(hidden.includes(id)?'skryté v tomto nastavení':''),fixed:locked.includes(id),warn:Boolean(off)||teaser,
+        status:teaser?`So zámkom, ponúka upgrade. Prístup zapneš v ${where}`:off?`Nezobrazí sa: ${off}${shut&&!blocked?'. Zobraziť + Zamknúť ju ukáže so zámkom':''}`
+          :id==='projects'?'Vidí ju iba člen skupiny':where?`Prístup zapnutý v ${where}`:'Bez obmedzenia prístupu'};
     });
   }
   const adminPanelSvg=id=>document.querySelector(PANEL_NODES[id])?.querySelector('svg')?.outerHTML||'';
   function adminPanelPreview(plan){
     const icons=adminPanelIcons(plan),shown=icons.filter(x=>!x.off),name=x=>escapeHtml(panelLabel(x.id)),list=(title,items)=>items.length?`<li><strong>${title}:</strong> ${items.join(', ')}</li>`:'';
-    return `<div class="admin-panel-preview" data-admin-panel-preview="${plan}"><div class="admin-panel-phone" role="group" aria-label="${escapeHtml(`Náhľad horného panela pre ${adminTierLabel(plan)}: ${shown.map(x=>panelLabel(x.id)).join(', ')||'bez ikon'}`)}"><img src="/assets/blinq_logo.svg" alt=""><div class="admin-panel-strip" tabindex="0" aria-label="Ikony, posúvajú sa do strany">${shown.map(x=>`<span class="admin-panel-icon is-${x.id}" data-admin-panel-icon="${x.id}" title="${name(x)}">${adminPanelSvg(x.id)||name(x)}</span>`).join('')}</div><span class="admin-panel-avatar">B</span></div>
-      <ul class="admin-panel-notes">${list('Nezobrazí sa',icons.filter(x=>x.off).map(x=>`${name(x)} (${x.off})`))}${list('Používateľ nezmení',shown.filter(x=>x.fixed).map(name))}<li>Náhľad ukazuje predvolený stav vrátane nepublikovaných zmien a posúva sa prstom. Kto si nezamknuté ikony zmenil sám, má svoj výber.</li></ul></div>`;
+    const padlock='<i class="admin-panel-padlock"><svg viewBox="0 0 16 16"><rect x="3.7" y="7.2" width="8.6" height="6.2" rx="1.5"></rect><path d="M5.6 7.2V5.3a2.4 2.4 0 0 1 4.8 0v1.9"></path></svg></i>';
+    return `<div class="admin-panel-preview" data-admin-panel-preview="${plan}"><div class="admin-panel-phone" role="group" aria-label="${escapeHtml(`Náhľad horného panela pre ${adminTierLabel(plan)}: ${shown.map(x=>panelLabel(x.id)).join(', ')||'bez ikon'}`)}"><img src="/assets/blinq_logo.svg" alt=""><div class="admin-panel-strip" tabindex="0" aria-label="Ikony, posúvajú sa do strany">${shown.map(x=>`<span class="admin-panel-icon is-${x.id}" data-admin-panel-icon="${x.id}" title="${name(x)}">${adminPanelSvg(x.id)||name(x)}${x.teaser?padlock:''}</span>`).join('')}</div><span class="admin-panel-avatar">B</span></div>
+      <ul class="admin-panel-notes">${list('Nezobrazí sa',icons.filter(x=>x.off).map(x=>`${name(x)} (${x.off})`))}${list('So zámkom, ponúka upgrade',icons.filter(x=>x.teaser).map(name))}${list('Používateľ nezmení',shown.filter(x=>x.fixed).map(name))}<li>Náhľad ukazuje predvolený stav vrátane nepublikovaných zmien a posúva sa prstom. Kto si nezamknuté ikony zmenil sám, má svoj výber.</li></ul></div>`;
   }
   function renderAdminPanel(){
     const selected=accessContexts.includes(state.adminPlan)?state.adminPlan:accessContexts[0];
@@ -6488,7 +6490,7 @@
         <div class="admin-panel-move"><button type="button" ${data('left',id)} aria-label="${label}: posunúť vyššie" ${i?'':'disabled'}>↑</button><button type="button" ${data('right',id)} aria-label="${label}: posunúť nižšie" ${i<order.length-1?'':'disabled'}>↓</button></div>
         <div class="admin-panel-switches"><label class="admin-switch-compact"><input type="checkbox" ${data('show',id)} aria-label="${label}: zobraziť" ${hidden.includes(id)?'':'checked'} ${fixed?'disabled':''}><span>Zobraziť</span></label>
         <label class="admin-switch-compact"><input type="checkbox" ${data('lock',id)} aria-label="${label}: zamknúť" ${lock?'checked':''} ${fixed?'disabled':''}><span>Zamknúť</span></label></div></li>`;}).join('');
-    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL A POČÍTAČ</small><h2>Ikony podľa levelu</h2><p>Zoradené zhora nadol, v paneli zľava doprava. Platí na mobile aj na počítači; level, ktorý si ešte neupravil, má na počítači doterajšie poradie. Prístup je nadradený: zapínaš ho v Zobrazenie, Live v INFO & LIVE. Bez prístupu sa ikona v hornom paneli neukáže. Po zapnutí tu určíš jej poradie, zobrazenie a zámok. Zamknutú ikonu používateľ nezmení, nezamknutú áno. Upgrade je pre expirované konto a Bronze vždy zobrazený. Zmeny sú live až po Publikovať.</p></div></div>
+    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL A POČÍTAČ</small><h2>Ikony podľa levelu</h2><p>Zoradené zhora nadol, v paneli zľava doprava. Platí na mobile aj na počítači; level, ktorý si ešte neupravil, má na počítači doterajšie poradie. Prístup je nadradený: zapínaš ho v Zobrazenie, Live v INFO & LIVE. Bez prístupu sa ikona neukáže; ak jej zapneš Zobraziť aj Zamknúť, ukáže sa so zámkom a ponúkne upgrade. S prístupom vyzerá normálne: zamknutú používateľ nezmení, nezamknutú áno. Upgrade je pre expirované konto a Bronze vždy zobrazený. Zmeny sú live až po Publikovať.</p></div></div>
       <div class="admin-level-focus-card"><div><small>NÁHĽAD A NASTAVENIE PRE</small><strong>${escapeHtml(adminTierLabel(selected))}</strong><span>Takto uvidí horný panel tento level.</span></div>${adminLevelChips(selected,'admin-plan-chip',true)}</div>
       ${adminPanelPreview(selected)}<ul class="admin-panel-list" data-admin-panel-row="${selected}">${rows}</ul></section>`;
   }
@@ -10895,6 +10897,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       results:()=>resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan)};
     return Object.keys(open).filter(id=>plan!=='admin'&&!open[id]());
   }
+  // Shown and locked by Admin without access: the icon stays with its padlock and offers the upgrade.
+  function panelTeaser(id,rule){return rule.locked.includes(id)&&!rule.hidden.includes(id);}
   // Same real controls; TT/HB have one logical ID despite legacy icon duplicates.
   const PANEL_NODES={tennis:'.reference-navigation [data-route="predictions"]',results:'.reference-navigation [data-route="results"]',bracket:'.reference-navigation [data-route="bracket"]',compare:'.reference-navigation [data-route="compare"]',projects:'#bqm-projects',live:'#insightShortcut',upgrade:'#topUpgradeButton',tt:'#ttNavLink',hb:'#hbNavLink',info:'#insightBell'};
   const PANEL_PREF_PREFIX='blinq.panel.preferences.v1.';
@@ -11086,7 +11090,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   let panelRailObserver=null,panelRailResize=null;
   function applyPanel(){
-    const pref=panelPreference(),rail=$('headerIconRail'),off=[...pref.hidden,...(state.feed?.account?panelNoAccess():[])];
+    const pref=panelPreference(),rail=$('headerIconRail'),rule=panelRule(),off=[...pref.hidden,...(state.feed?.account?panelNoAccess().filter(id=>!panelTeaser(id,rule)):[])];
     document.body.dataset.panelHide=off.join(' ');
     panelRule().order.forEach((id,i)=>document.body.style.setProperty('--panel-'+id,String(i+1)));
     if(!rail)return;
