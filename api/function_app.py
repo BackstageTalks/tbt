@@ -14,6 +14,7 @@ import json
 import re
 import os
 import time
+import zlib
 import smtplib
 
 import azure.functions as func
@@ -869,6 +870,25 @@ def comparator_compare(req):
     if not re.fullmatch(r"[1-9][0-9]{0,17}", fixture_id):
         fixture_id = ""
 
+    requested_at, authorized_once = datetime.now(timezone.utc), []
+
+    def authorized_feed():
+        # One authorized snapshot per request: the model and the card must describe the same fixture.
+        if not authorized_once:
+            authorized_once.append(_authorized_feed_payload(req))
+        return authorized_once[0]
+
+    hall = {}
+    if surface == "clay" and fixture_id:
+        # Clay does not say whether it is a hall. The card's own checks (players, tour, future start, status) decide.
+        try:
+            from tbt.services.comparator_card import match_card_context
+            pair = {"surface": surface, "tour": tour, "player1": {"player_id": player1}, "player2": {"player_id": player2}}
+            if match_card_context(pair, feed=authorized_feed(), event_id=fixture_id, now=requested_at)["setting"] == "indoor":
+                hall = {"indoor": True}
+        except Exception:
+            logging.exception("Comparator hall unavailable")
+
     def public_result(result, cache):
         from tbt.services.comparator_card import apply_issued_probabilities, match_card_context
 
@@ -889,7 +909,7 @@ def comparator_compare(req):
             # The same entitlement filter as the user's Dashboard. Keep
             # account-specific offer values outside the pair-result cache.
             try:
-                authorized = _authorized_feed_payload(req)
+                authorized = authorized_feed()
                 from tbt.services import point_model_shadow
                 opts = {}
                 if point_model_shadow.enabled() and os.getenv("BLINQ_POINT_MODEL_CARD", "").lower() == "true":
@@ -897,7 +917,7 @@ def comparator_compare(req):
                     runtime_ui, _, _ = load_effective_ui_config()
                     opts["point_analysis"] = _comparator_access(account, runtime_ui, "bracket_analysis")[0]
                 out["match_context"] = match_card_context(
-                    result, feed=authorized, event_id=fixture_id, now=datetime.now(timezone.utc), **opts,
+                    result, feed=authorized, event_id=fixture_id, now=requested_at, **opts,
                 )
                 out = apply_issued_probabilities(out, out["match_context"])
             except Exception:
@@ -908,7 +928,7 @@ def comparator_compare(req):
         directory = _load_comparator_players()
         model_version = str(directory.get("model_version") or "")
         generated_at = str(directory.get("generated_at") or "")
-        cache_key = "|".join((generated_at, model_version, tour, surface, str(best_of), player1, player2))
+        cache_key = "|".join((generated_at, model_version, tour, surface + ("|indoor" if hall else ""), str(best_of), player1, player2))
         now_mono = time.monotonic()
         with _COMPARATOR_RESULT_CACHE_LOCK:
             cached = _COMPARATOR_RESULT_CACHE.get(cache_key)
@@ -924,6 +944,7 @@ def comparator_compare(req):
             tour=tour,
             surface=surface,
             best_of=best_of,
+            **hall,
         )
         result["_court_speed_display"] = artifact.get("court_speed_display")
         with _COMPARATOR_RESULT_CACHE_LOCK:
@@ -3414,6 +3435,7 @@ def internal_match_status_worker(req):
                             artifact = load_pair_artifact(COMPARATOR_INDEX, directory, **args)
                             compared = compare_from_artifact(
                                 artifact, **args, surface=context["surface"], best_of=context["best_of"],
+                                **({"indoor": True} if context.get("indoor") is True else {}),
                             )
                         except Exception as error:
                             # Record why, so a stale index is visible in the run report.
@@ -5799,7 +5821,7 @@ def _notify_added_tt(board, sport="tt"):
 
 @app.route(route="v1/tt-board", methods=["GET","POST"])
 def tt_board(req):
-    from tbt.services.tt_board import publisher, snapshot
+    from tbt.services.tt_board import publisher, read_body, snapshot
     try:
         if req.method=="POST":
             token = req.headers.get("X-TTBT-Identity","")
@@ -5811,9 +5833,11 @@ def tt_board(req):
                 allowed = False
             if not allowed:
                 return response({"error":"forbidden"},403)
-            if len(req.get_body())>12000000:  # a year of full days is about 11.3 MB
+            try:
+                board = read_body(req.get_body())
+            except (ValueError,zlib.error):
                 return response({"error":"invalid_request"},413)
-            stored = snapshot(req.get_json())
+            stored = snapshot(board)
             _notify_added_tt(stored)
             return response(stored)
         user = _verified_user(req)
@@ -5825,7 +5849,7 @@ def tt_board(req):
         if str(account.get("status")).lower() not in ("active","lifetime"):
             return response({"items":[]})
         from tbt.services.entitlements import effective_plan, _results_access_allowed, _results_history_hours
-        from tbt.services.tt_board import card_rule, limited, limited_winners, results_view, today_total
+        from tbt.services.tt_board import card_rule, member_offer, results_view
         plan = effective_plan(account)
         ui = load_runtime_ui_config()
         offer,winner = card_rule(ui,"daily",plan),card_rule(ui,"winner",plan)
@@ -5838,7 +5862,7 @@ def tt_board(req):
             stored = sport_exclusions.without(snapshot(results=True),"tt",sport_exclusions.load("tt"))
             return response(results_view(stored,datetime.now(timezone.utc),hours,offer=="all",winner=="all"))
         board = snapshot()
-        return response({**limited_winners(limited(board,offer),winner),"total":today_total(board,(offer,winner))})
+        return response(member_offer(board,(offer,winner)))
     except Exception:
         logging.warning("TT board unavailable")
         return response({"error":"tt_unavailable"},503)

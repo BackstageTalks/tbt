@@ -197,17 +197,31 @@ def merge_trusted_history_batch(
     # separately reviewed identity-repair workflow, never a routine refresh.
     # This also prevents merge_matches() from selecting an incoming match_id
     # when the provider event stays constant but its fallback ID has changed.
+    # Only incoming identity keys can be consulted by the freeze check.
+    # Count the entire canonical corpus to preserve ALL preexisting collision
+    # gates, but retain lookup rows only for this batch and release each count
+    # table before building the other one (and before the recursive merge).
+    incoming_match_ids = {str(row.match_id or "") for row in additions}
+    incoming_provider_ids = {str(_provider_event_id(row) or "") for row in additions}
     match_counts = Counter(str(row.match_id or "") for row in trusted)
-    provider_counts = Counter(str(_provider_event_id(row) or "") for row in trusted)
+    protected_ids = {key for key, count in match_counts.items() if key and count > 1}
     by_match = {
         str(row.match_id): row for row in trusted
-        if match_counts[str(row.match_id or "")] == 1
+        if str(row.match_id) in incoming_match_ids
+        and match_counts[str(row.match_id or "")] == 1
+    }
+    del match_counts
+    provider_counts = Counter(str(_provider_event_id(row) or "") for row in trusted)
+    protected_provider_ids = {
+        key for key, count in provider_counts.items() if key and count > 1
     }
     by_provider = {
         str(_provider_event_id(row)): row for row in trusted
-        if _provider_event_id(row) and
-        provider_counts[str(_provider_event_id(row))] == 1
+        if _provider_event_id(row)
+        and str(_provider_event_id(row)) in incoming_provider_ids
+        and provider_counts[str(_provider_event_id(row))] == 1
     }
+    del provider_counts
     identity_rejected = []
     eligible_additions = []
     for incoming_row in additions:
@@ -255,10 +269,7 @@ def merge_trusted_history_batch(
     # about one provider event ID (e.g. three 2026 ITF pairs). Preserve their
     # exact original rows and isolate them from the provider merge. Do NOT
     # silently delete these six rows: CDB's row-monotonicity gate forbids it.
-    protected_ids = _duplicates(str(m.match_id or "") for m in trusted)
-    protected_provider_ids = _duplicates(
-        str(_provider_event_id(m) or "") for m in trusted
-    )
+    del by_match, by_provider
     if protected_ids or protected_provider_ids:
         protected, clean = [], []
         for match in trusted:

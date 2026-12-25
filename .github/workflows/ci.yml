@@ -215,15 +215,20 @@ jobs:
           GH_TOKEN: ${{ steps.research_token_1.outputs.token }}
         shell: bash
         run: |
+          python scripts/private_ci_guard.py comparator-readback <<'BLINQ_PRIVATE_AUDIT'
           set -euo pipefail
           test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$GH_TOKEN" || { echo "No read-only data-repo token available"; exit 1; }
           timeout 100s python scripts/diagnose_comparator_snapshot.py
           timeout 100s python scripts/audit_bracket_prediction_context.py
+          BLINQ_PRIVATE_AUDIT
 
       - name: Audit all comparator name variants (PR only)
         if: ${{ github.event_name == 'pull_request' }}
-        run: python scripts/audit_comparator_name_variants.py
+        run: |
+          python scripts/private_ci_guard.py comparator-name-variants <<'BLINQ_PRIVATE_AUDIT'
+          python scripts/audit_comparator_name_variants.py
+          BLINQ_PRIVATE_AUDIT
 
       # Diagnose the existing production publication blocker without changing
       # private artifacts, issuing picks, sending messages or calling providers.
@@ -255,10 +260,12 @@ jobs:
           PYTHONPATH: api:scripts
         shell: bash
         run: |
+          python scripts/private_ci_guard.py publication-guards <<'BLINQ_PRIVATE_AUDIT'
           set -euo pipefail
           test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'Missing private release read token'; exit 1; }
           timeout 300s python scripts/audit_current_publication_readonly.py
+          BLINQ_PRIVATE_AUDIT
 
       - name: Require independent research App credentials
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/web-quality-audit-20261129' }}
@@ -289,6 +296,7 @@ jobs:
           TBT_GH_TIMEOUT_SECONDS: '30'
         shell: bash
         run: |
+          python scripts/private_ci_guard.py issued-offer-replay <<'BLINQ_PRIVATE_AUDIT'
           set -euo pipefail
           test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           timeout 300s python - <<'PYRECONCILE'
@@ -299,10 +307,14 @@ jobs:
           args = [part for key, value in pins.items() for part in ('--' + key.replace('_', '-'), str(value))]
           raise SystemExit(main(args))
           PYRECONCILE
+          BLINQ_PRIVATE_AUDIT
 
       - name: Audit comparator names second pass (PR only)
         if: ${{ github.event_name == 'pull_request' }}
-        run: python scripts/audit_comparator_names_second_pass.py
+        run: |
+          python scripts/private_ci_guard.py comparator-second-pass <<'BLINQ_PRIVATE_AUDIT'
+          python scripts/audit_comparator_names_second_pass.py
+          BLINQ_PRIVATE_AUDIT
 
 
       - name: Require independent research App credentials
@@ -332,6 +344,7 @@ jobs:
           GH_TOKEN: ${{ steps.research_token_4.outputs.token }}
         shell: bash
         run: |
+          python scripts/private_ci_guard.py results-category-audit <<'BLINQ_PRIVATE_AUDIT'
           set -euo pipefail
           test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'Missing read-only release token'; exit 1; }
@@ -339,6 +352,7 @@ jobs:
           mkdir -p .cache/results-category-audit
           gh release download tbt-predictions-v1 --repo BackstageTalks/tbt-data --pattern feed.json --dir .cache/results-category-audit --clobber
           python scripts/audit_results_filter_20261010.py .cache/results-category-audit/feed.json
+          BLINQ_PRIVATE_AUDIT
 
       - name: Require independent research App credentials
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/canonical-identity-reconciliation-audit-20261009' }}
@@ -367,12 +381,14 @@ jobs:
           GH_TOKEN: ${{ steps.research_token_5.outputs.token }}
         shell: bash
         run: |
+          python scripts/private_ci_guard.py canonical-identity-audit <<'BLINQ_PRIVATE_AUDIT'
           set -euo pipefail
           test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'Missing verified canonical release read token'; exit 1; }
           timeout 480s python scripts/audit_cdb_identity_reconciliation.py
           timeout 150s python scripts/audit_cdb_external_registry.py
           timeout 480s python scripts/build_cdb_verified_player_crosswalk.py
+          BLINQ_PRIVATE_AUDIT
 
       # Read-only replay of real issued ACE UNDER quotes from the private release.
       - name: Require independent research App credentials
@@ -402,12 +418,14 @@ jobs:
           GH_TOKEN: ${{ steps.research_token_6.outputs.token }}
         shell: bash
         run: |
+          python scripts/private_ci_guard.py historical-ace-filter <<'BLINQ_PRIVATE_AUDIT'
           set -euo pipefail
           test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'No release read token'; exit 1; }
           mkdir -p "$RUNNER_TEMP/ace-under-audit"
           gh release download tbt-predictions-v1 --repo BackstageTalks/tbt-data --pattern ledger.json --dir "$RUNNER_TEMP/ace-under-audit" --clobber
           PYTHONPATH=api:scripts python scripts/audit_ace_under_buffer.py "$RUNNER_TEMP/ace-under-audit/ledger.json"
+          BLINQ_PRIVATE_AUDIT
 
       # Scoped read-only verification of the real 2 Nov Farjat issuance.
       # PR-only: ensure the *private* release and SENT Telegram receipt
@@ -440,6 +458,7 @@ jobs:
           PYTHONPATH: api:scripts
         shell: bash
         run: |
+          python scripts/private_ci_guard.py farjat-receipt-audit <<'BLINQ_PRIVATE_AUDIT'
           set -euo pipefail
           test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$GH_TOKEN" || { echo "Missing release read token"; exit 1; }
@@ -513,6 +532,7 @@ jobs:
           assert abs(exact[0]["result"]["profit_units"] - .79) < 1e-9
           print("FARJAT_VERIFIED_ACE_REISSUE_LINKED: 7 > Over 4.5, odds 1.79, +0.79u")
           PYFARJAT
+          BLINQ_PRIVATE_AUDIT
 
       - name: Require independent research App credentials
         if: ${{ github.event_name == 'pull_request' && github.head_ref == 'fix/local-aces-full-roi-historical-20261105' }}
@@ -542,12 +562,25 @@ jobs:
           PYTHONPATH: api
         shell: bash
         run: |
+          python scripts/private_ci_guard.py local-aces-roi <<'BLINQ_PRIVATE_AUDIT'
           set -euo pipefail
           test -n "${GH_TOKEN:-}" || { echo 'Research installation token unavailable'; exit 1; }
           test -n "$GH_TOKEN" || { echo 'No private release read token'; exit 1; }
           mkdir -p "$RUNNER_TEMP/local-aces-roi"
           gh release download tbt-predictions-v1 --repo BackstageTalks/tbt-data --pattern feed.json --dir "$RUNNER_TEMP/local-aces-roi" --clobber
           python scripts/audit_recent_local_aces_roi.py "$RUNNER_TEMP/local-aces-roi/feed.json"
+          BLINQ_PRIVATE_AUDIT
+
+      - name: Remove private PR diagnostic scratch files
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_TEMP:-}"
+          rm -rf -- /tmp/blinq-comparator-readonly-audit /tmp/blinq-identity-crosswalk-dryrun.json \
+            "$RUNNER_TEMP/ace-under-audit" "$RUNNER_TEMP/farjat-ace-audit" "$RUNNER_TEMP/local-aces-roi" \
+            .cache/results-category-audit .cache/tbt/player-identity-publish
+          echo 'PRIVATE_CHECK scratch-cleanup PASS'
 
       - name: Run backend tests
         env:

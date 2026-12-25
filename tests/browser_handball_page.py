@@ -17,6 +17,8 @@ HUB = "hub=>{countTest.state.ui.dashboard.handball_hub=hub;countTest.setRoute('p
 ADMIN = """([tab,plan])=>{const h=countTest,s=h.state;s.feed.account={status:'active',plan:'goat',is_admin:true,role:'admin'};s.route='admin';s.adminTab=tab;s.adminPlan=plan;
   document.body.classList.add('blinq-admin');const host=document.querySelector('#routePanel');host.hidden=false;document.querySelector('#predictionsView').hidden=true;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}"""
 
+SETTLED = 2  # of the four matches of today
+
 
 def main():
     folder = os.getenv('BLINQ_SHOTS')
@@ -91,13 +93,13 @@ def main():
             page.locator('.tt-results-link').click()
             page.wait_for_selector('[data-hb-result]')
             assert page.url.endswith('#resultshandball') and page.locator('.results-sport-tabs .active').inner_text().strip() == 'Hádzaná'
-            assert page.locator('[data-hb-result]').count() == 4
+            assert page.locator('[data-hb-result]').count() == SETTLED and not page.locator('.result-pending').count()  # open matches stay out
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()
             page.locator('#hbWindow').select_option('30')
             assert page.locator('[data-hb-result]').count() == 50
             page.locator('[data-hb-page="1"]').click()
-            assert page.locator('[data-hb-result]').count() == 14
+            assert page.locator('[data-hb-result]').count() == 10+SETTLED
             shot('results')
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()

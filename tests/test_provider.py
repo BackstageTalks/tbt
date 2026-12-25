@@ -1,3 +1,5 @@
+import pytest
+
 from tbt.providers.rapidapi import RapidTennisClient
 
 
@@ -369,3 +371,39 @@ def test_observed_odds_preserves_cached_receipt_and_bypasses_for_wrong_order_or_
     assert c.event_odds_observed(123, expected_players=("1", "2"))[1].timestamp() == 1090
     c._verified_json.assert_called_once()
     assert c._get.call_count == 3
+
+
+def test_indoor_clay_is_clay_played_indoors():
+    from tbt.utils import normalize_surface, surface_is_indoor
+
+    for text, surface, indoor in (("Red clay indoor", "clay", True), ("Indoor clay", "clay", True), ("Clay - I", "clay", True),
+                                  ("Clay - O", "clay", False), ("Hard - I", "indoor_hard", True), ("Hard - O", "hard", False),
+                                  ("Hardcourt indoor", "indoor_hard", True), ("indoor_hard", "indoor_hard", True), ("I.hard", "indoor_hard", True),
+                                  ("Hardcourt outdoor", "hard", False), ("Grass", "grass", False), (None, "unknown", False)):
+        assert (normalize_surface(text), surface_is_indoor(text)) == (surface, indoor)
+    raw = {"id": 1, "homeTeam": {"id": 1, "name": "A"}, "awayTeam": {"id": 2, "name": "B"}, "startTimestamp": 1764100000,
+           "groundType": "Red clay indoor", "status": {"type": "notstarted"}}
+    match = RapidTennisClient.normalize_match(raw, "atp", historical=False)
+    assert (match.surface, match.indoor) == ("clay", True)
+    match = RapidTennisClient.normalize_match({**raw, "groundType": "Clay"}, "atp", historical=False)
+    assert (match.surface, match.indoor) == ("clay", None)
+
+
+@pytest.mark.parametrize("court,indoor", [
+    ({"groundType": "Clay - O"}, False), ({"groundType": "Clay - I"}, True), ({"groundType": "Clay"}, None),
+    ({"groundType": "Clay", "indoor": True}, True), ({"groundType": "Clay", "indoor": False}, False),
+    ({"groundType": "Clay - O", "indoor": True}, None), ({"groundType": "Clay - I", "indoor": False}, None),
+    ({"groundType": "Clay", "indoor": True, "isIndoor": False}, None), ({"groundType": "Clay - I", "surface": "Clay - O"}, None),
+    ({"groundType": "Clay - I", "tournament": "Clay - O"}, None), ({"tournament": "Red clay indoor"}, True),
+    ({"groundType": "Clay", "tournament": "Red clay indoor"}, True), ({"groundType": "Clay", "isIndoor": "true"}, True),
+])
+def test_parser_and_bracket_agree_about_a_clay_hall(court, indoor):
+    from tbt.services.bracket import _comparison_context
+
+    ground = court.pop("tournament", None) if "tournament" in (court := dict(court)) else None
+    raw = {"id": 1, "homeTeam": {"id": 1, "name": "A"}, "awayTeam": {"id": 2, "name": "B"}, "startTimestamp": 1764100000,
+           "status": {"type": "notstarted"}, "bestOf": 3,
+           "tournament": {"name": "Open", "groundType": ground, "category": {"name": "ATP"}}, **court}
+    match = RapidTennisClient.normalize_match(raw, "atp", historical=False)
+    assert (match.surface, match.indoor) == ("clay", indoor)
+    assert _comparison_context(raw).get("indoor") is (True if indoor else None)

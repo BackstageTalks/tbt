@@ -1713,7 +1713,9 @@ def main():
         history_store.download(pin_asset_ids=True)  # half the GitHub requests
     # Repeated strings are shared: same records, about a fifth less memory. Training and backtests load as before.
     light = args.morning_refresh or args.mode == "current-refresh"
-    matches = load_partitions(history_dir, compact=True) if light else load_partitions(history_dir)
+    matches = (load_partitions(history_dir, compact=True,
+                               release_unused_memory=args.mode in {"refresh", "current-refresh"})
+               if light else load_partitions(history_dir))
     matches, history_safety = sanitize_history_identities(matches)
     _memory_checkpoint("history_loaded")
     if history_safety.get("changed"):
