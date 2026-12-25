@@ -249,11 +249,11 @@ def main():
             page.evaluate("""()=>{countTest.state.feed.account={status:'active',plan:'elite'};window.openBoard=BlinqAuth.ttBoard;
               BlinqAuth.ttBoard=async()=>{const b=await openBoard();return {...b,items:[],winners:[],locked:b.items.length};};
               const now=Date.now;Date.now=()=>now()+61000;document.body.classList.remove('blinq-admin');countTest.setRoute('predictions');}""")
-            # The icon behaves like the Comparator: a padlock and the first level with access, no navigation.
+            # Without access the header has no TT icon; its link from the logo menu names the first level with access.
             icon = page.locator('#ttNavLink')
             page.wait_for_function("document.querySelector('#ttNavLink').dataset.upgradePlan==='legend'&&document.querySelector('#ttNotifyButton').dataset.upgradePlan==='legend'")
-            assert icon.locator('.comparator-access-lock').is_visible()
-            icon.click()
+            assert not icon.is_visible()
+            page.evaluate("document.querySelector('#ttNavLink').click()")
             assert page.locator('#accessHint').is_visible() and 'PLATINUM' in page.locator('#accessHint').inner_text().upper()
             assert page.evaluate("location.hash") != '#tt' and not page.evaluate("document.body.classList.contains('blinq-tt')")
             shot('icon-locked')

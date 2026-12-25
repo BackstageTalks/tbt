@@ -71,7 +71,7 @@ def check_panel(page, width):
     def synced():
         page.wait_for_function("document.querySelector('#accountDialog [data-panel-status]').textContent==='Uložené a synchronizované'")
 
-    page.evaluate("()=>{delete countTest.state.ui.dashboard.mobile_panel}")
+    page.evaluate("()=>{const d=countTest.state.ui.dashboard;delete d.mobile_panel;d.comparator={...d.comparator,plans:{...d.comparator?.plans,elite:true}};}")
     page.evaluate(ACCOUNT, ['elite', 'active', None])
     assert shown() == (PHONE if width < 760 else DESKTOP), shown()
     # The member hides one icon and moves another; both reach the account and survive on another device.
@@ -113,15 +113,24 @@ def check_panel(page, width):
     page.evaluate("""()=>{countTest.state.ui.dashboard.mobile_panel={
       elite:{order:['info','tt','upgrade','live'],hidden:['live','upgrade'],locked:['live','tt']}};}""")
     page.evaluate(ACCOUNT, ['elite', 'active', None])
-    if width < 760:
-        assert 'live' not in shown() and 'upgrade' not in shown() and shown()[:3] == ['tennis', 'info', 'tt'], shown()
-    else:
-        assert shown() == DESKTOP, shown()  # Admin's default saves space on phones only
+    assert 'live' not in shown() and 'upgrade' not in shown() and shown()[:3] == ['tennis', 'info', 'tt'], shown()  # phone and desktop
     dialog(True)
     assert panel.locator('[data-panel-item]:disabled').evaluate_all("n=>n.map(x=>x.dataset.panelItem).sort()") == ['live', 'tt']
     dialog(False)
     page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['tt', 'info'])])
-    assert 'tt' in shown() and 'info' not in shown() and ('live' in shown()) == (width > 760), shown()
+    assert 'tt' in shown() and 'info' not in shown() and 'live' not in shown(), shown()
+    # Zobrazenie comes first: without access there is no icon and no setting for it; access gives both back,
+    # with the member's own choice untouched.
+    page.evaluate("()=>{delete countTest.state.ui.dashboard.mobile_panel}")
+    page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['info'])])
+    tt = "on=>{const d=countTest.state.ui.dashboard;d.tt_hub={...d.tt_hub,access:{...d.tt_hub?.access,elite:on}};countTest.refreshTopPlanCta();}"
+    page.evaluate(tt, False)
+    assert 'tt' not in shown() and 'info' not in shown(), shown()
+    dialog(True)
+    assert panel.locator('[data-panel-item=tt]').count() == 0 and panel.locator('[data-panel-item=info]').count() == 1
+    dialog(False)
+    page.evaluate(tt, True)
+    assert 'tt' in shown() and 'info' not in shown(), shown()
     # Upgrade stays on Bronze and expired accounts whatever the member chose earlier.
     for plan, status in (('rookie', 'active'), ('rookie', 'trial'), ('elite', 'expired')):
         page.evaluate(ACCOUNT, [plan, status, dict(order=[], hidden=['upgrade'])])
@@ -147,22 +156,21 @@ def check_admin(browser, width):
       delete s.ui.dashboard.mobile_panel;s.route='admin';s.adminTab='panel';document.body.classList.add('blinq-admin');
       const host=document.querySelector('#routePanel');host.hidden=false;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}""")
     rows = page.locator('[data-admin-panel-row]')
-    icons = lambda: page.locator('[data-admin-panel-icon]').evaluate_all("n=>n.map(x=>x.dataset.adminPanelIcon+(x.querySelector('.admin-panel-padlock')?'*':''))")
+    icons = lambda: page.locator('[data-admin-panel-icon]').evaluate_all("n=>n.map(x=>x.dataset.adminPanelIcon)")
 
     def level(plan):
         page.locator(f'[data-admin-plan-chip={plan}]').click()
         assert rows.evaluate_all("n=>n.map(x=>x.dataset.adminPanelRow)") == [plan]
 
-    # The preview follows the access rules of the real header; * is an icon with a padlock.
+    # The preview follows the access rules of the real header.
     page.evaluate("""()=>{const u=countTest.state.ui;u.notifications={enabled:true,live_min_level:'legend'};
       u.dashboard.tt_hub={...u.dashboard.tt_hub,access:{rookie:false}};u.dashboard.handball_hub={...u.dashboard.handball_hub,enabled:false};}""")
-    for plan, expected in dict(expired=['upgrade', 'tt*'], rookie=['live*', 'upgrade', 'tt*', 'info'], pro=['live*', 'upgrade', 'tt', 'info'],
+    for plan, expected in dict(expired=['upgrade'], rookie=['upgrade', 'info'], pro=['upgrade', 'tt', 'info'],
                                legend=['live', 'upgrade', 'tt', 'info'], goat=['live', 'tt', 'info']).items():
         level(plan)
         # Every level lists all ten icons; the ones after the quick icons follow the access rules too.
         assert page.locator('[data-admin-panel-item]').evaluate_all("n=>n.map(x=>x.dataset.adminPanelItem)") == ALL, plan
-        assert icons()[0] == 'tennis' and icons()[1:-4] == expected, (plan, icons())
-        assert [x.strip('*') for x in icons()[-4:]] == REST, (plan, icons())
+        assert icons()[0] == 'tennis' and [x for x in icons()[1:] if x not in REST] == expected, (plan, icons())
     page.evaluate("countTest.state.ui.dashboard.handball_hub.enabled=true")
     cell = lambda plan, kind, icon: page.locator(f'[data-admin-panel={kind}][data-admin-panel-id={icon}][data-admin-panel-plan={plan}]')
     for plan in ('expired', 'rookie'):
@@ -170,14 +178,14 @@ def check_admin(browser, width):
         for kind in ('show', 'lock'):
             assert cell(plan, kind, 'upgrade').is_disabled() and cell(plan, kind, 'upgrade').is_checked()
     level('elite')
-    assert icons()[1:6] == ['live*', 'upgrade', 'tt', 'hb', 'info'], icons()
+    assert icons()[1:5] == ['upgrade', 'tt', 'hb', 'info'], icons()
     # Access is set in Zobrazenie (Live in INFO & LIVE) and always wins; the row says where.
     note = lambda icon: page.locator(f'[data-admin-panel-item={icon}] small').inner_text()
-    assert note('live') == 'So zámkom: prístup zapni v INFO & LIVE' and note('tt') == 'Prístup zapnutý v Zobrazenie', (note('live'), note('tt'))
-    for on, mark in ((False, 'compare*'), (True, 'compare')):
+    assert note('live') == 'Nezobrazí sa: bez prístupu, zapni v INFO & LIVE' and note('tt') == 'Prístup zapnutý v Zobrazenie', (note('live'), note('tt'))
+    for on in (False, True):
         page.evaluate("on=>{const d=countTest.state.ui.dashboard;d.comparator={...d.comparator,plans:{...d.comparator?.plans,elite:on}};}", on)
         level('elite')
-        assert icons()[-1] == mark and note('compare') == ('Prístup zapnutý v Zobrazenie' if on else 'So zámkom: prístup zapni v Zobrazenie'), (on, icons())
+        assert ('compare' in icons()) == on and note('compare') == ('Prístup zapnutý v Zobrazenie' if on else 'Nezobrazí sa: bez prístupu, zapni v Zobrazenie'), (on, icons())
     cell('elite', 'show', 'live').uncheck()
     cell('elite', 'lock', 'live').check()
     cell('elite', 'left', 'tt').click()
