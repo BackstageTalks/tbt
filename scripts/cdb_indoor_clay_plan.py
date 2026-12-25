@@ -131,18 +131,34 @@ def _native_receipt(receipt, raw, key):
         if not isinstance(payload, dict) or not isinstance(payload.get("events"), list) or not _native_only(payload):
             raise ValueError("non-native or merged source")
         event_id = _native_id(receipt.get("native_event_id"))
+        event_keys = ("id", "eventId", "event_id")
+        # Count every occurrence mentioning the target under ANY supported
+        # alias, even a contradictory row. Filtering those first with
+        # _claims would silently let a clean duplicate hide bad evidence.
         events = [event for event in payload["events"] if isinstance(event, dict)
-                  and _claims(event.get("id"), event.get("eventId"), event.get("event_id")) == event_id]
+                  and event_id and any(_native_id(event.get(k)) == event_id for k in event_keys)]
         if not event_id or len(events) != 1:
             raise ValueError("missing or ambiguous native event")
         event = events[0]
-        if not event.get("id") or not isinstance(event.get("tournament"), dict):
-            raise ValueError("missing native event/tournament")
+        if (_native_id(event.get("id")) != event_id
+                or _claims(*(event.get(k) for k in event_keys)) != event_id
+                or not isinstance(event.get("tournament"), dict)):
+            raise ValueError("missing or conflicting native event/tournament aliases")
         tournament = event["tournament"]
-        if (_native_id(tournament.get("id")) != key[1]
-                or _native_id((tournament.get("category") or {}).get("id")) != str(native_category)
-                or not _native_id((event.get("season") or {}).get("id"))):
-            raise ValueError("native category or edition mismatch")
+        season = event.get("season") or {}
+        native_season = _native_id(season.get("id"))
+        native_tournament = _native_id(tournament.get("id"))
+        raw_category = (tournament.get("category") or {}).get("id")
+        if (native_tournament != key[1]
+                or _claims(tournament.get("id"), tournament.get("tournamentId"),
+                           event.get("tournamentId"), event.get("tournament_id")) != native_tournament
+                or _native_id(raw_category) != str(native_category)
+                or _claims(raw_category, tournament.get("categoryId"), event.get("categoryId"),
+                           event.get("category_id"), (event.get("category") or {}).get("id")) != str(native_category)
+                or not native_season
+                or _claims(season.get("id"), season.get("seasonId"), event.get("seasonId"),
+                           event.get("seasonid"), event.get("season_id")) != native_season):
+            raise ValueError("native category or edition mismatch or conflicting aliases")
         if type(event.get("startTimestamp")) is not int or pd.Timestamp(event["startTimestamp"], unit="s", tz="UTC") != stamp:
             raise ValueError("native UTC start mismatch")
         for field in ("scheduled_at", "scheduledAt", "startTime"):
@@ -151,19 +167,28 @@ def _native_receipt(receipt, raw, key):
                 other = pd.Timestamp(v, unit="s", tz="UTC") if type(v) is int else pd.Timestamp(v)
                 if other.tz is None or other != stamp:
                     raise ValueError("conflicting native schedule alias")
-        if not _round(receipt["round_name"]) or _round((event.get("roundInfo") or {}).get("name")) != _round(receipt["round_name"]):
+        wanted_round = _round(receipt["round_name"])
+        round_aliases = ((event.get("roundInfo") or {}).get("name"), event.get("roundName"), event.get("round_name"))
+        if (not wanted_round or _round(round_aliases[0]) != wanted_round
+                or any(_round(value) != wanted_round for value in round_aliases if value not in (None, ""))):
             raise ValueError("native round mismatch")
         if (event.get("status") or {}).get("type") != "finished":
             raise ValueError("native status not finished")
         home, away = event["homeTeam"], event["awayTeam"]
         h, a = _native_id(home.get("id")), _native_id(away.get("id"))
         if (not h or not a or h == a or {h, a} != {receipt["player1_id"], receipt["player2_id"]}
+                or _claims(home.get("id"), event.get("homeTeamId"), event.get("home_team_id")) != h
+                or _claims(away.get("id"), event.get("awayTeamId"), event.get("away_team_id")) != a
                 or home.get("type") not in (1, "1") or away.get("type") not in (1, "1")
                 or type(event.get("winnerCode")) is not int or event["winnerCode"] not in (1, 2)):
             raise ValueError("native singles identity mismatch")
         w = h if event["winnerCode"] == 1 else a
-        if w != receipt["winner_id"]:
-            raise ValueError("native winner mismatch")
+        # winnerCode is the native orientation. Any additional native
+        # winner ID must confirm the SAME participant, never override it.
+        if (w != receipt["winner_id"]
+                or _claims(w, event.get("winnerId"), event.get("winner_id"), event.get("winnerTeamId"),
+                           event.get("winner_team_id"), (event.get("winner") or {}).get("id")) != w):
+            raise ValueError("native winner mismatch or conflicting aliases")
         names = {h:home.get("name"), a:away.get("name")}
         pair = (receipt["official_player1"], receipt["official_player2"])
         if (not all(isinstance(n, str) and n.strip() for n in names.values())
@@ -177,7 +202,7 @@ def _native_receipt(receipt, raw, key):
                 or _refusal({"indoor": "True", "_context": event})
                 or receipt["official_surface"] != surface):
             raise ValueError("source bytes do not prove own indoor clay surface")
-        return {"event_id": event_id, "season_id": _native_id(event["season"]["id"])}
+        return {"event_id": event_id, "season_id": native_season}
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise SystemExit("Native receipt semantic proof failed: " + str(exc)) from exc
 
@@ -263,7 +288,17 @@ def _confirmed(item, editions) -> bool:
             or _claims(ctx.get("_tbt_provider_event_id"), ctx.get("provider_event_id"),
                        ctx.get("event_id"), ctx.get("eventId"), ctx.get("id"), identity.get("event_id")) != native["event_id"]):
         return False
-    if isinstance(ctx.get("season"), dict) and ctx["season"].get("id") not in (None, "") and _native_id(ctx["season"]["id"]) != native["season_id"]:
+    # Stored compact context may carry stale root or nested aliases too.
+    # An absent optional witness is not a contrary witness; an explicit
+    # incompatible one is not silently discarded.
+    season = ctx.get("season") if isinstance(ctx.get("season"), dict) else {}
+    tournament = ctx.get("tournament") if isinstance(ctx.get("tournament"), dict) else {}
+    if (_claims(native["season_id"], season.get("id"), season.get("seasonId"),
+                ctx.get("seasonId"), ctx.get("seasonid"), ctx.get("season_id")) != native["season_id"]
+            or _claims(item["tournament_id"], tournament.get("id"), tournament.get("tournamentId"),
+                       ctx.get("tournamentId"), ctx.get("tournament_id")) != item["tournament_id"]
+            or _claims(item["winner_id"], ctx.get("winnerId"), ctx.get("winner_id"), ctx.get("winnerTeamId"),
+                       ctx.get("winner_team_id")) != item["winner_id"]):
         return False
     return (all(item[k] == receipt[k] for k in RECEIPT_KEYS if k != "scheduled_at")
             and pd.Timestamp(item["scheduled_at"]) == pd.Timestamp(receipt["scheduled_at"]) and _same_people(item, receipt))

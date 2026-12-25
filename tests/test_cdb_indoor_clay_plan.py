@@ -218,6 +218,78 @@ def test_digest_matching_raw_source_must_semantically_prove_match(tmp_path, chan
         _load(proof)
 
 
+@pytest.mark.parametrize("aliases", [
+    {"winnerId": 2}, {"winner_id": 2}, {"winnerTeamId": 2},
+    {"seasonId": 100}, {"season_id": 100}, {"tournamentId": 10}, {"tournament_id": 10},
+    {"eventId": 999}, {"homeTeamId": 1}, {"awayTeamId": 2},
+])
+def test_native_aliases_cannot_contradict_own_source(tmp_path, aliases):
+    _store(tmp_path, [_record("good")])
+    _editions(tmp_path)
+    proof = tmp_path / "editions.txt"
+    edition = json.loads(proof.read_text())
+    receipt = edition[0]["match_receipts"][0]
+    source = tmp_path / receipt["source_file"]
+    raw = json.loads(source.read_text())
+    raw["events"][0].update(aliases)
+    source.write_text(json.dumps(raw))
+    receipt["source_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    proof.write_text(json.dumps(edition))
+    with pytest.raises(SystemExit):
+        _load(proof)
+
+
+@pytest.mark.parametrize("second", [
+    {"eventId": 999, "groundType": "Hard - I"},
+    {"id": 999, "event_id": "TARGET", "groundType": "Hard - I"},
+    {},
+])
+def test_duplicate_target_occurrence_cannot_be_filtered_before_validation(tmp_path, second):
+    _store(tmp_path, [_record("good")])
+    _editions(tmp_path)
+    proof = tmp_path / "editions.txt"
+    edition = json.loads(proof.read_text())
+    receipt = edition[0]["match_receipts"][0]
+    source = tmp_path / receipt["source_file"]
+    raw = json.loads(source.read_text())
+    event = raw["events"][0]
+    raw["events"].append({**event, **{k: event["id"] if v == "TARGET" else v for k, v in second.items()}})
+    source.write_text(json.dumps(raw))
+    receipt["source_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    proof.write_text(json.dumps(edition))
+    with pytest.raises(SystemExit):
+        _load(proof)
+
+
+@pytest.mark.parametrize("consistent", [False, True])
+def test_missing_or_agreeing_optional_native_aliases_are_allowed(tmp_path, consistent):
+    _store(tmp_path, [_record("good")])
+    _editions(tmp_path)
+    proof = tmp_path / "editions.txt"
+    edition = json.loads(proof.read_text())
+    receipt = edition[0]["match_receipts"][0]
+    source = tmp_path / receipt["source_file"]
+    raw = json.loads(source.read_text())
+    event = raw["events"][0]
+    if consistent:
+        event.update(eventId=str(event["id"]), event_id=event["id"], winnerId=1, winner_id="1",
+                     winnerTeamId=1, seasonId=99, season_id="99", tournamentId=9, tournament_id="9",
+                     homeTeamId=2, awayTeamId=1, categoryId=3, roundName="R32")
+    source.write_text(json.dumps(raw))
+    receipt["source_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+    proof.write_text(json.dumps(edition))
+    assert len(fix.plan(tmp_path, _load(proof))[0]) == 1
+
+
+@pytest.mark.parametrize("context", [
+    {"seasonId": 100}, {"season_id": 100}, {"season": {"id": 99}, "seasonId": 100},
+    {"tournamentId": 10}, {"winnerId": 2},
+])
+def test_canonical_context_conflicting_optional_aliases_are_held(tmp_path, context):
+    _store(tmp_path, [_record("good", **context)])
+    assert fix.plan(tmp_path, _editions(tmp_path))[0] == []
+
+
 def test_arbitrary_contrary_bytes_and_wrong_route_are_not_evidence(tmp_path):
     _store(tmp_path, [_record("good")])
     _editions(tmp_path)
