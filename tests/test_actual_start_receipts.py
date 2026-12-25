@@ -61,6 +61,38 @@ class Receipts(unittest.TestCase):
  def test_reconcile_already_settled(self):
   self.apply();self.row["season_id"]="2027";reconcile_rows(self.r,{"123":self.row},NOW)
   self.assertEqual(self.r["123"]["status"],"conflict")
+ def test_recent_loss_refreshes_overflow_quarantine(self):
+  self.apply();base=self.r["123"]
+  self.r={str(i):{**base,"event_id":str(i)} for i in range(LIMIT)}
+  # Another valid new event arrives when buffer is full at T0.
+  row={**self.row,"event_id":"new"};event={**self.event,"id":"new"}
+  update(self.r,row,event,NOW)
+  self.assertEqual(self.r[OVERFLOW]["observed_at"],NOW.isoformat())
+  later=NOW+timedelta(days=6,hours=12)
+  row["scheduled_at"]=(later-timedelta(hours=2)).isoformat()
+  event["scheduledAt"]=row["scheduled_at"];event["startTimestamp"]=int((later-timedelta(hours=2)).timestamp())
+  event["actual_started_at"]=(later-timedelta(hours=1)).isoformat()
+  update(self.r,row,event,later)
+  self.assertEqual(self.r[OVERFLOW]["observed_at"],later.isoformat())
+  clean=clean_map(self.r,NOW+RETENTION+timedelta(seconds=1))
+  self.assertIn(OVERFLOW,clean)
+  self.assertIsNone(verified_for_row(clean,self.row,NOW+RETENTION+timedelta(seconds=1)))
+  self.assertNotIn(OVERFLOW,clean_map(clean,later+RETENTION+timedelta(seconds=1)))
+ def test_malformed_overflow_marker_fail_closed(self):
+  self.apply();verified=copy.deepcopy(self.r)
+  for marker in (None, {}, {"status":"incomplete","observed_at":"bad"}, {"status":"incomplete","observed_at":(NOW+timedelta(days=1)).isoformat()}):
+   with self.subTest(marker=marker):
+    self.r={**verified,OVERFLOW:marker}
+    clean=clean_map(self.r,NOW)
+    self.assertEqual(clean[OVERFLOW],{"status":"incomplete","observed_at":NOW.isoformat()})
+    self.assertIsNone(verified_for_row(clean,self.row,NOW))
+ def test_clean_map_truncation_refreshes_previous_marker(self):
+  self.apply();base=self.r["123"];later=NOW+timedelta(days=6,hours=12)
+  raw={str(i):{**base,"event_id":str(i)} for i in range(LIMIT+1)}
+  raw[OVERFLOW]={"status":"incomplete","observed_at":NOW.isoformat()}
+  clean=clean_map(raw,later)
+  self.assertEqual(clean[OVERFLOW]["observed_at"],later.isoformat())
+  self.assertIn(OVERFLOW,clean_map(clean,NOW+RETENTION+timedelta(seconds=1)))
  def test_actual_capacity_overflow_is_fail_closed(self):
   self.apply();base=self.r["123"]
   items={str(i):{**base,"event_id":str(i)} for i in range(LIMIT+1)}

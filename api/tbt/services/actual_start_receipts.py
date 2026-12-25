@@ -141,6 +141,24 @@ def sanitize(eid, receipt, now):
             "status": "verified_explicit", "source": "tennis_api_pro"}
 
 
+
+def _overflow_time(raw, now):
+    """Malformed/future marker is an unbounded loss: quarantine from now."""
+    if OVERFLOW not in raw:
+        return None
+    marker = _obj(raw[OVERFLOW])
+    stamp = aware(marker.get("observed_at")) if marker.get("status") == "incomplete" else None
+    if stamp is None or stamp > now:
+        return now
+    return stamp if now - RETENTION <= stamp else None
+
+
+def _mark_loss(receipts, now):
+    # Latest loss, not the first one, sets the end of the quarantine window.
+    previous = _overflow_time(receipts, now)
+    receipts[OVERFLOW] = {"status": "incomplete",
+                          "observed_at": max(now, previous or now).isoformat()}
+
 def update(receipts, row, event, now):
     eid = _id(row.get("event_id") or row.get("id") or row.get("match_id"))
     if not eid or eid == OVERFLOW:
@@ -154,7 +172,7 @@ def update(receipts, row, event, now):
     expected = prior or identity
     def put(value):
         if eid not in receipts and len(receipts) >= LIMIT:
-            receipts.setdefault(OVERFLOW, {"status": "incomplete", "observed_at": now.isoformat()})
+            _mark_loss(receipts, now)
         else:
             receipts[eid] = value
     def quarantine():
@@ -208,14 +226,12 @@ def clean_map(raw, now, tracked=None):
         item = sanitize(eid, value, now)
         if item is not None:
             valid[eid] = item
-    marker = _obj(raw.get(OVERFLOW))
-    marked = aware(marker.get("observed_at")) if marker.get("status") == "incomplete" else None
-    if marked is not None and not now - RETENTION <= marked <= now:
-        marked = None
+    marked = _overflow_time(raw, now)
     if len(valid) > LIMIT:
         # Primary settlement remains autonomous; quarantine CLV admission for
         # the entire incomplete window instead of dropping evidence silently.
-        marked = marked or now
+        # Every truncation loses fresh evidence and restarts the quarantine.
+        marked = now
         valid = dict(sorted(valid.items(), key=lambda pair: (
             pair[1]["status"] != "conflict",
             pair[1].get("conflicted_at") or pair[1].get("observed_at"), pair[0]
