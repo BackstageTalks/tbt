@@ -12103,6 +12103,8 @@ body#blinqPremium .admin-panel-phone>img{width:66px;height:auto;margin-right:12p
 body#blinqPremium .admin-panel-icon{position:relative;display:grid;place-items:center;width:40px;height:44px;color:#61ecac}
 body#blinqPremium .admin-panel-icon.is-upgrade{color:#efc35a}
 body#blinqPremium .admin-panel-icon>svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+body#blinqPremium .admin-panel-padlock{position:absolute;top:2px;right:0;display:grid;place-items:center;width:15px;height:15px;box-sizing:border-box;border:1px solid rgba(239,195,90,.8);border-radius:4px;background:#082019;color:#efc35a}
+body#blinqPremium .admin-panel-padlock svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6}
 body#blinqPremium .admin-panel-avatar{display:grid;place-items:center;width:28px;height:28px;border:1px solid #2b5d6b;border-radius:50%;background:#0c2038;color:#dcebf2;font-size:10px;font-weight:800}
 body#blinqPremium .admin-panel-notes{display:grid;gap:5px;margin:0;padding:0;list-style:none;font-size:12px;line-height:1.45;color:#9db8ae}
 body#blinqPremium .admin-panel-notes strong{color:#e4fff6}

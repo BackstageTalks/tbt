@@ -525,7 +525,8 @@ body#blinqPremium#blinqPremium#blinqPremium#blinqPremium#blinqPremium .reference
     min-width:44px!important;width:44px!important;max-width:44px!important;flex-basis:44px!important
   }
 }
-body#blinqPremium .account-panel-card{display:grid!important}
+body#blinqPremium .account-panel-card:not([hidden]){display:grid!important}
+body#blinqPremium .account-panel-card[hidden]{display:none!important}
 body#blinqPremium .account-panel-options{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;width:100%}
 body#blinqPremium .account-panel-option{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center}
 body#blinqPremium .account-panel-option label{display:flex;align-items:center;min-height:44px;min-width:0}
@@ -541,7 +542,6 @@ body#blinqPremium .account-panel-option :is(svg,input){flex:0 0 auto}
 body#blinqPremium .account-panel-option svg{width:24px!important;color:#61ecac}
 body#blinqPremium .account-panel-card small{color:#91a9ad}
 body#blinqPremium .account-panel-option button:disabled{opacity:.35;cursor:default}
-body#blinqPremium .account-panel-fixed{display:flex;gap:8px;align-items:center;min-height:44px}
 body#blinqPremium #headerIconRail:focus-visible,body#blinqPremium .account-panel-card button:focus-visible{outline:2px solid #5ef0a7;outline-offset:1px}
 @media(prefers-reduced-motion:reduce){body#blinqPremium #headerIconRail{scroll-behavior:auto!important}}
 /* The legacy group-bar is the source of the existing rocket/menu, not a second rail. */
