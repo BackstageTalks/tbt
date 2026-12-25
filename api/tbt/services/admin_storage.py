@@ -1373,8 +1373,9 @@ def validate_mobile_panel(panel: object) -> None:
                 not isinstance(ids, list) or any(not isinstance(i, str) for i in ids)
                 or len(ids) != len(set(ids)) or not set(ids) <= icons for ids in rule.values()):
             raise ValueError("Invalid mobile header panel configuration")
-        # Older orders hold the quick icons only, the oldest without handball; the web adds the rest.
-        if set(rule["order"]) | {"hb"} not in (quick, icons) or (plan in free and "upgrade" in rule["hidden"]):
+        # Older rules know the quick icons only, the oldest without handball; the web adds the rest.
+        known = icons if set(rule["order"]) == icons else quick
+        if (known == quick and set(rule["order"]) | {"hb"} != quick) or not set(rule["hidden"] + rule["locked"]) <= known or (plan in free and "upgrade" in rule["hidden"]):
             raise ValueError("Invalid mobile header panel configuration")
 
 

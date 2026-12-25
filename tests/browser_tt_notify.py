@@ -258,6 +258,7 @@ def main():
             page.close()
             print('PASS', width)
             check_admin(browser, width)
+        check_admin(browser, 320)
 
 
 if __name__ == '__main__':

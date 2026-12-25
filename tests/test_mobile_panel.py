@@ -13,7 +13,7 @@ def test_valid():
 
 
 @pytest.mark.parametrize("bad", [None, [], {"gold": OK}, {"elite": []}, {"elite": {}},
-    {"elite": {**OK, "order": ["tt"]}}, {"elite": {**OK, "order": ALL[:-1]}}, {"elite": {**OK, "order": ALL + ["admin"]}}, {"elite": {**OK, "order": ["tt", "live", "upgrade", "hb"]}}, {"elite": {**OK, "hidden": ["admin"]}}, {"elite": {**OK, "locked": ["tt", "tt"]}},
+    {"elite": {**OK, "order": ["tt"]}}, {"elite": {**OK, "order": ALL[:-1]}}, {"elite": {**OK, "order": [i for i in ALL if i != "hb"]}}, {"elite": {**OK, "hidden": ["results"]}}, {"elite": {**OK, "order": ALL + ["admin"]}}, {"elite": {**OK, "order": ["tt", "live", "upgrade", "hb"]}}, {"elite": {**OK, "hidden": ["admin"]}}, {"elite": {**OK, "locked": ["tt", "tt"]}},
     {"elite": {**OK, "locked": [{}]}}, {"rookie": {**OK, "hidden": ["upgrade"]}}, {"expired": {**OK, "hidden": ["upgrade"]}}])
 def test_invalid(bad):
     with pytest.raises(ValueError):
