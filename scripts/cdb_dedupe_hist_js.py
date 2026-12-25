@@ -131,23 +131,167 @@ def proven(rows, frame):
     return kept, counts
 
 
+# Known top-level identity representations are proved elsewhere. Every other
+# canonical column is read in full and explicitly checked for lost data.
+IDENTITY_COLUMNS = {"match_id", "scheduled_at", "player1_id", "player2_id",
+                    "winner_id", "player1_name", "player2_name", "tournament",
+                    "tournament_id", "round_name", "status", "tour"}
+
+def _present(value):
+    if not pd.api.types.is_scalar(value):
+        return True  # non-scalar unknown fields must never silently disappear
+    return value is not None and not pd.isna(value) and value != ""
+
+
+def _subset(old, new):
+    """Preserve every old nonempty context leaf, including False/0 and lists."""
+    if isinstance(old, dict):
+        return all(_subset(v, new.get(k) if isinstance(new, dict) else None)
+                   for k, v in old.items())
+    if isinstance(old, list):
+        rest = list(new) if isinstance(new, list) else []
+        for v in old:
+            if v not in rest:
+                return False
+            rest.remove(v)
+        return True
+    return old is None or old == "" or (type(old) is type(new) and old == new)
+
+
+def _completed_score(scores, keep):
+    """Conservative ordinary completed set scores only; unusual formats stay."""
+    if not scores or getattr(keep, "best_of", None) not in (3, 5):
+        return False
+    wins = [0, 0]
+    target = int(keep.best_of) // 2 + 1
+    for i, pair in enumerate(scores.values()):
+        if max(wins) == target or any(not math.isfinite(x) or x < 0 or x != int(x) for x in pair):
+            return False
+        high, low = max(pair), min(pair)
+        if not (high == 6 and low <= 4 or high == 7 and low in (5, 6)):
+            return False
+        wins[int(pair[1] > pair[0])] += 1
+    winner = 0 if str(keep.winner_id) == str(keep.player1_id) else 1
+    return wins[winner] == target and wins[1-winner] < target
+
+
+def retention_gate(rows, frame):
+    """Fail closed on any loss in the *full* persisted row, not a projection."""
+    if frame["match_id"].astype(str).duplicated().any():
+        raise ValueError("Duplicate canonical match IDs")
+    wanted = {r[k] for r in rows for k in ("remove_id", "keep_id")}
+    table = {str(r.match_id): r for r in
+             frame[frame["match_id"].astype(str).isin(wanted)].itertuples(index=False)}
+    accepted, refused = [], {}
+    for plan in rows:
+        old, keep = (table[plan[k]] for k in ("remove_id", "keep_id"))
+        turned = (str(old.winner_id) == str(old.player1_id)) != (str(keep.winner_id) == str(keep.player1_id))
+        old_stats, new_stats = _stats(old.stats_json), _stats(keep.stats_json)
+        reason = None
+        if not old_stats or not new_stats:
+            reason = "stats_invalid"
+        else:
+            old_stats = _swap(old_stats) if turned else old_stats
+            scores = twins.set_scores(old_stats)
+            # Do not infer missing set scores from totals in a destructive plan.
+            if (not scores or set(scores) != set(range(1, len(scores)+1))
+                    or [sum(s[i] for s in scores.values()) for i in (0,1)]
+                    != [old_stats.get("p1_games_won"), old_stats.get("p2_games_won")]
+                    or not _completed_score(scores, keep)
+                    or twins.unproven(old, keep, old_stats, new_stats)):
+                reason = "full_score_unproven"
+            elif any(v is not None and ({**new_stats, **plan["stat_additions"]}).get(k) != v
+                     for k, v in old_stats.items()):
+                reason = "stat_loss_or_conflict"
+        if not reason:
+            # Even explicit BO3 versus unknown is loss; do not infer format.
+            if _present(old.best_of) != _present(keep.best_of) or (_present(old.best_of) and old.best_of != keep.best_of):
+                reason = "best_of_unproven"
+            elif str(old.tournament_level or "").strip().lower() != str(keep.tournament_level or "").strip().lower():
+                reason = "tournament_level_unproven"
+            elif (twins.round_key(old.round_name) != twins.round_key(keep.round_name)
+                  or twins.round_key(old.round_name) in (None, "q-any", "q-final")):
+                reason = "round_not_exact"
+            elif ({w for w in twins.normalize_player_name(str(old.tournament).split(",")[0]).split()
+                   if len(w) > 2 and w.isalpha() and w not in twins.GENERIC}
+                  != {w for w in twins.normalize_player_name(str(keep.tournament).split(",")[0]).split()
+                      if len(w) > 2 and w.isalpha() and w not in twins.GENERIC}):
+                reason = "event_place_not_exact"
+        if not reason:
+            a = _stats(old.provider_context_json)
+            b = _stats(keep.provider_context_json)
+            if a is None or b is None or not _subset(context.turn(a) if turned else a,
+                                                    {**b, **plan.get("context_additions", {})}):
+                reason = "context_loss_or_conflict"
+        if not reason:
+            for column in frame.columns:
+                if column in IDENTITY_COLUMNS or column in MOVED:
+                    continue
+                if not hasattr(old, column) or not hasattr(keep, column):
+                    reason = "unknown_unaddressable_column"
+                    break
+                value, retained = getattr(old, column), getattr(keep, column)
+                if _present(value) and (not pd.api.types.is_scalar(value)
+                                        or not pd.api.types.is_scalar(retained)
+                                        or not _present(retained) or value != retained):
+                    reason = "column_loss_" + column
+                    break
+        if not reason:
+            for i, key in enumerate(context.RANKS):
+                value = getattr(old, context.RANKS[1-i] if turned else key)
+                retained = plan.get("rank_additions", {}).get(key, getattr(keep, key))
+                if _present(value) and (not pd.api.types.is_scalar(value)
+                                        or not pd.api.types.is_scalar(retained)
+                                        or not _present(retained) or value != retained):
+                    reason = "rank_loss_or_conflict"
+                    break
+        if reason:
+            refused["retention_" + reason] = refused.get("retention_" + reason, 0) + 1
+        else:
+            accepted.append(plan)
+    return accepted, refused
+
+
+def plan_frame(frame, y):
+    rows, c = plan_year(frame, y)
+    rows, refused = proven(rows, frame)
+    c.update(refused)
+    if frame["match_id"].astype(str).str.startswith("hist-js").nunique() == 2:
+        more, extra = twins.plan_year(
+            frame, y, skip={r[k] for r in rows for k in ("remove_id", "keep_id")},
+            parse=_stats, swap=_swap, valid=_valid)
+        rows = rows + more
+        c.update(extra)
+    for keep in (twins.witnessed, context.guard):
+        rows, left = keep(rows, frame)
+        c.update(left)
+    context.enrich(rows, frame, parse=_stats, swap=_swap)
+    rows, refused = retention_gate(rows, frame)
+    c.update(refused)
+    # The third witness must itself survive retention; no discarded witness
+    # may license another pair for deletion.
+    rows, refused = twins.witnessed(rows, frame)
+    c.update({"retention_" + k: v for k, v in refused.items()})
+    c.update(context.enrich(rows, frame, parse=_stats, swap=_swap))
+    return rows, c
+
+
+def validate_plan(frame, year, rows):
+    """Replan the exact current input before any write, even on a local copy."""
+    actual, _ = plan_frame(frame, year)
+    by_id = {r["remove_id"]: r for r in actual}
+    if (len({r["remove_id"] for r in rows}) != len(rows)
+            or len({r["keep_id"] for r in rows}) != len(rows)
+            or set(by_id) != {r["remove_id"] for r in rows}
+            or any(by_id.get(r["remove_id"]) != r for r in rows)):
+        raise ValueError("Plan no longer matches current fail-closed proof")
+
+
 def stage(directory):
     out, totals = [], {}
     for y in _years(directory):
-        frame = pd.read_parquet(partition_path(directory, y), columns=COLS + twins.EXTRA_COLS + context.COLS + ["best_of", "tournament_id", "surface", "indoor", "status"])
-        rows, c = plan_year(frame, y)
-        rows, refused = proven(rows, frame)
-        c.update(refused)
-        if frame["match_id"].astype(str).str.startswith("hist-js").nunique() == 2:
-            more, extra = twins.plan_year(
-                frame, y, skip={r[k] for r in rows for k in ("remove_id", "keep_id")},
-                parse=_stats, swap=_swap, valid=_valid)
-            rows = rows + more
-            c.update(extra)
-        for keep in (twins.witnessed, context.guard):
-            rows, left = keep(rows, frame)
-            c.update(left)
-        c.update(context.enrich(rows, frame, parse=_stats, swap=_swap))
+        frame = pd.read_parquet(partition_path(directory, y))
+        rows, c = plan_frame(frame, y)
         out.extend(rows)
         for k, v in c.items():
             totals[k] = totals.get(k, 0) + v
@@ -160,12 +304,17 @@ def stage(directory):
 
 def write(directory, rows):
     years = sorted({int(r["utc_year"]) for r in rows})
+    # Validate all year cohorts first (before even a local staging write).
+    for y in years:
+        validate_plan(pd.read_parquet(partition_path(directory, y)), y,
+                      [r for r in rows if int(r["utc_year"]) == y])
     for y in years:
         batch = [r for r in rows if int(r["utc_year"]) == y]
         remove = {r["remove_id"] for r in batch}
         adds = {r["keep_id"]: r["stat_additions"] for r in batch}
         path = partition_path(directory, y)
         frame = pd.read_parquet(path, engine="pyarrow")
+        validate_plan(frame, y, batch)
         ids = frame["match_id"].astype(str)
         if ids.duplicated().any() or not remove.issubset(set(ids)) or not set(adds).issubset(set(ids)):
             raise SystemExit(f"Planned identity missing or duplicated in {y}")
@@ -216,6 +365,8 @@ def verify(before_dir, after_dir, rows):
         a = pd.read_parquet(partition_path(before_dir, y))
         b = pd.read_parquet(partition_path(after_dir, y))
         plan = by_year.get(y, [])
+        if plan:
+            validate_plan(a, y, plan)
         remove = {r["remove_id"] for r in plan}
         adds = {r["keep_id"]: r["stat_additions"] for r in plan}
         a_ids = a["match_id"].astype(str)

@@ -22,6 +22,7 @@ EXTRA_COLS = ["tour", "player1_name", "player2_name", "round_name", "tournament"
 EVENT_MATCHES = 3  # matches that must link the same two tournament IDs
 EDITION_DAYS = 14  # a longer span of one ID means several editions
 ROUND_DAYS = 3
+PAIR_MAX_HOURS = 48  # no week-shifted match may prove an edition
 MAX_DAYS = 14
 # One week apart, the same pair can meet again in the same town at the next event.
 WEEK_DAYS = 6
@@ -162,10 +163,15 @@ def witnessed(rows, frame):
     for (old, new), group in links.items():
         sides = (True, old), (False, new)
         rounds = defaultdict(list)
+        time_ok = True
         for row in group:
+            _, old_at, old_round = by_id[row["remove_id"]]
             _, at, name = by_id[row["keep_id"]]
-            rounds[name].append(at)
-        if (len(group) >= EVENT_MATCHES and all(len(partners[s]) == 1 for s in sides)
+            time_ok &= (not pd.isna(old_at) and not pd.isna(at)
+                        and abs(old_at-at) <= pd.Timedelta(hours=PAIR_MAX_HOURS))
+            rounds[False, name].append(at)
+            rounds[True, old_round].append(old_at)
+        if (time_ok and len(group) >= EVENT_MATCHES and all(len(partners[s]) == 1 for s in sides)
                 and all(last[s] - first[s] <= pd.Timedelta(days=EDITION_DAYS) for s in sides)
                 and all(max(v) - min(v) <= pd.Timedelta(days=ROUND_DAYS) for v in rounds.values())):
             good |= {row["remove_id"] for row in group}
