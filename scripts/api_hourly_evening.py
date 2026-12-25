@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from tbt.providers.quota_clock import (
     daytime_history_cutoff,
+    daytime_collection_ceiling,
     morning_offer_start,
     next_provider_reset,
     nightly_history_window,
@@ -44,6 +45,42 @@ def collection_window(instant: datetime) -> CollectionWindow | None:
         # this case on an independently verified current-morning publication.
         return CollectionWindow(reset, "day", day_end)
     return None
+
+
+LATE_DAY_CALENDAR_CAP = 600
+
+
+def closeout_budget_remaining(now: datetime, budget: dict) -> int | None:
+    """Use a same-provider-day receipt; the per-request shared CAS stays authoritative."""
+    if not isinstance(budget, dict) or budget.get("next_reset_utc") != next_provider_reset(now).isoformat():
+        return None
+    remaining = budget.get("remaining")
+    if not isinstance(remaining, dict):
+        return None
+    spent, global_left, history_left = budget.get("global_spent"), budget.get("global_remaining"), remaining.get("history")
+    if any(type(x) is not int or x < 0 for x in (spent, global_left, history_left)):
+        return None
+    if budget.get("global_limit") != 14500 or spent + global_left != 14500 or history_left > global_left:
+        return None
+    return max(0, min(global_left, history_left, daytime_collection_ceiling(now) - spent))
+
+
+def late_day_calendar_limit(now: datetime, *, cutoff: str, morning_confirmed: bool,
+                            queue_exhausted: bool, itf_denied: bool, unsafe_attempt: bool,
+                            useful_gain: bool, has_block: bool, paid: int, allocation: int,
+                            remaining: int | None) -> int | None:
+    """Absolute per-run ceiling for the optional zero-gain closeout calendar block."""
+    if (not morning_confirmed or not queue_exhausted or itf_denied or unsafe_attempt
+            or useful_gain or not has_block):
+        return None
+    if type(remaining) is not int or remaining <= 0 or paid >= allocation:
+        return None
+    window = collection_window(now)
+    if (window is None or window.phase != "day" or
+            now.astimezone(BRATISLAVA).time() < AUTO_API_LAST_TOPUP_SK or
+            cutoff != window.cutoff.isoformat()):
+        return None
+    return paid + min(LATE_DAY_CALENDAR_CAP, allocation - paid, remaining)
 
 
 def provider_launch_deadline(created: datetime) -> datetime:
