@@ -133,7 +133,10 @@ def main():
                       {id:'project-one',read:false,type:'info',audience_mode:'groups',group_ids:['one']},
                       {id:'info-one',read:false,type:'info',audience_mode:'levels'}
                     ];
-                    h.state.ui.notifications={enabled:true,live_min_level:'elite'};h.renderInsightBell();h.renderProjectGroupBar();h.applyPanel();
+                    h.state.ui.notifications={enabled:true,live_min_level:'elite'};
+                    // The strip shows only what the level may open, so the fullest strip needs full access.
+                    h.state.ui.dashboard.comparator={...h.state.ui.dashboard.comparator,plans:{...h.state.ui.dashboard.comparator?.plans,rookie:true}};
+                    h.state.ui.elements.SIDEBAR_RESULTS.access.rookie='active';h.renderInsightBell();h.renderProjectGroupBar();h.applyPanel();
                     const row={event_id:'test',scheduled_at:new Date(Date.now()+3600000).toISOString(),tour:'ATP',tournament:'Beijing, China',surface:'hard',player1:{id:'one',name:'Andrey Rublev',rank:26},player2:{id:'two',name:'Roman Safiullin',rank:102},pick:'Andrey Rublev',model_probability:.703,odds:1.67};
                     document.getElementById('dailyHubBody').innerHTML=h.dailyHubRow(row,'daily',false,0);
                     document.getElementById('dailyHub').dataset.tab='daily';
@@ -321,7 +324,7 @@ def main():
                     live = page.locator('#insightShortcut')
                     assert live.get_attribute('data-upgrade-plan') == 'elite', width
                     assert 'is-access-locked' in (live.get_attribute('class') or ''), width
-                    assert page.locator('#insightShortcut .live-access-lock').is_visible(), width
+                    assert live.is_hidden(), width  # no access, no icon in the strip; the logo menu keeps the padlock
                     if width == 390:
                         # Managed hero h2 children may carry independent font-size!important.
                         # Verify the real computed headline fits within the compact banner.
@@ -434,10 +437,9 @@ def main():
                     continue
                 # LIVE lock reflects actual member access; no change to icon size.
                 live=page.locator('#insightShortcut')
-                lock=page.locator('#insightShortcut .live-access-lock')
                 assert live.get_attribute('data-upgrade-plan')=='elite',(width,'LIVE minimum')
                 assert 'is-access-locked' in live.get_attribute('class'),(width,'LIVE access class')
-                assert lock.is_visible(),(width,'missing LIVE padlock')
+                assert live.is_hidden(),(width,'LIVE icon without access')
                 # Real account access, not synthetic CSS: rookie has LIVE locked.
                 page.locator('.header-top > .brand').click()
                 assert page.locator('#bqm-dialog nav').get_by_role('button',name='Live radar 🔒',exact=True).is_visible(),(width,'LIVE menu access lock')
@@ -515,14 +517,6 @@ def main():
                 page.get_by_role('button',name='Zavrieť menu').click()
                 page.wait_for_function("document.querySelector('.header-top > .brand').getAttribute('aria-expanded')==='false'")
                 page.evaluate("""() => {mobileTest.state.feed.account.plan='rookie';mobileTest.renderInsightBell();}""")
-                live_geom=page.evaluate("""() => {
-                    const b=document.querySelector('#insightShortcut').getBoundingClientRect();
-                    const l=document.querySelector('#insightShortcut .live-access-lock').getBoundingClientRect();
-                    return {buttonWidth:b.width,lockWidth:l.width,lockHeight:l.height,
-                      lockLeft:l.left,lockRight:l.right};
-                }""")
-                assert 11<=live_geom['lockWidth']<=16 and 11<=live_geom['lockHeight']<=16,(width,live_geom)
-                assert live_geom['lockLeft']>=0 and live_geom['lockRight']<=width+2,(width,live_geom)
                 # Approved tennis-ball icon must keep two unmistakable curved seams
                 # on the actual header and its dormant mobile-navigation fallback.
                 tennis_paths=page.evaluate("""() => {
@@ -725,7 +719,7 @@ def main():
                 # that is not hidden must keep its public-header presence.
                 for sel in ('#bqm-projects','#insightShortcut','#topUpgradeButton','#insightBell','#profileButton'):
                     icon_visible=next(a['visible'] for a in admin_layout['actions'] if a['selector']==sel)
-                    expected=page.locator(sel).get_attribute('hidden') is None
+                    expected=page.locator(sel).get_attribute('hidden') is None and page.locator(sel).get_attribute('data-panel-personal-hidden') is None
                     assert icon_visible==expected,(width,'admin action visibility mismatch',sel,admin_layout)
                 assert not admin_layout['overlap'] and page.evaluate('document.documentElement.scrollWidth <= innerWidth+2'),(width,'admin header icons overlap/overflow',admin_layout)
                 page.evaluate("document.getElementById('bqm-projects').dataset.unread='12';document.getElementById('bqm-projects').classList.add('has-unread');document.getElementById('insightUnread').textContent='6';document.getElementById('insightUnread').hidden=false")

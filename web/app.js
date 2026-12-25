@@ -6460,45 +6460,50 @@
       syncAdminHeroPreview();
     },seconds*1000);
   }
-  // What a level gets in the phone header: the draft icon rules plus the access rules of the real header.
+  // What a level gets in the phone header: the draft icon rules under the access rules of the real header.
+  // Access always wins and is set elsewhere; `place` names it.
   function adminPanelIcons(plan){
     const {order,hidden,locked}=panelRule(plan),cfg=notificationAudienceConfig(),alerts=cfg.enabled&&membershipHierarchy.includes(plan);
+    const closed=panelNoAccess(plan),place={live:'INFO & LIVE',tt:'Zobrazenie',hb:'Zobrazenie',results:'Zobrazenie',compare:'Zobrazenie'};
     return order.map(id=>{
-      const off=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
+      const blocked=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
         :id==='upgrade'&&plan==='goat'?'najvyšší level nemá kam prejsť'
-        :id==='hb'&&hbHub().enabled!==true?'Hádzaná na webe je vypnutá'
-        :hidden.includes(id)?'skryté v tomto nastavení':'';
-      const noAccess=id==='live'?!membershipAtLeast(plan,cfg.live_min_level):id==='tt'?!ttPageOpen(plan):id==='hb'?!hbPageOpen(plan):false;
-      return {id,off,noAccess:!off&&noAccess,fixed:locked.includes(id)};
+        :id==='hb'&&hbHub().enabled!==true?'zapni v Hádzaná karty':'';
+      const off=blocked||(closed.includes(id)?`bez prístupu, zapni v ${place[id]}`:''),where=place[id];
+      return {id,off:off||(hidden.includes(id)?'skryté v tomto nastavení':''),fixed:locked.includes(id),warn:Boolean(off),
+        status:off?`Nezobrazí sa: ${off}`:id==='projects'?'Vidí ju iba člen skupiny':where?`Prístup zapnutý v ${where}`:'Bez obmedzenia prístupu'};
     });
   }
+  const adminPanelSvg=id=>document.querySelector(PANEL_NODES[id])?.querySelector('svg')?.outerHTML||'';
   function adminPanelPreview(plan){
-    const source={live:'insightShortcut',upgrade:'topUpgradeButton',tt:'ttNotifyButton',hb:'hbNotifyButton',info:'insightBell'};
     const icons=adminPanelIcons(plan),shown=icons.filter(x=>!x.off),name=x=>escapeHtml(panelLabel(x.id)),list=(title,items)=>items.length?`<li><strong>${title}:</strong> ${items.join(', ')}</li>`:'';
-    const padlock='<i class="admin-panel-padlock"><svg viewBox="0 0 16 16"><rect x="3.7" y="7.2" width="8.6" height="6.2" rx="1.5"></rect><path d="M5.6 7.2V5.3a2.4 2.4 0 0 1 4.8 0v1.9"></path></svg></i>';
-    return `<div class="admin-panel-preview" data-admin-panel-preview="${plan}"><div class="admin-panel-phone" role="img" aria-label="${escapeHtml(`Náhľad horného panela pre ${adminTierLabel(plan)}: ${shown.map(x=>panelLabel(x.id)).join(', ')||'bez ikon'}`)}"><img src="/assets/blinq_logo.svg" alt="">${shown.map(x=>`<span class="admin-panel-icon is-${x.id}" data-admin-panel-icon="${x.id}" title="${name(x)}">${$(source[x.id])?.querySelector('svg')?.outerHTML||name(x)}${x.noAccess?padlock:''}</span>`).join('')}<span class="admin-panel-avatar">B</span></div>
-      <ul class="admin-panel-notes">${list('Nezobrazí sa',icons.filter(x=>x.off).map(x=>`${name(x)} (${x.off})`))}${list('So zámkom, bez prístupu',icons.filter(x=>x.noAccess).map(name))}${list('Používateľ nezmení',shown.filter(x=>x.fixed).map(name))}<li>Náhľad ukazuje predvolený stav vrátane nepublikovaných zmien. Kto si nezamknuté ikony na mobile zmenil sám, má svoj výber.</li></ul></div>`;
+    return `<div class="admin-panel-preview" data-admin-panel-preview="${plan}"><div class="admin-panel-phone" role="group" aria-label="${escapeHtml(`Náhľad horného panela pre ${adminTierLabel(plan)}: ${shown.map(x=>panelLabel(x.id)).join(', ')||'bez ikon'}`)}"><img src="/assets/blinq_logo.svg" alt=""><div class="admin-panel-strip" tabindex="0" aria-label="Ikony, posúvajú sa do strany">${shown.map(x=>`<span class="admin-panel-icon is-${x.id}" data-admin-panel-icon="${x.id}" title="${name(x)}">${adminPanelSvg(x.id)||name(x)}</span>`).join('')}</div><span class="admin-panel-avatar">B</span></div>
+      <ul class="admin-panel-notes">${list('Nezobrazí sa',icons.filter(x=>x.off).map(x=>`${name(x)} (${x.off})`))}${list('Používateľ nezmení',shown.filter(x=>x.fixed).map(name))}<li>Náhľad ukazuje predvolený stav vrátane nepublikovaných zmien a posúva sa prstom. Kto si nezamknuté ikony zmenil sám, má svoj výber.</li></ul></div>`;
   }
   function renderAdminPanel(){
     const selected=accessContexts.includes(state.adminPlan)?state.adminPlan:accessContexts[0];
-    const rows=[selected].map(plan=>{const {order,hidden,locked}=panelRule(plan),data=(kind,id)=>`data-admin-panel="${kind}" data-admin-panel-id="${id}" data-admin-panel-plan="${plan}"`;
-      return `<div class="admin-tt-row admin-panel-row" data-admin-panel-row="${plan}"><div class="admin-tt-name"><strong>${escapeHtml(adminTierLabel(plan))}</strong></div>${order.map((id,i)=>{const label=panelLabel(id),fixed=id==='upgrade'&&panelUpgradeFixed(plan);
-        return `<div class="admin-panel-item${hidden.includes(id)?' is-off':''}" data-admin-panel-item="${id}"><div class="admin-panel-move"><button type="button" ${data('left',id)} aria-label="${escapeHtml(label)}: posunúť doľava" ${i?'':'disabled'}>←</button><strong>${escapeHtml(label)}</strong><button type="button" ${data('right',id)} aria-label="${escapeHtml(label)}: posunúť doprava" ${i<order.length-1?'':'disabled'}>→</button></div>
-          <label class="admin-switch-compact"><input type="checkbox" ${data('show',id)} ${hidden.includes(id)?'':'checked'} ${fixed?'disabled':''}><span>Zobraziť</span></label>
-          <label class="admin-switch-compact"><input type="checkbox" ${data('lock',id)} ${locked.includes(id)?'checked':''} ${fixed?'disabled':''}><span>Zamknúť</span></label></div>`;}).join('')}</div>`;}).join('');
-    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL</small><h2>Ikony podľa levelu</h2><p>Pre každý level nastav ikony na mobile a ich poradie zľava doprava. Nastavenie platí, kým si ho používateľ sám nezmení. Zamknutú ikonu zmeniť nemôže. Upgrade je pre expirované konto a Bronze vždy zobrazený. Na PC sú vždy všetky ikony. Tenis a Výsledky sú na mobile v spodnej lište, Porovnávač v menu Viac. Ikonu skupín vidí iba ich člen. Zmeny sú live až po Publikovať.</p></div></div>
-      <div class="admin-level-focus-card"><div><small>NÁHĽAD A NASTAVENIE PRE</small><strong>${escapeHtml(adminTierLabel(selected))}</strong><span>Takto uvidí horný panel na mobile tento level.</span></div>${adminLevelChips(selected,'admin-plan-chip',true)}</div>
-      ${adminPanelPreview(selected)}<div class="admin-tt-list">${rows}</div></section>`;
+    const {order,hidden}=panelRule(selected),data=(kind,id)=>`data-admin-panel="${kind}" data-admin-panel-id="${id}" data-admin-panel-plan="${selected}"`;
+    const rows=adminPanelIcons(selected).map(({id,status,warn,fixed:lock},i)=>{const label=escapeHtml(panelLabel(id)),fixed=id==='upgrade'&&panelUpgradeFixed(selected);
+      return `<li class="admin-panel-item${hidden.includes(id)?' is-off':''}" data-admin-panel-item="${id}"><span class="admin-panel-icon is-${id}" aria-hidden="true">${adminPanelSvg(id)}</span><div class="admin-panel-name"><strong>${label}</strong><small${warn?' class="is-warn"':''}>${escapeHtml(status)}</small></div>
+        <div class="admin-panel-move"><button type="button" ${data('left',id)} aria-label="${label}: posunúť vyššie" ${i?'':'disabled'}>↑</button><button type="button" ${data('right',id)} aria-label="${label}: posunúť nižšie" ${i<order.length-1?'':'disabled'}>↓</button></div>
+        <div class="admin-panel-switches"><label class="admin-switch-compact"><input type="checkbox" ${data('show',id)} aria-label="${label}: zobraziť" ${hidden.includes(id)?'':'checked'} ${fixed?'disabled':''}><span>Zobraziť</span></label>
+        <label class="admin-switch-compact"><input type="checkbox" ${data('lock',id)} aria-label="${label}: zamknúť" ${lock?'checked':''} ${fixed?'disabled':''}><span>Zamknúť</span></label></div></li>`;}).join('');
+    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL A POČÍTAČ</small><h2>Ikony podľa levelu</h2><p>Zoradené zhora nadol, v paneli zľava doprava. Platí na mobile aj na počítači; level, ktorý si ešte neupravil, má na počítači doterajšie poradie. Prístup je nadradený: zapínaš ho v Zobrazenie, Live v INFO & LIVE. Bez prístupu sa ikona v hornom paneli neukáže. Po zapnutí tu určíš jej poradie, zobrazenie a zámok. Zamknutú ikonu používateľ nezmení, nezamknutú áno. Upgrade je pre expirované konto a Bronze vždy zobrazený. Zmeny sú live až po Publikovať.</p></div></div>
+      <div class="admin-level-focus-card"><div><small>NÁHĽAD A NASTAVENIE PRE</small><strong>${escapeHtml(adminTierLabel(selected))}</strong><span>Takto uvidí horný panel tento level.</span></div>${adminLevelChips(selected,'admin-plan-chip',true)}</div>
+      ${adminPanelPreview(selected)}<ul class="admin-panel-list" data-admin-panel-row="${selected}">${rows}</ul></section>`;
   }
   function changeAdminPanel(node){
     const {adminPanel:kind,adminPanelId:id,adminPanelPlan:plan}=node.dataset;
-    if(!accessContexts.includes(plan)||!PANEL_IDS.includes(id))return;
+    if(!accessContexts.includes(plan)||!PANEL_PERSONAL_IDS.includes(id))return;
     const rule=panelRule(plan),dash=state.ui.dashboard=state.ui.dashboard||{},all=dash.mobile_panel=dash.mobile_panel||{};
     if(kind==='left'||kind==='right'){
       const from=rule.order.indexOf(id),to=from+(kind==='left'?-1:1);if(to<0||to>=rule.order.length)return;
       [rule.order[from],rule.order[to]]=[rule.order[to],rule.order[from]];
     }else{const key=kind==='show'?'hidden':'locked',add=kind==='show'?!node.checked:node.checked;rule[key]=[...rule[key].filter(x=>x!==id),...(add?[id]:[])];}
-    all[plan]=rule;applyPanel();rerenderAdmin();showStatus(`Horný panel · ${adminTierLabel(plan)} pripravené. Klikni Publikovať.`);
+    all[plan]={order:rule.order,hidden:rule.hidden,locked:rule.locked};applyPanel();rerenderAdmin();showStatus(`Horný panel · ${adminTierLabel(plan)} pripravené. Klikni Publikovať.`);
+    // The list was drawn again: stay on the same control, or on the opposite arrow at either end.
+    const at=k=>document.querySelector(`[data-admin-panel="${k}"][data-admin-panel-id="${id}"]:not(:disabled)`);
+    (at(kind)||at(kind==='left'?'right':'left'))?.focus({preventScroll:true});
   }
   function renderAdminTT(){
     const levels=membershipHierarchy,below=levels.filter(plan=>!ttPageOpen(plan)),rows=ttCards().map(id=>{
@@ -9090,10 +9095,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
   function renderAdminRoute(){
-    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['panel','Horný panel','Ikony na mobile · levely'],['ttpage','TT karty','Karty · názvy · levely'],['ttkpi','TT KPI','4 karty · obdobia'],['tttest','TT testovacie tipy','Manuálne vylúčenia'],['hbpage','Hádzaná karty','Zapnutie · karty · levely'],['hbkpi','Hádzaná KPI','4 karty · obdobia'],['hbtest','Hádzaná testovacie tipy','Manuálne vylúčenia'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
+    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['panel','Horný panel','Ikony · poradie · levely'],['ttpage','TT karty','Karty · názvy · levely'],['ttkpi','TT KPI','4 karty · obdobia'],['tttest','TT testovacie tipy','Manuálne vylúčenia'],['hbpage','Hádzaná karty','Zapnutie · karty · levely'],['hbkpi','Hádzaná KPI','4 karty · obdobia'],['hbtest','Hádzaná testovacie tipy','Manuálne vylúčenia'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
     const valid=tabs.map(row=>row[0]);if(!valid.includes(state.adminTab))state.adminTab='accounts';
     const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,tttest:renderAdminTestList,hbtest:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,bracketreport:renderAdminBracketReport,layout:renderAdminLayout,panel:renderAdminPanel,ttpage:renderAdminTT,ttkpi:renderAdminTTKpi,hbpage:renderAdminHB,hbkpi:renderAdminHBKpi,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),api:()=>'<blinq-quotas tabindex="-1">Načítavam kvóty…</blinq-quotas>',system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
-    const info={panel:['Horný panel','Ikony na mobile, ich poradie a zámok pre každý level.'],ttkpi:['TT KPI','Ukazovatele a obdobia nad ponukou stolného tenisa.'],hbpage:['Hádzaná karty','Stránka #handball: zapnutie, karty, názvy a prístup pre každý level.'],hbkpi:['Hádzaná KPI','Ukazovatele a obdobia nad ponukou hádzanej.'],ttpage:['TT karty','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],tttest:['TT testovacie tipy','Manuálne vylúčenie testovacích predikcií stolného tenisa.'],hbtest:['Hádzaná testovacie tipy','Manuálne vylúčenie testovacích predikcií hádzanej.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
+    const info={panel:['Horný panel','Všetky ikony, ich poradie, zobrazenie a zámok pre každý level.'],ttkpi:['TT KPI','Ukazovatele a obdobia nad ponukou stolného tenisa.'],hbpage:['Hádzaná karty','Stránka #handball: zapnutie, karty, názvy a prístup pre každý level.'],hbkpi:['Hádzaná KPI','Ukazovatele a obdobia nad ponukou hádzanej.'],ttpage:['TT karty','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],tttest:['TT testovacie tipy','Manuálne vylúčenie testovacích predikcií stolného tenisa.'],hbtest:['Hádzaná testovacie tipy','Manuálne vylúčenie testovacích predikcií hádzanej.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
     let contextual='';
     if(state.adminTab==='api'||state.adminTab==='accounts')contextual='';
     else if(state.adminTab==='projects')contextual='<div class="admin-account-direct-note"><span></span>Projektové operácie majú vlastné uloženie · bez globálneho Publikovať</div>';
@@ -10866,46 +10871,52 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     setRoute('tt',false);
   }
   const PANEL_KEY='blinq.panel.hidden',PANEL_IDS=['live','upgrade','tt','hb','info'];
+  const PANEL_PERSONAL_IDS=['tennis',...PANEL_IDS,'projects','results','bracket','compare'];
   // Bronze and expired accounts always keep Upgrade; only Silver and higher may hide it.
   function panelUpgradeFixed(plan=accountPlan()){return ['expired','rookie','free'].includes(plan);}
   function panelLabel(id){
     return {tennis:lcopy('Tennis','Tenis','Tenis'),results:lcopy('Results','Výsledky','Výsledky'),bracket:lcopy('Tournament draw','Pavúk turnaja','Pavouk turnaje'),compare:lcopy('Match Comparator','Porovnávač','Porovnávač'),projects:lcopy('My project groups','Moje projektové skupiny','Moje projektové skupiny'),live:'Live radar',upgrade:'Upgrade',tt:lcopy('Table tennis','Stolný tenis','Stolní tenis'),hb:hbName(),info:lcopy('Notifications','Notifikácie','Notifikace')}[id];
   }
   function panelRule(plan=accountPlan()){
-    const own=state.ui?.dashboard?.mobile_panel?.[plan]||{},list=key=>Array.isArray(own[key])?PANEL_IDS.filter(id=>own[key].includes(id)):[];
-    const order=(Array.isArray(own.order)?own.order:[]).filter((id,i,all)=>PANEL_IDS.includes(id)&&all.indexOf(id)===i),fixed=panelUpgradeFixed(plan);
-    // An order saved before handball places its icon right after TT.
+    const own=state.ui?.dashboard?.mobile_panel?.[plan]||{},list=key=>Array.isArray(own[key])?PANEL_PERSONAL_IDS.filter(id=>own[key].includes(id)):[];
+    let order=(Array.isArray(own.order)?own.order:[]).filter((id,i,all)=>PANEL_PERSONAL_IDS.includes(id)&&all.indexOf(id)===i);
+    const fixed=panelUpgradeFixed(plan),locked=list('locked');
+    // An order saved before handball places its icon right after TT; one with quick icons only keeps them after Tennis.
     if(order.includes('tt')&&!order.includes('hb'))order.splice(order.indexOf('tt')+1,0,'hb');
-    const locked=list('locked');
-    return {order:[...order,...PANEL_IDS.filter(id=>!order.includes(id))],hidden:list('hidden').filter(id=>!(fixed&&id==='upgrade')),
-      locked:fixed&&!locked.includes('upgrade')?[...locked,'upgrade']:locked};
+    if(!order.includes('tennis'))order=['tennis',...order];
+    PANEL_PERSONAL_IDS.forEach(id=>{if(!order.includes(id))order.push(id);});
+    return {arranged:Array.isArray(own.order),order,hidden:list('hidden').filter(id=>!(fixed&&id==='upgrade')),locked:fixed&&!locked.includes('upgrade')?[...locked,'upgrade']:locked};
   }
-  // Same real controls; TT/HB have one logical ID despite legacy icon
-  // duplicates. Keep Admin's five existing policy IDs unchanged.
-  const PANEL_PERSONAL_IDS=['tennis','results','bracket','compare','projects',...PANEL_IDS];
+  // Zobrazenie (Live: INFO & LIVE) decides first: without access the level has no such icon in the header.
+  function panelNoAccess(plan=accountPlan()){
+    // TT and handball are served to active members only, never to an expired or trial account.
+    const member=membershipHierarchy.includes(plan)&&(state.previewPlan||plan!==accountPlan()||String(state.feed?.account?.status||'').toLowerCase()!=='trial');
+    const open={live:()=>membershipAtLeast(plan,notificationAudienceConfig().live_min_level),tt:()=>member&&ttPageOpen(plan),hb:()=>member&&hbPageOpen(plan),
+      results:()=>resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan)};
+    return Object.keys(open).filter(id=>plan!=='admin'&&!open[id]());
+  }
+  // Same real controls; TT/HB have one logical ID despite legacy icon duplicates.
   const PANEL_NODES={tennis:'.reference-navigation [data-route="predictions"]',results:'.reference-navigation [data-route="results"]',bracket:'.reference-navigation [data-route="bracket"]',compare:'.reference-navigation [data-route="compare"]',projects:'#bqm-projects',live:'#insightShortcut',upgrade:'#topUpgradeButton',tt:'#ttNavLink',hb:'#hbNavLink',info:'#insightBell'};
   const PANEL_PREF_PREFIX='blinq.panel.preferences.v1.';
   function panelAccountKey(){
     const id=state.feed?.account?.id;
     return (typeof id==='string'||typeof id==='number')&&String(id).trim()&&!state.demoMode?PANEL_PREF_PREFIX+encodeURIComponent(String(id)):null;
   }
-  // Desktop keeps its familiar order. A phone shows about five icons at once, so the sport in use and the
-  // quick icons in Admin's order come first; Results also has its own place in the bottom bar.
+  // Admin's order for the level applies to phones and desktop. A level Admin has not arranged yet starts with
+  // the sport in use and the quick icons on a phone and keeps the familiar order on desktop.
   const panelPhone=window.matchMedia('(max-width:900px)');
   function panelDefaultOrder(rule=panelRule()){
-    return panelPhone.matches?['tennis',...rule.order,'projects','results','bracket','compare']
+    return panelPhone.matches||rule.arranged?[...rule.order]
       :['tennis','tt','hb','results','bracket','compare','projects','live','upgrade','info'];
   }
-  // Admin hides icons to save space on phones; desktop has the room and shows them.
   function panelNormalize(raw,rule=panelRule()){
     const defaults=panelDefaultOrder(rule),valid=raw?.version===1&&Array.isArray(raw.order)?raw.order.filter((id,i,a)=>PANEL_PERSONAL_IDS.includes(id)&&a.indexOf(id)===i):[];
     const complete=[...valid,...defaults.filter(id=>!valid.includes(id))];
     const flexible=complete.filter(id=>!rule.locked.includes(id));
     // Keep Admin-locked items at the default position, including mandatory Upgrade.
     const order=defaults.map(id=>rule.locked.includes(id)?id:flexible.shift());
-    const admin=panelPhone.matches?rule.hidden:[];
-    const own=raw?.version===1&&Array.isArray(raw.hidden)?raw.hidden:admin;
-    return {version:1,order,hidden:PANEL_PERSONAL_IDS.filter(id=>(rule.locked.includes(id)?admin:own).includes(id))};
+    const own=raw?.version===1&&Array.isArray(raw.hidden)?raw.hidden:rule.hidden;
+    return {version:1,order,hidden:PANEL_PERSONAL_IDS.filter(id=>(rule.locked.includes(id)?rule.hidden:own).includes(id))};
   }
   function panelDecodeRecord(raw){
     if(!raw||raw.version!==1||!Number.isSafeInteger(raw.revision)||raw.revision<0||typeof raw.reset!=='boolean')return null;
@@ -11075,13 +11086,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   let panelRailObserver=null,panelRailResize=null;
   function applyPanel(){
-    const pref=panelPreference(),rail=$('headerIconRail');
-    document.body.dataset.panelHide=pref.hidden.join(' ');
+    const pref=panelPreference(),rail=$('headerIconRail'),off=[...pref.hidden,...(state.feed?.account?panelNoAccess():[])];
+    document.body.dataset.panelHide=off.join(' ');
     panelRule().order.forEach((id,i)=>document.body.style.setProperty('--panel-'+id,String(i+1)));
     if(!rail)return;
     const nodes=new Map(panelNodes());
     const desired=pref.order.map(id=>nodes.get(id)).filter(node=>node?.parentElement===rail);
-    for(const [id,node] of nodes)node.toggleAttribute('data-panel-personal-hidden',pref.hidden.includes(id));
+    for(const [id,node] of nodes)node.toggleAttribute('data-panel-personal-hidden',off.includes(id));
     // Reorder real DOM nodes, not CSS order; keyboard follows visual order.
     // Avoid writes when unchanged so the observer cannot create a loop.
     const actual=[...rail.children].filter(node=>desired.includes(node));
@@ -11141,8 +11152,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     applyPanel();panelSetSyncState(key,'pending');panelScheduleSync(key);return true;
   }
   function panelCard(){
-    const pref=panelPreference(),{locked}=panelRule(),title=lcopy('Icons in the top panel','Ikony v hornom paneli','Ikony v horním panelu'),nodes=new Map(panelNodes());
-    const available=pref.order.filter(id=>{const node=nodes.get(id);return node&&!node.hidden&&!node.classList.contains('ui-state-hidden')&&node.dataset.uiState!=='hidden';});
+    const pref=panelPreference(),{locked}=panelRule(),title=lcopy('Icons in the top panel','Ikony v hornom paneli','Ikony v horním panelu'),nodes=new Map(panelNodes()),closed=panelNoAccess();
+    const available=pref.order.filter(id=>{const node=nodes.get(id);return node&&!closed.includes(id)&&!node.hidden&&!node.classList.contains('ui-state-hidden')&&node.dataset.uiState!=='hidden';});
     // Old per-device data has no owner. Do not copy it silently to a new
     // account. Allow only an explicit import by the current authenticated user.
     let canImport=false;try{const record=panelReadRecord();canImport=Boolean(panelAccountKey()&&(!record||record.revision===0&&record.reset&&!record.pending)&&Array.isArray(JSON.parse(ttStored(PANEL_KEY)||'null')));}catch{}
@@ -12128,6 +12139,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(delay)accessHintTimer=setTimeout(run,delay);else run();
   }
   function positionAccessHint(target){
+    // The logo menu may open a header link that has no icon in the strip; the hint then belongs to the logo.
+    if(target&&!target.getClientRects().length)target=document.querySelector('.header-top>.brand')||target;
     const hint=$('accessHint');if(!hint||hint.hidden||!target)return;
     const mobile=window.matchMedia('(max-width:720px)').matches;
     hint.classList.toggle('is-mobile',mobile);

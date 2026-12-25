@@ -658,6 +658,8 @@ jobs:
           python tests/browser_admin_ux_audit_navigation.py
           PYTHONPATH=api:scripts python tests/browser_admin_split.py
           PYTHONPATH=api:scripts python tests/browser_admin_cleanup.py
+          mkdir -p "$BLINQ_SCREENSHOTS/admin-panel"
+          BLINQ_SHOTS="$BLINQ_SCREENSHOTS/admin-panel" PYTHONPATH=api:scripts:tests python tests/browser_tt_notify.py
           python tests/browser_admin_pick_diagnostics.py
           python tests/browser_all_market_stats_exclusion.py
           python tests/browser_admin_dashboard_setting.py
