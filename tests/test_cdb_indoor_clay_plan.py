@@ -29,7 +29,23 @@ def _store(directory, records, year=2026):
 
 def _editions(tmp_path, rows=EDITIONS):
     path = tmp_path / "editions.txt"
-    path.write_text(json.dumps(rows))
+    # Synthetic fixtures only: real receipts must be independently crosswalked.
+    evidence = tmp_path / "synthetic-source.txt"
+    evidence.write_text("synthetic independent match testimony")
+    source_digest = hashlib.sha256(evidence.read_bytes()).hexdigest()
+    enriched = []
+    for edition in rows:
+        recs = []
+        first, last = (pd.Timestamp(edition[k], tz="UTC") for k in ("first_day", "last_day"))
+        for part in sorted(tmp_path.glob("history-*.parquet")):
+            for record in pd.read_parquet(part).to_dict("records"):
+                if (record["tour"] == edition["tour"] and record["tournament_id"] == edition["tournament_id"]
+                        and first <= record["scheduled_at"] < last + pd.Timedelta(days=1)):
+                    rec = {k: str(record[k]) for k in fix.RECEIPT_KEYS}
+                    rec.update(official_match_url="https://example.org/synthetic-match", source_file=evidence.name, source_sha256=source_digest)
+                    recs.append(rec)
+        enriched.append({**edition, "match_receipts": recs})
+    path.write_text(json.dumps(enriched))
     return fix.load_editions(path)
 
 
@@ -39,6 +55,8 @@ def _editions(tmp_path, rows=EDITIONS):
     ({"tournament": {"uniqueTournament": {"groundType": "Hardcourt indoor"}}}, "other_material"),
     ({"_tbt_environment": {"court": {"setting": "outdoor"}}}, "other_setting"), ({"_tbt_environment": {"indoor": False}}, "other_setting"),
     ({"tournament": {"name": "Open"}, "isIndoor": True}, None),
+    ({"court": {"surface": "Hard - I"}}, "other_material"), ({"court": {"setting": "outdoor"}}, "other_setting"),
+    ({"tournament": {"surface": "Hard - I"}}, "other_material"),
 ])
 def test_every_court_witness_can_refuse_a_row(tmp_path, context, reason):
     _store(tmp_path, [_record("good", **context)])
@@ -77,9 +95,9 @@ def test_one_bad_row_leaves_every_year_untouched(tmp_path):
     files = [partition_path(tmp_path, year) for year in (2025, 2026)] + [manifest_path(tmp_path)]
     before = [path.read_bytes() for path in files]
     with pytest.raises(SystemExit):
-        fix.apply(tmp_path, [rows[0], {**rows[1], "player1_id": "7"}])
+        _apply(tmp_path, [rows[0], {**rows[1], "player1_id": "7"}])
     assert [path.read_bytes() for path in files] == before
-    assert fix.apply(tmp_path, rows) == [2025, 2026] and len(fix.check_input(tmp_path)) == 64
+    assert _apply(tmp_path, rows) == [2025, 2026] and len(fix.check_input(tmp_path)) == 64
 
 
 def test_only_undisputed_indoor_clay_rows_are_planned(tmp_path):
@@ -93,15 +111,34 @@ def test_only_undisputed_indoor_clay_rows_are_planned(tmp_path):
     assert counts == {"planned": 1, "indoor_flag_differs": 1, "other_setting": 1, "other_material": 1, "raw_label_differs": 1}
 
 
+def _apply(directory, rows):
+    # Regenerate the prechecked synthetic edition receipt fixture for the specific dates.
+    stamps = [pd.Timestamp(row["scheduled_at"]) for row in rows
+              if row.get("scheduled_at") and row["scheduled_at"] != "2025-01-01"]
+    if not stamps:
+        stamps = [pd.Timestamp("2026-02-03T10:00Z")]
+    # Use the known synthetic cross-year edition for corresponding test.
+    edition = {**EDITIONS[0], "first_day": "2025-12-29", "last_day": "2026-01-04"} if any(s.month in (1, 12) for s in stamps) else EDITIONS[0]
+    return fix.apply(directory, rows, _editions(directory, [edition]), expected_input_sha256=fix.check_input(directory))
+
+
+def test_edition_without_match_receipt_is_not_authority(tmp_path):
+    _store(tmp_path, [_record("good")])
+    proof = tmp_path / "edition-only.json"
+    proof.write_text(json.dumps(EDITIONS))
+    rows, counts = fix.plan(tmp_path, fix.load_editions(proof))
+    assert rows == [] and counts == {"edition_unconfirmed": 1}
+
+
 def test_apply_changes_only_the_surface_and_refuses_a_changed_row(tmp_path):
     _store(tmp_path, [_record("good"), _record("other", ground="Hardcourt indoor")])
     rows, _ = fix.plan(tmp_path, _editions(tmp_path))
     before = pd.read_parquet(partition_path(tmp_path, 2026))
     for key, value in (("surface", "hard"), ("scheduled_at", "2025-01-01"), ("ground_type", "Clay"), ("new_surface", "grass"), ("match_id", "gone")):
         with pytest.raises(SystemExit):
-            fix.apply(tmp_path, [{**rows[0], key: value}])
+            _apply(tmp_path, [{**rows[0], key: value}])
     pd.testing.assert_frame_equal(pd.read_parquet(partition_path(tmp_path, 2026)), before)
-    assert fix.apply(tmp_path, rows) == [2026]
+    assert _apply(tmp_path, rows) == [2026]
     after = pd.read_parquet(partition_path(tmp_path, 2026))
     assert dict(zip(after.match_id, after.surface)) == {"good": "clay", "other": "indoor_hard"}
     pd.testing.assert_frame_equal(after.drop(columns="surface"), before.drop(columns="surface"))
