@@ -115,7 +115,9 @@ def check_panel(page, width):
     page.evaluate(ACCOUNT, ['elite', 'active', None])
     assert 'live' not in shown() and 'upgrade' not in shown() and shown()[:3] == ['tennis', 'info', 'tt'], shown()  # phone and desktop
     dialog(True)
-    assert panel.locator('[data-panel-item]:disabled').evaluate_all("n=>n.map(x=>x.dataset.panelItem).sort()") == ['live', 'tt']
+    # A locked icon looks normal in the header and has no setting and no padlock in the profile.
+    assert panel.locator('[data-panel-item=live],[data-panel-item=tt]').count() == 0 and '🔒' not in panel.inner_text()
+    assert page.locator('#ttNavLink .comparator-access-lock').is_hidden()
     dialog(False)
     page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['tt', 'info'])])
     assert 'tt' in shown() and 'info' not in shown() and 'live' not in shown(), shown()
@@ -139,7 +141,7 @@ def check_panel(page, width):
         page.evaluate(ACCOUNT, [plan, status, dict(order=[], hidden=['upgrade'])])
         assert 'upgrade' in shown(), (plan, status)
         dialog(True)
-        assert panel.locator('[data-panel-item=upgrade]').is_disabled()
+        assert panel.locator('[data-panel-item=upgrade]').count() == 0 and panel.locator('[data-panel-item=tennis]').count() == 1
         dialog(False)
     page.evaluate(ACCOUNT, ['pro', 'active', dict(order=[], hidden=['upgrade'])])
     assert 'upgrade' not in shown(), shown()
