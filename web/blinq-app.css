@@ -12186,7 +12186,7 @@ body#blinqPremium .boot-splash>.boot-logo{position:relative;z-index:1}
    toolbar were shown, so a centred logo would jump down. 50lvh is the centre of the full height
    from the first frame; 3.5 px is half the difference between the navigation and the status bar. */
 @media(max-width:760px) and (display-mode:standalone){
-  body#blinqPremium .boot-splash>.boot-logo{--boot-hit:1050px;grid-area:auto;place-self:start;position:absolute;left:50%;top:50vh;top:50lvh;width:235px;translate:-50% calc(-50% + 3.5px)}
+  body#blinqPremium .boot-splash>.boot-logo{--boot-hit:1050px;grid-area:auto;place-self:start;position:absolute;left:50%;top:50vh;top:var(--boot-center,50lvh);width:235px;translate:-50% calc(-50% + 3.5px)}
   body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis{background:#031314!important}
   body#blinqPremium#blinqPremium .boot-splash.boot-splash-tennis::before{display:none!important;animation:none!important}
 }

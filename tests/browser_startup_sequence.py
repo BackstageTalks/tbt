@@ -74,15 +74,36 @@ def main():
           return [...new Set(new Uint32Array(x.getImageData(0,0,i.width,i.height).data.buffer))].map(v=>[v&255,v>>8&255,v>>16&255]);}""",
                                 b64encode(page.screenshot()).decode())
         assert colours == [[3, 19, 20]], ('the startup background is not plain', colours[:5])
-        assert 'top:50vh;top:50lvh' in css  # headless Chromium has no toolbar, so the unit itself is checked
+        assert 'top:50vh;top:var(--boot-center,50lvh)' in css  # headless Chromium has no toolbar, so the unit itself is checked
         print('PASS installed phone', seam)
-        # The real boot may finish sooner; the startup screen stays until the first ball lands.
+        # Chrome lays the first frames out 56 px shorter. From the second start on, the logo is in its final place at once.
+        def standalone(route):
+            route.fulfill(content_type='application/javascript', body=(WEB / 'boot-start.js').read_text(encoding='utf-8')
+                          .replace('(display-mode:standalone)', '(display-mode:browser)'))
+        page.route('**/boot-start.js*', standalone)
+        logo = "()=>{const r=document.querySelector('.boot-logo').getBoundingClientRect();return r.y+r.height/2;}"
+        page.reload(wait_until='networkidle')
+        page.wait_for_function("localStorage.getItem('blinq.boot.height')")
+        final = page.evaluate(logo)
+        page.set_viewport_size(dict(width=408, height=815 - 56))
+        page.evaluate("localStorage.setItem('blinq.boot.height',JSON.stringify({shape:screen.width+'x'+screen.height,height:815}))")
+        page.add_init_script("Object.defineProperty(screen,'height',{value:900});")
+        page.evaluate("localStorage.setItem('blinq.boot.height',JSON.stringify({shape:screen.width+'x900',height:815}))")
+        page.reload(wait_until='commit')
+        page.wait_for_selector('.boot-logo')
+        page.wait_for_function("getComputedStyle(document.querySelector('.boot-logo')).position==='absolute'")
+        first = page.evaluate(logo)
+        page.set_viewport_size(dict(width=408, height=815))
+        page.wait_for_timeout(100)
+        assert first == final == page.evaluate(logo), (first, final, page.evaluate(logo))
+        print('PASS no jump', first)
+        # The real boot may finish sooner; the first ball still lands, only its flight is quicker.
         page = browser.new_page(viewport=dict(width=1440, height=900))
         page.route('**/*', static_route)
         page.goto(ORIGIN + '/index.html?lang=sk', wait_until='commit')
         landed = page.wait_for_function("""()=>{const s=document.querySelector('#bootSplash.is-done');
           return s&&s.querySelector('.boot-ball-x').getAnimations()[0].currentTime;}""", timeout=20000).json_value()
-        assert landed >= 2000, landed
+        assert landed >= 1790, landed
         page.wait_for_selector('#bootSplash', state='detached')
         print('PASS first ball lands', round(landed))
         browser.close()

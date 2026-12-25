@@ -13051,9 +13051,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
 
   function finishBootSplash(){const splash=$('bootSplash');
     if(!splash||splash.dataset.done)return;splash.dataset.done='1';
-    // The app is ready underneath; let the first ball land above the "i" (2 s from the start) before showing it.
+    // The app is ready underneath. The first ball lands above the "i" 1.8 s from the start; do not make the member
+    // wait for it: the rest of the flight plays twice as fast, then the app opens.
     const flight=splash.querySelector('.boot-ball-x')?.getAnimations?.()[0];
-    const wait=flight?Math.min(2050,Math.max(0,2050-Number(flight.currentTime||0))):0;
+    const rest=flight?Math.min(1800,Math.max(0,1800-Number(flight.currentTime||0))):0;
+    if(rest)splash.getAnimations?.({subtree:true}).forEach(item=>{item.playbackRate=2;});
+    const wait=rest?rest/2+120:0;
     setTimeout(()=>{splash.classList.add('is-done');setTimeout(()=>splash.remove(),220);},wait);
   }
   async function boot(){

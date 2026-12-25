@@ -383,6 +383,7 @@
 
   // One-shot hand-over of the request started during sign-in, settled or not.
   let signInFeed = null;
+  let feedJoined = false;
   async function signInFirebase(email, password, signInEpoch) {
     const data = await json(firebaseEndpoint('signInWithPassword'), {
       method: 'POST',
@@ -626,6 +627,7 @@
     signInFeed = null;
     if (early?.epoch === sessionEpoch && early.token === accessToken) return early.promise;
     if (pendingFeed && pendingFeed.epoch === sessionEpoch && pendingFeed.token === accessToken) {
+      feedJoined = true;
       return pendingFeed.promise;
     }
     if (pendingFeed) invalidatePendingFeed();
@@ -1118,4 +1120,18 @@
     bannerEvent, adminSaveUiConfig, adminUiSnapshots, adminUiSnapshot, pushConfig, pushPreferences, pushSubscribe, pushUnsubscribe, pushReminderTest, adminUploadMedia, adminUploadInsightMedia, insightMedia, clear,
     sessionStorageKeys, sessionEpochKey,
   };
+
+  // A returning member: refresh the session, check the service and request the feed now. This file runs before the
+  // stylesheets and app.js. The app joins the running request, or takes over one that finished before it asked.
+  if (typeof document !== 'undefined' && document.readyState === 'loading' && session()) {
+    init().catch(() => {});
+    const early = feed();
+    early.then(() => {
+      const s = session();
+      if (feedJoined || signInFeed || !s?.access_token) return;
+      const ready = signInFeed = {epoch: epoch(), token: s.access_token, promise: early};
+      // Only the start may use it; a later refresh must read new data.
+      setTimeout(() => { if (signInFeed === ready) signInFeed = null; }, 15000);
+    }, () => {});
+  }
 })();

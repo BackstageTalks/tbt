@@ -613,6 +613,7 @@ jobs:
           python tests/navigation_storage_contract.py api/tbt/services/account_storage.py
           python tests/navigation_endpoint_contract.py api
           node tests/navigation_sync_contract.cjs web/app.js
+          node tests/test_boot_feed.js
           node tests/test_static_cache_and_push_origin.cjs
           node tests/test_offer_push_controls.cjs
           node tests/test_player_avatar_fallback.cjs
