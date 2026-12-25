@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 import pytest
-from audit_cdb_score_level import propose, audit, read_pinned
+from audit_cdb_score_level import propose_score_correction, audit as source_audit, _read as read_pinned, _blocked_scopes
 
 
 @pytest.fixture
@@ -18,9 +19,45 @@ def pair():
            "stats": {"p1_set1_games": 4, "p2_set1_games": 6, "p1_set2_games": 3, "p2_set2_games": 6, "p1_games_won": 7, "p2_games_won": 12,
                      "p1_sets_won": 2, "p2_sets_won": 0, "total_sets": 2, "total_games": 19, "p1_aces": 12, "p2_aces": 4, "p1_first_serve_win": .65}}
     event = {"id": 123, "homeTeam": {"id": 11, "type": 1}, "awayTeam": {"id": 22, "type": 1}, "startTimestamp": int(start.timestamp()),
-             "winnerCode": 1, "status": {"type": "finished"}, "bestOf": 3, "roundInfo": {"name": "Round of 64"}, "_tbt_source_category_id": -100,
-             "tournament": {"id": 172865, "uniqueTournament": {"id": 2571}}, "homeScore": {"period1": 6, "period2": 6, "current": 2}, "awayScore": {"period1": 4, "period2": 3, "current": 0}}
+             "winnerCode": 1, "status": {"type": "finished"}, "bestOf": 3, "roundInfo": {"name": "Round of 64"}, 
+             "tournament": {"id": 172865, "category":{"id":6}, "uniqueTournament": {"id": 2571}}, "homeScore": {"period1": 6, "period2": 6, "current": 2}, "awayScore": {"period1": 4, "period2": 3, "current": 0}}
     return row, event
+
+def _write(path,obj):
+    raw=json.dumps(obj,sort_keys=True).encode()
+    path.write_bytes(raw)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _manifest(directory, events, category=-100, **override):
+    event=events[0]
+    day=datetime.fromtimestamp(event["startTimestamp"],tz=timezone.utc).date()
+    # Synthetic original native category-calendar fixture, not a provider call.
+    archive=directory/"original.json"
+    manifest=directory/"manifest.json"
+    sha=_write(archive,{"events":events})
+    entry={"path":archive.name,"sha256":sha,
+           "retrieval_url":f"https://tennisapi1.p.rapidapi.com/api/tennis/category/{category}/events/{day.day}/{day.month}/{day.year}",
+           "provider":"tennisapi1","source_kind":"original_calendar_response",
+           "category_id":category,"utc_day":day.isoformat(),**override}
+    return manifest,_write(manifest,[entry])
+
+
+def propose(row,event):
+    with TemporaryDirectory() as d:
+        try:
+            manifest,sha=_manifest(Path(d),[event])
+            return propose_score_correction(row,manifest,sha)
+        except (ValueError,TypeError):
+            return _blocked_scopes("invalid_source_archive")
+
+
+def audit(rows,events,*,details=False):
+    with TemporaryDirectory() as d:
+        path=Path(d)
+        manifest,ms=_manifest(path,events)
+        cp=path/"candidates.json"; cs=_write(cp,rows)
+        return source_audit(cp,cs,manifest,ms,details=details)
 
 
 def test_exact_reversal_and_level_readonly(pair):
@@ -28,14 +65,14 @@ def test_exact_reversal_and_level_readonly(pair):
     old = deepcopy(row)
     result = propose(row, event)
     assert row == old
-    changes = result["score"]["changes"]
+    changes = result["score_only"]["changes"]
     assert changes == {"p1_games_won": {"before": 7, "after": 12}, "p2_games_won": {"before": 12, "after": 7},
                        "p1_set1_games": {"before": 4, "after": 6}, "p2_set1_games": {"before": 6, "after": 4},
                        "p1_set2_games": {"before": 3, "after": 6}, "p2_set2_games": {"before": 6, "after": 3}}
     assert result["level"]["changes"] == {"tournament_level": {"before": "WTA", "after": "WTA Grand Slam"}}
     for key, change in changes.items():
         row["stats"][key] = change["after"]
-    assert propose(row, event)["score"]["status"] == "unchanged"
+    assert propose(row, event)["score_only"]["status"] == "unchanged"
 
 
 def test_raw_side_swapped(pair):
@@ -43,7 +80,7 @@ def test_raw_side_swapped(pair):
     event["homeTeam"], event["awayTeam"] = event["awayTeam"], event["homeTeam"]
     event["homeScore"], event["awayScore"] = event["awayScore"], event["homeScore"]
     event["winnerCode"] = 2
-    assert propose(row, event)["score"]["status"] == "proposal"
+    assert propose(row, event)["score_only"]["status"] == "proposal"
 
 
 @pytest.mark.parametrize("field,value", [("id",124),("startTimestamp",0),("winnerCode",2),("roundInfo",{"name":"Final"}),
@@ -59,7 +96,7 @@ def test_identity_fail_closed(pair, field, value):
 def test_partial_or_mixed_score_blocked(pair, changes):
     row, event = pair
     row["stats"].update(changes)
-    assert propose(row, event)["score"]["status"] == "blocked"
+    assert propose(row, event)["score_only"]["status"] == "blocked"
 
 
 @pytest.mark.parametrize("mutate", [lambda e:e["homeScore"].pop("period1"), lambda e:e.update(bestOf=5),
@@ -68,7 +105,7 @@ def test_partial_or_mixed_score_blocked(pair, changes):
 def test_invalid_raw_score_blocked(pair, mutate):
     row,event=pair
     mutate(event)
-    assert propose(row,event)["score"]["status"]=="blocked"
+    assert propose(row,event)["score_only"]["status"]=="blocked"
 
 
 def test_no_name_only_slam_qualification_or_conflicting_mapping(pair):
@@ -87,23 +124,23 @@ def test_duplicate_witnesses_default_aggregate_only(pair):
     row,event=pair
     assert "private_details" not in audit([row],[event])
     result=audit([row],[event,deepcopy(event)],details=True)
-    assert result["private_details"][0]["score"]["reason"]=="missing_or_ambiguous_identity"
+    assert result["private_details"][0]["score_only"]["reason"]=="missing_or_ambiguous_identity"
     result=audit([row,deepcopy(row)],[event])
-    assert result["counts"]["score"]=={"blocked:missing_or_ambiguous_identity":2}
+    assert result["counts"]["score_only"]=={"blocked:missing_or_ambiguous_identity":2}
 
 
 def test_cli_readonly_pinned_bytes(pair,tmp_path):
     row,event=pair
-    files=[tmp_path/"candidates.json",tmp_path/"witnesses.json"]
-    for path, obj in zip(files,(row,event)):
-        path.write_text(json.dumps([obj]))
+    candidates=tmp_path/"candidates.json"
+    cs=_write(candidates,[row])
+    manifest,ms=_manifest(tmp_path,[event])
+    files=[candidates,manifest,tmp_path/"original.json"]
     original=[p.read_bytes() for p in files]
-    sha=[hashlib.sha256(b).hexdigest() for b in original]
-    assert read_pinned(files[0],sha[0])==[row]
+    assert read_pinned(candidates,cs)==[row]
     with pytest.raises(ValueError):
-        read_pinned(files[0],"0"*64)
+        read_pinned(candidates,"0"*64)
     script=Path(__file__).resolve().parents[1]/"scripts/audit_cdb_score_level.py"
-    result=subprocess.check_output([sys.executable,str(script),"--candidates",str(files[0]),"--candidates-sha256",sha[0],"--witnesses",str(files[1]),"--witnesses-sha256",sha[1]],text=True)
+    result=subprocess.check_output([sys.executable,str(script),"--candidates",str(candidates),"--candidates-sha256",cs,"--manifest",str(manifest),"--manifest-sha256",ms],text=True)
     report=json.loads(result)
     assert report["dry_run"] and not report["production_mutated"] and "private_details" not in report
     assert [p.read_bytes() for p in files]==original
@@ -113,19 +150,145 @@ def test_cli_readonly_pinned_bytes(pair,tmp_path):
 def test_quarantined_native_identity_and_conflicting_unique(pair):
     row,event=pair
     row["provider_payload"]["_tbt_event_identity"]={"event_id":"123","status":"mismatch"}
-    assert propose(row,event)["score"]["reason"]=="quarantined_identity"
+    assert propose(row,event)["score_only"]["reason"]=="quarantined_identity"
     del row["provider_payload"]["_tbt_event_identity"]
     row["provider_payload"]["tournament"]={"uniqueTournament":{"id":17}}
-    assert propose(row,event)["score"]["reason"]=="unique_tournament_mismatch"
+    assert propose(row,event)["score_only"]["reason"]=="unique_tournament_mismatch"
 
 
 def test_bofive_full_third_set_orientation(pair):
     row,event=pair
     row.update(tour="atp",tournament_id="172867",tournament_level="ATP",best_of=5)
     row["stats"].update(p1_set3_games=2,p2_set3_games=6,p1_games_won=9,p2_games_won=18,p1_sets_won=3,total_games=27,total_sets=3)
-    event.update(tournament={"id":172867,"uniqueTournament":{"id":2361}},bestOf=5)
+    event.update(tournament={"id":172867,"category":{"id":3},"uniqueTournament":{"id":2361}},bestOf=5)
     event["homeScore"].update(period3=6,current=3)
     event["awayScore"].update(period3=2)
     result=propose(row,event)
-    assert result["score"]["changes"]["p1_set3_games"]=={"before":2,"after":6}
+    assert result["score_only"]["changes"]["p1_set3_games"]=={"before":2,"after":6}
     assert result["level"]["status"]=="proposal"
+
+
+@pytest.mark.parametrize("aliases", [
+    {"eventId":124}, {"winnerId":22}, {"winnerTeamId":22},
+    {"tournamentId":172867}, {"season":{"id":99},"seasonId":100},
+    {"homeTeamId":22}, {"scheduledAt":"2026-01-21T13:00:00Z"},
+    {"roundName":"Final"},
+])
+def test_conflicting_native_aliases_refused(pair, aliases):
+    row,event=pair
+    event.update(aliases)
+    assert all(r["status"]=="blocked" for r in propose(row,event).values())
+
+
+def test_matching_native_aliases_and_explicit_all_stat_hold(pair):
+    row,event=pair
+    event.update(eventId="123",event_id=123,winnerId=11,winnerTeamId="11", tournamentId=172865,
+                 season={"id":99},seasonId=99,homeTeamId="11",awayTeamId=22,
+                 scheduledAt=row["scheduled_at"],roundName="R64")
+    result=propose(row,event)
+    assert result["score_only"]["status"]=="proposal"
+    assert result["level"]["status"]=="proposal"
+    assert result["all_stat_swap"]["status"]=="blocked"
+    assert all("aces" not in k and "serve" not in k for k in result["score_only"]["changes"])
+
+
+def test_duplicate_conflicting_alias_not_silently_discarded(pair,tmp_path):
+    row,event=pair
+    bad={**event,"eventId":999,"homeScore":{"period1":4}}
+    manifest,sha=_manifest(tmp_path,[event,bad])
+    with pytest.raises(ValueError):
+        propose_score_correction(row,manifest,sha)
+
+
+@pytest.mark.parametrize("change", [
+    {"provider":"foreign"}, {"source_kind":"merged_provider_payload"},
+    {"retrieval_url":"https://example.org/source"},
+    {"retrieval_url":"https://tennisapi1.p.rapidapi.com/api/tennis/category/6/events/21/1/2026"},
+    {"sha256":"0"*64}, {"path":"../outside.json"}, {"utc_day":"2026-01-22"},
+    {"category_id":44},
+])
+def test_independent_source_manifest_admission(pair,tmp_path,change):
+    row,event=pair
+    manifest,sha=_manifest(tmp_path,[event],**change)
+    with pytest.raises(ValueError):
+        propose_score_correction(row,manifest,sha)
+
+
+def test_compact_marker_never_passes_as_independent_native_raw(pair,tmp_path):
+    row,event=pair
+    event["_tbt_source_category_id"]=-100
+    manifest,sha=_manifest(tmp_path,[event])
+    with pytest.raises(ValueError):
+        propose_score_correction(row,manifest,sha)
+
+
+def test_manifest_and_candidate_pin_duplicate_json_and_receipts(pair,tmp_path):
+    row,event=pair
+    manifest,sha=_manifest(tmp_path,[event])
+    candidates=tmp_path/"candidate.json"
+    cs=_write(candidates,[row])
+    with pytest.raises(ValueError):
+        source_audit(candidates,"0"*64,manifest,sha)
+    with pytest.raises(ValueError):
+        source_audit(candidates,cs,manifest,"0"*64)
+    receipt=json.loads(manifest.read_text())[0]
+    sha=_write(manifest,[receipt,receipt])
+    with pytest.raises(ValueError):
+        propose_score_correction(row,manifest,sha)
+    duplicate=b'{"events":[],"events":[]}'
+    (tmp_path/"original.json").write_bytes(duplicate)
+    receipt["sha256"]=hashlib.sha256(duplicate).hexdigest()
+    sha=_write(manifest,[receipt])
+    with pytest.raises(ValueError):
+        propose_score_correction(row,manifest,sha)
+
+
+@pytest.mark.parametrize("change", [
+    {"category":{"id":3}}, {"category":{}}, {"category":{"id":6},"categoryId":3},
+])
+def test_raw_tour_category_conflict_blocks(pair,change):
+    row,event=pair
+    event["tournament"].update(change)
+    assert propose(row,event)["score_only"]["status"]=="blocked"
+
+
+def test_unlisted_edition_and_explicit_level_hold(pair,tmp_path):
+    row,event=pair
+    row["tournament_id"]="999999"
+    event["tournament"]["id"]=999999
+    result=propose(row,event)
+    assert result["score_only"]["status"]=="proposal" and result["level"]["status"]=="blocked"
+    row,event=deepcopy(pair)
+    # A recognized level may not be silently overwritten by category markers.
+    row["tournament_level"]="WTA 250"
+    assert propose(row,event)["level"]["status"]=="blocked"
+
+
+def test_old_year_with_current_edition_id_cannot_be_promoted(pair):
+    row,event=pair
+    start=datetime(2025,1,21,12,tzinfo=timezone.utc)
+    row["scheduled_at"]=start.isoformat()
+    event["startTimestamp"]=int(start.timestamp())
+    assert propose(row,event)["level"]["status"]=="blocked"
+
+
+def test_tour_calendar_without_native_slam_category_not_level_evidence(pair,tmp_path):
+    row,event=pair
+    manifest,sha=_manifest(tmp_path,[event],category=6)
+    result=propose_score_correction(row,manifest,sha)
+    assert result["score_only"]["status"]=="proposal"
+    assert result["level"]["status"]=="blocked"
+
+
+def test_full_event_identity_receipt_not_generic_event_id(pair):
+    row,event=pair
+    row["provider_payload"]={"event_id":"123"}
+    assert propose(row,event)["score_only"]["reason"]=="unbound_native_identity"
+
+
+def test_duplicate_canonical_match_ids_hold(pair):
+    row,event=pair
+    other=deepcopy(row);other["provider_payload"]["_tbt_provider_event_id"]="124"
+    another=deepcopy(event);another["id"]=124
+    result=audit([row,other],[event,another])
+    assert result["counts"]["score_only"]=={"blocked:missing_or_ambiguous_identity":2}
