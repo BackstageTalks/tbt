@@ -2721,6 +2721,15 @@
   function dailyHubTabLabel(tab){
     return {daily:'TOP',prime:'LOCKS',value:'VALUE',ace:lcopy('ACES','ESÁ','ESA'),ace_winner:lcopy('MORE ACES','VIAC ES','VÍCE ES'),double_faults:lcopy('DOUBLE FAULTS','DVOJCHYBY','DVOJCHYBY'),doubles:lcopy('DOUBLES','ŠTVORHRA','ČTYŘHRA'),games:lcopy('GAMES','GAMY','GEMY'),sets:lcopy('SETS','SETY','SETY'),see_all:lcopy('SEE ALL','VŠETKY','VŠECHNY')}[tab]||String(tab||'').toUpperCase();
   }
+  function dailyHubPredictionCountLabel(n){
+    const few=n>=2&&n<=4,plFew=n%10>=2&&n%10<=4&&!(n%100>=12&&n%100<=14);
+    const noun=locale==='sk'?(n===1?'predikcia':few?'predikcie':'predikcií')
+      :locale==='cz'?(n===1||few?'predikce':'predikcí')
+      :locale==='de'?(n===1?'Prognose':'Prognosen')
+      :locale==='pl'?(n===1?'prognoza':plFew?'prognozy':'prognoz')
+      :locale==='hu'?'előrejelzés':(n===1?'prediction':'predictions');
+    return `${n} ${noun}`;
+  }
   function dailyHubIsComingSoon(tab){return false;}
   function dailyHubColumns(tab){
     if(dailyHubIsComingSoon(tab))return [''];
@@ -4299,15 +4308,14 @@
     syncTTPage();
     rail.innerHTML=visibleTabs.map(tab=>{
       const ent=dailyHubEntitlement(tab),coming=dailyHubIsComingSoon(tab);
-      let count='';
-      if(coming)count='<em>COMING SOON</em>';
-      else {const n=dailyHubVisibleCount(tab,cfg,plan);count=n?`<b class="daily-hub-count" aria-label="${escapeHtml(lcopy(`${n} shown`,`${n} zobrazené`,`${n} zobrazeno`))}">${n}</b>`:'';}
       const locked=!coming&&dailyHubAccessLocked(tab,ent,dailyHubRows(tab).length);
-      if(locked)count='';
+      const n=coming||locked||String(ent.display_state||'').toLowerCase()==='hidden'?0:dailyHubVisibleCount(tab,cfg,plan);
+      const count=coming?'<em>COMING SOON</em>':n?`<b class="daily-hub-count" aria-hidden="true">${n}</b>`:'';
+      const countAttrs=n?` aria-label="${escapeHtml(`${publicText(dailyHubTabLabel(tab))}, ${dailyHubPredictionCountLabel(n)}`)}"`:'';
       const requiredPlan=locked?firstDailyHubUnlockPlan(tab,0,tab==='see_all'):'';
       const requiredLabel=requiredPlan?String(upgradePlanLabel(requiredPlan)||requiredPlan).replace(/^BlinQ\s+/i,'').toUpperCase():'';
       const accessAttrs=locked?` data-upgrade-plan="${escapeHtml(requiredPlan)}" data-upgrade-section="${escapeHtml(dailyHubTabLabel(tab))}" title="${escapeHtml(lcopy(`Available from ${requiredLabel}`,`Dostupné od ${requiredLabel}`,`Dostupné od ${requiredLabel}`))}"`:'';
-      return `<button type="button" role="tab" aria-selected="${tab===state.dailyHubTab?'true':'false'}" class="daily-hub-tab${tab===state.dailyHubTab?' active':''}${coming?' is-coming':''}${locked?' is-locked':''}" data-daily-hub-tab="${tab}"${accessAttrs}><span class="daily-hub-tab-copy"><span>${escapeHtml(dailyHubTabLabel(tab))}</span></span>${locked?'<i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i>':''}${count}</button>`;
+      return `<button type="button" role="tab" aria-selected="${tab===state.dailyHubTab?'true':'false'}" class="daily-hub-tab${tab===state.dailyHubTab?' active':''}${coming?' is-coming':''}${locked?' is-locked':''}" data-daily-hub-tab="${tab}"${accessAttrs}${countAttrs}><span class="daily-hub-tab-copy"><span>${escapeHtml(dailyHubTabLabel(tab))}</span></span>${locked?'<i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i>':''}${count}</button>`;
     }).join('');
     rail.scrollLeft=railScroll;
     const navButton=$('dailyHubMoreTabs');
@@ -7897,12 +7905,39 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       b.source.localeCompare(a.source));
     return candidates[0]||{value:null,source:null,period:null,sample:0};
   }
+  function adminPublishedKpiCard(card,index){
+    const feed=state.feed||{},saved=feed.dashboard_kpi_config;
+    if(!isAdminAccount()||state.previewPlan||!saved)return null;
+    const dashboard=state.ui?.dashboard||{};
+    const local={
+      cards:dashboardKpiSettings(),
+      fourth_card_enabled:dashboard.fourth_card_enabled!==false,
+      captions:dashboardKpiCaptionSettings(),
+      shared_home_kpis:dashboard.shared_home_kpis===true,
+      excluded_sections:[...statsExcludedSections()].sort()
+    };
+    // Compare normalized effective fields, not object-serialization order
+    // or an editor flag that might miss a relevant unsaved configuration.
+    const sameList=(a,b)=>Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>v===b[i]);
+    if(!Array.isArray(saved.cards)||local.cards.length!==saved.cards.length||
+       !local.cards.every((v,i)=>v.metric===saved.cards[i]?.metric&&v.period===saved.cards[i]?.period)||
+       local.fourth_card_enabled!==saved.fourth_card_enabled||
+       local.shared_home_kpis!==saved.shared_home_kpis||
+       !sameList(local.captions,saved.captions)||
+       !sameList(local.excluded_sections,saved.excluded_sections))return null;
+    if(!local.fourth_card_enabled&&index===3)return null;
+    const slot=local.cards[index];
+    const published=Array.isArray(feed.dashboard_kpi_cards)?feed.dashboard_kpi_cards[index]:null;
+    if(slot?.metric!==card.metric||slot?.period!==String(card.period||''))return null;
+    // The saved config can still have an unavailable scalar. Match the public
+    // em dash rather than recalculating it from a possibly partial ledger.
+    return published?.metric===card.metric&&String(published?.period||'')===String(card.period||'')
+      ?published:{value:null};
+  }
   function adminDashboardKpiPreview(card,index){
     const feed=state.feed||{},period=String(card.period||'');
     const valueOf=value=>typeof value==='number'&&Number.isFinite(value)?value:null;
-    const published=Array.isArray(feed.dashboard_kpi_cards)?feed.dashboard_kpi_cards[index]:null;
-    const samePublication=published?.metric===card.metric&&String(published?.period||'')===period;
-    const publishedValue=samePublication?valueOf(published.value):null;
+    const published=adminPublishedKpiCard(card,index);
     let result=null,selectedPeriod=null,selectedSource=null,sample=0;
     if(card.metric==='today_picks'){
       if(!feed.entitlements&&!Array.isArray(feed.daily_picks)&&!feed.generated_at)
@@ -7918,6 +7953,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const odds=dashboardDailyRows().map(row=>Number(row?.odds??row?.betting?.odds))
         .filter(odd=>Number.isFinite(odd)&&odd>1);
       result=odds.length?odds.reduce((sum,odd)=>sum+odd,0)/odds.length:null;
+    }else if(published){
+      // A matching saved publication is the homepage scalar, even if null or zero.
+      result=valueOf(published.value);
+      selectedPeriod=published.selected_period||null;
+      selectedSource=published.selected_source||null;
+      sample=published.sample||0;
     }else if(period==='auto'){
       const best=dashboardAutoSources[card.metric]
         ?adminKpiBestOfBoth(card.metric):adminKpiAutoBest(card);
@@ -7925,17 +7966,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       selectedPeriod=best.period;
       selectedSource=best.source||null;
       sample=best.sample;
-      if(result===null&&samePublication&&publishedValue!==null){
-        result=publishedValue;
-        selectedPeriod=published.selected_period||null;
-        selectedSource=published.selected_source||null;
-        sample=published.sample||0;
-      }
       if(card.metric==='model_success'&&result===null)
-        result=publishedValue??valueOf(feed.dashboard_model_success?.accuracy);
+        result=valueOf(feed.dashboard_model_success?.accuracy);
     }else{
       const m=adminKpiWindowMetric(card,period);
-      result=m.value??publishedValue;sample=m.sample;
+      result=m.value;sample=m.sample;
     }
     if(result===null)return {text:'—',available:false};
     const sourceText=selectedSource?

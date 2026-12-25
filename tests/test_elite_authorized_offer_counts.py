@@ -11,7 +11,10 @@ SOURCE = Path(__file__).resolve().parents[1] / "web" / "app.js"
 def test_elite_counts_remain_authorized_only():
     source = SOURCE.read_text(encoding="utf-8")
     # #2019: tab badges count rendered unlocked rows (never ent.total).
-    assert "const n=dailyHubVisibleCount(tab,cfg,plan)" in source
+    assert "const n=coming||locked||String(ent.display_state||'').toLowerCase()==='hidden'?0:dailyHubVisibleCount(tab,cfg,plan)" in source
+    assert '<b class="daily-hub-count" aria-hidden="true">${n}</b>' in source
+    assert '${accessAttrs}${countAttrs}><span class="daily-hub-tab-copy">' in source
+    assert 'publicText(dailyHubTabLabel(tab))}, ${dailyHubPredictionCountLabel(n)}' in source
     assert "const allCount=plan==='elite'&&!state.previewPlan" in source
     assert "?Math.max(rows.length,Array.isArray(ent.slot_states)?ent.slot_states.length:0)" in source
     assert "const total=accountPlan()==='elite'&&!state.previewPlan?rows.length:" in source

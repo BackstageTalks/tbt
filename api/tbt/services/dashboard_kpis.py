@@ -410,6 +410,43 @@ def _excluded_stats_sections(ui_config: dict | None) -> set[str]:
     }
 
 
+def admin_dashboard_kpi_config(ui_config: dict | None) -> dict:
+    """Bind the saved Admin configuration to the scalars served in this feed.
+
+    Include presentation switches so edits in the editor cannot accidentally
+    consume a stale publication; keep this metadata out of member responses.
+    """
+    raw = ui_config.get("dashboard") if isinstance(ui_config, dict) else None
+    dashboard = raw if isinstance(raw, dict) else {}
+    cards = normalize_cards(ui_config)
+    captions = dashboard.get("kpi_period_visibility")
+    if not isinstance(captions, list) or len(captions) != len(cards) or not all(
+        type(item) is bool for item in captions
+    ):
+        captions = [
+            dashboard.get("show_roi_period") is not False
+            and (index == 3 or card["metric"] in {"roi", "winner_roi", "results_roi", "auto_roi"})
+            for index, card in enumerate(cards)
+        ]
+    # Mirror the editor's effective switches, including the independent Viac
+    # es tab. The actual KPI selection/settlement formula remains untouched.
+    excluded = _excluded_stats_sections(ui_config)
+    hub = dashboard.get("daily_hub")
+    tabs = hub.get("tabs") if isinstance(hub, dict) else None
+    ace_winner = tabs.get("ace_winner") if isinstance(tabs, dict) else None
+    if isinstance(ace_winner, dict) and (
+        ace_winner.get("enabled") is False or ace_winner.get("exclude_from_stats") is True
+    ):
+        excluded.add("ace_winner")
+    return {
+        "cards": cards,
+        "fourth_card_enabled": dashboard.get("fourth_card_enabled") is not False,
+        "captions": captions,
+        "shared_home_kpis": dashboard.get("shared_home_kpis") is True,
+        "excluded_sections": sorted(excluded),
+    }
+
+
 def selected_dashboard_cards(feed: dict, ui_config: dict | None, *, now: datetime | None = None) -> list[dict]:
     """Return four configured scalar values (including legacy 3-slot settings).
 
