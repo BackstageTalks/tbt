@@ -120,17 +120,19 @@ ACE_VISUAL_CHECK = r"""() => {
     projection:2.71,opponent_projection:1.3,projection_confidence:.745,projection_scope:'player',projection_metric:'aces',
     projection_subject:'Synthetic Player Alpha',projection_samples:{player1:25,player2:30},data_depth:.95};
   const allSection={visible_picks:'ALL',blur_remaining:false,enabled:true,see_all:true,returned:1,total:1,locked_count:0,display_state:'active',slot_states:[]};
-  s.feed={account:{plan:'admin',is_admin:true,status:'active'},ready:true,daily_picks:[],top_daily_picks:[],prime_picks:[],value_picks:[],
-    ace_picks:[base],doubles_picks:[],sg_picks:[],upcoming:[],results:[],entitlements:{plan:'admin',sections:{ace:allSection}}};
+  s.feed={account:{plan:'legend',status:'active'},ready:true,daily_picks:[],top_daily_picks:[],prime_picks:[],value_picks:[],
+    ace_picks:[base],doubles_picks:[],sg_picks:[],upcoming:[],results:[],entitlements:{plan:'legend',sections:{ace:allSection}}};
   s.dailyHubTab='ace';t.normalizeFeedAceOdds(s.feed);t.renderDailyHub();
   const card=document.querySelector('#dailyHubBody tr[data-hub-event="synthetic-local-ace-ui"]');
   if(!card)throw Error('Missing local Aces fixture row');
-  const cell=card.querySelector('td.hub-odds');const num=cell?.querySelector('strong');
-  if(!cell||!num)throw Error('Missing local Aces price cell');
-  const rr=cell.getBoundingClientRect(),nn=num.getBoundingClientRect();
+  const cell=card.querySelector('td.hub-odds');const num=cell?.querySelector('strong'),label=cell?.querySelector('small');
+  if(!cell||!num||!label)throw Error('Missing local Aces price cell or label');
+  if(document.body.classList.contains('blinq-admin')||document.body.classList.contains('bqm-enabled')!==(innerWidth<=900))throw Error('Wrong responsive member layout');
+  const rr=cell.getBoundingClientRect(),nn=num.getBoundingClientRect(),ll=label.getBoundingClientRect(),cc=card.getBoundingClientRect();
   const expected=t.stableAceDisplayOdds(base).toFixed(2);
-  if(num.innerText.trim()!==expected||!cell.innerText.includes('BlinQ'))throw Error('Incorrect local Aces display: '+cell.innerText);
-  if(nn.left<rr.left-1||nn.right>rr.right+1||num.scrollWidth>cell.clientWidth+1)throw Error('Local price overflows its cell');
+  if(num.innerText.trim()!==expected||label.textContent.trim()!=='BlinQ kurz'||!cell.innerText.toLowerCase().includes('blinq'))throw Error('Incorrect local Aces display: '+cell.innerText);
+  if(rr.width<=0||nn.width<=0||ll.width<=0||ll.height<=0||getComputedStyle(label).display==='none'||getComputedStyle(label).visibility==='hidden')throw Error('Hidden local price or label');
+  if(nn.left<rr.left-1||nn.right>rr.right+1||num.scrollWidth>cell.clientWidth+1||ll.left<rr.left-1||ll.right>rr.right+1||label.scrollWidth>cell.clientWidth+1||cc.left<0||cc.right>innerWidth+1)throw Error('Local price or label overflows its cell/card');
   if(base.odds!==null||base.price_status!=='projection_only')throw Error('Source price changed');
   if(!t.aceProjectionDetailHtml(base).includes('Modelové pásmo (nie kurz bookmakera)'))throw Error('Model range missing in Detail');
   const after=cell.innerHTML;
@@ -145,7 +147,7 @@ def main():
             headless=True, executable_path=os.getenv("BLINQ_BROWSER") or browser_path()
         )
         try:
-            for width in (390, 1440):
+            for width in (390, 1348, 1440):
                 context = browser.new_context(viewport={"width": width, "height": 900})
                 context.route("**/*", route_request)
                 page = context.new_page()
@@ -157,6 +159,8 @@ def main():
                 assert len(found["daily"]) == 2
                 assert len(found["ace"]) == 1
                 assert len(found["ace_winner"]) == 1
+                page.evaluate("document.body.classList.remove('blinq-admin')")
+                page.wait_for_function("document.body.classList.contains('bqm-enabled') === (window.innerWidth <= 900)")
                 evidence=page.evaluate(ACE_VISUAL_CHECK)
                 assert evidence["width"]==width
                 screenshots=os.getenv("BLINQ_SCREENSHOTS")

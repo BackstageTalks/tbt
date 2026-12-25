@@ -3523,6 +3523,9 @@
       ||row?.price_status!=='projection_only'||row?.odds!=null
       ||row?.price_contract!=='player_total_ou'
       ||row?.local_ou_line_basis!=='model_projection_min_gt_1_ace_v2')return null;
+    const p1=String(row?.player1?.id||''),p2=String(row?.player2?.id||'');
+    if(!p1||!p2||p1===p2||!authenticLocalAceProjection(row)||row?.betting?.odds!=null
+      ||row?.provider_id!=null||row?.odds_source||row?.odds_bookmaker||row?.odds_contract_version)return null;
     if(row?.betting?.selection_id&&String(row.betting.selection_id)!==String(row?.selection_id||''))return null;
     const line=localAceOuDisplayLine(row);
     if(!Number.isFinite(line)||row?.ou_side!=='over'||Number(row?.market_line)!==line)return null;

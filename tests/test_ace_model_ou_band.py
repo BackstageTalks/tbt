@@ -51,7 +51,7 @@ const localDisplay=context.projectionOddsHtml(local);
 assert(localDisplay.includes(context.stableAceDisplayOdds(local).toFixed(2)));
 assert(localDisplay.includes('BlinQ kurz'));
 assert.equal(JSON.stringify(local),saved);
-for(const change of [{market_line:10.5},{ou_side:'under'},{selection_id:'wrong'},{betting:{selection_id:'wrong'}},{local_ou_line_basis:'bad'},{odds:2},{price_status:'priced_projection'}]) {
+for(const change of [{market_line:10.5},{ou_side:'under'},{selection_id:'wrong'},{betting:{selection_id:'wrong'}},{betting:{selection_id:'hurkacz',odds:1.75}},{player1:{id:'hurkacz',name:'Duplicate'}},{player1:{}},{provider_id:2},{odds_source:'propline'},{odds_bookmaker:'Book'},{odds_contract_version:'ace_df_real_api_v1'},{local_ou_line_basis:'bad'},{odds:2},{price_status:'priced_projection'}]) {
   assert(context.projectionOddsHtml({...local,...change}).includes('Bez O/U kurzu'));
 }
 assert(!display.includes('1.80'), 'No fictional bookmaker price for local O/U envelope');
