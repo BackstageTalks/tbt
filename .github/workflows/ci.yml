@@ -632,6 +632,7 @@ jobs:
           node tests/test_admin_factory_poll.js
 
       - name: Run real-browser runtime contract
+        id: real_browser_contract
         env:
           BLINQ_SCREENSHOTS: ${{ runner.temp }}/blinq-mobile-visual-evidence
         run: |
@@ -687,6 +688,39 @@ jobs:
           set -euo pipefail
           python scripts/optimize_web_assets.py --output-dir /tmp/blinq-optimized-web
           BLINQ_OPTIMIZED_ASSET_DIR=/tmp/blinq-optimized-web python tests/browser_optimized_assets.py
+
+      - name: Measure exact navigation baseline and candidate in isolated Lighthouse
+        if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'feat/account-header-navigation-2675' && (steps.real_browser_contract.outcome == 'success' || steps.real_browser_contract.outcome == 'failure') }}
+        env:
+          NAV_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          NAV_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$NAV_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$NAV_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          perf_tmp="$(mktemp -d "$RUNNER_TEMP/nav-lighthouse.XXXXXXXX")"
+          trap 'rm -rf "$perf_tmp"' EXIT
+          mkdir -p "$perf_tmp"/{before,after,tool,home,work}
+          git fetch --no-tags --depth=1 origin "$NAV_BASE_SHA"
+          git archive "$NAV_BASE_SHA" web | tar -x -C "$perf_tmp/before"
+          git archive HEAD web | tar -x -C "$perf_tmp/after"
+          cp tests/navigation_lighthouse/{measure.py,package.json,package-lock.json} "$perf_tmp/tool/"
+          # Same deploy optimizer for both code trees; no production upload.
+          python scripts/optimize_web_assets.py --web "$perf_tmp/before/web" --output-dir "$perf_tmp/before-optimized" --apply
+          python scripts/optimize_web_assets.py --web "$perf_tmp/after/web" --output-dir "$perf_tmp/after-optimized" --apply
+          # Pinned npm transitive integrity, no lifecycle scripts or inherited secrets.
+          (cd "$perf_tmp/tool" && env -i HOME="$perf_tmp/home" PATH="$PATH" CI=true npm ci --ignore-scripts --no-audit --no-fund --cache "$perf_tmp/npm-cache")
+          chrome=$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')
+          test -x "$chrome"
+          evidence="$RUNNER_TEMP/blinq-mobile-visual-evidence/header-scroll-lighthouse"
+          mkdir -p "$evidence"
+          printf '{"base":"%s","pr_head":"%s","tested_merge":"%s"}\n' "$NAV_BASE_SHA" "$NAV_HEAD_SHA" "$(git rev-parse HEAD)" > "$evidence/revisions.json"
+          # The subprocess sees only local fixture archives, no connector credentials.
+          env -i HOME="$perf_tmp/home" PATH="$PATH" CI=true LANG=C.UTF-8 \
+            python "$perf_tmp/tool/measure.py" --base-web "$perf_tmp/before/web" \
+            --candidate-web "$perf_tmp/after/web" --chrome "$chrome" \
+            --cli "$perf_tmp/tool/node_modules/.bin/lighthouse" --out "$evidence" --work "$perf_tmp/work"
 
       - name: Publish actual mobile Chromium screenshots (PR evidence)
         if: ${{ always() && github.event_name == 'pull_request' }}
