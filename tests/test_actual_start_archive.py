@@ -7,15 +7,16 @@ import json
 from pathlib import Path
 import tempfile
 import sys
+import subprocess
 from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from tbt.services.actual_start_receipts import OVERFLOW, RETENTION, clean_map
 from tbt.services.actual_start_archive import ArchiveEvidence, attest, envelope, canonical
-from actual_start_archive import archive_path, archive_worker_response, load_pinned_archive
-from issued_replay_evidence import commitment_digest
-from pulse_sk_clv import measure
+from actual_start_archive import archive_path, archive_worker_response, load_pinned_archive, verify_private_destination
+from issued_replay_evidence import commitment_digest, frozen_snapshot
+from pulse_sk_clv import measure, verified_actual
 
 T0 = datetime(2026, 12, 24, 12, 2, tzinfo=timezone.utc)
 ROW = {"event_id":"model-1","player1":{"id":"a","name":"A"},"player2":{"id":"b","name":"B"},
@@ -68,8 +69,25 @@ class Archive(unittest.TestCase):
                          ["TOTAL_SETS","FULL_TIME","UNDER",2.5,"",1.8]]}]}}
         quotes=[(board,"2026-12-24T11:03:00Z")]
         report=measure([row],quotes,self.time(),evidence)
-        self.assertEqual(report["evidence_basis"],"immutable_actual_start_archive")
-        self.assertEqual(report["groups"]["SETS"]["n"],1)
+        self.assertEqual(report["evidence_basis"],"immutable_actual_start_archive_identity_sidecar_required")
+        self.assertEqual(report["measurement_status"],"NOT_MEASURED")
+        self.assertEqual(report["groups"]["SETS"]["n"],0)
+        self.assertEqual(report["exclusions"]["missing_independent_issued_identity_sidecar"],1)
+        self.assertIsNone(verified_actual(row,pub,frozen_snapshot(row,pub),evidence,self.time()))
+        # Detached snapshots can be edited while keeping the legacy 15-field
+        # hash valid. Neither the unmodified nor modified proof can substitute
+        # for the independently pinned prospective identity sidecar.
+        for change in ({"season_id":"other-season"},{"tournament_id":"other-tournament"},
+                       {"scheduled_at":"2026-12-24T11:30:00Z"},
+                       {"players":{"player1":{"id":"other","name":"C"},"player2":ROW["player2"]}}):
+            altered=copy.deepcopy(row);modified=altered["market_publications"][0]
+            modified["prepared_snapshot"].update(change)
+            modified["issued_snapshot"].update(change)
+            self.assertIsNotNone(frozen_snapshot(altered,modified))
+            result=measure([altered],quotes,self.time(),evidence)
+            self.assertEqual(result["groups"]["SETS"]["n"],0)
+            self.assertEqual(result["measurement_status"],"NOT_MEASURED")
+            self.assertEqual(result["exclusions"]["missing_independent_issued_identity_sidecar"],1)
         self.assertEqual(measure([row],quotes,self.time(),{"model-1":ITEM})["groups"]["SETS"]["n"],0)
     def test_tombstone_and_overflow_exclude_historical_receipt(self):
         def tomb(i,when,raw):
@@ -111,6 +129,47 @@ class Archive(unittest.TestCase):
         records=chain()
         anchored=ArchiveEvidence(records[6:],expected_predecessor=records[5]["attestation"]["snapshot"])
         self.assertIsNone(anchored.verified(ROW,self.time()))
+    def test_private_destination_metadata_required_before_capacity_or_write(self):
+        record=chain(hours=0)[0]
+        response={"actual_start_archive":record["attestation"],"actual_start_receipts":record["receipts"]}
+        events=[]
+        def capacity():events.append("capacity")
+        def put(*args):events.append("upload");raise AssertionError
+        def read(*args):events.append("readback");raise AssertionError
+        def invalid():
+            events.append("metadata")
+            return False
+        with self.assertRaises(ValueError):
+            archive_worker_response(response,put_new=put,remote_sha=read,check_private=invalid,capacity_check=capacity)
+        self.assertEqual(events,["metadata"])
+        events.clear()
+        checks=iter((True,False))
+        def changed():events.append("metadata");return next(checks)
+        with self.assertRaises(ValueError):
+            archive_worker_response(response,put_new=put,remote_sha=read,check_private=changed,capacity_check=capacity)
+        self.assertEqual(events,["metadata","capacity","metadata"])
+        base={"full_name":"BackstageTalks/tbt-data","private":True,"visibility":"private"}
+        for update,expected in (({},True),({"private":False},False),({"visibility":"public"},False),
+                                ({"visibility":"internal"},False),({"full_name":"unrelated/private"},False),
+                                ({"private":1},False)):
+            def run(args,**kwargs):
+                self.assertEqual(args,["gh","api","repos/BackstageTalks/tbt-data"])
+                self.assertTrue(kwargs["capture_output"]);self.assertTrue(kwargs["check"])
+                return SimpleNamespace(returncode=0,stdout=json.dumps({**base,**update}))
+            self.assertIs(verify_private_destination(run=run),expected)
+        self.assertFalse(verify_private_destination(run=lambda *a,**k: SimpleNamespace(returncode=0,stdout="invalid")))
+    def test_cli_errors_do_not_echo_private_arguments(self):
+        root=Path(__file__).resolve().parents[1]/"scripts"
+        private="SYNTHETIC_PRIVATE_PATH_DO_NOT_LOG"
+        for name,option,static in (("actual_start_archive.py","--private-worker-response","Private actual-start archive unavailable"),
+                                   ("pulse_sk_clv.py","--ledger","Pulse SK offline audit unavailable")):
+            for args in (["--unknown-option",private],[option,private,"--unknown-option"],[private],[]):
+                result=subprocess.run([sys.executable,str(root/name),*args],capture_output=True,text=True,timeout=10)
+                self.assertNotEqual(result.returncode,0)
+                self.assertNotIn(private,result.stdout+result.stderr)
+                self.assertNotIn("Traceback",result.stdout+result.stderr)
+                self.assertEqual(result.stdout,"")
+                self.assertEqual(result.stderr.strip(),static)
     def test_private_immutable_writer_and_manifest_reader(self):
         records=chain()
         record=records[0]
@@ -125,11 +184,11 @@ class Archive(unittest.TestCase):
         def sha(repo,path):
             raw=writes[path]
             return SimpleNamespace(returncode=0,stdout=hashlib.sha1(f"blob {len(raw)}\0".encode()+raw).hexdigest())
-        first=archive_worker_response(response,put_new=put,remote_sha=sha)
-        again=archive_worker_response(response,put_new=put,remote_sha=sha)
+        first=archive_worker_response(response,put_new=put,remote_sha=sha,check_private=lambda:True)
+        again=archive_worker_response(response,put_new=put,remote_sha=sha,check_private=lambda:True)
         self.assertEqual(first,{"created":True,"readback_verified":True})
         self.assertEqual(again,{"created":False,"readback_verified":True})
-        with self.assertRaises(ValueError):archive_worker_response(response,put_new=put,remote_sha=lambda *_:SimpleNamespace(returncode=0,stdout="wrong"))
+        with self.assertRaises(ValueError):archive_worker_response(response,put_new=put,remote_sha=lambda *_:SimpleNamespace(returncode=0,stdout="wrong"),check_private=lambda:True)
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);items=[]
             for n,rec in enumerate(records):

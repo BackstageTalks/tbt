@@ -145,8 +145,13 @@ def verified_actual(row, pub, proof, receipts, now):
                   tournament_id=proof.get("tournament_id"), season_id=proof.get("season_id"),
                   seasonId=proof.get("seasonId"), tournamentId=proof.get("tournamentId"),
                   scheduled_at=proof.get("scheduled_at"), date=proof.get("date"))
-    receipt = (receipts.verified(frozen, now) if isinstance(receipts, ArchiveEvidence)
-               else verified_for_row(receipts, frozen, now))
+    # The current prepared/issued commitment does not freeze tournament,
+    # season, players and schedule. An archive proves a native clock, not the
+    # independently issued identity. Do not admit strict archive CLV until the
+    # separately reviewed prospective issued-identity sidecar exists.
+    if isinstance(receipts, ArchiveEvidence):
+        return None
+    receipt = verified_for_row(receipts, frozen, now)
     if not receipt or not compatible_row(row, receipt):
         return None
     actual = aware(receipt["actual_started_at"])
@@ -183,6 +188,9 @@ def measure(ledger, archives, now, actual_start_receipts=None):
         if not proof:
             excluded["unproven_publication"] += 1
             continue
+        if isinstance(actual_start_receipts, ArchiveEvidence):
+            excluded["missing_independent_issued_identity_sidecar"] += 1
+            continue
         issued = stamp(pub.get("issued_at"))
         result = pub.get("result") or {}
         actual = verified_actual(row, pub, proof, actual_start_receipts, now)
@@ -218,8 +226,10 @@ def measure(ledger, archives, now, actual_start_receipts=None):
             elif result.get("correct") is False:
                 profit = -1
         groups[cat].append((str(row["event_id"]), 100*(opening/close-1),profit))
-    return {"evidence_basis": "immutable_actual_start_archive" if isinstance(actual_start_receipts, ArchiveEvidence)
+    archive_only = isinstance(actual_start_receipts, ArchiveEvidence)
+    return {"evidence_basis": "immutable_actual_start_archive_identity_sidecar_required" if archive_only
             else "runtime_receipt_diagnostic_not_historical_clv",
+            "measurement_status": "NOT_MEASURED" if archive_only else "DIAGNOSTIC_ONLY",
             "groups":{c:summarize(rows) for c,rows in groups.items()},"exclusions":dict(excluded)}
 
 
@@ -244,8 +254,13 @@ def summarize(rows):
                 settled_n=len(decided), roi_pct=100*sum(decided)/len(decided) if decided else None)
 
 
+class _PrivateArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError("Invalid private Pulse audit arguments")
+
+
 def cli():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = _PrivateArgumentParser(prog="pulse-sk-clv", description=__doc__, allow_abbrev=False)
     p.add_argument("--ledger",type=Path,required=True)
     p.add_argument("--archives",type=Path,required=True,
                    help="JSON list of {path, sha256, completed_at}; caller verifies completion receipt")

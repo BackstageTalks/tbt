@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 
 from _bootstrap import ROOT  # noqa: F401
 from tbt.services.actual_start_archive import ArchiveEvidence, canonical, envelope, validate
@@ -45,11 +46,31 @@ def _blob_digest(raw):
     return hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest()
 
 
-def archive_worker_response(response, *, put_new, remote_sha):
+def verify_private_destination(*, run=subprocess.run):
+    """Check the actual repository metadata with the existing configured scope."""
+    try:
+        result = run(["gh", "api", "repos/" + DATA_REPOSITORY],
+                     capture_output=True, text=True, timeout=15, check=True)
+        info = _json(result.stdout)
+        return bool(not result.returncode and isinstance(info, dict)
+                    and info.get("full_name") == DATA_REPOSITORY
+                    and info.get("private") is True and info.get("visibility") == "private")
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
+        return False
+
+
+def archive_worker_response(response, *, put_new, remote_sha, check_private, capacity_check=None):
     """Reuse the existing private append-only archive writer; exact duplicate readback."""
     record = envelope(response)
     raw = gzip.compress(canonical(record), mtime=0)
     path, expected = archive_path(record), _blob_digest(raw)
+    if check_private() is not True:
+        raise ValueError("Private actual-start destination not verified")
+    if capacity_check is not None:
+        capacity_check()
+        # Metadata is rechecked immediately before the create-only operation.
+        if check_private() is not True:
+            raise ValueError("Private actual-start destination not verified")
     created = put_new(DATA_REPOSITORY, path, raw)
     # The existing put_new verifies new uploads; verify immutable duplicate
     # content too, rather than considering any occupied path a successful retry.
@@ -102,8 +123,14 @@ def load_pinned_archive(path, *, manifest_sha256, private_commit):
     return ArchiveEvidence(records(), expected_predecessor=doc.get("previous_anchor"))
 
 
+class _PrivateArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse's default error echoes unrecognized arguments and filenames.
+        raise ValueError("Invalid private actual-start archive arguments")
+
+
 def cli():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = _PrivateArgumentParser(prog="actual-start-archive", description=__doc__, allow_abbrev=False)
     p.add_argument("--private-worker-response", required=True, type=Path)
     args = p.parse_args()
     if (os.getenv("GITHUB_REPOSITORY") != "BackstageTalks/tbt" or os.getenv("GITHUB_REF") != "refs/heads/main"
@@ -116,9 +143,10 @@ def cli():
             or not args.private_worker_response.is_file()):
         raise ValueError("Only the protected worker response file is permitted")
     from odds_snapshot import put_new, remote_sha, require_archive_capacity
-    require_archive_capacity()
     result = archive_worker_response(_json(args.private_worker_response.read_bytes()),
-                                     put_new=put_new, remote_sha=remote_sha)
+                                     put_new=put_new, remote_sha=remote_sha,
+                                     check_private=verify_private_destination,
+                                     capacity_check=require_archive_capacity)
     # Only the readback booleans. Never output identifiers, private paths or rows.
     print(json.dumps(result))
 
