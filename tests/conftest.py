@@ -52,7 +52,14 @@ _PROVIDER_CLOCK_TEST_MODULES = frozenset({
 
 @pytest.fixture(autouse=True)
 def deterministic_provider_contract_clock(request, monkeypatch):
-    if request.node.path.name not in _PROVIDER_CLOCK_TEST_MODULES:
+    # These individual mocked transport contracts exercise cache order and
+    # 429 handling, not the live provider's wall-clock reset guard.
+    isolated_contracts = {
+        ("test_provider.py", "test_verified_schedule_hit_precedes_throttle_and_budget"),
+        ("test_settlement_safeguard.py", "test_rate_limit_ends_the_lookup_without_waiting"),
+    }
+    if (request.node.path.name not in _PROVIDER_CLOCK_TEST_MODULES
+            and (request.node.path.name, request.node.name) not in isolated_contracts):
         return
 
     class FrozenProviderClock(datetime):
