@@ -42,10 +42,13 @@ def _groups(match):
 
 
 class EmptyEventOrder:
-    def __init__(self, candidates, stored, now, *, diverse_night_probe=False):
+    def __init__(self, candidates, stored, now, *, diverse_night_probe=False, stop_empty_day=False):
         self.candidates = candidates
         self.settled_before = now - SETTLED_AFTER
         self.hits, self.misses = defaultdict(int), defaultdict(int)
+        self.stop_empty_day = stop_empty_day
+        self.skipped_same_day = 0
+        self.empty_prefix_stop = False
         self.deferred = 0
         self.deferred_asked = 0
         self.not_asked = 0
@@ -62,6 +65,9 @@ class EmptyEventOrder:
             return
         for key, _limit in _groups(match):
             (self.hits if answer else self.misses)[key] += 1
+
+    def has_day_hit(self, match):
+        return bool(self.hits.get(_groups(match)[0][0]))
 
     def _hopeless(self, match):
         return match.scheduled_at <= self.settled_before and any(
@@ -114,6 +120,10 @@ class EmptyEventOrder:
             groups[_groups(match)[0][0]].append(match)
         rotations = self._probe_rotations(groups)
         recovered = []
+        # Sample at least a quarter of the discovery allowance and cover
+        # the first regular cohort rotation before stopping on pure misses.
+        prefix = max(PROBE // 4, len(next((r for r in rotations if r), ())))
+        all_empty = True
         for _ in range(PROBE):
             rotation = next((rotation for rotation in rotations if rotation), None)
             if rotation is None:
@@ -122,18 +132,32 @@ class EmptyEventOrder:
             rows = cohort.popleft()
             match = rows.popleft()
             before = _answer(match)
+            old_empty = (dict(match.provider_payload["_tbt_statistics"])
+                         if before is False else None)
             self.deferred_asked += 1
             if self.diverse_night_probe:
                 tour, year = self._probe_cohort(match)
                 self.discovery_yielded_by_cohort[f"{tour}:{year}"] += 1
             yield match
-            if before is not True and _answer(match) is True:
+            answer = _answer(match)
+            # A skipped lookup can leave an old empty marker unchanged.
+            fresh_empty = answer is False and old_empty != match.provider_payload["_tbt_statistics"]
+            all_empty = all_empty and fresh_empty
+            if before is not True and answer is True:
                 recovered.append(rows)
+            elif rows and self.stop_empty_day and fresh_empty:
+                # The day was already deferred. Leave its siblings untouched
+                # for a future run instead of spending more discovery slots.
+                self.skipped_same_day += len(rows)
             elif rows:
                 cohort.append(rows)
             if cohort:
                 rotation.append(cohort)
-        self.not_asked = sum(len(rows) for rotation in rotations
+            if (self.stop_empty_day and all_empty and prefix <= self.deferred_asked < PROBE
+                    and any(rotations)):
+                self.empty_prefix_stop = True
+                break
+        self.not_asked = self.skipped_same_day + sum(len(rows) for rotation in rotations
                              for cohort in rotation for rows in cohort)
         for rows in recovered:
             for match in rows:
