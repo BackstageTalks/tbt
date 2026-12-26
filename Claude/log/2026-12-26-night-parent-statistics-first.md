@@ -1,0 +1,5 @@
+Ordinary night auto collection now lets the existing bounded, diverse deferred event/day discovery queue run before calendar transfer. Keep the 600-request calendar reservation when allocation exceeds it, explicit manual backfill, the verified statistics-only child, existing time/shared-budget/ITF and publication guards unchanged. Existing reported deferred/paid/quality/readback metrics remain authoritative; a new flag describes the routing decision, not success.
+
+Offline verification: 117 focused tests passed, including three new night-parent regression tests (all three fail on the original downloader). Synthetic all-empty 1,000-row cohort asks only 20; a positive probe recovers only its own event/day, with unrelated cohort still deferred. Tests cover calendar reserve, ITF cap, budget and checkpoint failures, explicit/manual and daytime controls, and child-only statistics. No live provider request, CDB write or scheduler change.
+
+Risk: initial night stats coverage may cost time before calendar fallback; production yield and successful post-calendar child remain unverified. Revert this commit to restore immediate deferred-to-calendar transfer.

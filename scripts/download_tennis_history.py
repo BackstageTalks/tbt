@@ -1214,11 +1214,18 @@ def main():
             followup = auto and bool(os.getenv("NIGHT_FOLLOWUP_CLAIM"))
             if followup:
                 backfill_due = False
+            # Ordinary night auto runs use the same bounded, diverse discovery
+            # queue as daytime. Keep explicit calendar backfill and its reserve
+            # unchanged; the child remains statistics-only.
+            night_statistics_first = auto and backfill_due and "day" not in phases
+            if auto:
+                report["night_statistics_first"] = int(night_statistics_first)
             unsafe_statistics_attempt = False
             statistics_queue_termination = "running"
             for match in paid_statistics:
-                # New days are worth more than events known to have no statistics.
-                if backfill_due and (empty_events.deferred_asked or (
+                # Preserve the calendar reserve. Only explicit backfill
+                # transfers before the first deferred probe.
+                if backfill_due and ((empty_events.deferred_asked and not night_statistics_first) or (
                         allocation > REQUEST_RESERVE
                         and provider.request_count >= allocation - REQUEST_RESERVE)):
                     # A calendar day costs six calls and may prove statistics already paid for.
