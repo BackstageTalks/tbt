@@ -4,7 +4,7 @@ const layer=source.slice(source.indexOf("  const PANEL_KEY='blinq.panel.hidden'"
 const save=source.slice(source.indexOf('  function panelSaved(pref,reset=false){'),source.indexOf('  function panelCard(){'));
 let persisted=new Map(),network=[],online=true,epoch='epoch-a';
 const localStorage={getItem:k=>k==='epoch'?epoch:persisted.get(k)||null,setItem:(k,v)=>persisted.set(k,v),removeItem:k=>persisted.delete(k)};
-const state={feed:{account:{id:'a',plan:'legend'}},ui:{dashboard:{mobile_panel:{rookie:{order:['info','tt','upgrade','live'],hidden:['live','upgrade'],locked:['live']},legend:{order:['info','tt','live','upgrade'],hidden:['hb'],locked:['info']}}}}};
+const state={feed:{account:{id:'a',plan:'legend'}},ui:{dashboard:{mobile_panel:{rookie:{order:['info','tt','upgrade','live'],hidden:['live'],locked:['live','upgrade']},legend:{order:['info','tt','live','upgrade'],hidden:['hb'],locked:['info']}}}}};
 const context={state,ttStored:k=>localStorage.getItem(k),localStorage,accountPlan:()=>state.feed.account.plan,lcopy:(en,sk)=>sk,hbName:()=> 'Hádzaná',window:{addEventListener(){},matchMedia:()=>({matches:true})},navigator:{get onLine(){return online}},document:{querySelectorAll:()=>[]},applyPanel(){},BlinqAuth:{sessionEpochKey:()=>'epoch',updateNavigationPreferences:request=>new Promise((resolve,reject)=>network.push({request,id:state.feed.account.id,resolve,reject}))}};
 vm.createContext(context);vm.runInContext(layer+save+'\nwindowTest={panelRule,panelNormalize,panelPreference,panelHidden,panelDefaultOrder,panelAccountKey,panelSaved,panelReadRecord,panelHydrateAccount,panelScheduleSync,panelSyncMessage};',context);
 const t=context.windowTest,plain=v=>JSON.parse(JSON.stringify(v));
@@ -43,7 +43,7 @@ async function main(){
  pref=t.panelPreference();pref.hidden.push('bracket');assert(t.panelSaved(pref));await tick();
  const c=network.shift();c.reject({code:'navigation_preference_conflict',navigationConflict:{account_id:'a',navigation_preferences:def(4)}});await tick();await tick();
  assert.equal(t.panelReadRecord().revision,4);assert.equal(t.panelReadRecord().reset,true);assert.match(t.panelSyncMessage(),/inom zariadení/);
- // Mandatory upgrade remains present and locked after level change/reset.
+ // An Upgrade locked by Admin remains present and locked after level change/reset.
  state.feed.account.plan='rookie';assert(!t.panelPreference().hidden.includes('upgrade'));assert(t.panelRule().locked.includes('upgrade'));
  assert(t.panelSaved(null,true));await tick();const reset=network.shift();assert(reset.request.reset);assert.deepEqual(plain(reset.request.order),[]);resolve(reset,5);await tick();await tick();assert.equal(t.panelReadRecord().revision,5);
  // Epoch change before old view can save: no new request is sent.
@@ -66,6 +66,10 @@ async function main(){
  staleFlight.reject({code:'PROFILE_SESSION_CHANGED'});await tick();await tick();
  const resumed=network.shift();assert(resumed&&resumed.request.hidden.includes('compare'));resolve(resumed,1);await tick();await tick();
  assert.equal(t.panelReadRecord().pending,false);
+ // Nothing is fixed in code: Admin may unlock or hide Upgrade on Bronze; an untouched Bronze starts with it locked.
+ const rules=state.ui.dashboard.mobile_panel,kept=rules.rookie;
+ rules.rookie={...kept,hidden:['upgrade'],locked:[]};assert.deepEqual(plain(t.panelRule('rookie').locked),[]);assert(t.panelRule('rookie').hidden.includes('upgrade'));
+ delete rules.rookie;assert.deepEqual(plain(t.panelRule('rookie').locked),['upgrade']);assert.deepEqual(plain(t.panelRule('pro').locked),[]);rules.rookie=kept;
  console.log('PASS two accounts, delayed response isolation, offline/retry, lost-response hydration, serialized edits, conflict, policy, reset, stale epoch, locked intent and same-UID relogin');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
