@@ -1,5 +1,5 @@
 """Exercise exact downloader queue-handover block without provider or storage calls."""
-import os, json, textwrap
+import ast, os, json, textwrap
 from pathlib import Path
 from collections import Counter
 from types import SimpleNamespace
@@ -14,6 +14,18 @@ import pytest
 # The fixture executes the exact block and mocks the surrounding I/O.
 s=Path(__file__).resolve().parents[1].joinpath('scripts/download_tennis_history.py').read_text();a=s.index('            queue_done = False');b=s.index('                if backfill_due and task == "rescan":',a)
 source=textwrap.dedent(s[a:b])
+# Compile the exact production construction of the deferred order, not a
+# reimplemented test predicate, to ensure the new behavior is actually wired.
+tree = ast.parse(s)
+constructor = next(
+    node.value for node in ast.walk(tree)
+    if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+    and isinstance(node.value.func, ast.Name) and node.value.func.id == "EmptyEventOrder")
+order_source = compile(ast.Expression(constructor), "<downloader order construction>", "eval")
+def exact_order(rows, stored, instant):
+    return eval(order_source, dict(os=os, EmptyEventOrder=EmptyEventOrder,
+                paid_statistics=rows, matches=stored, clock=instant,
+                provider_history_phase=qm.history_window))
 class RequestBudgetExceeded(Exception):pass
 class ItfEnrichmentCapReached(Exception):pass
 def val(before,after):
@@ -40,7 +52,7 @@ def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night
   m.provider_payload['_tbt_statistics']=miss;return 'unavailable'
  def checkpoint(*a):
   if checkpoint_error:raise RuntimeError('checkpoint failed')
- order=EmptyEventOrder(rows,witness if stored is None else stored,instant)
+ order=exact_order(rows,witness if stored is None else stored,instant)
  g=dict(globals(),auto=True,report=Counter(),empty_events=order,paid_statistics=order,allocation=allocation,remaining=remaining,backfill_due=explicit or night,phases={'night','day'} if explicit else {'night'},REQUEST_RESERVE=600,itf_denied=itf_denied,daytime_itf_probe=None,statistics_adaptive_queue=None,processed=0,provider=provider,enricher=SimpleNamespace(enrich=enrich),itf_budget=SimpleNamespace(for_candidate=lambda *a:nullcontext()),endpoint_calls=lambda *a:0,STATS='x',deferred_started=0,deferred_processed=0,deferred_paid_requests=0,RequestBudgetExceeded=RequestBudgetExceeded,ItfEnrichmentCapReached=ItfEnrichmentCapReached,_only_itf_denied=lambda *a:False,match_is_itf_like=lambda *a:False,historical_key=None,args=SimpleNamespace(targeted_statistics=True),value_change=None,statistics_value_change=val,expected_per_set={},expected_statistics={},statistics_value=Counter(),statistics_segments={},statistics_unavailable_reasons=Counter(),_record_targeted_statistics_outcome=lambda *a:None,statistics_changed_years=set(),pending_years=set(),changed=set(),checkpoint=checkpoint,hourly_phase=None,statistics_coverage_circuit=None,provider_history_phase=qm.history_window,datetime=Clock,timezone=timezone,block=[1],statistics_queue_checkpointed=False)
  # The simulated downloader must not leave a stale cutoff or publication
  # flag in the process environment for later provider/settlement tests.
@@ -124,6 +136,20 @@ def test_night_parent_keeps_calendar_reserve_and_budget_guards(monkeypatch):
     assert g["error"] == "RequestBudgetExceeded"
     g = run([row(0)], checkpoint_error=True, **kw)
     assert g["error"] == "RuntimeError"
+
+
+def test_exact_order_enables_diversity_only_for_ordinary_night_parent(monkeypatch):
+    parent = datetime.fromisoformat("2026-12-26T02:05:00+00:00")
+    evening = datetime.fromisoformat("2026-12-26T20:30:00+00:00")
+    monkeypatch.delenv("NIGHT_FOLLOWUP_CLAIM", raising=False)
+    monkeypatch.delenv("BLINQ_HISTORY_BACKFILL_NOW", raising=False)
+    assert exact_order([], [], parent).diverse_night_probe
+    assert not exact_order([], [], evening).diverse_night_probe
+    monkeypatch.setenv("BLINQ_HISTORY_BACKFILL_NOW", "true")
+    assert not exact_order([], [], parent).diverse_night_probe
+    monkeypatch.setenv("BLINQ_HISTORY_BACKFILL_NOW", "false")
+    monkeypatch.setenv("NIGHT_FOLLOWUP_CLAIM", "verified-child")
+    assert not exact_order([], [], parent).diverse_night_probe
 
 
 @pytest.mark.parametrize("existing", [None, "original"])

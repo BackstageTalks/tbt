@@ -9,8 +9,10 @@ statistics (23 Dec 2026: 1,087 of 1,087 such requests came back empty).
 """
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from datetime import timedelta
+
+from tbt.tour_scope import match_is_itf_like
 
 DAY_MISSES = 2  # Empty answers without one hit before the rest of an event day is deferred.
 EVENT_MISSES = 3  # The same for the whole event.
@@ -40,7 +42,7 @@ def _groups(match):
 
 
 class EmptyEventOrder:
-    def __init__(self, candidates, stored, now):
+    def __init__(self, candidates, stored, now, *, diverse_night_probe=False):
         self.candidates = candidates
         self.settled_before = now - SETTLED_AFTER
         self.hits, self.misses = defaultdict(int), defaultdict(int)
@@ -48,6 +50,9 @@ class EmptyEventOrder:
         self.deferred_asked = 0
         self.not_asked = 0
         self.ordinary_scan_complete = False
+        self.diverse_night_probe = diverse_night_probe
+        # These are yielded discoveries, not paid attempts or persisted gains.
+        self.discovery_yielded_by_cohort = Counter()
         for match in stored:
             self._learn(match)
 
@@ -61,6 +66,36 @@ class EmptyEventOrder:
     def _hopeless(self, match):
         return match.scheduled_at <= self.settled_before and any(
             not self.hits[key] and self.misses[key] >= limit for key, limit in _groups(match))
+
+    @staticmethod
+    def _probe_cohort(match):
+        return (str(match.tour or "unknown").lower(), match.scheduled_at.year)
+
+    def _probe_rotations(self, groups):
+        if not self.diverse_night_probe:
+            # One cohort: exactly the previous event-day round robin.
+            return [deque([deque(groups.values())])] if groups else []
+        # The source candidate iterator prioritizes players/year. Its first
+        # deferred 20 can therefore all belong to one old tour/year even
+        # while other cohorts remain unexplored. Rotate across available
+        # tour/year cohorts first, then event days within each. Regular
+        # events retain precedence over ITF and newer years start each cycle.
+        cohorts = defaultdict(list)
+        for rows in groups.values():
+            match = rows[0]
+            tour, year = self._probe_cohort(match)
+            key = (bool(match_is_itf_like(match)), -year, tour)
+            cohorts[key].append(rows)
+        regular, itf = deque(), deque()
+        for key in sorted(cohorts):
+            # Prefer less-tested event days, then events/months, within each
+            # cohort; stable ties retain the original ordinary priority.
+            # Past legitimate misses are still honored by _hopeless.
+            def evidence(rows):
+                return tuple(self.misses[group] for group, _ in _groups(rows[0]))
+            cohort = deque(sorted(cohorts[key], key=evidence))
+            (itf if key[0] else regular).append(cohort)
+        return [regular, itf]
 
     def __iter__(self):
         later = []
@@ -77,21 +112,29 @@ class EmptyEventOrder:
         groups = defaultdict(deque)
         for match in later:
             groups[_groups(match)[0][0]].append(match)
-        pending = deque(groups.values())
+        rotations = self._probe_rotations(groups)
         recovered = []
         for _ in range(PROBE):
-            if not pending:
+            rotation = next((rotation for rotation in rotations if rotation), None)
+            if rotation is None:
                 break
-            rows = pending.popleft()
+            cohort = rotation.popleft()
+            rows = cohort.popleft()
             match = rows.popleft()
             before = _answer(match)
             self.deferred_asked += 1
+            if self.diverse_night_probe:
+                tour, year = self._probe_cohort(match)
+                self.discovery_yielded_by_cohort[f"{tour}:{year}"] += 1
             yield match
             if before is not True and _answer(match) is True:
                 recovered.append(rows)
             elif rows:
-                pending.append(rows)
-        self.not_asked = sum(map(len, pending))
+                cohort.append(rows)
+            if cohort:
+                rotation.append(cohort)
+        self.not_asked = sum(len(rows) for rotation in rotations
+                             for cohort in rotation for rows in cohort)
         for rows in recovered:
             for match in rows:
                 self.deferred_asked += 1
