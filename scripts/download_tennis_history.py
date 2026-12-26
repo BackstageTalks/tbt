@@ -980,6 +980,9 @@ def main():
     identity_changed_years = set()
     enricher = None
     empty_events = None
+    deferred_started = deferred_processed = deferred_paid_requests = 0
+    statistics_queue_termination = "not_started"
+    statistics_queue_checkpointed = False
     budget_stop_reason = None
     primary_error = None
     primary_traceback = None
@@ -1206,14 +1209,16 @@ def main():
             task, block = next_task(progress, clock.date(), matches) if auto else (None, None)
             phases = {"night"} | ({"day"} if os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true" else set())
             backfill_due = bool(block) and provider_history_phase(clock) in phases
-            queue_done = True
+            queue_done = False
+            unsafe_statistics_attempt = False
+            statistics_queue_termination = "running"
             for match in paid_statistics:
                 # New days are worth more than events known to have no statistics.
                 if backfill_due and (empty_events.deferred_asked or (
                         allocation > REQUEST_RESERVE
                         and provider.request_count >= allocation - REQUEST_RESERVE)):
                     # A calendar day costs six calls and may prove statistics already paid for.
-                    queue_done = False
+                    statistics_queue_termination = "backfill_transfer"
                     break
                 if itf_denied and match_is_itf_like(match):
                     report["itf_after_denial_skipped"] += 1
@@ -1229,11 +1234,17 @@ def main():
                 per_set_before = (match.provider_payload or {}).get("_tbt_statistics_by_set")
                 requests_before = provider.request_count
                 prior_stats_calls = endpoint_calls(STATS)
+                deferred_trial = auto and bool(empty_events.deferred_asked)
                 try:
                     with itf_budget.for_candidate(provider, match):
+                        if deferred_trial:
+                            deferred_started += 1
                         status = enricher.enrich(match)
+                    if deferred_trial:
+                        deferred_processed += 1
                 except ItfEnrichmentCapReached:
                     report["itf_enrichment_cap_reached"] = 1
+                    statistics_queue_termination = "itf_run_cap"
                     # A blocked retry may follow actual HTTP attempts. Keep
                     # observed paid totals and the adaptive audit reconciled.
                     if statistics_adaptive_queue is not None:
@@ -1248,6 +1259,16 @@ def main():
                         itf_denied = True
                         continue
                     raise
+                finally:
+                    if deferred_trial:
+                        deferred_paid_requests += provider.request_count - requests_before
+                if auto:
+                    marker = (match.provider_payload or {}).get("_tbt_statistics") or {}
+                    reason = marker.get("reason") if isinstance(marker, dict) else None
+                    unsafe_statistics_attempt |= (
+                        status not in {"available", "enriched", "cached", "canonical_stats_complete", "unavailable"}
+                        or (status == "unavailable" and
+                            reason not in {"empty_whole_match_statistics", "no_supported_fields"}))
                 if endpoint_calls(STATS) > prior_stats_calls:
                     endpoint_gains.setdefault(STATS, Counter()).update(paid_units(stats_before, match.stats or {}))
                 if historical_key:
@@ -1299,6 +1320,7 @@ def main():
                 if (hourly_phase == "primary" and not priority_pending and provider.request_count >= 100
                         and statistics_value["api_new_statistic_values"] < provider.request_count):
                     report["primary_low_paid_yield"] = 1
+                    statistics_queue_termination = "adaptive_low_yield"
                     break
                 if (not priority_pending and statistics_coverage_circuit is not None
                         and statistics_coverage_circuit.observe(
@@ -1308,13 +1330,48 @@ def main():
                     print(json.dumps({
                         "statistics_availability_circuit": statistics_coverage_circuit.summary(),
                     }, sort_keys=True), flush=True)
+                    statistics_queue_termination = "availability_circuit"
                     break
+            else:
+                queue_done = True
+                statistics_queue_termination = (
+                    "itf_denied" if itf_denied else
+                    "prior_empty_probe_limit" if auto and empty_events.not_asked else
+                    "ordinary_exhausted")
             checkpoint(changed, True)
+            statistics_queue_checkpointed = True
             if auto:
-                # Reached only when no quota or provider error ended the queue.
-                report["eligible_queue_empty"] = int(queue_done and not itf_denied)
+                report["eligible_queue_empty"] = int(queue_done and not itf_denied
+                                                      and not empty_events.not_asked)
+                now = datetime.now(timezone.utc)
                 backfill_due = (backfill_due and not itf_denied
-                                and provider_history_phase(datetime.now(timezone.utc)) in phases)
+                                and provider_history_phase(now) in phases)
+                # Existing night/manual backfill stays unchanged. A naturally exhausted
+                # zero-gain statistics queue may use one bounded calendar block only
+                # in the already authorized late-day collection window.
+                if not backfill_due and "day" not in phases:
+                    from api_hourly_evening import closeout_budget_remaining, late_day_calendar_limit
+                    last = provider._shared_reservation.last_budget or {}
+                    if not last and provider.request_count == 0:
+                        try:
+                            last = json.loads(os.getenv("CDB_FILL_OPENING_BUDGET", "{}"))
+                        except (TypeError, ValueError):
+                            last = {}
+                    remaining = closeout_budget_remaining(now, last)
+                    new_limit = late_day_calendar_limit(
+                        now, cutoff=os.getenv("BLINQ_API_AUTOFILL_STOP_AT_UTC", ""),
+                        morning_confirmed=os.getenv("BLINQ_CDB_FILL_MORNING_CONFIRMED") == "true",
+                        queue_exhausted=queue_done, itf_denied=itf_denied,
+                        unsafe_attempt=unsafe_statistics_attempt,
+                        useful_gain=bool(statistics_value["new_statistic_values"] or
+                                         expected_statistics or expected_per_set),
+                        has_block=bool(block), paid=provider.request_count,
+                        allocation=allocation, remaining=remaining)
+                    if new_limit is not None:
+                        report["closeout_calendar_fallback"] = 1
+                        report["closeout_calendar_call_cap"] = new_limit - provider.request_count
+                        provider.request_limit = new_limit
+                        backfill_due = True
                 if backfill_due and task == "rescan":
                     calls_before, counts = provider.request_count, {}
                     progress_pending[0] = True
@@ -1376,6 +1433,8 @@ def main():
                     statistics_changed_years.update(pending_years)
                     checkpoint(set(pending_years), True)
     except RequestBudgetExceeded as exc:
+        if not statistics_queue_checkpointed:
+            statistics_queue_termination = "budget_stop"
         budget_stop_reason = _record_budget_stop(report, exc)
         if auto:
             if isinstance(exc, ItfDailyExhausted):
@@ -1386,6 +1445,8 @@ def main():
             report["historical_batch_cap_stop"] = int(str(exc) == "Per-run request limit exhausted")
         print(budget_stop_reason, flush=True)
     except Exception as exc:
+        if not statistics_queue_checkpointed:
+            statistics_queue_termination = "collection_error"
         # Preserve the real provider/parser failure even if best-effort
         # checkpoint/report/cleanup work also fails. Secondary failures are
         # chained/noted below but must never replace the primary cause.
@@ -1409,10 +1470,19 @@ def main():
         if args.mode in {"statistics", "extras"}:
             report["itf_enrichment_max"] = itf_budget.maximum
             report["itf_enrichment_paid_requests"] = itf_budget.requests
-        if auto and empty_events is not None:
-            report["empty_events_deferred"] = empty_events.deferred
-            report["empty_events_asked_last"] = empty_events.deferred_asked
-            report["empty_events_not_asked"] = empty_events.not_asked
+        if auto:
+            report["statistics_queue_termination"] = statistics_queue_termination
+            if not statistics_queue_checkpointed:
+                report["eligible_queue_empty"] = 0
+            if empty_events is not None:
+                report["empty_events_deferred"] = empty_events.deferred
+                report["empty_events_asked_last"] = deferred_started
+                report["empty_events_completed"] = deferred_processed
+                report["empty_events_deferred_yielded"] = empty_events.deferred_asked
+                report["empty_events_paid_requests"] = deferred_paid_requests
+                # On an early stop, deferred-unasked is a known lower bound.
+                report["empty_events_not_asked"] = max(0, empty_events.deferred - deferred_started)
+                report["empty_events_not_asked_complete"] = int(empty_events.ordinary_scan_complete)
         report["existing_cdb_conflict_rows_preserved"] = int(
             history_safety.get("quarantined_rows") or 0
         )
