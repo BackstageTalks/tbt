@@ -165,16 +165,26 @@ def valid_books(row):
     return len(set(names))==len(names) and row["book"] in names and abs(mean-row["price"])<=.0051
 
 
+# Exact pairs of repository ID and name. TTBT stays until the switch to the public TTBT2 is proved.
+SOURCES = {("1505577914","BackstageTalks/TTBT"),("1513029311","BackstageTalks/TTBT2")}
+
+
+def trusted_source(claims,sources):
+    """Only display.yml on main of an approved repository, started by hand or after another workflow."""
+    return (claims.get("ref") == "refs/heads/main"
+            and claims.get("event_name") in ("workflow_dispatch","workflow_run")
+            and any(claims.get("repository_id") == number
+                    and claims.get("workflow_ref") == f"{name}/.github/workflows/display.yml@refs/heads/main"
+                    for number,name in sources))
+
+
 def publisher(token):
     import jwt
     jwks = jwt.PyJWKClient(ISSUER + "/.well-known/jwks", timeout=5)
     key = jwks.get_signing_key_from_jwt(token)
     claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=AUDIENCE,
                         issuer=ISSUER, options={"require":["exp","iat","sub"]})
-    return (claims.get("repository_id") == "1505577914"
-            and claims.get("ref") == "refs/heads/main"
-            and claims.get("workflow_ref") == "BackstageTalks/TTBT/.github/workflows/display.yml@refs/heads/main"
-            and claims.get("event_name") in ("workflow_dispatch","workflow_run"))
+    return trusted_source(claims,SOURCES)
 
 
 def validate(board, now):
