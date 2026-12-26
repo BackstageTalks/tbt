@@ -89,6 +89,39 @@ class Archive(unittest.TestCase):
             self.assertEqual(result["measurement_status"],"NOT_MEASURED")
             self.assertEqual(result["exclusions"]["missing_independent_issued_identity_sidecar"],1)
         self.assertEqual(measure([row],quotes,self.time(),{"model-1":ITEM})["groups"]["SETS"]["n"],0)
+        from issued_identity_sidecar import archive_confirmed_new, IssuedIdentityEvidence
+        from tbt.services.actual_start_receipts import aware
+        blobs = {}
+        def put(repo,path,raw):
+            if path in blobs:return False
+            blobs[path]=raw
+            return True
+        def sha(repo,path):
+            raw=blobs[path]
+            return SimpleNamespace(returncode=0,stdout=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\x00'+raw).hexdigest())
+        opts=dict(confirmed_at=aware(pub['issued_at']),source_manifest_sha256='a'*64,ledger_readback=True,authority_readback=True,repository='BackstageTalks/tbt-data',check_private=lambda:True,put_new=put,remote_sha=sha)
+        archive_confirmed_new([row],**opts)
+        self.assertEqual(len(blobs),1)
+        raw=next(iter(blobs.values()))
+        sidecar=IssuedIdentityEvidence(raw,sha256=hashlib.sha256(raw).hexdigest(),private_commit='b'*40)
+        positive=measure([row],quotes,self.time(),evidence,sidecar)
+        self.assertEqual(positive['measurement_status'],'MEASURED')
+        self.assertEqual(positive['groups']['SETS']['n'],1)
+        self.assertAlmostEqual(positive['groups']['SETS']['mean_clv_pct'],10)
+        archive_confirmed_new([row],**opts)
+        self.assertEqual(len(blobs),1)
+        for change in ({'season_id':'other-season'},{'tournament_id':'other-tournament'},{'scheduled_at':'2026-12-24T11:30:00Z'},{'players':{'player1':{'id':'other','name':'C'},'player2':ROW['player2']}}):
+            altered=copy.deepcopy(row);modified=altered['market_publications'][0]
+            modified['prepared_snapshot'].update(change);modified['issued_snapshot'].update(change)
+            self.assertIsNotNone(frozen_snapshot(altered,modified))
+            self.assertEqual(measure([altered],quotes,self.time(),evidence,sidecar)['groups']['SETS']['n'],0)
+        with self.assertRaises(ValueError):
+            IssuedIdentityEvidence(raw,sha256='c'*64,private_commit='b'*40)
+        for bad in ({'repository':'example/public'},{'ledger_readback':False},{'authority_readback':False},{'check_private':lambda:False},{'remote_sha':lambda *a:SimpleNamespace(returncode=0,stdout='c'*40)}):
+            with self.assertRaises(ValueError): archive_confirmed_new([row],**{**opts,**bad})
+        archive_confirmed_new([row],**{**opts,'confirmed_at':aware(pub['issued_at'])+timedelta(minutes=1)})
+        self.assertEqual(len(blobs),1)
+
     def test_tombstone_and_overflow_exclude_historical_receipt(self):
         def tomb(i,when,raw):
             if i==12:raw["model-1"]={"event_id":"model-1","status":"conflict","conflicted_at":when.isoformat()}

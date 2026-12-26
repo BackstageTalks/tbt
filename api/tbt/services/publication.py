@@ -1648,6 +1648,44 @@ def _prepared_player_ranks(card):
     return players
 
 
+def _prepared_native_identity(card,row):
+    """Only matching prospective native identity and names enter the frozen witness."""
+    from .actual_start_receipts import row_identity
+    identities=[row_identity(r) if isinstance(r.get('clv_native_identity'),dict) else None for r in (card,row)]
+    if not identities[0] or identities[0]!=identities[1]:
+        return {}
+    for side in ('player1','player2'):
+        a,b=card.get(side),row.get(side)
+        if not isinstance(a,dict) or not isinstance(b,dict) or str(a.get('id'))!=str(b.get('id')) or not isinstance(a.get('name'),str) or not a['name'].strip() or a['name']!=b.get('name'):
+            return {}
+    return {'tournament_id':identities[0]['tournament_id'],'season_id':identities[0]['season_id'],'players':{side:{**_prepared_player_ranks(card)[side],'name':card[side]['name']} for side in ('player1','player2')}}
+
+
+def _prepared_sg_clv_quote(card,pub,now):
+    """Preserve exact SG quote evidence, without repurposing winner-market provenance."""
+    from .actual_start_receipts import aware
+    market=card.get('market')
+    if market not in ('sets','games') or pub.get('market')!=market or card.get('betting') or card.get('match_winner_market'):
+        return {}
+    fields=('odds_source','odds_bookmaker','odds_provider_event_id','odds_scheduled_at','odds_market_id','captured_at','market_line','selection_id','odds','price_status','provider_id','odds_bookmaker_count','odds_price_basis')
+    if any(card.get(k)!=pub.get(k) for k in fields):
+        return {}
+    if card.get('odds_source')!='pulse_sk' or card.get('odds_bookmaker') not in ('Niké','Tipsport','Fortuna SK') or not card.get('odds_provider_event_id') or card.get('price_status')!='priced_projection':
+        return {}
+    if card.get('odds_bookmaker_count') not in (None,1) or card.get('odds_price_basis')=='classical_median':
+        return {}
+    issue_quote=aware(card.get('captured_at')); schedule=aware(card.get('scheduled_at')); source_schedule=aware(card.get('odds_scheduled_at'))
+    if not issue_quote or not schedule or source_schedule!=schedule or not issue_quote<=now<schedule:
+        return {}
+    sid=str(card.get('selection_id') or '').split(':');line=card.get('market_line');odds=card.get('odds')
+    if len(sid)!=3 or sid[0]!=market or sid[1] not in ('over','under') or type(line) not in (int,float) or not 0.5<=line<=60.5 or line%1!=0.5 or type(odds) not in (int,float) or not 1<odds<1000:
+        return {}
+    try:
+        if float(sid[2])!=line:return {}
+    except ValueError:return {}
+    return {**{k:deepcopy(card[k]) for k in fields if card.get(k) is not None},'ou_side':sid[1], 'odds_bookmaker_count':1}
+
+
 def _validate_two_way_market_evidence(card, *, event_id, section):
     market = card.get("match_winner_market")
     if not isinstance(market, dict):
@@ -1820,6 +1858,8 @@ def prepare_market_publication_evidence(ledger, deployed_feed, now=None):
                     if key in card
                 },
             }
+            publication["prepared_snapshot"].update(_prepared_native_identity(card, row))
+            publication["prepared_snapshot"].update(_prepared_sg_clv_quote(card, publication, now))
             if section == "ace":
                 evidence = predeploy_ace_ou_evidence(
                     card, row, publication, feed_generated_at=deployed_feed.get("generated_at"),

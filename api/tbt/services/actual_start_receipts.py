@@ -68,6 +68,8 @@ def _obj(value):
 
 
 def _witnesses(record, *, provider=False):
+    if not provider and "clv_native_identity" in record:
+        record = clv_native_row(record)
     a, b = ("homeTeam", "awayTeam") if provider else ("player1", "player2")
     fields = {
         "event_id": _values([record.get(k) for k in ("id", "eventId", "event_id")] if provider else
@@ -98,6 +100,33 @@ def _complete(fields):
 def row_identity(row):
     """Full canonical native event identity; missing edition is not invented."""
     return _complete(_witnesses(row))
+
+
+def native_identity_for_prediction(raw,row):
+    """Bind the native event and edition to a coherent prediction, never infer an ID."""
+    if not isinstance(raw,dict) or not isinstance(row,dict):
+        return None
+    native=_complete(_witnesses(raw,provider=True))
+    if native is None:
+        return None
+    view={k:row.get(k) for k in ('event_id','player1','player2','tournament_id','tournamentId','scheduled_at','date')}
+    view['season_id']=native['season_id']
+    if row.get('season_id') not in (None,'',native['season_id']) or row.get('seasonId') not in (None,'',native['season_id']):
+        return None
+    return native if _complete(_witnesses(view)) == native else None
+
+
+def clv_native_row(row):
+    """Validate a prospective native marker; app deterministic ID is not a native alias."""
+    if not isinstance(row,dict) or 'clv_native_identity' not in row:
+        return row
+    witness=row['clv_native_identity']
+    view={k:row.get(k) for k in ('event_id','player1','player2','tournament_id','tournamentId','season_id','seasonId','scheduled_at','date')}
+    if not isinstance(witness,dict) or _complete(_witnesses(view)) != witness:
+        return {**view,'id':True}
+    if row.get('id') and row.get('match_id') and row['id'] != row['match_id']:
+        return {**view,'id':True}
+    return view
 
 
 def _contradicts(fields, identity):

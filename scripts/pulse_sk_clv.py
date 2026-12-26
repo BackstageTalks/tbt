@@ -17,6 +17,7 @@ import random
 from _bootstrap import ROOT  # noqa: F401
 from tbt.services.actual_start_receipts import aware, compatible_row, verified_for_row
 from tbt.services.actual_start_archive import ArchiveEvidence
+from issued_identity_sidecar import IssuedIdentityEvidence
 from closing_receipts import price, stamp
 from issued_replay_evidence import frozen_snapshot
 
@@ -131,7 +132,7 @@ def same_pulse_contract(c, q):
     return c["side"] == q.get("selection")
 
 
-def verified_actual(row, pub, proof, receipts, now):
+def verified_actual(row, pub, proof, receipts, now, issued_identity=None):
     """Require independent private receipt matching the entire frozen native fixture.
 
     A ledger result scalar has no identity/source proof on its own. If the
@@ -145,13 +146,13 @@ def verified_actual(row, pub, proof, receipts, now):
                   tournament_id=proof.get("tournament_id"), season_id=proof.get("season_id"),
                   seasonId=proof.get("seasonId"), tournamentId=proof.get("tournamentId"),
                   scheduled_at=proof.get("scheduled_at"), date=proof.get("date"))
-    # The current prepared/issued commitment does not freeze tournament,
-    # season, players and schedule. An archive proves a native clock, not the
-    # independently issued identity. Do not admit strict archive CLV until the
-    # separately reviewed prospective issued-identity sidecar exists.
+    # Archive evidence alone proves a native clock, not independent issuance.
     if isinstance(receipts, ArchiveEvidence):
-        return None
-    receipt = verified_for_row(receipts, frozen, now)
+        if not isinstance(issued_identity, IssuedIdentityEvidence) or not issued_identity.verified(row,pub,proof):
+            return None
+        receipt = receipts.verified(frozen,now)
+    else:
+        receipt = verified_for_row(receipts, frozen, now)
     if not receipt or not compatible_row(row, receipt):
         return None
     actual = aware(receipt["actual_started_at"])
@@ -163,7 +164,7 @@ def verified_actual(row, pub, proof, receipts, now):
     return actual
 
 
-def measure(ledger, archives, now, actual_start_receipts=None):
+def measure(ledger, archives, now, actual_start_receipts=None, issued_identity=None):
     index = defaultdict(list)
     for board, end in archives:
         for q in archive_quotes(board, end):
@@ -188,12 +189,12 @@ def measure(ledger, archives, now, actual_start_receipts=None):
         if not proof:
             excluded["unproven_publication"] += 1
             continue
-        if isinstance(actual_start_receipts, ArchiveEvidence):
+        if isinstance(actual_start_receipts, ArchiveEvidence) and (not isinstance(issued_identity, IssuedIdentityEvidence) or not issued_identity.verified(row,pub,proof)):
             excluded["missing_independent_issued_identity_sidecar"] += 1
             continue
         issued = stamp(pub.get("issued_at"))
         result = pub.get("result") or {}
-        actual = verified_actual(row, pub, proof, actual_start_receipts, now)
+        actual = verified_actual(row, pub, proof, actual_start_receipts, now, issued_identity)
         scheduled = stamp(proof.get("scheduled_at"))
         updated_schedule = stamp(result.get("scheduled_at")) if result.get("scheduled_at") not in (None, "") else scheduled
         opening = pub.get("odds")
@@ -227,9 +228,10 @@ def measure(ledger, archives, now, actual_start_receipts=None):
                 profit = -1
         groups[cat].append((str(row["event_id"]), 100*(opening/close-1),profit))
     archive_only = isinstance(actual_start_receipts, ArchiveEvidence)
-    return {"evidence_basis": "immutable_actual_start_archive_identity_sidecar_required" if archive_only
+    measured = archive_only and any(groups.values())
+    return {"evidence_basis": ("strict_verified_pre_actual_and_scheduled_cutoff" if measured else "immutable_actual_start_archive_identity_sidecar_required") if archive_only
             else "runtime_receipt_diagnostic_not_historical_clv",
-            "measurement_status": "NOT_MEASURED" if archive_only else "DIAGNOSTIC_ONLY",
+            "measurement_status": ("MEASURED" if measured else "NOT_MEASURED") if archive_only else "DIAGNOSTIC_ONLY",
             "groups":{c:summarize(rows) for c,rows in groups.items()},"exclusions":dict(excluded)}
 
 
@@ -271,6 +273,9 @@ def cli():
                         help="independently verified private actual-start archive manifest")
     p.add_argument("--actual-start-archive-sha256")
     p.add_argument("--actual-start-archive-commit")
+    p.add_argument("--issued-identity-sidecar", type=Path)
+    p.add_argument("--issued-identity-sidecar-sha256")
+    p.add_argument("--issued-identity-sidecar-commit")
     args = p.parse_args()
     ledger = json.loads(args.ledger.read_bytes())
     archives = []
@@ -289,7 +294,11 @@ def cli():
                                       private_commit=args.actual_start_archive_commit)
     elif args.actual_start_archive_sha256 or args.actual_start_archive_commit:
         raise ValueError("Archive pins require the actual-start archive manifest")
-    print(json.dumps(measure(ledger, archives, datetime.now(timezone.utc), receipts), allow_nan=False))
+    identity_args = (args.issued_identity_sidecar, args.issued_identity_sidecar_sha256, args.issued_identity_sidecar_commit)
+    if any(identity_args) and (not all(identity_args) or not args.actual_start_archive):
+        raise ValueError("Identity sidecar needs all independent pins and the actual-start archive")
+    identity=IssuedIdentityEvidence(identity_args[0].read_bytes(), sha256=identity_args[1], private_commit=identity_args[2]) if all(identity_args) else None
+    print(json.dumps(measure(ledger, archives, datetime.now(timezone.utc), receipts, identity), allow_nan=False))
 
 
 if __name__ == "__main__":
