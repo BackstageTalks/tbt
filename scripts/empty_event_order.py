@@ -4,18 +4,19 @@ Coverage is decided per event: in stored responses of ITF qualifying, 91 % of
 tournament days were either complete or completely empty. The verdict comes from
 the markers already saved in the CDB plus the answers of the running queue. It
 only changes the order: a deferred match keeps no new marker. Once nothing better
-is left, a small sample is asked; the rest follows only if the sample finds
-statistics (23 Dec 2026: 1,087 of 1,087 such requests came back empty).
+is left, a small sample is asked, spread over different events. A hit opens only
+the rest of its own event, never the others (23 Dec 2026: 1,087 of 1,087 such
+requests came back empty; one hit used to open thousands of unrelated matches).
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import timedelta
 
 DAY_MISSES = 2  # Empty answers without one hit before the rest of an event day is deferred.
 EVENT_MISSES = 3  # The same for the whole event.
 MONTH_MISSES = 40  # The same for a whole level in one month.
-PROBE = 20  # Deferred matches asked per run while none of them has statistics.
+PROBE = 20  # Empty answers in a row before the sample of deferred matches ends.
 SETTLED_AFTER = timedelta(days=7)  # Fresh matches may still receive statistics.
 EMPTY = "empty_whole_match_statistics"
 
@@ -37,6 +38,11 @@ def _groups(match):
     return ((("day", str(match.tour), event, qualifying, match.scheduled_at.date()), DAY_MISSES),
             (("event", str(match.tour), event, qualifying), EVENT_MISSES),
             (("month", str(match.tour), level, qualifying, match.scheduled_at.strftime("%Y-%m")), MONTH_MISSES))
+
+
+def _event_year(match):
+    """One edition of an event: the provider keeps the same ID every year."""
+    return (*_groups(match)[1][0], match.scheduled_at.year)
 
 
 class EmptyEventOrder:
@@ -72,11 +78,28 @@ class EmptyEventOrder:
             yield match
             self._learn(match)
         self.ordinary_scan_complete = True
-        found = False
-        for index, match in enumerate(later):
-            if index >= PROBE and not found:
-                self.not_asked = len(later) - index
-                return
-            self.deferred_asked += 1
-            yield match
-            found = found or bool(_answer(match))
+        # One match of every event first, then a second one, in the given order.
+        events = defaultdict(deque)
+        for match in later:
+            events[_event_year(match)].append(match)
+        turn, dry, self.not_asked = deque(events.values()), 0, len(later)
+        while turn and dry < PROBE:
+            event = turn.popleft()
+            misses = None  # Counted only after the event has shown statistics.
+            while event and dry < PROBE:
+                match = event.popleft()
+                self.deferred_asked += 1
+                self.not_asked -= 1
+                yield match
+                self._learn(match)
+                if _answer(match):
+                    dry = misses = 0
+                    continue
+                dry += 1
+                if misses is None:
+                    break
+                misses += 1
+                if misses >= EVENT_MISSES:
+                    event.clear()  # Its statistics have ended; not asked in this run.
+            if event:
+                turn.append(event)

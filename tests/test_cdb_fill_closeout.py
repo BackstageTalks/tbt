@@ -70,7 +70,8 @@ def test_twentieth_hit_continues():
     order = order_for([row(i) for i in range(25)])
     for i, x in enumerate(order):
         x.provider_payload['_tbt_statistics'] = {'status':'available'} if i == 19 else MISS
-    assert (order.deferred_asked, order.not_asked) == (25,0)
+    # The hit opens its event until three empty answers in a row close it again.
+    assert (order.deferred_asked, order.not_asked) == (23,2)
 
 
 def test_early_abort_lower_bound():

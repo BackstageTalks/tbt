@@ -58,6 +58,37 @@ def test_hopeless_rest_is_only_sampled_until_a_sample_has_statistics(match_facto
     assert _ask(order, dict.fromkeys(names, False)) == names[:PROBE]
     assert (order.deferred, order.deferred_asked, order.not_asked) == (60, PROBE, 60 - PROBE)
 
+    # A hit opens its own event, until three empty answers in a row close it again.
     order = EmptyEventOrder([_match(match_factory, name) for name in names], stored, NOW)
-    assert _ask(order, {**dict.fromkeys(names, False), "e5": True}) == names
-    assert order.not_asked == 0
+    assert _ask(order, {**dict.fromkeys(names, False), "e5": True}) == names[:9]
+    assert (order.deferred_asked, order.not_asked) == (9, 51)
+
+
+def test_a_hit_does_not_open_unrelated_events(match_factory):
+    """26 Dec 2026: 6,472 known-empty matches waited behind the sample; one hit would have opened all of them."""
+    fresh = [_match(match_factory, f"{e}-{n}", event=f"ev{e}") for e in range(100) for n in range(10)]
+    stored = [_match(match_factory, f"s{e}-{n}", event=f"ev{e}", answer=False) for e in range(100) for n in range(3)]
+    answers = {m.match_id: m.match_id.startswith("4-") for m in fresh}
+    order = EmptyEventOrder(fresh, stored, NOW)
+    asked = _ask(order, answers)
+    # Different events are sampled, the event with statistics is read whole, then 20 more empties end the run.
+    assert asked[:4] == ["0-0", "1-0", "2-0", "3-0"] and asked[4:14] == [f"4-{n}" for n in range(10)]
+    assert asked[14:] == [f"{e}-0" for e in range(5, 25)]
+    assert (order.deferred, order.deferred_asked, order.not_asked) == (1000, 34, 966)
+
+
+def test_another_year_of_the_event_stays_closed(match_factory):
+    old = [_match(match_factory, f"o{n}", when=NOW - timedelta(days=800)) for n in range(4)]
+    new = [_match(match_factory, f"n{n}") for n in range(30)]
+    stored = [_match(match_factory, f"s{n}", answer=False) for n in range(3)]
+    answers = {**{m.match_id: True for m in old}, **{m.match_id: False for m in new}}
+    asked = _ask(EmptyEventOrder([*new, *old], stored, NOW), answers)
+    assert asked[:5] == ["n0", "o0", "o1", "o2", "o3"] and len(asked) == 25
+
+
+def test_new_matches_are_asked_before_every_known_empty_one(match_factory):
+    known = [_match(match_factory, f"k{n}") for n in range(30)]
+    new = [_match(match_factory, f"n{n}", event="new", when=NOW - timedelta(days=1900)) for n in range(5)]
+    stored = [_match(match_factory, f"s{n}", answer=False) for n in range(3)]
+    answers = {**{m.match_id: False for m in known}, **{m.match_id: True for m in new}}
+    assert _ask(EmptyEventOrder([*known, *new], stored, NOW), answers)[:5] == [m.match_id for m in new]
