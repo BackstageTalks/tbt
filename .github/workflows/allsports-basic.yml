@@ -66,13 +66,13 @@ jobs:
           log('coverage', {k:[v['n'],v['pair'],v['full']] for k,v in census(rows).items()})
           for y in [2021,2022]:
               f=read(y)
-              col=next((k for k in ('date','match_date','start_time','start_timestamp','start_utc') if k in f),None)
+              col=next((k for k in ('scheduled_at','date','match_date','start_time','start_timestamp','start_utc') if k in f),None)
               if col:
                   dates=pd.to_datetime(f[col],utc=True,errors='coerce',unit='s' if col=='start_timestamp' else None)
                   if (dates.dt.year==y).any():
                       days=set(dates.dt.date)
                       missing=[d.date() for d in pd.date_range(str(y)+'-01-01',str(y)+'-12-31' if y==2021 else '2022-05-19') if d.date() not in days]
-                      log('empty_days',y,len(missing))
+                      log('empty_days',y,len(missing),[str(d) for d in missing[:5]])
           def mask(st):
               ok=[all(st.get(f'p{i}_{k}') is not None for i in (1,2)) for k in FIELDS]
               return all(ok[:2]),all(ok)
@@ -84,9 +84,13 @@ jobs:
               ctx=json.loads(row.get('provider_context_json') or '{}') or {}
               mid=str(ctx.get('id') or row.get('event_id') or row.get('match_id') or '').split(':')[-1]
               if not mid.isdigit(): continue
-              qual='qual' in str(row.get('round','')).lower()
+              qual='qual' in str(row.get('round_name','')).lower()
               pool[tier,qual,mask(st)].append((mid,row,st))
           log('eligible',sum(map(len,pool.values())),len(pool))
+          for label in ['ITF-M','ITF-W','Challenger','other']:
+              subset=[r for r in rows if r.get('winner_id') and tier_of(r) not in SKIP and (tier_of(r)==label if label!='other' else tier_of(r) not in ('ITF-M','ITF-W','Challenger'))]
+              masks=Counter(mask(json.loads(r.get('stats_json') or '{}') or {}) for r in subset)
+              log('gaps',label,dict(masks))
           class Safe(http.HTTPRedirectHandler):
               def redirect_request(self,*args): return None
           client=http.build_opener(Safe)
@@ -121,6 +125,7 @@ jobs:
               return {}
           scores=defaultdict(Counter)
           try:
+              if time.time()<1798329000: raise StopIteration()
               d=today+dt.timedelta(days=1)
               odds=get('dailyOdds',f'events/odds/{d.day}/{d.month}/{d.year}').get('odds') or {}
               log('next_day_odds',len(odds))
