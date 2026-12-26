@@ -365,10 +365,10 @@ def check_teaser(browser, width):
     page.evaluate(MOCK)
     page.evaluate(SCENARIO, 'rookie')
     nodes = dict(live='#insightShortcut', tt='#ttNavLink', hb='#hbNavLink', results='.reference-navigation [data-route=results]',
-                 compare='.reference-navigation [data-route=compare]')
+                 compare='.reference-navigation [data-route=compare]', bracket='.reference-navigation [data-route=bracket]')
     page.evaluate("""([order,locked])=>{const u=countTest.state.ui,d=u.dashboard;u.notifications={enabled:true,live_min_level:'legend'};
       d.tt_hub={...d.tt_hub,access:{rookie:false}};d.handball_hub={...d.handball_hub,enabled:true,access:{rookie:false}};
-      d.comparator={...d.comparator,plans:{rookie:false,pro:true}};u.elements.SIDEBAR_RESULTS.access.rookie='locked';
+      d.comparator={...d.comparator,plans:{rookie:false,pro:true}};d.bracket_page={plans:{rookie:false}};u.elements.SIDEBAR_RESULTS.access.rookie='locked';
       const rule={order,hidden:[],locked};d.mobile_panel={rookie:rule,expired:rule};
       window.repaint=()=>{const p=countPanel;p.renderInsightBell();p.paintHB();p.paintTTLock();p.setRoute('predictions');countTest.refreshTopPlanCta();};}""",
                   [ALL, ['upgrade', *nodes]])
@@ -412,12 +412,14 @@ def check_teaser(browser, width):
             page.evaluate("document.querySelector('#accountDialog').close()")
     page.evaluate("()=>{const s=countTest.state;delete s.feed.entitlements;s.ui.dashboard.mobile_panel.rookie=s.ui.dashboard.mobile_panel.expired;}")
     # Expired and trial accounts get the upgrade even where Bronze has access; the endpoints serve them nothing.
-    page.evaluate("()=>{const d=countTest.state.ui.dashboard;d.tt_hub.access={};d.handball_hub.access={};}")
+    page.evaluate("()=>{const d=countTest.state.ui.dashboard;d.tt_hub.access={};d.handball_hub.access={};d.bracket_page={};}")
     for status in ('expired', 'trial'):
         page.evaluate(ACCOUNT, ['rookie', status, None])
         page.evaluate("repaint()")
         teaser('tt ' + status, nodes['tt'], 'BRONZE')
         teaser('hb ' + status, nodes['hb'], 'BRONZE')
+        if status == 'expired':
+            teaser('bracket expired', nodes['bracket'], 'BRONZE')
     page.evaluate(ACCOUNT, ['rookie', 'active', None])
     page.evaluate("repaint()")
     assert page.locator(nodes['tt']).is_visible() and page.locator('#ttNavLink .comparator-access-lock').is_hidden()

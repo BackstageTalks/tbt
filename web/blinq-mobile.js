@@ -240,7 +240,7 @@
       }));
       const bracketSource = document.querySelector('.reference-navigation [data-route="bracket"]');
       if (bracketSource) {
-        nav.append(button(bracketSource.getAttribute('aria-label'), () => {
+        nav.append(button(uiText('Tournament draw', 'Pavúk turnaja', 'Pavouk turnaje') + (bracketSource.classList.contains('is-tt-locked') ? ' 🔒' : ''), () => {
           closeMenu();
           bracketSource.click();
         }));
