@@ -15,6 +15,8 @@
 
 - The preview is a simulation on Admin's data. Results of every sport are scoped to the level and the member filter is hidden, and the account page still shows Admin's own name and e-mail.
 
+- With a random selection every member gets an own pick, so the preview shows the right number of picks but not a particular member's pick; the offer and Results may name different ones.
+
 ## Rollback
 
 - Revert this commit and deploy. No data or configuration changes.

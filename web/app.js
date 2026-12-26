@@ -5259,7 +5259,8 @@
       return {...server,enabled:false,display_state:'hidden',visible_picks:0};
     // The preview shows the draft, so its counts follow the draft too.
     if(isAdminAccount()&&state.previewPlan===plan)return {...server,enabled:true,display_state:'active',
-      visible_picks:Number.isFinite(localCount)?localCount:'ALL',row_overrides:{...(local.row_overrides||{})}};
+      visible_picks:Number.isFinite(localCount)?localCount:'ALL',row_overrides:{...(local.row_overrides||{})},
+      selection_mode:local.selection_mode||'first'};
     const cap=Math.min(serverCount,localCount);
     const overrides={...(server.row_overrides||{})};
     for(const [slot,value] of Object.entries(local.row_overrides||{})){
