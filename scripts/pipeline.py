@@ -3074,6 +3074,8 @@ def main():
                              ensure_ascii=False), flush=True)
         # Market-first publication is strict: an unmatched card remains an
         # internal model diagnostic, never a bookmaker-looking bet.
+        df_pre_price = sum(row.get("market") == "double_faults" for row in ace_picks)
+        df_pre_priced = sum(row.get("market") == "double_faults" and row.get("price_status") == "priced_projection" for row in ace_picks)
         if projection_odds_cap:
             projection_odds_report["unpriced_model_candidates"] = {
                 market: sum(row.get("market") == market and
@@ -3170,6 +3172,17 @@ def main():
             return [row for _, row in chosen]
 
         ace_picks = priced_first_ten(ace_picks)
+        print("BLINQ_DF_SELECTION " + json.dumps({
+            "gate_policy": (ace_report or {}).get("df_gate_policy"),
+            "gates": (ace_report or {}).get("df_gate_counts"),
+            "before_final_price_gate": df_pre_price,
+            "priced_status_before_final_gate": df_pre_priced,
+            "final_price_gate_active": bool(projection_odds_cap),
+            "final_cards": sum(row.get("market") == "double_faults" for row in ace_picks),
+            "final_priced_cards": sum(row.get("market") == "double_faults" and row.get("price_status") == "priced_projection" for row in ace_picks),
+            "primary_complete_df": (projection_discovery_report.get("complete_markets_by_type") or {}).get("double_faults"),
+            "attachment_reasons": (projection_odds_report.get("unpriced_reasons") or {}).get("double_faults"),
+        }), flush=True)
         sg_counts["before_limit"] = _sg_counts(sg_picks)
         sg_picks = priced_first_ten(sg_picks)
         sg_counts["after_limit"] = _sg_counts(sg_picks)

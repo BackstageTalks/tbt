@@ -21,6 +21,8 @@ from tbt.services.ace_under_buffer import ace_under_eligible, ace_under_preferre
 
 
 ACE_DF_REAL_ODDS_CONTRACT = "ace_df_real_api_v1"
+# Existing DF publication floor (pipeline.publishable_api_price and Pulse SK).
+DF_MIN_ODDS = 1.50
 
 
 def _normal(value: Any) -> str:
@@ -629,12 +631,16 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
     # Preserve the pre-existing Most Double Faults behavior outside Aces.
     superiority = (extract_player_superiority_odds(payload, metric, name1, name2)
                    if metric != "aces" else None)
+    df_below_publication_floor = False
     if superiority:
         odds = superiority["player1_odds"] if slot == 1 else superiority["player2_odds"]
         # Legacy exact-2.00 ACES feed values lack independently verified
         # bettable evidence; do not convert an Aces projection to this price.
         if metric == "aces" and float(odds) == 2.0:
             superiority = None
+        if metric == "double_faults" and float(odds) < DF_MIN_ODDS:
+            superiority = None
+            df_below_publication_floor = True
     if superiority:
         out.update({
             "odds": round(float(odds), 3), "price_status": "priced_projection",
@@ -694,6 +700,9 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
                 continue  # Unverified legacy 2.00; preserve local fallback.
             ev = probability * odds - 1
             if probability >= 0.60 and ev >= 0:
+                if metric == "double_faults" and odds < DF_MIN_ODDS:
+                    df_below_publication_floor = True
+                    continue
                 priced.append((ev, probability, odds, direction, option))
     if not priced:
         if options:
@@ -701,7 +710,8 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
             # qualify. Downstream may refuse to replace it with a model line.
             out["real_ou_market_rejected"] = True
             out["real_ou_lines_seen"] = sorted({float(o["line"]) for o in options})
-        reason = ("no_exact_player_total_ou_market" if not options
+        reason = ("df_price_below_publication_floor" if df_below_publication_floor
+                  else "no_exact_player_total_ou_market" if not options
                   else "ace_under_buffer_not_qualified" if metric == "aces" and under_rejected_by_buffer
                   else "player_total_ou_not_qualified")
         return out, False, reason

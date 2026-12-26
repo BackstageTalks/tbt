@@ -754,6 +754,7 @@ def select_ace_picks(
 
     by_market: dict[str, list[dict[str, Any]]] = {"aces": [], "double_faults": []}
     eligible_matches = 0
+    df_gate_counts = dict.fromkeys(("missing_player_identity", "eligible_identity", "missing_market", "missing_projection", "sample_floor", "main_draw_paused", "gap", "confidence_or_card", "candidate_before_limit", "per_market_limit", "adaptive_floor", "combined_limit", "selected"), 0)
     ace_gate_counts = {
         "eligible": 0, "unsupported_tour": 0,
         "excluded_itf_futures": 0, "excluded_atp_below_250": 0,
@@ -767,8 +768,10 @@ def select_ace_picks(
         p2 = row.get("player2") if isinstance(row.get("player2"), dict) else {}
         p1_id, p2_id = str(p1.get("id") or ""), str(p2.get("id") or "")
         if not p1_id or not p2_id:
+            df_gate_counts["missing_player_identity"] += 1
             continue
         eligible_matches += 1
+        df_gate_counts["eligible_identity"] += 1
         ace_gate_reason = ace_eligibility_reason(row)
         # A new exclusion reason must never abort the whole selection.
         ace_gate_counts[ace_gate_reason] = ace_gate_counts.get(ace_gate_reason, 0) + 1
@@ -785,6 +788,7 @@ def select_ace_picks(
             if (available_markets_by_event is not None
                 and market not in available_markets_by_event.get(str(row.get("event_id") or ""), set())
                 and not (allow_local_aces_fallback and market == "aces")):
+                if market == "double_faults": df_gate_counts["missing_market"] += 1
                 continue
             p1_projection = _projection(
                 p1_id, p2_id, market, histories, baselines[market], now,
@@ -795,12 +799,20 @@ def select_ace_picks(
                 surface=surface, best_of=best_of,
             )
             if p1_projection is None or p2_projection is None:
+                if market == "double_faults": df_gate_counts["missing_projection"] += 1
                 continue
             if not eligible_projection(row, market, (p1_projection["samples"], p2_projection["samples"]), shadow=shadow):
+                if market == "double_faults":
+                    reason = ("sample_floor" if min(p1_projection["samples"], p2_projection["samples"]) < minimum_stat_matches() else "main_draw_paused")
+                    df_gate_counts[reason] += 1
                 continue
             card = _card(row, market, p1_projection, p2_projection, calibration=calibration)
             if card is not None:
                 by_market[market].append(card)
+                if market == "double_faults": df_gate_counts["candidate_before_limit"] += 1
+            elif market == "double_faults":
+                reason = "gap" if abs(p1_projection["estimate"] - p2_projection["estimate"]) < .45 else "confidence_or_card"
+                df_gate_counts[reason] += 1
 
     preferred_gap = aces_preferred_gap()
     for market in by_market:
@@ -815,6 +827,7 @@ def select_ace_picks(
             reverse=True,
         )
         by_market[market] = by_market[market][: max(0, int(per_market_limit))]
+    df_gate_counts["per_market_limit"] = df_gate_counts["candidate_before_limit"] - len(by_market["double_faults"])
 
     # Select ACES and DOUBLE FAULTS independently. The previous combined fill
     # allowed one market (typically high-confidence DF cards) to consume the
@@ -832,9 +845,12 @@ def select_ace_picks(
         applied_floors[market] = None if floor is None else float(floor)
         tier_counts_by_market[market] = counts
 
+    df_gate_counts["adaptive_floor"] = len(by_market["double_faults"]) - len(selected_by_market["double_faults"])
     combined = selected_by_market["aces"] + selected_by_market["double_faults"]
     combined.sort(key=lambda row: float(row.get("projection_score") or 0.0), reverse=True)
     combined = combined[: max(0, int(total_limit))]
+    df_gate_counts["selected"] = sum(row.get("market") == "double_faults" for row in combined)
+    df_gate_counts["combined_limit"] = len(selected_by_market["double_faults"]) - df_gate_counts["selected"]
     for row in combined:
         row.pop("projection_score", None)
 
@@ -847,6 +863,10 @@ def select_ace_picks(
         "settlement_enabled": True,
         "eligible_upcoming_matches": eligible_matches,
         "aces_gate_counts": ace_gate_counts,
+        "df_gate_counts": df_gate_counts,
+        "df_gate_policy": {"main_draw_enabled": os.getenv("TBT_DF_ATP_WTA_ENABLED", "").lower() == "true",
+                           "minimum_stat_matches": minimum_stat_matches(), "market_gate_active": available_markets_by_event is not None,
+                           "shadow": shadow},
         "history_matches_with_aces": stat_matches["aces"],
         "history_matches_with_double_faults": stat_matches["double_faults"],
         "baseline_aces": round(baselines["aces"], 3),
