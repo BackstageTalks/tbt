@@ -45,7 +45,7 @@ def split_admin(web: Path):
         renderAllUiContent renderDashboardKpis renderHeroBanner renderInsightBell
         renderInsightDrawer renderMonthlyPerformance renderTelegramGroupsPanel restoreAdminDraft
         resultCategoryLabel resultPickIdentity resultsAccessAllowed resultVisibleOdds resultVisibleUnits
-        safeExternalUrl safeLink safePhotoUrl setRoute settledPublishedEntries showStatus state
+        safeExternalUrl safeLink safePhotoUrl setRoute startLevelPreview settledPublishedEntries showStatus state
         TT_KPI_DAYS TT_KPI_METRICS TT_READY loadTT ttCard ttCardLabel ttCardName ttCards
         ttKpiCards ttKpiFourth ttKpiValue ttPageOpen ttPlans
         HB_KPI_METRICS hbCard hbCardLabel hbCardName hbCards hbHub hbKpiCards hbKpiFourth hbKpiValue hbPageOpen loadHB refreshSport

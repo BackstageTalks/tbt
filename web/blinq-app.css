@@ -12332,3 +12332,16 @@ body#blinqPremium#blinqPremium .account-modal-plan .membership-term>*{grid-colum
 body#blinqPremium .hb-has-logo.hub-avatar,body#blinqPremium .hb-has-logo.hub-tournament-logo{background:#f3f6f7!important;border-color:rgba(243,246,247,.55)!important;overflow:hidden!important;display:inline-grid!important;place-items:center!important;padding:0!important}
 body#blinqPremium .hb-has-logo.hub-avatar{border-radius:8px!important}
 body#blinqPremium .hb-has-logo>img{display:block!important;width:100%!important;height:100%!important;object-fit:contain!important;padding:3px!important;border-radius:0!important;box-sizing:border-box!important}
+
+/* Admin: the site as a level sees it. */
+body#blinqPremium .admin-level-preview{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0}
+body#blinqPremium .admin-level-preview .btn{min-height:44px}
+body#blinqPremium .admin-level-preview small{color:#8fb0a4;font-size:12px}
+#levelPreviewBar{position:fixed;z-index:900;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:8px 10px 8px 14px;border:1px solid #efc35a;border-radius:14px;background:#0a211c;color:#f3f8f6;box-shadow:0 12px 34px rgba(0,0,0,.55);font-size:14px}
+#levelPreviewBar label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+#levelPreviewBar select,#levelPreviewBar button{min-height:44px;padding:0 12px;border:1px solid #285244;border-radius:10px;background:#08241f;color:#e4fff6;font:inherit;font-size:16px;cursor:pointer}
+#levelPreviewBar button{border-color:transparent;background:#3ee39a;color:#04211a;font-weight:700;white-space:nowrap}
+body.blinq-level-preview{padding-bottom:84px}
+/* Above the phone's bottom navigation, whose height the preview measures. */
+#levelPreviewBar{bottom:calc(var(--preview-nav,0px) + 14px + env(safe-area-inset-bottom))}
+@media(max-width:480px){#levelPreviewBar{left:12px;right:12px;transform:none;justify-content:space-between}#levelPreviewBar label span{display:none}#levelPreviewBar button{font-size:14px}}
