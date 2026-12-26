@@ -9,7 +9,7 @@ issued-identity capture remains inside the existing morning prepared-publication
 readback gate, including the existing stale-deploy guard.
 
 No new provider requests, public artifacts, prediction/model/KPI/odds changes,
-CDB writes, or timing changes. Existing private-only writer, immutable
+CDB writes, or scheduler/cadence changes. Existing private-only writer, immutable
 create-only evidence, verification/readback, failure handling and protected
 response cleanup remain unchanged. No historical CLV result is implied:
 measurement still requires independent paired receipts, exact identity and
@@ -21,3 +21,12 @@ publication command). The expanded HTTP private-log/cleanup regression,
 including degraded responses and simulated archive failure, runs in CI.
 Independent review and green CI are required before merge. Rollback: set
 both repository variables explicitly to `false` or revert this revision.
+
+Follow-up: exact provider response observation replaces scan-start time for
+explicit actual-start receipts. Cache timestamps are retained and evidence is
+replayed chronologically. Completed scan timestamp bounds the retained receipts;
+a regressing UTC clock defers new receipts without poisoning prior evidence.
+The ordinary scheduling/settlement clocks remain unchanged. Four exact scan
+regressions failed the baseline and passed the candidate locally (real receipt
+validator, mocked provider): kickoff during scan, independent response times,
+cached impossible clock still quarantined, and UTC regression. No new calls.

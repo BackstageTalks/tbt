@@ -1727,6 +1727,7 @@ def scan_match_statuses(
     issued_rollover_rows: list[dict[str, Any]] | None = None,
     bracket_events: dict[str, dict[str, Any]] | None = None,
     point_events: dict[str, dict[str, Any]] | None = None,
+    receipt_clock: Any = None,
 ) -> dict[str, Any]:
     """Settle verified events without trusting a consistently 404ing history route.
 
@@ -1734,7 +1735,9 @@ def scan_match_statuses(
     the closest previous/next match. It is NOT guaranteed to contain every
     historical match, so a missing event is left pending, never scored.
     """
-    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    # Explicit test/replay clocks remain deterministic; live scans record response time.
+    clock = receipt_clock or ((lambda: now) if now is not None else (lambda: datetime.now(timezone.utc)))
+    now = (now or clock()).astimezone(timezone.utc)
     # Stop before the Azure HTTP gateway deadline; defer, never discard, unfinished rows.
     deadline = (time.monotonic() + max(0.0, max_wall_seconds)
                 if max_wall_seconds is not None else None)
@@ -1818,7 +1821,19 @@ def scan_match_statuses(
                     point_events[key] = candidate
         return candidates
 
-    def observe(eid: str, row: dict[str, Any], event: dict[str, Any]) -> None:
+    receipt_observations = []
+    last_receipt_time = now
+    receipt_clock_regressed = False
+    def receipt_time() -> datetime:
+        nonlocal last_receipt_time, receipt_clock_regressed
+        observed_at = clock().astimezone(timezone.utc)
+        if observed_at < last_receipt_time:
+            receipt_clock_regressed = True
+        last_receipt_time = max(last_receipt_time, observed_at)
+        return observed_at
+    near_observed_at = {}
+    daily_observed_at = {}
+    def observe(eid: str, row: dict[str, Any], event: dict[str, Any], observed_at: datetime) -> None:
         nonlocal schedule_verified_this_run
         if bracket_events is not None and _provider_event_id(event) == eid:
             bracket_events[eid] = event
@@ -1826,7 +1841,7 @@ def scan_match_statuses(
         if observed is not None:
             schedule_updates[eid] = observed
             schedule_verified_this_run += 1
-        update_actual_start_receipt(actual_start_receipts, row, event, now)
+        receipt_observations.append((observed_at, row, event))
         started = start_observation(row, event, now)
         if started is not None:
             start_observations[eid] = started
@@ -1929,6 +1944,7 @@ def scan_match_statuses(
         try:
             nominal_requests += 1
             live_events = provider.live_events()
+            live_observed_at = receipt_time()
             live_by_id = {
                 _provider_event_id(event): event
                 for event in live_events
@@ -1943,7 +1959,7 @@ def scan_match_statuses(
                 live_row = rows.get(live_eid)
                 if live_row is None or live_eid in statuses:
                     continue
-                update_actual_start_receipt(actual_start_receipts, live_row, live_event, now)
+                receipt_observations.append((live_observed_at, live_row, live_event))
                 started = start_observation(live_row, live_event, now)
                 if started is not None:
                     start_observations[live_eid] = started
@@ -1991,7 +2007,7 @@ def scan_match_statuses(
         live_event = live_by_id.get(eid)
         if live_event is None:
             continue
-        observe(eid, row, live_event)
+        observe(eid, row, live_event, live_observed_at)
         result = classify_finished_event(row, live_event, checked_at=now)
         if result:
             statuses[eid] = result
@@ -2073,6 +2089,7 @@ def scan_match_statuses(
                         # Compatibility with older/fake providers and the
                         # pre-match odds fallback while deployments roll.
                         daily_cache[day_key] = daily_method(scheduled.date())
+                    daily_observed_at[day_key] = receipt_time()
                     if bracket_events is not None:
                         bracket_events.update(
                             (event_id, candidate)
@@ -2106,7 +2123,7 @@ def scan_match_statuses(
                 daily_cache[day_key] = None
 
         if event is not None:
-            observe(eid, row, event)
+            observe(eid, row, event, daily_observed_at[day_key])
             consecutive_errors = 0
             matched_events += 1
             result = classify_finished_event(row, event, checked_at=now)
@@ -2153,10 +2170,13 @@ def scan_match_statuses(
                     nominal_requests += 1
                     payload = near_method(player_id)
                     near_cache[player_id] = payload
+                    near_observed_at[player_id] = receipt_time()
+                payload_observed_at = near_observed_at[player_id]
                 near_used = True
             else:
                 nominal_requests += 1
                 payload = provider.previous_player_matches(player_id, 0)
+                payload_observed_at = receipt_time()
         except Exception as exc:
             error_code = _provider_error_code(exc)
             provider_errors[error_code] = provider_errors.get(error_code, 0) + 1
@@ -2184,6 +2204,8 @@ def scan_match_statuses(
                     nominal_requests += 1
                     payload = near_method(player_id)
                     near_cache[player_id] = payload
+                    near_observed_at[player_id] = receipt_time()
+                    payload_observed_at = near_observed_at[player_id]
                     prefer_near = True
                     near_used = True
                 except Exception as fallback_exc:
@@ -2235,6 +2257,8 @@ def scan_match_statuses(
                         nominal_requests += 1
                         second_payload = near_method(second_player_id)
                         near_cache[second_player_id] = second_payload
+                        near_observed_at[second_player_id] = receipt_time()
+                    payload_observed_at = near_observed_at[second_player_id]
                     successful_history += 1
                     event = next(
                         (candidate for candidate in observed_rows(second_payload)
@@ -2261,7 +2285,7 @@ def scan_match_statuses(
             unmatched += 1
             continue
         matched_events += 1
-        observe(eid, row, event)
+        observe(eid, row, event, payload_observed_at)
         result = classify_finished_event(row, event, checked_at=now)
         if result:
             statuses[eid] = result
@@ -2313,6 +2337,7 @@ def scan_match_statuses(
                         )
                     except TypeError:
                         daily_cache[day] = daily_method(target_day)
+                    daily_observed_at[day] = receipt_time()
                 except Exception as exc:
                     if type(exc).__name__ in {"SharedBudgetExhausted", "SharedBudgetUnavailable"}:
                         budget_paused = True
@@ -2328,7 +2353,7 @@ def scan_match_statuses(
                 row = rows.get(eid)
                 if row is not None and eid in candidates_by_day[day]:
                     previously_observed = schedule_verified_this_run
-                    observe(eid, row, event)
+                    observe(eid, row, event, daily_observed_at[day])
                     if schedule_verified_this_run > previously_observed:
                         prestart_verified += 1
 
@@ -2343,11 +2368,19 @@ def scan_match_statuses(
         checked > 0 and successful_history == 0 and failed_history > 0
         and not budget_paused
     )
+    # Cached responses may be consumed out of order. Replay only the explicit
+    # evidence in response-time order; the normal settlement clock is unchanged.
+    completion_at = receipt_time()
+    snapshot_at = now
+    if not receipt_clock_regressed:
+        for observed_at, row, event in sorted(receipt_observations, key=lambda item: item[0]):
+            update_actual_start_receipt(actual_start_receipts, row, event, observed_at)
+        snapshot_at = completion_at
     # Preserve a successful near-route preference, but never store private
     # provider payloads, player names or error text.
     return {
         "schema": 1,
-        "updated_at": now.isoformat(),
+        "updated_at": snapshot_at.isoformat(),
         "statuses": statuses,
         "tracked": len(rows),
         "due": len(due),
@@ -2387,7 +2420,7 @@ def scan_match_statuses(
         "prestart_checked": prestart_checked,
         "prestart_verified": prestart_verified,
         "prestart_attempts": prestart_attempts,
-        "actual_start_receipts": clean_actual_start_receipts(actual_start_receipts, now),
+        "actual_start_receipts": clean_actual_start_receipts(actual_start_receipts, snapshot_at),
         "start_observations": start_observations,
         "start_observation_coverage": start_observation_coverage(
             rows, start_observations, set(statuses), now,

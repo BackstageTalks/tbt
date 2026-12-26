@@ -1403,3 +1403,119 @@ def test_nonterminal_calendar_event_with_mismatched_players_still_tries_near():
     assert provider.near_calls == ["11"]
     assert snapshot["statuses"]["101"]["status"] == "win"
     assert snapshot["newly_resolved"] == 1
+
+def test_actual_start_receipts_use_response_clock_and_completed_snapshot():
+    scan = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+    clock = [scan]
+    scheduled = scan - timedelta(minutes=45)
+    rows = []
+    events = []
+    for eid, kickoff in (("101", scan + timedelta(seconds=1)),
+                         ("102", scan + timedelta(seconds=3))):
+        rows.append({**_row(eid, "11", scheduled.isoformat()),
+                     "tournament_id": "97", "season_id": "2026"})
+        events.append({**_event(eid, status_type="inprogress"),
+                       "tournament": {"id": "97"}, "season": {"id": "2026"},
+                       "startTimestamp": int(scheduled.timestamp()),
+                       "actual_started_at": kickoff.isoformat()})
+
+    class Provider(_Provider):
+        def live_events(self):
+            clock[0] = scan + timedelta(seconds=2)
+            return events
+
+    snapshot = scan_match_statuses({"upcoming": rows}, Provider(), now=scan,
+                                   receipt_clock=lambda: clock[0])
+    receipts = snapshot["actual_start_receipts"]
+    assert receipts["101"]["status"] == "verified_explicit"
+    assert receipts["101"]["actual_started_at"] == (scan + timedelta(seconds=1)).isoformat()
+    assert receipts["101"]["observed_at"] == (scan + timedelta(seconds=2)).isoformat()
+    assert receipts["102"]["status"] == "conflict"  # impossible at actual response time
+    assert snapshot["updated_at"] >= receipts["101"]["observed_at"]
+    # A later scan must preserve the impossible-clock quarantine.
+    clock[0] = scan + timedelta(minutes=1)
+    later = scan_match_statuses({"upcoming": rows}, _Provider(live=events), snapshot,
+                                now=clock[0], receipt_clock=lambda: clock[0])
+    assert later["actual_start_receipts"]["102"]["status"] == "conflict"
+    assert later["actual_start_receipts"]["101"] == receipts["101"]
+
+
+def test_actual_start_scan_retains_each_provider_response_time():
+    scan = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+    clock = [scan]
+    scheduled = scan - timedelta(minutes=45)
+    rows = [{**_row("101", "11", scheduled.isoformat()),
+             "tournament_id": "97", "season_id": "2026"},
+            {**_row("102", "33", scheduled.isoformat()),
+             "player1": {"id": "33"}, "player2": {"id": "44"},
+             "tournament_id": "97", "season_id": "2026"}]
+    events = {row["player1"]["id"]: {
+        **_event(row["event_id"], status_type="inprogress"),
+        "homeTeam": {"id": row["player1"]["id"]}, "awayTeam": {"id": row["player2"]["id"]},
+        "tournament": {"id": "97"}, "season": {"id": "2026"},
+        "startTimestamp": int(scheduled.timestamp()),
+        "actual_started_at": (scan + timedelta(seconds=1)).isoformat(),
+    } for row in rows}
+
+    class Provider(_Provider):
+        def previous_player_matches(self, player_id, page=0):
+            clock[0] += timedelta(seconds=2)
+            return {"events": [events[player_id]]}
+
+    snapshot = scan_match_statuses({"upcoming": rows}, Provider(), now=scan,
+                                   receipt_clock=lambda: clock[0])
+    receipts = snapshot["actual_start_receipts"]
+    assert {r["status"] for r in receipts.values()} == {"verified_explicit"}
+    assert sorted(r["observed_at"] for r in receipts.values()) == [
+        (scan + timedelta(seconds=2)).isoformat(), (scan + timedelta(seconds=4)).isoformat()]
+    assert snapshot["updated_at"] == (scan + timedelta(seconds=4)).isoformat()
+
+
+def test_cached_actual_start_witness_is_not_retimed_after_later_response():
+    scan = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+    clock = [scan]
+    scheduled = scan - timedelta(minutes=45)
+    rows = [{**_row(eid, "11", scheduled.isoformat()),
+             "tournament_id": "97", "season_id": "2026"} for eid in ("101", "102")]
+    events = {eid: {**_event(eid, status_type="inprogress"),
+                     "tournament": {"id": "97"}, "season": {"id": "2026"},
+                     "startTimestamp": int(scheduled.timestamp()),
+                     "actual_started_at": (scan + timedelta(seconds=3)).isoformat()}
+              for eid in ("101", "102")}
+
+    class Provider(_Provider):
+        def events_for_status_day(self, day, **kwargs):
+            clock[0] = scan + timedelta(seconds=2)
+            return {"events": [events["102"]]}
+
+        def previous_player_matches(self, player_id, page=0):
+            clock[0] = scan + timedelta(seconds=4)
+            return {"events": [events["101"]]}
+
+    snapshot = scan_match_statuses({"upcoming": rows}, Provider(), now=scan,
+                                   receipt_clock=lambda: clock[0])
+    receipts = snapshot["actual_start_receipts"]
+    assert receipts["101"]["status"] == "verified_explicit"
+    assert receipts["101"]["observed_at"] == (scan + timedelta(seconds=4)).isoformat()
+    assert receipts["102"]["status"] == "conflict"
+    assert receipts["102"]["conflicted_at"] == (scan + timedelta(seconds=2)).isoformat()
+
+
+def test_actual_start_clock_regression_does_not_create_new_receipts():
+    scan = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+    clock = [scan]
+    scheduled = scan - timedelta(minutes=45)
+    row = {**_row("101", "11", scheduled.isoformat()),
+           "tournament_id": "97", "season_id": "2026"}
+    event = {**_event("101", status_type="inprogress"),
+             "tournament": {"id": "97"}, "season": {"id": "2026"},
+             "startTimestamp": int(scheduled.timestamp()), "actual_started_at": scan.isoformat()}
+    class Provider(_Provider):
+        def live_events(self):
+            clock[0] = scan - timedelta(seconds=1)
+            return [event]
+
+    snapshot = scan_match_statuses({"upcoming": [row]}, Provider(), now=scan,
+                                   receipt_clock=lambda: clock[0])
+    assert snapshot["actual_start_receipts"] == {}
+    assert snapshot["updated_at"] == scan.isoformat()
