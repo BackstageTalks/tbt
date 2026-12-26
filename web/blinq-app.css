@@ -12370,7 +12370,7 @@ body#blinqPremium .account-notify .account-push-actions [role=switch]:focus-visi
 /* The switch stays at the right edge in every row. */
 body#blinqPremium .account-notify [data-match-reminders] label:first-child{order:3}
 body#blinqPremium .account-notify [data-reminder-lead]{width:104px!important;padding:0 10px!important;font-size:13px;line-height:1.2}
-body#blinqPremium .account-notify [data-reminder-test]{order:4;min-width:0;min-height:44px;padding:0 4px;border:0;background:none;font-size:12px;color:#8fd9bd;text-decoration:underline;text-underline-offset:3px}
+body#blinqPremium .account-notify [data-reminder-test]{order:-1;min-width:0;min-height:44px;padding:0 4px;border:0;background:none;font-size:12px;color:#8fd9bd;text-decoration:underline;text-underline-offset:3px}
 body#blinqPremium .account-notify [data-reminder-test]:disabled{display:none}
 body#blinqPremium .account-notify .account-push-actions span{order:5;flex-basis:100%;max-width:none;font-size:12px;text-align:right}
 body#blinqPremium .account-notify .account-push-actions span:empty{display:none}
