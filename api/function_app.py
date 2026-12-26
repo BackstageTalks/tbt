@@ -445,6 +445,24 @@ def _bracket_analysis_plans(runtime_ui: dict) -> dict | None:
     return plans if isinstance(plans, dict) else None
 
 
+def _bracket_page_access(account: dict, runtime_ui: dict) -> tuple[bool, str]:
+    """Admin → Zobrazenie → Pavúk turnaja. Every member level is open until Admin closes it; expired never is."""
+    account = account or {}
+    if bool(account.get("is_admin")) or str(account.get("role") or "").lower() == "admin":
+        return True, ""
+    page = ((runtime_ui or {}).get("dashboard") or {}).get("bracket_page")
+    plans = page.get("plans") if isinstance(page, dict) else None
+    plans = plans if isinstance(plans, dict) else {}
+    hierarchy = ["rookie", "pro", "elite", "legend", "goat"]
+    status = str(account.get("status") or "expired").lower()
+    plan = "rookie" if status == "trial" else str(account.get("plan") or "").lower()
+    member = status in {"active", "lifetime", "trial"} and plan in hierarchy
+    if member and plans.get(plan) is not False:
+        return True, ""
+    start = hierarchy.index(plan) if member else 0
+    return False, next((p for p in hierarchy[start:] + hierarchy if plans.get(p) is not False), "goat")
+
+
 def _bracket_financials_access(account: dict, runtime_ui: dict) -> bool:
     """#2239: explicit per-level opt-in; default OFF, no admin bypass, no inheritance."""
     financials = ((runtime_ui or {}).get("dashboard") or {}).get("bracket_financials")
@@ -2240,17 +2258,21 @@ def tournament_brackets(req):
         return response({"error": "unauthorized"}, 401)
     try:
         analysis_allowed = financials_allowed = False
+        page_allowed, required_level = True, ""
         try:
             profile = _profile_for(user, required=False)
             account = public_account(user, cfg=settings, profile=profile)
             runtime_ui, _, _ = load_effective_ui_config()
+            page_allowed, required_level = _bracket_page_access(account, runtime_ui)
             analysis_allowed = bool(
-                _comparator_access(account, runtime_ui, "bracket_analysis")[0]
+                page_allowed and _comparator_access(account, runtime_ui, "bracket_analysis")[0]
                 and bool(user.get("email_verified", False)) and not is_suspended(user))
             financials_allowed = analysis_allowed and _bracket_financials_access(account, runtime_ui)
         except Exception:
             logging.exception("Bracket analysis access check failed")
             analysis_allowed = financials_allowed = False
+        if not page_allowed:
+            return response({"error": "bracket_access_required", "required_level": required_level}, 403)
         payload = public_brackets(
             load_bracket_snapshot(), datetime.now(BRATISLAVA).date(), analysis_allowed=analysis_allowed,
         )

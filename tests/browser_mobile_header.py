@@ -163,7 +163,7 @@ def main():
                     assert page.locator('#headerIconRail .nav-icon-link:visible').count() >= 4, width
                     assert page.locator('.mobile-icon-nav').is_hidden(), width
                     assert page.locator('#bqm-toggle').is_hidden(), width
-                    assert page.locator('.header-top > .brand img.brand-source-logo').get_attribute('src') == '/assets/blinq_logo.svg'
+                    assert page.locator('.header-top > .brand img.brand-source-logo').get_attribute('src').split('?')[0] == '/assets/blinq_logo.svg'
                     assert page.locator('#mobileTabs').is_visible(), width
                     labels = page.locator('#mobileTabs').inner_text()
                     assert all(label in labels for label in ('Tenis', 'Výsledky', 'Viac')), (width, labels)
@@ -531,7 +531,7 @@ def main():
                 assert len(tennis_paths[0])==2,(width,'expected two distinctive ball seams')
                 # Real brand file opens the menu; there is no second hamburger.
                 brand=page.locator('.header-top > .brand')
-                assert brand.locator('img.brand-source-logo').get_attribute('src')=='/assets/blinq_logo.svg'
+                assert brand.locator('img.brand-source-logo').get_attribute('src').split('?')[0]=='/assets/blinq_logo.svg'
                 assert page.locator('#bqm-toggle').is_hidden(),(width,'old hamburger still visible')
                 assert brand.locator('.brand-menu-chevron').is_visible()
                 assert brand.get_attribute('role')=='button'

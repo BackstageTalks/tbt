@@ -1052,6 +1052,13 @@
         else node.dataset.navTooltip=lcopy('Match Comparator','Porovnávač','Porovnávač');
       }
     };
+    const decorateBracketAccess=node=>{
+      if(!node)return;
+      const name=routeMeta.bracket[1],locked=!bracketPageAllowed(),plan=locked?firstBracketUnlockPlan():'';
+      node.classList.toggle('comparator-nav-locked',locked);
+      if(locked){node.dataset.upgradePlan=plan;node.dataset.upgradeSection=name;node.removeAttribute('data-nav-tooltip');node.setAttribute('aria-label',`${name} · ${accessHintDetails(plan,'').title}`);}
+      else{delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.dataset.navTooltip=name;node.setAttribute('aria-label',name);}
+    };
     const syncRouteIcons=host=>{
       if(!host)return;
       host.querySelectorAll('[data-route]').forEach(node=>{
@@ -1063,6 +1070,7 @@
       });
       decorateResultsAccess(host.querySelector('[data-route="results"]'));
       decorateComparatorAccess(host.querySelector('[data-route="compare"]'));
+      decorateBracketAccess(host.querySelector('[data-route="bracket"]'));
     };
     if(referenceNav){
       syncRouteIcons(referenceNav);
@@ -2022,6 +2030,16 @@
     const cfg=state.ui?.dashboard?.comparator||{};
     return mergeConfig(base,cfg);
   }
+  // The page itself. Every member level is open until Admin closes it; an expired account never is.
+  function bracketPageConfig(){
+    const current=state.ui?.dashboard?.bracket_page?.plans;
+    return {plans:Object.fromEntries(membershipHierarchy.map(id=>[id,current?.[id]!==false]))};
+  }
+  function bracketPageAllowed(plan=accountPlan()){return plan==='admin'||bracketPageConfig().plans[plan]===true;}
+  function firstBracketUnlockPlan(plan=accountPlan()){
+    const plans=bracketPageConfig().plans,start=Math.max(0,membershipHierarchy.indexOf(plan));
+    return [...membershipHierarchy.slice(start),...membershipHierarchy].find(id=>plans[id])||'goat';
+  }
   // Owner 27.11: separate per-level switch for Analysis inside the bracket.
   // Older configs without it fall back to the Comparator rules.
   function bracketAnalysisAccessConfig(){
@@ -2052,6 +2070,10 @@
     for(let i=start;i<membershipHierarchy.length;i++){if(plans[membershipHierarchy[i]]!==false)return membershipHierarchy[i];}
     for(const id of membershipHierarchy){if(plans[id]!==false)return id;}
     return 'goat';
+  }
+  function lockedRouteHtml(name,minPlan){
+    const required=String(upgradePlanLabel(minPlan)||minPlan).replace(/^BlinQ\s+/i,'').toUpperCase();
+    return `<button type="button" class="comparator-locked-inline" data-upgrade-plan="${escapeHtml(minPlan)}" data-upgrade-section="${escapeHtml(name)}" aria-label="${escapeHtml(lcopy(`${name} available from ${required}`,`${name}: dostupné od úrovne ${required}`,`${name}: dostupné od úrovně ${required}`))}"><span aria-hidden="true">🔒</span><span>${escapeHtml(lcopy(`Available from ${required}`,`Dostupné od úrovne ${required}`,`Dostupné od úrovně ${required}`))}</span></button>`;
   }
   function matchDetailPlanAllowed(plan=accountPlan()){
     if(String(plan||'').toLowerCase()==='admin')return true;
@@ -4672,6 +4694,7 @@
       <svg class="nav-icon-svg" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
         <path d="M12 5h8v3a4 4 0 0 1-8 0V5Zm0 1.5H9v1a3.5 3.5 0 0 0 3.5 3.5M20 6.5h3v1a3.5 3.5 0 0 1-3.5 3.5M16 12v5m-7 5v-5h14v5M5 27v-5h8v5m6 0v-5h8v5"></path>
       </svg>
+      ${document.querySelector('.reference-navigation [data-route="results"] .comparator-access-lock')?.outerHTML||''}
     </a>`);
 
 
@@ -6508,7 +6531,7 @@
   // Access always wins and is set elsewhere; `place` names it.
   function adminPanelIcons(plan){
     const {order,hidden,locked}=panelRule(plan),cfg=notificationAudienceConfig(),alerts=cfg.enabled&&membershipHierarchy.includes(plan);
-    const closed=panelNoAccess(plan),place={live:'INFO & LIVE',tt:'Zobrazenie',hb:'Zobrazenie',results:'Zobrazenie',compare:'Zobrazenie'};
+    const closed=panelNoAccess(plan),place={live:'INFO & LIVE',tt:'Zobrazenie',hb:'Zobrazenie',results:'Zobrazenie',compare:'Zobrazenie',bracket:'Zobrazenie'};
     return order.map(id=>{
       const blocked=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
         :id==='upgrade'&&plan==='goat'?'najvyšší level nemá kam prejsť'
@@ -7671,11 +7694,12 @@ function adminActivityRows(){
     };
     return `<section class="admin-display-access-panel" aria-label="Prístupy a limity účtu">
       <header><div><small>PRÍSTUPY A LIMITY · JEDNO MIESTO</small><h3>Čo môže otvoriť ${escapeHtml(levelLabel)}</h3>
-      <p>Porovnávač, výsledky, detail zápasu, stolný tenis, hádzaná a história. Tieto prepínače sa už nenastavujú druhýkrát v Členstvách.</p></div></header>
+      <p>Porovnávač, pavúk, výsledky, detail zápasu, stolný tenis, hádzaná a história. Tieto prepínače sa už nenastavujú druhýkrát v Členstvách.</p></div></header>
       ${editable?'':'<div class="admin-runtime-note">EXPIRED je uzamknutý stav, nie aktívny členský level. Pravidlá zobrazenia sú tu len na čítanie.</div>'}
       <div class="admin-display-access-grid">
         ${toggle('comparator','Porovnávač','Porovnanie hráčov a prístup k API.',comparatorEnabled)}
-        ${toggle('bracket_analysis','Analýza v pavúku','Predikcie, ich úspešnosť, analýza zápasu a kvalita dát v pavúku. Bez nej level vidí len pavúk a výsledky.',bracketAnalysisEnabled)}
+        ${toggle('bracket_page','Pavúk turnaja','Stránka pavúka so žrebom a výsledkami. Predikcie v ňom zapína Analýza v pavúku.',bracketPageAllowed(id))}
+        ${toggle('bracket_analysis','Analýza v pavúku','Predikcie, ich úspešnosť, analýza zápasu a kvalita dát v pavúku. Bez nej level vidí len pavúk a výsledky.',bracketAnalysisEnabled,!editable||bracketPageAllowed(id))}
         ${toggle('bracket_financials','Turnajový pavúk – kurzy a Yield',bracketAnalysisEnabled?'Kurzy a Yield pri predikciách v pavúku.':'Najprv zapni Analýzu v pavúku, bez nej sa kurzy neukážu.',bracketFinancialsEnabled,bracketAnalysisEnabled)}
         ${toggle('results','Výsledky','Odomknutie sekcie a jej dát.',resultsEnabled)}
         ${toggle('detail','Detail zápasu','Otvorenie karty detailu zápasu.',detailEnabled)}
@@ -10344,7 +10368,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(t.dataset.adminHubRowState){if(!membershipHierarchy.includes(state.adminPlan))return;const tab=t.dataset.adminHubTab,position=String(t.dataset.adminHubRowState),hub=state.ui.dashboard.daily_hub=state.ui.dashboard.daily_hub||{tabs:{}};hub.tabs=hub.tabs||{};const tc=hub.tabs[tab]=hub.tabs[tab]||{enabled:true,plans:{}};tc.plans=tc.plans||{};const rule=tc.plans[state.adminPlan]=tc.plans[state.adminPlan]||{};rule.row_overrides=rule.row_overrides&&typeof rule.row_overrides==='object'?rule.row_overrides:{};if(t.value==='active')delete rule.row_overrides[position];else rule.row_overrides[position]=t.value;if(state.adminPlan==='rookie')tc.plans.trial=clone(rule);renderAllUiContent();rerenderAdmin();return;}
       if(t.dataset.adminDisplayAccess!==undefined){
         const id=state.adminPlan,kind=String(t.dataset.adminDisplayAccess);
-        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_analysis','bracket_financials','table_tennis','tt_results','handball','hb_results'].includes(kind))return;
+        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_page','bracket_analysis','bracket_financials','table_tennis','tt_results','handball','hb_results'].includes(kind))return;
         if(kind==='results'){
           const item=elements()?.SIDEBAR_RESULTS;
           if(!item)return;
@@ -10368,6 +10392,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
           // The card switched off for everyone opens for this level only.
           if(t.checked&&card.enabled===false){card.enabled=true;card.plans=Object.fromEntries(membershipHierarchy.map(plan=>[plan,'hidden']));}
           card.plans={...card.plans,[id]:t.checked?'all':'locked'};
+        }else if(kind==='bracket_page'){
+          state.ui.dashboard=state.ui.dashboard||{};
+          const cfg=state.ui.dashboard.bracket_page=bracketPageConfig();
+          cfg.plans[id]=Boolean(t.checked);
         }else if(kind==='bracket_financials'){
           const cfg=bracketFinancialsAccessConfig();
           cfg.plans[id]=Boolean(t.checked);
@@ -10947,7 +10975,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     // TT and handball are served to active members only, never to an expired or trial account.
     const member=membershipHierarchy.includes(plan)&&(state.previewPlan||plan!==accountPlan()||sportMember());
     const open={live:()=>membershipAtLeast(plan,notificationAudienceConfig().live_min_level),tt:()=>member&&ttPageOpen(plan),hb:()=>member&&hbPageOpen(plan),
-      results:()=>configuredElementAccess('SIDEBAR_RESULTS',plan)!=='hidden'&&resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan)};
+      results:()=>configuredElementAccess('SIDEBAR_RESULTS',plan)!=='hidden'&&resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan),bracket:()=>bracketPageAllowed(plan)};
     return Object.keys(open).filter(id=>plan!=='admin'&&!open[id]());
   }
   // Shown and locked by Admin without access: the icon stays with its padlock and offers the upgrade.
@@ -11938,6 +11966,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   const bracketComparison = {
     allowed: bracketAnalysisAllowed,
+    // The server answers the Admin account in full, so the level preview applies the level's own switches.
+    preview: ()=>state.previewPlan?{analysis:bracketAnalysisAllowed(),financials:bracketAnalysisAllowed()&&bracketFinancialsAccessConfig().plans[state.previewPlan]===true}:null,
     accessMessage(){
       return lcopy('Match analysis is available in a higher plan.',
         'Analýza zápasu je dostupná vo vyššom programe.',
@@ -12111,6 +12141,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(state.feed?.results_boot_partial&&!fullResultsError)loadCompleteResults();
       host.innerHTML=renderAdminRoute();wireAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='system')loadAdminDiagnostics();if(state.adminTab==='calibration')loadAdminCalibration();if(state.adminTab==='bracketreport')loadAdminBracketReport();return;}
     if(route==='bracket'){
+      if(!bracketPageAllowed()){host.innerHTML=lockedRouteHtml(routeMeta.bracket[1],firstBracketUnlockPlan());return;}
       window.BlinqBracket.open(host,
         ['daily','prime','value','ace','ace_winner','double_faults','sets','games'].flatMap(tab=>{
           const ent=dailyHubEntitlement(tab);
@@ -12122,9 +12153,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(route==='compare'){
       if(comparatorPlanAllowed()){host.innerHTML=renderComparatorRoute();wireComparator();}
       else{
-        const minPlan=firstComparatorUnlockPlan(),required=String(upgradePlanLabel(minPlan)||minPlan).replace(/^BlinQ\s+/i,'').toUpperCase();
         // Compact direct-link fallback; the nav icon exposes the Live-style hint.
-        host.innerHTML=`<button type="button" class="comparator-locked-inline" data-upgrade-plan="${escapeHtml(minPlan)}" data-upgrade-section="${escapeHtml(lcopy('Match Comparator','Porovnávač','Porovnávač'))}" aria-label="${escapeHtml(lcopy(`Comparator available from ${required}`,`Porovnávač dostupný od úrovne ${required}`,`Porovnávač dostupný od úrovně ${required}`))}"><span aria-hidden="true">🔒</span><span>${escapeHtml(lcopy(`Available from ${required}`,`Dostupné od úrovne ${required}`,`Dostupné od úrovně ${required}`))}</span></button>`;
+        host.innerHTML=lockedRouteHtml(lcopy('Match Comparator','Porovnávač','Porovnávač'),firstComparatorUnlockPlan());
       }
       return;
     }
