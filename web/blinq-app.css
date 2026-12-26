@@ -12128,6 +12128,8 @@ body#blinqPremium .admin-panel-switches{display:flex;gap:18px}
 @media(max-width:700px){body#blinqPremium .admin-panel-item{grid-template-columns:40px minmax(0,1fr) auto}body#blinqPremium .admin-panel-switches{grid-column:2/-1}}
 body#blinqPremium #dailyHub .tt-results-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 auto;padding:0 14px;color:#52efb6;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
 body#blinqPremium #dailyHub .tt-results-link{display:flex;width:max-content}
+/* On phones and tablets Results has its own icon in the header, so the link under the offer is hidden. */
+@media(max-width:900px){body#blinqPremium #dailyHub .tt-results-link{display:none}}
 /* On desktop the link sits in the card row, so tennis, TT and handball keep the same heights. */
 @media(min-width:901px){body#blinqPremium #dailyHub{position:relative}body#blinqPremium.blinq-tt #dailyHub .daily-tabs-row{padding-right:120px}body#blinqPremium #dailyHub .tt-results-link{position:absolute;top:7px;right:6px;margin:0}}
 /* The icon of the open page stays lit. */
