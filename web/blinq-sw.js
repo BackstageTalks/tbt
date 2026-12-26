@@ -50,3 +50,38 @@ self.addEventListener('notificationclick', event => {
     return clients.openWindow ? clients.openWindow(target) : undefined;
   })());
 });
+
+const offlineCopy = {
+  sk: ['Si offline', 'Skúsiť znova'],
+  cz: ['Jsi offline', 'Zkusit znovu'],
+  en: ['You’re offline', 'Try again'],
+  de: ['Du bist offline', 'Erneut versuchen'],
+  pl: ['Jesteś offline', 'Spróbuj ponownie'],
+  hu: ['Nincs internetkapcsolat', 'Újrapróbálkozás']
+};
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.mode !== 'navigate' || request.method !== 'GET' || request.destination !== 'document') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || /^\/api(?:\/|$)/.test(url.pathname)) return;
+
+  // Preserve HTTP errors and redirects. Only a transport failure needs a fallback.
+  event.respondWith(fetch(request).catch(() => {
+    const lang = url.searchParams.get('lang')?.toLowerCase();
+    const code = Object.hasOwn(offlineCopy, lang) ? lang : 'sk';
+    const [title, retry] = offlineCopy[code];
+    return new Response(`<!doctype html>
+<html lang="${code === 'cz' ? 'cs' : code}"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BlinQ · ${title}</title>
+<style>
+body{margin:0;display:grid;place-items:center;min-height:100vh;background:#031314;color:#eef8f4;font:16px system-ui;text-align:center}
+main{padding:2rem;border:1px solid #185440;border-radius:16px;background:#051e1b}
+strong{color:#5bf4b4}h1{font-size:1.5rem}
+button{padding:.8rem 1.4rem;background:#5bf4b4;color:#031314;border:0;border-radius:10px;font:inherit;cursor:pointer}
+</style>
+<main><strong>BlinQ</strong><h1>${title}</h1><button onclick="location.reload()">${retry}</button></main></html>`,
+      {status: 503, headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}});
+  }));
+});
