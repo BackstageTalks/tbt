@@ -4,9 +4,9 @@
   const marker = '[data-match-reminders]';
   const installed = new WeakSet();
   const copy = {
-    sk: ['Nová ponuka', 'Upozorniť raz pri novej ponuke', 'Upozorní len na novú potvrdenú ponuku. Zápasy ani tipy neukazuje na zamknutej obrazovke.', 'Zmenu sa nepodarilo uložiť.'],
-    cs: ['Nová nabídka', 'Upozornit jednou na novou nabídku', 'Upozorní jen na novou potvrzenou nabídku. Zápasy ani tipy na zamčené obrazovce neukazuje.', 'Změnu se nepodařilo uložit.'],
-    en: ['New offer', 'Notify once about a new offer', 'Only for a new confirmed offer. No match or pick details appear on the lock screen.', 'Could not save this setting.'],
+    sk: ['Nová ponuka', 'Upozorniť raz pri novej ponuke', 'Ranná ponuka a tipy pridané počas dňa.', 'Zmenu sa nepodarilo uložiť.'],
+    cs: ['Nová nabídka', 'Upozornit jednou na novou nabídku', 'Ranní nabídka a tipy přidané během dne.', 'Změnu se nepodařilo uložit.'],
+    en: ['New offer', 'Notify once about a new offer', 'The morning offer and picks added during the day.', 'Could not save this setting.'],
   };
   const make = (name, text) => {
     const node = document.createElement(name);
@@ -33,9 +33,11 @@
       const lang = String(document.documentElement.lang || 'en').slice(0, 2).toLowerCase();
       const t = copy[lang === 'cz' ? 'cs' : lang] || copy.en;
       const card = make('article'), description = make('div'), actions = make('div');
-      card.className = 'account-push-card';
+      card.className = 'account-push-card account-offer-card';
       card.setAttribute('aria-label', t[0]);
-      description.append(make('h2', t[0]), make('p', t[2]));
+      const sport = make('b', lang === 'en' ? 'Tennis' : 'Tenis');
+      sport.className = 'account-notify-sport';
+      description.append(sport, make('h2', t[0]), make('p', t[2]));
       actions.className = 'account-push-actions';
       const label = make('label'), toggle = make('input'), status = make('span');
       toggle.type = 'checkbox';

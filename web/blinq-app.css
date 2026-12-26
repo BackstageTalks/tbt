@@ -12128,6 +12128,8 @@ body#blinqPremium .admin-panel-switches{display:flex;gap:18px}
 @media(max-width:700px){body#blinqPremium .admin-panel-item{grid-template-columns:40px minmax(0,1fr) auto}body#blinqPremium .admin-panel-switches{grid-column:2/-1}}
 body#blinqPremium #dailyHub .tt-results-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:0 auto;padding:0 14px;color:#52efb6;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
 body#blinqPremium #dailyHub .tt-results-link{display:flex;width:max-content}
+/* On phones and tablets Results has its own icon in the header, so the link under the offer is hidden. */
+@media(max-width:900px){body#blinqPremium #dailyHub .tt-results-link{display:none}}
 /* On desktop the link sits in the card row, so tennis, TT and handball keep the same heights. */
 @media(min-width:901px){body#blinqPremium #dailyHub{position:relative}body#blinqPremium.blinq-tt #dailyHub .daily-tabs-row{padding-right:120px}body#blinqPremium #dailyHub .tt-results-link{position:absolute;top:7px;right:6px;margin:0}}
 /* The icon of the open page stays lit. */
@@ -12345,3 +12347,34 @@ body.blinq-level-preview{padding-bottom:84px}
 /* Above the phone's bottom navigation, whose height the preview measures. */
 #levelPreviewBar{bottom:calc(var(--preview-nav,0px) + 14px + env(safe-area-inset-bottom))}
 @media(max-width:480px){#levelPreviewBar{left:12px;right:12px;transform:none;justify-content:space-between}#levelPreviewBar label span{display:none}#levelPreviewBar button{font-size:14px}}
+/* On a wide screen the panel preview shows every icon at once. */
+@media(min-width:901px){body#blinqPremium .admin-panel-preview{grid-template-columns:minmax(0,620px) minmax(0,1fr)}}
+/* Profile: every notice is one row of a single card, tennis first. */
+body#blinqPremium .account-notify{display:grid;grid-column:1/-1;margin:12px 0;padding:16px 20px 6px;border:1px solid rgba(116,232,204,.18);border-radius:20px;background:linear-gradient(135deg,rgba(7,28,35,.94),rgba(8,18,30,.96))}
+body#blinqPremium .account-notify>header{order:0;padding-bottom:10px}
+body#blinqPremium .account-notify>header h2{margin:0;font-size:19px;color:#f2fffb}
+body#blinqPremium .account-notify>header p{margin:4px 0 0;font-size:13px;line-height:1.4;color:#91a9ad}
+body#blinqPremium .account-notify .account-push-card{order:3;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;margin:0!important;padding:11px 0;border:0;border-top:1px solid rgba(116,232,204,.12);border-radius:0;background:none;box-shadow:none}
+body#blinqPremium .account-notify .account-offer-card{order:1}
+body#blinqPremium .account-notify [data-match-reminders]{order:2}
+body#blinqPremium .account-notify-sport{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5fdcab}
+body#blinqPremium .account-notify .account-push-card h2{margin:2px 0;font-size:16px;line-height:1.25}
+body#blinqPremium .account-notify .account-push-card p{font-size:13px;line-height:1.4}
+body#blinqPremium .account-notify .account-push-card small{display:none}
+body#blinqPremium .account-notify .account-push-actions{display:flex;flex-flow:row wrap;align-items:center;justify-content:flex-end;gap:8px 12px;width:auto;min-width:0;max-width:320px}
+body#blinqPremium .account-notify .account-push-actions label{display:flex;align-items:center;min-height:44px;margin:0;gap:0;font-size:0;line-height:0}
+body#blinqPremium .account-notify .account-push-actions [role=switch]{appearance:none;position:relative;flex:none;width:44px;height:26px;margin:0;border:1px solid #42675d;border-radius:99px;background:#0b2a24;cursor:pointer;transition:background .15s}
+body#blinqPremium .account-notify .account-push-actions [role=switch]::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#9db8af;transition:transform .15s}
+body#blinqPremium .account-notify .account-push-actions [role=switch]:checked{border-color:#3ee39a;background:#1f9a68}
+body#blinqPremium .account-notify .account-push-actions [role=switch]:checked::after{transform:translateX(18px);background:#fff}
+body#blinqPremium .account-notify .account-push-actions [role=switch]:disabled{opacity:.45;cursor:default}
+body#blinqPremium .account-notify .account-push-actions [role=switch]:focus-visible{outline:2px solid #5ef0a7;outline-offset:2px}
+/* The switch stays at the right edge in every row. */
+body#blinqPremium .account-notify [data-match-reminders] label:first-child{order:3}
+body#blinqPremium .account-notify [data-reminder-lead]{width:104px!important;padding:0 10px!important;font-size:13px;line-height:1.2}
+body#blinqPremium .account-notify [data-reminder-test]{order:-1;min-width:0;min-height:44px;padding:0 4px;border:0;background:none;font-size:12px;color:#8fd9bd;text-decoration:underline;text-underline-offset:3px}
+body#blinqPremium .account-notify [data-reminder-test]:disabled{display:none}
+body#blinqPremium .account-notify .account-push-actions span{order:5;flex-basis:100%;max-width:none;font-size:12px;text-align:right}
+body#blinqPremium .account-notify .account-push-actions span:empty{display:none}
+@media(max-width:480px){body#blinqPremium .account-notify{padding:14px 14px 4px}body#blinqPremium .account-notify [data-match-reminders]{grid-template-columns:minmax(0,1fr)}body#blinqPremium .account-notify [data-match-reminders] .account-push-actions{max-width:none}}
+@media(prefers-reduced-motion:reduce){body#blinqPremium .account-notify [role=switch],body#blinqPremium .account-notify [role=switch]::after{transition:none}}
