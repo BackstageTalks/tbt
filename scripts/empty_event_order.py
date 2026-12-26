@@ -47,6 +47,7 @@ class EmptyEventOrder:
         self.deferred = 0
         self.deferred_asked = 0
         self.not_asked = 0
+        self.ordinary_scan_complete = False
         for match in stored:
             self._learn(match)
 
@@ -70,6 +71,7 @@ class EmptyEventOrder:
                 continue
             yield match
             self._learn(match)
+        self.ordinary_scan_complete = True
         found = False
         for index, match in enumerate(later):
             if index >= PROBE and not found:

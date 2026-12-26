@@ -1,0 +1,67 @@
+"""Exercise exact downloader queue-handover block without provider or storage calls."""
+import os, json, textwrap
+from pathlib import Path
+from collections import Counter
+from types import SimpleNamespace
+from contextlib import nullcontext
+from datetime import datetime, timezone
+from tbt.providers import quota_clock as qm
+from scripts.empty_event_order import EmptyEventOrder
+import sys
+
+# The downloader is executed as a script in production (scripts/ on sys.path).
+# The fixture executes the exact block and mocks the surrounding I/O.
+s=Path(__file__).resolve().parents[1].joinpath('scripts/download_tennis_history.py').read_text();a=s.index('            queue_done = False');b=s.index('                if backfill_due and task == "rescan":',a)
+source=textwrap.dedent(s[a:b])
+class RequestBudgetExceeded(Exception):pass
+class ItfEnrichmentCapReached(Exception):pass
+def val(before,after):
+ n=len(set(after)-set(before));return dict(new_statistic_values=n,new_quality_ready_rows=n)
+def row(i,marker=None,event='e',outcome='miss'):
+ return SimpleNamespace(match_id=str(i),stats={},outcome=outcome,tournament='Tour',tournament_id=event,round_name='1',tournament_level='challenger',tour='atp',scheduled_at=datetime.fromisoformat('2026-11-01T10:00:00+00:00'),provider_payload={'_tbt_statistics':marker} if marker else {})
+miss={'reason':'empty_whole_match_statistics','status':'unavailable'}
+witness=[row(-1,miss),row(-2,miss),row(-3,miss)]
+class Provider:
+ def __init__(self):self.request_count=0;self.request_limit=3000;self._shared_reservation=SimpleNamespace(last_budget={'global_remaining':4000})
+def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night=False,cap_error=False,checkpoint_error=False,remaining=4000,itf_denied=False):
+ instant=datetime.fromisoformat(utc)
+ class Clock(datetime):
+  @classmethod
+  def now(cls,tz=None):return instant
+ os.environ['BLINQ_API_AUTOFILL_STOP_AT_UTC']=qm.daytime_history_cutoff(instant).isoformat();os.environ['BLINQ_CDB_FILL_MORNING_CONFIRMED']='true' if confirmed else 'false'
+ provider=Provider();provider._shared_reservation.last_budget={'next_reset_utc':qm.next_provider_reset(instant).isoformat(),'global_limit':14500,'global_spent':14500-remaining,'global_remaining':remaining,'remaining':{'history':remaining}}
+ def enrich(m):
+  if m.outcome=='itfcap':raise ItfEnrichmentCapReached()
+  if cap_error:raise RequestBudgetExceeded()
+  provider.request_count+=1
+  if m.outcome=='gain':m.stats['a']=1;m.provider_payload['_tbt_statistics']={'status':'available'};return 'enriched'
+  if m.outcome=='conflict':m.provider_payload['_tbt_statistics']={'status':'conflict','reason':'provider_identity_mismatch'};return 'conflict'
+  if m.outcome=='malformed':m.provider_payload['_tbt_statistics']={'status':'unavailable','reason':'missing_unambiguous_all_period'};return 'unavailable'
+  m.provider_payload['_tbt_statistics']=miss;return 'unavailable'
+ def checkpoint(*a):
+  if checkpoint_error:raise RuntimeError('checkpoint failed')
+ order=EmptyEventOrder(rows,witness,instant)
+ g=dict(globals(),auto=True,report=Counter(),empty_events=order,paid_statistics=order,allocation=3000,remaining=remaining,backfill_due=explicit or night,phases={'night','day'} if explicit else {'night'},REQUEST_RESERVE=600,itf_denied=itf_denied,daytime_itf_probe=None,statistics_adaptive_queue=None,processed=0,provider=provider,enricher=SimpleNamespace(enrich=enrich),itf_budget=SimpleNamespace(for_candidate=lambda *a:nullcontext()),endpoint_calls=lambda *a:0,STATS='x',deferred_started=0,deferred_processed=0,deferred_paid_requests=0,RequestBudgetExceeded=RequestBudgetExceeded,ItfEnrichmentCapReached=ItfEnrichmentCapReached,_only_itf_denied=lambda *a:False,match_is_itf_like=lambda *a:False,historical_key=None,args=SimpleNamespace(targeted_statistics=True),value_change=None,statistics_value_change=val,expected_per_set={},expected_statistics={},statistics_value=Counter(),statistics_segments={},statistics_unavailable_reasons=Counter(),_record_targeted_statistics_outcome=lambda *a:None,statistics_changed_years=set(),pending_years=set(),changed=set(),checkpoint=checkpoint,hourly_phase=None,statistics_coverage_circuit=None,provider_history_phase=qm.history_window,datetime=Clock,timezone=timezone,block=[1],statistics_queue_checkpointed=False)
+ try:exec(source,g)
+ except (RequestBudgetExceeded,RuntimeError) as e:g['error']=type(e).__name__
+ return g
+
+def test_actual_handover_block(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]/'scripts'))
+    for key in ('BLINQ_API_AUTOFILL_STOP_AT_UTC','BLINQ_CDB_FILL_MORNING_CONFIRMED'):
+        monkeypatch.setenv(key, '')
+    def eq(a,b,label): assert a==b,(label,a,b)
+    g=run([row(i) for i in range(25)])
+    for a,b in [(g['provider'].request_count,20),(g['provider'].request_limit,620),(g['report']['eligible_queue_empty'],0),(g['report']['closeout_calendar_fallback'],1),(g['statistics_queue_termination'],'prior_empty_probe_limit'),(g['deferred_started'],20),(g['deferred_paid_requests'],20)]:eq(a,b,'bounded queue')
+    g=run([]);eq(g['provider'].request_limit,600,'true empty');eq(g['report']['eligible_queue_empty'],1,'true exhausted')
+    for outcome in ['gain','conflict','malformed']:
+     g=run([row(0,event='fresh',outcome=outcome)]+[row(i) for i in range(25)]);eq(g['report']['closeout_calendar_fallback'],0,outcome)
+    g=run([row(i) for i in range(25)],confirmed=False);eq(g['report']['closeout_calendar_fallback'],0,'morning')
+    g=run([row(i) for i in range(25)],utc='2026-12-25T20:29:00+00:00');eq(g['report']['closeout_calendar_fallback'],0,'early')
+    g=run([row(i) for i in range(25)],remaining=5,utc='2026-12-25T21:01:00+00:00');eq(g['provider'].request_limit,25,'remaining bound')
+    g=run([row(i) for i in range(25)],remaining=5);eq(g['report']['closeout_calendar_fallback'],0,'daytime reserve')
+    g=run([row(0,event='fresh',outcome='itfcap')]);eq(g['report']['closeout_calendar_fallback'],0,'ITF cap');eq(g['report']['eligible_queue_empty'],0,'ITF cap not exhausted')
+    g=run([row(0,event='fresh')],cap_error=True);eq(g.get('error'),'RequestBudgetExceeded','budget');eq(g['report']['closeout_calendar_fallback'],0,'budget no fallback')
+    g=run([row(0,event='fresh')],checkpoint_error=True);eq(g.get('error'),'RuntimeError','checkpoint');eq(g['report']['closeout_calendar_fallback'],0,'checkpoint no fallback')
+    for kw in [dict(explicit=True),dict(night=True,utc='2026-12-26T02:05:00+00:00')]:
+     g=run([row(i) for i in range(25)],**kw);eq(g['provider'].request_count,0,'manual/night preprobe');eq(g['provider'].request_limit,3000,'manual/night cap unchanged');eq(g['report']['closeout_calendar_fallback'],0,'manual/night unchanged')
