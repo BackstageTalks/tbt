@@ -96,6 +96,9 @@ def main():
                   s.ui.plans.goat={...s.ui.plans.goat,url};accessTest.refreshTopPlanCta();const b=document.querySelector('#topUpgradeButton');return [b.hidden,b.getAttribute('aria-label')];}'''
                 assert page.evaluate(top, ['lifetime', 'https://pay.example/d'])[0]
                 assert page.evaluate(top, ['active', ''])[0]
+                page.evaluate("accessTest.state.ui.plans.goat.enabled=false")
+                assert page.evaluate(top, ['active', 'https://pay.example/d'])[0]
+                page.evaluate("accessTest.state.ui.plans.goat.enabled=true")
                 assert page.evaluate(top, ['active', 'https://pay.example/d']) == [False, 'Predĺžiť']
                 page.evaluate("accessTest.showUpgradePrompt('goat','BlinQ Membership')")
                 cards = page.locator('#upgradeDialog .upgrade-tier-cta')

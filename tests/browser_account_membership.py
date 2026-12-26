@@ -9,7 +9,7 @@ def route_request(route):
         source = (WEB / "app.js").read_text(encoding="utf-8")
         assert source.count("  boot();") == 1
         route.fulfill(content_type="application/javascript", body=source.replace(
-            "  boot();", "  window.H={state,renderAccountModal,renderPlanCardsForAccount};\n  boot();"))
+            "  boot();", "  window.H={state,openAccountDialog,renderAccountModal,renderPlanCardsForAccount};\n  boot();"))
     else:
         static_route(route)
 
@@ -19,6 +19,7 @@ CARDS = """([account,view]) => {
   s.feed.account={email:'player@example.com',email_verified:true,...account};
   for(const id of ['rookie','pro','elite','legend','goat'])Object.assign(s.ui.plans[id],{url:'https://example.com/'+id,invite_only:false,enabled:true});
   host.innerHTML=view==='page'?H.renderPlanCardsForAccount():H.renderAccountModal();
+  host.querySelectorAll('[data-account-pane]').forEach(p=>{p.hidden=p.dataset.accountPane!=='plans';});
   const dialog=document.getElementById('accountDialog');if(!dialog.open)dialog.showModal();
   return Object.fromEntries([...host.querySelectorAll('.account-modal-plan,.membership-card')].map(card=>[
     [...card.classList].find(name=>/^plan-/.test(name)).slice(5),
@@ -53,6 +54,17 @@ def main():
                 assert not life["elite"]["href"] and "AKTUÁLNY" in life["elite"]["text"] and not life["pro"]["href"], life
                 ended = page.evaluate(CARDS, [{"plan": "elite", "status": "expired"}, view])
                 assert ended["pro"]["href"].endswith("/pro") and ended["elite"]["href"].endswith("/elite"), ended
+            # Four sections; the profile fits a phone without scrolling and holds password and sign-out.
+            page.evaluate("document.getElementById('accountDialog').close();H.state.feed.account.status='active';H.openAccountDialog()")
+            assert page.locator("#accountModalPassword").is_visible() and page.locator("#accountModalSignOut").is_visible()
+            size = page.evaluate("(d=>[d.scrollHeight-d.clientHeight,d.scrollWidth-d.clientWidth])(document.querySelector('#accountDialog'))")
+            assert size[1] <= 1 and (width < 390 or size[0] <= 1), (width, size)
+            tabs = page.locator("[data-account-tab]")
+            page.locator("#accountTab-profile").press("ArrowRight")
+            assert page.locator("#accountPane-plans").is_visible() and not page.locator("#accountPane-profile").is_visible()
+            assert page.locator("[data-account-pane]:visible").count() == 1 and tabs.count() >= 3
+            page.evaluate("H.openAccountDialog()")
+            assert page.locator("#accountPane-plans").is_visible(), "a repaint keeps the open section"
             page.close()
             print("PASS membership levels at", width)
         browser.close()

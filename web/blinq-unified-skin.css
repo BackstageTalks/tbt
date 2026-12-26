@@ -589,3 +589,89 @@ body#blinqPremium#blinqPremium .upgrade-free-return>button[data-free-return]{bor
 /* Highest level: one card with the extension. */
 body#blinqPremium .upgrade-plan-grid.is-single:not(#x){grid-template-columns:minmax(0,460px);justify-content:center}
 body#blinqPremium .upgrade-dialog-eyebrow{margin-bottom:7px}
+
+/* Profile window: a short summary and four sections instead of one long page. */
+body#blinqPremium#blinqPremium .account-dialog{width:min(860px,calc(100vw - 32px))!important;padding:22px 24px 24px!important}
+body#blinqPremium#blinqPremium #accountDialogContent{padding:0!important}
+body#blinqPremium .ap-title{margin:4px 56px 16px 0;font-size:23px;line-height:1.2;color:#f3faf7}
+body#blinqPremium .ap-summary{--tier:#3ee39a;display:flex;align-items:center;gap:16px;padding:14px 18px;border:1px solid rgba(116,232,204,.2);border-radius:18px;background:linear-gradient(120deg,rgba(16,70,54,.5),rgba(6,26,28,.72))}
+body#blinqPremium .ap-avatar{flex:none;display:grid;place-items:center;width:60px;height:60px;border-radius:50%;overflow:hidden;font-size:22px;font-weight:800;color:#f5c451;background:#07201b;border:1px solid rgba(116,232,204,.3)}
+body#blinqPremium .ap-avatar img{width:100%;height:100%;object-fit:cover}
+body#blinqPremium .ap-level{flex:1;min-width:0;display:grid;gap:3px}
+body#blinqPremium .ap-level strong{font-size:22px;line-height:1.15;color:#f3faf7}
+body#blinqPremium .ap-level span{display:flex;align-items:center;gap:7px;font-size:13px;color:#a5c2b8}
+body#blinqPremium .ap-level i{flex:none;width:8px;height:8px;border-radius:50%;background:#35dd92}
+body#blinqPremium .ap-term{flex:0 1 240px;min-width:0;display:grid;gap:4px}
+body#blinqPremium .ap-term small,body#blinqPremium .ap-term span{font-size:12px;color:#93b0a6}
+body#blinqPremium .ap-term strong{font-size:17px;line-height:1.25;color:#f3faf7}
+body#blinqPremium .ap-tabs{display:flex;gap:4px;margin:14px 0 0;padding:4px;border:1px solid rgba(116,232,204,.16);border-radius:14px;background:rgba(3,18,17,.7)}
+body#blinqPremium .ap-tabs button{flex:1 1 auto;min-width:0;min-height:44px;padding:0 10px;border:0;border-radius:10px;background:transparent;color:#a5c2b8;font:inherit;font-size:14px;font-weight:650;cursor:pointer}
+body#blinqPremium .ap-tabs button:hover{color:#fff}
+body#blinqPremium .ap-tabs button[aria-selected=true]{background:linear-gradient(135deg,rgba(49,190,128,.34),rgba(18,92,68,.5));color:#fff;box-shadow:inset 0 0 0 1px rgba(62,227,154,.4)}
+body#blinqPremium .ap-message:empty{display:none}
+body#blinqPremium .ap-message{margin:10px 4px 0;font-size:13px;color:#8ff0c8}
+body#blinqPremium .ap-pane{margin-top:14px}
+body#blinqPremium .ap-pane:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start}
+@media(min-width:760px){body#blinqPremium .ap-pane{min-height:400px}}
+body#blinqPremium .ap-card{margin:0;padding:14px 18px 6px;border:1px solid rgba(116,232,204,.18);border-radius:18px;background:linear-gradient(135deg,rgba(7,34,32,.9),rgba(5,20,22,.94))}
+body#blinqPremium .ap-card h3{margin:0 0 6px;font-size:16px;color:#f2fffb}
+body#blinqPremium .ap-row{display:flex;align-items:center;gap:14px;min-height:60px;padding:8px 0;border-top:1px solid rgba(116,232,204,.12)}
+body#blinqPremium .ap-row>div{flex:1;min-width:0;display:grid;gap:2px}
+body#blinqPremium .ap-row small{font-size:12.5px;line-height:1.4;color:#93b0a6}
+body#blinqPremium .ap-row strong{font-size:15px;color:#f3faf7;overflow-wrap:anywhere}
+body#blinqPremium .ap-nick label{display:flex;align-items:center;gap:7px;flex:1;font-size:14px;color:#d5e8e1}
+body#blinqPremium .ap-nick label svg{width:18px;height:18px}
+body#blinqPremium .ap-nick input{flex:1 1 190px;min-width:0;min-height:44px;padding:0 13px;border:1px solid rgba(116,232,204,.26);border-radius:11px;background:#041614;color:#fff;font:inherit;font-size:15px}
+body#blinqPremium .ap-nick .btn{flex:none;min-height:44px;border-radius:11px}
+body#blinqPremium .ap-button{flex:none;min-width:136px;min-height:44px;padding:0 16px;border:1px solid rgba(62,227,154,.4);border-radius:11px;background:rgba(49,190,128,.12);color:#c9f7e2;font:inherit;font-size:14px;font-weight:650;cursor:pointer}
+body#blinqPremium .ap-button:hover{background:rgba(49,190,128,.24);color:#fff}
+body#blinqPremium .ap-button.is-exit{border-color:rgba(255,138,128,.4);background:rgba(255,110,100,.09);color:#ffc2bb}
+body#blinqPremium .ap-button.is-exit:hover{background:rgba(255,110,100,.2);color:#fff}
+body#blinqPremium#blinqPremium .ap-pane .account-modal-plans{grid-template-columns:minmax(0,1fr)!important;gap:9px!important;margin:0!important}
+body#blinqPremium#blinqPremium .ap-pane .account-modal-plan{grid-template-columns:48px minmax(0,1fr) auto!important;grid-column:auto!important;width:100%!important;min-height:72px!important;padding:10px 14px!important;gap:14px!important}
+body#blinqPremium#blinqPremium .ap-pane .account-modal-plan .plan-card-avatar{width:46px!important;height:46px!important;min-width:0!important}
+body#blinqPremium .ap-pane :is(.account-notify,.account-panel-card):not(#x){margin:0!important}
+body#blinqPremium .ap-pane .account-panel-card>div>small{display:none}
+@media(max-width:560px){
+  body#blinqPremium#blinqPremium .account-dialog{width:calc(100vw - 12px)!important;padding:16px 12px 18px!important}
+  body#blinqPremium .ap-title{font-size:20px;margin-bottom:12px}
+  body#blinqPremium .ap-summary{flex-wrap:wrap;gap:12px;padding:12px 14px}
+  body#blinqPremium .ap-avatar{width:50px;height:50px}
+  body#blinqPremium .ap-term{flex:1 1 100%;grid-template-columns:auto 1fr;align-items:center;column-gap:10px}
+  body#blinqPremium .ap-term strong{font-size:15px;text-align:right}
+  body#blinqPremium .ap-term .account-term-bar{grid-column:1/-1}
+  body#blinqPremium .ap-term span{grid-column:1/-1}
+  body#blinqPremium .ap-tabs button{padding:0 4px;font-size:13px}
+  body#blinqPremium .ap-card{padding:12px 14px 6px}
+  body#blinqPremium .ap-nick{flex-wrap:wrap}
+  body#blinqPremium .ap-nick label{flex:1 1 100%}
+  body#blinqPremium .ap-nick .btn{padding:0 14px}
+  body#blinqPremium .ap-button{min-width:0}
+  body#blinqPremium#blinqPremium .ap-pane .account-modal-plan{grid-template-columns:44px minmax(0,1fr)!important}
+}
+
+/* Extension of the member's own level. */
+body#blinqPremium .extend-icon{flex:none;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+body#blinqPremium#blinqPremium .upgrade-tier-cta[data-extend]{display:flex!important;align-items:center!important;justify-content:center!important;gap:11px!important;min-height:52px!important;border:1px solid rgba(160,255,214,.7)!important;border-radius:14px!important;background:linear-gradient(120deg,#0f5a44,#17805d 55%,#25b47f)!important;color:#fff!important;box-shadow:0 8px 22px rgba(24,170,115,.26),inset 0 1px 0 rgba(255,255,255,.2)!important}
+body#blinqPremium#blinqPremium .upgrade-tier-cta[data-extend]:hover{filter:brightness(1.12)}
+body#blinqPremium .upgrade-tier-cta[data-extend] span{display:grid;gap:1px;text-align:left;min-width:0}
+body#blinqPremium .upgrade-tier-cta[data-extend] b{font-size:14px;line-height:1.2;font-weight:750;color:inherit}
+body#blinqPremium .upgrade-tier-cta[data-extend] small{font-size:11.5px;line-height:1.2;color:#c9f7e2}
+body#blinqPremium#blinqPremium .ap-pane .is-extend{gap:8px!important;border:1px solid rgba(160,255,214,.7)!important;background:linear-gradient(120deg,#0f5a44,#17805d 55%,#25b47f)!important;color:#fff!important}
+body#blinqPremium#blinqPremium .ap-nick .btn.btn-primary{border:0!important;background:linear-gradient(135deg,#3ee39a,#27bd80)!important;color:#04231a!important;font-weight:750;box-shadow:none!important}
+body#blinqPremium#blinqPremium#blinqPremium .ap-pane .account-modal-plan .account-plan-upgrade.is-extend{gap:8px!important;border:1px solid rgba(160,255,214,.7)!important;background:linear-gradient(120deg,#0f5a44,#17805d 55%,#25b47f)!important;color:#fff!important}
+body#blinqPremium .ap-pane .account-panel-card:not(#x):not([hidden]){display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:4px!important;padding:14px 18px!important}
+body#blinqPremium .ap-pane .account-panel-card h2{margin:0!important;font-size:17px!important}
+body#blinqPremium .ap-pane .account-panel-card :is(p,.account-panel-options):not(#x){max-width:none!important;width:auto!important;margin:4px 0 0!important}
+body#blinqPremium .ap-pane .account-panel-option{padding-top:4px!important;padding-bottom:4px!important}
+body#blinqPremium .ap-pane .account-notify [role=status]{flex:1 0 100%;text-align:right;line-height:1.35}
+body#blinqPremium .ap-pane .account-notify .account-push-actions{max-width:270px}
+body#blinqPremium .ap-pane .account-notify [role=status]:empty{display:none}
+@media(max-width:560px){
+  body#blinqPremium .ap-pane .account-notify :not([data-match-reminders])>.account-push-actions{max-width:150px}
+  body#blinqPremium .ap-pane .account-notify [data-match-reminders]>.account-push-actions{max-width:none}
+  body#blinqPremium .ap-pane .account-notify{padding:14px 14px 6px}
+  body#blinqPremium .ap-pane .account-panel-card:not(#x):not([hidden]){padding:12px 14px!important}
+  body#blinqPremium .ap-pane .is-unavailable-plan .account-modal-plan-copy span{display:none!important}
+}
+@media(max-width:345px){body#blinqPremium .ap-nick input{flex-basis:110px;padding:0 9px}body#blinqPremium .ap-row{gap:9px}body#blinqPremium .ap-button{padding:0 11px;font-size:13px}body#blinqPremium .ap-tabs{gap:1px;padding:3px}body#blinqPremium .ap-tabs button{padding:0 1px;font-size:12px}}
