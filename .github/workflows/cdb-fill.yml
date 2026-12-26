@@ -197,6 +197,7 @@ jobs:
         if: steps.plan.outputs.eligible == 'true' && !inputs.dry_run
         run: python -m pip install -r api/requirements-train.txt
       - name: Collect and verify under the canonical writer lock
+        id: collect
         if: steps.plan.outputs.eligible == 'true' && !inputs.dry_run
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
@@ -253,6 +254,7 @@ jobs:
           cmp "$root/statistics_readback.json" "$RUNNER_TEMP/proof/statistics_readback.json"
           cmp "$root/summary.json" "$RUNNER_TEMP/proof/summary.json"
           cmp "$root/download_report.json" "$RUNNER_TEMP/proof/download_report.json"
+          echo "verified=true" >> "$GITHUB_OUTPUT"
       - name: Release owned canonical writer lock
         if: always() && steps.plan.outputs.eligible == 'true' && !inputs.dry_run
         run: python scripts/cdb_global_writer_lock.py release --if-held
@@ -268,7 +270,7 @@ jobs:
         run: python scripts/api_usage_report.py
       - name: Check for a verified night calendar gain
         id: continue_plan
-        if: success() && steps.plan.outputs.eligible == 'true' && !inputs.night_followup_claim && !inputs.backfill_now && github.run_attempt == '1'
+        if: success() && steps.collect.outputs.verified == 'true' && steps.plan.outputs.eligible == 'true' && !inputs.night_followup_claim && !inputs.backfill_now && github.run_attempt == '1'
         env:
           CREATED: ${{ steps.plan.outputs.created }}
         run: |
