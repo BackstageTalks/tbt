@@ -55,6 +55,9 @@ def main():
                 ended = page.evaluate(CARDS, [{"plan": "elite", "status": "expired"}, view])
                 assert ended["pro"]["href"].endswith("/pro") and ended["elite"]["href"].endswith("/elite"), ended
             # Four sections; the profile fits a phone without scrolling and holds password and sign-out.
+            for status, text in (("trial", "Aktívny"), ("active", "Aktívny"), ("expired", "Bez aktívneho prístupu")):
+                page.evaluate(CARDS, [{"plan": "rookie", "status": status}, "dialog"])
+                assert page.locator(".ap-level span").inner_text().strip() == text, status
             page.evaluate("document.getElementById('accountDialog').close();H.state.feed.account.status='active';H.openAccountDialog()")
             assert page.locator("#accountModalPassword").is_visible() and page.locator("#accountModalSignOut").is_visible()
             size = page.evaluate("(d=>[d.scrollHeight-d.clientHeight,d.scrollWidth-d.clientWidth])(document.querySelector('#accountDialog'))")
