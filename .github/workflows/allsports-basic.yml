@@ -11,13 +11,7 @@ jobs:
     steps:
       - name: Read-only sample
         env:
-          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
           RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
-          RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}
-          RAPIDAPI_KEY_D: ${{ secrets.RAPIDAPI_KEY_D }}
-          RAPIDAPI_KEY_K: ${{ secrets.RAPIDAPI_KEY_K }}
-          RAPIDAPI_KEY_L: ${{ secrets.RAPIDAPI_KEY_L }}
-          RAPIDAPI_KEY_M: ${{ secrets.RAPIDAPI_KEY_M }}
         run: |
           python3 -u - <<'PY'
           """Exploratory BASIC audit. Run once per quota window. No original responses saved."""
@@ -36,66 +30,49 @@ jobs:
               return {str(x['id']):x for x in walk(data) if all(k in x for k in ('id','homeTeam','awayTeam','startTimestamp'))}
           def league(x):
               return (x.get('tournament') or {}).get('name','?')
-          def fetch(path):
+          key=os.getenv("RAPIDAPI_KEY_B")
+          if not key: raise SystemExit("Missing B")
+          count=0
+          def get(path):
               global count
-              for attempt in range(2):
-                  if count>=98: raise SystemExit('90 calls reached')
-                  count+=1
-                  time.sleep(0.35+attempt*2)
-                  req=http.Request('https://allsportsapi2.p.rapidapi.com/api/'+path,headers={'X-RapidAPI-Key':key})
-                  status=0
-                  data={}
-                  remaining=''
-                  try:
-                      with client.open(req,timeout=18) as r:
-                          status=r.status
-                          remaining=r.headers.get('x-ratelimit-requests-remaining','')
-                          if status==200: data=json.load(r)
-                  except err.HTTPError as e: status=e.code
-                  except (OSError,ValueError): status=0
-                  ev=events(data)
-                  fields=Counter(k for x in walk(data) for k,v in x.items() if v is not None)
-                  names=sorted({str(x['name']) for x in walk(data) if x.get('name') and any(k in x for k in ('home','away','choices'))})
-                  if path=="tennis/events/odds/26/12/2026" and count==1 and status not in (200,204):
-                            print("Probe",status)
-                            raise StopIteration
-                  print(json.dumps(dict(call=count,path=path,status=status,remaining=remaining,events=len(ev),
-                      leagues=Counter(map(league,ev.values())),fields={k:v for k,v in fields.items() if k in ("fractionalValue","initialFractionalValue","markets","choices","odds","statistics","statisticsItems","points","periods","winnerCode","timestamp","home","away","changeTimestamp","events","tournaments")},metrics_or_markets=names),ensure_ascii=False),flush=True)
-                  if status in (401,403,429) or remaining=='0': raise StopIteration
-                  if status in (200,204): return ev
-                  if status and status<500: return ev
-              return {}
-          if __name__=='__main__':
-              for name in ["RAPIDAPI_KEY","RAPIDAPI_KEY_B","RAPIDAPI_KEY_BT","RAPIDAPI_KEY_D","RAPIDAPI_KEY_K","RAPIDAPI_KEY_L","RAPIDAPI_KEY_M"]:
-                  key=os.getenv(name)
-                  if not key: continue
-                  print("Checking",name)
-                  count=0
-                  try:
-                      fetch("tennis/events/odds/26/12/2026")
-                      break
-                  except StopIteration: continue
-              else: raise SystemExit("No usable subscription")
-              count=1
-              today=dt.datetime.now(dt.timezone.utc).date()
-              sports=['tennis','table-tennis','badminton','darts']
-              for s in sports:
-                  seen=set()
-                  for days in (0,-1,1,7,30,170,365,1095,1826):
-                      d=today-dt.timedelta(days=days)
-                      ev=fetch(f'{s}/main-events/{d}/extended')
-                      if s in sports[:2] and days in (0,-1,1,365):
-                          fetch(f'{s}/events/odds/{d.day}/{d.month}/{d.year}')
-                      for i,x in sorted(ev.items(),key=lambda z:league(z[1]) in seen):
-                          if not i.isdecimal(): continue
-                          state=(x.get('status') or {}).get('type')
-                          if days<=0 and state=='notstarted' and x['startTimestamp']>time.time():
-                              fetch(f'{s}/event/{i}/odds')
-                          elif days>0 and state=='finished':
-                              fetch(f'{s}/event/{i}/statistics')
-                              if days in (1,170,365) and s!='table-tennis': fetch(f'{s}/event/{i}/point-by-point')
-                              if days in (1,365): fetch(f'{s}/event/{i}/odds')
-                          else: continue
-                          seen.add(league(x))
-                          break
+              if count>=96: raise SystemExit("cap")
+              count+=1
+              time.sleep(.31)
+              try:
+                  with client.open(http.Request("https://allsportsapi2.p.rapidapi.com/api/"+s+"/"+path,headers={"X-RapidAPI-Key":key}),timeout=16) as r:
+                      status=r.status
+                      rem=r.headers.get("x-ratelimit-requests-remaining","")
+                      x=json.load(r) if status==200 else {}
+              except err.HTTPError as e:
+                  print("HTTP",s,path,e.code)
+                  if e.code in (401,403,429): raise SystemExit(1)
+                  return {}
+              except (OSError,ValueError): return {}
+              ev=events(x)
+              names=list(dict.fromkeys(str(i['name']) for i in walk(x) if i.get('name') and ('home' in i or 'choices' in i or 'slug' in i)))[:24]
+              print("RESULT",json.dumps([count,s,path,status,rem,len(ev),Counter(map(league,ev.values())).most_common(10),list(x)[:6] if isinstance(x,dict) else [],names,len(x.get('odds',{})) if isinstance(x,dict) and isinstance(x.get('odds'),dict) else 0]))
+              if rem=="0": raise SystemExit("end")
+              return x
+          for s in ('tennis','table-tennis','badminton','darts'):
+              used=set()
+              cats=get('tournament/categories')
+              for day in ('19/12/2026','9/7/2026','9/7/2025','9/7/2023','9/7/2021','27/12/2026'):
+                  ids=[]
+                  if s in ('tennis','table-tennis'):
+                      odds=get('events/odds/'+day).get('odds',{})
+                      ids=[str(k) for k in odds if str(k).isdigit()]
+                  else:
+                      t=get('scheduled-tournaments/'+day+'/page/0')
+                      categories=[i['category'] for i in walk(t) if isinstance(i.get('category'),dict) and i['category'].get('id')]
+                      categories+=sorted([i for i in walk(cats) if i.get('id') and i.get('name')],key=lambda i:0 if i['name'] in ('PDC','BWF World Tour','BWF','International','BWF World Tour Men') else 1)
+                      for c in categories[:1]:
+                          if str(c['id']).isdigit(): ids=list(events(get('category/'+str(c['id'])+'/events/'+day)))
+                  if not ids: continue
+                  i=ids[len(ids)//2]
+                  base="event/"+i
+                  get(base)
+                  if day!='27/12/2026':
+                      get(base+'/statistics')
+                      if s!='table-tennis' and day in ('19/12/2026','9/7/2026'): get(base+'/point-by-point')
+                  if day in ('27/12/2026','9/7/2026'): get(base+'/odds')
           PY
