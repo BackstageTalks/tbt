@@ -28,9 +28,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Resolve private actual-start archive policy
+        id: clv_actual_start_policy
+        env:
+          CLV_ARCHIVE_SETTING: ${{ vars.BLINQ_ACTUAL_START_ARCHIVE_ENABLED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          enabled=false
+          if [[ "${GITHUB_REPOSITORY:-}" == BackstageTalks/tbt && "${GITHUB_REF:-}" == refs/heads/main ]]; then
+            # Bash comparisons are case-sensitive; invalid nonempty settings fail closed.
+            case "${CLV_ARCHIVE_SETTING:-}" in
+              ''|true) enabled=true ;;
+            esac
+          fi
+          printf 'enabled=%s\n' "$enabled" >> "$GITHUB_OUTPUT"
       - name: Reconcile upcoming match times and settled outcomes
         env:
-          BLINQ_ACTUAL_START_ARCHIVE_ENABLED: ${{ vars.BLINQ_ACTUAL_START_ARCHIVE_ENABLED }}
+          BLINQ_ACTUAL_START_ARCHIVE_ENABLED: ${{ steps.clv_actual_start_policy.outputs.enabled }}
           BLINQ_BASE_URL: ${{ vars.BLINQ_PUBLIC_BASE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
           BLINQ_LIVE_WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
         shell: bash
@@ -42,7 +57,7 @@ jobs:
           if [[ "${BLINQ_ACTUAL_START_ARCHIVE_ENABLED:-false}" == true && "${GITHUB_REF:-}" == refs/heads/main ]]; then
             archive_headers=(-H 'X-Blinq-Actual-Start-Archive: true')
           else
-            # Default-OFF preserves same-step cleanup on all exit paths.
+            # Disabled or unresolved policy preserves same-step cleanup on all exit paths.
             trap 'rm -f "$RUNNER_TEMP/match-status.json"' EXIT
           fi
           test -n "$BLINQ_LIVE_WORKER_TOKEN" || { echo 'Missing BLINQ_LIVE_WORKER_TOKEN GitHub secret'; exit 1; }
@@ -64,13 +79,13 @@ jobs:
           (( status == 0 )) || exit "$status"
           # A 503 with provider_errors now fails this job rather than reporting an empty PASS.
 
-      - name: Archive independently verified actual-start receipts (opt-in)
+      - name: Archive independently verified actual-start receipts
         # A degraded worker may persist and attest before returning 503.
-        if: always() && github.ref == 'refs/heads/main' && vars.BLINQ_ACTUAL_START_ARCHIVE_ENABLED == 'true'
+        if: always() && github.ref == 'refs/heads/main' && steps.clv_actual_start_policy.outputs.enabled == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
-          BLINQ_ACTUAL_START_ARCHIVE_ENABLED: ${{ vars.BLINQ_ACTUAL_START_ARCHIVE_ENABLED }}
+          BLINQ_ACTUAL_START_ARCHIVE_ENABLED: ${{ steps.clv_actual_start_policy.outputs.enabled }}
         shell: bash
         run: |
           set -euo pipefail

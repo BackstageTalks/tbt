@@ -1,0 +1,23 @@
+# Enable prospective private CLV evidence on the existing production clocks
+
+Resolve each existing repository variable exactly once before its consumer:
+unset/empty or lowercase `true` enables capture only in BackstageTalks/tbt on
+main; lowercase `false` is the kill switch, and every other nonempty value
+fails closed. Use the same resolved actual-start flag for the authenticated
+worker header, archive-step condition, and archive script environment. The
+issued-identity capture remains inside the existing morning prepared-publication
+readback gate, including the existing stale-deploy guard.
+
+No new provider requests, public artifacts, prediction/model/KPI/odds changes,
+CDB writes, or timing changes. Existing private-only writer, immutable
+create-only evidence, verification/readback, failure handling and protected
+response cleanup remain unchanged. No historical CLV result is implied:
+measurement still requires independent paired receipts, exact identity and
+valid closing quotes.
+
+Test evidence: 109 focused policy/consumer contract cases passed in a local
+read-only harness executing the exact candidate workflow shell (mocked
+publication command). The expanded HTTP private-log/cleanup regression,
+including degraded responses and simulated archive failure, runs in CI.
+Independent review and green CI are required before merge. Rollback: set
+both repository variables explicitly to `false` or revert this revision.
