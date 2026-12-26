@@ -128,7 +128,9 @@ def main():
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
             # Results: a subpage of the Results route in the same table.
-            page.locator('.tt-results-link').click()
+            link = page.locator('.tt-results-link')
+            assert link.is_visible() == (width > 900)      # phones open Results from the header
+            link.evaluate('n=>n.click()')
             page.wait_for_selector('[data-tt-result]')
             assert page.url.endswith('#resultstt') and page.locator('[data-results-sport].active').inner_text().strip() == 'TT'
             # Today is the betting day; the late night pick before 06:00 belongs to it.
