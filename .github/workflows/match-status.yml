@@ -39,8 +39,11 @@ jobs:
           umask 077
           rm -f "$RUNNER_TEMP/match-status.json"
           archive_headers=()
-          if [[ "$BLINQ_ACTUAL_START_ARCHIVE_ENABLED" == true && "$GITHUB_REF" == refs/heads/main ]]; then
+          if [[ "${BLINQ_ACTUAL_START_ARCHIVE_ENABLED:-false}" == true && "${GITHUB_REF:-}" == refs/heads/main ]]; then
             archive_headers=(-H 'X-Blinq-Actual-Start-Archive: true')
+          else
+            # Default-OFF preserves same-step cleanup on all exit paths.
+            trap 'rm -f "$RUNNER_TEMP/match-status.json"' EXIT
           fi
           test -n "$BLINQ_LIVE_WORKER_TOKEN" || { echo 'Missing BLINQ_LIVE_WORKER_TOKEN GitHub secret'; exit 1; }
           base="${BLINQ_BASE_URL%/}"

@@ -1509,7 +1509,7 @@ jobs:
           start_check=()
           if [[ "$MORNING_REFRESH" == true || "${MORNING_PARENT_RUN_ID:-}" != "" || ( "${TBT_MORNING_EARLY_PUBLICATION:-false}" == true && "$DEPLOY_CURRENT" == true ) ]]; then
             start_check+=(--check-offer-starts)
-            if [[ "$BLINQ_ISSUED_IDENTITY_ARCHIVE_ENABLED" == true && "$GITHUB_REF" == refs/heads/main ]]; then
+            if [[ "${BLINQ_ISSUED_IDENTITY_ARCHIVE_ENABLED:-false}" == true && "${GITHUB_REF:-}" == refs/heads/main ]]; then
               start_check+=(--archive-issued-identity)
             fi
           fi
