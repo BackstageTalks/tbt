@@ -12887,7 +12887,18 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return loadFeed(showLoading,{skipUnchanged:skipUnchanged&&prior===uiVisualSignature()});
   }
 
-  function showStatus(message){const n=$('statusBanner');n.textContent=message;n.hidden=!message;if(message)setTimeout(()=>{n.hidden=true},5000)}
+  // Notices carry no full stops: the last one goes, sentences inside are joined with a middle dot.
+  function statusText(message){return String(message||'').trim().replace(/([^.])\.$/,'$1').replace(/([^.])\. +(?=\p{Lu})/gu,'$1 · ');}
+  let statusTimer=0;
+  function showStatus(message){
+    const n=$('statusBanner'),text=statusText(message);
+    // The timer of an older notice must not hide the new one early.
+    clearTimeout(statusTimer);
+    n.querySelector('[data-status-text]').textContent=text;n.hidden=!text;
+    const close=n.querySelector('[data-status-close]');close.setAttribute('aria-label',lcopy('Close notice','Zavrieť oznámenie','Zavřít oznámení'));
+    close.onclick=()=>{clearTimeout(statusTimer);n.hidden=true;};
+    if(text)statusTimer=setTimeout(()=>{n.hidden=true;},5000);
+  }
 
   function setupEvents(){
     $('authDialog').addEventListener('cancel',e=>e.preventDefault()); $('authForm').addEventListener('submit',handleAuthSubmit); $('switchSignup').onclick=()=>auth(state.authMode==='login'?'signup':'login'); $('switchReset').onclick=()=>auth('reset');

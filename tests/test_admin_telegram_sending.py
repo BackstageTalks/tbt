@@ -165,7 +165,7 @@ def test_admin_telegram_sending_browser():
             assert page.evaluate("Object.keys(appTest.state.telegramSendingDraft).length") == 1
             pw.expect(save).to_be_enabled()
             save.click()
-            pw.expect(page.locator("#statusBanner")).to_have_text("Odosielanie bolo uložené a overené.")
+            pw.expect(page.locator("#statusBanner")).to_have_text("Odosielanie bolo uložené a overené")
             pw.expect(save).to_be_disabled()
             assert {k: remote["telegram_bot"][k] for k in (OFFER, RESULTS) if k in remote["telegram_bot"]} == expected
             assert remote["hero_banner"] == original["hero_banner"]

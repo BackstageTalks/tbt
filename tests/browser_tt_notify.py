@@ -39,7 +39,7 @@ def panel_route(route):
     """The shared fixture plus the one function the account response calls."""
     if urlparse(route.request.url).path != '/app.js':
         return route_request(route)
-    hook = '  window.countPanel={panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute,settledPublishedEntries,todayPublishedPickCount,selectedResultsMembership,memo:()=>resultsRouteMemo};\n  boot();'
+    hook = '  window.countPanel={showStatus,statusText,panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute,settledPublishedEntries,todayPublishedPickCount,selectedResultsMembership,memo:()=>resultsRouteMemo};\n  boot();'
     real = route.fulfill
 
     class Hooked:
@@ -379,6 +379,28 @@ def check_level_preview(browser, width):
     print('PASS level preview', width)
 
 
+def check_notice(page, width):
+    """A notice has no full stops, can be closed, and an older timer never hides a newer one."""
+    note = page.locator('#statusBanner')
+    page.evaluate("countPanel.showStatus('Uložené. Klikni Publikovať.')")
+    assert note.locator('[data-status-text]').inner_text() == 'Uložené · Klikni Publikovať'
+    assert page.evaluate("['Načítavam...','Platí od 26. 12. 2026.','Hotovo 1.5.','A.'].map(countPanel.statusText)") == ['Načítavam...', 'Platí od 26. 12. 2026', 'Hotovo 1.5', 'A']
+    page.evaluate("countPanel.showStatus('Admin koncept bol uložený iba v tomto prehliadači; živý web sa nezmenil.')")
+    box = note.bounding_box()
+    assert box['x'] >= 0 and box['x'] + box['width'] <= width, box
+    if os.getenv('BLINQ_SHOTS'):
+        page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/notice-{width}.png", clip=dict(x=0, y=0, width=width, height=300))
+    close = note.get_by_role('button', name='Zavrieť oznámenie')
+    size = close.bounding_box()
+    assert min(size['width'], size['height']) >= 44, size
+    close.click()
+    assert not note.is_visible()
+    page.evaluate("()=>{countPanel.showStatus('Prvé.');setTimeout(()=>countPanel.showStatus('Druhé.'),3500);}")
+    page.wait_for_timeout(6000)
+    assert note.is_visible() and note.inner_text().strip() == 'Druhé'
+    note.wait_for(state='hidden', timeout=4000)
+
+
 def check_teaser(browser, width):
     """Zobraziť + Zamknúť without access: every such icon has a real padlock, offers the upgrade and opens nothing."""
     page = browser.new_page(viewport=dict(width=width, height=900))
@@ -503,6 +525,7 @@ def main():
             toggle.uncheck()
             page.wait_for_function("window.tt===false")
             page.evaluate("document.querySelector('#accountDialog').close()")
+            check_notice(page, width)
             check_panel(page, width)
             assert page.evaluate('calls') == [['on', 'tt'], ['off', 'tt']]
             assert not errors, errors
