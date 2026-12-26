@@ -905,6 +905,23 @@ def _disambiguate_proven_distinct_collisions(records: list[MatchRecord]) -> list
     return resolved
 
 
+def _index_rows(index, key):
+    value = index.get(key)
+    return () if value is None else ((value,) if isinstance(value, int) else value)
+
+
+def _append_index(index, key, row):
+    # Most historical identities are unique. Preserve repetitions and order
+    # without allocating a list until the key is actually repeated.
+    value = index.get(key)
+    if value is None:
+        index[key] = row
+    elif isinstance(value, int):
+        index[key] = [value, row]
+    else:
+        value.append(row)
+
+
 def merge_matches(*groups: Iterable[MatchRecord]) -> list[MatchRecord]:
     records = []
     by_match, by_provider = {}, {}
@@ -912,9 +929,9 @@ def merge_matches(*groups: Iterable[MatchRecord]) -> list[MatchRecord]:
         for match in group:
             provider = _provider_event_id(match)
             canonical = _canonical_match_id(match)
-            indices = set(by_match.get(canonical, []))
+            indices = set(_index_rows(by_match, canonical))
             if provider:
-                indices.update(by_provider.get(provider, []))
+                indices.update(_index_rows(by_provider, provider))
             candidates = [i for i in indices if _merge_identity(records[i], match)]
             if len(candidates) == 1:
                 index = candidates[0]
@@ -922,24 +939,31 @@ def merge_matches(*groups: Iterable[MatchRecord]) -> list[MatchRecord]:
             else:
                 index = len(records)
                 records.append(match)
-            by_match.setdefault(canonical, []).append(index)
+            _append_index(by_match, canonical, index)
             if provider:
-                by_provider.setdefault(provider, []).append(index)
+                _append_index(by_provider, provider, index)
 
     del by_match, by_provider
-    buckets = {}
+    # A fallback signature contains the UTC date. Equal signatures cannot
+    # cross UTC years; retain original order inside each year and bucket.
+    by_year = {}
     for i, match in enumerate(records):
-        buckets.setdefault(_signature(match), []).append(i)
+        by_year.setdefault(match.scheduled_at.astimezone(timezone.utc).year, []).append(i)
     neighbors = {}
-    for indices in buckets.values():
-        for offset, i in enumerate(indices):
-            for j in indices[offset + 1:]:
-                if _merge_identity(records[i], records[j], fallback=True):
-                    neighbors.setdefault(i, []).append(j)
-                    neighbors.setdefault(j, []).append(i)
+    for year_indices in by_year.values():
+        buckets = {}
+        for i in year_indices:
+            buckets.setdefault(_signature(records[i]), []).append(i)
+        for indices in buckets.values():
+            for offset, i in enumerate(indices):
+                for j in indices[offset + 1:]:
+                    if _merge_identity(records[i], records[j], fallback=True):
+                        neighbors.setdefault(i, []).append(j)
+                        neighbors.setdefault(j, []).append(i)
+        del buckets
     # Only mutually unambiguous pairs qualify. A missing-ID record between two
     # conflicting provider events must not be assigned by input order.
-    del buckets
+    del by_year
     consumed, result = set(), []
     for i, match in enumerate(records):
         if i in consumed:
