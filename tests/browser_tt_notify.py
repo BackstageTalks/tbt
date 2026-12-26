@@ -100,6 +100,22 @@ def check_panel(page, width):
     assert own['hidden'] == ['bracket'], own
     page.evaluate(ACCOUNT, ['elite', 'active', own])
     assert shown() == expected, shown()
+    # The arrow onto a bar sends an icon straight to the end; the last one has nowhere to go.
+    first = expected[0]
+    panel.locator(f'[data-panel-id={first}][data-panel-move=end]').click()
+    synced()
+    expected = expected[1:] + [first]
+    assert shown() == expected, (shown(), expected)
+    assert panel.locator(f'[data-panel-id={first}][data-panel-move=end]').is_disabled()
+    assert panel.locator('[data-panel-move]').evaluate_all('n=>n.every(x=>{const r=x.getBoundingClientRect();return r.width>=40&&r.height>=44})')
+    # The name never runs under the arrows on a narrow phone.
+    if width < 760:
+        for narrow in (360, width):
+            page.set_viewport_size(dict(width=narrow, height=950))
+            assert panel.locator('[data-panel-option]').evaluate_all("""n=>n.every(x=>{const r=document.createRange();r.selectNodeContents(x.querySelector('label'));
+                return r.getBoundingClientRect().right<=x.querySelector('button').getBoundingClientRect().left;})"""), narrow
+            if os.getenv('BLINQ_SHOTS'):
+                panel.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/end-{narrow}.png")
     # Without a connection the choice still works here and says so.
     dialog(False)
     dialog(True)
@@ -246,6 +262,12 @@ def check_admin(browser, width):
     assert page.evaluate("countTest.state.ui.dashboard.mobile_panel") == {
         'elite': {'order': ['tennis', 'live', 'tt', 'upgrade', 'hb', 'info'] + REST, 'hidden': ['live'], 'locked': ['live']}}
     assert icons() == ['tennis', 'tt', 'upgrade', 'hb', 'info'] + REST, icons()
+    assert cell('elite', 'end', 'compare').is_disabled()
+    before = page.evaluate("structuredClone(countTest.state.ui.dashboard.mobile_panel)")
+    cell('elite', 'end', 'tt').click()
+    assert page.evaluate("countTest.state.ui.dashboard.mobile_panel.elite.order") == [x for x in before['elite']['order'] if x != 'tt'] + ['tt']
+    page.evaluate("was=>{countTest.state.ui.dashboard.mobile_panel=was;}", before)
+    level('elite')
     if os.getenv('BLINQ_SHOTS'):
         page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/admin-elite-{width}.png", full_page=True)
     level('rookie')

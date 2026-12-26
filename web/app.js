@@ -6563,7 +6563,7 @@
     const {order,hidden}=panelRule(selected),data=(kind,id)=>`data-admin-panel="${kind}" data-admin-panel-id="${id}" data-admin-panel-plan="${selected}"`;
     const rows=adminPanelIcons(selected).map(({id,status,warn,fixed:lock},i)=>{const label=escapeHtml(panelLabel(id));
       return `<li class="admin-panel-item${hidden.includes(id)?' is-off':''}" data-admin-panel-item="${id}"><span class="admin-panel-icon is-${id}" aria-hidden="true">${adminPanelSvg(id)}</span><div class="admin-panel-name"><strong>${label}</strong><small${warn?' class="is-warn"':''}>${escapeHtml(status)}</small></div>
-        <div class="admin-panel-move"><button type="button" ${data('left',id)} aria-label="${label}: posunúť vyššie" ${i?'':'disabled'}>↑</button><button type="button" ${data('right',id)} aria-label="${label}: posunúť nižšie" ${i<order.length-1?'':'disabled'}>↓</button></div>
+        <div class="admin-panel-move"><button type="button" ${data('left',id)} aria-label="${label}: posunúť vyššie" ${i?'':'disabled'}>↑</button><button type="button" ${data('right',id)} aria-label="${label}: posunúť nižšie" ${i<order.length-1?'':'disabled'}>↓</button><button type="button" ${data('end',id)} aria-label="${label}: posunúť na koniec" ${i<order.length-1?'':'disabled'}>${PANEL_END_ICON}</button></div>
         <div class="admin-panel-switches"><label class="admin-switch-compact"><input type="checkbox" ${data('show',id)} aria-label="${label}: zobraziť" ${hidden.includes(id)?'':'checked'}><span>Zobraziť</span></label>
         <label class="admin-switch-compact"><input type="checkbox" ${data('lock',id)} aria-label="${label}: zamknúť" ${lock?'checked':''}><span>Zamknúť</span></label></div></li>`;}).join('');
     return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL A POČÍTAČ</small><h2>Ikony podľa levelu</h2><p>Zoradené zhora nadol, v paneli zľava doprava. Platí na mobile aj na počítači; level, ktorý si ešte neupravil, má na počítači doterajšie poradie. Prístup je nadradený: zapínaš ho v Zobrazenie, Live v INFO & LIVE. Bez prístupu sa ikona neukáže; ak jej zapneš Zobraziť aj Zamknúť, ukáže sa so zámkom a ponúkne upgrade. Tvoje nastavenie je predvolené pre celý level. Nezamknutú ikonu si používateľ môže zmeniť, zamknutú má v profile sivú a nezmení ju. Zmeny sú live až po Publikovať.</p></div></div>
@@ -6578,7 +6578,8 @@
     if(kind==='left'||kind==='right'){
       const from=rule.order.indexOf(id),to=from+(kind==='left'?-1:1);if(to<0||to>=rule.order.length)return;
       [rule.order[from],rule.order[to]]=[rule.order[to],rule.order[from]];
-    }else{const key=kind==='show'?'hidden':'locked',add=kind==='show'?!node.checked:node.checked;rule[key]=[...rule[key].filter(x=>x!==id),...(add?[id]:[])];}
+    }else if(kind==='end')rule.order=[...rule.order.filter(x=>x!==id),id];
+    else{const key=kind==='show'?'hidden':'locked',add=kind==='show'?!node.checked:node.checked;rule[key]=[...rule[key].filter(x=>x!==id),...(add?[id]:[])];}
     all[plan]={order:rule.order,hidden:rule.hidden,locked:rule.locked};applyPanel();rerenderAdmin();showStatus(`Horný panel · ${adminTierLabel(plan)} pripravené. Klikni Publikovať.`);
     // The list was drawn again: stay on the same control, or on the opposite arrow at either end.
     const at=k=>document.querySelector(`[data-admin-panel="${k}"][data-admin-panel-id="${id}"]:not(:disabled)`);
@@ -11279,6 +11280,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(!panelWriteRecord(key,record))return false;
     applyPanel();panelSetSyncState(key,'pending');panelScheduleSync(key);return true;
   }
+  // Arrow onto a bar: send the icon straight to the end of the order.
+  const PANEL_END_ICON='<svg class="panel-end-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v12M6.5 10.5 12 16l5.5-5.5M6.5 20h11"/></svg>';
   function panelCard(){
     const pref=panelPreference(),rule=panelRule(),{locked}=rule,title=lcopy('Icons in the top panel','Ikony v hornom paneli','Ikony v horním panelu'),nodes=new Map(panelNodes()),closed=panelAbsent(rule);
     // An icon locked by Admin looks normal in the header; here its row is grey and cannot be changed.
@@ -11288,7 +11291,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     let canImport=false;try{const record=panelReadRecord();canImport=Boolean(panelAccountKey()&&(!record||record.revision===0&&record.reset&&!record.pending)&&Array.isArray(JSON.parse(ttStored(PANEL_KEY)||'null')));}catch{}
     return `<article class="account-push-card account-panel-card" data-panel-settings${available.length?'':' hidden'} aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('Choose and arrange the icons. The logo menu still lists every available feature.','Vyber a usporiadaj ikony. V menu pod logom zostáva všetko dostupné.','Vyber a uspořádej ikony. V menu pod logem zůstává vše dostupné.'))}</p><small>${escapeHtml(lcopy('Your account settings sync across devices when connected.','Nastavenia účtu sa po pripojení synchronizujú medzi zariadeniami.','Nastavení účtu se po připojení synchronizují mezi zařízeními.'))}</small></div><div class="account-panel-options">${available.map(id=>{
       const lock=locked.includes(id),i=free.indexOf(id),label=panelLabel(id),icon=nodes.get(id)?.querySelector('svg')?.outerHTML||'';
-      return `<div class="account-panel-option${lock?' is-fixed':''}" data-panel-option="${id}" draggable="${!lock}"${lock?` title="${escapeHtml(lcopy('Set for your level','Nastavené pre tvoj level','Nastaveno pro tvůj level'))}"`:''}><label>${icon}<input type="checkbox" data-panel-item="${id}" ${pref.hidden.includes(id)?'':'checked'}${lock?' disabled':''}> ${escapeHtml(label)}</label><button type="button" data-panel-move="-1" data-panel-id="${id}" aria-label="${escapeHtml(label)}: ${escapeHtml(lcopy('Move up','Posunúť hore','Posunout nahoru'))}" ${i>0?'':'disabled'}>↑</button><button type="button" data-panel-move="1" data-panel-id="${id}" aria-label="${escapeHtml(label)}: ${escapeHtml(lcopy('Move down','Posunúť dole','Posunout dolů'))}" ${!lock&&i<free.length-1?'':'disabled'}>↓</button></div>`;
+      return `<div class="account-panel-option${lock?' is-fixed':''}" data-panel-option="${id}" draggable="${!lock}"${lock?` title="${escapeHtml(lcopy('Set for your level','Nastavené pre tvoj level','Nastaveno pro tvůj level'))}"`:''}><label>${icon}<input type="checkbox" data-panel-item="${id}" ${pref.hidden.includes(id)?'':'checked'}${lock?' disabled':''}> ${escapeHtml(label)}</label><button type="button" data-panel-move="-1" data-panel-id="${id}" aria-label="${escapeHtml(label)}: ${escapeHtml(lcopy('Move up','Posunúť hore','Posunout nahoru'))}" ${i>0?'':'disabled'}>↑</button><button type="button" data-panel-move="1" data-panel-id="${id}" aria-label="${escapeHtml(label)}: ${escapeHtml(lcopy('Move down','Posunúť dole','Posunout dolů'))}" ${!lock&&i<free.length-1?'':'disabled'}>↓</button><button type="button" data-panel-move="end" data-panel-id="${id}" aria-label="${escapeHtml(label)}: ${escapeHtml(lcopy('Move to the end','Posunúť na koniec','Posunout na konec'))}" ${!lock&&i<free.length-1?'':'disabled'}>${PANEL_END_ICON}</button></div>`;
     }).join('')}${free.length?`<button type="button" data-panel-reset>${escapeHtml(lcopy('Restore defaults','Obnoviť predvolené nastavenia','Obnovit výchozí nastavení'))}</button>`:''}${canImport&&free.length?`<button type="button" data-panel-import>${escapeHtml(lcopy('Import previous device visibility','Prevziať pôvodné nastavenie zariadenia','Převzít původní nastavení zařízení'))}</button>`:''}<small role="status" data-panel-status>${escapeHtml(panelSyncMessage())}</small></div></article>`;
   }
   function wirePanelCard(card){
@@ -11316,7 +11319,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     });
     card.querySelectorAll('[data-panel-move]').forEach(btn=>btn.onclick=()=>{
       const id=btn.dataset.panelId,locked=panelRule().locked,visible=[...card.querySelectorAll('[data-panel-option]')].map(n=>n.dataset.panelOption).filter(x=>!locked.includes(x));
-      const target=visible[visible.indexOf(id)+Number(btn.dataset.panelMove)];if(target)move(id,target);
+      const step=btn.dataset.panelMove,target=step==='end'?visible.at(-1):visible[visible.indexOf(id)+Number(step)];if(target)move(id,target);
     });
     card.querySelectorAll('[data-panel-option]').forEach(row=>{
       row.ondragstart=event=>{if(panelRule().locked.includes(row.dataset.panelOption)){event.preventDefault();return;}dragged=row.dataset.panelOption;event.dataTransfer?.setData('text/plain',dragged);};
