@@ -31,6 +31,7 @@ from tbt.services.publication import (
 
 
 PREDICTION_ASSETS = {"feed.json", "ledger.json"}
+RELEASE_BUNDLE_MANIFEST = ReleaseStore.BUNDLE_MANIFEST
 
 
 def parity_probe_days(now: datetime) -> tuple[str, str]:
@@ -274,6 +275,9 @@ def verify_uploaded_offer_snapshot(repository, expected, *, ledger_sha256=None, 
             if not ledger_sha256 or digest != ledger_sha256:
                 raise RuntimeError("Private release ledger read-back mismatch for issued start check")
             remote_start_inputs["snapshot"] = remote
+            manifest_file = Path(directory) / RELEASE_BUNDLE_MANIFEST
+            if manifest_file.is_file():
+                remote_start_inputs["source_manifest_sha256"] = hashlib.sha256(manifest_file.read_bytes()).hexdigest()
         counts["status"] = "verified"
         return counts
 
@@ -305,9 +309,12 @@ def main(argv=None):
     )
     parser.add_argument("--check-offer-starts", action="store_true",
                         help="After durable confirmed read-back, check immutable offer start times.")
+    parser.add_argument("--archive-issued-identity", action="store_true", help="Opt-in private prospective issuance evidence, after verified readback.")
     args = parser.parse_args(argv)
     if args.check_offer_starts and (not args.sync_serving_authority or not args.require_prepared_evidence):
         parser.error("--check-offer-starts requires exact prepared/deployed authority read-back")
+    if args.archive_issued_identity and (not args.check_offer_starts or os.environ.get("GITHUB_REF") != "refs/heads/main"):
+        parser.error("--archive-issued-identity requires prepared main morning readback")
 
     effective_ui_config = None
     if args.ui_config_file:
@@ -450,6 +457,19 @@ def main(argv=None):
     if start_check_inputs is not None:
         from offer_start_check import emit_offer_start_check
         emit_offer_start_check(start_check_inputs['snapshot'], confirmed)
+    if (args.archive_issued_identity and market_new and start_check_inputs is not None
+            and snapshot_readback.get("status") == "verified" and authority_readback is not None):
+        try:
+            from issued_identity_sidecar import archive_confirmed_new
+            from actual_start_archive import verify_private_destination
+            from odds_snapshot import put_new, remote_sha
+            result = archive_confirmed_new(confirmed, confirmed_at=now,
+                source_manifest_sha256=start_check_inputs['source_manifest_sha256'],
+                ledger_readback=True, authority_readback=True, repository=args.data_repository,
+                check_private=verify_private_destination, put_new=put_new, remote_sha=remote_sha)
+            print('BLINQ_ISSUED_IDENTITY_ARCHIVE', json.dumps(result, sort_keys=True), flush=True)
+        except Exception:
+            print('BLINQ_ISSUED_IDENTITY_ARCHIVE', json.dumps({'status':'UNVERIFIED'}), flush=True)
     if args.sync_serving_authority:
         # Research diagnostics only: never block a confirmed issuance or change
         # a result. Reuse existing authenticated website result readback.

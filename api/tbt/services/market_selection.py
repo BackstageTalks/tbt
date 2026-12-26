@@ -2087,6 +2087,7 @@ def annotate_market_publication_candidates(
                 "odds_source": card.get("odds_source"),
                 "odds_bookmaker": card.get("odds_bookmaker"),
                 "odds_provider_event_id": card.get("odds_provider_event_id"),
+                **{k: deepcopy(card[k]) for k in ("odds_scheduled_at", "odds_market_id", "odds_bookmaker_count", "odds_price_basis") if card.get(k) is not None},
                 "betting_day": None,
                 "price_status": card.get("price_status") or "projection_only",
                 "projection": card.get("projection"),
