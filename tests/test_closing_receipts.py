@@ -36,7 +36,8 @@ def test_cutoffs(mins, lead, expected):
     q["captured_at"] = (START - timedelta(minutes=mins)).isoformat()
     obs = result(r, lead, q)
     assert obs["closing_quality"] == expected
-    assert (obs["clv_pct"] is None) == (expected == "missing")
+    assert (obs["scheduled_proxy_clv_pct"] is None) == (expected == "missing")
+    assert obs["clv_pct"] is None and obs["clock_basis"] == "scheduled_start_observation"
 
 
 @pytest.mark.parametrize("bad", [dict(event_id="other"), dict(selection_id="b"),

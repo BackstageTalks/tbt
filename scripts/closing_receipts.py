@@ -28,6 +28,11 @@ def price(value):
 def same_contract(r, x, q):
     if not price(q.get("odds")) or x.get("odds_price_basis") == "classical_median":
         return False
+    if q.get("provider") == "pulse_sk":
+        from pulse_sk_clv import contract, same_pulse_contract
+        from issued_replay_evidence import frozen_snapshot
+        proof = frozen_snapshot(r, x)
+        return bool(proof and same_pulse_contract(contract(r, x, proof), q))
     if q.get("provider") == "rapidapi":
         return (x["market"] == "match_winner" and q.get("market") == "h2h"
                 and x.get("provider_id") == q.get("provider_id") == 1
@@ -110,7 +115,7 @@ def plan(ledger, now):
     return batches
 
 
-def receipt(key, r, x, lead, quotes, now):
+def receipt(key, r, x, lead, quotes, now, *, actual_start_receipts=None):
     start = stamp(r["scheduled_at"])
     issued = stamp(x["issued_at"])
     opening = x.get("odds")
@@ -121,6 +126,14 @@ def receipt(key, r, x, lead, quotes, now):
     if price(opening) and r.get("event_id") and x.get("selection_id"):
         for q in quotes:
             at = stamp(q.get("captured_at"))
+            if q.get("provider") == "pulse_sk":
+                from pulse_sk_clv import verified_actual
+                from issued_replay_evidence import frozen_snapshot
+                proof = frozen_snapshot(r, x)
+                actual = verified_actual(r, x, proof, actual_start_receipts, now) if proof else None
+                completed = stamp(q.get("completed_at"))
+                if not actual or not at or not completed or not at <= completed < min(actual, cutoff) or completed > min(now, target):
+                    continue
             if (at and issued < at < cutoff and at <= min(now, target)
                     and stamp(q.get("scheduled_at")) == start and same_contract(r, x, q)):
                 candidates[at].add(q["odds"])
@@ -141,7 +154,7 @@ def receipt(key, r, x, lead, quotes, now):
                 scheduled_at=start.isoformat(), target_at=target.isoformat(), lead_minutes=lead,
                 observed_at=now.isoformat(), received_at=at.isoformat() if close else None,
                 closing_odds=close, closing_quality=quality,
-                clv_pct=100 * (opening / close - 1) if close else None)
+                clock_basis="scheduled_start_observation", scheduled_proxy_clv_pct=100 * (opening / close - 1) if close else None, clv_pct=None)
 
 
 def boards(first, last, cache):
@@ -202,11 +215,11 @@ def capture(due, lead, batch, cache):
             ids = {str(r.get("event_id")), str(x.get("odds_provider_event_id"))}
             quotes = [q for eid in ids for q in index.get(eid, [])]
             record["checkpoints"] = [receipt(key, r, x, minutes, quotes, now) for minutes in (10, 2)]
-    raw = gzip.compress(json.dumps(dict(schema=2, board_commit=sha, rows=rows),
+    raw = gzip.compress(json.dumps(dict(schema=3, board_commit=sha, rows=rows),
                                    allow_nan=False, separators=(",", ":")).encode(), mtime=0)
     if put_new(DATA_REPOSITORY, path, raw):
         print(json.dumps({"clv_rows": len(rows), "lead_minutes": lead,
-                          "observed": sum(r["clv_pct"] is not None for r in rows)}))
+                          "observed": sum(r["scheduled_proxy_clv_pct"] is not None for r in rows)}))
 
 
 def wait_for_offer():
@@ -250,3 +263,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

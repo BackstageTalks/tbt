@@ -1014,6 +1014,8 @@ def save_match_status_snapshot(payload: object) -> dict:
         except (ValueError, TypeError, OverflowError):
             pass
         start_observations[key] = clean_start
+    from .actual_start_receipts import clean_map as clean_actual_start_receipts
+    actual_start_receipts = clean_actual_start_receipts(data.get("actual_start_receipts"), datetime.now(timezone.utc))
     raw_coverage = data.get("start_observation_coverage")
     raw_coverage = raw_coverage if isinstance(raw_coverage, dict) else {}
     start_coverage = {}
@@ -1027,6 +1029,7 @@ def save_match_status_snapshot(payload: object) -> dict:
         "schema": 1,
         "updated_at": str(data.get("updated_at") or now)[:64],
         "statuses": statuses,
+        "actual_start_receipts": actual_start_receipts,
         "start_observations": start_observations,
         "start_observation_coverage": start_coverage,
         "schedule_updates": schedule_updates,
