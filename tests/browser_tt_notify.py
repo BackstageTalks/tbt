@@ -1,5 +1,6 @@
 """TT notices: settings switch, header icon, badge and return to off. No live credentials or sends."""
 import os
+from urllib.parse import urlparse
 from browser_daily_hub_visible_count_2019 import SCENARIO, route_request, ORIGIN, browser_path, sync_playwright
 
 MOCK = """() => {document.querySelectorAll('dialog[open]').forEach(d=>d.close());
@@ -22,64 +23,169 @@ MOCK = """() => {document.querySelectorAll('dialog[open]').forEach(d=>d.close())
 
 
 ACCOUNT = """([plan,status,own])=>{const s=countTest.state;Object.assign(s.feed.account,{plan,status});
-  own===null?localStorage.removeItem('blinq.panel.hidden'):localStorage.setItem('blinq.panel.hidden',JSON.stringify(own));
+  Object.keys(localStorage).filter(k=>k.startsWith('blinq.panel')).forEach(k=>localStorage.removeItem(k));
+  s.feed.account.id='u-'+(window.panelUser=(window.panelUser||0)+1);
+  window.saved={version:1,revision:own?1:0,reset:!own,order:own?own.order:[],hidden:own?own.hidden:[]};
+  BlinqAuth.updateNavigationPreferences=async p=>{if(window.offline)throw new Error('offline');
+    window.saved={version:1,revision:p.expected_revision+1,reset:p.reset,order:p.order,hidden:p.hidden};
+    return {id:s.feed.account.id,navigation_preferences:saved};};
+  s.feed.account.navigation_preferences=saved;countPanel.panelHydrateAccount(s.feed.account);
   document.querySelector('#insightShortcut').hidden=false;document.querySelector('#insightBell').hidden=false;countTest.refreshTopPlanCta();}"""
-ICONS = dict(live='#insightShortcut', upgrade='#topUpgradeButton', tt='#ttNotifyButton', info='#insightBell')
+PHONE = ['tennis', 'live', 'upgrade', 'tt', 'info', 'results', 'bracket', 'compare']
+DESKTOP = ['tennis', 'tt', 'results', 'bracket', 'compare', 'live', 'upgrade', 'info']
 
 
-def check_panel(page, width, tt_icon):
-    """Phone icons: level default, order, lock and the user's own choice. Desktop always shows all."""
+def panel_route(route):
+    """The shared fixture plus the one function the account response calls."""
+    if urlparse(route.request.url).path != '/app.js':
+        return route_request(route)
+    hook = '  window.countPanel={panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute};\n  boot();'
+    real = route.fulfill
+
+    class Hooked:
+        request = route.request
+
+        @staticmethod
+        def fulfill(**kw):
+            body = kw['body'].replace('  boot();', hook)
+            assert hook in body
+            real(**{**kw, 'body': body})
+    route_request(Hooked)
+
+
+def check_panel(page, width):
+    """One icon strip: Admin's level default and lock, then the member's own icons and order kept with the account."""
     panel = page.locator('#accountDialog [data-panel-settings]')
-    phone = width < 760
+    nodes = dict(tennis='[data-route=predictions]', results='[data-route=results]', bracket='[data-route=bracket]',
+                 compare='[data-route=compare]', live='#insightShortcut', upgrade='#topUpgradeButton', tt='#ttNavLink',
+                 hb='#hbNavLink', info='#insightBell', projects='#bqm-projects')
 
     def shown():
-        found = [(page.locator(css).bounding_box()['x'], name) for name, css in ICONS.items() if page.locator(css).is_visible()]
-        return [name for _, name in sorted(found)]
+        return page.evaluate("""nodes=>{const rail=document.querySelector('#headerIconRail');
+          return Object.entries(nodes).map(([id,css])=>[id,rail.querySelector(css)]).filter(([,n])=>n&&n.getClientRects().length)
+            .sort((a,b)=>a[1].getBoundingClientRect().x-b[1].getBoundingClientRect().x).map(([id])=>id)}""", nodes)
 
     def dialog(is_open):
         page.evaluate("open=>open?document.querySelector('#profileAccountLink').click():document.querySelector('#accountDialog').close()", is_open)
 
-    page.evaluate("""()=>{countTest.state.ui.dashboard.mobile_panel={
-      elite:{order:['info','tt','upgrade','live'],hidden:['live','upgrade'],locked:['live','tt']},
-      rookie:{order:['live','upgrade','tt','info'],hidden:['upgrade','info'],locked:[]}};}""")
+    def fixed_rows(expected):
+        """Exactly these rows are grey: no checkbox, arrow or dragging works; every other row stays editable."""
+        rows = panel.locator('[data-panel-option]').evaluate_all("""n=>n.map(x=>[x.dataset.panelOption,x.classList.contains('is-fixed'),
+          [...x.querySelectorAll('input,button')].every(b=>b.disabled),x.querySelector('input').disabled,x.draggable])""")
+        assert sorted(r[0] for r in rows if r[1]) == sorted(expected), rows
+        assert all(r[2] and not r[4] if r[1] else not r[3] and r[4] for r in rows), rows
+
+    def synced():
+        page.wait_for_function("document.querySelector('#accountDialog [data-panel-status]').textContent==='Uložené a synchronizované'")
+
+    page.evaluate("()=>{const d=countTest.state.ui.dashboard;delete d.mobile_panel;d.comparator={...d.comparator,plans:{...d.comparator?.plans,elite:true}};}")
     page.evaluate(ACCOUNT, ['elite', 'active', None])
-    if not phone:
-        page.evaluate(ACCOUNT, ['elite', 'active', ['tt', 'live', 'upgrade', 'info']])
-        assert tt_icon.is_visible() and shown() == ['live', 'upgrade', 'info'], shown()  # TT sits in the navigation
-        for admin in (False, True):
-            page.evaluate("on=>document.body.classList.toggle('blinq-admin',on)", admin)
-            dialog(True)
-            assert not panel.is_visible()
-            dialog(False)
-        page.evaluate("document.body.classList.remove('blinq-admin')")
-        return
-    assert shown() == ['info', 'tt'], shown()
+    assert shown() == (PHONE if width < 760 else DESKTOP), shown()
+    # The member hides one icon and moves another; both reach the account and survive on another device.
     dialog(True)
-    assert panel.locator('[data-panel-item]').evaluate_all("n=>n.map(x=>[x.dataset.panelItem,x.checked,x.disabled])") == [
-        ['info', True, False], ['tt', True, True], ['upgrade', False, False], ['live', False, True]]
+    rows = panel.locator('[data-panel-option]').evaluate_all("n=>n.map(x=>x.dataset.panelOption)")
+    assert rows == shown(), rows
     if os.getenv('BLINQ_SHOTS'):
         panel.scroll_into_view_if_needed()
         page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/panel-{width}.png")
-    panel.locator('[data-panel-item=upgrade]').check()
+    panel.locator('[data-panel-item=bracket]').uncheck()
+    synced()
+    panel.locator('[data-panel-id=info][data-panel-move="-1"]').click()
+    synced()
+    expected = [x for x in rows if x != 'bracket']
+    at = expected.index('info')
+    expected[at - 1], expected[at] = expected[at], expected[at - 1]
+    assert shown() == expected, (shown(), expected)
+    own = page.evaluate('({order:saved.order,hidden:saved.hidden})')
+    assert own['hidden'] == ['bracket'], own
+    page.evaluate(ACCOUNT, ['elite', 'active', own])
+    assert shown() == expected, shown()
+    # Without a connection the choice still works here and says so.
     dialog(False)
-    assert shown() == ['info', 'tt', 'upgrade'], shown()  # everything on is the user's own choice, the lock still holds
-    assert page.evaluate("localStorage.getItem('blinq.panel.hidden')") == '[]'
-    page.evaluate(ACCOUNT, ['elite', 'active', ['tt', 'info']])
-    assert shown() == ['tt', 'upgrade'], shown()
+    dialog(True)
+    page.evaluate('window.offline=true')
+    panel.locator('[data-panel-item=results]').uncheck()
+    page.wait_for_function("document.querySelector('#accountDialog [data-panel-status]').textContent.includes('synchronizácia zlyhala')")
+    assert 'results' not in shown()
+    page.evaluate('window.offline=false')
+    panel.locator('[data-panel-reset]').click()
+    synced()
+    assert shown() == rows and page.evaluate('saved.reset'), shown()
+    dialog(False)
     page.locator('.header-top .brand').click()
     menu = page.locator('dialog[open]').inner_text()
     assert 'Stolný tenis' in menu and 'Výsledky' in menu and 'Porovnávač' in menu, menu
     page.keyboard.press('Escape')
-    # Upgrade stays on Bronze and expired accounts whatever Admin or the device says.
+    # Admin's default and lock still hold, also against an older own choice.
+    page.evaluate("""()=>{countTest.state.ui.dashboard.mobile_panel={
+      elite:{order:['info','tt','upgrade','live'],hidden:['live','upgrade'],locked:['live','tt']}};}""")
+    page.evaluate(ACCOUNT, ['elite', 'active', None])
+    assert 'live' not in shown() and 'upgrade' not in shown() and shown()[:3] == ['tennis', 'info', 'tt'], shown()  # phone and desktop
+    dialog(True)
+    # A locked icon looks normal in the header; its row in the profile is grey, without a padlock.
+    fixed_rows(['live', 'tt'])
+    assert panel.locator('[data-panel-item=tt]').is_checked() and not panel.locator('[data-panel-item=live]').is_checked() and '🔒' not in panel.inner_text()
+    assert page.locator('#ttNavLink .comparator-access-lock').is_hidden()
+    dialog(False)
+    page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['tt', 'info'])])
+    assert 'tt' in shown() and 'info' not in shown() and 'live' not in shown(), shown()
+    for status in ('trial', 'expired'):
+        page.evaluate(ACCOUNT, ['elite', status, None])
+        assert 'tt' not in shown() and 'hb' not in shown(), (status, shown())
+    # Zobrazenie comes first: without access there is no icon and no setting for it; access gives both back,
+    # with the member's own choice untouched.
+    page.evaluate("()=>{delete countTest.state.ui.dashboard.mobile_panel}")
+    page.evaluate(ACCOUNT, ['elite', 'active', dict(order=[], hidden=['info'])])
+    tt = "on=>{const d=countTest.state.ui.dashboard;d.tt_hub={...d.tt_hub,access:{...d.tt_hub?.access,elite:on}};countTest.refreshTopPlanCta();}"
+    page.evaluate(tt, False)
+    assert 'tt' not in shown() and 'info' not in shown(), shown()
+    dialog(True)
+    assert panel.locator('[data-panel-item=tt]').count() == 0 and panel.locator('[data-panel-item=info]').count() == 1
+    dialog(False)
+    # Shown and locked by Admin: the icon returns with its padlock and offers the upgrade; its row is grey.
+    lock = "([hidden,locked])=>{countTest.state.ui.dashboard.mobile_panel={elite:{order:['live','upgrade','tt','hb','info'],hidden,locked}};countTest.refreshTopPlanCta();}"
+    page.evaluate(lock, [['tt'], ['tt']])
+    assert 'tt' not in shown(), shown()
+    page.evaluate(lock, [[], ['tt']])
+    assert 'tt' in shown(), shown()
+    page.evaluate("countPanel.paintTTLock()")
+    page.wait_for_function("document.querySelector('#ttNavLink').classList.contains('is-tt-locked')")
+    assert page.locator('#ttNavLink .comparator-access-lock').is_visible()
+    url = page.url
+    page.locator('#ttNavLink').click()
+    assert page.locator('#accessHint').is_visible(), page.locator('#accessHint').inner_text()
+    assert page.url == url
+    page.evaluate("document.querySelector('#accessHint').hidden=true")
+    # Every icon locked: all rows stay grey and there is nothing to restore.
+    dialog(True)
+    fixed_rows(['tt'])
+    dialog(False)
+    page.evaluate(lock.replace("['live','upgrade','tt','hb','info']", "['tennis','live','upgrade','tt','hb','info','projects','results','bracket','compare']"),
+                  [[], ['tennis', 'live', 'upgrade', 'tt', 'hb', 'info', 'projects', 'results', 'bracket', 'compare']])
+    dialog(True)
+    fixed_rows(panel.locator('[data-panel-item]').evaluate_all('n=>n.map(x=>x.dataset.panelItem)'))
+    assert panel.is_visible() and panel.locator('[data-panel-reset]').count() == 0
+    dialog(False)
+    page.evaluate("()=>{delete countTest.state.ui.dashboard.mobile_panel}")
+    page.evaluate(tt, True)
+    page.evaluate("countPanel.paintTTLock()")
+    assert 'tt' in shown() and 'info' not in shown(), shown()
+    # Until Admin sets the level, Upgrade stays on Bronze and expired accounts whatever the member chose earlier.
     for plan, status in (('rookie', 'active'), ('rookie', 'trial'), ('elite', 'expired')):
-        for own in (None, ['upgrade']):
-            page.evaluate(ACCOUNT, [plan, status, own])
-            assert 'upgrade' in shown(), (plan, status, own)
+        page.evaluate(ACCOUNT, [plan, status, dict(order=[], hidden=['upgrade'])])
+        assert 'upgrade' in shown(), (plan, status)
         dialog(True)
-        assert panel.locator('[data-panel-item=upgrade]').count() == 0
+        fixed_rows(['upgrade'])
+        if os.getenv('BLINQ_SHOTS') and status == 'active':
+            panel.scroll_into_view_if_needed()
+            panel.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/panel-bronze-{width}.png")
         dialog(False)
-    page.evaluate(ACCOUNT, ['pro', 'active', ['upgrade']])
-    assert shown() == ['live', 'tt', 'info'], shown()
+    page.evaluate(ACCOUNT, ['pro', 'active', dict(order=[], hidden=['upgrade'])])
+    assert 'upgrade' not in shown(), shown()
+
+
+ALL = ['tennis', 'live', 'upgrade', 'tt', 'hb', 'info', 'projects', 'results', 'bracket', 'compare']
+REST = ALL[-4:]
 
 
 def check_admin(browser, width):
@@ -92,38 +198,62 @@ def check_admin(browser, width):
       delete s.ui.dashboard.mobile_panel;s.route='admin';s.adminTab='panel';document.body.classList.add('blinq-admin');
       const host=document.querySelector('#routePanel');host.hidden=false;host.innerHTML=h.renderAdminRoute();h.wireAdmin();}""")
     rows = page.locator('[data-admin-panel-row]')
-    icons = lambda: page.locator('[data-admin-panel-icon]').evaluate_all("n=>n.map(x=>x.dataset.adminPanelIcon+(x.querySelector('.admin-panel-padlock')?'*':''))")
+    icons = lambda: page.locator('[data-admin-panel-icon]').evaluate_all("n=>n.map(x=>x.dataset.adminPanelIcon)")
 
     def level(plan):
         page.locator(f'[data-admin-plan-chip={plan}]').click()
         assert rows.evaluate_all("n=>n.map(x=>x.dataset.adminPanelRow)") == [plan]
 
-    # The preview follows the access rules of the real header; * is an icon with a padlock.
+    # The preview follows the access rules of the real header.
     page.evaluate("""()=>{const u=countTest.state.ui;u.notifications={enabled:true,live_min_level:'legend'};
       u.dashboard.tt_hub={...u.dashboard.tt_hub,access:{rookie:false}};u.dashboard.handball_hub={...u.dashboard.handball_hub,enabled:false};}""")
-    for plan, expected in dict(expired=['upgrade', 'tt*'], rookie=['live*', 'upgrade', 'tt*', 'info'], pro=['live*', 'upgrade', 'tt', 'info'],
+    for plan, expected in dict(expired=['upgrade'], rookie=['upgrade', 'info'], pro=['upgrade', 'tt', 'info'],
                                legend=['live', 'upgrade', 'tt', 'info'], goat=['live', 'tt', 'info']).items():
         level(plan)
-        assert icons() == expected, (plan, icons())
+        # Every level lists all ten icons; the ones after the quick icons follow the access rules too.
+        assert page.locator('[data-admin-panel-item]').evaluate_all("n=>n.map(x=>x.dataset.adminPanelItem)") == ALL, plan
+        assert icons()[0] == 'tennis' and [x for x in icons()[1:] if x not in REST] == expected, (plan, icons())
     page.evaluate("countTest.state.ui.dashboard.handball_hub.enabled=true")
     cell = lambda plan, kind, icon: page.locator(f'[data-admin-panel={kind}][data-admin-panel-id={icon}][data-admin-panel-plan={plan}]')
     for plan in ('expired', 'rookie'):
         level(plan)
         for kind in ('show', 'lock'):
-            assert cell(plan, kind, 'upgrade').is_disabled() and cell(plan, kind, 'upgrade').is_checked()
+            assert cell(plan, kind, 'upgrade').is_enabled() and cell(plan, kind, 'upgrade').is_checked()
+        assert page.locator('[data-admin-panel-item] input:disabled').count() == 0
     level('elite')
-    assert icons() == ['live*', 'upgrade', 'tt', 'hb', 'info'], icons()
-    cell('elite', 'show', 'live').uncheck()
+    assert icons()[1:5] == ['upgrade', 'tt', 'hb', 'info'], icons()
+    # Access is set in Zobrazenie (Live in INFO & LIVE) and always wins; the row says where.
+    note = lambda icon: page.locator(f'[data-admin-panel-item={icon}] small').inner_text()
+    assert note('live') .startswith('Nezobrazí sa: bez prístupu, zapni v INFO & LIVE') and note('tt') == 'Prístup zapnutý v Zobrazenie', (note('live'), note('tt'))
+    for on in (False, True):
+        page.evaluate("on=>{const d=countTest.state.ui.dashboard;d.comparator={...d.comparator,plans:{...d.comparator?.plans,elite:on}};}", on)
+        level('elite')
+        assert ('compare' in icons()) == on and note('compare') == ('Prístup zapnutý v Zobrazenie' if on else 'Nezobrazí sa: bez prístupu, zapni v Zobrazenie. Zobraziť + Zamknúť ju ukáže so zámkom'), (on, icons())
     cell('elite', 'lock', 'live').check()
+    assert icons()[:2] == ['tennis', 'live'] and page.locator('[data-admin-panel-icon=live] .admin-panel-padlock').is_visible() and note('live').startswith('So zámkom, ponúka upgrade')
+    cell('elite', 'show', 'live').uncheck()
+    # Results hidden for the level stay hidden in the header, so the preview shows no padlock either.
+    page.evaluate("()=>{const x=countTest.state.ui.elements.SIDEBAR_RESULTS.access;window.was=x.elite;x.elite='hidden';}")
+    cell('elite', 'lock', 'results').check()
+    assert 'results' not in icons() and note('results') == 'Nezobrazí sa: Výsledky sú pre level skryté', note('results')
+    page.evaluate("()=>{countTest.state.ui.elements.SIDEBAR_RESULTS.access.elite=window.was;}")
+    cell('elite', 'lock', 'results').uncheck()
     cell('elite', 'left', 'tt').click()
-    assert cell('elite', 'right', 'info').is_disabled()
+    assert page.evaluate("document.activeElement.dataset.adminPanel+document.activeElement.dataset.adminPanelId") == 'lefttt'
+    for box in page.locator('[data-admin-panel-item] .admin-panel-move button').evaluate_all('n=>n.map(x=>{const r=x.getBoundingClientRect();return [r.width,r.height]})'):
+        assert min(box) >= 44, box
+    assert cell('elite', 'left', 'tennis').is_disabled() and cell('elite', 'right', 'compare').is_disabled()
     assert page.evaluate("countTest.state.ui.dashboard.mobile_panel") == {
-        'elite': {'order': ['live', 'tt', 'upgrade', 'hb', 'info'], 'hidden': ['live'], 'locked': ['live']}}
-    assert icons() == ['tt', 'upgrade', 'hb', 'info'], icons()
+        'elite': {'order': ['tennis', 'live', 'tt', 'upgrade', 'hb', 'info'] + REST, 'hidden': ['live'], 'locked': ['live']}}
+    assert icons() == ['tennis', 'tt', 'upgrade', 'hb', 'info'] + REST, icons()
     if os.getenv('BLINQ_SHOTS'):
         page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/admin-elite-{width}.png", full_page=True)
     level('rookie')
     cell('rookie', 'show', 'info').uncheck()
+    # Nothing is fixed for Admin: Upgrade on Bronze can be hidden and unlocked, and back.
+    cell('rookie', 'show', 'upgrade').uncheck()
+    cell('rookie', 'lock', 'upgrade').uncheck()
+    assert 'upgrade' not in icons() and page.evaluate("(({hidden,locked})=>[hidden,locked])(countTest.state.ui.dashboard.mobile_panel.rookie)") == [['upgrade', 'info'], []]
     from tbt.services.admin_storage import validate_mobile_panel
     validate_mobile_panel(page.evaluate("countTest.state.ui.dashboard.mobile_panel"))
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
@@ -133,23 +263,91 @@ def check_admin(browser, width):
     print('PASS admin', width)
 
 
+def check_teaser(browser, width):
+    """Zobraziť + Zamknúť without access: every such icon has a real padlock, offers the upgrade and opens nothing."""
+    page = browser.new_page(viewport=dict(width=width, height=900))
+    page.route("**/*", panel_route)
+    page.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
+    page.evaluate(MOCK)
+    page.evaluate(SCENARIO, 'rookie')
+    nodes = dict(live='#insightShortcut', tt='#ttNavLink', hb='#hbNavLink', results='.reference-navigation [data-route=results]',
+                 compare='.reference-navigation [data-route=compare]')
+    page.evaluate("""([order,locked])=>{const u=countTest.state.ui,d=u.dashboard;u.notifications={enabled:true,live_min_level:'legend'};
+      d.tt_hub={...d.tt_hub,access:{rookie:false}};d.handball_hub={...d.handball_hub,enabled:true,access:{rookie:false}};
+      d.comparator={...d.comparator,plans:{rookie:false,pro:true}};u.elements.SIDEBAR_RESULTS.access.rookie='locked';
+      const rule={order,hidden:[],locked};d.mobile_panel={rookie:rule,expired:rule};
+      window.repaint=()=>{const p=countPanel;p.renderInsightBell();p.paintHB();p.paintTTLock();p.setRoute('predictions');countTest.refreshTopPlanCta();};}""",
+                  [ALL, ['upgrade', *nodes]])
+
+    def teaser(icon, css, level):
+        node = page.locator(css)
+        assert node.is_visible(), (width, icon)
+        node.evaluate("n=>n.scrollIntoView({block:'nearest',inline:'center',behavior:'instant'})")
+        page.wait_for_timeout(60)
+        size = node.evaluate("n=>[...n.querySelectorAll('.comparator-access-lock,.live-access-lock')].map(x=>x.getBoundingClientRect()).map(r=>[r.width,r.height])")
+        assert len(size) == 1 and min(size[0]) >= 11, (width, icon, size)
+        page.evaluate("document.querySelector('#accessHint').hidden=true")
+        url = page.url
+        x, y, hit = node.evaluate("""n=>{const r=n.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,at=document.elementFromPoint(x,y);
+          return [x,y,Boolean(at)&&n.contains(at)]}""")
+        assert hit, (width, icon, 'covered or clipped')
+        page.mouse.click(x, y)
+        hint = page.locator('#accessHint')
+        assert hint.is_visible() and page.url == url, (width, icon, page.url)
+        assert level in hint.inner_text().upper() and level in page.locator('#accessHintUpgrade').inner_text().upper(), (width, icon, hint.inner_text())
+        assert node.get_attribute('data-upgrade-plan') and level in (node.get_attribute('aria-label') + ' ' + hint.inner_text()).upper()
+
+    page.evaluate(ACCOUNT, ['rookie', 'active', None])
+    page.evaluate("()=>{delete countTest.state.feed.entitlements;repaint();}")
+    for icon, css in nodes.items():
+        teaser(icon, css, 'PLATINUM' if icon == 'live' else 'SILVER')
+    if os.getenv('BLINQ_SHOTS'):
+        page.evaluate("document.querySelector('#accessHint').hidden=true")
+        page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/teaser-{width}.png", clip=dict(x=0, y=0, width=width, height=72))
+    # The published setting allows Results but the server does not yet: that is no reason to offer an upgrade.
+    page.evaluate("()=>{countTest.state.ui.elements.SIDEBAR_RESULTS.access.rookie='active';countTest.state.feed.entitlements={results:false};repaint();}")
+    assert not page.locator(nodes['results']).is_visible()
+    # Results hidden for the level stay hidden whatever the server flag says, in the strip and in the member's card.
+    for flag in (False, True):
+        for locked in (['results'], []):
+            page.evaluate("""([results,locked])=>{const s=countTest.state;s.ui.elements.SIDEBAR_RESULTS.access.rookie='hidden';s.feed.entitlements={results};
+              s.ui.dashboard.mobile_panel.rookie={...s.ui.dashboard.mobile_panel.rookie,locked:['upgrade',...locked]};repaint();}""", [flag, locked])
+            assert not page.locator(nodes['results']).is_visible(), (width, flag, locked)
+            page.evaluate("document.querySelector('#profileAccountLink').click()")
+            assert page.locator('#accountDialog [data-panel-item=results]').count() == 0, (width, flag, locked)
+            page.evaluate("document.querySelector('#accountDialog').close()")
+    page.evaluate("()=>{const s=countTest.state;delete s.feed.entitlements;s.ui.dashboard.mobile_panel.rookie=s.ui.dashboard.mobile_panel.expired;}")
+    # Expired and trial accounts get the upgrade even where Bronze has access; the endpoints serve them nothing.
+    page.evaluate("()=>{const d=countTest.state.ui.dashboard;d.tt_hub.access={};d.handball_hub.access={};}")
+    for status in ('expired', 'trial'):
+        page.evaluate(ACCOUNT, ['rookie', status, None])
+        page.evaluate("repaint()")
+        teaser('tt ' + status, nodes['tt'], 'BRONZE')
+        teaser('hb ' + status, nodes['hb'], 'BRONZE')
+    page.evaluate(ACCOUNT, ['rookie', 'active', None])
+    page.evaluate("repaint()")
+    assert page.locator(nodes['tt']).is_visible() and page.locator('#ttNavLink .comparator-access-lock').is_hidden()
+    page.close()
+    print('PASS teaser', width)
+
+
 def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, executable_path=browser_path())
         for width in (390, 1440):
             page = browser.new_page(viewport=dict(width=width, height=950))
-            page.route("**/*", route_request)
+            page.route("**/*", panel_route)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
             page.evaluate(MOCK)
             page.evaluate(SCENARIO, 'elite')
             page.evaluate("countTest.state.feed.account.email='test@example.com'")
-            icon = page.locator('#ttNotifyButton' if width < 760 else '#ttNavLink')
+            icon = page.locator('#ttNavLink')
             badge = icon.locator('[data-tt-count]')
             assert icon.is_visible() and not badge.is_visible()
             if width > 760:
-                order = page.evaluate("[...document.querySelector('.reference-navigation').children].map(n=>n.id||n.dataset.route)")
+                order = page.evaluate("[...document.querySelectorAll('.reference-navigation>.nav-icon-link')].map(n=>n.id||n.dataset.route)")
                 assert order[:4] == ['predictions', 'ttNavLink', 'hbNavLink', 'results'], order
             page.evaluate("document.querySelector('#profileAccountLink').click()")
             assert page.locator('#accountDialogTitle').inner_text() == 'Profil a nastavenia'
@@ -169,6 +367,7 @@ def main():
             page.wait_for_function("[...document.querySelectorAll('[data-tt-count]')].every(b=>b.textContent==='3'&&!b.hidden)")
             assert icon.is_visible()
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+            icon.scroll_into_view_if_needed()
             box = icon.bounding_box()
             assert box['x'] >= 0 and box['x'] + box['width'] <= width
             if folder:
@@ -178,7 +377,7 @@ def main():
             assert page.url.endswith('#tt')
             assert not badge.is_visible()
             if width > 760:
-                assert page.evaluate("[...document.querySelectorAll('.reference-navigation .active')].map(n=>n.id)") == ['ttNavLink']
+                assert page.evaluate("[...document.querySelectorAll('.reference-navigation>.nav-icon-link.active')].map(n=>n.id)") == ['ttNavLink']
                 page.locator('.reference-navigation [data-route=predictions]').click()
                 assert page.evaluate("[...document.querySelectorAll('.reference-navigation .active')].map(n=>n.dataset.route)") == ['predictions']
             page.evaluate("document.querySelector('#profileAccountLink').click()")
@@ -186,12 +385,15 @@ def main():
             toggle.uncheck()
             page.wait_for_function("window.tt===false")
             page.evaluate("document.querySelector('#accountDialog').close()")
-            check_panel(page, width, icon)
+            check_panel(page, width)
             assert page.evaluate('calls') == [['on', 'tt'], ['off', 'tt']]
             assert not errors, errors
             page.close()
             print('PASS', width)
             check_admin(browser, width)
+        check_admin(browser, 320)
+        for width in (320, 390, 1440):
+            check_teaser(browser, width)
 
 
 if __name__ == '__main__':

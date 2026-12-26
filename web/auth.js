@@ -174,6 +174,9 @@
         const error = new Error(errorMessage(data, response.status));
         error.status = response.status;
         error.code = typeof data?.error === 'object' ? data.error.message : data?.error;
+        if(url==='/api/v1/auth/profile'&&response.status===409&&error.code==='navigation_preference_conflict'){
+          error.navigationConflict={account_id:data.account_id,navigation_preferences:data.navigation_preferences};
+        }
         throw error;
       }
       return data;
@@ -380,6 +383,7 @@
 
   // One-shot hand-over of the request started during sign-in, settled or not.
   let signInFeed = null;
+  let feedJoined = false;
   async function signInFirebase(email, password, signInEpoch) {
     const data = await json(firebaseEndpoint('signInWithPassword'), {
       method: 'POST',
@@ -568,6 +572,23 @@
     return updateFirebase(fields);
   }
 
+  async function updateNavigationPreferences(preferences) {
+    // Capture the session before restore: a click from the old UI must not
+    // accidentally save into a newly signed-in account after an await.
+    const expectedEpoch=epoch();
+    const s=await restore();
+    const token=s?.access_token;
+    const current=()=>Boolean(token)&&epoch()===expectedEpoch&&session()?.access_token===token;
+    const stale=()=>Object.assign(new Error('Session changed during profile request.'),{code:'PROFILE_SESSION_CHANGED'});
+    if(!current())throw stale();
+    try{
+      const data=await json('/api/v1/auth/profile',{method:'PUT',headers:{'X-Blinq-Access-Token':token},
+        body:JSON.stringify({navigation_preferences:preferences})});
+      if(!current())throw stale();
+      return data;
+    }catch(error){if(!current())throw stale();throw error;}
+  }
+
   async function forceRefreshFirebaseSession() {
     const s = session();
     if (!s?.refresh_token) return s;
@@ -606,6 +627,7 @@
     signInFeed = null;
     if (early?.epoch === sessionEpoch && early.token === accessToken) return early.promise;
     if (pendingFeed && pendingFeed.epoch === sessionEpoch && pendingFeed.token === accessToken) {
+      feedJoined = true;
       return pendingFeed.promise;
     }
     if (pendingFeed) invalidatePendingFeed();
@@ -1087,7 +1109,7 @@
 
   window.BlinqAuth = {
     ttBoard, ttResults, handballBoard, handballResults,
-    init, ensureReady, status, restore, signIn, signUp, resendVerification, reset, update, reactivateFree, signOut, feed, feedDiagnostics, resultsPage, matchIntelligence, tournamentBrackets, adminTournamentBrackets,
+    init, ensureReady, status, restore, signIn, signUp, resendVerification, reset, update, updateNavigationPreferences, reactivateFree, signOut, feed, feedDiagnostics, resultsPage, matchIntelligence, tournamentBrackets, adminTournamentBrackets,
     projectGroups, joinProjectGroup, leaveProjectGroup, insights, liveRadar, adminLiveRadar, adminLiveResults, adminDeleteLiveResult, adminHistoryRetention, adminCleanupHistory, markInsightRead,
     adminProjectGroups, adminCreateProjectGroup, adminUpdateProjectGroup, adminDeleteProjectGroup, adminAddProjectMember, adminRemoveProjectMember, adminSetProjectMemberPayment,
     adminInsights, adminCreateInsight, adminUpdateInsight, adminDeleteInsight, adminInfoResults, adminSettleInfoResult, adminDeleteInfoResult, adminInfoResultRetention, adminDeleteAllInfoResults,
@@ -1098,4 +1120,21 @@
     bannerEvent, adminSaveUiConfig, adminUiSnapshots, adminUiSnapshot, pushConfig, pushPreferences, pushSubscribe, pushUnsubscribe, pushReminderTest, adminUploadMedia, adminUploadInsightMedia, insightMedia, clear,
     sessionStorageKeys, sessionEpochKey,
   };
+
+  // A returning member: refresh the session, check the service and request the feed now. This file runs before the
+  // stylesheets and app.js. The app joins the running request, or takes over one that finished before it asked.
+  if (typeof document !== 'undefined' && document.readyState === 'loading' && session()) {
+    init().catch(() => {});
+    restore().then(start => {
+      if (!start?.access_token) return;
+      // The finished request belongs to the session that asked for it, never to whoever is signed in when it ends.
+      const asked = {epoch: epoch(), token: start.access_token}, promise = feed();
+      return promise.then(() => {
+        if (feedJoined || signInFeed || epoch() !== asked.epoch || session()?.access_token !== asked.token) return;
+        const ready = signInFeed = {...asked, promise};
+        // Only the start may use it; a later refresh must read new data.
+        setTimeout(() => { if (signInFeed === ready) signInFeed = null; }, 15000);
+      });
+    }).catch(() => {});
+  }
 })();

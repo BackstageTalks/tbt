@@ -257,7 +257,14 @@ def test_current_section_access_inventory_and_public_header_are_clean():
         assert removed not in nav
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    assert '<nav class="reference-navigation"' in html
+    # The same public navigation component is now a scrollable rail.
+    # Check its exact element/class semantics rather than attribute order.
+    import re
+    nav_element = re.search(r'<nav\b[^>]*\bid="headerIconRail"[^>]*>', html)
+    assert nav_element is not None
+    classes = re.search(r'\bclass="([^"]+)"', nav_element.group(0))
+    assert classes and {"reference-navigation", "header-actions"} <= set(classes.group(1).split())
+    assert html.count('id="headerIconRail"') == 1
     assert 'data-route="predictions"' in html and 'data-route="results"' in html
     assert 'id="adminNavigationWrap"' not in html
     assert "btts" not in nav

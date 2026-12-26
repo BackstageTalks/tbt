@@ -1,0 +1,45 @@
+name: BlinQ CDB night verified follow-up
+run-name: BlinQ CDB night verified follow-up (${{ inputs.dry_run && 'check only' || 'apply' }})
+on:
+  workflow_dispatch:
+    inputs:
+      parent_run_id:
+        description: Optional exact natural 03:05 CDB parent run; leave blank for unique automatic resolution
+        type: string
+        default: ''
+      dry_run:
+        description: Check only, without private claim or child workflow dispatch
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: cdb-fill-night-followup
+  cancel-in-progress: false
+
+jobs:
+  continuation:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYTHONPATH: api:scripts
+      PYTHONUNBUFFERED: "1"
+      NIGHT_PUBLIC_GH_TOKEN: ${{ github.token }}
+      NIGHT_PRIVATE_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      BLINQ_SHARED_API_BUDGET_URL: ${{ vars.BLINQ_API_BUDGET_RESERVE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net/api/v1/internal/api-budget/reserve' }}
+      BLINQ_SHARED_API_BUDGET_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
+      NIGHT_PARENT_RUN_ID: ${{ inputs.parent_run_id }}
+      NIGHT_DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11'
+      - name: Verify the unique completed parent and dispatch at most one bounded child
+        run: python scripts/cdb_night_followup.py wrapper

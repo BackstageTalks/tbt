@@ -149,7 +149,13 @@ def main():
                 report = page.evaluate("""() => {
                   const rect=sel=>{const e=typeof sel==='string'?document.querySelector(sel):sel;if(!e)return null;const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
                   const visible=sel=>{const e=document.querySelector(sel);return e&&!e.hidden&&getComputedStyle(e).display!=='none';};
-                  const actions=['#topUpgradeButton','#insightShortcut','#insightBell','#profileShell'].filter(visible).map(sel=>({sel,r:rect(sel)}));
+                  const rail=document.querySelector('#headerIconRail'),railRect=rect(rail);
+                  const actions=[...rail.querySelectorAll(':scope > :is(a.nav-icon-link,button.nav-action-icon,#bqm-projects)')]
+                    .filter(n=>n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden')
+                    .map(n=>({sel:n.id||n.getAttribute('data-route'),r:rect(n)}));
+                  const fixedProfile=rect('#profileShell'),fixedButton=rect('#profileButton');
+                  const railClip={left:railRect.left+rail.clientLeft,top:railRect.top+rail.clientTop,
+                    right:railRect.left+rail.clientLeft+rail.clientWidth,bottom:railRect.top+rail.clientTop+rail.clientHeight};
                   const footer=rect('.site-footer-minimal'),last=rect('#dailyHubBody tr:last-child'),nav=rect('#mobileTabs'),hint=rect('#accessHint');
                   const status=rect('#footerSystemStatus'),langs=rect('#footerLanguages');
                   const locked=document.querySelector('#mobileTabs a[data-route="results"]');
@@ -158,7 +164,8 @@ def main():
                     viewport:{width:innerWidth,height:innerHeight},
                     docOverflow:document.documentElement.scrollWidth-innerWidth,
                     header:rect('.reference-topbar'),brand:rect('.reference-topbar .brand'),
-                    actions,projects:rect('#projectGroupBar'),projectChips:[...document.querySelectorAll('#projectGroupBar .project-group-chip')].map(rect),hero:rect('#dashboardHero'),last,footer,nav,hint,status,langs,
+                    actions,rail:railRect,railClip,railOverflow:getComputedStyle(rail).overflowX,
+                    fixedProfile,fixedButton,projects:rect('#projectGroupBar'),projectChips:[...document.querySelectorAll('#projectGroupBar .project-group-chip')].map(rect),hero:rect('#dashboardHero'),last,footer,nav,hint,status,langs,
                     navVisible:visible('#mobileTabs'),
                     scheduleCells:[...document.querySelectorAll('#dailyHubBody .hub-time')].map(cell=>({
                       cell:rect(cell),clock:rect(cell.querySelector('.hub-time-stack strong')),
@@ -206,18 +213,46 @@ def main():
                         assert schedule[part]["left"] >= schedule["cell"]["left"] - 1, (label, schedule)
                         assert schedule[part]["right"] <= schedule["cell"]["right"] + 1, (label, schedule)
                 assert report["brand"]["right"] <= width + 1, (label, report)
-                assert report["projects"]["left"] >= -1 and report["projects"]["right"] <= width + 1, (label, report)
-                if width > 900:
-                    assert report["projectChips"] and all(chip["width"] > 20 for chip in report["projectChips"]), (label, report)
-                else:
-                    # Projects moved from the compact header into the governed More menu.
-                    assert page.locator('#bqm-projects').is_hidden(), (label, report)
+                # #2675: the original joined controls remain the source of
+                # the existing rocket/menu, not a second row of project chips.
+                assert page.locator('#projectGroupBar').is_hidden(), (label, report)
+                assert len(report["projectChips"]) == 4, (label, report)
+                rocket=page.locator('#bqm-projects')
+                assert rocket.is_visible() and rocket.get_attribute('data-unread')=='2', (label, report)
+                if width <= 900:
                     assert page.locator('#mobileTabs #bqm-more').is_visible(), (label, report)
-                actions = [x["r"] for x in report["actions"]]
+                # With exactly one joined source, the real rocket proxies that
+                # source's original click. Other sources are restored afterwards.
+                page.evaluate("""()=>{
+                  const nodes=[...document.querySelectorAll('#projectGroupBar [data-project-group-open]')];
+                  window.auditProjectClick=0;
+                  nodes[0].addEventListener('click',e=>{window.auditProjectClick++;e.stopImmediatePropagation();e.preventDefault();},{once:true,capture:true});
+                  nodes.slice(1).forEach(n=>n.hidden=true);
+                }""")
+                page.wait_for_timeout(30)
+                rocket.scroll_into_view_if_needed();rocket.click()
+                assert page.evaluate('window.auditProjectClick')==1,(label,'existing rocket proxy lost')
+                page.evaluate("document.querySelectorAll('#projectGroupBar [data-project-group-open]').forEach(n=>n.hidden=false)")
+                # Raw central rectangles can extend behind the fixed ends
+                # while clipped by the actual scrolling viewport. Keep raw
+                # central/central checks; compare painted intersections
+                # separately with the fixed elements.
+                actions = sorted([x["r"] for x in report["actions"]],key=lambda r:r["left"])
+                assert actions, (label, "no visible central controls")
+                rail,clip,profile,brand=report["rail"],report["railClip"],report["fixedProfile"],report["brand"]
+                assert report["railOverflow"] in ("auto","scroll"), (label, report)
+                assert rail["width"]>=44 and brand["right"]<=rail["left"]+1, (label, report)
+                assert rail["right"]<=profile["left"]+1 and profile["right"]<=width+1, (label, report)
+                assert profile["width"]>=44 and profile["height"]>=44, (label, report)
+                assert report["fixedButton"]["width"]>=44 and report["fixedButton"]["height"]>=44, (label, report)
                 for i, a in enumerate(actions):
-                    assert a["left"] >= -1 and a["right"] <= width + 1, (label, report)
+                    assert a["width"]>=44 and a["height"]>=44,(label,report)
                     for b in actions[i + 1:]:
                         assert not overlap(a, b), (label, report)
+                    painted={"left":max(a["left"],clip["left"]),"right":min(a["right"],clip["right"]),
+                             "top":max(a["top"],clip["top"]),"bottom":min(a["bottom"],clip["bottom"])}
+                    if painted["right"]>painted["left"] and painted["bottom"]>painted["top"]:
+                        assert not overlap(painted,brand) and not overlap(painted,profile),(label,report)
                 assert report["hero"]["top"] >= report["header"]["bottom"] - 2, (label, report)
                 # Regression for the screenshot where row 5/6 painted through
                 # the normal-flow system/language footer.

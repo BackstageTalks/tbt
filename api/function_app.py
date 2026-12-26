@@ -54,6 +54,7 @@ from tbt.services.account_storage import (
     load_account_metadata,
     load_account_metadata_many,
     normalize_profile_update,
+    NavigationPreferenceConflict,
     normalize_admin_metadata_update,
     record_admin_metadata_audit,
     save_admin_metadata,
@@ -168,6 +169,7 @@ from tbt.services.entitlements import (
     match_detail_entitlements,
     match_intelligence_row_authorized,
     redact_match_intelligence,
+    scrub_clv_internal_fields,
     build_daily_access_state,
 )
 from tbt.services.login_metrics import load_login_statistics, TRACKING_STARTED_AT
@@ -556,6 +558,7 @@ def _profile_for(user, *, required=False):
     ):
         if stored.get(key) not in (None, ""):
             merged[key] = stored.get(key)
+    merged["navigation_preferences"] = stored.get("navigation_preferences")
     merged["storage_fallback"] = False
     return merged
 
@@ -1196,7 +1199,7 @@ def auth_email(req):
 def account(req):
     try:
         user = _verified_user(req)
-        return response(public_account(user, cfg=settings, profile=_profile_for(user))) if user else response({"error": "unauthorized"}, 401)
+        return response(public_account(user, cfg=settings, profile=_profile_for(user), include_navigation=bool(user.get("email_verified", False)) and not is_suspended(user))) if user else response({"error": "unauthorized"}, 401)
     except AuthUnavailable:
         return response({"error": "auth_unavailable"}, 503)
 
@@ -1266,6 +1269,16 @@ def auth_profile(req):
         # verification so registration can stay one-step. This grants no access.
         if not verified and set((payload or {}).keys()) - {"telegram_nick", "legal_consent_version", "legal_consent_locale", "blinq_avatar_variant"}:
             return response({"error": "email_not_verified"}, 403)
+        if "navigation_preferences" in normalized:
+            # Already passed verified-user/suspension/email checks. This
+            # isolated presentation write must never touch Firebase profile.
+            try:
+                profile = save_profile_metadata(user.get("id"), payload)
+            except NavigationPreferenceConflict as exc:
+                return response({"error": "navigation_preference_conflict",
+                                 "account_id": user.get("id"),
+                                 "navigation_preferences": exc.current}, 409)
+            return response(public_account(user, cfg=settings, profile=profile, include_navigation=True))
         firebase_payload = {}
         if verified and isinstance(payload, dict) and "display_name" in payload:
             firebase_payload["display_name"] = normalized["display_name"]
@@ -2058,7 +2071,7 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             except AdminStorageUnavailable:
                 account_data["project_groups"] = []
             trace_stage("project_groups")
-        data["account"] = account_data
+        data["account"] = {**account_data, "navigation_preferences": profile.get("navigation_preferences")} if not results_only else account_data
         data["entitlements"] = entitlements
         # Match outcomes are a tiny runtime overlay. They never mutate the
         # immutable prediction feed; only statuses for rows this account can
@@ -2120,7 +2133,7 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             # Results-only exits after the complete authorization/settlement
             # boundary, before unrelated dashboard/KPI/storage work.
             if results_only:
-                return data
+                return scrub_clv_internal_fields(data)
             # Results-based dashboard scalars must observe exactly the same
             # category, position and per-account grants as the Results table.
             # ADMIN retains the unrestricted global operational KPI universe.
@@ -2207,7 +2220,7 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             if data.get("board_results"):
                 data["board_results"] = []
                 data["board_results_boot_partial"] = True
-        return data
+        return scrub_clv_internal_fields(data)
     except AuthUnavailable as exc:
         record_system_event("error", "feed", "Authentication service unavailable while serving feed", details={"error": exc.__class__.__name__})
         return response({"error": "auth_unavailable"}, 503)

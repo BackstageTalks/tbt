@@ -90,6 +90,8 @@ class Archive(unittest.TestCase):
             self.assertEqual(result["exclusions"]["missing_independent_issued_identity_sidecar"],1)
         self.assertEqual(measure([row],quotes,self.time(),{"model-1":ITEM})["groups"]["SETS"]["n"],0)
         from issued_identity_sidecar import archive_confirmed_new, IssuedIdentityEvidence
+        from issued_identity_sidecar import digest
+        pub["clv_confirmation_witness"]={"schema":1,"source":"deployed_card_prepared_reverified","issued_at":pub["issued_at"],"prepared_sha256":digest(pub["prepared_snapshot"])}
         from tbt.services.actual_start_receipts import aware
         blobs = {}
         def put(repo,path,raw):

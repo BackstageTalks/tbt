@@ -1686,6 +1686,46 @@ def _prepared_sg_clv_quote(card,pub,now):
     return {**{k:deepcopy(card[k]) for k in fields if card.get(k) is not None},'ou_side':sid[1], 'odds_bookmaker_count':1}
 
 
+def _clv_confirmation_witness(card,row,pub,prepared,now):
+    """Confirm independently frozen CLV identity/quote against the actual deployed card.
+
+    This evidence is optional; missing or changed metadata must not change an
+    otherwise valid issued market or rewrite any historical snapshot.
+    """
+    from .actual_start_receipts import aware
+    try:
+        native=_prepared_native_identity(card,row)
+        if not native or any(native.get(k)!=prepared.get(k) for k in ('tournament_id','season_id')):
+            return None
+        for side in ('player1','player2'):
+            if any(native['players'][side].get(k)!=prepared.get('players',{}).get(side,{}).get(k) for k in ('id','name')):
+                return None
+        schedule=aware(card.get('scheduled_at')); prepared_at=aware(prepared.get('prepared_at'))
+        if not schedule or schedule!=aware(prepared.get('scheduled_at')) or not prepared_at or not prepared_at<=now<schedule:
+            return None
+        if pub.get('market') in ('sets','games'):
+            sg=_prepared_sg_clv_quote(card,pub,prepared_at)
+            if not sg or not sg.get('odds_market_id') or any(prepared.get(k)!=v for k,v in sg.items()):
+                return None
+            if prepared.get('betting') or prepared.get('two_way_match_winner'):
+                return None
+        elif pub.get('market')=='match_winner':
+            betting=card.get('betting'); market=card.get('match_winner_market')
+            if not isinstance(betting,dict) or not betting or not isinstance(market,dict) or not market:
+                return None
+            if betting!=prepared.get('betting') or market!=prepared.get('two_way_match_winner'):
+                return None
+            quote=aware(betting.get('captured_at'))
+            if not quote or quote!=aware(market.get('captured_at')) or not quote<=prepared_at or prepared.get('market_captured_at')!=betting.get('captured_at'):
+                return None
+        else:
+            return None
+        digest=hashlib.sha256(json.dumps(prepared,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+        return {'schema':1,'source':'deployed_card_prepared_reverified','issued_at':now.isoformat(),'prepared_sha256':digest}
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
+        return None
+
+
 def _validate_two_way_market_evidence(card, *, event_id, section):
     market = card.get("match_winner_market")
     if not isinstance(market, dict):
@@ -1948,6 +1988,12 @@ def confirm_market_publications(ledger, deployed_feed, now=None, *, require_prep
                 evidence["source"] = "pre_deploy_feed_confirmed"
                 evidence["confirmed_at"] = now.isoformat()
                 publication["issued_snapshot"] = evidence
+                # Seal prospective CLV only if exact new evidence is still
+                # present on the deployed card. Do not disturb issuance itself.
+                publication.pop("clv_confirmation_witness", None)
+                witness=_clv_confirmation_witness(cards[0], row, publication, publication["prepared_snapshot"], now) if len(cards)==1 else None
+                if witness is not None:
+                    publication["clv_confirmation_witness"]=witness
             if (
                 not require_prepared
                 and section in {"top_daily", "prime", "value"}

@@ -19,6 +19,9 @@ def freeze_at_confirmation(row,pub,*,confirmed_at,source_manifest_sha256):
         raise ValueError('unverified confirmation')
     players=proof.get('players') or {}
     identity=row_identity(dict(event_id=proof.get('event_id'),player1=players.get('player1'),player2=players.get('player2'),tournament_id=proof.get('tournament_id'),season_id=proof.get('season_id'),scheduled_at=proof.get('scheduled_at'),tournamentId=proof.get('tournamentId'),seasonId=proof.get('seasonId'),date=proof.get('date')))
+    confirmation={'schema':1,'source':'deployed_card_prepared_reverified','issued_at':pub.get('issued_at'),'prepared_sha256':digest(pub.get('prepared_snapshot'))}
+    if pub.get('clv_confirmation_witness')!=confirmation:
+        raise ValueError('missing exact confirmation witness')
     key=pub.get('publication_key')
     if not isinstance(key,str) or not key or not identity:
         raise ValueError('incomplete issued identity')

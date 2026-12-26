@@ -1367,16 +1367,18 @@ def load_model_calibration_status() -> dict | None:
 
 def validate_mobile_panel(panel: object) -> None:
     """Phone header icons for each level: order, hidden by default, locked for the user."""
-    icons, free = {"live", "upgrade", "tt", "hb", "info"}, {"expired", "rookie"}
-    if not isinstance(panel, dict) or not set(panel) <= free | {"pro", "elite", "legend", "goat"}:
+    quick = {"live", "upgrade", "tt", "hb", "info"}
+    icons = quick | {"tennis", "projects", "results", "bracket", "compare"}
+    if not isinstance(panel, dict) or not set(panel) <= {"expired", "rookie", "pro", "elite", "legend", "goat"}:
         raise ValueError("Invalid mobile header panel configuration")
-    for plan, rule in panel.items():
+    for rule in panel.values():
         if not isinstance(rule, dict) or set(rule) != {"order", "hidden", "locked"} or any(
                 not isinstance(ids, list) or any(not isinstance(i, str) for i in ids)
                 or len(ids) != len(set(ids)) or not set(ids) <= icons for ids in rule.values()):
             raise ValueError("Invalid mobile header panel configuration")
-        # Orders saved before handball lack its icon; the web then places it after TT.
-        if set(rule["order"]) | {"hb"} != icons or (plan in free and "upgrade" in rule["hidden"]):
+        # Older rules know the quick icons only, the oldest without handball; the web adds the rest.
+        known = icons if set(rule["order"]) == icons else quick
+        if (known == quick and set(rule["order"]) | {"hb"} != quick) or not set(rule["hidden"] + rule["locked"]) <= known:
             raise ValueError("Invalid mobile header panel configuration")
 
 

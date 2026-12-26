@@ -3765,8 +3765,9 @@
   function ttResultsAllowed(){return ttRule('results')==='all';}
   function ttVisibleCards(){return TT_READY.filter(id=>ttRule(id)!=='hidden');}
   // Empty when no higher level has TT: then there is nothing to upgrade to.
+  // A trial account maps to Bronze but is not a member yet, so Bronze itself may be the level to offer.
   function ttPageUnlockPlan(){
-    const own=membershipHierarchy.indexOf(accountPlan());
+    const own=sportMember()?membershipHierarchy.indexOf(accountPlan()):-1;
     return membershipHierarchy.find((plan,i)=>i>own&&state.ui?.plans?.[plan]?.enabled!==false&&ttPageOpen(plan))||'';
   }
   function ttUnlockPlan(id,index=0){
@@ -4088,7 +4089,7 @@
   function hbResultsAllowed(){return hbRule('results')==='all';}
   function hbVisibleCards(){return HB_PICKS.filter(id=>hbRule(id)!=='hidden');}
   function hbHigherPlan(open){
-    const own=membershipHierarchy.indexOf(accountPlan());
+    const own=(sportMember()?membershipHierarchy.indexOf(accountPlan()):-1);
     return membershipHierarchy.find((plan,i)=>i>own&&state.ui?.plans?.[plan]?.enabled!==false&&open(plan))||'';
   }
   function hbUnlockPlan(id,index=0){return hbHigherPlan(plan=>{const rule=hbRule(id,plan);return rule==='all'||Number(rule)>index;})||'goat';}
@@ -6460,45 +6461,53 @@
       syncAdminHeroPreview();
     },seconds*1000);
   }
-  // What a level gets in the phone header: the draft icon rules plus the access rules of the real header.
+  // What a level gets in the phone header: the draft icon rules under the access rules of the real header.
+  // Access always wins and is set elsewhere; `place` names it.
   function adminPanelIcons(plan){
     const {order,hidden,locked}=panelRule(plan),cfg=notificationAudienceConfig(),alerts=cfg.enabled&&membershipHierarchy.includes(plan);
+    const closed=panelNoAccess(plan),place={live:'INFO & LIVE',tt:'Zobrazenie',hb:'Zobrazenie',results:'Zobrazenie',compare:'Zobrazenie'};
     return order.map(id=>{
-      const off=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
+      const blocked=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
         :id==='upgrade'&&plan==='goat'?'najvyšší level nemá kam prejsť'
-        :id==='hb'&&hbHub().enabled!==true?'Hádzaná na webe je vypnutá'
-        :hidden.includes(id)?'skryté v tomto nastavení':'';
-      const noAccess=id==='live'?!membershipAtLeast(plan,cfg.live_min_level):id==='tt'?!ttPageOpen(plan):id==='hb'?!hbPageOpen(plan):false;
-      return {id,off,noAccess:!off&&noAccess,fixed:locked.includes(id)};
+        :id==='results'&&elements()?.SIDEBAR_RESULTS?.access?.[plan]==='hidden'?'Výsledky sú pre level skryté'
+        :id==='hb'&&hbHub().enabled!==true?'zapni v Hádzaná karty':'';
+      const where=place[id],shut=closed.includes(id),teaser=!blocked&&shut&&panelTeaser(id,{hidden,locked}),off=blocked||(shut&&!teaser?`bez prístupu, zapni v ${where}`:'');
+      return {id,teaser,off:off||(hidden.includes(id)?'skryté v tomto nastavení':''),fixed:locked.includes(id),warn:Boolean(off)||teaser,
+        status:teaser?`So zámkom, ponúka upgrade. Prístup zapneš v ${where}`:off?`Nezobrazí sa: ${off}${shut&&!blocked?'. Zobraziť + Zamknúť ju ukáže so zámkom':''}`
+          :id==='projects'?'Vidí ju iba člen skupiny':where?`Prístup zapnutý v ${where}`:'Bez obmedzenia prístupu'};
     });
   }
+  const adminPanelSvg=id=>document.querySelector(PANEL_NODES[id])?.querySelector('svg')?.outerHTML||'';
   function adminPanelPreview(plan){
-    const source={live:'insightShortcut',upgrade:'topUpgradeButton',tt:'ttNotifyButton',hb:'hbNotifyButton',info:'insightBell'};
     const icons=adminPanelIcons(plan),shown=icons.filter(x=>!x.off),name=x=>escapeHtml(panelLabel(x.id)),list=(title,items)=>items.length?`<li><strong>${title}:</strong> ${items.join(', ')}</li>`:'';
     const padlock='<i class="admin-panel-padlock"><svg viewBox="0 0 16 16"><rect x="3.7" y="7.2" width="8.6" height="6.2" rx="1.5"></rect><path d="M5.6 7.2V5.3a2.4 2.4 0 0 1 4.8 0v1.9"></path></svg></i>';
-    return `<div class="admin-panel-preview" data-admin-panel-preview="${plan}"><div class="admin-panel-phone" role="img" aria-label="${escapeHtml(`Náhľad horného panela pre ${adminTierLabel(plan)}: ${shown.map(x=>panelLabel(x.id)).join(', ')||'bez ikon'}`)}"><img src="/assets/blinq_logo.svg" alt="">${shown.map(x=>`<span class="admin-panel-icon is-${x.id}" data-admin-panel-icon="${x.id}" title="${name(x)}">${$(source[x.id])?.querySelector('svg')?.outerHTML||name(x)}${x.noAccess?padlock:''}</span>`).join('')}<span class="admin-panel-avatar">B</span></div>
-      <ul class="admin-panel-notes">${list('Nezobrazí sa',icons.filter(x=>x.off).map(x=>`${name(x)} (${x.off})`))}${list('So zámkom, bez prístupu',icons.filter(x=>x.noAccess).map(name))}${list('Používateľ nezmení',shown.filter(x=>x.fixed).map(name))}<li>Náhľad ukazuje predvolený stav vrátane nepublikovaných zmien. Kto si nezamknuté ikony na mobile zmenil sám, má svoj výber.</li></ul></div>`;
+    return `<div class="admin-panel-preview" data-admin-panel-preview="${plan}"><div class="admin-panel-phone" role="group" aria-label="${escapeHtml(`Náhľad horného panela pre ${adminTierLabel(plan)}: ${shown.map(x=>panelLabel(x.id)).join(', ')||'bez ikon'}`)}"><img src="/assets/blinq_logo.svg" alt=""><div class="admin-panel-strip" tabindex="0" aria-label="Ikony, posúvajú sa do strany">${shown.map(x=>`<span class="admin-panel-icon is-${x.id}" data-admin-panel-icon="${x.id}" title="${name(x)}">${adminPanelSvg(x.id)||name(x)}${x.teaser?padlock:''}</span>`).join('')}</div><span class="admin-panel-avatar">B</span></div>
+      <ul class="admin-panel-notes">${list('Nezobrazí sa',icons.filter(x=>x.off).map(x=>`${name(x)} (${x.off})`))}${list('So zámkom, ponúka upgrade',icons.filter(x=>x.teaser).map(name))}${list('Používateľ nezmení',shown.filter(x=>x.fixed).map(name))}<li>Náhľad ukazuje predvolený stav vrátane nepublikovaných zmien a posúva sa prstom. Kto si nezamknuté ikony zmenil sám, má svoj výber.</li></ul></div>`;
   }
   function renderAdminPanel(){
     const selected=accessContexts.includes(state.adminPlan)?state.adminPlan:accessContexts[0];
-    const rows=[selected].map(plan=>{const {order,hidden,locked}=panelRule(plan),data=(kind,id)=>`data-admin-panel="${kind}" data-admin-panel-id="${id}" data-admin-panel-plan="${plan}"`;
-      return `<div class="admin-tt-row admin-panel-row" data-admin-panel-row="${plan}"><div class="admin-tt-name"><strong>${escapeHtml(adminTierLabel(plan))}</strong></div>${order.map((id,i)=>{const label=panelLabel(id),fixed=id==='upgrade'&&panelUpgradeFixed(plan);
-        return `<div class="admin-panel-item${hidden.includes(id)?' is-off':''}" data-admin-panel-item="${id}"><div class="admin-panel-move"><button type="button" ${data('left',id)} aria-label="${escapeHtml(label)}: posunúť doľava" ${i?'':'disabled'}>←</button><strong>${escapeHtml(label)}</strong><button type="button" ${data('right',id)} aria-label="${escapeHtml(label)}: posunúť doprava" ${i<order.length-1?'':'disabled'}>→</button></div>
-          <label class="admin-switch-compact"><input type="checkbox" ${data('show',id)} ${hidden.includes(id)?'':'checked'} ${fixed?'disabled':''}><span>Zobraziť</span></label>
-          <label class="admin-switch-compact"><input type="checkbox" ${data('lock',id)} ${locked.includes(id)?'checked':''} ${fixed?'disabled':''}><span>Zamknúť</span></label></div>`;}).join('')}</div>`;}).join('');
-    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL</small><h2>Ikony podľa levelu</h2><p>Pre každý level nastav ikony na mobile a ich poradie zľava doprava. Nastavenie platí, kým si ho používateľ sám nezmení. Zamknutú ikonu zmeniť nemôže. Upgrade je pre expirované konto a Bronze vždy zobrazený. Na PC sú vždy všetky ikony. Tenis a Výsledky sú na mobile v spodnej lište, Porovnávač v menu Viac. Ikonu skupín vidí iba ich člen. Zmeny sú live až po Publikovať.</p></div></div>
-      <div class="admin-level-focus-card"><div><small>NÁHĽAD A NASTAVENIE PRE</small><strong>${escapeHtml(adminTierLabel(selected))}</strong><span>Takto uvidí horný panel na mobile tento level.</span></div>${adminLevelChips(selected,'admin-plan-chip',true)}</div>
-      ${adminPanelPreview(selected)}<div class="admin-tt-list">${rows}</div></section>`;
+    const {order,hidden}=panelRule(selected),data=(kind,id)=>`data-admin-panel="${kind}" data-admin-panel-id="${id}" data-admin-panel-plan="${selected}"`;
+    const rows=adminPanelIcons(selected).map(({id,status,warn,fixed:lock},i)=>{const label=escapeHtml(panelLabel(id));
+      return `<li class="admin-panel-item${hidden.includes(id)?' is-off':''}" data-admin-panel-item="${id}"><span class="admin-panel-icon is-${id}" aria-hidden="true">${adminPanelSvg(id)}</span><div class="admin-panel-name"><strong>${label}</strong><small${warn?' class="is-warn"':''}>${escapeHtml(status)}</small></div>
+        <div class="admin-panel-move"><button type="button" ${data('left',id)} aria-label="${label}: posunúť vyššie" ${i?'':'disabled'}>↑</button><button type="button" ${data('right',id)} aria-label="${label}: posunúť nižšie" ${i<order.length-1?'':'disabled'}>↓</button></div>
+        <div class="admin-panel-switches"><label class="admin-switch-compact"><input type="checkbox" ${data('show',id)} aria-label="${label}: zobraziť" ${hidden.includes(id)?'':'checked'}><span>Zobraziť</span></label>
+        <label class="admin-switch-compact"><input type="checkbox" ${data('lock',id)} aria-label="${label}: zamknúť" ${lock?'checked':''}><span>Zamknúť</span></label></div></li>`;}).join('');
+    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL A POČÍTAČ</small><h2>Ikony podľa levelu</h2><p>Zoradené zhora nadol, v paneli zľava doprava. Platí na mobile aj na počítači; level, ktorý si ešte neupravil, má na počítači doterajšie poradie. Prístup je nadradený: zapínaš ho v Zobrazenie, Live v INFO & LIVE. Bez prístupu sa ikona neukáže; ak jej zapneš Zobraziť aj Zamknúť, ukáže sa so zámkom a ponúkne upgrade. Tvoje nastavenie je predvolené pre celý level. Nezamknutú ikonu si používateľ môže zmeniť, zamknutú má v profile sivú a nezmení ju. Zmeny sú live až po Publikovať.</p></div></div>
+      <div class="admin-level-focus-card"><div><small>NÁHĽAD A NASTAVENIE PRE</small><strong>${escapeHtml(adminTierLabel(selected))}</strong><span>Takto uvidí horný panel tento level.</span></div>${adminLevelChips(selected,'admin-plan-chip',true)}</div>
+      ${adminPanelPreview(selected)}<ul class="admin-panel-list" data-admin-panel-row="${selected}">${rows}</ul></section>`;
   }
   function changeAdminPanel(node){
     const {adminPanel:kind,adminPanelId:id,adminPanelPlan:plan}=node.dataset;
-    if(!accessContexts.includes(plan)||!PANEL_IDS.includes(id))return;
+    if(!accessContexts.includes(plan)||!PANEL_PERSONAL_IDS.includes(id))return;
     const rule=panelRule(plan),dash=state.ui.dashboard=state.ui.dashboard||{},all=dash.mobile_panel=dash.mobile_panel||{};
     if(kind==='left'||kind==='right'){
       const from=rule.order.indexOf(id),to=from+(kind==='left'?-1:1);if(to<0||to>=rule.order.length)return;
       [rule.order[from],rule.order[to]]=[rule.order[to],rule.order[from]];
     }else{const key=kind==='show'?'hidden':'locked',add=kind==='show'?!node.checked:node.checked;rule[key]=[...rule[key].filter(x=>x!==id),...(add?[id]:[])];}
-    all[plan]=rule;applyPanel();rerenderAdmin();showStatus(`Horný panel · ${adminTierLabel(plan)} pripravené. Klikni Publikovať.`);
+    all[plan]={order:rule.order,hidden:rule.hidden,locked:rule.locked};applyPanel();rerenderAdmin();showStatus(`Horný panel · ${adminTierLabel(plan)} pripravené. Klikni Publikovať.`);
+    // The list was drawn again: stay on the same control, or on the opposite arrow at either end.
+    const at=k=>document.querySelector(`[data-admin-panel="${k}"][data-admin-panel-id="${id}"]:not(:disabled)`);
+    (at(kind)||at(kind==='left'?'right':'left'))?.focus({preventScroll:true});
   }
   function renderAdminTT(){
     const levels=membershipHierarchy,below=levels.filter(plan=>!ttPageOpen(plan)),rows=ttCards().map(id=>{
@@ -9090,10 +9099,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
   function renderAdminRoute(){
-    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['panel','Horný panel','Ikony na mobile · levely'],['ttpage','TT karty','Karty · názvy · levely'],['ttkpi','TT KPI','4 karty · obdobia'],['tttest','TT testovacie tipy','Manuálne vylúčenia'],['hbpage','Hádzaná karty','Zapnutie · karty · levely'],['hbkpi','Hádzaná KPI','4 karty · obdobia'],['hbtest','Hádzaná testovacie tipy','Manuálne vylúčenia'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
+    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['panel','Horný panel','Ikony · poradie · levely'],['ttpage','TT karty','Karty · názvy · levely'],['ttkpi','TT KPI','4 karty · obdobia'],['tttest','TT testovacie tipy','Manuálne vylúčenia'],['hbpage','Hádzaná karty','Zapnutie · karty · levely'],['hbkpi','Hádzaná KPI','4 karty · obdobia'],['hbtest','Hádzaná testovacie tipy','Manuálne vylúčenia'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
     const valid=tabs.map(row=>row[0]);if(!valid.includes(state.adminTab))state.adminTab='accounts';
     const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,tttest:renderAdminTestList,hbtest:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,bracketreport:renderAdminBracketReport,layout:renderAdminLayout,panel:renderAdminPanel,ttpage:renderAdminTT,ttkpi:renderAdminTTKpi,hbpage:renderAdminHB,hbkpi:renderAdminHBKpi,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),api:()=>'<blinq-quotas tabindex="-1">Načítavam kvóty…</blinq-quotas>',system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
-    const info={panel:['Horný panel','Ikony na mobile, ich poradie a zámok pre každý level.'],ttkpi:['TT KPI','Ukazovatele a obdobia nad ponukou stolného tenisa.'],hbpage:['Hádzaná karty','Stránka #handball: zapnutie, karty, názvy a prístup pre každý level.'],hbkpi:['Hádzaná KPI','Ukazovatele a obdobia nad ponukou hádzanej.'],ttpage:['TT karty','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],tttest:['TT testovacie tipy','Manuálne vylúčenie testovacích predikcií stolného tenisa.'],hbtest:['Hádzaná testovacie tipy','Manuálne vylúčenie testovacích predikcií hádzanej.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
+    const info={panel:['Horný panel','Všetky ikony, ich poradie, zobrazenie a zámok pre každý level.'],ttkpi:['TT KPI','Ukazovatele a obdobia nad ponukou stolného tenisa.'],hbpage:['Hádzaná karty','Stránka #handball: zapnutie, karty, názvy a prístup pre každý level.'],hbkpi:['Hádzaná KPI','Ukazovatele a obdobia nad ponukou hádzanej.'],ttpage:['TT karty','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],tttest:['TT testovacie tipy','Manuálne vylúčenie testovacích predikcií stolného tenisa.'],hbtest:['Hádzaná testovacie tipy','Manuálne vylúčenie testovacích predikcií hádzanej.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
     let contextual='';
     if(state.adminTab==='api'||state.adminTab==='accounts')contextual='';
     else if(state.adminTab==='projects')contextual='<div class="admin-account-direct-note"><span></span>Projektové operácie majú vlastné uloženie · bez globálneho Publikovať</div>';
@@ -10779,8 +10788,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     paintTTLock();
   }
   // Without access the icon has the same padlock and "available from" hint as the Comparator.
+  // TT and handball are served to active members only. An expired or trial account gets the upgrade, not an empty page.
+  function sportMember(){
+    const account=state.feed?.account;
+    return !account||isAdminAccount()||['active','lifetime'].includes(String(account.status||'').toLowerCase());
+  }
   function paintTTLock(){
-    const locked=!ttPageOpen(),plan=locked?ttPageUnlockPlan():'',name=lcopy('Table tennis','Stolný tenis','Stolní tenis');
+    const locked=!ttPageOpen()||!sportMember(),plan=locked?ttPageUnlockPlan():'',name=lcopy('Table tennis','Stolný tenis','Stolní tenis');
     [$('ttNavLink'),$('ttNotifyButton')].forEach(node=>{
       if(!node)return;
       const was=node.classList.contains('is-tt-locked');node.classList.toggle('is-tt-locked',locked);
@@ -10808,6 +10822,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const tt=ttVisible(),handball=hbVisible();
     [['ttNavLink',tt],['hbNavLink',handball],['ttNotifyButton',tt],['hbNotifyButton',handball]].forEach(([id,on])=>{const link=$(id);if(!link)return;link.classList.toggle('active',on);if(on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
     if(tt||handball)document.querySelectorAll('.reference-navigation [data-route="predictions"]').forEach(node=>{node.classList.remove('active');node.removeAttribute('aria-current');});
+    requestAnimationFrame(panelRevealActive);
   }
   // Handball icon: shown once Admin turns the page on, with the same badge, padlock and hint as TT.
   const HB_SEEN_KEY='blinq.hb.seen';
@@ -10823,7 +10838,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function hbMarkSeen(){if(hbCache)ttStore(HB_SEEN_KEY,JSON.stringify(hbNews()));paintHB();}
   function paintHB(){
-    const on=hbOn(),n=on?hbUnseen().length:0,name=hbName(),locked=on&&!hbPageOpen(),plan=locked?hbHigherPlan(hbPageOpen):'';
+    const on=hbOn(),n=on?hbUnseen().length:0,name=hbName(),locked=on&&(!hbPageOpen()||!sportMember()),plan=locked?hbHigherPlan(hbPageOpen):'';
     document.querySelectorAll('[data-hb-count]').forEach(badge=>{badge.hidden=!n;badge.textContent=n>9?'9+':String(n);});
     [$('hbNavLink'),$('hbNotifyButton')].forEach(node=>{
       if(!node)return;
@@ -10835,7 +10850,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function openHB(event){
     event?.preventDefault();event?.stopPropagation();
-    if(!hbPageOpen()){
+    if(!hbPageOpen()||!sportMember()){
       const plan=hbHigherPlan(hbPageOpen);
       if(plan)showAccessHint(event?.currentTarget||$('hbNavLink'),plan,hbName(),true);
       else showStatus(lcopy('Handball is not available right now.','Hádzaná teraz nie je dostupná.','Házená teď není dostupná.'));
@@ -10855,7 +10870,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function refreshSport(sport){if(sport==='tt'){ttUntil=0;loadTT();}else{hbUntil=0;loadHB();}}
   function openTT(event){
     event?.preventDefault();event?.stopPropagation();
-    if(!ttPageOpen()){
+    if(!ttPageOpen()||!sportMember()){
       const plan=ttPageUnlockPlan();
       if(plan)showAccessHint(event?.currentTarget||$('ttNavLink'),plan,'TT',true);
       else showStatus(lcopy('Table tennis is not available right now.','Stolný tenis teraz nie je dostupný.','Stolní tenis teď není dostupný.'));
@@ -10864,45 +10879,342 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(location.hash!=='#tt')history.pushState(null,'','#tt');
     setRoute('tt',false);
   }
-  // Quick panel on phones: which header icons this device shows. Desktop always shows all of them
-  // and the logo menu always lists everything. Admin sets order, default and lock for each level.
   const PANEL_KEY='blinq.panel.hidden',PANEL_IDS=['live','upgrade','tt','hb','info'];
-  // Bronze and expired accounts always keep Upgrade; only Silver and higher may hide it.
-  function panelUpgradeFixed(plan=accountPlan()){return ['expired','rookie','free'].includes(plan);}
+  const PANEL_PERSONAL_IDS=['tennis',...PANEL_IDS,'projects','results','bracket','compare'];
   function panelLabel(id){
-    return {live:'Live radar',upgrade:'Upgrade',tt:lcopy('Table tennis','Stolný tenis','Stolní tenis'),hb:hbName(),info:lcopy('Notifications','Notifikácie','Notifikace')}[id];
+    return {tennis:lcopy('Tennis','Tenis','Tenis'),results:lcopy('Results','Výsledky','Výsledky'),bracket:lcopy('Tournament draw','Pavúk turnaja','Pavouk turnaje'),compare:lcopy('Match Comparator','Porovnávač','Porovnávač'),projects:lcopy('My project groups','Moje projektové skupiny','Moje projektové skupiny'),live:'Live radar',upgrade:'Upgrade',tt:lcopy('Table tennis','Stolný tenis','Stolní tenis'),hb:hbName(),info:lcopy('Notifications','Notifikácie','Notifikace')}[id];
   }
   function panelRule(plan=accountPlan()){
-    const own=state.ui?.dashboard?.mobile_panel?.[plan]||{},list=key=>Array.isArray(own[key])?PANEL_IDS.filter(id=>own[key].includes(id)):[];
-    const order=(Array.isArray(own.order)?own.order:[]).filter((id,i,all)=>PANEL_IDS.includes(id)&&all.indexOf(id)===i),fixed=panelUpgradeFixed(plan);
-    // An order saved before handball places its icon right after TT.
+    const own=state.ui?.dashboard?.mobile_panel?.[plan]||{},list=key=>Array.isArray(own[key])?PANEL_PERSONAL_IDS.filter(id=>own[key].includes(id)):[];
+    let order=(Array.isArray(own.order)?own.order:[]).filter((id,i,all)=>PANEL_PERSONAL_IDS.includes(id)&&all.indexOf(id)===i);
+    // Until Admin sets the level, Bronze and expired accounts start with a locked Upgrade. After that only Admin's choice counts.
+    const locked=Array.isArray(own.locked)?list('locked'):['expired','rookie','free'].includes(plan)?['upgrade']:[];
+    // An order saved before handball places its icon right after TT; one with quick icons only keeps them after Tennis.
     if(order.includes('tt')&&!order.includes('hb'))order.splice(order.indexOf('tt')+1,0,'hb');
-    const locked=list('locked');
-    return {order:[...order,...PANEL_IDS.filter(id=>!order.includes(id))],hidden:list('hidden').filter(id=>!(fixed&&id==='upgrade')),
-      locked:fixed&&!locked.includes('upgrade')?[...locked,'upgrade']:locked};
+    if(!order.includes('tennis'))order=['tennis',...order];
+    PANEL_PERSONAL_IDS.forEach(id=>{if(!order.includes(id))order.push(id);});
+    return {arranged:Array.isArray(own.order),order,hidden:list('hidden'),locked};
   }
-  function panelHidden(){
-    if(!state.feed?.account)return [];
-    const {hidden,locked}=panelRule();let own=null;
-    try{own=JSON.parse(ttStored(PANEL_KEY)||'null');}catch{}
-    if(!Array.isArray(own))return hidden;
-    return PANEL_IDS.filter(id=>(locked.includes(id)?hidden:own).includes(id));
+  // Zobrazenie (Live: INFO & LIVE) decides first: without access the level has no such icon in the header.
+  function panelNoAccess(plan=accountPlan()){
+    // TT and handball are served to active members only, never to an expired or trial account.
+    const member=membershipHierarchy.includes(plan)&&(state.previewPlan||plan!==accountPlan()||sportMember());
+    const open={live:()=>membershipAtLeast(plan,notificationAudienceConfig().live_min_level),tt:()=>member&&ttPageOpen(plan),hb:()=>member&&hbPageOpen(plan),
+      results:()=>configuredElementAccess('SIDEBAR_RESULTS',plan)!=='hidden'&&resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan)};
+    return Object.keys(open).filter(id=>plan!=='admin'&&!open[id]());
+  }
+  // Shown and locked by Admin without access: the icon stays with its padlock and offers the upgrade.
+  function panelTeaser(id,rule){return rule.locked.includes(id)&&!rule.hidden.includes(id);}
+  // Same real controls; TT/HB have one logical ID despite legacy icon duplicates.
+  const PANEL_NODES={tennis:'.reference-navigation [data-route="predictions"]',results:'.reference-navigation [data-route="results"]',bracket:'.reference-navigation [data-route="bracket"]',compare:'.reference-navigation [data-route="compare"]',projects:'#bqm-projects',live:'#insightShortcut',upgrade:'#topUpgradeButton',tt:'#ttNavLink',hb:'#hbNavLink',info:'#insightBell'};
+  const PANEL_PREF_PREFIX='blinq.panel.preferences.v1.';
+  function panelAccountKey(){
+    const id=state.feed?.account?.id;
+    return (typeof id==='string'||typeof id==='number')&&String(id).trim()&&!state.demoMode?PANEL_PREF_PREFIX+encodeURIComponent(String(id)):null;
+  }
+  // Admin's order for the level applies to phones and desktop. A level Admin has not arranged yet starts with
+  // the sport in use and the quick icons on a phone and keeps the familiar order on desktop.
+  const panelPhone=window.matchMedia('(max-width:900px)');
+  function panelDefaultOrder(rule=panelRule()){
+    return panelPhone.matches||rule.arranged?[...rule.order]
+      :['tennis','tt','hb','results','bracket','compare','projects','live','upgrade','info'];
+  }
+  function panelNormalize(raw,rule=panelRule()){
+    const defaults=panelDefaultOrder(rule),valid=raw?.version===1&&Array.isArray(raw.order)?raw.order.filter((id,i,a)=>PANEL_PERSONAL_IDS.includes(id)&&a.indexOf(id)===i):[];
+    const complete=[...valid,...defaults.filter(id=>!valid.includes(id))];
+    const flexible=complete.filter(id=>!rule.locked.includes(id));
+    // Keep Admin-locked items at the default position.
+    const order=defaults.map(id=>rule.locked.includes(id)?id:flexible.shift());
+    const own=raw?.version===1&&Array.isArray(raw.hidden)?raw.hidden:rule.hidden;
+    return {version:1,order,hidden:PANEL_PERSONAL_IDS.filter(id=>(rule.locked.includes(id)?rule.hidden:own).includes(id))};
+  }
+  function panelDecodeRecord(raw){
+    if(!raw||raw.version!==1||!Number.isSafeInteger(raw.revision)||raw.revision<0||typeof raw.reset!=='boolean')return null;
+    const validList=value=>Array.isArray(value)&&value.length<=32&&value.every(id=>typeof id==='string'&&id.length<=32);
+    if(!validList(raw.order)||!validList(raw.hidden)||(raw.reset&&(raw.order.length||raw.hidden.length)))return null;
+    const clean=value=>[...new Set(value.filter(id=>PANEL_PERSONAL_IDS.includes(id)))];
+    return {version:1,revision:raw.revision,reset:raw.reset,order:clean(raw.order),hidden:clean(raw.hidden),
+      pending:raw.pending===true,edit:typeof raw.edit==='string'?raw.edit:''};
+  }
+  const panelMemoryRecords=new Map(),panelMemoryOnly=new Set();
+  function panelReadRecord(key=panelAccountKey()){
+    if(!key)return null;
+    if(panelMemoryOnly.has(key))return panelMemoryRecords.get(key)||null;
+    try{return panelDecodeRecord(JSON.parse(ttStored(key)||'null'))||panelMemoryRecords.get(key)||null;}
+    catch{return panelMemoryRecords.get(key)||null;}
+  }
+  function panelWriteRecord(key,record,allowMemory=false){
+    if(!key)return false;
+    try{
+      localStorage.setItem(key,JSON.stringify(record));panelMemoryRecords.set(key,record);panelMemoryOnly.delete(key);return true;
+    }catch{
+      if(!allowMemory)return false;
+      panelMemoryRecords.set(key,record);panelMemoryOnly.add(key);return true;
+    }
+  }
+  function panelPreference(){
+    const record=panelReadRecord();
+    return panelNormalize(record&&!record.reset?record:null);
+  }
+  const panelSyncFlights=new Map(),panelSyncStates=new Map();
+  let panelSessionBinding=null,panelEditSequence=0;
+  function panelEpoch(){
+    try{return localStorage.getItem(BlinqAuth.sessionEpochKey())||'';}catch{return '';}
+  }
+  function panelSessionIsCurrent(key,epoch){
+    return Boolean(key)&&key===panelAccountKey()&&panelSessionBinding?.key===key&&panelSessionBinding.epoch===epoch&&panelEpoch()===epoch;
+  }
+  function panelSyncMessage(key=panelAccountKey()){
+    const status=panelSyncStates.get(key);
+    if(status==='saved'&&!panelReadRecord(key)?.pending)return lcopy('Saved and synced','Uložené a synchronizované','Uloženo a synchronizováno');
+    if(status==='conflict'&&!panelReadRecord(key)?.pending)return lcopy('Settings changed on another device. Latest saved settings loaded; adjust again if needed.','Nastavenia sa zmenili na inom zariadení. Načítali sme posledné uložené nastavenia; podľa potreby ich uprav znova.','Nastavení se změnilo na jiném zařízení. Načetli jsme poslední uložené nastavení; podle potřeby jej uprav znovu.');
+    if(status==='error')return lcopy('Saved on this device; sync failed. Will retry after reconnect or refresh.','Uložené v tomto zariadení; synchronizácia zlyhala. Zopakuje sa po pripojení alebo obnovení.','Uloženo v tomto zařízení; synchronizace selhala. Zopakuje se po připojení nebo obnovení.');
+    if(status==='pending'||panelReadRecord(key)?.pending)return lcopy('Saved on this device; waiting to sync.','Uložené v tomto zariadení; čaká na synchronizáciu.','Uloženo v tomto zařízení; čeká na synchronizaci.');
+    return '';
+  }
+  function panelSetSyncState(key,status){
+    if(key!==panelAccountKey())return;
+    panelSyncStates.set(key,status);
+    document.querySelectorAll('[data-panel-status]').forEach(node=>node.textContent=panelSyncMessage(key));
+  }
+  function panelSameIntent(a,b){
+    return a.reset===b.reset&&JSON.stringify(a.order)===JSON.stringify(b.order)&&JSON.stringify(a.hidden)===JSON.stringify(b.hidden);
+  }
+  function panelRefreshCards(){
+    // Re-render only the settings card, not the dashboard or KPI. Restore
+    // focused control (if still present) and both settings surfaces.
+    document.querySelectorAll('[data-panel-settings]').forEach(card=>{
+      const active=card.contains(document.activeElement)?document.activeElement:null;
+      const item=active?.dataset.panelItem||active?.dataset.panelId||'';
+      const move=active?.dataset.panelMove||'';
+      const type=active?.hasAttribute('data-panel-reset')?'reset':active?.hasAttribute('data-panel-import')?'import':'';
+      const template=document.createElement('template');template.innerHTML=panelCard();const next=template.content.firstElementChild;
+      card.replaceWith(next);wirePanelCard(next);
+      let focus=null;
+      if(item)focus=move?next.querySelector(`[data-panel-id="${item}"][data-panel-move="${move}"]`):next.querySelector(`[data-panel-item="${item}"]`);
+      else if(type)focus=next.querySelector(`[data-panel-${type}]`);
+      focus?.focus({preventScroll:true});
+    });
+  }
+  function panelAdoptRemote(key,remote,status='saved'){
+    if(!panelWriteRecord(key,{...remote,pending:false,edit:''},true))return false;
+    applyPanel();panelSetSyncState(key,status);panelRefreshCards();return true;
+  }
+  function panelScheduleSync(key=panelAccountKey()){
+    if(!key||panelSyncFlights.has(key)||navigator.onLine===false)return;
+    const epoch=panelEpoch(),pending=panelReadRecord(key);
+    if(!panelSessionIsCurrent(key,epoch)||!pending?.pending)return;
+    const request={version:1,expected_revision:pending.revision,reset:pending.reset,
+      order:pending.reset?[]:pending.order,hidden:pending.reset?[]:pending.hidden};
+    panelSetSyncState(key,'pending');
+    const flight=Promise.resolve().then(()=>{
+      if(!panelSessionIsCurrent(key,epoch))throw Object.assign(new Error('Session changed'),{code:'PROFILE_SESSION_CHANGED'});
+      return BlinqAuth.updateNavigationPreferences(request);
+    });
+    panelSyncFlights.set(key,flight);
+    let next=false;
+    const accept=(accountId,value,conflict)=>{
+      if(!panelSessionIsCurrent(key,epoch)||String(accountId)!==String(state.feed?.account?.id))return;
+      const remote=panelDecodeRecord(value),current=panelReadRecord(key);
+      if(!remote||remote.revision<pending.revision||!current?.pending)return;
+      if(!conflict&&remote.revision!==pending.revision+1){panelSetSyncState(key,'error');return;}
+      // A newer explicit edit made during this request remains pending only
+      // if the previous write succeeded (or was already committed).
+      if(current.edit!==pending.edit&&(!conflict||panelSameIntent(remote,pending))){
+        if(panelWriteRecord(key,{...current,revision:remote.revision},true))next=true;
+        return;
+      }
+      const accepted=panelSameIntent(remote,pending);
+      if(!conflict&&!accepted){panelSetSyncState(key,'error');return;}
+      panelAdoptRemote(key,remote,conflict&&!accepted?'conflict':'saved');
+    };
+    flight.then(data=>accept(data?.id,data?.navigation_preferences,false),error=>{
+      if(!panelSessionIsCurrent(key,epoch))return;
+      if(error?.code==='navigation_preference_conflict'&&error.navigationConflict){
+        accept(error.navigationConflict.account_id,error.navigationConflict.navigation_preferences,true);
+      }else if(error?.code!=='PROFILE_SESSION_CHANGED')panelSetSyncState(key,'error');
+    }).finally(()=>{
+      if(panelSyncFlights.get(key)!==flight)return;
+      panelSyncFlights.delete(key);
+      const currentEpoch=panelEpoch();
+      if(next&&panelSessionIsCurrent(key,epoch))panelScheduleSync(key);
+      // Same account can sign in again while the old network request is
+      // settling. Requeue a current-epoch pending edit after releasing that
+      // old flight; ordinary failures in the same epoch do not loop.
+      else if(currentEpoch!==epoch&&panelSessionIsCurrent(key,currentEpoch)&&panelReadRecord(key)?.pending)panelScheduleSync(key);
+    });
+  }
+  function panelHydrateAccount(account){
+    const key=panelAccountKey(),epoch=panelEpoch();
+    if(!key||String(account?.id)!==String(state.feed?.account?.id))return;
+    if(panelSessionBinding?.key!==key)panelRevealed=null;
+    panelSessionBinding={key,epoch};
+    const remote=panelDecodeRecord(account?.navigation_preferences),local=panelReadRecord(key);
+    if(!remote)return; // storage unavailable: preserve verified local/default
+    if(local?.pending){
+      if(remote.revision>local.revision){
+        // Feed can overlap an in-flight save; its authoritative response
+        // settles that request. Never overwrite another device silently.
+        if(!panelSyncFlights.has(key))panelAdoptRemote(key,remote,panelSameIntent(remote,local)?'saved':'conflict');
+      }else if(remote.revision===local.revision){panelScheduleSync(key);}
+      return;
+    }
+    if(!local||remote.revision>local.revision){
+      panelAdoptRemote(key,remote,'saved');
+    }else if(remote.revision===local.revision&&!panelSameIntent(remote,local)){
+      // Exact server revision is authoritative if local cache was corrupted.
+      panelAdoptRemote(key,remote,'saved');
+    }
+  }
+  window.addEventListener('online',()=>panelScheduleSync());
+  window.addEventListener('storage',event=>{
+    const key=panelAccountKey();
+    if(key&&event.key===key&&event.storageArea===localStorage){
+      panelMemoryOnly.delete(key);panelMemoryRecords.delete(key);
+      applyPanel();panelRefreshCards();
+    }
+  });
+  function panelHidden(){return panelPreference().hidden;}
+  function panelNodes(){
+    return PANEL_PERSONAL_IDS.map(id=>[id,document.querySelector(PANEL_NODES[id])]).filter(([,n])=>n);
+  }
+  function panelUpdateEdges(){
+    const rail=$('headerIconRail');if(!rail)return;
+    const frame=rail.parentElement,max=Math.max(0,rail.scrollWidth-rail.clientWidth);
+    frame.dataset.moreBefore=rail.scrollLeft>1?'1':'0';
+    frame.dataset.moreAfter=max-rail.scrollLeft>1?'1':'0';
+  }
+  // Once per page change: a background refresh must not pull the strip back while the member scrolls it.
+  let panelRevealed=null;
+  function panelRevealActive(){
+    const rail=$('headerIconRail'),active=rail?.querySelector('[aria-current="page"]:not([data-panel-personal-hidden]),.active:not([data-panel-personal-hidden])');
+    if(!active)panelRevealed=null;
+    if(!rail||!active||active===panelRevealed||!active.getClientRects().length)return;
+    panelRevealed=active;
+    const bounds=rail.getBoundingClientRect(),at=active.getBoundingClientRect();
+    if(at.left<bounds.left+26||at.right>bounds.right-26)rail.scrollBy({left:at.left-bounds.left-(bounds.width-at.width)/2,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  }
+  let panelRailObserver=null,panelRailResize=null;
+  // Icons this account cannot get at all: no access and no padlocked offer set by Admin.
+  function panelAbsent(rule=panelRule()){
+    return state.feed?.account?panelNoAccess().filter(id=>!panelTeaser(id,rule)||id==='results'&&(resultsServerAccessMismatch()||configuredElementAccess('SIDEBAR_RESULTS')==='hidden')):[];
   }
   function applyPanel(){
-    document.body.dataset.panelHide=panelHidden().join(' ');
+    const pref=panelPreference(),rail=$('headerIconRail'),rule=panelRule(),off=[...pref.hidden,...panelAbsent(rule)];
+    document.body.dataset.panelHide=off.join(' ');
     panelRule().order.forEach((id,i)=>document.body.style.setProperty('--panel-'+id,String(i+1)));
+    if(!rail)return;
+    const nodes=new Map(panelNodes());
+    const desired=pref.order.map(id=>nodes.get(id)).filter(node=>node?.parentElement===rail);
+    for(const [id,node] of nodes)node.toggleAttribute('data-panel-personal-hidden',off.includes(id));
+    // Reorder real DOM nodes, not CSS order; keyboard follows visual order.
+    // Avoid writes when unchanged so the observer cannot create a loop.
+    const actual=[...rail.children].filter(node=>desired.includes(node));
+    if(desired.some((node,i)=>node!==actual[i])){
+      desired.forEach(node=>rail.append(node));
+    }
+    if(!panelRailObserver){
+      panelPhone.addEventListener?.('change',()=>{panelRevealed=null;applyPanel();panelRevealActive();});
+      rail.addEventListener('scroll',panelUpdateEdges,{passive:true});
+      rail.addEventListener('focusin',panelUpdateEdges);
+      // A fine-pointer mouse wheel over the rail scrolls it horizontally.
+      // Keep native horizontal/Shift gestures and page scroll at either edge.
+      rail.addEventListener('wheel',event=>{
+        if(event.ctrlKey||event.shiftKey||event.deltaX!==0||!window.matchMedia('(pointer: fine)').matches)return;
+        const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?rail.clientWidth:1);
+        const max=Math.max(0,rail.scrollWidth-rail.clientWidth);
+        if((delta>0&&rail.scrollLeft<max-1)||(delta<0&&rail.scrollLeft>1)){
+          event.preventDefault();rail.scrollLeft=Math.max(0,Math.min(max,rail.scrollLeft+delta));
+        }
+      },{passive:false});
+      // A focused rail supports keyboard scroll without stealing page scroll.
+      rail.addEventListener('keydown',event=>{
+        if(event.target!==rail||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+        event.preventDefault();
+        if(event.key==='Home'||event.key==='End')rail.scrollTo({left:event.key==='Home'?0:rail.scrollWidth});
+        else rail.scrollBy({left:event.key==='ArrowLeft'?-48:48});
+      });
+      panelRailObserver=new MutationObserver(records=>{
+        if(records.some(record=>record.type==='childList'))applyPanel();
+        panelUpdateEdges();
+      });
+      panelRailObserver.observe(rail,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','class','data-ui-state']});
+      if(typeof ResizeObserver==='function'){panelRailResize=new ResizeObserver(panelUpdateEdges);panelRailResize.observe(rail);}
+    }
+    requestAnimationFrame(panelUpdateEdges);
+  }
+  function panelSaved(pref,reset=false){
+    const key=panelAccountKey(),epoch=panelEpoch();
+    if(!panelSessionIsCurrent(key,epoch))return false;
+    const cached=panelReadRecord(key),remote=panelDecodeRecord(state.feed?.account?.navigation_preferences);
+    // Without a known server revision, fail closed for synchronization. The
+    // preference may remain local only until the durable read recovers.
+    if(!cached&&!remote)return false;
+    const rule=panelRule(),normalized=reset?{order:[],hidden:[]}:panelNormalize(pref,rule);
+    // The stored intent is not the temporarily effective permission policy.
+    // If a member is downgraded, editing another icon must not erase an
+    // existing preference for an item now fixed by Admin (e.g. Upgrade).
+    const raw=cached??remote,defaults=panelDefaultOrder(rule);
+    const previousOrder=raw&&!raw.reset?[...raw.order,...defaults.filter(id=>!raw.order.includes(id))]:defaults;
+    const previousHidden=raw&&!raw.reset?raw.hidden:rule.hidden;
+    const unlocked=normalized.order.filter(id=>!rule.locked.includes(id));
+    const order=reset?[]:previousOrder.map(id=>rule.locked.includes(id)?id:unlocked.shift());
+    const hidden=reset?[]:PANEL_PERSONAL_IDS.filter(id=>(rule.locked.includes(id)?previousHidden:normalized.hidden).includes(id));
+    const record={version:1,revision:cached?.revision??remote.revision,reset,
+      order,hidden,pending:true,edit:`${Date.now()}:${++panelEditSequence}`};
+    if(!panelWriteRecord(key,record))return false;
+    applyPanel();panelSetSyncState(key,'pending');panelScheduleSync(key);return true;
   }
   function panelCard(){
-    const hidden=panelHidden(),{order,locked}=panelRule(),title=lcopy('Quick panel','Horný panel','Horní panel');
-    return `<article class="account-push-card account-panel-card" data-panel-settings aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('Choose the icons shown in the top panel. The menu under the logo always lists everything.','Vyber si ikony v hornom paneli. V menu pod logom zostáva vždy všetko.','Vyber si ikony v horním panelu. V menu pod logem zůstává vždy vše.'))}</p><small>${escapeHtml(lcopy('Saved for this device.','Uloží sa pre toto zariadenie.','Uloží se pro toto zařízení.'))}</small></div><div class="account-panel-options">${order.filter(id=>!(id==='upgrade'&&panelUpgradeFixed())&&(id!=='hb'||hbOn())).map(id=>`<label><input type="checkbox" data-panel-item="${id}" ${hidden.includes(id)?'':'checked'} ${locked.includes(id)?'disabled':''}> ${escapeHtml(panelLabel(id))}${locked.includes(id)?` <span role="img" aria-label="${escapeHtml(lcopy('Locked','Zamknuté','Zamčeno'))}">🔒</span>`:''}</label>`).join('')}</div></article>`;
+    const pref=panelPreference(),rule=panelRule(),{locked}=rule,title=lcopy('Icons in the top panel','Ikony v hornom paneli','Ikony v horním panelu'),nodes=new Map(panelNodes()),closed=panelAbsent(rule);
+    // An icon locked by Admin looks normal in the header; here its row is grey and cannot be changed.
+    const available=pref.order.filter(id=>{const node=nodes.get(id);return node&&!closed.includes(id)&&!node.hidden&&!node.classList.contains('ui-state-hidden')&&node.dataset.uiState!=='hidden';}),free=available.filter(id=>!locked.includes(id));
+    // Old per-device data has no owner. Do not copy it silently to a new
+    // account. Allow only an explicit import by the current authenticated user.
+    let canImport=false;try{const record=panelReadRecord();canImport=Boolean(panelAccountKey()&&(!record||record.revision===0&&record.reset&&!record.pending)&&Array.isArray(JSON.parse(ttStored(PANEL_KEY)||'null')));}catch{}
+    return `<article class="account-push-card account-panel-card" data-panel-settings${available.length?'':' hidden'} aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('Choose and arrange the icons. The logo menu still lists every available feature.','Vyber a usporiadaj ikony. V menu pod logom zostáva všetko dostupné.','Vyber a uspořádej ikony. V menu pod logem zůstává vše dostupné.'))}</p><small>${escapeHtml(lcopy('Your account settings sync across devices when connected.','Nastavenia účtu sa po pripojení synchronizujú medzi zariadeniami.','Nastavení účtu se po připojení synchronizují mezi zařízeními.'))}</small></div><div class="account-panel-options">${available.map(id=>{
+      const lock=locked.includes(id),i=free.indexOf(id),label=panelLabel(id),icon=nodes.get(id)?.querySelector('svg')?.outerHTML||'';
+      return `<div class="account-panel-option${lock?' is-fixed':''}" data-panel-option="${id}" draggable="${!lock}"${lock?` title="${escapeHtml(lcopy('Set for your level','Nastavené pre tvoj level','Nastaveno pro tvůj level'))}"`:''}><label>${icon}<input type="checkbox" data-panel-item="${id}" ${pref.hidden.includes(id)?'':'checked'}${lock?' disabled':''}> ${escapeHtml(label)}</label><button type="button" data-panel-move="-1" data-panel-id="${id}" aria-label="${escapeHtml(label)}: ${escapeHtml(lcopy('Move up','Posunúť hore','Posunout nahoru'))}" ${i>0?'':'disabled'}>↑</button><button type="button" data-panel-move="1" data-panel-id="${id}" aria-label="${escapeHtml(label)}: ${escapeHtml(lcopy('Move down','Posunúť dole','Posunout dolů'))}" ${!lock&&i<free.length-1?'':'disabled'}>↓</button></div>`;
+    }).join('')}${free.length?`<button type="button" data-panel-reset>${escapeHtml(lcopy('Restore defaults','Obnoviť predvolené nastavenia','Obnovit výchozí nastavení'))}</button>`:''}${canImport&&free.length?`<button type="button" data-panel-import>${escapeHtml(lcopy('Import previous device visibility','Prevziať pôvodné nastavenie zariadenia','Převzít původní nastavení zařízení'))}</button>`:''}<small role="status" data-panel-status>${escapeHtml(panelSyncMessage())}</small></div></article>`;
   }
   function wirePanelCard(card){
-    card?.querySelectorAll('[data-panel-item]').forEach(box=>box.onchange=()=>{
-      const off=[...card.querySelectorAll('[data-panel-item]')].filter(x=>!x.checked&&!x.disabled).map(x=>x.dataset.panelItem);
-      // An empty list is a choice too: it keeps every icon even when the level default hides some.
-      ttStore(PANEL_KEY,JSON.stringify(off));
-      applyPanel();
+    if(!card)return;
+    let dragged='';
+    const status=(ok)=>{const n=card.querySelector('[data-panel-status]');if(n)n.textContent=ok?panelSyncMessage():lcopy('Could not save your settings','Nastavenia sa nepodarilo uložiť','Nastavení se nepodařilo uložit');};
+    const redraw=(id,focusKind,ok)=>{
+      const template=document.createElement('template');template.innerHTML=panelCard();const next=template.content.firstElementChild;
+      card.replaceWith(next);card=next;wirePanelCard(next);status(ok);
+      const n=id?next.querySelector(`[data-panel-item="${id}"]`):next.querySelector(`[data-panel-${focusKind}]`);n?.focus({preventScroll:true});
+    };
+    const move=(id,to)=>{
+      const pref=panelPreference(),locked=panelRule().locked;
+      if(locked.includes(id)||locked.includes(to))return;
+      const unlocked=pref.order.filter(x=>!locked.includes(x)),from=unlocked.indexOf(id),target=unlocked.indexOf(to);
+      if(from<0||target<0||from===target)return;
+      unlocked.splice(from,1);unlocked.splice(target,0,id);
+      pref.order=pref.order.map(x=>locked.includes(x)?x:unlocked.shift());
+      redraw(id,'item',panelSaved(pref));
+    };
+    card.querySelectorAll('[data-panel-item]').forEach(box=>box.onchange=()=>{
+      const pref=panelPreference(),id=box.dataset.panelItem;if(panelRule().locked.includes(id))return;
+      pref.hidden=[...pref.hidden.filter(x=>x!==id),...(!box.checked?[id]:[])];
+      const ok=panelSaved(pref);if(!ok)box.checked=!box.checked;status(ok);
     });
+    card.querySelectorAll('[data-panel-move]').forEach(btn=>btn.onclick=()=>{
+      const id=btn.dataset.panelId,locked=panelRule().locked,visible=[...card.querySelectorAll('[data-panel-option]')].map(n=>n.dataset.panelOption).filter(x=>!locked.includes(x));
+      const target=visible[visible.indexOf(id)+Number(btn.dataset.panelMove)];if(target)move(id,target);
+    });
+    card.querySelectorAll('[data-panel-option]').forEach(row=>{
+      row.ondragstart=event=>{if(panelRule().locked.includes(row.dataset.panelOption)){event.preventDefault();return;}dragged=row.dataset.panelOption;event.dataTransfer?.setData('text/plain',dragged);};
+      row.ondragover=event=>{if(dragged&&!panelRule().locked.includes(row.dataset.panelOption))event.preventDefault();};
+      row.ondrop=event=>{event.preventDefault();const id=dragged;dragged='';if(id)move(id,row.dataset.panelOption);};
+      row.ondragend=()=>{dragged='';};
+    });
+    const reset=card.querySelector('[data-panel-reset]');if(reset)reset.onclick=()=>redraw(null,'reset',panelSaved(null,true));
+    const legacy=card.querySelector('[data-panel-import]');if(legacy)legacy.onclick=()=>{
+      const pref=panelPreference();try{const old=JSON.parse(ttStored(PANEL_KEY)||'null');if(Array.isArray(old))pref.hidden=[...pref.hidden.filter(id=>!PANEL_IDS.includes(id)),...old.filter(id=>PANEL_IDS.includes(id))];}catch{}
+      redraw(null,'reset',panelSaved(pref));
+    };
   }
   async function refreshTTNotify(){
     if(ttNotifyBusy||document.hidden||$('appShell')?.hidden||state.demoMode||!state.feed?.account?.email||Date.now()<ttNotifyUntil)return;
@@ -11842,6 +12154,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(delay)accessHintTimer=setTimeout(run,delay);else run();
   }
   function positionAccessHint(target){
+    // The logo menu may open a header link that has no icon in the strip; the hint then belongs to the logo.
+    if(target&&!target.getClientRects().length)target=document.querySelector('.header-top>.brand')||target;
     const hint=$('accessHint');if(!hint||hint.hidden||!target)return;
     const mobile=window.matchMedia('(max-width:720px)').matches;
     hint.classList.toggle('is-mobile',mobile);
@@ -11978,6 +12292,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     cancelResultsPreload();
     resultsLoadVersion++;todayResultsNonce++;recentResultsNonce++;todayResultsFlight=null;fullResultsFlight=null;recentResultsFlight=null;todayResultsError='';fullResultsError='';recentResultsError='';todayResultsSnapshot='';completeResultsSnapshot='';recentResultsSnapshot='';todayResultsDay='';recentResultsDay='';
     state.feed={upcoming:[],results:[],performance:{},history:{},model:null};
+    panelRevealed=null;panelSessionBinding=null;panelSyncStates.clear();panelMemoryRecords.clear();panelMemoryOnly.clear();applyPanel();
     lastFeedVisualSignature='';lastFeedBettingDay='';
     state.morningOfferPreparing=false;
     state.insights=[];state.insightsUnread=0;state.insightsLoading=false;state.insightsStorageUnavailable=false;
@@ -12368,7 +12683,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function feedVisualSignature(feed){
     // Ignore server-side timings: they change on every request without changing the UI.
-    return JSON.stringify(feed,(key,value)=>(key.startsWith('__blinq_')||key==='generated_at'||key==='morning_offer_preparing')?undefined:value);
+    return JSON.stringify(feed,(key,value)=>(key.startsWith('__blinq_')||key==='generated_at'||key==='morning_offer_preparing'||key==='navigation_preferences')?undefined:value);
   }
   async function loadFeed(showLoading=true,{skipUnchanged=false}={}){
     if(feedLoading)return;feedLoading=true;const generation=feedGeneration;
@@ -12387,6 +12702,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         // The server can advance its generation timestamp without changing a pick.
         // Update the freshness label only; never rebuild cards or reset Results.
         state.feed.generated_at=feed.generated_at;
+        panelHydrateAccount(feed.account);
         $('updatedAt').textContent=feed.generated_at?fmtTime(feed.generated_at):'—';
         window.BlinqUI.sync(feed.stale?'stale':'ready',feed.generated_at);
         if(statusChanged&&state.route==='predictions')renderDailyHub();
@@ -12401,6 +12717,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         todayResultsError='';fullResultsError='';recentResultsError='';
       }
       state.feed=normalizeFeedAceOdds(feed); state.feed.upcoming=Array.isArray(feed?.upcoming)?feed.upcoming:[]; state.feed.results=Array.isArray(feed?.results)?feed.results:[];
+      panelHydrateAccount(feed.account);
       // News/RSS is presentation-only. Never hold an authenticated workspace
       // behind a slow external feed. Render immediately, then refresh the hero
       // only if this session generation is still current when news arrives.
@@ -12737,9 +13054,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
 
   function finishBootSplash(){const splash=$('bootSplash');
     if(!splash||splash.dataset.done)return;splash.dataset.done='1';
-    // The app is ready underneath; let the first ball land above the "i" (2 s from the start) before showing it.
+    // The app is ready underneath. The first ball lands above the "i" 1.8 s from the start; do not make the member
+    // wait for it: the rest of the flight plays twice as fast, then the app opens.
     const flight=splash.querySelector('.boot-ball-x')?.getAnimations?.()[0];
-    const wait=flight?Math.min(2050,Math.max(0,2050-Number(flight.currentTime||0))):0;
+    const rest=flight?Math.min(1800,Math.max(0,1800-Number(flight.currentTime||0))):0;
+    if(rest)splash.getAnimations?.({subtree:true}).forEach(item=>{item.playbackRate=2;});
+    const wait=rest?rest/2+120:0;
     setTimeout(()=>{splash.classList.add('is-done');setTimeout(()=>splash.remove(),220);},wait);
   }
   async function boot(){
