@@ -8,7 +8,7 @@ from math import isfinite
 import json
 import re
 
-from .tt_board import ISSUER, KEEP_DAYS, KPI_DAYS, MAX_DAILY, PLANS, betting_day, page_open
+from .tt_board import ISSUER, KEEP_DAYS, KPI_DAYS, MAX_DAILY, PLANS, betting_day, page_open, trusted_source
 
 AUDIENCE = "blinq-hbt-board-v1"
 PICKS = ("winner", "daily", "goals")     # surest winners, priced TOP, total goals
@@ -111,14 +111,16 @@ def results_view(board, rules, now, hours):
     return {"day": str(today), "hours": hours, "generated": (board or {}).get("generated"), "cards": cards}
 
 
+# Exact pairs of repository ID and name. hbt stays until the switch to the public HBT2 is proved.
+SOURCES = {("1505307224", "BackstageTalks/hbt"), ("1513028887", "BackstageTalks/HBT2")}
+
+
 def publisher(token):
     import jwt
     key = jwt.PyJWKClient(ISSUER + "/.well-known/jwks", timeout=5).get_signing_key_from_jwt(token)
     claims = jwt.decode(token, key.key, algorithms=["RS256"], audience=AUDIENCE, issuer=ISSUER,
                         options={"require": ["exp", "iat", "sub"]})
-    return (claims.get("repository_id") == "1505307224" and claims.get("ref") == "refs/heads/main"
-            and claims.get("workflow_ref") == "BackstageTalks/hbt/.github/workflows/display.yml@refs/heads/main"
-            and claims.get("event_name") in ("workflow_dispatch", "workflow_run"))
+    return trusted_source(claims, SOURCES)
 
 
 def _number(value, low):
