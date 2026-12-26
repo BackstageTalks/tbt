@@ -140,3 +140,23 @@ def test_df_flat_requires_concrete_provider_or_certified_outer_book():
     assert _attach_ace(card(), {'rows':rows}, CAP, 2, certified_book='A')[1]
     for r in rows: r['bookmaker'] = 'B'
     assert not _attach_ace(card(), {'rows':rows}, CAP, 2, certified_book='A')[1]
+
+
+def test_slovak_df_complete_native_pair_book_and_market_id():
+    from datetime import datetime, timezone
+    import pulse_sk_offer as sk
+    now = datetime(2026, 12, 25, 4, 5, tzinfo=timezone.utc)
+    c = card(mean=5.5)
+    order = {0:0, 1:1}
+    def event(book, lines):
+        return {"book":book,"event_id":book+"-event","captured_at":CAP,
+                "scheduled_at":c["scheduled_at"],"double_faults":lines}
+    def line(mid, **extra): return {"player":0,"line":3.5,"market_id":mid,**extra}
+    a=event("nike-sk",[line("nike",over=1.7,under=2.1)])
+    b=event("tipsport",[line("incomplete",over=1.8),line("complete",over=1.8,under=2.1)])
+    out,offered=sk.price_double_faults(c,[(a,order),(b,order)],now)
+    assert offered and out["odds_bookmaker"]=="Tipsport" and out["odds"]==1.8
+    assert out["odds_market_id"]=="complete" and out["market_line"]==3.5 and out["ou_side"]=="over"
+    assert sk.verified_contract(out)
+    split=event("nike-sk",[line("over-only",over=1.8),line("under-only",under=2.1)])
+    assert sk.price_double_faults(c,[(split,order)],now)==(None,True)
