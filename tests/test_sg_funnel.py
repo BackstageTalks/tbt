@@ -89,3 +89,28 @@ def test_handoff_exit_reasons_are_private_and_machine_readable(monkeypatch, tmp_
     assert "private" not in output
     assert [json.loads(line)["BLINQ_SG_HANDOFF"]["reason"] for line in output.splitlines()] == [
         "disabled", "memory_gate", "FileNotFoundError", "MissingCandidatePredictions", "low_memory"]
+
+
+def test_preselection_log_allowlists_funnel_and_distinguishes_unavailable():
+    raw = {"preselection_funnel": {
+        "input": {"input_rows": 4, "itf_excluded": 4, "eligible": 0,
+                  "secret_player": "PRIVATE", "missing_best_of": True, "missing_baseline": -1},
+        "markets": {"sets": {"candidate_before_limit": 0, "private_event": "PRIVATE",
+                             "projection_rejected": -4},
+                    "games": {"candidate_before_limit": "4"},
+                    "other": {"private": "PRIVATE"}},
+        "board": {"market_board_supplied": True, "line_board_supplied": 3},
+        "mode": {"sets": "slovak_only", "games": "PRIVATE"},
+    }}
+    result = _sg_selection_counts(raw, [], [], [])["preselection_funnel"]
+    assert result["input"]["itf_excluded"] == 4 and result["input"]["eligible"] == 0
+    assert result["input"]["missing_best_of"] is result["input"]["missing_baseline"] is None
+    assert result["markets"]["sets"]["candidate_before_limit"] == 0
+    assert result["markets"]["sets"]["projection_rejected"] is None
+    assert result["markets"]["games"]["candidate_before_limit"] is None
+    assert result["board"] == {"market_board_supplied": True, "line_board_supplied": None}
+    assert result["mode"] == {"sets": "slovak_only", "games": None}
+    assert "PRIVATE" not in json.dumps(result) and "other" not in json.dumps(result)
+    old = _sg_selection_counts({}, [], [], [])["preselection_funnel"]
+    assert all(v is None for v in old["input"].values())
+    assert all(v is None for values in old["markets"].values() for v in values.values())

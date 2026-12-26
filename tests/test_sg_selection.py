@@ -253,3 +253,78 @@ def test_matchup_sets_card_keeps_under_consistent():
     card = sg._sets_card(prediction(datetime(2026, 9, 7, tzinfo=timezone.utc)), tot, tot, lng, lng,
                          best_of=3, baseline_sets=2.3, baseline_long=0.30, mismatch=0.45, tour="atp")
     assert card is not None and card["pick"] == "Under 2.5 Sets" and card["projection"] < 2.5
+
+
+def test_sg_preselection_funnel_tracks_first_failure_without_changing_cards(monkeypatch):
+    now = datetime(2026, 12, 26, 7, tzinfo=timezone.utc)
+    when = now + timedelta(hours=5)
+    history = []
+    for i in range(12):
+        before = now - timedelta(days=20 + i * 8)
+        history.extend([historical(f"a{i}", before, "A", f"X{i}", 3, 31),
+                        historical(f"b{i}", before, "B", f"Y{i}", 3, 30)])
+    for i in range(60):
+        history.append(historical(f"base{i}", now - timedelta(days=30 + i * 3),
+                                  f"C{i}", f"D{i}", 2, 20))
+
+    def event(event_id, **kwargs):
+        return {**prediction(when), "event_id": event_id, **kwargs}
+
+    original_sets_card = sg._sets_card
+    original_games_card = sg._games_card
+    # Exercise the selector's existing card-rejection boundary without
+    # imposing any synthetic probability/line policy on production.
+    monkeypatch.setattr(sg, "_sets_card", lambda row, *a, **k:
+                        None if row["event_id"] == "rejected" else original_sets_card(row, *a, **k))
+    monkeypatch.setattr(sg, "_games_card", lambda row, *a, **k:
+                        None if row["event_id"] == "rejected" else original_games_card(row, *a, **k))
+    rows = [
+        event("itf", competition="ITF M25"),
+        event("identity", player1={"name": "missing"}),
+        event("format", tour="unknown", tournament="unknown"),
+        event("baseline", tour="WTA", tournament="WTA Future Open"),
+        event("board"),
+        event("history", player2={"id": "unseen", "name": "missing"}),
+        event("rejected"),
+        event("line"),
+        event("candidate"),
+    ]
+    board = {key: {"sets", "games"} for key in ("history", "rejected", "line", "candidate")}
+    lines = {key: {"sets": [2.5], "games": [22.5]} for key in board}
+    lines["line"] = {"sets": [3.5], "games": []}
+    monkeypatch.setenv("TBT_SETS_SUSPENDED", "sk")
+    monkeypatch.setenv("TBT_GAMES_SUSPENDED", "true")
+    cards, report = select_sg_picks(history, rows, now=now,
+                                   available_markets_by_event=board, bookmaker_lines_by_event=lines)
+    counts = sg.public_sg_preselection_funnel(report)
+    assert counts["input"] == dict(input_rows=9, itf_excluded=1,
+                                   missing_player_identity=1, missing_best_of=1,
+                                   missing_baseline=1, eligible=5)
+    expected = dict(not_on_discovered_board=1, insufficient_history=1,
+                    projection_rejected=1, no_compatible_line=1, candidate_before_limit=1)
+    assert counts["markets"] == {"sets": expected, "games": expected}
+    assert counts["board"] == {"market_board_supplied": True, "line_board_supplied": True}
+    assert counts["mode"] == {"sets": "slovak_only", "games": "paused"}
+    assert report["candidate_cards"] == {"sets": 1, "games": 1}
+    assert not cards and {c["market"] for c in report["shadow_only_candidates"]} == {"sets", "games"}
+    assert all(c["event_id"] == "candidate" for c in report["shadow_only_candidates"])
+
+
+def test_sg_empty_or_unsupplied_board_must_not_hide_the_reason(monkeypatch):
+    now = datetime(2026, 12, 26, 7, tzinfo=timezone.utc)
+    row = prediction(now + timedelta(hours=2))
+    base = historical("only", now - timedelta(days=20), "A", "B", 2, 19)
+    for key in ("TBT_SETS_SUSPENDED", "TBT_GAMES_SUSPENDED"):
+        monkeypatch.setenv(key, "false")
+    _, absent = select_sg_picks([base], [row], now=now, available_markets_by_event={},
+                                bookmaker_lines_by_event={})
+    _, missing = select_sg_picks([base], [row], now=now)
+    for m in ("sets", "games"):
+        assert absent["preselection_funnel"]["markets"][m]["not_on_discovered_board"] == 1
+        assert missing["preselection_funnel"]["markets"][m]["not_on_discovered_board"] == 0
+        assert missing["preselection_funnel"]["markets"][m]["insufficient_history"] == 1
+    assert missing["preselection_funnel"]["board"] == {
+        "market_board_supplied": False, "line_board_supplied": False}
+    _, empty = select_sg_picks([], [], now=now)
+    assert all(v == 0 for v in empty["preselection_funnel"]["input"].values())
+    assert all(v == 0 for counts in empty["preselection_funnel"]["markets"].values() for v in counts.values())
