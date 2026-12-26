@@ -575,3 +575,13 @@ body#blinqPremium .status-banner>span{min-width:0;padding:8px 0;overflow-wrap:br
 body#blinqPremium .status-banner>button{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:0;border-radius:12px;background:transparent;color:#8ff0c8;cursor:pointer}
 body#blinqPremium .status-banner>button:is(:hover,:focus-visible){background:rgba(62,227,154,.16);color:#fff}
 body#blinqPremium .status-banner svg{width:18px;height:18px;stroke:currentColor;stroke-width:2;stroke-linecap:round;fill:none}
+
+/* Expired member: the way back to free Bronze, above the paid levels. */
+body#blinqPremium .upgrade-free-return{display:flex;align-items:center;gap:14px;margin:0 0 16px;padding:12px 16px;border:1px solid rgba(214,150,92,.5);border-radius:14px;background:linear-gradient(120deg,rgba(120,72,34,.26),rgba(7,38,31,.5))}
+body#blinqPremium .upgrade-free-return>div{display:grid;gap:3px;flex:1;min-width:0}
+body#blinqPremium .upgrade-free-return strong{color:#ffe3c8;font-size:16px}
+body#blinqPremium .upgrade-free-return span[data-free-return-status]{color:#a9c6bb;font-size:13px;line-height:1.4}
+body#blinqPremium .upgrade-free-return>button{flex:none;min-height:44px}
+@media(max-width:560px){body#blinqPremium .upgrade-free-return{flex-wrap:wrap}body#blinqPremium .upgrade-free-return>button{width:100%}}
+body#blinqPremium#blinqPremium .upgrade-free-return>button[data-free-return]{border:1px solid rgba(236,176,120,.75)!important;background:linear-gradient(135deg,#f0b27a,#c67f45)!important;color:#1d1007!important;font-weight:800;box-shadow:none!important}
+@media(max-width:560px){body#blinqPremium#blinqPremium .upgrade-dialog-title{font-size:25px!important;padding-right:52px!important}}

@@ -27,7 +27,7 @@ def test_rookie_stays_internal_but_public_membership_is_bronze():
     assert tiers['rookie']['label'] == 'BlinQ ROOKIE'
     assert tiers['rookie']['card_title'] == 'FREE'
     assert "rookie:'Bronze'" in APP
-    assert "id==='rookie'&&status==='expired'" in APP
+    assert "id==='rookie'&&membershipExpired()" in APP
     assert 'data-reactivate-free' in APP
     assert 'route="v1/auth/free"' in API
     assert 'free_reactivation_requires_expired_account' in API
