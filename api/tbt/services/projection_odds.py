@@ -21,6 +21,8 @@ from tbt.services.ace_under_buffer import ace_under_eligible, ace_under_preferre
 
 
 ACE_DF_REAL_ODDS_CONTRACT = "ace_df_real_api_v1"
+# Existing DF publication floor (pipeline.publishable_api_price and Pulse SK).
+DF_MIN_ODDS = 1.50
 
 
 def _normal(value: Any) -> str:
@@ -611,7 +613,101 @@ def _attach_single_ace(card, payload, captured_at, provider_id, selected_name, s
     return out, True, "priced_player_total_ou_one_sided"
 
 
-def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_id: int, *, single_capture=None) -> tuple[dict[str, Any], bool, str]:
+def _strict_df_options(payload, *, player_name="", player_slot=None,
+                       players=None, certified_flat=False, certified_book=""):
+    """Read only complete DF contracts from one market/source observation.
+    An unqualified flat envelope is allowed only from a concrete provider/book
+    request; explicit conflicting scopes and separate containers never join.
+    """
+    markets = {}
+    superiority = players is not None
+    subject = _normal(player_name)
+    for parent, name, choices, ancestors, legacy in _total_containers(payload):
+        label = _normal(name)
+        if not ("double fault" in label or "doublefault" in label):
+            continue
+        if not _full_match_period((*ancestors, parent), name):
+            continue
+        if superiority:
+            if not any(t in label for t in ("most", "winner", "more", "higher", "who")):
+                continue
+            if any(t in label for t in ("total", "over", "under", "handicap")) or re.search(r"\bset\b|\bsets\b|\bperiod\b|\btie.?break\b", label):
+                continue
+        elif any(t in label for t in ("most", "winner", "who", "more than", "set 1", "1st set",
+                                      "first set", "set 2", "second set", "tiebreak", "tie break")):
+            continue
+        if not legacy:
+            parent_sources = {_scope_value(node[key]) for node in (*ancestors, parent)
+                              for key in _TOTAL_SOURCE_ID if key in node}
+            if len(parent_sources - {""}) > 1:
+                continue
+        candidates = []
+        for choice in choices:
+            if not isinstance(choice, dict) or not _total_available(choice):
+                continue
+            if not _full_match_period((choice,), name):
+                continue
+            child_name = _total_name(choice, container=False)
+            if child_name and _normal(child_name) != label:
+                continue
+            scope = _total_scope((*ancestors, parent, choice), legacy_choice_source=legacy)
+            if scope is None:
+                continue
+            if certified_book and scope[1] and scope[1] != _scope_value(certified_book):
+                continue
+            if legacy:
+                scope += tuple(_scope_value(choice.get(key)) for key in ("marketId", "market_id", "fid"))
+            scoped = bool(scope[1] or scope[2] or (legacy and any(scope[7:])))
+            if legacy and not scoped and not certified_flat:
+                continue
+            outcome, price = _outcome_text(choice), _price(choice)
+            if price is None:
+                continue
+            if superiority:
+                side = _match_side(outcome, *players)
+                if side is None:
+                    side = _match_side(str(choice.get("choiceCode") or choice.get("outcomeCode") or choice.get("type") or ""), *players)
+                if side not in (1, 2):
+                    continue
+                line = None
+            else:
+                player_field = _normal(choice.get("playerName") or choice.get("player_name") or
+                                       choice.get("participantName") or choice.get("participant_name"))
+                if player_field and player_field != subject:
+                    continue
+                named = bool(subject and (re.search(r"(?<!\w)" + re.escape(subject) + r"(?!\w)", label) or player_field == subject))
+                numbered = set(map(int, re.findall(r"\bplayer\s*([12])\b", label)))
+                if numbered and (len(numbered) != 1 or player_slot not in numbered):
+                    continue
+                if not (named or (player_slot in (1, 2) and player_slot in numbered)):
+                    continue
+                side, line = _over_under(outcome, choice), _strict_total_line(parent, choice, outcome)
+                if side not in ("over", "under") or line is None or not 0.5 <= line <= 20.5:
+                    continue
+            candidates.append((line, scope, scoped, side, float(price)))
+        defined = legacy and any(item[2] for item in candidates)
+        buckets = {}
+        for line, scope, scoped, side, price in candidates:
+            if defined and not scoped:
+                continue
+            buckets.setdefault((line, scope), {}).setdefault(side, set()).add(price)
+        required = {1, 2} if superiority else {"over", "under"}
+        for (line, _scope), sides in buckets.items():
+            if set(sides) != required or any(len(prices) != 1 for prices in sides.values()):
+                continue
+            if superiority:
+                result = {"player1_odds": next(iter(sides[1])), "player2_odds": next(iter(sides[2])),
+                          "market_name": name}
+            else:
+                result = {"line": line, "market_name": name, "player_name": player_name,
+                          "over": next(iter(sides["over"])), "under": next(iter(sides["under"]))}
+            markets.setdefault(line, []).append(result)
+    keys = ("player1_odds", "player2_odds") if superiority else ("over", "under")
+    return [rows[0] for _line, rows in sorted(markets.items())
+            if len({tuple(row[k] for k in keys) for row in rows}) == 1]
+
+
+def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_id: int, *, single_capture=None, certified_book="") -> tuple[dict[str, Any], bool, str]:
     out = deepcopy(card)
     metric = str(out.get("market") or "").strip().lower()
     p1, p2 = _card_players(out)
@@ -627,14 +723,24 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
     # Most Aces is model insight only; a published Aces bet must be
     # an exact player-specific O/U contract with a verified line and price.
     # Preserve the pre-existing Most Double Faults behavior outside Aces.
-    superiority = (extract_player_superiority_odds(payload, metric, name1, name2)
-                   if metric != "aces" else None)
+    certified_flat = provider_id == 1 or bool(certified_book)
+    if metric == "double_faults":
+        exact = _strict_df_options(payload, players=(name1, name2), certified_flat=certified_flat,
+                                   certified_book=certified_book)
+        superiority = exact[0] if exact else None
+    else:
+        superiority = (extract_player_superiority_odds(payload, metric, name1, name2)
+                       if metric != "aces" else None)
+    df_below_publication_floor = False
     if superiority:
         odds = superiority["player1_odds"] if slot == 1 else superiority["player2_odds"]
         # Legacy exact-2.00 ACES feed values lack independently verified
         # bettable evidence; do not convert an Aces projection to this price.
         if metric == "aces" and float(odds) == 2.0:
             superiority = None
+        if metric == "double_faults" and float(odds) < DF_MIN_ODDS:
+            superiority = None
+            df_below_publication_floor = True
     if superiority:
         out.update({
             "odds": round(float(odds), 3), "price_status": "priced_projection",
@@ -647,7 +753,10 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
 
     # Otherwise convert the COUNT prediction, not the superiority confidence,
     # to a new player-specific O/U contract with a REAL provider price.
-    options = extract_player_total_ou(payload, metric, selected_name, player_slot=slot)
+    options = (_strict_df_options(payload, player_name=selected_name, player_slot=slot,
+                                  certified_flat=certified_flat, certified_book=certified_book)
+               if metric == "double_faults" else
+               extract_player_total_ou(payload, metric, selected_name, player_slot=slot))
     mean = _number(out.get("projection"))
     if mean is None or mean < 0:
         return out, False, "missing_player_count_projection"
@@ -694,6 +803,9 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
                 continue  # Unverified legacy 2.00; preserve local fallback.
             ev = probability * odds - 1
             if probability >= 0.60 and ev >= 0:
+                if metric == "double_faults" and odds < DF_MIN_ODDS:
+                    df_below_publication_floor = True
+                    continue
                 priced.append((ev, probability, odds, direction, option))
     if not priced:
         if options:
@@ -701,7 +813,8 @@ def _attach_ace(card: dict[str, Any], payload: Any, captured_at: str, provider_i
             # qualify. Downstream may refuse to replace it with a model line.
             out["real_ou_market_rejected"] = True
             out["real_ou_lines_seen"] = sorted({float(o["line"]) for o in options})
-        reason = ("no_exact_player_total_ou_market" if not options
+        reason = ("df_price_below_publication_floor" if df_below_publication_floor
+                  else "no_exact_player_total_ou_market" if not options
                   else "ace_under_buffer_not_qualified" if metric == "aces" and under_rejected_by_buffer
                   else "player_total_ou_not_qualified")
         return out, False, reason
@@ -940,7 +1053,7 @@ def enrich_projection_odds(provider: Any, ace_picks: list[dict[str, Any]], sg_pi
                     alt_provider = int(book.get("provider_id") or 2)
                     alt_captured = str(book.get("captured_at") or captured_at)
                     alt_updated, alt_ok, alt_reason = (
-                        _attach_ace(row, alt_payload, alt_captured, alt_provider)
+                        _attach_ace(row, alt_payload, alt_captured, alt_provider, certified_book=str(book.get("bookmaker") or "").strip())
                         if kind == "ace" else
                         _attach_sg(row, alt_payload, alt_captured, alt_provider)
                     )
