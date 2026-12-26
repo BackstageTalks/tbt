@@ -10,7 +10,7 @@ def route_request(route):
     if urlparse(route.request.url).path == '/app.js':
         source = (WEB / 'app.js').read_text(encoding='utf-8')
         source = source.replace('  boot();', '''
-  window.accessTest = {state, dailyHubRow, renderDailyHub, showAccessHint, showUpgradePrompt};
+  window.accessTest = {state, dailyHubRow, renderDailyHub, showAccessHint, showUpgradePrompt, dailyHubPredictionCountLabel};
   boot();''')
         route.fulfill(content_type='application/javascript', body=source)
     else:
@@ -218,6 +218,9 @@ def main():
                     // #2019: badge = unlocked rows actually rendered (collapsed preview shows 1).
                     if(!count||count.textContent.trim()!=='1')
                       throw new Error(tab+': ELITE collapsed badge must equal rendered unlocked rows');
+                    const expectedLabel={daily:'TOP',prime:'LOCKS',value:'VALUE'}[tab];
+                    const button=document.querySelector('#dailyHubTabs [data-daily-hub-tab="'+tab+'"]');
+                    if(count.getAttribute('aria-hidden')!=='true'||button.getAttribute('aria-label')!==expectedLabel+', 1 predikcia')throw new Error(tab+': wrong collapsed accessible count');
                     const visible=[...document.querySelectorAll('#dailyHubBody tr[data-hub-event]')];
                     const locks=[...document.querySelectorAll('#dailyHubBody tr.hub-row-locked')];
                     if(visible.length!==1||visible[0].dataset.hubEvent!=='tier-regression-5')
@@ -236,6 +239,8 @@ def main():
                       throw new Error(tab+': expanded ELITE must render three picks and 59 locks');
                     if(document.querySelector('#dailyHubTabs [data-daily-hub-tab="'+tab+'"] b')?.textContent.trim()!=='3')
                       throw new Error(tab+': expanded ELITE badge must equal three rendered picks');
+                    const expandedTab=document.querySelector('#dailyHubTabs [data-daily-hub-tab="'+tab+'"]');
+                    if(expandedTab.getAttribute('aria-label')!==expectedLabel+', 3 predikcie'||expandedTab.querySelector('b').getAttribute('aria-hidden')!=='true')throw new Error(tab+': wrong expanded accessible count');
                     const expected=new Map([[5,'6'],[12,'13'],[61,'62']]);
                     for(const tr of allVisible){
                       const id=Number(String(tr.dataset.hubEvent||'').split('-').at(-1));
@@ -262,9 +267,45 @@ def main():
                   if(document.querySelectorAll('#dailyHubBody tr[data-hub-event]').length!==10)
                     throw new Error('LEGEND must retain ten-card default preview');
                 }''')
+                assert page.get_by_role('tab', name='TOP, 10 predikcií', exact=True).count() == 1
+                page.evaluate('''() => {
+                  const {state,renderDailyHub}=accessTest;
+                  const tab=()=>document.querySelector('#dailyHubTabs [data-daily-hub-tab="daily"]');
+                  const noCount=()=>!tab()?.querySelector('.daily-hub-count')&&!tab()?.hasAttribute('aria-label');
+                  state.dashboardSearch='__no_matching_prediction__';
+                  renderDailyHub();
+                  if(!noCount())throw new Error('Filtered empty category leaked count');
+                  state.dashboardSearch='';
+                  const ent=state.feed.entitlements.sections.daily;
+                  state.feed.entitlements.sections.daily={...ent,enabled:false,display_state:'hidden'};
+                  renderDailyHub();
+                  if(tab())throw new Error('Disabled/hidden category must not be a count-bearing tab');
+                  state.feed.daily_picks=[];
+                  state.feed.entitlements.sections.daily={...ent,enabled:true,display_state:'blurred',visible_picks:0,returned:0,
+                    locked_count:ent.total,blur_remaining:true,slot_states:Array(ent.total).fill('blurred')};
+                  renderDailyHub();
+                  if(!tab()?.classList.contains('is-locked')||!noCount())throw new Error('Locked category leaked count');
+                }''')
                 assert not errors, errors
                 context.close()
                 print(f'PASS access/odds browser regression at {width}px')
+            # #2146: six actual browser locales use the same accessible grammar.
+            expected = {
+                'sk': ['1 predikcia', '3 predikcie', '10 predikcií', '12 predikcií', '22 predikcií'],
+                'cz': ['1 predikce', '3 predikce', '10 predikcí', '12 predikcí', '22 predikcí'],
+                'en': ['1 prediction', '3 predictions', '10 predictions', '12 predictions', '22 predictions'],
+                'de': ['1 Prognose', '3 Prognosen', '10 Prognosen', '12 Prognosen', '22 Prognosen'],
+                'pl': ['1 prognoza', '3 prognozy', '10 prognoz', '12 prognoz', '22 prognozy'],
+                'hu': ['1 előrejelzés', '3 előrejelzés', '10 előrejelzés', '12 előrejelzés', '22 előrejelzés'],
+            }
+            for language, words in expected.items():
+                context = browser.new_context(viewport={'width': 390, 'height': 900})
+                context.route('**/*', route_request)
+                page = context.new_page()
+                page.goto(ORIGIN + '/index.html?lang=' + language, wait_until='networkidle')
+                page.wait_for_function('window.accessTest')
+                assert page.evaluate('(ns)=>ns.map(accessTest.dailyHubPredictionCountLabel)', [1,3,10,12,22]) == words
+                context.close()
         finally:
             browser.close()
 
