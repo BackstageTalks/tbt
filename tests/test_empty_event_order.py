@@ -61,3 +61,65 @@ def test_hopeless_rest_is_only_sampled_until_a_sample_has_statistics(match_facto
     order = EmptyEventOrder([_match(match_factory, name) for name in names], stored, NOW)
     assert _ask(order, {**dict.fromkeys(names, False), "e5": True}) == names
     assert order.not_asked == 0
+
+
+def test_probe_round_robin_and_no_global_unlock(match_factory):
+    # Three misses for every event. The first 20 probes cover 20 events,
+    # even when the ordinary order has many rows from each one.
+    events = [str(n) for n in range(100, 125)]
+    stored = [_match(match_factory, f"s{event}-{n}", event=event, answer=False)
+              for event in events for n in range(3)]
+    rows = [_match(match_factory, f"{event}-{n}", event=event)
+            for event in events for n in range(3)]
+    order = EmptyEventOrder(rows, stored, NOW)
+    answers = dict.fromkeys((m.match_id for m in rows), False)
+    answers["100-0"] = True
+    assert _ask(order, answers) == [f"{event}-0" for event in events[:PROBE]] + ["100-1", "100-2"]
+    assert order.probe_yielded == PROBE
+    assert order.recovered_yielded == 2
+    assert order.deferred_asked == PROBE + 2
+    assert order.not_asked == len(rows) - PROBE - 2
+
+
+def test_recovered_event_does_not_override_other_day_blocker(match_factory):
+    day1 = NOW - timedelta(days=90)
+    day2 = day1 + timedelta(days=1)
+    stored = [_match(match_factory, f"s{n}", when=day1, answer=False) for n in range(3)]
+    stored += [_match(match_factory, f"t{n}", when=day2, answer=False) for n in range(3)]
+    rows = [_match(match_factory, f"a{n}", when=day1) for n in range(20)]
+    rows += [_match(match_factory, f"b{n}", when=day2) for n in range(5)]
+    order = EmptyEventOrder(rows, stored, NOW)
+    answers = dict.fromkeys((m.match_id for m in rows), False)
+    answers["a0"] = True
+    assert _ask(order, answers) == [f"a{n}" for n in range(20)]
+    assert order.not_asked == 5 and order.recovered_yielded == 0
+
+
+def test_recovery_does_not_open_another_event_month(match_factory):
+    first = NOW - timedelta(days=90)
+    second = first - timedelta(days=31)
+    stored = [_match(match_factory, f"s{n}", when=first, answer=False) for n in range(3)]
+    rows = [_match(match_factory, f"a{n}", when=first) for n in range(25)]
+    rows += [_match(match_factory, f"b{n}", when=second) for n in range(25)]
+    order = EmptyEventOrder(rows, stored, NOW)
+    answers = dict.fromkeys((m.match_id for m in rows), False)
+    answers["a0"] = True
+    asked = _ask(order, answers)
+    assert asked[:20] == [f"{side}{n}" for n in range(10) for side in ("a", "b")]
+    assert asked[20:] == [f"a{n}" for n in range(10,25)]
+    assert order.probe_yielded == PROBE and order.recovered_yielded == 15
+    assert order.not_asked == 15
+
+
+def test_small_deferred_queue_and_stale_positive_not_a_new_hit(match_factory):
+    stored = [_match(match_factory, f"s{n}", answer=False) for n in range(3)]
+    rows = [_match(match_factory, f"a{n}") for n in range(7)]
+    order = EmptyEventOrder(rows, stored, NOW)
+    assert _ask(order, dict.fromkeys((m.match_id for m in rows), False)) == [m.match_id for m in rows]
+    assert (order.probe_yielded, order.recovered_yielded, order.not_asked) == (7, 0, 0)
+    # A caller may bail out or reuse an existing marker. It is not a new
+    # positive observation that can unlock the unproven tail.
+    rows = [_match(match_factory, "already", answer=True)] + [_match(match_factory, f"x{n}") for n in range(25)]
+    order = EmptyEventOrder(rows, stored, NOW)
+    assert len(list(order)) == PROBE
+    assert (order.recovered_yielded, order.not_asked) == (0, len(rows)-PROBE)

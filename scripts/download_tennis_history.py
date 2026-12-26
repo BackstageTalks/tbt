@@ -1479,6 +1479,9 @@ def main():
                 report["empty_events_asked_last"] = deferred_started
                 report["empty_events_completed"] = deferred_processed
                 report["empty_events_deferred_yielded"] = empty_events.deferred_asked
+                report["empty_events_probe_yielded"] = empty_events.probe_yielded
+                report["empty_events_recovered_yielded"] = empty_events.recovered_yielded
+                report["empty_events_tail_policy"] = "bounded_event_month_probe_then_evidence_scoped_recovery"
                 report["empty_events_paid_requests"] = deferred_paid_requests
                 # On an early stop, deferred-unasked is a known lower bound.
                 report["empty_events_not_asked"] = max(0, empty_events.deferred - deferred_started)
