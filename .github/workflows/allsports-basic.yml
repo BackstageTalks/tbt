@@ -11,7 +11,11 @@ jobs:
     steps:
       - name: Read-only sample
         env:
-          RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          RAPIDAPI_KEY_D: ${{ secrets.RAPIDAPI_KEY_D }}
+          RAPIDAPI_KEY_K: ${{ secrets.RAPIDAPI_KEY_K }}
+          RAPIDAPI_KEY_L: ${{ secrets.RAPIDAPI_KEY_L }}
+          RAPIDAPI_KEY_M: ${{ secrets.RAPIDAPI_KEY_M }}
         run: |
           python3 -u - <<'PY'
           """Exploratory BASIC audit. Run once per quota window. No original responses saved."""
@@ -30,11 +34,12 @@ jobs:
               return {str(x['id']):x for x in walk(data) if all(k in x for k in ('id','homeTeam','awayTeam','startTimestamp'))}
           def league(x):
               return (x.get('tournament') or {}).get('name','?')
-          key=os.getenv("RAPIDAPI_KEY_BT")
-          if not key: raise SystemExit("Missing B")
+          keys=iter(dict.fromkeys(os.getenv('RAPIDAPI_KEY'+k) for k in ('','_D','_K','_L','_M') if os.getenv('RAPIDAPI_KEY'+k)))
+          key=next(keys,None)
+          if not key: raise SystemExit("Missing key")
           count=0
           def get(path):
-              global count
+              global count,key
               if count>=96: raise SystemExit("cap")
               count+=1
               time.sleep(.31)
@@ -51,12 +56,13 @@ jobs:
               ev=events(x)
               names=list(dict.fromkeys(str(i['name']) for i in walk(x) if i.get('name') and ('home' in i or 'choices' in i or 'slug' in i)))[:24]
               print("RESULT",json.dumps([count,s,path,status,rem,len(ev),Counter(map(league,ev.values())).most_common(10),list(x)[:6] if isinstance(x,dict) else [],names,len(x.get('odds',{})) if isinstance(x,dict) and isinstance(x.get('odds'),dict) else 0]))
-              if rem=="0": raise SystemExit(0)
+              if rem=="0": key=next(keys,None)
+              if not key: raise SystemExit(0)
               return x
           for s in ('tennis','table-tennis','badminton','darts'):
               used=set()
               cats=get('tournament/categories')
-              for day in ('19/12/2026','9/7/2026','9/7/2025','9/7/2023','9/7/2021','27/12/2026'):
+              for day in ('9/7/2026','27/12/2026','9/7/2021','9/7/2023','9/7/2025'):
                   ids=[]
                   if s in ('tennis','table-tennis'):
                       odds=get('events/odds/'+day).get('odds',{})
@@ -70,7 +76,7 @@ jobs:
                   if not ids: continue
                   i=ids[len(ids)//2]
                   base="event/"+i
-                  get(base)
+                  if day in ("9/7/2026","27/12/2026"): get(base)
                   if day!='27/12/2026':
                       get(base+'/statistics')
                       if s!='table-tennis' and day in ('19/12/2026','9/7/2026'): get(base+'/point-by-point')
