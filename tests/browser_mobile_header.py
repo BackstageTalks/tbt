@@ -1,4 +1,5 @@
 """Offline real-renderer checks for mobile header, joined groups and prediction cards."""
+import re
 import os
 import json
 from pathlib import Path
@@ -747,7 +748,7 @@ def main():
                 root_text=page.locator('#bqm-dialog nav').inner_text()
                 assert 'Výsledky' in root_text,(width,root_text)
                 assert page.locator('#bqm-navigation-panel').get_by_role(
-                    'button',name='Pavúk turnaja',exact=True
+                    'button',name=re.compile('^Pavúk turnaja( 🔒)?$')
                 ).is_visible(),(width,root_text)
                 # Locked LIVE must show the same padlock as its header button.
                 page.get_by_role('button',name='Zavrieť menu').click()
