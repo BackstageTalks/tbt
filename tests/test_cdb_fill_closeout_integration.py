@@ -23,13 +23,13 @@ miss={'reason':'empty_whole_match_statistics','status':'unavailable'}
 witness=[row(-1,miss),row(-2,miss),row(-3,miss)]
 class Provider:
  def __init__(self):self.request_count=0;self.request_limit=3000;self._shared_reservation=SimpleNamespace(last_budget={'global_remaining':4000})
-def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night=False,cap_error=False,checkpoint_error=False,remaining=4000,itf_denied=False):
+def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night=False,cap_error=False,checkpoint_error=False,remaining=4000,itf_denied=False,stored=None,allocation=3000,start_requests=0):
  instant=datetime.fromisoformat(utc)
  class Clock(datetime):
   @classmethod
   def now(cls,tz=None):return instant
  os.environ['BLINQ_API_AUTOFILL_STOP_AT_UTC']=qm.daytime_history_cutoff(instant).isoformat();os.environ['BLINQ_CDB_FILL_MORNING_CONFIRMED']='true' if confirmed else 'false'
- provider=Provider();provider._shared_reservation.last_budget={'next_reset_utc':qm.next_provider_reset(instant).isoformat(),'global_limit':14500,'global_spent':14500-remaining,'global_remaining':remaining,'remaining':{'history':remaining}}
+ provider=Provider();provider.request_count=start_requests;provider.request_limit=allocation;provider._shared_reservation.last_budget={'next_reset_utc':qm.next_provider_reset(instant).isoformat(),'global_limit':14500,'global_spent':14500-remaining,'global_remaining':remaining,'remaining':{'history':remaining}}
  def enrich(m):
   if m.outcome=='itfcap':raise ItfEnrichmentCapReached()
   if cap_error:raise RequestBudgetExceeded()
@@ -40,8 +40,8 @@ def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night
   m.provider_payload['_tbt_statistics']=miss;return 'unavailable'
  def checkpoint(*a):
   if checkpoint_error:raise RuntimeError('checkpoint failed')
- order=EmptyEventOrder(rows,witness,instant)
- g=dict(globals(),auto=True,report=Counter(),empty_events=order,paid_statistics=order,allocation=3000,remaining=remaining,backfill_due=explicit or night,phases={'night','day'} if explicit else {'night'},REQUEST_RESERVE=600,itf_denied=itf_denied,daytime_itf_probe=None,statistics_adaptive_queue=None,processed=0,provider=provider,enricher=SimpleNamespace(enrich=enrich),itf_budget=SimpleNamespace(for_candidate=lambda *a:nullcontext()),endpoint_calls=lambda *a:0,STATS='x',deferred_started=0,deferred_processed=0,deferred_paid_requests=0,RequestBudgetExceeded=RequestBudgetExceeded,ItfEnrichmentCapReached=ItfEnrichmentCapReached,_only_itf_denied=lambda *a:False,match_is_itf_like=lambda *a:False,historical_key=None,args=SimpleNamespace(targeted_statistics=True),value_change=None,statistics_value_change=val,expected_per_set={},expected_statistics={},statistics_value=Counter(),statistics_segments={},statistics_unavailable_reasons=Counter(),_record_targeted_statistics_outcome=lambda *a:None,statistics_changed_years=set(),pending_years=set(),changed=set(),checkpoint=checkpoint,hourly_phase=None,statistics_coverage_circuit=None,provider_history_phase=qm.history_window,datetime=Clock,timezone=timezone,block=[1],statistics_queue_checkpointed=False)
+ order=EmptyEventOrder(rows,witness if stored is None else stored,instant)
+ g=dict(globals(),auto=True,report=Counter(),empty_events=order,paid_statistics=order,allocation=allocation,remaining=remaining,backfill_due=explicit or night,phases={'night','day'} if explicit else {'night'},REQUEST_RESERVE=600,itf_denied=itf_denied,daytime_itf_probe=None,statistics_adaptive_queue=None,processed=0,provider=provider,enricher=SimpleNamespace(enrich=enrich),itf_budget=SimpleNamespace(for_candidate=lambda *a:nullcontext()),endpoint_calls=lambda *a:0,STATS='x',deferred_started=0,deferred_processed=0,deferred_paid_requests=0,RequestBudgetExceeded=RequestBudgetExceeded,ItfEnrichmentCapReached=ItfEnrichmentCapReached,_only_itf_denied=lambda *a:False,match_is_itf_like=lambda *a:False,historical_key=None,args=SimpleNamespace(targeted_statistics=True),value_change=None,statistics_value_change=val,expected_per_set={},expected_statistics={},statistics_value=Counter(),statistics_segments={},statistics_unavailable_reasons=Counter(),_record_targeted_statistics_outcome=lambda *a:None,statistics_changed_years=set(),pending_years=set(),changed=set(),checkpoint=checkpoint,hourly_phase=None,statistics_coverage_circuit=None,provider_history_phase=qm.history_window,datetime=Clock,timezone=timezone,block=[1],statistics_queue_checkpointed=False)
  try:exec(source,g)
  except (RequestBudgetExceeded,RuntimeError) as e:g['error']=type(e).__name__
  return g
@@ -63,8 +63,7 @@ def test_actual_handover_block(monkeypatch):
     g=run([row(0,event='fresh',outcome='itfcap')]);eq(g['report']['closeout_calendar_fallback'],0,'ITF cap');eq(g['report']['eligible_queue_empty'],0,'ITF cap not exhausted')
     g=run([row(0,event='fresh')],cap_error=True);eq(g.get('error'),'RequestBudgetExceeded','budget');eq(g['report']['closeout_calendar_fallback'],0,'budget no fallback')
     g=run([row(0,event='fresh')],checkpoint_error=True);eq(g.get('error'),'RuntimeError','checkpoint');eq(g['report']['closeout_calendar_fallback'],0,'checkpoint no fallback')
-    for kw in [dict(explicit=True),dict(night=True,utc='2026-12-26T02:05:00+00:00')]:
-     g=run([row(i) for i in range(25)],**kw);eq(g['provider'].request_count,0,'manual/night preprobe');eq(g['provider'].request_limit,3000,'manual/night cap unchanged');eq(g['report']['closeout_calendar_fallback'],0,'manual/night unchanged')
+    g=run([row(i) for i in range(25)],explicit=True);eq(g['provider'].request_count,0,'explicit backfill preprobe');eq(g['provider'].request_limit,3000,'manual cap unchanged');eq(g['report']['closeout_calendar_fallback'],0,'manual unchanged')
 
 
 def test_night_child_never_transfers_to_calendar(monkeypatch):
@@ -73,3 +72,50 @@ def test_night_child_never_transfers_to_calendar(monkeypatch):
     assert result["provider"].request_count == 20
     assert not result["backfill_due"]
     assert result["statistics_queue_termination"] == "prior_empty_probe_limit"
+
+
+def test_night_parent_reaches_bounded_deferred_probes(monkeypatch):
+    monkeypatch.delenv("NIGHT_FOLLOWUP_CLAIM", raising=False)
+    g = run([row(i) for i in range(1000)], night=True, utc="2026-12-26T02:05:00+00:00")
+    assert g["report"]["night_statistics_first"] == 1
+    assert g["provider"].request_count == 20
+    assert g["deferred_started"] == g["deferred_paid_requests"] == 20
+    assert g["report"]["eligible_queue_empty"] == 0
+    assert g["statistics_queue_termination"] == "prior_empty_probe_limit"
+    assert g["empty_events"].not_asked == 980
+    assert g["backfill_due"]  # existing calendar block may follow
+    assert g["provider"].request_limit == 3000
+
+
+def test_night_parent_release_only_proven_deferred_day(monkeypatch):
+    monkeypatch.delenv("NIGHT_FOLLOWUP_CLAIM", raising=False)
+    stored = [row(f"s-{event}-{i}", miss, event=event) for event in ("e","other") for i in range(3)]
+    rows = [row(f"hit-{i}", outcome="gain") for i in range(30)]
+    rows += [row(f"other-{i}", event="other") for i in range(40)]
+    g = run(rows, stored=stored, night=True, utc="2026-12-26T02:05:00+00:00")
+    assert all(r.stats for r in rows[:30])
+    assert sum(bool(r.provider_payload) for r in rows[30:]) == 19
+    assert g["deferred_paid_requests"] == 49
+    assert g["statistics_value"]["new_statistic_values"] == 30
+    assert g["empty_events"].not_asked == 21
+    assert g["backfill_due"]
+
+
+def test_night_parent_keeps_calendar_reserve_and_budget_guards(monkeypatch):
+    monkeypatch.delenv("NIGHT_FOLLOWUP_CLAIM", raising=False)
+    kw = dict(night=True, utc="2026-12-26T02:05:00+00:00")
+    g = run([row(i) for i in range(25)], start_requests=2399, **kw)
+    assert g["provider"].request_count == 2400
+    assert g["deferred_paid_requests"] == 1
+    assert g["statistics_queue_termination"] == "backfill_transfer"
+    assert g["backfill_due"]
+    g = run([row(i) for i in range(25)], start_requests=2400, **kw)
+    assert g["deferred_paid_requests"] == 0
+    assert g["statistics_queue_termination"] == "backfill_transfer"
+    g = run([row(0, outcome="itfcap")], **kw)
+    assert g["statistics_queue_termination"] == "itf_run_cap"
+    assert g["deferred_paid_requests"] == 0
+    g = run([row(0)], cap_error=True, **kw)
+    assert g["error"] == "RequestBudgetExceeded"
+    g = run([row(0)], checkpoint_error=True, **kw)
+    assert g["error"] == "RuntimeError"
