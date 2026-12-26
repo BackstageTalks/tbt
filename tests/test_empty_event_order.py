@@ -139,3 +139,25 @@ def test_night_discovery_keeps_regular_priority_and_does_not_change_ordinary_que
     result = EmptyEventOrder(rows, stored, NOW, diverse_night_probe=True)
     asked = _ask(result, {m.match_id: m.match_id == "ordinary" for m in rows})
     assert asked == ["ordinary", *[m.match_id for m in regular[:PROBE]]]
+
+
+def test_itf_prioritizes_proven_day_within_gap_size(match_factory):
+    from scripts.download_tennis_history import auto_statistics_order
+
+    old = _match(match_factory, "old")
+    old.stats = {}
+    unknown = replace(old, match_id="unknown", scheduled_at=old.scheduled_at + timedelta(days=1))
+    recent = replace(old, match_id="fresh", scheduled_at=NOW - timedelta(days=1))
+    near = replace(unknown, match_id="near", stats={"p1_service_points_won": .6})
+    order = EmptyEventOrder([], [_match(match_factory, "hit", answer=True)], NOW)
+    rows = [unknown, old, recent, near]
+    assert list(auto_statistics_order(rows, set(), NOW)) == [near, recent, unknown, old]
+    assert list(auto_statistics_order(rows, set(), NOW, day_hit=order.has_day_hit)) == [
+        near, recent, old, unknown]
+
+
+def test_unchanged_old_empty_marker_is_not_a_new_miss(match_factory):
+    rows = [_match(match_factory, str(i), answer=False) for i in range(25)]
+    order = EmptyEventOrder(rows, rows, NOW, stop_empty_day=True)
+    assert len(list(order)) == PROBE
+    assert not order.empty_prefix_stop and not order.skipped_same_day
