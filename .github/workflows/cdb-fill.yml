@@ -114,6 +114,8 @@ jobs:
           printf '### CDB fill (dry-run only)\n\n' >> "$GITHUB_STEP_SUMMARY"
           cat "$root/report.json" >> "$GITHUB_STEP_SUMMARY"
   auto:
+    outputs:
+      followup: ${{ steps.continue_plan.outputs.followup }}
     if: github.event_name == 'workflow_dispatch' && inputs.lane == 'auto' && !inputs.dry_run && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -173,6 +175,7 @@ jobs:
                       print("BLINQ_CDB_FILL_MORNING_CONFIRMED=true", file=out)
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                   print("eligible=true", file=out)
+                  print("created=" + created, file=out)
           PY
           if [[ -n "$NIGHT_FOLLOWUP_CLAIM" ]]; then
             [[ "$BLINQ_HISTORY_BACKFILL_NOW" == "false" ]]
@@ -263,3 +266,34 @@ jobs:
       - name: Archive usage for the existing provider-day report
         if: always() && env.BLINQ_API_USAGE_SPOOL != ''
         run: python scripts/api_usage_report.py
+      - name: Check for a verified night calendar gain
+        id: continue_plan
+        if: success() && steps.plan.outputs.eligible == 'true' && !inputs.night_followup_claim && !inputs.backfill_now && github.run_attempt == '1'
+        env:
+          CREATED: ${{ steps.plan.outputs.created }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from cdb_night_followup import instant, should_continue
+          report = json.loads(Path(".cache/tbt/history/summary.json").read_text())
+          if should_continue(instant(os.environ["CREATED"]), datetime.now(timezone.utc), report):
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  print("followup=true", file=out)
+          PY
+
+  request-night-verification:
+    needs: auto
+    if: needs.auto.outputs.followup == 'true' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Start verifier once (it waits for this parent to complete)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/cdb-fill-night-followup.yml/dispatches" \
+            -f ref=main -f "inputs[parent_run_id]=$GITHUB_RUN_ID" -f 'inputs[dry_run]=false'

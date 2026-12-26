@@ -65,3 +65,11 @@ def test_actual_handover_block(monkeypatch):
     g=run([row(0,event='fresh')],checkpoint_error=True);eq(g.get('error'),'RuntimeError','checkpoint');eq(g['report']['closeout_calendar_fallback'],0,'checkpoint no fallback')
     for kw in [dict(explicit=True),dict(night=True,utc='2026-12-26T02:05:00+00:00')]:
      g=run([row(i) for i in range(25)],**kw);eq(g['provider'].request_count,0,'manual/night preprobe');eq(g['provider'].request_limit,3000,'manual/night cap unchanged');eq(g['report']['closeout_calendar_fallback'],0,'manual/night unchanged')
+
+
+def test_night_child_never_transfers_to_calendar(monkeypatch):
+    monkeypatch.setenv("NIGHT_FOLLOWUP_CLAIM", "verified-child")
+    result = run([row(i) for i in range(25)], night=True, utc="2026-12-26T02:25:00+00:00")
+    assert result["provider"].request_count == 20
+    assert not result["backfill_due"]
+    assert result["statistics_queue_termination"] == "prior_empty_probe_limit"
