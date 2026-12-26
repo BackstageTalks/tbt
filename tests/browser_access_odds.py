@@ -74,6 +74,23 @@ def main():
                 assert page.locator('#upgradeDialogClose').evaluate('(e)=>e===document.activeElement')
                 assert 'GOLD' in page.locator('#upgradeDialogContent').inner_text()
                 page.keyboard.press('Escape')
+                # An expired member is offered free Bronze under Upgrade; an active one is not.
+                back = page.locator('#upgradeDialog [data-free-return]')
+                account = '''([plan,status,preview])=>{const s=accessTest.state;s.feed.account={plan,status,is_admin:Boolean(preview),role:preview?'admin':'user',email:'t@example.com'};s.previewPlan=preview||null;
+                  window.freed=window.freed||0;BlinqAuth.reactivateFree=async()=>{window.freed++;s.feed.account.status='active';s.feed.account.plan='rookie';};
+                  document.querySelector('#upgradeDialog').close();accessTest.showUpgradePrompt('pro','BlinQ Membership');}'''
+                page.evaluate(account, ['rookie', 'active', None])
+                assert back.count() == 0
+                page.evaluate(account, ['admin', 'active', 'expired'])
+                back.click()
+                assert 'nič sa nezmenilo' in page.locator('[data-free-return-status]').inner_text() and page.evaluate('freed') == 0
+                page.evaluate(account, ['expired', 'expired', None])
+                assert 'Bronze' in back.inner_text() and 'EXPIRED' in page.locator('.upgrade-account-summary').inner_text()
+                if os.getenv('BLINQ_SHOTS'):
+                    page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/free-{width}.png")
+                back.click()
+                page.wait_for_function("window.freed===1&&!document.querySelector('#upgradeDialog').open")
+                page.evaluate("accessTest.state.previewPlan=null")
                 # Inspect the actual rendered SETS and mixed-table cells.
                 page.evaluate('''() => {
                   const base={event_id:'sets-test',market:'sets',selection:'Under 2.5 Sets',projection:2.10,projection_unit:'sets',projection_confidence:.9,player1:{name:'A'},player2:{name:'B'}};
