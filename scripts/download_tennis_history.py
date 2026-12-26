@@ -1201,7 +1201,11 @@ def main():
                 players = _feed_player_ids(read_json(Path(os.environ["CDB_FILL_FEED"]), {}))
                 paid_statistics = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count)
-                paid_statistics = EmptyEventOrder(paid_statistics, matches, clock)
+                paid_statistics = EmptyEventOrder(
+                    paid_statistics, matches, clock,
+                    diverse_night_probe=(provider_history_phase(clock) == "night"
+                                         and os.getenv("BLINQ_HISTORY_BACKFILL_NOW") != "true"
+                                         and not os.getenv("NIGHT_FOLLOWUP_CLAIM")))
             itf_denied = False
             empty_events = paid_statistics if auto else None
             # Crons backfill at night only: the daytime writer lock belongs to
@@ -1487,6 +1491,9 @@ def main():
                 report["eligible_queue_empty"] = 0
             if empty_events is not None:
                 report["empty_events_deferred"] = empty_events.deferred
+                if empty_events.diverse_night_probe:
+                    report["empty_event_discovery_cohorts_yielded"] = dict(
+                        empty_events.discovery_yielded_by_cohort)
                 report["empty_events_asked_last"] = deferred_started
                 report["empty_events_completed"] = deferred_processed
                 report["empty_events_deferred_yielded"] = empty_events.deferred_asked
