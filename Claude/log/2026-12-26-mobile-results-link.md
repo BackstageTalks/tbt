@@ -4,7 +4,7 @@
 - Admin → Telegram skupiny: the existing title field is labelled "Názov sekcie na webe". Its storage and publishing are unchanged.
 - Profile: the three or four notification cards are one card with a row and a switch per notice, tennis first. The same channels, handlers and stored preferences are used. Password reset and sign-out moved to the end of the window.
 - Logo: the racket net has 8 instead of 18 strings each way, because the dense net merged into a grey patch in the header. The startup logo uses the same drawing.
-- Tournament draw: Admin → Zobrazenie has a new "Pavúk turnaja" switch per level (`dashboard.bracket_page.plans`). Every member level stays open until Admin closes it; an expired account no longer opens the draw. `/v1/brackets` answers 403 without access, the header icon follows the shared padlock and upgrade rules, and Horný panel names where the access is set.
+- Tournament draw: Admin → Zobrazenie has a new "Pavúk turnaja" switch per level (`dashboard.bracket_page.plans`). Every member level stays open until Admin closes it; an expired account no longer opens the draw. `/v1/brackets` answers 403 without access and 503 when the settings cannot be read, so an outage never reopens a closed level; the header icon follows the shared padlock and upgrade rules, and Horný panel names where the access is set.
 - Level preview: the draw shows predictions and odds only when the previewed level has them. Before, the preview showed the Admin's own data; real expired accounts never received predictions.
 - Horný panel: on a wide screen the preview shows all icons at once; on a phone it scrolls to the icon just changed.
 

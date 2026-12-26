@@ -2258,19 +2258,23 @@ def tournament_brackets(req):
         return response({"error": "unauthorized"}, 401)
     try:
         analysis_allowed = financials_allowed = False
-        page_allowed, required_level = True, ""
+        page_allowed, required_level = None, ""
         try:
             profile = _profile_for(user, required=False)
             account = public_account(user, cfg=settings, profile=profile)
-            runtime_ui, _, _ = load_effective_ui_config()
+            runtime_ui, _, settings_ready = load_effective_ui_config()
             page_allowed, required_level = _bracket_page_access(account, runtime_ui)
+            if settings_ready is False and account.get("role") != "admin" and not account.get("is_admin"):
+                page_allowed = page_allowed and None     # defaults must not reopen a level Admin closed
             analysis_allowed = bool(
                 page_allowed and _comparator_access(account, runtime_ui, "bracket_analysis")[0]
                 and bool(user.get("email_verified", False)) and not is_suspended(user))
             financials_allowed = analysis_allowed and _bracket_financials_access(account, runtime_ui)
         except Exception:
             logging.exception("Bracket analysis access check failed")
-            analysis_allowed = financials_allowed = False
+            page_allowed, analysis_allowed, financials_allowed = None, False, False
+        if page_allowed is None:
+            return response({"error": "brackets_unavailable"}, 503)
         if not page_allowed:
             return response({"error": "bracket_access_required", "required_level": required_level}, 403)
         payload = public_brackets(

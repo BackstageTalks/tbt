@@ -30,12 +30,13 @@ def test_expired_and_unknown_accounts_are_closed_and_admin_is_open():
     assert access("rookie", "expired", dict.fromkeys(LEVELS, False), role="admin") == (True, "")
 
 
-@pytest.mark.parametrize("status,code", [("active", 200), ("expired", 403)])
-def test_endpoint_serves_no_draw_without_access(monkeypatch, status, code):
+@pytest.mark.parametrize("status,role,ready,code", [("active", "", True, 200), ("expired", "", True, 403),
+                                                    ("active", "", False, 503), ("expired", "", False, 403), ("active", "admin", False, 200)])
+def test_endpoint_serves_no_draw_without_access(monkeypatch, status, role, ready, code):
     monkeypatch.setattr(fa, "_verified_user", lambda req: {"id": "u", "email_verified": True})
     monkeypatch.setattr(fa, "_profile_for", lambda user, required=False: None)
-    monkeypatch.setattr(fa, "public_account", lambda user, **kw: {"plan": "pro", "status": status})
-    monkeypatch.setattr(fa, "load_effective_ui_config", lambda: ({"dashboard": {}}, None, None))
+    monkeypatch.setattr(fa, "public_account", lambda user, **kw: {"plan": "pro", "status": status, "role": role})
+    monkeypatch.setattr(fa, "load_effective_ui_config", lambda: ({"dashboard": {}}, ready, ready))
     monkeypatch.setattr(fa, "is_suspended", lambda user: False)
     monkeypatch.setattr(fa, "load_bracket_snapshot", lambda: {})
     monkeypatch.setattr(fa, "public_brackets", lambda *a, **kw: {"schema": 1, "tournaments": []})

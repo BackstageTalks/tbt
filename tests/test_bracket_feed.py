@@ -184,6 +184,9 @@ def test_brackets_endpoint_requires_auth_and_only_reads_snapshot(monkeypatch):
     assert not reads
 
     monkeypatch.setattr(app, "_verified_user", lambda req: {"id": "account"})
+    # Without readable settings nobody knows which levels Admin closed.
+    assert endpoint(request).status_code == 503 and not reads
+    monkeypatch.setattr(app, "load_effective_ui_config", lambda: ({}, True, True))
     result = endpoint(request)
     assert result.status_code == 200
     assert reads == [True]
