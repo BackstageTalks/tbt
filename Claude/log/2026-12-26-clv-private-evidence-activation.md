@@ -25,8 +25,18 @@ both repository variables explicitly to `false` or revert this revision.
 Follow-up: exact provider response observation replaces scan-start time for
 explicit actual-start receipts. Cache timestamps are retained and evidence is
 replayed chronologically. Completed scan timestamp bounds the retained receipts;
-a regressing UTC clock defers new receipts without poisoning prior evidence.
+a regressing UTC clock defers new receipts and marks the history incomplete.
 The ordinary scheduling/settlement clocks remain unchanged. Four exact scan
 regressions failed the baseline and passed the candidate locally (real receipt
 validator, mocked provider): kickoff during scan, independent response times,
 cached impossible clock still quarantined, and UTC regression. No new calls.
+
+Second review: the native daily calendar aggregates multiple category responses.
+Capture exact HTTP receipt time per status-category call using the existing
+with_receipt path (no new requests), preserve cached times, and align a
+private sidecar to individual event rows. Missing, stale, or contradictory
+category chronology fails closed instead of substituting batch completion.
+The regression marker invalidates incomplete history even if a terminal
+conflicting response settles the event. Both new review regressions fail the
+previous candidate and pass this fix; all six scan regressions pass locally
+with the real category aggregation and receipt validator, synthetic provider.

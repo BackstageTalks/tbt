@@ -1486,7 +1486,7 @@ def test_cached_actual_start_witness_is_not_retimed_after_later_response():
     class Provider(_Provider):
         def events_for_status_day(self, day, **kwargs):
             clock[0] = scan + timedelta(seconds=2)
-            return {"events": [events["102"]]}
+            return {"events": [events["102"]], "_clv_category_observed_at": [clock[0].timestamp()]}
 
         def previous_player_matches(self, player_id, page=0):
             clock[0] = scan + timedelta(seconds=4)
@@ -1517,5 +1517,86 @@ def test_actual_start_clock_regression_does_not_create_new_receipts():
 
     snapshot = scan_match_statuses({"upcoming": [row]}, Provider(), now=scan,
                                    receipt_clock=lambda: clock[0])
-    assert snapshot["actual_start_receipts"] == {}
+    assert snapshot["actual_start_receipts"] == {"__history_incomplete__": {"status": "incomplete", "observed_at": scan.isoformat()}}
     assert snapshot["updated_at"] == scan.isoformat()
+
+
+def test_actual_start_calendar_batch_preserves_each_category_response():
+    from tbt.providers.rapidapi import RapidTennisClient
+    scan = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+    clock = [scan]
+    scheduled = scan - timedelta(minutes=45)
+    rows = [{**_row(eid, "11", scheduled.isoformat()),
+             "tournament_id": "97", "season_id": "2026"} for eid in ("101", "102")]
+    events = {i: {**_event(eid, status_type="inprogress"),
+                  "tournament": {"id": "97"}, "season": {"id": "2026"},
+                  "startTimestamp": int(scheduled.timestamp()),
+                  "actual_started_at": (scan + timedelta(seconds=3)).isoformat()}
+              for i, eid in enumerate(("101", "102"), 1)}
+
+    class Provider(_Provider):
+        events_for_status_day = RapidTennisClient.events_for_status_day
+        category_events = RapidTennisClient.category_events
+        _category_id = staticmethod(RapidTennisClient._category_id)
+        _response_rows = classmethod(RapidTennisClient._response_rows.__func__)
+        _day_token = staticmethod(RapidTennisClient._day_token)
+        _cached_schedule = RapidTennisClient._cached_schedule
+        def __init__(self):
+            super().__init__()
+            self._event_cache = {}
+            self._schedule_cache_received = {}
+        def calendar_categories(self, day):
+            return [{"id": 1}, {"id": 2}]
+        def _schedule_json(self, path, **kwargs):
+            category = int(path.split("/category/")[1].split("/")[0])
+            clock[0] = scan + timedelta(seconds=2 * category)
+            return {"events": [events[category]]}, clock[0].timestamp()
+        def _remember_prematch_authority(self, rows, received):
+            pass
+        def _record_usage_cache(self, path, cached):
+            pass
+
+    provider = Provider()
+    snapshot = scan_match_statuses({"upcoming": rows}, provider, now=scan,
+                                   receipt_clock=lambda: clock[0])
+    receipts = snapshot["actual_start_receipts"]
+    assert receipts["101"]["status"] == "conflict"
+    assert receipts["101"]["conflicted_at"] == (scan + timedelta(seconds=2)).isoformat()
+    assert receipts["102"]["status"] == "verified_explicit"
+    assert receipts["102"]["observed_at"] == (scan + timedelta(seconds=4)).isoformat()
+    # A cached category must retain the exact original response time.
+    clock[0] += timedelta(seconds=1)
+    payload = provider.events_for_status_day(scheduled.date())
+    assert payload["_clv_category_observed_at"] == [
+        (scan + timedelta(seconds=2)).timestamp(), (scan + timedelta(seconds=4)).timestamp()]
+
+
+def test_clock_regression_marks_window_incomplete_even_with_prior_receipt():
+    from tbt.services.actual_start_receipts import verified_for_row
+    scan = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+    clock = [scan]
+    scheduled = scan - timedelta(minutes=45)
+    row = {**_row("101", "11", scheduled.isoformat()),
+           "tournament_id": "97", "season_id": "2026"}
+    event = {**_event("101", status_type="inprogress"),
+             "tournament": {"id": "97"}, "season": {"id": "2026"},
+             "startTimestamp": int(scheduled.timestamp()),
+             "actual_started_at": (scan - timedelta(minutes=1)).isoformat()}
+    prior = scan_match_statuses({"upcoming": [row]}, _Provider(live=[event]),
+                                now=scan - timedelta(seconds=1))
+    assert verified_for_row(prior["actual_start_receipts"], row, scan)
+    conflicting = {**event, "status": {"type": "finished"}, "winnerCode": 1,
+                   "actual_started_at": (scan - timedelta(seconds=30)).isoformat()}
+    class Regressed(_Provider):
+        def live_events(self):
+            clock[0] = scan - timedelta(seconds=2)
+            return [conflicting]
+
+    snapshot = scan_match_statuses({"upcoming": [row]}, Regressed(), prior, now=scan,
+                                   receipt_clock=lambda: clock[0])
+    assert snapshot["statuses"]["101"]["status"] == "win"
+    assert verified_for_row(snapshot["actual_start_receipts"], row, scan) is None
+    assert snapshot["actual_start_receipts"]["__history_incomplete__"]["status"] == "incomplete"
+    later = scan_match_statuses({"upcoming": [row]}, _Provider(), snapshot,
+                                now=scan + timedelta(minutes=1))
+    assert verified_for_row(later["actual_start_receipts"], row, scan + timedelta(minutes=1)) is None

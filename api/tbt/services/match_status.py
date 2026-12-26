@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from tbt.services.bracket_observations import collect_bracket_events
 from tbt.services.actual_start_receipts import (explicit, update as update_actual_start_receipt,
-                                               clean_map as clean_actual_start_receipts, reconcile_rows)
+                                               clean_map as clean_actual_start_receipts, reconcile_rows, _mark_loss as mark_actual_start_incomplete)
 
 TERMINAL_STATUSES = {"win", "loss", "retired", "void"}
 
@@ -1833,7 +1833,30 @@ def scan_match_statuses(
         return observed_at
     near_observed_at = {}
     daily_observed_at = {}
-    def observe(eid: str, row: dict[str, Any], event: dict[str, Any], observed_at: datetime) -> None:
+    def daily_receipt_time(payload, event, fallback):
+        if daily_single_response:
+            return fallback
+        if not isinstance(payload, dict):
+            return None
+        events = payload.get("events")
+        stamps = payload.get("_clv_category_observed_at")
+        if not isinstance(events, list) or not isinstance(stamps, list) or len(events) != len(stamps):
+            return None
+        # A backward category clock (including mixed older cache responses) is
+        # not a trustworthy chronology. Do not repair it with the batch clock.
+        known_stamps = [v for v in stamps if type(v) in (int, float)]
+        if any(a > b for a, b in zip(known_stamps, known_stamps[1:])):
+            return None
+        for candidate, value in zip(events, stamps):
+            if candidate is event and type(value) in (int, float):
+                try:
+                    witness = datetime.fromtimestamp(value, timezone.utc)
+                except (ValueError, OverflowError, OSError):
+                    return None
+                return witness if now <= witness <= fallback else None
+        return None
+
+    def observe(eid: str, row: dict[str, Any], event: dict[str, Any], observed_at: datetime | None) -> None:
         nonlocal schedule_verified_this_run
         if bracket_events is not None and _provider_event_id(event) == eid:
             bracket_events[eid] = event
@@ -1841,7 +1864,11 @@ def scan_match_statuses(
         if observed is not None:
             schedule_updates[eid] = observed
             schedule_verified_this_run += 1
-        receipt_observations.append((observed_at, row, event))
+        if observed_at is not None:
+            receipt_observations.append((observed_at, row, event))
+        elif explicit(event)[0] or eid in actual_start_receipts:
+            # Missing/older/untrusted category timing cannot create or contradict a receipt.
+            mark_actual_start_incomplete(actual_start_receipts, now)
         started = start_observation(row, event, now)
         if started is not None:
             start_observations[eid] = started
@@ -1929,6 +1956,7 @@ def scan_match_statuses(
     )
     near_method = getattr(provider, "near_player_matches_for_status", None)
     daily_method = getattr(provider, "events_for_status_day", None)
+    daily_single_response = not callable(daily_method)
     if not callable(daily_method):
         daily_method = getattr(provider, "events_with_odds_for_status_day", None)
     near_cache: dict[str, Any] = {}
@@ -2123,7 +2151,7 @@ def scan_match_statuses(
                 daily_cache[day_key] = None
 
         if event is not None:
-            observe(eid, row, event, daily_observed_at[day_key])
+            observe(eid, row, event, daily_receipt_time(daily_payload, event, daily_observed_at[day_key]))
             consecutive_errors = 0
             matched_events += 1
             result = classify_finished_event(row, event, checked_at=now)
@@ -2353,7 +2381,7 @@ def scan_match_statuses(
                 row = rows.get(eid)
                 if row is not None and eid in candidates_by_day[day]:
                     previously_observed = schedule_verified_this_run
-                    observe(eid, row, event, daily_observed_at[day])
+                    observe(eid, row, event, daily_receipt_time(daily_cache[day], event, daily_observed_at[day]))
                     if schedule_verified_this_run > previously_observed:
                         prestart_verified += 1
 
@@ -2376,6 +2404,10 @@ def scan_match_statuses(
         for observed_at, row, event in sorted(receipt_observations, key=lambda item: item[0]):
             update_actual_start_receipt(actual_start_receipts, row, event, observed_at)
         snapshot_at = completion_at
+    elif receipt_observations:
+        # A dropped contradictory response may also settle the match; do not
+        # attest completeness or permit earlier evidence after losing chronology.
+        mark_actual_start_incomplete(actual_start_receipts, now)
     # Preserve a successful near-route preference, but never store private
     # provider payloads, player names or error text.
     return {
