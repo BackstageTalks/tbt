@@ -24,7 +24,7 @@ def test_metadata_admin_only_and_same_runtime():
     node=ast.parse('if True:\n'+source[begin:end]).body[0].body[0]
     assert isinstance(node,ast.If) and ast.unparse(node.test)=='not results_only and is_admin(user, settings)'
     assert ast.unparse(node.body[0])=="data['dashboard_kpi_config'] = admin_dashboard_kpi_config(runtime_ui)"
-    assert source.index('data.pop("dashboard_kpi_config", None)')<source.index('if results_only:\n                return data',source.index('data.pop("dashboard_kpi_config", None)'))<begin
+    assert source.index('data.pop("dashboard_kpi_config", None)')<source.index('if results_only:\n                return scrub_clv_internal_fields(data)',source.index('data.pop("dashboard_kpi_config", None)'))<begin
 
 def test_real_admin_preview_publication_matches():
     js=r'''const source=require('fs').readFileSync('web/app.js','utf8');
