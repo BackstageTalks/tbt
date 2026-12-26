@@ -102,3 +102,41 @@ def test_aces_existing_pair_path_not_affected():
         out, ok, reason = attach(total(.5, 1.49, 3.0, stat="Aces"), card("aces", mean=3.0))
     assert ok and reason == "priced_player_total_ou"
     assert out["odds"] == 1.49
+
+
+def test_df_cross_book_flat_and_nested_cannot_rescue_subfloor_superiority():
+    mixed = total(1.5, 1.7, 2.0)
+    mixed[0]['bookmaker'], mixed[1]['bookmaker'] = 'A', 'B'
+    assert not attach(most(1.49) + mixed)[1]
+    nested = [{'bookmaker': 'A', 'rows': [total(1.5, 1.7, 2.0)[0]]},
+              {'bookmaker': 'B', 'rows': [total(1.5, 1.7, 2.0)[1]]}]
+    assert not attach(most(1.49) + nested)[1]
+    assert not attach(mixed + total(1.5, 1.7, 2.0))[1]
+    for r in mixed: r['bookmaker'] = 'A'
+    assert attach(most(1.49) + mixed)[1]
+
+
+def test_df_scopes_receipts_structural_markets_and_most_df_do_not_cross():
+    for key, left, right in [('bookmakerId','b1','b2'),('captured_at','2026-12-25T01:00:00Z','2026-12-25T02:00:00Z'),('marketId','m1','m2'),('source_id','s1','s2')]:
+        rows = total(1.5, 1.7, 2.0)
+        rows[0][key], rows[1][key] = left, right
+        assert not attach(rows)[1], key
+        rows[1][key] = left
+        assert attach(rows)[1], key
+    nested = [{'marketName':'First Player Total Double Faults','bookmaker':'A','choices':[total(1.5,1.7,2.0)[0]]},
+              {'marketName':'First Player Total Double Faults','bookmaker':'A','choices':[total(1.5,1.7,2.0)[1]]}]
+    assert not attach(nested)[1]
+    rows = total(1.5,1.7,2.0)
+    rows[0]['sourceId'], rows[1]['sourceId'] = 'sel1','sel2'
+    assert attach([{'marketName':'First Player Total Double Faults','bookmaker':'A','choices':rows}])[1]
+    rows = most(1.8)
+    rows[0]['bookmaker'], rows[1]['bookmaker'] = 'A','B'
+    assert not attach(rows)[1]
+
+
+def test_df_flat_requires_concrete_provider_or_certified_outer_book():
+    rows = total(1.5, 1.7, 2.0)
+    assert not _attach_ace(card(), {'rows':rows}, CAP, 2)[1]
+    assert _attach_ace(card(), {'rows':rows}, CAP, 2, certified_book='A')[1]
+    for r in rows: r['bookmaker'] = 'B'
+    assert not _attach_ace(card(), {'rows':rows}, CAP, 2, certified_book='A')[1]
