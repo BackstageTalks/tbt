@@ -655,12 +655,13 @@ def internal_serving_readback(req):
     if not _live_worker_token_ok(req):
         return response({"error": "forbidden"}, 403)
     try:
-        from tbt.services.issued_authority import offer_contract_readback
+        from tbt.services.issued_authority import additional_offer_contract_readback, offer_contract_readback
         readback = serving_artifact_readback(FEED)
         issued = _visible_issued_feed(_read_feed_with_confirmed_aces_ou())
         if issued.get("generated_at") != readback.get("generated_at"):
             raise ValueError("Serving generation moved during readback")
         readback["offer_authority_keys"] = offer_contract_readback(issued)
+        readback["additional_offer_authority_keys"] = additional_offer_contract_readback(issued)
         return response(readback)
     except (OSError, ValueError, TypeError):
         logging.exception("Private production serving artifact readback unavailable")
