@@ -24,6 +24,6 @@ def test_header_and_startup_share_the_same_drawing():
     index = (ROOT / "web/index.html").read_text(encoding="utf-8")
     startup = index.split('<svg class="boot-logo"', 1)[1].split("</svg>", 1)[0]
     # Letters, strings and frame are the long paths; a change in one must reach the other.
-    paths = [d for d in re.findall(r' d="([^"]+)"', logo) if len(d) > 300]
+    paths = [d for d in re.findall(r' d="([^"]+)"', logo) if len(d) > 200]
     assert len(paths) == 3
     assert all(f'd="{d}"' in startup for d in paths)

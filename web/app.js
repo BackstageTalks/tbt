@@ -1052,6 +1052,13 @@
         else node.dataset.navTooltip=lcopy('Match Comparator','Porovnávač','Porovnávač');
       }
     };
+    const decorateBracketAccess=node=>{
+      if(!node)return;
+      const name=routeMeta.bracket[1],locked=!bracketPageAllowed(),plan=locked?firstBracketUnlockPlan():'';
+      node.classList.toggle('is-tt-locked',locked);
+      if(locked){node.dataset.upgradePlan=plan;node.dataset.upgradeSection=name;node.removeAttribute('data-nav-tooltip');node.setAttribute('aria-label',`${name} · ${accessHintDetails(plan,'').title}`);}
+      else{delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.dataset.navTooltip=name;node.setAttribute('aria-label',name);}
+    };
     const syncRouteIcons=host=>{
       if(!host)return;
       host.querySelectorAll('[data-route]').forEach(node=>{
@@ -1063,6 +1070,7 @@
       });
       decorateResultsAccess(host.querySelector('[data-route="results"]'));
       decorateComparatorAccess(host.querySelector('[data-route="compare"]'));
+      decorateBracketAccess(host.querySelector('[data-route="bracket"]'));
     };
     if(referenceNav){
       syncRouteIcons(referenceNav);
@@ -2022,6 +2030,16 @@
     const cfg=state.ui?.dashboard?.comparator||{};
     return mergeConfig(base,cfg);
   }
+  // The page itself. Every member level is open until Admin closes it; an expired account never is.
+  function bracketPageConfig(){
+    const current=state.ui?.dashboard?.bracket_page?.plans;
+    return {plans:Object.fromEntries(membershipHierarchy.map(id=>[id,current?.[id]!==false]))};
+  }
+  function bracketPageAllowed(plan=accountPlan()){return plan==='admin'||bracketPageConfig().plans[plan]===true;}
+  function firstBracketUnlockPlan(plan=accountPlan()){
+    const plans=bracketPageConfig().plans,start=Math.max(0,membershipHierarchy.indexOf(plan));
+    return [...membershipHierarchy.slice(start),...membershipHierarchy].find(id=>plans[id])||'goat';
+  }
   // Owner 27.11: separate per-level switch for Analysis inside the bracket.
   // Older configs without it fall back to the Comparator rules.
   function bracketAnalysisAccessConfig(){
@@ -2052,6 +2070,10 @@
     for(let i=start;i<membershipHierarchy.length;i++){if(plans[membershipHierarchy[i]]!==false)return membershipHierarchy[i];}
     for(const id of membershipHierarchy){if(plans[id]!==false)return id;}
     return 'goat';
+  }
+  function lockedRouteHtml(name,minPlan){
+    const required=String(upgradePlanLabel(minPlan)||minPlan).replace(/^BlinQ\s+/i,'').toUpperCase();
+    return `<button type="button" class="comparator-locked-inline" data-upgrade-plan="${escapeHtml(minPlan)}" data-upgrade-section="${escapeHtml(name)}" aria-label="${escapeHtml(lcopy(`${name} available from ${required}`,`${name}: dostupné od úrovne ${required}`,`${name}: dostupné od úrovně ${required}`))}"><span aria-hidden="true">🔒</span><span>${escapeHtml(lcopy(`Available from ${required}`,`Dostupné od úrovne ${required}`,`Dostupné od úrovně ${required}`))}</span></button>`;
   }
   function matchDetailPlanAllowed(plan=accountPlan()){
     if(String(plan||'').toLowerCase()==='admin')return true;
@@ -4680,6 +4702,7 @@
       <svg class="nav-icon-svg" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
         <path d="M12 5h8v3a4 4 0 0 1-8 0V5Zm0 1.5H9v1a3.5 3.5 0 0 0 3.5 3.5M20 6.5h3v1a3.5 3.5 0 0 1-3.5 3.5M16 12v5m-7 5v-5h14v5M5 27v-5h8v5m6 0v-5h8v5"></path>
       </svg>
+      ${document.querySelector('.reference-navigation [data-route="results"] .comparator-access-lock')?.outerHTML||''}
     </a>`);
 
 
@@ -6302,7 +6325,7 @@
       ['Obsah & komunita',[
         ['insights','INFO & LIVE','Správy, publikum a história · samostatné operácie'],
         ['projects','Projektové skupiny','Členovia, žiadosti a skupinové INFO · samostatné operácie'],
-        ['telegram','Telegram skupiny','Odkazy a pravidlá vstupu · Publikovať'],
+        ['telegram','Telegram skupiny','Názov sekcie, odkazy a pravidlá vstupu · Publikovať'],
         ['banners','Bannery','Obrázky, texty a pozadie · Publikovať']]],
       ['Výsledky & systém',[
         ['dashboard','Dashboard · KPI','Tri hlavné ukazovatele · Publikovať'],
@@ -6516,7 +6539,7 @@
   // Access always wins and is set elsewhere; `place` names it.
   function adminPanelIcons(plan){
     const {order,hidden,locked}=panelRule(plan),cfg=notificationAudienceConfig(),alerts=cfg.enabled&&membershipHierarchy.includes(plan);
-    const closed=panelNoAccess(plan),place={live:'INFO & LIVE',tt:'Zobrazenie',hb:'Zobrazenie',results:'Zobrazenie',compare:'Zobrazenie'};
+    const closed=panelNoAccess(plan),place={live:'INFO & LIVE',tt:'Zobrazenie',hb:'Zobrazenie',results:'Zobrazenie',compare:'Zobrazenie',bracket:'Zobrazenie'};
     return order.map(id=>{
       const blocked=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
         :id==='upgrade'&&plan==='goat'?'najvyšší level nemá kam prejsť'
@@ -6560,6 +6583,9 @@
     // The list was drawn again: stay on the same control, or on the opposite arrow at either end.
     const at=k=>document.querySelector(`[data-admin-panel="${k}"][data-admin-panel-id="${id}"]:not(:disabled)`);
     (at(kind)||at(kind==='left'?'right':'left'))?.focus({preventScroll:true});
+    // On a phone the strip scrolls sideways: bring the changed icon into it.
+    const icon=document.querySelector(`[data-admin-panel-icon="${id}"]`),strip=icon?.parentElement;
+    if(strip)strip.scrollLeft=icon.offsetLeft-strip.offsetLeft-(strip.clientWidth-icon.offsetWidth)/2;
   }
   function renderAdminTT(){
     const levels=membershipHierarchy,below=levels.filter(plan=>!ttPageOpen(plan)),rows=ttCards().map(id=>{
@@ -7679,11 +7705,12 @@ function adminActivityRows(){
     };
     return `<section class="admin-display-access-panel" aria-label="Prístupy a limity účtu">
       <header><div><small>PRÍSTUPY A LIMITY · JEDNO MIESTO</small><h3>Čo môže otvoriť ${escapeHtml(levelLabel)}</h3>
-      <p>Porovnávač, výsledky, detail zápasu, stolný tenis, hádzaná a história. Tieto prepínače sa už nenastavujú druhýkrát v Členstvách.</p></div></header>
+      <p>Porovnávač, pavúk, výsledky, detail zápasu, stolný tenis, hádzaná a história. Tieto prepínače sa už nenastavujú druhýkrát v Členstvách.</p></div></header>
       ${editable?'':'<div class="admin-runtime-note">EXPIRED je uzamknutý stav, nie aktívny členský level. Pravidlá zobrazenia sú tu len na čítanie.</div>'}
       <div class="admin-display-access-grid">
         ${toggle('comparator','Porovnávač','Porovnanie hráčov a prístup k API.',comparatorEnabled)}
-        ${toggle('bracket_analysis','Analýza v pavúku','Predikcie, ich úspešnosť, analýza zápasu a kvalita dát v pavúku. Bez nej level vidí len pavúk a výsledky.',bracketAnalysisEnabled)}
+        ${toggle('bracket_page','Pavúk turnaja','Stránka pavúka so žrebom a výsledkami. Predikcie v ňom zapína Analýza v pavúku.',bracketPageAllowed(id))}
+        ${toggle('bracket_analysis','Analýza v pavúku','Predikcie, ich úspešnosť, analýza zápasu a kvalita dát v pavúku. Bez nej level vidí len pavúk a výsledky.',bracketAnalysisEnabled,!editable||bracketPageAllowed(id))}
         ${toggle('bracket_financials','Turnajový pavúk – kurzy a Yield',bracketAnalysisEnabled?'Kurzy a Yield pri predikciách v pavúku.':'Najprv zapni Analýzu v pavúku, bez nej sa kurzy neukážu.',bracketFinancialsEnabled,bracketAnalysisEnabled)}
         ${toggle('results','Výsledky','Odomknutie sekcie a jej dát.',resultsEnabled)}
         ${toggle('detail','Detail zápasu','Otvorenie karty detailu zápasu.',detailEnabled)}
@@ -7854,7 +7881,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     cfg.groups=Array.isArray(cfg.groups)?cfg.groups:[];
     const optionHtml=current=>membershipHierarchy.map(id=>`<option value="${id}"${id===current?' selected':''}>${escapeHtml(adminTierLabel(id))}</option>`).join('');
     const rows=cfg.groups.map((group,index)=>`<article class="admin-tg-card" data-tg-index="${index}"><div class="admin-tg-card-head"><div><small>SKUPINA ${index+1}</small><strong>${escapeHtml(group.title||'Telegram skupina')}</strong></div><button class="btn btn-ghost" type="button" data-admin-action="tg-remove" data-tg-index="${index}">Odstrániť</button></div><div class="admin-tg-grid"><label><span>Názov</span><input data-tg-group-field="title" value="${escapeHtml(group.title||'')}"></label><label><span>Min. level</span><select data-tg-group-field="min_plan">${optionHtml(String(group.min_plan||'rookie'))}</select></label><label><span>Popiska nad názvom <small>(prázdne = skryť)</small></span><input data-tg-group-field="badge" value="${escapeHtml(Object.prototype.hasOwnProperty.call(group,'badge')?group.badge:'')}"></label><label class="admin-tg-wide"><span>Popis</span><input data-tg-group-field="description" value="${escapeHtml(group.description||'')}"></label><label><span>Text tlačidla</span><input data-tg-group-field="cta" value="${escapeHtml(group.cta||'')}"></label><label><span>URL</span><input data-tg-group-field="url" value="${escapeHtml(group.url||'')}" placeholder="https://t.me/..."></label><label class="admin-tg-check"><input data-tg-group-field="enabled" type="checkbox" ${group.enabled!==false?'checked':''}> Zobraziť skupinu</label></div></article>`).join('');
-    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div class="admin-tg-actions"><button class="btn btn-ghost" type="button" data-admin-action="tg-add">+ Pridať skupinu</button></div></div><div class="admin-runtime-note"><strong>Bezpečnostná poznámka</strong><span>Pri súkromnej VIP skupine nevkladaj trvalý tajný invite link. Použi radšej verejný request/contact odkaz alebo bot link.</span></div><div class="admin-form-section admin-tg-panel-settings"><div class="admin-form-section-title"><strong>Panel</strong><span>Defaulty sú v <code>web/config/telegram-groups.json</code>. Admin zmeny sa ukladajú cez existujúce UI storage.</span></div><div class="admin-tg-grid"><label><span>Popiska nad nadpisom <small>(prázdne = skryť)</small></span><input data-tg-field="eyebrow" value="${escapeHtml(Object.prototype.hasOwnProperty.call(cfg,'eyebrow')?cfg.eyebrow:'')}"></label><label><span>Nadpis</span><input data-tg-field="title" value="${escapeHtml(cfg.title||'')}"></label><label class="admin-tg-wide"><span>Popis</span><input data-tg-field="description" value="${escapeHtml(cfg.description||'')}"></label><label class="admin-tg-check"><input data-tg-field="enabled" type="checkbox" ${cfg.enabled!==false?'checked':''}> Zobraziť panel na domovskej stránke</label></div></div><div class="admin-tg-list">${rows||'<div class="admin-note"><strong>Žiadna Telegram skupina</strong><span>Pridaj prvú skupinu tlačidlom hore.</span></div>'}</div></section>`;
+    return `<section class="admin-ux-section"><div class="admin-ux-heading"><div class="admin-tg-actions"><button class="btn btn-ghost" type="button" data-admin-action="tg-add">+ Pridať skupinu</button></div></div><div class="admin-runtime-note"><strong>Bezpečnostná poznámka</strong><span>Pri súkromnej VIP skupine nevkladaj trvalý tajný invite link. Použi radšej verejný request/contact odkaz alebo bot link.</span></div><div class="admin-form-section admin-tg-panel-settings"><div class="admin-form-section-title"><strong>Panel</strong><span>Defaulty sú v <code>web/config/telegram-groups.json</code>. Admin zmeny sa ukladajú cez existujúce UI storage.</span></div><div class="admin-tg-grid"><label><span>Popiska nad nadpisom <small>(prázdne = skryť)</small></span><input data-tg-field="eyebrow" value="${escapeHtml(Object.prototype.hasOwnProperty.call(cfg,'eyebrow')?cfg.eyebrow:'')}"></label><label><span>Názov sekcie na webe</span><input data-tg-field="title" value="${escapeHtml(cfg.title||'')}"></label><label class="admin-tg-wide"><span>Popis</span><input data-tg-field="description" value="${escapeHtml(cfg.description||'')}"></label><label class="admin-tg-check"><input data-tg-field="enabled" type="checkbox" ${cfg.enabled!==false?'checked':''}> Zobraziť panel na domovskej stránke</label></div></div><div class="admin-tg-list">${rows||'<div class="admin-note"><strong>Žiadna Telegram skupina</strong><span>Pridaj prvú skupinu tlačidlom hore.</span></div>'}</div></section>`;
   }
 
   // Admin-only draft preview. Full rolling windows are present only in the
@@ -10379,7 +10406,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(t.dataset.adminHubRowState){if(!membershipHierarchy.includes(state.adminPlan))return;const tab=t.dataset.adminHubTab,position=String(t.dataset.adminHubRowState),hub=state.ui.dashboard.daily_hub=state.ui.dashboard.daily_hub||{tabs:{}};hub.tabs=hub.tabs||{};const tc=hub.tabs[tab]=hub.tabs[tab]||{enabled:true,plans:{}};tc.plans=tc.plans||{};const rule=tc.plans[state.adminPlan]=tc.plans[state.adminPlan]||{};rule.row_overrides=rule.row_overrides&&typeof rule.row_overrides==='object'?rule.row_overrides:{};if(t.value==='active')delete rule.row_overrides[position];else rule.row_overrides[position]=t.value;if(state.adminPlan==='rookie')tc.plans.trial=clone(rule);renderAllUiContent();rerenderAdmin();return;}
       if(t.dataset.adminDisplayAccess!==undefined){
         const id=state.adminPlan,kind=String(t.dataset.adminDisplayAccess);
-        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_analysis','bracket_financials','table_tennis','tt_results','handball','hb_results'].includes(kind))return;
+        if(!membershipHierarchy.includes(id)||!['comparator','results','detail','bracket_page','bracket_analysis','bracket_financials','table_tennis','tt_results','handball','hb_results'].includes(kind))return;
         if(kind==='results'){
           const item=elements()?.SIDEBAR_RESULTS;
           if(!item)return;
@@ -10403,6 +10430,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
           // The card switched off for everyone opens for this level only.
           if(t.checked&&card.enabled===false){card.enabled=true;card.plans=Object.fromEntries(membershipHierarchy.map(plan=>[plan,'hidden']));}
           card.plans={...card.plans,[id]:t.checked?'all':'locked'};
+        }else if(kind==='bracket_page'){
+          state.ui.dashboard=state.ui.dashboard||{};
+          const cfg=state.ui.dashboard.bracket_page=bracketPageConfig();
+          cfg.plans[id]=Boolean(t.checked);
         }else if(kind==='bracket_financials'){
           const cfg=bracketFinancialsAccessConfig();
           cfg.plans[id]=Boolean(t.checked);
@@ -10707,13 +10738,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       return `<article class="account-modal-plan plan-${escapeHtml(id)}${current?' is-current':''}${unavailable?' is-unavailable-plan':''}"${unavailable?' aria-disabled="true"':''}>${planAvatarHtml(id,p)}<div class="account-modal-plan-copy">${planEyebrowHtml(p)}<strong>${escapeHtml(publicPlanLabel(id,p.card_title||p.label||id.toUpperCase()))}</strong>${detail?`<span>${escapeHtml(membershipCopy(detail))}</span>`:''}</div>${action}</article>`;
     }).join('');
     return `<div class="account-modal-head"><div><h2 id="accountDialogTitle">${escapeHtml(lcopy('Profile and settings','Profil a nastavenia','Profil a nastavení'))}</h2><p>${escapeHtml(lcopy('Profile, membership and notifications in one place.','Profil, členstvo a notifikácie na jednom mieste.','Profil, členství a notifikace na jednom místě.'))}</p></div></div>
-      <div class="account-modal-security" aria-label="Zabezpečenie účtu"><button id="accountModalPassword" type="button" class="btn btn-ghost">Obnoviť heslo</button><button id="accountModalSignOut" type="button" class="btn btn-ghost account-signout-button">Odhlásiť sa</button></div>
       <form id="accountModalProfileForm" class="account-modal-main-card account-modal-main-card-v3 plan-${escapeHtml(plan)}">
         <div class="account-modal-access"><div class="account-modal-avatar" id="accountModalAvatar">${escapeHtml(accountAvatarFallback(a))}</div><div class="account-access-copy"><small>AKTUÁLNY PRÍSTUP</small><strong>${escapeHtml(planLabel)}</strong><span class="account-access-status"><i></i>${escapeHtml(status==='lifetime'?'Aktívny · doživotne':status==='active'?'Aktívny':expiry)}</span></div></div>
         <div class="account-term"><small>${escapeHtml(lcopy('Access ends in','Platnosť prístupu','Platnost přístupu'))}</small><strong>${escapeHtml(term?remainingLabel(a.expires_at):expiry)}</strong>${term?`<i class="account-term-bar" aria-hidden="true"><b style="width:${termShare}%"></b></i><span>${escapeHtml(lcopy('until','do','do'))} ${escapeHtml(fmtDate(a.expires_at))}</span>`:''}</div>
         <div class="account-profile-editor"><div class="account-email-fact"><small>Registrovaný e-mail</small><strong title="${escapeHtml(a.email||'')}">${escapeHtml(a.email||'—')}</strong><b class="account-verified ${verified?'is-verified':'needs-verification'}">${verified?'✓ E-mail overený':'! E-mail neoverený'}</b></div><label class="account-inline-field account-inline-telegram"><span>${adminTelegramIcon()} Telegram nick</span><input id="accountModalTelegram" maxlength="33" value="${escapeHtml(tg)}" placeholder="@username"></label><button class="btn btn-primary account-profile-save" type="submit">Uložiť profil</button><p id="accountModalMessage" class="form-message account-inline-message"></p></div>
       </form>
-      ${ttNotifyCard()}${hbOn()?ttNotifyCard('hb'):''}${matchReminderCard()}${panelCard()}<div class="account-modal-plans"><div class="account-modal-section-title"><div><h3>Vyber si svoju úroveň</h3></div></div>${plans}</div>`;
+      ${notifyGroup()}${panelCard()}<div class="account-modal-plans"><div class="account-modal-section-title"><div><h3>Vyber si svoju úroveň</h3></div></div>${plans}</div>
+      <div class="account-modal-security" aria-label="Zabezpečenie účtu"><button id="accountModalPassword" type="button" class="btn btn-ghost">Obnoviť heslo</button><button id="accountModalSignOut" type="button" class="btn btn-ghost account-signout-button">Odhlásiť sa</button></div>`;
   }
   async function reactivateFreeMembership(messageNode=null){
     const node=messageNode||$('accountModalMessage')||$('accountProfileMessage');
@@ -10726,9 +10757,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     }catch(error){if(node)node.textContent=error.message;return false;}
   }
   const reminderLocales={
-    sk:['Pripomienky zápasov','Vydané TOP, VALUE, Esá hráča a LOCKS podľa členstva. Aj pri zatvorenej appke.','Upozorniť pred štartom','Pri plánovanom štarte','Otestovať upozornenie','Čaká na overený plánovač.','Na tomto zariadení nie je dostupný Web Push.','Skontroluj povolenie upozornení v zariadení.','Test bol odoslaný do služby push.','Zmenu sa nepodarilo uložiť.','Čas závisí od zmeny rozpisu a doručenia v zariadení.'],
-    cz:['Upozornění na zápasy','Vydané TOP, VALUE, Esa hráče a LOCKS podle členství. I při zavřené aplikaci.','Upozornit před začátkem','Při plánovaném začátku','Otestovat upozornění','Čeká na ověřený plánovač.','Web Push není na tomto zařízení dostupný.','Zkontroluj oprávnění k oznámením v zařízení.','Test byl odeslán službě push.','Změnu se nepodařilo uložit.','Čas závisí na rozpisu a doručení v zařízení.'],
-    en:['Match reminders','For issued TOP, VALUE, player Aces and LOCKS in your membership. Works with the app closed.','Remind me before start','At the scheduled start','Send a test notification','Waiting for the background scheduler.','Web Push is unavailable on this device.','Check notification permissions on your device.','Test sent to the push service.','The setting could not be saved.','Timing depends on schedule changes and device delivery.'],
+    sk:['Pripomienky zápasov','Vydané TOP, VALUE, Esá hráča a LOCKS podľa členstva.','Upozorniť pred štartom','Pri plánovanom štarte','Otestovať upozornenie','Čaká na overený plánovač.','Na tomto zariadení nie je dostupný Web Push.','Skontroluj povolenie upozornení v zariadení.','Test bol odoslaný do služby push.','Zmenu sa nepodarilo uložiť.','Čas závisí od zmeny rozpisu a doručenia v zariadení.'],
+    cz:['Upozornění na zápasy','Vydané TOP, VALUE, Esa hráče a LOCKS podle členství.','Upozornit před začátkem','Při plánovaném začátku','Otestovat upozornění','Čeká na ověřený plánovač.','Web Push není na tomto zařízení dostupný.','Zkontroluj oprávnění k oznámením v zařízení.','Test byl odeslán službě push.','Změnu se nepodařilo uložit.','Čas závisí na rozpisu a doručení v zařízení.'],
+    en:['Match reminders','For issued TOP, VALUE, player Aces and LOCKS in your membership.','Remind me before start','At the scheduled start','Send a test notification','Waiting for the background scheduler.','Web Push is unavailable on this device.','Check notification permissions on your device.','Test sent to the push service.','The setting could not be saved.','Timing depends on schedule changes and device delivery.'],
     de:['Spielerinnerungen','Für veröffentlichte TOP-, VALUE-, Spieler-Asse- und LOCKS-Tipps gemäß Mitgliedschaft. Auch bei geschlossener App.','Vor Spielbeginn erinnern','Zum geplanten Spielbeginn','Testbenachrichtigung senden','Warten auf den bestätigten Zeitplaner.','Web Push ist auf diesem Gerät nicht verfügbar.','Prüfe die Benachrichtigungsberechtigungen auf deinem Gerät.','Der Test wurde an den Push-Dienst gesendet.','Die Einstellung wurde nicht gespeichert.','Der Zeitpunkt hängt vom Spielplan und der Zustellung ab.'],
     pl:['Przypomnienia o meczach','Dla opublikowanych TOP, VALUE, asów gracza i LOCKS z Twojego planu. Także przy zamkniętej aplikacji.','Przypomnij przed startem','W planowanym momencie rozpoczęcia','Wyślij powiadomienie testowe','Oczekiwanie na potwierdzony harmonogram.','Web Push jest niedostępny na tym urządzeniu.','Sprawdź uprawnienia do powiadomień na urządzeniu.','Test wysłano do usługi push.','Nie udało się zapisać ustawienia.','Czas zależy od zmian w terminarzu i dostarczenia.'],
     hu:['Meccsemlékeztetők','A tagságodban elérhető közzétett TOP, VALUE, játékos-ász és LOCKS tippekhez. Bezárt alkalmazásnál is.','Emlékeztető a kezdés előtt','A tervezett kezdéskor','Tesztértesítés küldése','Várakozás az ellenőrzött ütemezőre.','A Web Push nem érhető el ezen az eszközön.','Ellenőrizd az eszköz értesítési engedélyeit.','A tesztet elküldtük a push szolgáltatásnak.','A beállítást nem sikerült menteni.','Az időzítés a menetrendtől és a kézbesítéstől függ.'],
@@ -10753,7 +10784,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function matchReminderCard(){
     const t=reminderText();
-    return `<article class="account-push-card" data-match-reminders aria-label="${escapeHtml(t[0])}"><div><h2>${escapeHtml(t[0])}</h2><p>${escapeHtml(t[1])}</p><small>${escapeHtml(t[10])}</small></div><div class="account-push-actions"><label><input type="checkbox" role="switch" aria-label="${escapeHtml(t[0])}" data-reminder-toggle disabled> ${escapeHtml(t[0])}</label><label>${escapeHtml(t[2])} <select data-reminder-lead disabled><option value="0">${escapeHtml(t[3])}</option><option value="15" selected>15 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label><button class="btn btn-ghost" type="button" data-reminder-test disabled>${escapeHtml(t[4])}</button><span data-reminder-status role="status" aria-live="polite"></span></div></article>`;
+    return `<article class="account-push-card" data-match-reminders aria-label="${escapeHtml(t[0])}"><div><b class="account-notify-sport">${escapeHtml(lcopy('Tennis','Tenis','Tenis'))}</b><h2>${escapeHtml(t[0])}</h2><p>${escapeHtml(t[1])}</p><small>${escapeHtml(t[10])}</small></div><div class="account-push-actions"><label><input type="checkbox" role="switch" aria-label="${escapeHtml(t[0])}" data-reminder-toggle disabled> ${escapeHtml(t[0])}</label><label>${escapeHtml(t[2])} <select data-reminder-lead disabled><option value="0">${escapeHtml(t[3])}</option><option value="15" selected>15 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label><button class="btn btn-ghost" type="button" data-reminder-test disabled>${escapeHtml(t[4])}</button><span data-reminder-status role="status" aria-live="polite"></span></div></article>`;
+  }
+  // One card for every notice. offer-push-controls.js adds its row after the reminders; CSS puts it first.
+  function notifyGroup(){
+    const title=lcopy('Notifications','Upozornenia','Upozornění');
+    return `<section class="account-notify" aria-label="${escapeHtml(title)}"><header><h2>${escapeHtml(title)}</h2><p>${escapeHtml(lcopy('For this device, even with the app closed. The lock screen never shows a pick.','Pre toto zariadenie, aj pri zatvorenej appke. Na zamknutej obrazovke nikdy nie je tip.','Pro toto zařízení, i při zavřené aplikaci. Na zamčené obrazovce nikdy není tip.'))}</p></header>${matchReminderCard()}${ttNotifyCard()}${hbOn()?ttNotifyCard('hb'):''}</section>`;
   }
   function pushSupported(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;}
   async function browserPushEndpoint(cfg){
@@ -10817,11 +10853,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function ttStored(key){try{return localStorage.getItem(key);}catch{return null;}}
   function ttStore(key,value){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}
   function ttNotifyCard(sport='tt'){
-    const handball=sport==='hb',title=handball?hbName():lcopy('Table tennis (TT)','Stolný tenis (TT)','Stolní tenis (TT)');
-    const text=handball?lcopy('A notification for every match added to the handball offer during the day. Works with the app closed.','Upozornenie na každý zápas doplnený do ponuky hádzanej počas dňa. Aj pri zatvorenej appke.','Upozornění na každý zápas doplněný do nabídky házené během dne. I při zavřené aplikaci.')
-      :lcopy('A notification for every match added to the TT offer during the day. Works with the app closed.','Upozornenie na každý zápas doplnený do TT ponuky počas dňa. Aj pri zatvorenej appke.','Upozornění na každý zápas doplněný do TT nabídky během dne. I při zavřené aplikaci.');
-    const label=handball?lcopy('Added handball matches','Doplnené zápasy hádzanej','Doplněné zápasy házené'):lcopy('Added TT matches','Doplnené TT zápasy','Doplněné TT zápasy');
-    return `<article class="account-push-card" data-${sport}-notify aria-label="${escapeHtml(title)}"><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(text)}</p><small>${escapeHtml(lcopy('The lock screen shows the match and start time, never the pick.','Na zamknutej obrazovke je len zápas a čas, nikdy nie tip.','Na zamčené obrazovce je jen zápas a čas, nikdy ne tip.'))}</small></div><div class="account-push-actions"><label><input type="checkbox" role="switch" data-tt-notify-toggle disabled> ${escapeHtml(label)}</label><span data-tt-notify-status role="status" aria-live="polite"></span></div></article>`;
+    const name=sport==='hb'?hbName():lcopy('Table tennis','Stolný tenis','Stolní tenis'),title=lcopy('Added matches','Doplnené zápasy','Doplněné zápasy');
+    const text=lcopy('Every match added to the offer during the day, with its start time.','Každý zápas pridaný do ponuky počas dňa, aj s časom štartu.','Každý zápas přidaný do nabídky během dne, i s časem začátku.');
+    return `<article class="account-push-card" data-${sport}-notify aria-label="${escapeHtml(name+' · '+title)}"><div><b class="account-notify-sport">${escapeHtml(name)}</b><h2>${escapeHtml(title)}</h2><p>${escapeHtml(text)}</p></div><div class="account-push-actions"><label><input type="checkbox" role="switch" aria-label="${escapeHtml(name+' · '+title)}" data-tt-notify-toggle disabled> ${escapeHtml(title)}</label><span data-tt-notify-status role="status" aria-live="polite"></span></div></article>`;
   }
   async function wireTTNotify(card,channel='tt'){
     if(!card)return;
@@ -10979,7 +11013,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     // TT and handball are served to active members only, never to an expired or trial account.
     const member=membershipHierarchy.includes(plan)&&(state.previewPlan||plan!==accountPlan()||sportMember());
     const open={live:()=>membershipAtLeast(plan,notificationAudienceConfig().live_min_level),tt:()=>member&&ttPageOpen(plan),hb:()=>member&&hbPageOpen(plan),
-      results:()=>configuredElementAccess('SIDEBAR_RESULTS',plan)!=='hidden'&&resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan)};
+      results:()=>configuredElementAccess('SIDEBAR_RESULTS',plan)!=='hidden'&&resultsAccessAllowed(plan),compare:()=>comparatorPlanAllowed(plan),bracket:()=>bracketPageAllowed(plan)};
     return Object.keys(open).filter(id=>plan!=='admin'&&!open[id]());
   }
   // Shown and locked by Admin without access: the icon stays with its padlock and offers the upgrade.
@@ -11334,7 +11368,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       <form id="accountProfileForm" class="account-profile-form account-profile-form-v676"><label><span class="telegram-label">${adminTelegramIcon()} Telegram</span><input id="accountTelegramNick" maxlength="33" value="${escapeHtml(a.telegram_nick||'')}" placeholder="@username"></label><button class="btn btn-primary" type="submit">Uložiť profil</button><p class="form-message" id="accountProfileMessage"></p></form></article>
       <article class="account-access-card"><div class="account-access-top"><span class="account-card-kicker">AKTUÁLNY PRÍSTUP</span>${planAvatarHtml(plan,state.ui?.plans?.[plan]||{})}</div><h2>${escapeHtml(planLabel)}</h2><p class="account-access-status">${escapeHtml(status==='trial'?'Bronze Trial':status==='lifetime'?'Doživotný':status==='active'?'Aktívny':'Expirovaný')}</p><div class="account-facts"><span><small>Prístup</small><strong>${escapeHtml(expiry)}</strong></span><span><small>Člen od</small><strong>${escapeHtml(a.created_at?fmtDate(a.created_at):'—')}</strong></span><span><small>Zabezpečenie</small><strong>${verified?'E-mail overený':'Vyžaduje overenie'}</strong></span></div><div class="account-access-actions"><button class="btn btn-ghost" id="accountPasswordReset" type="button">Obnoviť heslo</button><button class="btn btn-ghost account-signout" id="accountSignOut" type="button">Odhlásiť sa</button></div></article>
       <article class="account-push-card${pushEligible?'':' is-locked'}"><div><span class="account-card-kicker">LIVE & INFO PUSH</span><h2>Okamžité upozornenia</h2><p>${pushEligible?'Dostaneš systémovú notifikáciu aj keď BlinQ práve nemáš otvorený.':'INFO push je dostupný pre aktívne členstvo; LIVE sa riadi nastaveným minimálnym levelom.'}</p></div><div class="account-push-actions"><button class="btn ${pushEligible?'btn-primary':'btn-ghost'}" id="accountPushToggle" type="button" ${pushEligible?'':'disabled'}>Skontrolovať push</button><span id="accountPushStatus">${pushEligible?'Kontrolujem stav…':'Dostupné pre aktívne členstvo'}</span></div></article>
-      ${ttNotifyCard()}${hbOn()?ttNotifyCard('hb'):''}${matchReminderCard()}${panelCard()}
+      ${notifyGroup()}${panelCard()}
     </section><section class="account-membership-page"><div class="account-membership-heading"><div><small>BLINQ ČLENSTVO</small><h2>Plány</h2></div></div>${renderPlanCardsForAccount()}</section>`;
   }
   function base64UrlToUint8Array(value){
@@ -11970,6 +12004,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   const bracketComparison = {
     allowed: bracketAnalysisAllowed,
+    // The server answers the Admin account in full, so the level preview applies the level's own switches.
+    preview: ()=>state.previewPlan?{analysis:bracketAnalysisAllowed(),financials:bracketAnalysisAllowed()&&bracketFinancialsAccessConfig().plans[state.previewPlan]===true}:null,
     accessMessage(){
       return lcopy('Match analysis is available in a higher plan.',
         'Analýza zápasu je dostupná vo vyššom programe.',
@@ -12143,6 +12179,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(state.feed?.results_boot_partial&&!fullResultsError)loadCompleteResults();
       host.innerHTML=renderAdminRoute();wireAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='system')loadAdminDiagnostics();if(state.adminTab==='calibration')loadAdminCalibration();if(state.adminTab==='bracketreport')loadAdminBracketReport();return;}
     if(route==='bracket'){
+      if(!bracketPageAllowed()){host.innerHTML=lockedRouteHtml(routeMeta.bracket[1],firstBracketUnlockPlan());return;}
       window.BlinqBracket.open(host,
         ['daily','prime','value','ace','ace_winner','double_faults','sets','games'].flatMap(tab=>{
           const ent=dailyHubEntitlement(tab);
@@ -12154,9 +12191,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     if(route==='compare'){
       if(comparatorPlanAllowed()){host.innerHTML=renderComparatorRoute();wireComparator();}
       else{
-        const minPlan=firstComparatorUnlockPlan(),required=String(upgradePlanLabel(minPlan)||minPlan).replace(/^BlinQ\s+/i,'').toUpperCase();
         // Compact direct-link fallback; the nav icon exposes the Live-style hint.
-        host.innerHTML=`<button type="button" class="comparator-locked-inline" data-upgrade-plan="${escapeHtml(minPlan)}" data-upgrade-section="${escapeHtml(lcopy('Match Comparator','Porovnávač','Porovnávač'))}" aria-label="${escapeHtml(lcopy(`Comparator available from ${required}`,`Porovnávač dostupný od úrovne ${required}`,`Porovnávač dostupný od úrovně ${required}`))}"><span aria-hidden="true">🔒</span><span>${escapeHtml(lcopy(`Available from ${required}`,`Dostupné od úrovne ${required}`,`Dostupné od úrovně ${required}`))}</span></button>`;
+        host.innerHTML=lockedRouteHtml(lcopy('Match Comparator','Porovnávač','Porovnávač'),firstComparatorUnlockPlan());
       }
       return;
     }
