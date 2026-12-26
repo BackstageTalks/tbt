@@ -87,7 +87,9 @@ def main():
             page.keyboard.press('Escape')
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
-            page.locator('.tt-results-link').click()
+            link = page.locator('.tt-results-link')
+            assert link.is_visible() == (width > 900)      # phones open Results from the header
+            link.evaluate('n=>n.click()')
             page.wait_for_selector('[data-hb-result]')
             assert page.url.endswith('#resultshandball') and page.locator('.results-sport-tabs .active').inner_text().strip() == 'Hádzaná'
             assert page.locator('[data-hb-result]').count() == SETTLED and not page.locator('.result-pending').count()  # open matches stay out

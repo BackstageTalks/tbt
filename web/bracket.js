@@ -1127,8 +1127,9 @@
         }
       }
       // Server decides per level (Admin → Zobrazenie → Analýza v pavúku).
-      view.analysisAllowed = data.analysis_allowed !== false;
-      view.financialsAllowed = data.financials_allowed === true;
+      const preview = comparison?.preview?.();     // Admin sees the site as a level
+      view.analysisAllowed = data.analysis_allowed !== false && preview?.analysis !== false;
+      view.financialsAllowed = data.financials_allowed === true && preview?.financials !== false;
       view.comparison = view.analysisAllowed ? comparison : null;
       const tournaments = data.tournaments.slice().sort((a, b) =>
         Number(Boolean(b.draws.length)) - Number(Boolean(a.draws.length)) || String(a.name || '').localeCompare(String(b.name || '')));
