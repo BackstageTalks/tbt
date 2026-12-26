@@ -675,3 +675,8 @@ body#blinqPremium .ap-pane .account-notify [role=status]:empty{display:none}
   body#blinqPremium .ap-pane .is-unavailable-plan .account-modal-plan-copy span{display:none!important}
 }
 @media(max-width:345px){body#blinqPremium .ap-nick input{flex-basis:110px;padding:0 9px}body#blinqPremium .ap-row{gap:9px}body#blinqPremium .ap-button{padding:0 11px;font-size:13px}body#blinqPremium .ap-tabs{gap:1px;padding:3px}body#blinqPremium .ap-tabs button{padding:0 1px;font-size:12px}}
+
+/* The own level's label sits in the corner, so the card lines up with the others. */
+body#blinqPremium#blinqPremium .upgrade-tier-card .upgrade-tier-note.is-current-level{position:absolute!important;top:12px!important;right:12px!important;margin:0!important;padding:4px 9px!important;font-size:10px!important;line-height:1.2!important;letter-spacing:.02em!important;text-transform:none!important;white-space:nowrap!important;z-index:1}
+body#blinqPremium .upgrade-tier-card:has(.is-current-level){position:relative}
+body#blinqPremium .upgrade-tier-card:has(.is-current-level) .upgrade-tier-copy strong{padding-right:84px}

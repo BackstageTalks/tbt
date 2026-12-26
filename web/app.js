@@ -12390,7 +12390,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(url) action=`<a class="upgrade-tier-cta" href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(membershipCopy(actionLabel))} →</a>`;
     else action=`<button class="upgrade-tier-cta" type="button" data-upgrade-account-route="1">${escapeHtml(membershipCopy(actionLabel))} →</button>`;
     const note=isCurrent
-      ?`<span class="upgrade-tier-note">${escapeHtml(lcopy('Your current level','Vaša aktuálna úroveň','Vaše aktuální úroveň'))}</span>`
+      ?`<span class="upgrade-tier-note is-current-level">${escapeHtml(lcopy('Your current level','Tvoja úroveň','Tvá úroveň'))}</span>`
       :lockedContext&&below
       ?`<span class="upgrade-tier-note is-warning">${escapeHtml(lcopy('Does not unlock this section','Neodomkne túto sekciu','Neodemkne tuto sekci'))}</span>`
       :required?`<span class="upgrade-tier-note">${escapeHtml(lcopy('Required for this section','Potrebné pre túto sekciu','Potřebné pro tuto sekci'))}</span>`:'';
