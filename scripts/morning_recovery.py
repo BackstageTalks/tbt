@@ -28,12 +28,30 @@ def current_candidate(readback, now):
             and readback.get("stale") is False)
 
 
+def _additional_authority_published(live):
+    """Only exact issued identities from the worker readback, never offer counts."""
+    digest = live.get("file_sha256")
+    authority = live.get("additional_offer_authority_keys")
+    if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or not isinstance(authority, dict)):
+        return False
+    for category in ("locks", "sg", "doubles"):
+        keys = authority.get(category)
+        if (isinstance(keys, list) and keys
+                and all(isinstance(key, str) and re.fullmatch(r"[a-f0-9]{64}", key) for key in keys)
+                and keys == sorted(set(keys))):
+            return True
+    return False
+
+
 def action(now, live, cached):
     local = now.astimezone(ZONE)
     if local.time() < wall_time(6, 50):
         return "wait"
     authority = live.get("offer_authority_keys") or {}
     if current_candidate(live, now) and any(authority.get(key) for key in ("top", "value", "aces")):
+        return "published"
+    if current_candidate(live, now) and _additional_authority_published(live):
         return "published"
     if current_candidate(cached, now):
         return "deploy-current"
