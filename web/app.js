@@ -1055,7 +1055,7 @@
     const decorateBracketAccess=node=>{
       if(!node)return;
       const name=routeMeta.bracket[1],locked=!bracketPageAllowed(),plan=locked?firstBracketUnlockPlan():'';
-      node.classList.toggle('comparator-nav-locked',locked);
+      node.classList.toggle('is-tt-locked',locked);
       if(locked){node.dataset.upgradePlan=plan;node.dataset.upgradeSection=name;node.removeAttribute('data-nav-tooltip');node.setAttribute('aria-label',`${name} · ${accessHintDetails(plan,'').title}`);}
       else{delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;node.dataset.navTooltip=name;node.setAttribute('aria-label',name);}
     };
