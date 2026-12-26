@@ -1304,3 +1304,30 @@ def test_balanced_gate_rejects_large_tour_regression_or_missing_evidence():
     approved, blockers = pipeline._promotion_metric_gate(report)
     assert not approved
     assert 'atp_candidate_brier_score' in blockers
+
+
+
+def test_fallback_partitions_use_utc_year_and_preserve_ambiguity(match_factory):
+    a = replace(match_factory('utc-a', 'A', 'B', 'A'), scheduled_at=datetime(2025, 1, 1, 0, 10, tzinfo=timezone.utc), provider_payload={}, stats={'p1_aces': 4})
+    b = replace(a, match_id='utc-b', scheduled_at=a.scheduled_at.astimezone(timezone(timedelta(hours=-2))), stats={'p2_aces': 2})
+    unrelated = replace(a, match_id='prior-year', scheduled_at=a.scheduled_at-timedelta(days=1), stats={})
+    for order in permutations([a, b, unrelated]):
+        merged = merge_matches(order)
+        assert len(merged) == 2 and merged[0].match_id == 'prior-year'
+        assert merged[1].stats == {'p1_aces': 4, 'p2_aces': 2}
+    known1 = replace(a, match_id='known1', provider_payload={'id': 1})
+    known2 = replace(b, match_id='known2', provider_payload={'id': 2})
+    for order in permutations([replace(a, stats={}), known1, known2, unrelated]):
+        merged = merge_matches(order)
+        assert len(merged) == 4 and merged[0].match_id == 'prior-year'
+        assert {m.match_id for m in merged[1:]} == {'utc-a', 'known1', 'known2'}
+    assert merge_matches([]) == []
+
+
+def test_direct_identity_index_retains_repeated_alias_indices(match_factory):
+    a = replace(match_factory('a', 'A', 'B', 'A'), provider_payload={'id': 1}, stats={'p1_aces': 4})
+    b = replace(a, match_id='b', stats={'p2_aces': 2})
+    c = replace(b, stats={'p1_double_faults': 3})
+    result = merge_matches([a], [b], [c])
+    assert len(result) == 1
+    assert result[0].stats == {'p1_aces': 4, 'p2_aces': 2, 'p1_double_faults': 3}
