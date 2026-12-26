@@ -7,3 +7,5 @@
 **Risk:** UI display could diverge during an unsaved draft or membership preview; preserve existing local behavior and account-specific permissions. No model or canonical data mutation.
 
 **Rollback:** Revert the exact squash merge if release verification fails; verify preceding dashboard assets and saved config. No CDB restoration required.
+
+**Follow-up after #2693:** Codex reproduced `statsExcludedSections` missing from the deployed Admin split's explicit bindings. Added that one binding and regression coverage for matching saved metadata with an excluded market and zero ROI; direct staged-module regression reproduced the failure before and passed after. Browser staging fixture now exercises the dashboard with matching publication metadata. No KPI methodology change.
