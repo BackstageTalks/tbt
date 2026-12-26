@@ -494,6 +494,11 @@ def predict(
                     if f.get("stats_known_both") else None),
                 "model_version": model.version, "created_at": now.isoformat(),
                 "issued_at": None, "publication_status": "pending", "result": None})
+            from .actual_start_receipts import native_identity_for_prediction
+            witness = native_identity_for_prediction(match.provider_payload, rows[-1])
+            if witness is not None:
+                rows[-1]["season_id"] = witness["season_id"]
+                rows[-1]["clv_native_identity"] = witness
         except Exception as exc:
             record_failure(match, 'prediction_row', exc)
     if return_context:

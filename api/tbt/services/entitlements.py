@@ -827,6 +827,31 @@ def match_intelligence_row_authorized(
     return False
 
 
+_CLV_INTERNAL_FIELDS = frozenset({'clv_native_identity', 'clv_confirmation_witness'})
+
+
+def scrub_clv_internal_fields(value):
+    """Remove only internal CLV witnesses from a consumer response; copy on write."""
+    out = None
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in _CLV_INTERNAL_FIELDS:
+                if out is None: out = dict(value)
+                out.pop(key)
+                continue
+            clean = scrub_clv_internal_fields(item)
+            if clean is not item:
+                if out is None: out = dict(value)
+                out[key] = clean
+    elif isinstance(value, list):
+        for i, item in enumerate(value):
+            clean = scrub_clv_internal_fields(item)
+            if clean is not item:
+                if out is None: out = list(value)
+                out[i] = clean
+    return value if out is None else out
+
+
 def redact_match_intelligence(payload: dict, detail_access: dict) -> dict:
     """Redact live enrichment fields that belong to locked detail sections.
 
@@ -859,7 +884,7 @@ def redact_match_intelligence(payload: dict, detail_access: dict) -> dict:
                     presentation.pop(key, None)
     if not history_allowed:
         out.pop("h2h", None)
-    return out
+    return scrub_clv_internal_fields(out)
 
 
 def _row_id(row: dict) -> tuple[str, str]:
