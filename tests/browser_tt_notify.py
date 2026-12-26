@@ -39,7 +39,7 @@ def panel_route(route):
     """The shared fixture plus the one function the account response calls."""
     if urlparse(route.request.url).path != '/app.js':
         return route_request(route)
-    hook = '  window.countPanel={panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute,settledPublishedEntries,todayPublishedPickCount,memo:()=>resultsRouteMemo};\n  boot();'
+    hook = '  window.countPanel={panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute,settledPublishedEntries,todayPublishedPickCount,selectedResultsMembership,memo:()=>resultsRouteMemo};\n  boot();'
     real = route.fulfill
 
     class Hooked:
@@ -323,7 +323,7 @@ def check_level_preview(browser, width):
             bar.locator('select').select_option(plan)
             assert page.url.endswith('#predictions') and page.locator('#ttNavLink').is_hidden(), (plan, sport, page.url)
     # Results rendered for one level are not reused for the next.
-    page.evaluate("()=>{history.pushState(null,'','#results');}")
+    page.evaluate("()=>{const f=countTest.state.feed;f.results_snapshot='s1';f.results=f.results||[];history.pushState(null,'','#results');}")
     bar.locator('select').select_option('goat')
     page.evaluate("countPanel.setRoute('results')")
     page.evaluate("()=>{const m=countPanel.memo();if(!m)throw new Error('results are not cached here');m.html='<p data-old>old level</p>'+m.html;}")
@@ -335,10 +335,15 @@ def check_level_preview(browser, width):
         market_publications:[{market:'match_winner',section:'top_daily',selection_id:'a'+i,pick:'A'+i,publication_status:'published',issued_at:now.toISOString(),offer_position:i+1,offer_date:now.toISOString(),result:{outcome:'win',status:'win',correct:true}}]});
       const old=[s.feed.results,s.feed.daily_picks,s.feed.member_result_rules];s.feed.results=[0,1,2].map(row);s.feed.daily_picks=[0,1,2].map(row);
       const rule=n=>({daily:{enabled:true,display_state:'active',visible_picks:n,row_overrides:{}}});s.feed.member_result_rules={rookie:rule(1),goat:rule('ALL')};
-      const f={category:'all',window:'today',bettingDay:true},out={};
+      const f={category:'all',window:'today',bettingDay:true},out={};for(const [p,n] of [['rookie',1],['goat','ALL']]){const x=s.ui.dashboard.daily_hub.tabs.daily.plans;x[p]={...x[p],display_state:'active',tab_enabled:true,visible_rows:n,row_overrides:{}};}
       for(const plan of ['rookie','goat']){s.previewPlan=plan;out[plan]=[countPanel.settledPublishedEntries(s.feed.results,'all',f).length,countPanel.todayPublishedPickCount()];}
+      // An unpublished higher allowance counts as the preview shows it.
+      const hub=s.ui.dashboard.daily_hub,had=hub.tabs.daily.plans.rookie;hub.tabs.daily.plans.rookie={...had,display_state:'active',tab_enabled:true,visible_rows:3,row_overrides:{}};
+      s.previewPlan='rookie';out.draft=[countPanel.settledPublishedEntries(s.feed.results,'all',f).length,countPanel.todayPublishedPickCount()];hub.tabs.daily.plans.rookie=had;
+      // Table tennis and handball Results use the level's rule as well.
+      out.scope=['tt','hb'].map(()=>countPanel.selectedResultsMembership({membership:''}));
       s.previewPlan='rookie';[s.feed.results,s.feed.daily_picks,s.feed.member_result_rules]=old;return out;}''')
-    assert counts == {'rookie': [1, 1], 'goat': [3, 3]}, counts
+    assert counts == {'rookie': [1, 1], 'goat': [3, 3], 'draft': [3, 3], 'scope': ['rookie', 'rookie']}, counts
     page.evaluate("document.querySelector('#profileAccountLink').click()")
     row = page.locator('#accountDialog [data-panel-option=upgrade]')
     assert 'is-fixed' in row.get_attribute('class')
@@ -346,6 +351,7 @@ def check_level_preview(browser, width):
     assert 'neukladajú' in page.locator('#accountDialog [data-panel-status]').inner_text()
     page.evaluate("document.querySelector('#accountDialog').close()")
     bar.locator('button').click()
+    assert not page.evaluate("countTest.state.resultsFilters.membership")  # Admin's own Results are not left filtered
     assert page.evaluate('window.writes') == 0 and header() == own and not errors, errors
     page.close()
     print('PASS level preview', width)

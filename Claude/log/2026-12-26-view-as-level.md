@@ -13,7 +13,7 @@
 
 ## Risk
 
-- The preview is a simulation on Admin's data. The member filter in Results is hidden during it, and the account page still shows Admin's own name and e-mail.
+- The preview is a simulation on Admin's data. Results of every sport are scoped to the level and the member filter is hidden, and the account page still shows Admin's own name and e-mail.
 
 ## Rollback
 

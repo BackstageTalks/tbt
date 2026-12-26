@@ -4775,6 +4775,7 @@
   window.addEventListener('resize',()=>{if(state.previewPlan)renderLevelPreviewBar();});
   function refreshLevelPreview(){
     resultsRouteMemo=null; // rendered for the previous level
+    [state.resultsFilters,ttFilters,hbFilters].forEach(f=>{if(f)f.membership='';});
     renderAllUiContent();paintTTLock();paintHB();renderLevelPreviewBar();
   }
   function renderLevelPreviewBar(){
@@ -5130,13 +5131,15 @@
     return Object.hasOwn(memberTiers,plan)?[all,[plan,memberTiers[plan]]]:[];
   }
   function previewResultLevel(){return isAdminAccount()&&state.feed?.member_result_rules?.[state.previewPlan]?state.previewPlan:'';}
+  // A level preview is always scoped to its level, in tennis, table tennis and handball Results alike.
   function selectedResultsMembership(filters){
+    if(filters&&isAdminAccount()&&state.previewPlan)return Object.hasOwn(memberTiers,state.previewPlan)?state.previewPlan:'';
     const value=filters?.membership||'';
     return resultsMembershipOptions().some(([id])=>id===value)?value:'';
   }
   function resultsMembershipRulesMissing(plan){
     if(!plan)return false;
-    return isAdminAccount()&&!state.previewPlan
+    return isAdminAccount()
       ?!state.feed?.member_result_rules?.[plan]
       :state.feed?.entitlements?.plan!==plan||!state.feed?.entitlements?.sections;
   }
@@ -5254,6 +5257,9 @@
     // server-side active row overrides from an older Admin snapshot.
     if(localCount===0&&!Object.values(local.row_overrides||{}).some(v=>String(v).toLowerCase()==='active'))
       return {...server,enabled:false,display_state:'hidden',visible_picks:0};
+    // The preview shows the draft, so its counts follow the draft too.
+    if(isAdminAccount()&&state.previewPlan===plan)return {...server,enabled:true,display_state:'active',
+      visible_picks:Number.isFinite(localCount)?localCount:'ALL',row_overrides:{...(local.row_overrides||{})}};
     const cap=Math.min(serverCount,localCount);
     const overrides={...(server.row_overrides||{})};
     for(const [slot,value] of Object.entries(local.row_overrides||{})){
@@ -5352,8 +5358,7 @@
       category=normalizedResultsCategory(category);
     const specific=String(category).includes(',')||['prime','top_daily','value','doubles','ace','ace_winner','double_faults','sets','games','winners'].includes(category);
     const unique=new Map();
-    // A level preview counts exactly the level's own published picks, as todayPublishedPickCount does.
-    const membership=filters&&previewResultLevel()||selectedResultsMembership(filters);
+    const membership=selectedResultsMembership(filters);
     const adminScope=membership&&isAdminAccount();
     const cohort=adminScope?memberResultCohort(membership):null;
     const ownScope=membership&&!adminScope;
