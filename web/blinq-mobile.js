@@ -286,7 +286,7 @@
         accountPanel.append(button(label, () => finish(resolve())));
       }
       accountAction(uiText('Profile and settings', 'Profil a nastavenia', 'Profil a nastavení'), () => byId('profileAccountLink'));
-      accountAction('Upgrade', () => byId('topUpgradeButton'));
+      accountAction(byId('topUpgradeLabel')?.textContent || 'Upgrade', () => byId('topUpgradeButton'));
       if (available(byId('telegramGroupsPanel'))) accountPanel.append(button(uiText('Community', 'Komunita', 'Komunita'), () => render('community')));
       accountPanel.append(button(uiText('Language', 'Jazyk', 'Jazyk'), () => render('language')));
       accountAction('Admin', () => byId('profileAdminLink'));
@@ -347,7 +347,7 @@
         }));
       });
     } else if (level === 'membership') {
-      proxy('Upgrade', () => byId('topUpgradeButton'));
+      proxy(byId('topUpgradeLabel')?.textContent || 'Upgrade', () => byId('topUpgradeButton'));
     } else if (level === 'projects') {
       joinedControls().forEach(source => nav.append(button(source.querySelector('strong')?.textContent || source.textContent.trim(), () => {
         const id = source.dataset.projectGroupOpen;

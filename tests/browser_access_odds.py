@@ -10,7 +10,7 @@ def route_request(route):
     if urlparse(route.request.url).path == '/app.js':
         source = (WEB / 'app.js').read_text(encoding='utf-8')
         source = source.replace('  boot();', '''
-  window.accessTest = {state, dailyHubRow, renderDailyHub, showAccessHint, showUpgradePrompt, dailyHubPredictionCountLabel};
+  window.accessTest = {state, dailyHubRow, renderDailyHub, showAccessHint, showUpgradePrompt, refreshTopPlanCta, dailyHubPredictionCountLabel};
   boot();''')
         route.fulfill(content_type='application/javascript', body=source)
     else:
@@ -91,6 +91,19 @@ def main():
                 back.click()
                 page.wait_for_function("window.freed===1&&!document.querySelector('#upgradeDialog').open")
                 page.evaluate("accessTest.state.previewPlan=null")
+                # The highest level extends instead of upgrading; a lifetime account or a missing link shows nothing.
+                top = '''([status,url])=>{const s=accessTest.state;s.feed.account={plan:'goat',status,role:'user',email:'t@example.com',expires_at:status==='active'?new Date(Date.now()+40*864e5).toISOString():null};
+                  s.ui.plans.goat={...s.ui.plans.goat,url};accessTest.refreshTopPlanCta();const b=document.querySelector('#topUpgradeButton');return [b.hidden,b.getAttribute('aria-label')];}'''
+                assert page.evaluate(top, ['lifetime', 'https://pay.example/d'])[0]
+                assert page.evaluate(top, ['active', ''])[0]
+                assert page.evaluate(top, ['active', 'https://pay.example/d']) == [False, 'Predĺžiť']
+                page.evaluate("accessTest.showUpgradePrompt('goat','BlinQ Membership')")
+                cards = page.locator('#upgradeDialog .upgrade-tier-cta')
+                assert cards.count() == 1 and 'Predĺžiť členstvo' in cards.inner_text() and cards.get_attribute('href') == 'https://pay.example/d'
+                assert 'Zostáva' in page.locator('.upgrade-dialog-copy').inner_text()
+                if os.getenv('BLINQ_SHOTS'):
+                    page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/extend-{width}.png")
+                page.keyboard.press('Escape')
                 # Inspect the actual rendered SETS and mixed-table cells.
                 page.evaluate('''() => {
                   const base={event_id:'sets-test',market:'sets',selection:'Under 2.5 Sets',projection:2.10,projection_unit:'sets',projection_confidence:.9,player1:{name:'A'},player2:{name:'B'}};

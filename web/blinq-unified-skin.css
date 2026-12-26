@@ -585,3 +585,7 @@ body#blinqPremium .upgrade-free-return>button{flex:none;min-height:44px}
 @media(max-width:560px){body#blinqPremium .upgrade-free-return{flex-wrap:wrap}body#blinqPremium .upgrade-free-return>button{width:100%}}
 body#blinqPremium#blinqPremium .upgrade-free-return>button[data-free-return]{border:1px solid rgba(236,176,120,.75)!important;background:linear-gradient(135deg,#f0b27a,#c67f45)!important;color:#1d1007!important;font-weight:800;box-shadow:none!important}
 @media(max-width:560px){body#blinqPremium#blinqPremium .upgrade-dialog-title{font-size:25px!important;padding-right:52px!important}}
+
+/* Highest level: one card with the extension. */
+body#blinqPremium .upgrade-plan-grid.is-single:not(#x){grid-template-columns:minmax(0,460px);justify-content:center}
+body#blinqPremium .upgrade-dialog-eyebrow{margin-bottom:7px}
