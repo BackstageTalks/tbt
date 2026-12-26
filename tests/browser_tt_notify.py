@@ -263,6 +263,67 @@ def check_admin(browser, width):
     print('PASS admin', width)
 
 
+def check_level_preview(browser, width):
+    """Admin opens the whole site as a level: its icons and access, nothing stored, and one click back."""
+    page = browser.new_page(viewport=dict(width=width, height=900))
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.route("**/*", panel_route)
+    page.goto(ORIGIN + "/index.html?lang=sk", wait_until="networkidle")
+    page.evaluate(MOCK)
+    page.evaluate(SCENARIO, 'elite')
+    page.evaluate(ACCOUNT, ['admin', 'active', dict(order=[], hidden=['bracket', 'tennis'])])
+    page.evaluate("""([order])=>{const s=countTest.state,u=s.ui,d=u.dashboard;Object.assign(s.feed.account,{role:'admin',is_admin:true});
+      u.notifications={enabled:true,live_min_level:'legend'};d.tt_hub={...d.tt_hub,access:{rookie:false}};
+      d.handball_hub={...d.handball_hub,enabled:true,access:{rookie:false}};d.comparator={...d.comparator,plans:{pro:true,elite:true,legend:true,goat:true}};
+      u.elements.SIDEBAR_RESULTS.access={...u.elements.SIDEBAR_RESULTS.access,expired:'locked',rookie:'locked',elite:'active',goat:'active'};
+      d.mobile_panel={rookie:{order,hidden:['info'],locked:['upgrade','live']},expired:{order,hidden:order.filter(x=>x!=='upgrade'),locked:['upgrade']}};
+      s.adminTab='panel';s.adminPlan='rookie';BlinqAuth.handballBoard=async()=>board(2);
+      window.writes=0;const save=BlinqAuth.updateNavigationPreferences;BlinqAuth.updateNavigationPreferences=p=>{window.writes++;return save(p);};
+      countPanel.renderInsightBell();countPanel.paintHB();countPanel.paintTTLock();countPanel.setRoute('admin');}""", [ALL])
+    header = lambda: page.evaluate("""()=>{const n={tennis:'[data-route=predictions]',results:'[data-route=results]',bracket:'[data-route=bracket]',compare:'[data-route=compare]',
+      live:'#insightShortcut',upgrade:'#topUpgradeButton',tt:'#ttNavLink',hb:'#hbNavLink',info:'#insightBell'},rail=document.querySelector('#headerIconRail');
+      return Object.keys(n).filter(id=>rail.querySelector(n[id])?.getClientRects().length).sort()}""")
+    own = header()
+    assert 'bracket' not in own and 'tennis' not in own, own
+    bar, button = page.locator('#levelPreviewBar'), page.locator('[data-admin-action=preview]')
+    for tab in ('layout', 'panel'):
+        page.evaluate("tab=>{countTest.state.adminTab=tab;countPanel.setRoute('admin');}", tab)
+        assert button.count() == 1 and button.is_visible() and bar.count() == 0, tab
+    for plan in ('expired', 'rookie', 'elite', 'goat'):
+        page.locator(f'[data-admin-plan-chip={plan}]').click()
+        expected = sorted(x for x in page.locator('[data-admin-panel-icon]').evaluate_all("n=>n.map(x=>x.dataset.adminPanelIcon)") if x != 'projects')
+        button.click()
+        assert bar.is_visible() and bar.locator('select').input_value() == plan and page.evaluate("countTest.state.route") == 'predictions'
+        assert header() == expected, (width, plan, header(), expected)
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'), (width, plan)
+        box = bar.bounding_box()
+        assert box['x'] >= 0 and box['x'] + box['width'] <= width, box
+        nav = page.evaluate("(()=>{const n=document.querySelector('#mobileTabs'),r=n.getBoundingClientRect();return r.height&&getComputedStyle(n).position==='fixed'?r.top:innerHeight})()")
+        assert box['y'] + box['height'] <= nav, (width, box, nav)
+        if os.getenv('BLINQ_SHOTS'):
+            page.wait_for_timeout(300)
+            page.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/view-as-{plan}-{width}.png")
+        bar.locator('button').click()
+        assert bar.count() == 0 and page.evaluate("countTest.state.route+countTest.state.adminPlan") == 'admin' + plan
+        assert header() == own, (width, plan, header(), own)
+    # The bar switches the level in place; the profile shows the level's rows and stores nothing.
+    page.locator('[data-admin-plan-chip=goat]').click()
+    button.click()
+    bar.locator('select').select_option('rookie')
+    assert page.evaluate("countTest.state.previewPlan") == 'rookie' and page.locator('#ttNavLink').is_hidden()
+    page.evaluate("document.querySelector('#profileAccountLink').click()")
+    row = page.locator('#accountDialog [data-panel-option=upgrade]')
+    assert 'is-fixed' in row.get_attribute('class')
+    page.locator('#accountDialog [data-panel-item=tennis]').click()
+    assert 'neukladajú' in page.locator('#accountDialog [data-panel-status]').inner_text()
+    page.evaluate("document.querySelector('#accountDialog').close()")
+    bar.locator('button').click()
+    assert page.evaluate('window.writes') == 0 and header() == own and not errors, errors
+    page.close()
+    print('PASS level preview', width)
+
+
 def check_teaser(browser, width):
     """Zobraziť + Zamknúť without access: every such icon has a real padlock, offers the upgrade and opens nothing."""
     page = browser.new_page(viewport=dict(width=width, height=900))
@@ -394,6 +455,7 @@ def main():
         check_admin(browser, 320)
         for width in (320, 390, 1440):
             check_teaser(browser, width)
+            check_level_preview(browser, width)
 
 
 if __name__ == '__main__':
