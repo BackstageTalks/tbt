@@ -138,7 +138,7 @@ from tbt.services.issued_authority import (
     filter_unissued_offers, load_authority, persist_authority, validate_authority,
 )
 from tbt.services.morning_offer_status import offer_is_preparing, prior_offer_was_served, record_refresh
-from tbt.services.dashboard_kpis import selected_dashboard_cards
+from tbt.services.dashboard_kpis import admin_dashboard_kpi_config, selected_dashboard_cards
 from tbt.services.shared_home_kpis import (
     SHARED_PLANS as SHARED_HOME_KPI_PLANS, enabled as shared_home_kpis_enabled,
     results_token, shared_dashboard_cards, with_today_values,
@@ -2073,6 +2073,7 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             # they are recomputed below after verified runtime settlement.
             # A shallow dict snapshot is safe because runtime settlement
             # returns new Results rows rather than mutating authorized rows.
+            data.pop("dashboard_kpi_config", None)
             fallback_kpi_source = dict(data)
             if not results_only and is_admin(user, settings):
                 data["member_result_rules"] = _member_result_rules_cached(runtime_ui)
@@ -2205,6 +2206,9 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
                 ) if not results_only else None
             data["match_statuses"] = {}
             data["match_status_updated_at"] = None
+        # Admin editor must compare the config used for this exact scalar snapshot.
+        if not results_only and is_admin(user, settings):
+            data["dashboard_kpi_config"] = admin_dashboard_kpi_config(runtime_ui)
         trace_stage("results_kpis")
         # Presentation-only history is joined AFTER entitlement filtering. Never
         # mutate the immutable publication or expand the member's visible picks.
