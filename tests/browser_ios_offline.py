@@ -1,5 +1,5 @@
-"""Run from repo root with Python Playwright and Chrome."""
-
+"""Run with Python Playwright and Chrome, or pass --webkit for WebKit."""
+import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -33,13 +33,16 @@ def check():
     Thread(target=server.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_port}/'
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel='chrome')
+        browser = pw.webkit.launch() if '--webkit' in sys.argv else pw.chromium.launch(channel='chrome')
         ctx = browser.new_context(user_agent=SAFARI)
+        ctx.add_init_script('''window.permissionCalls = 0;
+            Notification.requestPermission = async () => { window.permissionCalls++; return "denied"; };''')
         page = ctx.new_page()
         page.goto(url + '?lang=sk#predictions')
         expect(page.locator('.ios-install-hint')).to_contain_text('Zdieľať → Pridať na plochu')
         page.get_by_role('button', name='Zavrieť').click()
         page.evaluate('navigator.serviceWorker.ready.then(() => true)')
+        assert page.evaluate('permissionCalls') == 0
         page.reload()
         expect(page.locator('.ios-install-hint')).to_have_count(0)
         assert page.evaluate('Notification.permission') == 'default'
