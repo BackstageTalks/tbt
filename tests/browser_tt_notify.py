@@ -39,7 +39,7 @@ def panel_route(route):
     """The shared fixture plus the one function the account response calls."""
     if urlparse(route.request.url).path != '/app.js':
         return route_request(route)
-    hook = '  window.countPanel={panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute,settledPublishedEntries,todayPublishedPickCount};\n  boot();'
+    hook = '  window.countPanel={panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute,settledPublishedEntries,todayPublishedPickCount,memo:()=>resultsRouteMemo};\n  boot();'
     real = route.fulfill
 
     class Hooked:
@@ -322,6 +322,14 @@ def check_level_preview(browser, width):
             assert page.url.endswith('#' + sport), page.url
             bar.locator('select').select_option(plan)
             assert page.url.endswith('#predictions') and page.locator('#ttNavLink').is_hidden(), (plan, sport, page.url)
+    # Results rendered for one level are not reused for the next.
+    page.evaluate("()=>{history.pushState(null,'','#results');}")
+    bar.locator('select').select_option('goat')
+    page.evaluate("countPanel.setRoute('results')")
+    page.evaluate("()=>{const m=countPanel.memo();if(!m)throw new Error('results are not cached here');m.html='<p data-old>old level</p>'+m.html;}")
+    bar.locator('select').select_option('elite')
+    assert page.evaluate("countTest.state.route") == 'results' and page.locator('#routePanel [data-old]').count() == 0
+    bar.locator('select').select_option('rookie')
     # Today's settled count and total come from the same picks of the level: never more settled than published.
     counts = page.evaluate('''()=>{const s=countTest.state,now=new Date(),row=i=>({event_id:'s'+i,scheduled_at:now.toISOString(),status:'finished',player1:{id:'a'+i,name:'A'+i},player2:{id:'b'+i,name:'B'+i},winner_id:'a'+i,
         market_publications:[{market:'match_winner',section:'top_daily',selection_id:'a'+i,pick:'A'+i,publication_status:'published',issued_at:now.toISOString(),offer_position:i+1,offer_date:now.toISOString(),result:{outcome:'win',status:'win',correct:true}}]});

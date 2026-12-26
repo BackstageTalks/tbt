@@ -4774,6 +4774,7 @@
   }
   window.addEventListener('resize',()=>{if(state.previewPlan)renderLevelPreviewBar();});
   function refreshLevelPreview(){
+    resultsRouteMemo=null; // rendered for the previous level
     renderAllUiContent();paintTTLock();paintHB();renderLevelPreviewBar();
   }
   function renderLevelPreviewBar(){
