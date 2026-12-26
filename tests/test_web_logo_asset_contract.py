@@ -27,3 +27,13 @@ def test_header_and_startup_share_the_same_drawing():
     paths = [d for d in re.findall(r' d="([^"]+)"', logo) if len(d) > 200]
     assert len(paths) == 3
     assert all(f'd="{d}"' in startup for d in paths)
+
+
+def test_header_logo_differs_only_in_the_strings():
+    full = (ROOT / "web/assets/blinq_logo.svg").read_text(encoding="utf-8")
+    small = (ROOT / "web/assets/blinq_logo_small.svg").read_text(encoding="utf-8")
+    strings = r'<path stroke="#f3faf7"[^>]*/>'
+    assert re.sub(strings, "", small) == re.sub(strings, "", full)
+    vertical = lambda text: len(re.findall(r"-120V120", re.search(strings, text).group(0)))
+    assert (vertical(full.replace("-120 V", "-120V").replace(" -120V120", "-120V120")), vertical(small)) == (18, 12)
+    assert 'class="brand-source-logo" src="/assets/blinq_logo_small.svg' in (ROOT / "web/index.html").read_text(encoding="utf-8")
