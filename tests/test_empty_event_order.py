@@ -61,3 +61,16 @@ def test_hopeless_rest_is_only_sampled_until_a_sample_has_statistics(match_facto
     order = EmptyEventOrder([_match(match_factory, name) for name in names], stored, NOW)
     assert _ask(order, {**dict.fromkeys(names, False), "e5": True}) == names
     assert order.not_asked == 0
+
+
+def test_discovery_spreads_across_days_and_recovers_only_matching_day(match_factory):
+    rows = []
+    stored = []
+    for day in range(25):
+        when = NOW - timedelta(days=90 + day)
+        stored.extend(_match(match_factory, f"s{day}-{i}", when=when, answer=False) for i in range(2))
+        rows.extend(_match(match_factory, f"{day}-{i}", when=when) for i in range(40))
+    order = EmptyEventOrder(rows, stored, NOW)
+    asked = _ask(order, {m.match_id: m.match_id == "0-0" for m in rows})
+    assert asked == [f"{i}-0" for i in range(PROBE)] + [f"0-{i}" for i in range(1, 40)]
+    assert order.not_asked == 941
