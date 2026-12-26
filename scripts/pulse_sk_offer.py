@@ -480,7 +480,14 @@ def price_double_faults(card, linked, now):
     for event, order in linked:
         lines = [row for row in event.get("double_faults") or [] if order[row["player"]] == slot]
         offered = offered or bool(lines)
-        out, ok, _ = _attach_ace(card, _payload(f"{name} Total Double Faults", lines), event["captured_at"], PROVIDER_ID)
+        # Each linked event is already one exact Slovak book. Keep complete
+        # native market pairs and carry their identity through the strict DF parser.
+        lines = [line for line in lines if line.get("market_id") and "over" in line and "under" in line]
+        payload = {"rows": [{"marketName": f"{name} Total Double Faults", "choiceName": side.title(),
+                             "line": line["line"], "decimalOdds": line[side], "marketId": line["market_id"]}
+                            for line in lines for side in ("over", "under")]}
+        out, ok, _ = _attach_ace(card, payload, event["captured_at"], PROVIDER_ID,
+                                 certified_book=BOOKS[event["book"]])
         if ok and out["odds"] >= 1.5:
             market = _market_id(lines, {**out, "side": out["ou_side"]})
             found.append(_quote(out, event, odds_market_id=market))
