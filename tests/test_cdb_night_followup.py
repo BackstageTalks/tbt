@@ -176,3 +176,23 @@ def test_private_repository_metadata_url_has_no_trailing_slash(monkeypatch):
     gateway.private_get('git/ref/heads/main')
     assert calls == [('https://api.github.com/repos/BackstageTalks/tbt-data', 'fake-private'),
                      ('https://api.github.com/repos/BackstageTalks/tbt-data/git/ref/heads/main', 'fake-private')]
+
+
+def test_verified_backfill_continuation():
+    import cdb_night_followup as m
+    report = dict(lane="auto", backfill_days=80, backfill_new_matches=11974)
+    created = m.instant("2026-12-26T02:05:23Z")
+    now = m.instant("2026-12-26T02:20:24Z")
+    assert m.should_continue(created, now, report)
+    assert not m.should_continue(created, m.instant("2026-12-26T02:35:00Z"), report)
+    assert not m.should_continue(m.instant("2026-12-26T01:05:00Z"), now, report)
+    for k, v in (("backfill_new_matches", 0), ("budget_stopped", 1),
+                 ("backfill_provider_error", 1), ("lane", "itf")):
+        assert not m.should_continue(created, now, {**report, k: v})
+
+
+def test_planner_requires_verified_receipt_even_on_successful_cutoff():
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/cdb-fill.yml").read_text()
+    collect = workflow.split("id: collect\n", 1)[1].split("- name: Release owned", 1)[0]
+    assert collect.rindex("exit 0") < collect.index('cmp "$root/summary.json"') < collect.index('echo "verified=true"')
+    assert "steps.collect.outputs.verified == 'true'" in workflow.split("id: continue_plan", 1)[1]
