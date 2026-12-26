@@ -72,7 +72,7 @@ def check(browser, admin):
             }""", tab)
             assert active == {"tab": tab, "panel": True, "wired": True}, (tab, active, errors)
             if tab == "dashboard":
-                assert page.locator("[data-admin-kpi-preview=0]").inner_text() == "0.0%"
+                assert page.locator('[data-admin-kpi-preview="0"]').inner_text() == "0.0%"
             if tab == "ttpage":  # the handler must work with the bindings passed to the module
                 page.locator("[data-admin-tt-card=daily][data-admin-tt-plan=elite]").evaluate(
                     "n=>{n.value='3';n.dispatchEvent(new Event('change',{bubbles:true}));}")
