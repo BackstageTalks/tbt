@@ -847,13 +847,13 @@ def _disambiguate_proven_distinct_collisions(records: list[MatchRecord]) -> list
     """
     from dataclasses import replace
 
-    by_canonical: dict[str, list[int]] = {}
+    by_canonical: dict[str, int | list[int]] = {}
     for index, match in enumerate(records):
-        by_canonical.setdefault(_canonical_match_id(match), []).append(index)
+        _append_index(by_canonical, _canonical_match_id(match), index)
 
     resolved = list(records)
     for canonical, indices in by_canonical.items():
-        if len(indices) < 2:
+        if isinstance(indices, int):
             continue
 
         providers = [_provider_event_id(records[index]) for index in indices]
