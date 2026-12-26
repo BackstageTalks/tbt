@@ -1893,7 +1893,7 @@
     // count SEE ALL as a ninth category and never use only visible TOP rows.
     const personalTotal=state.feed?.entitlements?.member_daily_pick_count;
     const suppliedTotal=Number(!isAdminAccount()&&personalTotal!=null
-      ?personalTotal:state.feed?.entitlements?.daily_pick_count);
+      ?personalTotal:state.previewPlan&&isAdminAccount()?todayPublishedPickCount():state.feed?.entitlements?.daily_pick_count);
     const totalToday=Number.isSafeInteger(suppliedTotal)&&suppliedTotal>=0
       ?suppliedTotal
       :Math.max(dailyHubRows('see_all').length,
@@ -4762,7 +4762,38 @@
     };
   }
 
-  function setRoute(route,push=true){ ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');hbSelected=route==='handball'||(route==='predictions'&&!push&&location.hash==='#handball');hbResultsOn=route==='resultshandball'||(route==='results'&&!push&&location.hash==='#resultshandball');if(route==='handball')route='predictions';if(route==='resultshandball'){route='results';hbResultsPage=0;}if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(['#results','#resultstt','#resultshandball'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin') state.previewPlan=null; const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routeMeta[route]; const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':hbResultsVisible()?'resultshandball':hbVisible()?'handball':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push,ttSelected?'tt':hbVisible()?'handball':route); updateLanguageLinks(); document.title=hbResultsVisible()?lcopy('Handball results','Výsledky · Hádzaná','Výsledky · Házená')+' · BlinQ':hbVisible()?hbName()+' · BlinQ':ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
+  // Admin only: the whole site as a member of the level sees it. The bar stays on every page; Admin ends the preview.
+  function startLevelPreview(plan,route='predictions'){
+    if(!isAdminAccount()||!accessContexts.includes(plan))return;
+    state.previewPlan=state.adminPlan=plan;
+    // A sport the level cannot open is not kept open when the bar switches to it.
+    if(['tt','resultstt'].includes(route)&&!(sportMember()&&ttPageOpen())||['handball','resultshandball'].includes(route)&&!(sportMember()&&hbPageOpen()))route='predictions';
+    refreshLevelPreview();
+    if(route==='tt'&&location.hash!=='#tt')history.pushState(null,'','#tt'); // setRoute itself writes every address but this one
+    setRoute(route,route!=='tt');renderLevelPreviewBar(); // again: Admin hides the phone navigation the bar sits on
+  }
+  window.addEventListener('resize',()=>{if(state.previewPlan)renderLevelPreviewBar();});
+  function refreshLevelPreview(){
+    resultsRouteMemo=null; // rendered for the previous level
+    [state.resultsFilters,ttFilters,hbFilters].forEach(f=>{if(f)f.membership='';});
+    renderAllUiContent();paintTTLock();paintHB();renderLevelPreviewBar();
+  }
+  function renderLevelPreviewBar(){
+    const plan=isAdminAccount()?state.previewPlan:null;let bar=$('levelPreviewBar');
+    document.body.classList.toggle('blinq-level-preview',Boolean(plan));
+    if(!plan){bar?.remove();return;}
+    if(!bar){
+      bar=document.createElement('div');bar.id='levelPreviewBar';bar.setAttribute('role','region');bar.setAttribute('aria-label','Náhľad levelu');
+      bar.innerHTML=`<label><span>Náhľad ako</span><select>${accessContexts.map(id=>`<option value="${id}">${escapeHtml(adminTierLabel(id))}</option>`).join('')}</select></label><button type="button">Späť do adminu</button>`;
+      bar.querySelector('select').onchange=event=>{const at=location.hash.slice(1);startLevelPreview(event.target.value,['tt','handball','resultstt','resultshandball'].includes(at)?at:state.route);};
+      bar.querySelector('button').onclick=()=>setRoute('admin');
+      document.body.append(bar);
+    }
+    bar.querySelector('select').value=plan;
+    const nav=$('mobileTabs')?.getBoundingClientRect(),fixed=nav?.height&&getComputedStyle($('mobileTabs')).position==='fixed';
+    bar.style.setProperty('--preview-nav',fixed?`${Math.max(0,Math.round(innerHeight-nav.top))}px`:'0px');
+  }
+  function setRoute(route,push=true){ ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');hbSelected=route==='handball'||(route==='predictions'&&!push&&location.hash==='#handball');hbResultsOn=route==='resultshandball'||(route==='results'&&!push&&location.hash==='#resultshandball');if(route==='handball')route='predictions';if(route==='resultshandball'){route='results';hbResultsPage=0;}if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(['#results','#resultstt','#resultshandball'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin'&&state.previewPlan){state.previewPlan=null;refreshLevelPreview();} const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routeMeta[route]; const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':hbResultsVisible()?'resultshandball':hbVisible()?'handball':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push,ttSelected?'tt':hbVisible()?'handball':route); updateLanguageLinks(); document.title=hbResultsVisible()?lcopy('Handball results','Výsledky · Hádzaná','Výsledky · Házená')+' · BlinQ':hbVisible()?hbName()+' · BlinQ':ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
 
   function metricCards(items){ return `<div class="metric-cards">${items.map(([label,value,note])=>`<div class="metric-card"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong><span>${escapeHtml(note||'')}</span></div>`).join('')}</div>`; }
   function issuedMarketPublications(row){
@@ -5095,16 +5126,20 @@
   function resultsMembershipOptions(){
     const all=['',lcopy('All','Všetko','Vše')];
     if(isAdminAccount()&&!state.previewPlan)return [all,...Object.entries(memberTiers)];
+    if(isAdminAccount())return [];
     const plan=accountPlan();
     return Object.hasOwn(memberTiers,plan)?[all,[plan,memberTiers[plan]]]:[];
   }
+  function previewResultLevel(){return isAdminAccount()&&state.feed?.member_result_rules?.[state.previewPlan]?state.previewPlan:'';}
+  // A level preview is always scoped to its level, in tennis, table tennis and handball Results alike.
   function selectedResultsMembership(filters){
+    if(filters&&isAdminAccount()&&state.previewPlan)return Object.hasOwn(memberTiers,state.previewPlan)?state.previewPlan:'';
     const value=filters?.membership||'';
     return resultsMembershipOptions().some(([id])=>id===value)?value:'';
   }
   function resultsMembershipRulesMissing(plan){
     if(!plan)return false;
-    return isAdminAccount()&&!state.previewPlan
+    return isAdminAccount()
       ?!state.feed?.member_result_rules?.[plan]
       :state.feed?.entitlements?.plan!==plan||!state.feed?.entitlements?.sections;
   }
@@ -5222,6 +5257,10 @@
     // server-side active row overrides from an older Admin snapshot.
     if(localCount===0&&!Object.values(local.row_overrides||{}).some(v=>String(v).toLowerCase()==='active'))
       return {...server,enabled:false,display_state:'hidden',visible_picks:0};
+    // The preview shows the draft, so its counts follow the draft too.
+    if(isAdminAccount()&&state.previewPlan===plan)return {...server,enabled:true,display_state:'active',
+      visible_picks:Number.isFinite(localCount)?localCount:'ALL',row_overrides:{...(local.row_overrides||{})},
+      selection_mode:local.selection_mode||'first'};
     const cap=Math.min(serverCount,localCount);
     const overrides={...(server.row_overrides||{})};
     for(const [slot,value] of Object.entries(local.row_overrides||{})){
@@ -5321,7 +5360,7 @@
     const specific=String(category).includes(',')||['prime','top_daily','value','doubles','ace','ace_winner','double_faults','sets','games','winners'].includes(category);
     const unique=new Map();
     const membership=selectedResultsMembership(filters);
-    const adminScope=membership&&isAdminAccount()&&!state.previewPlan;
+    const adminScope=membership&&isAdminAccount();
     const cohort=adminScope?memberResultCohort(membership):null;
     const ownScope=membership&&!adminScope;
     const now=Date.now();
@@ -6222,6 +6261,9 @@
     const ids=includeExpired?accessContexts:membershipHierarchy;
     return `<div class="admin-level-chips">${ids.map(id=>`<button type="button" class="admin-level-chip${id===selected?' active':''}${id==='goat'?' top-tier':''}" data-${attr}="${escapeHtml(id)}"><span>${escapeHtml(adminTierLabel(id))}</span>${id==='goat'?'<small>TOP</small>':''}</button>`).join('')}</div>`;
   }
+  function adminPreviewButton(plan){
+    return `<div class="admin-level-preview"><button class="btn btn-ghost" type="button" data-admin-action="preview">Zobraziť stránku ako ${escapeHtml(adminTierLabel(plan))}</button><small>Uvidíš web očami tohto levelu, aj s nepublikovanými zmenami. Nič sa neuloží.</small></div>`;
+  }
   function adminSubnav(kind,selected,items){
     return `<nav class="admin-subnav" aria-label="Pohľady ${kind==='layout'?'Zobrazenie':'INFO a LIVE'}">
       ${items.map(([id,label,detail])=>
@@ -6355,6 +6397,7 @@
         <div><small>UPRAVUJEŠ PRÍSTUP PRE</small><strong>${escapeHtml(levelLabel)}</strong><span>Všetky nastavenia viditeľnosti a prístupu pre tento level upravíš na jednom mieste. Zmeny sa prejavia až po publikovaní.</span></div>
         ${adminLevelChips(state.adminPlan,'admin-plan-chip',true)}
       </div>
+      ${adminPreviewButton(state.adminPlan)}
       ${adminSubnav('layout',view,[['access','Prístupy a limity','Výsledky · detail · história'],['daily','Denná ponuka','SHOW / BLUR / HIDE · riadky'],['order','Poradie kategórií','Spoločné pre všetky levely']])}
       <div class="admin-subpanel" data-admin-subpanel="layout:access"${adminSubpanelHidden('layout','access',view)}>
         ${renderAdminDisplayAccess(state.adminPlan)}
@@ -6366,7 +6409,7 @@
       </div>
       <div class="admin-subpanel" data-admin-subpanel="layout:daily"${adminSubpanelHidden('layout','daily',view)}>
       <div class="admin-daily-matrix-card">
-        <header><div><small>DENNÁ PONUKA</small><h3>Čo uvidí ${escapeHtml(levelLabel)}</h3><p>Domovská stránka drží maximálne 10 pozícií. „VŠETKY“ odomkne všetky aktuálne riadky. „Celá ponuka“ dovolí otvoriť rozšírený zoznam.</p></div><button class="btn btn-ghost" type="button" data-admin-action="preview">Náhľad ako ${escapeHtml(levelLabel)}</button></header>
+        <header><div><small>DENNÁ PONUKA</small><h3>Čo uvidí ${escapeHtml(levelLabel)}</h3><p>Domovská stránka drží maximálne 10 pozícií. „VŠETKY“ odomkne všetky aktuálne riadky. „Celá ponuka“ dovolí otvoriť rozšírený zoznam.</p></div></header>
         ${adminDailyHubAccessAuditHtml()}
         <div class="admin-daily-matrix-head"><span>Kategória</span><span>Globálne</span><span>Panel</span><span>Riadky</span><span>Výber</span><span>Zvyšok</span><span>Celá ponuka</span></div>
         <div class="admin-daily-matrix">${rows}</div>
@@ -6494,6 +6537,7 @@
         <label class="admin-switch-compact"><input type="checkbox" ${data('lock',id)} aria-label="${label}: zamknúť" ${lock?'checked':''}><span>Zamknúť</span></label></div></li>`;}).join('');
     return `<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>MOBIL A POČÍTAČ</small><h2>Ikony podľa levelu</h2><p>Zoradené zhora nadol, v paneli zľava doprava. Platí na mobile aj na počítači; level, ktorý si ešte neupravil, má na počítači doterajšie poradie. Prístup je nadradený: zapínaš ho v Zobrazenie, Live v INFO & LIVE. Bez prístupu sa ikona neukáže; ak jej zapneš Zobraziť aj Zamknúť, ukáže sa so zámkom a ponúkne upgrade. Tvoje nastavenie je predvolené pre celý level. Nezamknutú ikonu si používateľ môže zmeniť, zamknutú má v profile sivú a nezmení ju. Zmeny sú live až po Publikovať.</p></div></div>
       <div class="admin-level-focus-card"><div><small>NÁHĽAD A NASTAVENIE PRE</small><strong>${escapeHtml(adminTierLabel(selected))}</strong><span>Takto uvidí horný panel tento level.</span></div>${adminLevelChips(selected,'admin-plan-chip',true)}</div>
+      ${adminPreviewButton(selected)}
       ${adminPanelPreview(selected)}<ul class="admin-panel-list" data-admin-panel-row="${selected}">${rows}</ul></section>`;
   }
   function changeAdminPanel(node){
@@ -10129,8 +10173,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       else if(action==='export')exportUiConfig();
       else if(action==='reset'){localStorage.removeItem(draftKey());state.ui=clone(state.uiSource);state.selectedElement='HERO_BANNER_1';renderAllUiContent();rerenderAdmin();showStatus('Reset to repository defaults. Publish if you want this reset live.');}
       else if(action==='preview-demo'){state.previewPlan=null;enableDemoBoardPreview();}
-      else if(action==='preview'){state.previewPlan=state.adminPlan;renderAllUiContent();setRoute('predictions');showStatus(`Previewing page as ${adminTierLabel(state.previewPlan)}.`);}
-      else if(action==='clear-preview'){state.previewPlan=null;renderAllUiContent();rerenderAdmin();showStatus('Admin preview disabled.');}
+      else if(action==='preview')startLevelPreview(accessContexts.includes(state.adminPlan)?state.adminPlan:accessContexts[0]);
       else if(action==='reset-user-password'){const user=state.adminSelectedUser;if(!user)return;const savedEmail=String(user.email||'').trim(),editedEmail=String($('adminUserEmail')?.value||savedEmail).trim();if(!savedEmail){showStatus('Účet nemá uložený e-mail.');return;}if(editedEmail.toLowerCase()!==savedEmail.toLowerCase()){showStatus('Najprv ulož zmenený e-mail a potom pošli link na obnovu hesla.');return;}try{await BlinqAuth.reset(savedEmail);showStatus(`Požiadavka na obnovu hesla bola prijatá pre ${savedEmail}. Stav SMTP sa zobrazuje v logu.`);}catch(error){showStatus(error.message||'Obnovu hesla sa nepodarilo odoslať.');}}
       else if(action==='apply-default-term'){const plan=String($('adminUserPlan')?.value||'');if(!plan){showStatus('Najprv vyber level.');return;}setAdminPlanDefaults(plan,true);}
       else if(action==='extend-default-term'){const plan=String($('adminUserPlan')?.value||'');if(!plan){showStatus('Najprv vyber level.');return;}const cfg=state.ui?.plans?.[plan]||{};if(planIsUnlimited(plan,cfg)){setAdminPlanDefaults(plan,true);showStatus(`${adminTierLabel('rookie')} je bez časového obmedzenia.`);return;}adminAddDaysToExpiry(adminDefaultPlanDays());}
@@ -10791,6 +10834,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   // TT and handball are served to active members only. An expired or trial account gets the upgrade, not an empty page.
   function sportMember(){
     const account=state.feed?.account;
+    if(state.previewPlan&&isAdminAccount())return membershipHierarchy.includes(state.previewPlan);
     return !account||isAdminAccount()||['active','lifetime'].includes(String(account.status||'').toLowerCase());
   }
   function paintTTLock(){
@@ -10909,7 +10953,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   const PANEL_NODES={tennis:'.reference-navigation [data-route="predictions"]',results:'.reference-navigation [data-route="results"]',bracket:'.reference-navigation [data-route="bracket"]',compare:'.reference-navigation [data-route="compare"]',projects:'#bqm-projects',live:'#insightShortcut',upgrade:'#topUpgradeButton',tt:'#ttNavLink',hb:'#hbNavLink',info:'#insightBell'};
   const PANEL_PREF_PREFIX='blinq.panel.preferences.v1.';
   function panelAccountKey(){
-    const id=state.feed?.account?.id;
+    const id=isAdminAccount()&&state.previewPlan?null:state.feed?.account?.id;
     return (typeof id==='string'||typeof id==='number')&&String(id).trim()&&!state.demoMode?PANEL_PREF_PREFIX+encodeURIComponent(String(id)):null;
   }
   // Admin's order for the level applies to phones and desktop. A level Admin has not arranged yet starts with
@@ -10965,6 +11009,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return Boolean(key)&&key===panelAccountKey()&&panelSessionBinding?.key===key&&panelSessionBinding.epoch===epoch&&panelEpoch()===epoch;
   }
   function panelSyncMessage(key=panelAccountKey()){
+    if(isAdminAccount()&&state.previewPlan)return 'Náhľad: zmeny sa tu neukladajú.';
     const status=panelSyncStates.get(key);
     if(status==='saved'&&!panelReadRecord(key)?.pending)return lcopy('Saved and synced','Uložené a synchronizované','Uloženo a synchronizováno');
     if(status==='conflict'&&!panelReadRecord(key)?.pending)return lcopy('Settings changed on another device. Latest saved settings loaded; adjust again if needed.','Nastavenia sa zmenili na inom zariadení. Načítali sme posledné uložené nastavenia; podľa potreby ich uprav znova.','Nastavení se změnilo na jiném zařízení. Načetli jsme poslední uložené nastavení; podle potřeby jej uprav znovu.');
@@ -11180,7 +11225,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function wirePanelCard(card){
     if(!card)return;
     let dragged='';
-    const status=(ok)=>{const n=card.querySelector('[data-panel-status]');if(n)n.textContent=ok?panelSyncMessage():lcopy('Could not save your settings','Nastavenia sa nepodarilo uložiť','Nastavení se nepodařilo uložit');};
+    const status=(ok)=>{const n=card.querySelector('[data-panel-status]');if(n)n.textContent=ok||isAdminAccount()&&state.previewPlan?panelSyncMessage():lcopy('Could not save your settings','Nastavenia sa nepodarilo uložiť','Nastavení se nepodařilo uložit');};
     const redraw=(id,focusKind,ok)=>{
       const template=document.createElement('template');template.innerHTML=panelCard();const next=template.content.firstElementChild;
       card.replaceWith(next);card=next;wirePanelCard(next);status(ok);
@@ -11324,6 +11369,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return `<div class="admin-table-wrap picks-table-wrap"><table class="admin-analytics-table picks-table"><thead><tr><th>Date</th><th>Match</th><th>Tournament</th><th>Market</th><th>Projection pick</th><th>Projection</th><th>Baseline</th><th>Gap</th><th>Score</th><th>Data</th></tr></thead><tbody>${body}</tbody></table></div><div class="results-limit-note">Projection only. Structured historical set/game scores are used; bookmaker odds and ROI stay blank until that market layer is separately calibrated and validated.</div>`;
   }
   function todayPublishedPickCount(membership=''){
+    membership=membership||previewResultLevel();
     if(membership&&isAdminAccount()){
       if(!state.feed?.member_result_rules?.[membership])return null;
       return memberResultCohort(membership,bratislavaBettingDayKey(Date.now(),6)).size;
@@ -12299,7 +12345,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     state.userLiveRadarStatus=null;state.userLiveRadarLoading=false;state.liveRadarHeartbeat=null;state.privateUpdatesBusy=false;state.privateUpdatesLastPoll=0;
     state.adminUsers=null;state.adminUsersLoading=false;state.adminUsersError='';state.adminUsersWarning='';state.adminSelectedUser=null;
     state.adminFactoryPolling=false;state.adminFactoryRevision=0;state.adminTraining=null;state.adminTrainingBusy=false;state.adminTrainingMessage="";state.adminModelLab=null;state.adminModelLabBusy=false;state.adminModelLabMessage='';state.adminDiagnostics=null;state.adminDiagnosticsLoading=false;state.adminCollectionUi=null;state.adminCalibration=null;state.adminCalibrationLoading=false;state.adminCalibrationError='';state.adminInsights=null;state.adminInsightsLoading=false;state.adminInsightsError='';state.adminInsightEditingId='';state.adminLiveRadarStatus=null;state.adminLiveRadarLoading=false;
-    state.railMatch=null;state.previewPlan=null;state.demoFeedBackup=null;state.demoMode=false;state.dashboardVisibility=null;state.pushConfig=null;state.pushBusy=false;
+    state.railMatch=null;state.previewPlan=null;renderLevelPreviewBar();state.demoFeedBackup=null;state.demoMode=false;state.dashboardVisibility=null;state.pushConfig=null;state.pushBusy=false;
     state.projectGroups=[];state.projectGroupsLoading=false;state.projectGroupsError='';state.activeProjectGroupId='';
     state.adminProjectGroups=null;state.adminProjectGroupsLoading=false;state.adminProjectGroupsError='';state.adminProjectGroupId='';
     state.route='predictions';state.page=0;state.resultsPage=0;state.dailyHubExpanded=false;state.dashboardSearch='';
