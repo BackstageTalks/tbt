@@ -1210,6 +1210,10 @@ def main():
             phases = {"night"} | ({"day"} if os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true" else set())
             backfill_due = bool(block) and provider_history_phase(clock) in phases
             queue_done = False
+            # The verified child spends its bounded allowance on statistics only.
+            followup = auto and bool(os.getenv("NIGHT_FOLLOWUP_CLAIM"))
+            if followup:
+                backfill_due = False
             unsafe_statistics_attempt = False
             statistics_queue_termination = "running"
             for match in paid_statistics:
@@ -1349,7 +1353,7 @@ def main():
                 # Existing night/manual backfill stays unchanged. A naturally exhausted
                 # zero-gain statistics queue may use one bounded calendar block only
                 # in the already authorized late-day collection window.
-                if not backfill_due and "day" not in phases:
+                if not followup and not backfill_due and "day" not in phases:
                     from api_hourly_evening import closeout_budget_remaining, late_day_calendar_limit
                     last = provider._shared_reservation.last_budget or {}
                     if not last and provider.request_count == 0:

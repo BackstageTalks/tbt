@@ -1,4 +1,4 @@
-"""Owner-started, one-shot night follow-up planner. No provider requests here."""
+"""Guarded, one-shot night follow-up planner. No provider requests here."""
 from __future__ import annotations
 
 import argparse
@@ -38,6 +38,7 @@ CHILD_PREFIX = PARENT_NAME + " night follow-up "
 CLAIM_PREFIX = "blinq-cdb-night-followup-"
 ACTIVE = ("queued", "pending", "in_progress", "waiting", "requested")
 WRITERS = {
+    "matchstat-bulk-collect.yml", "matchstat-daily.yml",
     "data.yml", "training-data-enrichment.yml", "training-db-rebuild.yml",
     "environment-enrichment.yml", "valuebet-market-history.yml",
     "kaggle-wta-2016-2017-odds.yml", "atp-rank-history.yml",
@@ -73,6 +74,19 @@ def slot(now, parent=False):
     ):
         return window
     return None
+
+
+def should_continue(created, now, report):
+    """Only chain the natural night calendar gain, before the launch deadline."""
+    window = slot(created, parent=True)
+    return bool(window and window == collection_window(now) and created <= now
+                and now.astimezone(BRATISLAVA).time() < time(3, 35)
+                and report.get("lane") == "auto"
+                and integer(report.get("backfill_new_matches", 0), "matches") > 0
+                and integer(report.get("backfill_days", 0), "days") > 0
+                and not any(report.get(k) for k in (
+                    "collection_error", "budget_stopped", "backfill_provider_error",
+                    "itf_daily_limit_reached", "itf_enrichment_cap_reached")))
 
 
 def day_key(now):

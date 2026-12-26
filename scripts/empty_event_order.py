@@ -4,12 +4,12 @@ Coverage is decided per event: in stored responses of ITF qualifying, 91 % of
 tournament days were either complete or completely empty. The verdict comes from
 the markers already saved in the CDB plus the answers of the running queue. It
 only changes the order: a deferred match keeps no new marker. Once nothing better
-is left, a small sample is asked; the rest follows only if the sample finds
+is left, a small sample is asked; only that event day follows if the sample finds
 statistics (23 Dec 2026: 1,087 of 1,087 such requests came back empty).
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import timedelta
 
 DAY_MISSES = 2  # Empty answers without one hit before the rest of an event day is deferred.
@@ -72,11 +72,27 @@ class EmptyEventOrder:
             yield match
             self._learn(match)
         self.ordinary_scan_complete = True
-        found = False
-        for index, match in enumerate(later):
-            if index >= PROBE and not found:
-                self.not_asked = len(later) - index
-                return
+        # Spread the fixed discovery budget across event days. A positive
+        # response only releases its own tour/event/draw/day, never a month.
+        groups = defaultdict(deque)
+        for match in later:
+            groups[_groups(match)[0][0]].append(match)
+        pending = deque(groups.values())
+        recovered = []
+        for _ in range(PROBE):
+            if not pending:
+                break
+            rows = pending.popleft()
+            match = rows.popleft()
+            before = _answer(match)
             self.deferred_asked += 1
             yield match
-            found = found or bool(_answer(match))
+            if before is not True and _answer(match) is True:
+                recovered.append(rows)
+            elif rows:
+                pending.append(rows)
+        self.not_asked = sum(map(len, pending))
+        for rows in recovered:
+            for match in rows:
+                self.deferred_asked += 1
+                yield match
