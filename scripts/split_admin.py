@@ -27,7 +27,7 @@ def split_admin(web: Path):
         TELEGRAM_SENDING_FIELDS VERIFIED_RUNTIME_UI_KEY accessContexts adminTierLabel
         aceDfLegacyResultDisplayOdds aceDfResultKpiOdds adminTelegramIcon applyV6514AdminCleanup
         approvedLocalAceResultOdds bannerColorOptions bannerCreativeClasses bannerCreativeStyle
-        bannerLineHtml bannerSocialLabel bracketAnalysisAccessConfig bracketFinancialsAccessConfig
+        bannerLineHtml bannerSocialLabel bracketAnalysisAccessConfig bracketFinancialsAccessConfig bracketPageAllowed bracketPageConfig
         bratislavaBettingDayKey clone comparatorAccessConfig dailyHubConfig dailyHubEntitlement
         dailyHubRows dailyHubTabLabel dashboardDailyRows dashboardKpiAllowed
         dashboardKpiCaptionSettings dashboardKpiDefaults dashboardKpiPeriodChoices

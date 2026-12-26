@@ -6575,6 +6575,9 @@
     // The list was drawn again: stay on the same control, or on the opposite arrow at either end.
     const at=k=>document.querySelector(`[data-admin-panel="${k}"][data-admin-panel-id="${id}"]:not(:disabled)`);
     (at(kind)||at(kind==='left'?'right':'left'))?.focus({preventScroll:true});
+    // On a phone the strip scrolls sideways: bring the changed icon into it.
+    const icon=document.querySelector(`[data-admin-panel-icon="${id}"]`),strip=icon?.parentElement;
+    if(strip)strip.scrollLeft=icon.offsetLeft-strip.offsetLeft-(strip.clientWidth-icon.offsetWidth)/2;
   }
   function renderAdminTT(){
     const levels=membershipHierarchy,below=levels.filter(plan=>!ttPageOpen(plan)),rows=ttCards().map(id=>{

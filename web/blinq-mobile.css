@@ -1243,7 +1243,7 @@ body#blinqPremium .site-header .mobile-icon-nav a.comparator-nav-locked > .compa
 body#blinqPremium .site-header :is(#ttNotifyButton,#hbNotifyButton).is-tt-locked > .comparator-access-lock{
   display:grid!important;
 }
-body#blinqPremium .site-header .reference-navigation[data-icon-navigation="1"] a.nav-icon-link:is(.nav-icon-compare,[data-route="results"],:is(#ttNavLink,#hbNavLink)) > .comparator-access-lock > svg,
+body#blinqPremium .site-header .reference-navigation[data-icon-navigation="1"] a.nav-icon-link:is(.nav-icon-compare,[data-route="results"],[data-route="bracket"],:is(#ttNavLink,#hbNavLink)) > .comparator-access-lock > svg,
 body#blinqPremium .site-header .mobile-icon-nav a.mobile-icon-link[data-route="compare"] > .comparator-access-lock > svg,
 body#blinqPremium .site-header :is(#ttNotifyButton,#hbNotifyButton) > .comparator-access-lock > svg{
   display:block!important;width:12px!important;height:12px!important;
