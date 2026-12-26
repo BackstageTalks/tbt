@@ -30,17 +30,24 @@ jobs:
           persist-credentials: false
       - name: Reconcile upcoming match times and settled outcomes
         env:
+          BLINQ_ACTUAL_START_ARCHIVE_ENABLED: ${{ vars.BLINQ_ACTUAL_START_ARCHIVE_ENABLED }}
           BLINQ_BASE_URL: ${{ vars.BLINQ_PUBLIC_BASE_URL || 'https://agreeable-sky-011a7fe10.7.azurestaticapps.net' }}
           BLINQ_LIVE_WORKER_TOKEN: ${{ secrets.BLINQ_LIVE_WORKER_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
+          umask 077
+          rm -f "$RUNNER_TEMP/match-status.json"
+          archive_headers=()
+          if [[ "$BLINQ_ACTUAL_START_ARCHIVE_ENABLED" == true && "$GITHUB_REF" == refs/heads/main ]]; then
+            archive_headers=(-H 'X-Blinq-Actual-Start-Archive: true')
+          fi
           test -n "$BLINQ_LIVE_WORKER_TOKEN" || { echo 'Missing BLINQ_LIVE_WORKER_TOKEN GitHub secret'; exit 1; }
           base="${BLINQ_BASE_URL%/}"
           # Public repository: the response carries issued member picks. Print counters only.
           status=0
           curl --fail-with-body --silent --show-error --retry 0 --max-time 120 \
-            -X POST -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN" \
+            -X POST -H "X-Blinq-Worker-Token: $BLINQ_LIVE_WORKER_TOKEN" "${archive_headers[@]}" \
             -o "$RUNNER_TEMP/match-status.json" \
             "$base/api/v1/internal/match-status-worker" || status=$?
           # The morning health check needs the bracket counters: numbers, the stop reason and error counts.
@@ -51,9 +58,25 @@ jobs:
                 or (.key == "inference_errors" and (.value | type) == "object" and all(.value[]; type == "number")))))}}
               else {} end)' \
             "$RUNNER_TEMP/match-status.json" 2>/dev/null || echo "Match status response is not a JSON object"
-          rm -f "$RUNNER_TEMP/match-status.json"
           (( status == 0 )) || exit "$status"
           # A 503 with provider_errors now fails this job rather than reporting an empty PASS.
+
+      - name: Archive independently verified actual-start receipts (opt-in)
+        # A degraded worker may persist and attest before returning 503.
+        if: always() && github.ref == 'refs/heads/main' && vars.BLINQ_ACTUAL_START_ARCHIVE_ENABLED == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          BLINQ_ACTUAL_START_ARCHIVE_ENABLED: ${{ vars.BLINQ_ACTUAL_START_ARCHIVE_ENABLED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/actual_start_archive.py --private-worker-response "$RUNNER_TEMP/match-status.json"
+
+      - name: Remove protected match status response
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/match-status.json"
 
       - name: Dispatch completed Telegram ELITE results check after settlement
         # Reuse the existing externally scheduled 30-minute match-status clock.

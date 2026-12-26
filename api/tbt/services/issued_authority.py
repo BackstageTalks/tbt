@@ -129,6 +129,14 @@ def offer_contract_readback(feed: dict) -> dict:
             for category, (key, rows) in sources.items()}
 
 
+def additional_offer_contract_readback(feed: dict) -> dict:
+    """Worker-only identities for the remaining issued sections, separate from the legacy contract."""
+    sources = {"locks": "prime_picks", "sg": "sg_picks", "doubles": "doubles_picks"}
+    return {category: sorted({row_authority_key(row, key) for row in (feed.get(key) or [])
+                              if isinstance(row, dict)})
+            for category, key in sources.items()}
+
+
 def build_confirmed_authority(feed: dict, ledger: list, *, now=None) -> dict:
     """Construct a bounded allowlist from *confirmed* exact ledger identities."""
     now = now or datetime.now(timezone.utc)

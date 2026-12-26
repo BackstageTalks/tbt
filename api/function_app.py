@@ -656,12 +656,13 @@ def internal_serving_readback(req):
     if not _live_worker_token_ok(req):
         return response({"error": "forbidden"}, 403)
     try:
-        from tbt.services.issued_authority import offer_contract_readback
+        from tbt.services.issued_authority import additional_offer_contract_readback, offer_contract_readback
         readback = serving_artifact_readback(FEED)
         issued = _visible_issued_feed(_read_feed_with_confirmed_aces_ou())
         if issued.get("generated_at") != readback.get("generated_at"):
             raise ValueError("Serving generation moved during readback")
         readback["offer_authority_keys"] = offer_contract_readback(issued)
+        readback["additional_offer_authority_keys"] = additional_offer_contract_readback(issued)
         return response(readback)
     except (OSError, ValueError, TypeError):
         logging.exception("Private production serving artifact readback unavailable")
@@ -3573,6 +3574,11 @@ def internal_match_status_worker(req):
         ):
             raise AdminStorageUnavailable("Verified schedule read-back mismatch")
         saved["schedule_readback_verified"] = True
+        from tbt.services.actual_start_archive import worker_archive_fields
+        actual_start_archive_fields = worker_archive_fields(
+            previous, saved, persisted, datetime.now(timezone.utc),
+            enabled=req.headers.get("X-Blinq-Actual-Start-Archive") == "true",
+        )
         # Persist verified settled public offers before the 06:00 feed rollover.
         # Zero API calls: use only the provider-verified status snapshot and the
         # already deployed immutable offer. Readback is required to pass cron.
@@ -3628,6 +3634,7 @@ def internal_match_status_worker(req):
             logging.warning("LIVE Radar result storage unavailable during match settlement")
         except Exception:
             logging.exception("LIVE Radar result settlement failed")
+        response_saved = {k: v for k, v in saved.items() if k != "actual_start_receipts"}
         if saved.get("budget_paused"):
             logging.info(
                 "Hourly match status safely paused by shared API budget: due=%s checked=%s",
@@ -3635,7 +3642,7 @@ def internal_match_status_worker(req):
                 saved.get("checked"),
             )
             return response({
-                **saved,
+                **response_saved, **actual_start_archive_fields,
                 "autonomous": True,
                 "status": "shared_budget_exhausted_safe_skip",
                 "live_results": live_results,
@@ -3656,8 +3663,9 @@ def internal_match_status_worker(req):
                 "provider_errors": saved.get("provider_errors"),
                 "newly_resolved": saved.get("newly_resolved"),
                 "brackets": saved["brackets"],
+                **actual_start_archive_fields,
             }, 503)
-        return response({**saved, "autonomous": True, "live_results": live_results})
+        return response({**response_saved, **actual_start_archive_fields, "autonomous": True, "live_results": live_results})
     except AdminStorageUnavailable:
         return response({"error": "match_status_storage_unavailable"}, 503)
     except Exception as exc:

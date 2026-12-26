@@ -42,6 +42,26 @@ def chain(*, mutate=None, hours=169):
 
 class Archive(unittest.TestCase):
     def time(self, hours=170):return T0+timedelta(hours=hours)
+    def test_worker_archive_fields_default_off_and_exact_readback(self):
+        from tbt.services.actual_start_archive import worker_archive_fields, snapshot_reference
+        previous={'updated_at':(T0-timedelta(hours=1)).isoformat(),'actual_start_receipts':{}}
+        saved={'updated_at':T0.isoformat(),'actual_start_receipts':clean_map({'model-1':ITEM},T0),'private_rows':['never']}
+        persisted=copy.deepcopy(saved); at=T0+timedelta(seconds=1)
+        opts=dict(enabled=True)
+        out=worker_archive_fields(previous,saved,persisted,at,**opts)
+        self.assertEqual(set(out),{'actual_start_archive','actual_start_receipts'})
+        self.assertEqual(envelope(out)['receipts'],persisted['actual_start_receipts'])
+        self.assertEqual(out['actual_start_archive']['previous'],snapshot_reference(previous))
+        self.assertIsNot(out['actual_start_receipts'],persisted['actual_start_receipts'])
+        for flag in (False,'true'):
+            self.assertEqual(worker_archive_fields(previous,saved,persisted,at,enabled=flag),{})
+        bad={'actual_start_archive_unverified':True}
+        for mutated in ({},{**persisted,'actual_start_receipts':{}},{**persisted,'updated_at':at.isoformat()}):
+            self.assertEqual(worker_archive_fields(previous,saved,mutated,at,**opts),bad)
+        for clock in (T0-timedelta(seconds=1),T0+timedelta(minutes=11)):
+            self.assertEqual(worker_archive_fields(previous,saved,persisted,clock,**opts),bad)
+        self.assertEqual(worker_archive_fields(saved,saved,persisted,at,**opts),bad)
+
     def test_complete_archive_end_to_end(self):
         records=chain()
         evidence=ArchiveEvidence(records)

@@ -31,6 +31,7 @@ from tbt.services.publication import (
 
 
 PREDICTION_ASSETS = {"feed.json", "ledger.json"}
+RELEASE_BUNDLE_MANIFEST = ReleaseStore.BUNDLE_MANIFEST
 
 
 def parity_probe_days(now: datetime) -> tuple[str, str]:
@@ -274,7 +275,7 @@ def verify_uploaded_offer_snapshot(repository, expected, *, ledger_sha256=None, 
             if not ledger_sha256 or digest != ledger_sha256:
                 raise RuntimeError("Private release ledger read-back mismatch for issued start check")
             remote_start_inputs["snapshot"] = remote
-            manifest_file = Path(directory) / ReleaseStore.BUNDLE_MANIFEST
+            manifest_file = Path(directory) / RELEASE_BUNDLE_MANIFEST
             if manifest_file.is_file():
                 remote_start_inputs["source_manifest_sha256"] = hashlib.sha256(manifest_file.read_bytes()).hexdigest()
         counts["status"] = "verified"

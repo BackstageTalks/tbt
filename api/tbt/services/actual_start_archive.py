@@ -52,6 +52,18 @@ def attest(previous, saved, persisted, readback_at):
             "complete": OVERFLOW not in saved["actual_start_receipts"]}
 
 
+def worker_archive_fields(previous, saved, persisted, readback_at, *, enabled=False):
+    """Expose only independently verified receipt evidence to the opt-in worker."""
+    if enabled is not True:
+        return {}
+    try:
+        meta = attest(previous, saved, persisted, readback_at)
+        return {"actual_start_archive": meta,
+                "actual_start_receipts": deepcopy(persisted["actual_start_receipts"])}
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        return {"actual_start_archive_unverified": True}
+
+
 def envelope(response):
     """Accept only the detached attestation plus exact receipt map, never member rows."""
     if not isinstance(response, dict) or not isinstance(response.get("actual_start_archive"), dict):
