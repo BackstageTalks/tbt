@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from tbt.providers import quota_clock as qm
 from scripts.empty_event_order import EmptyEventOrder
 import sys
+import pytest
 
 # The downloader is executed as a script in production (scripts/ on sys.path).
 # The fixture executes the exact block and mocks the surrounding I/O.
@@ -40,7 +41,6 @@ def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night
  class Clock(datetime):
   @classmethod
   def now(cls,tz=None):return instant
- os.environ['BLINQ_API_AUTOFILL_STOP_AT_UTC']=qm.daytime_history_cutoff(instant).isoformat();os.environ['BLINQ_CDB_FILL_MORNING_CONFIRMED']='true' if confirmed else 'false'
  provider=Provider();provider.request_count=start_requests;provider.request_limit=allocation;provider._shared_reservation.last_budget={'next_reset_utc':qm.next_provider_reset(instant).isoformat(),'global_limit':14500,'global_spent':14500-remaining,'global_remaining':remaining,'remaining':{'history':remaining}}
  def enrich(m):
   if m.outcome=='itfcap':raise ItfEnrichmentCapReached()
@@ -54,8 +54,13 @@ def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night
   if checkpoint_error:raise RuntimeError('checkpoint failed')
  order=exact_order(rows,witness if stored is None else stored,instant)
  g=dict(globals(),auto=True,report=Counter(),empty_events=order,paid_statistics=order,allocation=allocation,remaining=remaining,backfill_due=explicit or night,phases={'night','day'} if explicit else {'night'},REQUEST_RESERVE=600,itf_denied=itf_denied,daytime_itf_probe=None,statistics_adaptive_queue=None,processed=0,provider=provider,enricher=SimpleNamespace(enrich=enrich),itf_budget=SimpleNamespace(for_candidate=lambda *a:nullcontext()),endpoint_calls=lambda *a:0,STATS='x',deferred_started=0,deferred_processed=0,deferred_paid_requests=0,RequestBudgetExceeded=RequestBudgetExceeded,ItfEnrichmentCapReached=ItfEnrichmentCapReached,_only_itf_denied=lambda *a:False,match_is_itf_like=lambda *a:False,historical_key=None,args=SimpleNamespace(targeted_statistics=True),value_change=None,statistics_value_change=val,expected_per_set={},expected_statistics={},statistics_value=Counter(),statistics_segments={},statistics_unavailable_reasons=Counter(),_record_targeted_statistics_outcome=lambda *a:None,statistics_changed_years=set(),pending_years=set(),changed=set(),checkpoint=checkpoint,hourly_phase=None,statistics_coverage_circuit=None,provider_history_phase=qm.history_window,datetime=Clock,timezone=timezone,block=[1],statistics_queue_checkpointed=False)
- try:exec(source,g)
- except (RequestBudgetExceeded,RuntimeError) as e:g['error']=type(e).__name__
+ # The simulated downloader must not leave a stale cutoff or publication
+ # flag in the process environment for later provider/settlement tests.
+ with pytest.MonkeyPatch.context() as environment:
+  environment.setenv('BLINQ_API_AUTOFILL_STOP_AT_UTC', qm.daytime_history_cutoff(instant).isoformat())
+  environment.setenv('BLINQ_CDB_FILL_MORNING_CONFIRMED', 'true' if confirmed else 'false')
+  try:exec(source,g)
+  except (RequestBudgetExceeded,RuntimeError) as e:g['error']=type(e).__name__
  return g
 
 def test_actual_handover_block(monkeypatch):
@@ -161,3 +166,18 @@ def test_auto_empty_prefix_only_stops_on_verified_misses(monkeypatch):
             assert order.not_asked == 25 - expected
             assert g["deferred_paid_requests"] == expected
             assert all(not m.provider_payload for m in rows[expected:])
+
+
+@pytest.mark.parametrize("existing", [None, "original"])
+@pytest.mark.parametrize("failure", [False, True])
+def test_simulated_handover_restores_environment(monkeypatch, existing, failure):
+    keys = ("BLINQ_API_AUTOFILL_STOP_AT_UTC", "BLINQ_CDB_FILL_MORNING_CONFIRMED")
+    for key in keys:
+        if existing is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, existing)
+    g = run([row(0)], night=True, utc="2026-12-26T02:05:00+00:00",
+            checkpoint_error=failure)
+    assert g.get("error") == ("RuntimeError" if failure else None)
+    assert all(os.environ.get(key) == existing for key in keys)
