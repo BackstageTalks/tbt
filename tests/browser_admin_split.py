@@ -24,7 +24,7 @@ def check(browser, admin):
             source = (runtime.WEB / "app.js").read_text(encoding="utf-8")
             assert source.count("  boot();") == 1
             req.fulfill(content_type="application/javascript", body=source.replace(
-                "  boot();", "  window.splitTest={state,openAdmin}; boot();"))
+                "  boot();", "  window.splitTest={state,openAdmin,dashboardKpiSettings,dashboardKpiCaptionSettings,statsExcludedSections}; boot();"))
         else:
             runtime.static_route(req)
 
@@ -52,12 +52,27 @@ def check(browser, admin):
             active = page.evaluate("""tab => {
                 const h = splitTest, host = document.getElementById('routePanel');
                 h.state.adminTab = tab;
+                if (tab === 'dashboard') {
+                    const d = h.state.ui.dashboard;
+                    d.kpi_cards = [{metric:'results_roi',period:'30'}];
+                    d.daily_hub = {...d.daily_hub,tabs:{...d.daily_hub?.tabs,ace:{enabled:true,exclude_from_stats:true}}};
+                    const cards=h.dashboardKpiSettings();
+                    h.state.feed.dashboard_kpi_config={
+                        cards,captions:h.dashboardKpiCaptionSettings(),
+                        fourth_card_enabled:d.fourth_card_enabled!==false,
+                        shared_home_kpis:d.shared_home_kpis===true,
+                        excluded_sections:[...h.statsExcludedSections()].sort()
+                    };
+                    h.state.feed.dashboard_kpi_cards=cards.map(card=>({...card,value:0,sample:12}));
+                }
                 h.openAdmin(host);
                 return {tab:host.querySelector('[data-admin-tab].active')?.dataset.adminTab,
                         panel:!!host.querySelector('.admin-workarea'),
                         wired:typeof host.onclick === 'function'};
             }""", tab)
             assert active == {"tab": tab, "panel": True, "wired": True}, (tab, active, errors)
+            if tab == "dashboard":
+                assert page.locator('[data-admin-kpi-preview="0"]').inner_text() == "0.0%"
             if tab == "ttpage":  # the handler must work with the bindings passed to the module
                 page.locator("[data-admin-tt-card=daily][data-admin-tt-plan=elite]").evaluate(
                     "n=>{n.value='3';n.dispatchEvent(new Event('change',{bubbles:true}));}")
