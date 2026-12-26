@@ -11,7 +11,7 @@ jobs:
     steps:
       - name: Read-only sample
         env:
-          RAPIDAPI_KEY_B: ${{ secrets.RAPIDAPI_KEY_B }}
+          RAPIDAPI_KEY_BT: ${{ secrets.RAPIDAPI_KEY_BT }}
         run: |
           python3 -u - <<'PY'
           """Exploratory BASIC audit. Run once per quota window. No original responses saved."""
@@ -30,7 +30,7 @@ jobs:
               return {str(x['id']):x for x in walk(data) if all(k in x for k in ('id','homeTeam','awayTeam','startTimestamp'))}
           def league(x):
               return (x.get('tournament') or {}).get('name','?')
-          key=os.getenv("RAPIDAPI_KEY_B")
+          key=os.getenv("RAPIDAPI_KEY_BT")
           if not key: raise SystemExit("Missing B")
           count=0
           def get(path):
@@ -51,7 +51,7 @@ jobs:
               ev=events(x)
               names=list(dict.fromkeys(str(i['name']) for i in walk(x) if i.get('name') and ('home' in i or 'choices' in i or 'slug' in i)))[:24]
               print("RESULT",json.dumps([count,s,path,status,rem,len(ev),Counter(map(league,ev.values())).most_common(10),list(x)[:6] if isinstance(x,dict) else [],names,len(x.get('odds',{})) if isinstance(x,dict) and isinstance(x.get('odds'),dict) else 0]))
-              if rem=="0": raise SystemExit("end")
+              if rem=="0": raise SystemExit(0)
               return x
           for s in ('tennis','table-tennis','badminton','darts'):
               used=set()
