@@ -4766,7 +4766,11 @@
   function startLevelPreview(plan,route='predictions'){
     if(!isAdminAccount()||!accessContexts.includes(plan))return;
     state.previewPlan=state.adminPlan=plan;
-    refreshLevelPreview();setRoute(route,true);renderLevelPreviewBar(); // again: Admin hides the phone navigation the bar sits on
+    // A sport the level cannot open is not kept open when the bar switches to it.
+    if(['tt','resultstt'].includes(route)&&!(sportMember()&&ttPageOpen())||['handball','resultshandball'].includes(route)&&!(sportMember()&&hbPageOpen()))route='predictions';
+    refreshLevelPreview();
+    if(route==='tt'&&location.hash!=='#tt')history.pushState(null,'','#tt'); // setRoute itself writes every address but this one
+    setRoute(route,route!=='tt');renderLevelPreviewBar(); // again: Admin hides the phone navigation the bar sits on
   }
   window.addEventListener('resize',()=>{if(state.previewPlan)renderLevelPreviewBar();});
   function refreshLevelPreview(){
@@ -5124,6 +5128,7 @@
     const plan=accountPlan();
     return Object.hasOwn(memberTiers,plan)?[all,[plan,memberTiers[plan]]]:[];
   }
+  function previewResultLevel(){return isAdminAccount()&&state.feed?.member_result_rules?.[state.previewPlan]?state.previewPlan:'';}
   function selectedResultsMembership(filters){
     const value=filters?.membership||'';
     return resultsMembershipOptions().some(([id])=>id===value)?value:'';
@@ -5346,8 +5351,9 @@
       category=normalizedResultsCategory(category);
     const specific=String(category).includes(',')||['prime','top_daily','value','doubles','ace','ace_winner','double_faults','sets','games','winners'].includes(category);
     const unique=new Map();
-    const membership=selectedResultsMembership(filters);
-    const adminScope=membership&&isAdminAccount()&&!state.previewPlan;
+    // A level preview counts exactly the level's own published picks, as todayPublishedPickCount does.
+    const membership=filters&&previewResultLevel()||selectedResultsMembership(filters);
+    const adminScope=membership&&isAdminAccount();
     const cohort=adminScope?memberResultCohort(membership):null;
     const ownScope=membership&&!adminScope;
     const now=Date.now();
@@ -11356,7 +11362,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return `<div class="admin-table-wrap picks-table-wrap"><table class="admin-analytics-table picks-table"><thead><tr><th>Date</th><th>Match</th><th>Tournament</th><th>Market</th><th>Projection pick</th><th>Projection</th><th>Baseline</th><th>Gap</th><th>Score</th><th>Data</th></tr></thead><tbody>${body}</tbody></table></div><div class="results-limit-note">Projection only. Structured historical set/game scores are used; bookmaker odds and ROI stay blank until that market layer is separately calibrated and validated.</div>`;
   }
   function todayPublishedPickCount(membership=''){
-    if(!membership&&state.previewPlan&&isAdminAccount()&&state.feed?.member_result_rules?.[state.previewPlan])membership=state.previewPlan;
+    membership=membership||previewResultLevel();
     if(membership&&isAdminAccount()){
       if(!state.feed?.member_result_rules?.[membership])return null;
       return memberResultCohort(membership,bratislavaBettingDayKey(Date.now(),6)).size;

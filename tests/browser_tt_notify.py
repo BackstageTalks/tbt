@@ -39,7 +39,7 @@ def panel_route(route):
     """The shared fixture plus the one function the account response calls."""
     if urlparse(route.request.url).path != '/app.js':
         return route_request(route)
-    hook = '  window.countPanel={panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute};\n  boot();'
+    hook = '  window.countPanel={panelHydrateAccount,paintTTLock,paintHB,renderInsightBell,setRoute,settledPublishedEntries,todayPublishedPickCount};\n  boot();'
     real = route.fulfill
 
     class Hooked:
@@ -312,6 +312,25 @@ def check_level_preview(browser, width):
     button.click()
     bar.locator('select').select_option('rookie')
     assert page.evaluate("countTest.state.previewPlan") == 'rookie' and page.locator('#ttNavLink').is_hidden()
+    # A sport open in one level closes when the next level has no access to it.
+    for plan in ('expired', 'rookie'):
+        for sport in ('tt', 'handball', 'resultstt', 'resultshandball'):
+            bar.locator('select').select_option('goat')
+            page.evaluate("r=>{history.pushState(null,'','#'+r);countPanel.setRoute(r,false);}", sport)
+            assert page.url.endswith('#' + sport), (plan, sport, page.url, page.evaluate('[countTest.state.previewPlan,countTest.state.route,JSON.stringify(countTest.state.ui.dashboard.tt_hub.access),JSON.stringify(countTest.state.ui.dashboard.handball_hub.access),JSON.stringify(countTest.state.ui.elements.SIDEBAR_RESULTS.access)]'))
+            bar.locator('select').select_option('elite')
+            assert page.url.endswith('#' + sport), page.url
+            bar.locator('select').select_option(plan)
+            assert page.url.endswith('#predictions') and page.locator('#ttNavLink').is_hidden(), (plan, sport, page.url)
+    # Today's settled count and total come from the same picks of the level: never more settled than published.
+    counts = page.evaluate('''()=>{const s=countTest.state,now=new Date(),row=i=>({event_id:'s'+i,scheduled_at:now.toISOString(),status:'finished',player1:{id:'a'+i,name:'A'+i},player2:{id:'b'+i,name:'B'+i},winner_id:'a'+i,
+        market_publications:[{market:'match_winner',section:'top_daily',selection_id:'a'+i,pick:'A'+i,publication_status:'published',issued_at:now.toISOString(),offer_position:i+1,offer_date:now.toISOString(),result:{outcome:'win',status:'win',correct:true}}]});
+      const old=[s.feed.results,s.feed.daily_picks,s.feed.member_result_rules];s.feed.results=[0,1,2].map(row);s.feed.daily_picks=[0,1,2].map(row);
+      const rule=n=>({daily:{enabled:true,display_state:'active',visible_picks:n,row_overrides:{}}});s.feed.member_result_rules={rookie:rule(1),goat:rule('ALL')};
+      const f={category:'all',window:'today',bettingDay:true},out={};
+      for(const plan of ['rookie','goat']){s.previewPlan=plan;out[plan]=[countPanel.settledPublishedEntries(s.feed.results,'all',f).length,countPanel.todayPublishedPickCount()];}
+      s.previewPlan='rookie';[s.feed.results,s.feed.daily_picks,s.feed.member_result_rules]=old;return out;}''')
+    assert counts == {'rookie': [1, 1], 'goat': [3, 3]}, counts
     page.evaluate("document.querySelector('#profileAccountLink').click()")
     row = page.locator('#accountDialog [data-panel-option=upgrade]')
     assert 'is-fixed' in row.get_attribute('class')

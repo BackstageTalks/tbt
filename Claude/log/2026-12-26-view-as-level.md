@@ -4,6 +4,7 @@
 - A button „Zobraziť stránku ako …“ is now next to the level choice in Zobrazenie and in Horný panel, for all six contexts including EXPIRED.
 - During the preview a bar at the bottom of every page switches the level and returns to Admin. Opening Admin ends the preview.
 - The preview shows the level's default icons (not Admin's own), its access to table tennis, handball, Results and the comparator, and its number of today's picks. It includes unpublished changes and saves nothing.
+- Switching to a level without access to the open sport returns to the home page. Today's settled count uses the same picks as the total.
 - Only an admin account can start it. The server and what members receive are unchanged.
 
 ## Tests
