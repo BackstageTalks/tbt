@@ -621,7 +621,7 @@ body#blinqPremium .ap-row small{font-size:12.5px;line-height:1.4;color:#93b0a6}
 body#blinqPremium .ap-row strong{font-size:15px;color:#f3faf7;overflow-wrap:anywhere}
 body#blinqPremium .ap-nick label{display:flex;align-items:center;gap:7px;flex:1;font-size:14px;color:#d5e8e1}
 body#blinqPremium .ap-nick label svg{width:18px;height:18px}
-body#blinqPremium .ap-nick input{flex:1 1 190px;min-width:0;min-height:44px;padding:0 13px;border:1px solid rgba(116,232,204,.26);border-radius:11px;background:#041614;color:#fff;font:inherit;font-size:15px}
+body#blinqPremium .ap-nick input{flex:1 1 190px;min-width:0;min-height:44px;padding:0 13px;border:1px solid rgba(116,232,204,.5);border-radius:11px;background:#041614;color:#fff;font:inherit;font-size:15px}
 body#blinqPremium .ap-nick .btn{flex:none;min-height:44px;border-radius:11px}
 body#blinqPremium .ap-button{flex:none;min-width:136px;min-height:44px;padding:0 16px;border:1px solid rgba(62,227,154,.4);border-radius:11px;background:rgba(49,190,128,.12);color:#c9f7e2;font:inherit;font-size:14px;font-weight:650;cursor:pointer}
 body#blinqPremium .ap-button:hover{background:rgba(49,190,128,.24);color:#fff}
@@ -722,3 +722,21 @@ body#blinqPremium#blinqPremium .ap-pane .account-panel-option input[type=checkbo
 @media(max-width:430px){body#blinqPremium#blinqPremium .ap-pane .account-panel-option{gap:0}body#blinqPremium#blinqPremium .ap-pane .account-panel-option button[data-panel-move]{width:40px}}
 @media(max-width:379px){body#blinqPremium#blinqPremium .ap-pane .account-panel-option button[data-panel-move]{width:36px;min-width:36px}}
 @media(prefers-reduced-motion:reduce){body#blinqPremium .ap-pane .account-panel-option input,body#blinqPremium .ap-pane .account-panel-option input::after{transition:none!important}}
+
+/* UI audit #2719, first wave: readable text, visible focus and finger-sized controls. */
+body#blinqPremium#blinqPremium .account-dialog .dialog-close{width:44px!important;height:44px!important;min-width:44px!important;border:1px solid rgba(116,232,204,.3)!important;background:#07251f!important;color:#c9f7e2!important}
+body#blinqPremium#blinqPremium#blinqPremium .ap-pane .account-modal-plan .account-plan-upgrade{min-height:44px!important}
+body#blinqPremium#blinqPremium .daily-empty{color:#c3d8d1!important;border-radius:16px;background:rgba(3,23,20,.86)!important}
+body#blinqPremium .results-category-options label:has(input:focus-visible){outline:2px solid #5ef0a7;outline-offset:-2px;background:rgba(56,173,132,.14)}
+body#blinqPremium#blinqPremium#blinqPremium.blinq-route .results-table :is(td small,.tournament-location,.tournament-location span){color:#a5c2b8!important}
+@media(max-width:600px){html body#blinqPremium#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-group-cta.is-disabled{grid-column:1/-1!important;grid-row:2!important;width:100%!important;white-space:normal!important;text-align:center!important}}
+/* The cookie notice belongs to the sign-in screen while that is open. */
+#authDialog>.cookie-consent{border-color:rgba(116,232,204,.24);background:rgba(4,26,23,.98)}
+#authDialog>.cookie-consent :is(p,.cookie-consent-copy button){font-size:12px;line-height:1.45}
+#authDialog>.cookie-consent .btn{min-height:44px}
+body#blinqPremium#blinqPremium #authDialog>.cookie-consent .btn-ghost{border-color:rgba(116,232,204,.35)!important;background:#07251f!important;color:#d5e8e1!important}
+@media(max-width:700px){#authDialog:has(>.cookie-consent:not([hidden])) .auth-card{margin-bottom:200px!important}}
+body#blinqPremium#blinqPremium #authDialog .auth-card input:not([type=checkbox]){border-color:rgba(116,232,204,.42)!important;background-color:#041614!important}
+/* One complete description per plan. */
+body#blinqPremium#blinqPremium .upgrade-tier-copy span{display:block!important;overflow:visible!important}
+body#blinqPremium .upgrade-plan-grid .upgrade-feature-heading{font-size:12px!important;color:#a5c2b8!important}

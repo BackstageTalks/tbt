@@ -79,7 +79,7 @@
 @media(max-width:760px){.match-dialog{width:calc(100vw - 14px);max-height:94vh;border-radius:15px}.match-detail-shell{padding:16px 12px 12px}.match-detail-shell>h2{font-size:19px}.dialog-prob{font-size:20px}.match-detail-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}.match-detail-tabs button{padding:7px 3px;font-size:9px}.dialog-duel-grid,.match-dialog .insight-versus-grid{grid-template-columns:1fr}.insight-player-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.match-history-wrap{grid-template-columns:1fr}.match-history-card+ .match-history-card{border-left:0;border-top:1px solid #204a62}.dialog-meta{gap:7px}.dialog-system-ok{margin-left:0;width:100%}}
 
 /* 6.6.2 — live match intelligence data state + typography balance */
-.match-intelligence-status{margin:10px 0 0;padding:9px 12px;border:1px solid #1c4d67;border-radius:10px;background:#071a28;color:#8faec1;font-size:11px;font-weight:700;letter-spacing:.02em}.match-intelligence-status.is-loading{color:#8fffd0;border-color:#17684e}.match-intelligence-status.is-error{color:#d9b879;border-color:#6d5621}.insight-player-card .insight-player-head h4{font-size:16px;line-height:1.15}.insight-player-card .insight-player-head p{font-size:10px;line-height:1.35}.insight-player-metrics small{font-size:8px;letter-spacing:.08em}.insight-player-metrics strong{font-size:12px;line-height:1.25}.match-detail-tabs button{font-size:11px}.dialog-radar-wrap .insight-radar-head h3{font-size:16px}.dialog-radar-wrap .insight-radar-label{font-size:10px}
+.match-intelligence-status{margin:10px 0 0;padding:9px 12px;border:1px solid #1d5a49;border-radius:10px;background:#06201c;color:#a5c2b8;font-size:12px;font-weight:700;letter-spacing:.02em}.match-intelligence-status.is-loading{color:#8fffd0;border-color:#17684e}.match-intelligence-status.is-error{color:#d9b879;border-color:#6d5621}.insight-player-card .insight-player-head h4{font-size:16px;line-height:1.15}.insight-player-card .insight-player-head p{font-size:10px;line-height:1.35}.insight-player-metrics small{font-size:8px;letter-spacing:.08em}.insight-player-metrics strong{font-size:12px;line-height:1.25}.match-detail-tabs button{font-size:11px}.dialog-radar-wrap .insight-radar-head h3{font-size:16px}.dialog-radar-wrap .insight-radar-label{font-size:10px}
 
 /* BlinQ 6.6.7 — approved Intelligence brand lockup and Daily Bets target. */
 .brand-tagline{display:block!important;color:#a66cff!important;font-weight:900!important;line-height:1.25!important;letter-spacing:.2em!important;text-align:center!important;text-shadow:0 0 7px rgba(145,83,255,.92),0 0 16px rgba(126,72,255,.5)!important}.brand{justify-content:center;padding:6px 10px!important;text-decoration:none}.daily-title-group{gap:13px}.daily-mark{position:relative;width:44px;height:44px;flex:0 0 44px;border:5px solid #b99aff;background:#241257;box-shadow:0 0 22px rgba(139,92,246,.3)}.daily-mark:before{width:10px;height:10px;border:0;background:#68f238;box-shadow:0 0 11px rgba(104,242,56,.82)}.daily-mark i{position:absolute;inset:8px;border:4px solid #ffad23;border-radius:50%}.daily-title-group h2{margin:0;font-size:23px;line-height:1.12}.daily-title-group h2 span{color:#bda7ff;font-weight:700}@media(max-width:760px){.daily-mark{width:38px;height:38px;flex-basis:38px;border-width:4px}.daily-mark i{inset:7px;border-width:3px}.daily-title-group h2{font-size:17px}.daily-title-group h2 span{display:block;font-size:13px;margin-top:2px}}
@@ -4710,9 +4710,9 @@ body#blinqPremium .ace-detail-main{text-align:right}.ace-detail-main b{display:b
 body#blinqPremium .ace-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
 body#blinqPremium .ace-detail-metric{padding:11px 12px;border:1px solid rgba(49,113,91,.45);border-radius:11px;background:#071a16;min-width:0}
 body#blinqPremium .ace-detail-metric.wide{grid-column:1/-1}
-body#blinqPremium .ace-detail-metric small{display:block;color:#6e9387;font-size:8px;text-transform:uppercase;letter-spacing:.06em}
-body#blinqPremium .ace-detail-metric strong{display:block;margin-top:4px;color:#e6f4ef;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-body#blinqPremium .ace-detail-note{margin:12px 0 0;color:#6f8d84;font-size:9px;line-height:1.5}
+body#blinqPremium .ace-detail-metric small{display:block;color:#93b0a6;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+body#blinqPremium .ace-detail-metric strong{display:block;margin-top:4px;color:#e6f4ef;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+body#blinqPremium .ace-detail-note{margin:12px 0 0;color:#93b0a6;font-size:12px;line-height:1.5}
 @media(max-width:620px){body#blinqPremium .ace-detail-shell{padding:22px 14px 16px!important}body#blinqPremium .ace-detail-grid{grid-template-columns:1fr}body#blinqPremium .ace-detail-metric.wide{grid-column:auto}body#blinqPremium .ace-detail-pick{padding:13px 14px}body#blinqPremium .ace-detail-pick strong{font-size:17px}body#blinqPremium .ace-detail-main b{font-size:25px}}
 
 /* v7.1.2 — results pagination + tournament fallback polish */
@@ -5212,7 +5212,7 @@ body#blinqPremium .sg-detail-hero b{display:block!important;color:#54efa9!import
 body#blinqPremium .sg-detail-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;margin-bottom:12px!important}
 body#blinqPremium .sg-detail-grid article{padding:11px!important;border:1px solid rgba(101,160,143,.12)!important;border-radius:10px!important;background:rgba(255,255,255,.015)!important}
 body#blinqPremium .sg-detail-grid article.data-depth{border-color:rgba(81,239,170,.2)!important;background:rgba(81,239,170,.035)!important}
-body#blinqPremium .sg-detail-grid small{display:block!important;color:#68847b!important;font-size:6.8px!important;text-transform:uppercase!important;letter-spacing:.06em!important}
+body#blinqPremium .sg-detail-grid small{display:block!important;color:#93b0a6!important;font-size:11px!important;text-transform:uppercase!important;letter-spacing:.06em!important}
 body#blinqPremium .sg-detail-grid strong{display:block!important;margin-top:4px!important;color:#dcebe5!important;font-size:12px!important}
 body#blinqPremium .sg-detail-grid article.data-depth strong{color:#53eca7!important}
 
@@ -5520,7 +5520,7 @@ body#blinqPremium .hub-row-locked small{color:#789087!important;font-size:8px!im
 
 /* Upgrade modal — native BlinQ look, not a generic membership popup. */
 body#blinqPremium .upgrade-dialog{width:min(820px,calc(100vw - 32px))!important;padding:0!important;border:1px solid rgba(39,190,185,.62)!important;border-radius:20px!important;background:radial-gradient(540px 280px at 85% 5%,rgba(20,95,120,.16),transparent 68%),linear-gradient(145deg,#061923 0%,#05151c 50%,#06141b 100%)!important;box-shadow:0 42px 130px rgba(0,0,0,.70),0 0 70px rgba(26,186,174,.08)!important;overflow:hidden!important}
-body#blinqPremium .upgrade-dialog::before{content:"";position:absolute;right:-90px;bottom:-110px;width:390px;height:250px;border-radius:50%;background:radial-gradient(circle at 30% 30%,rgba(114,58,235,.26),rgba(49,29,120,.08) 45%,transparent 70%);pointer-events:none}
+body#blinqPremium .upgrade-dialog::before{content:"";position:absolute;right:-90px;bottom:-110px;width:auto;height:auto;border-radius:inherit;background:radial-gradient(circle at 30% 30%,rgba(114,58,235,.26),rgba(49,29,120,.08) 45%,transparent 70%);pointer-events:none}
 body#blinqPremium #upgradeDialogContent{position:relative;z-index:1;padding:34px 40px 36px!important}
 body#blinqPremium .upgrade-dialog>.dialog-close{right:20px!important;top:20px!important;width:42px!important;height:42px!important;border-radius:11px!important;border-color:rgba(65,179,191,.38)!important;background:rgba(5,29,40,.82)!important}
 body#blinqPremium .upgrade-dialog-eyebrow{color:#b8c8c3!important;font-size:10px!important;letter-spacing:.18em!important;font-weight:780!important}
@@ -5702,7 +5702,7 @@ body#blinqPremium .upgrade-account-summary{
 body#blinqPremium .upgrade-account-avatar{width:62px;height:62px;display:grid;place-items:center;overflow:hidden;border-radius:50%;border:1px solid rgba(201,157,49,.55);background:#0c211d;color:#f2c356;font-size:28px;font-weight:900}
 body#blinqPremium .upgrade-account-avatar img{width:100%;height:100%;object-fit:cover}
 body#blinqPremium .upgrade-account-copy{display:grid;gap:3px;min-width:0}
-body#blinqPremium .upgrade-account-copy small{color:#789189;font-size:8px;font-weight:850;letter-spacing:.13em;text-transform:uppercase}
+body#blinqPremium .upgrade-account-copy small{color:#93b0a6;font-size:11px;font-weight:850;letter-spacing:.13em;text-transform:uppercase}
 body#blinqPremium .upgrade-account-copy strong{color:#f4faf7;font-size:20px;line-height:1.05}
 body#blinqPremium .upgrade-account-copy span{color:#a2b5ae;font-size:11px}
 body#blinqPremium .upgrade-account-copy b{color:var(--bq736-green);font-size:11px}
@@ -5722,7 +5722,7 @@ body#blinqPremium .upgrade-tier-card::before{content:"";position:absolute;inset:
 body#blinqPremium .upgrade-tier-card.is-required{border-color:rgba(49,226,156,.72);box-shadow:0 0 0 1px rgba(49,226,156,.08) inset,0 12px 38px rgba(0,0,0,.18)}
 body#blinqPremium .upgrade-tier-card.plan-legend,body#blinqPremium .upgrade-tier-card.plan-goat{border-color:rgba(201,157,49,.52);background:linear-gradient(155deg,rgba(31,29,13,.64),rgba(2,20,22,.96))}
 body#blinqPremium .upgrade-tier-card.plan-legend::before,body#blinqPremium .upgrade-tier-card.plan-goat::before{background:linear-gradient(90deg,#d6aa36,transparent 72%)}
-body#blinqPremium .upgrade-tier-card.is-below-required{opacity:.68}
+body#blinqPremium .upgrade-tier-card.is-below-required{opacity:.85}
 body#blinqPremium .upgrade-tier-top{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center}
 
 
@@ -5853,10 +5853,10 @@ body#blinqPremium .upgrade-tier-top{align-items:start!important;grid-template-co
 body#blinqPremium .upgrade-tier-copy{display:grid!important;gap:3px!important;min-width:0!important}
 body#blinqPremium .upgrade-tier-copy small{margin:0!important;font-size:7.5px!important;line-height:1.1!important}
 body#blinqPremium .upgrade-tier-copy strong{margin:0!important;font-size:16px!important;line-height:1.12!important;overflow-wrap:anywhere!important}
-body#blinqPremium .upgrade-tier-copy span{margin:1px 0 0!important;font-size:9px!important;line-height:1.35!important;color:#8ca49c!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:2!important;overflow:hidden!important}
-body#blinqPremium .upgrade-tier-description{margin:0!important;min-height:0!important;font-size:9px!important;line-height:1.4!important;color:#8fa79f!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:2!important;overflow:hidden!important}
+body#blinqPremium .upgrade-tier-copy span{margin:1px 0 0!important;font-size:12px!important;line-height:1.35!important;color:#a5c2b8!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:2!important;overflow:hidden!important}
+body#blinqPremium .upgrade-tier-description{margin:0!important;min-height:0!important;font-size:12px!important;line-height:1.4!important;color:#a5c2b8!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:2!important;overflow:hidden!important}
 body#blinqPremium .upgrade-feature-list{gap:6px!important;align-content:start!important}
-body#blinqPremium .upgrade-feature-list li{font-size:9.5px!important;line-height:1.28!important;padding-left:20px!important}
+body#blinqPremium .upgrade-feature-list li{font-size:12px!important;line-height:1.28!important;padding-left:20px!important}
 body#blinqPremium .upgrade-feature-list li::before{width:14px!important;height:14px!important;font-size:8px!important}
 body#blinqPremium .upgrade-tier-cta{margin-top:auto!important;min-height:42px!important}
 
@@ -6488,7 +6488,7 @@ body#blinqPremium.blinq-admin .admin-detail-help{display:block!important;margin-
   body#blinqPremium .footer-system-divider{display:none!important}
   body#blinqPremium .footer-system-status small{width:100%!important;padding-left:17px!important}
   body#blinqPremium.blinq-admin .admin-detail-section-grid{grid-template-columns:1fr!important}
-  body#blinqPremium .match-detail-tabs button small{font-size:5.5px!important}
+  body#blinqPremium .match-detail-tabs button small{font-size:10px!important}
 }
 
 

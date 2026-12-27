@@ -247,10 +247,12 @@ body#blinqPremium .match-detail-shell :is(.ace-detail-main,.sg-detail-hero>div:l
   body#blinqPremium .match-detail-tabs {
     grid-template-columns:repeat(2,minmax(0,1fr))!important;
     gap:3px 6px!important;
-    margin-bottom:17px!important;
+    margin-bottom:16px!important;
+    /* Sticky on a phone: the statistics must not show through. */
+    background:#06201c!important;
   }
   body#blinqPremium .match-detail-tabs button {
-    min-height:43px!important;
+    min-height:44px!important;
     padding:8px 5px!important;
     font-size:12px!important;
     line-height:1.35!important;

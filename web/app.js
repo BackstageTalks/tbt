@@ -1386,6 +1386,11 @@
     if($('cookieEssentialOnly'))$('cookieEssentialOnly').textContent=copy.essential||'Iba nevyhnutné';
     if($('cookieAcceptAnalytics'))$('cookieAcceptAnalytics').textContent=copy.accept||'Povoliť analytiku';
   }
+  // A modal sign-in makes the rest of the page inert, so the notice moves into it and back.
+  function placeCookieConsent(){
+    const host=$('cookieConsent'),dialog=$('authDialog');if(!host||!dialog)return;
+    const target=dialog.open?dialog:document.body;if(host.parentNode!==target)target.append(host);
+  }
   function showPublicContentDialog(route){
     const dialog=$('publicContentDialog'),host=$('publicContentDialogContent');if(!dialog||!host)return;
     host.innerHTML=renderSiteContentPage(route)||'<section class="content-page"><p>Obsah nie je dostupný.</p></section>';
@@ -1463,6 +1468,7 @@
     if(!state.authEnabled)$('authMessage').textContent=publicText('Authentication is temporarily unavailable.');else $('authMessage').textContent='';
     $('appShell').hidden=true; translatePublicDom(document.body);
     if(!$('authDialog').open) $('authDialog').showModal();
+    $('authDialog').addEventListener('close',placeCookieConsent);placeCookieConsent();
   }
 
   // Progress belongs to the button that started it. #authMessage is only for
@@ -2127,10 +2133,12 @@
     if(update.textContent!==updateCopy)update.textContent=updateCopy;
     const matchMs=Date.parse(matchAt),ageMs=Date.now()-matchMs;
     const valid=Number.isFinite(matchMs)&&ageMs>=0;
-    const healthy=valid&&ageMs<=30*60*1000;
-    const delayed=valid&&!healthy;
+    // Without a connection the page shows stored data, whatever the last update says.
+    const offline=navigator.onLine===false;
+    const healthy=!offline&&valid&&ageMs<=30*60*1000;
+    const delayed=!offline&&valid&&!healthy;
     const version=shortModelVersion(state.feed?.model?.version||state.feed?.model_version||'');
-    const status=healthy?'ONLINE':delayed?'DELAY':lcopy('UNKNOWN','NEZNÁMY STAV','NEZNÁMÝ STAV');
+    const status=offline?'OFFLINE':healthy?'ONLINE':delayed?'DELAY':lcopy('UNKNOWN','NEZNÁMY STAV','NEZNÁMÝ STAV');
     const displayVersion=version.replace(/^v?(?=\d)/i,'v');
     const statusCopy=`BlinQ${displayVersion?' '+displayVersion:''}${healthy?'':' '+status}`;
     // Healthy state uses the existing green dot; retain text for screen readers and tooltip.
@@ -3921,6 +3929,7 @@
   }
   document.addEventListener('click',event=>{if($('ttPopover')&&!event.target.closest?.('#ttPopover,[data-tt-detail]'))closeTTDetails();});
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeTTDetails();});
+  document.addEventListener('focusin',event=>{if($('ttPopover')&&!event.target.closest?.('#ttPopover,[data-tt-detail][aria-expanded="true"]'))closeTTDetails();});
   window.addEventListener('resize',closeTTDetails);
   function ttBettingDay(p){return bratislavaBettingDayKey(Date.parse(p.start),6);}
   // Betting days of a results window, or of the KPI period set in Admin.
@@ -12404,7 +12413,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     ]);
     const featureHeading=String(p?.note||'').trim();
     const displayFeatureHeading=legacyNotes.has(featureHeading)?'':featureHeading;
-    return `<article class="upgrade-tier-card plan-${escapeHtml(id)}${required?' is-required':''}${lockedContext&&below?' is-below-required':''}">${note}<div class="upgrade-tier-top">${planAvatarHtml(id,p)}<div class="upgrade-tier-copy">${planEyebrowHtml(p)}<strong>${escapeHtml(publicPlanLabel(id,title))}</strong>${short?`<span>${escapeHtml(membershipCopy(short))}</span>`:''}</div></div>${detail?`<p class="upgrade-tier-description">${escapeHtml(membershipCopy(detail))}</p>`:''}${displayFeatureHeading?`<p class="upgrade-feature-heading">${escapeHtml(membershipCopy(displayFeatureHeading))}</p>`:''}<ul class="upgrade-feature-list">${features.map(item=>`<li>${escapeHtml(membershipCopy(item))}</li>`).join('')}</ul>${action}</article>`;
+    return `<article class="upgrade-tier-card plan-${escapeHtml(id)}${required?' is-required':''}${lockedContext&&below?' is-below-required':''}">${note}<div class="upgrade-tier-top">${planAvatarHtml(id,p)}<div class="upgrade-tier-copy">${planEyebrowHtml(p)}<strong>${escapeHtml(publicPlanLabel(id,title))}</strong>${short?`<span>${escapeHtml(membershipCopy(short))}</span>`:''}</div></div>${detail&&!short?`<p class="upgrade-tier-description">${escapeHtml(membershipCopy(detail))}</p>`:''}${displayFeatureHeading&&![short,detail].includes(displayFeatureHeading)?`<p class="upgrade-feature-heading">${escapeHtml(membershipCopy(displayFeatureHeading))}</p>`:''}<ul class="upgrade-feature-list">${features.map(item=>`<li>${escapeHtml(membershipCopy(item))}</li>`).join('')}</ul>${action}</article>`;
   }
   // An expired member may always return to free Bronze; the server allows it for expired accounts only.
   function membershipExpired(){
@@ -13099,8 +13108,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     setInterval(()=>{pollAdminModelFactory().catch(()=>{});},30*1000);
     document.addEventListener('visibilitychange',()=>{refresh();if(!document.hidden)refreshPrivateUpdates(true).catch(()=>{});});
     window.addEventListener('focus',refresh);
-    window.addEventListener('online',()=>{lastAttempt=0;refresh();refreshPrivateUpdates(true).catch(()=>{});});
-    window.addEventListener('offline',()=>{clearMorningOfferStatus();window.BlinqUI.sync('offline');});
+    window.addEventListener('online',()=>{renderSystemFooterStatus();lastAttempt=0;refresh();refreshPrivateUpdates(true).catch(()=>{});});
+    window.addEventListener('offline',()=>{renderSystemFooterStatus();clearMorningOfferStatus();window.BlinqUI.sync('offline');});
     window.addEventListener('storage',handleSessionStorageEvent);
     window.addEventListener('popstate',()=>{if(!$('appShell').hidden)setRoute(location.hash.slice(1)||'predictions',false);});
     window.addEventListener('hashchange',()=>{const route=location.hash.slice(1)||'predictions';if(!$('appShell').hidden&&route!==state.route)setRoute(route,false);});
