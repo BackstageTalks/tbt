@@ -260,7 +260,7 @@ def ambiguous_sources(copies, collisions, associations=None):
     return rejected
 
 
-def review(history, pages, tree, tree_sha, manifest_sha256):
+def review(history, pages, tree, tree_sha, manifest_sha256, *, observe_proposal=None):
     from apish_archive_review import read_pages
     archive = read_pages(tree, pages, tree_sha)
     collisions = colliding_ids(archive)
@@ -304,6 +304,8 @@ def review(history, pages, tree, tree_sha, manifest_sha256):
             continue
         reasons[reason] += 1
         if adds:
+            if observe_proposal is not None:
+                observe_proposal(mid, int(year), dict(adds))
             fields.update(k[3:] for k in adds)
             numbers = dict(matches=1, fields=len(adds), direct=sum(k[3:] in DIRECT for k in adds),
                            legacy=len(batch.APPROVED.intersection(adds)))
