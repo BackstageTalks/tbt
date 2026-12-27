@@ -73,6 +73,10 @@ for side in ("p1_", "p2_"):
         UNITS.setdefault(side + name, "count")
 PERIOD = {key: int(m[1]) if (m := re.match(r"^p[12]_set([1-5])_", key)) else 0
           for key in UNITS}
+for side in ("p1_", "p2_"):
+    PERIOD[side + "first_set_won"] = 1
+    PERIOD[side + "second_set_won"] = 2
+MATCH_TIEBREAK = ("p1_set3_tiebreak_points", "p2_set3_tiebreak_points")
 PAIRS = {key: "p1_" + key[3:] for key in UNITS if key.startswith("p2_")}
 DENOM = {}
 for key, unit in UNITS.items():
@@ -174,20 +178,28 @@ def dimensions(row):
     return tour, level, discipline, surface, indoor
 
 
-def stat_valid(key, value):
-    if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
-        return False
+def limits(key):
+    """Bounds shared by the validator and the exported physical field catalog."""
     if UNITS[key] == "ratio":
-        return value <= 1
-    if value != int(value):
-        return False
+        return 0, 1
     if key == "total_sets":
-        return 1 <= value <= 5
+        return 1, 5
     if key.endswith("_sets_won"):
-        return value <= 3
+        return 0, 3
     if key in ("straight_sets", "deciding_set") or key.endswith(("_first_set_won", "_second_set_won")):
-        return value <= 1
-    return True
+        return 0, 1
+    return 0, None
+
+
+BOUNDS = {k: limits(k) for k in UNITS}
+
+
+def stat_valid(key, value):
+    if type(value) not in (float, int) or not math.isfinite(value):
+        return False
+    lo, hi = BOUNDS[key]
+    return (value >= lo and (hi is None or value <= hi)
+            and (UNITS[key] == "ratio" or value == int(value)))
 
 
 def column_valid(name, v, row):
@@ -255,6 +267,7 @@ def vector(eligible, valid, null, invalid, na=0, unknown=0, quarantined=0, both=
 def metrics(values):
     out = dict(zip(COUNTS, values, strict=True))
     out["missing"] = out["absent"] + out["null"]
+    out["populated"] = out["valid"] + out["invalid"]
     for key in ("valid", "missing"):
         out[key + "_pct"] = round(100 * out[key] / out["eligible"], 5) if out["eligible"] else None
     return out
@@ -296,13 +309,29 @@ class Cohort:
         # Whole-match stats and sets have different denominators. A missing
         # set count does not establish that a third or fifth set was played.
         sets, best = stats.get("total_sets"), row.get("best_of")
-        if not stat_valid("total_sets", sets) or (best in (1, 3, 5) and sets > best):
+        if not column_valid("best_of", best, row):
+            best = None
+        if not stat_valid("total_sets", sets) or (best is not None and sets > best):
             sets = None
         for n in range(1, 6):
             if (best in (1, 3, 5) and n > best) or (sets is not None and n > sets):
                 self.na[n] += 1
             elif sets is None:
                 self.unknown[n] += 1
+        # score.py records a deciding match tiebreak as a 1–0 third
+        # set. A regular third set does not imply missing tiebreak points.
+        tiebreak_scope = None
+        if sets is not None and sets >= 3:
+            games = stats.get("p1_set3_games"), stats.get("p2_set3_games")
+            if best == 5 or sets != 3:
+                tiebreak_scope = self.na
+            elif all(stat_valid(k, v) for k, v in zip(("p1_set3_games", "p2_set3_games"), games)):
+                if games not in ((1, 0), (0, 1)):
+                    tiebreak_scope = self.na
+            else:
+                tiebreak_scope = self.unknown
+            if tiebreak_scope is not None:
+                tiebreak_scope.update(MATCH_TIEBREAK)
         # Count 0/0 as an undefined rate, never a missing provider opportunity.
         undefined = {DENOM[k] for k, v in stats.items() if k in DENOM and type(v) in (float, int) and v == 0}
         good = set()
@@ -312,6 +341,8 @@ class Cohort:
             n = PERIOD[key]
             if n and (sets is None or n > sets):
                 continue
+            if tiebreak_scope is not None and key in MATCH_TIEBREAK:
+                continue
             value = stats.get(key)
             if key in undefined:
                 if value is None:
@@ -320,6 +351,8 @@ class Cohort:
                     self.invalid[key] += 1
             elif value is None:
                 self.null[key] += 1
+            elif key == "total_sets" and sets is None:
+                self.invalid[key] += 1
             elif stat_valid(key, value):
                 good.add(key)
             else:
@@ -337,7 +370,7 @@ class Cohort:
                                  self.invalid[key], self.na[key])
         for key, period in PERIOD.items():
             na = self.na[period] + self.na[key]
-            unknown = self.unknown[period]
+            unknown = self.unknown[period] + self.unknown[key]
             counts["stats." + key] = vector(
                 self.states["eligible"] - na - unknown, self.valid[key], self.null[key], self.invalid[key],
                 self.states["not_applicable"] + na, self.states["unknown"] + unknown,
@@ -430,7 +463,13 @@ def method_digest():
 def registry():
     return {key: {"unit": unit, "set": PERIOD[key], "core": key in CORE,
                   "grain": "side" if key.startswith(("p1_", "p2_")) else "match",
-                  "scope": "post_match", "source_verified": None,
+                  "scope": "post_match", "source_verified": None, "recoverable": None,
+                  "type": "number" if unit == "ratio" else "integer",
+                  "min": BOUNDS[key][0], "max": BOUNDS[key][1],
+                  "zero_valid_in_scope": BOUNDS[key][0] == 0,
+                  "consumer": "statistics_gapfill.MODEL_INPUT_FIELDS" if key in CORE else None,
+                  "eligibility": ("deciding_match_tiebreak" if key in MATCH_TIEBREAK
+                                  else "played_set" if PERIOD[key] else "finished_singles"),
                   "family": REGISTRY[key].report if key in REGISTRY else "other",
                   "paired_with": PAIRS.get(key)}
             for key, unit in sorted(UNITS.items())}

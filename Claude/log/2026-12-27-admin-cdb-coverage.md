@@ -31,7 +31,13 @@ Count both_valid on the p2 key once per pair. complete_10 requires all twenty
 valid cells in a match, including both break-point sides. No proxy imputation.
 Missing means absent key plus explicit null. Numeric zero is valid for counts.
 A zero opportunity denominator excludes an undefined fraction. Unsupported
-set scope stays unknown. Nonstandard terminations and doubles are excluded
+set scope stays unknown. The first and second set results use their actual
+periods. A regular third set does not require match tiebreak points. Only a
+deciding match tiebreak recorded as a 1–0 third set by the score parser
+qualifies. Set counts above a known format limit are invalid. The field
+catalog records type, range and zero semantics using the same rules as
+the validator. Populated includes valid and invalid observations.
+Nonstandard terminations and doubles are excluded
 from completed singles statistics. Row metadata is counted independently.
 The catalog includes named historical levels. Unclear level codes stay
 unclassified. Provider context and archived market markers measure presence
@@ -40,7 +46,7 @@ Unrecognized keys are counted by digest. No player or match values are emitted.
 
 ## Tests, risks and rollback
 
-117 targeted tests passed locally, including 18 synthetic inventory tests.
+141 targeted tests passed locally, including 22 synthetic inventory tests.
 Coverage tests exercise manifest checks, duplicate identities, weighted
 denominators, sentinel values, set eligibility, historical labels, privacy,
 cache reuse and preservation of the prior result on failure. Counts describe

@@ -183,3 +183,51 @@ def test_native_utr_requires_consistent_category_and_event():
     assert c.dimensions(match)[1] == "UTR-W"
     assert c.dimensions(match | {"tournament_id": "12"})[1] == "unclassified"
     assert c.dimensions(match | {"tour": "atp"})[1] == "unclassified"
+
+
+def test_set_outcome_aliases_follow_actual_periods(tmp_path):
+    rows = [row(best_of=1, stats={"total_sets": 1, "p1_first_set_won": 1}),
+            row("b", stats={"total_sets": 2, "p1_second_set_won": 0}),
+            row("c", stats={})]
+    fields = c.audit(*write(tmp_path / "cdb", {2026: rows}))["summary"]["fields"]
+    first, second = (fields["stats.p1_" + key + "_set_won"] for key in ("first", "second"))
+    assert first["eligible"] == 2 and first["valid"] == 1
+    assert second["not_applicable"] == second["valid"] == second["unknown"] == 1
+    assert second["missing"] == 0
+
+
+def test_regular_third_set_is_not_a_match_tiebreak(tmp_path):
+    regular = {"total_sets": 3, "p1_set3_games": 6, "p2_set3_games": 3}
+    decider = {"total_sets": 3, "p1_set3_games": 0, "p2_set3_games": 1,
+               "p1_set3_tiebreak_points": 8, "p2_set3_tiebreak_points": 10}
+    rows = [row(stats=regular), row("b", stats=decider),
+            row("c", stats={"total_sets": 3}), row("d", stats={"total_sets": 2}),
+            row("e", best_of=5, stats={"total_sets": 5})]
+    fields = c.audit(*write(tmp_path / "cdb", {2026: rows}))["summary"]["fields"]
+    both = fields["stats.p2_set3_tiebreak_points"]
+    assert both["both_valid"] == both["eligible"] == both["valid"] == 1
+    assert both["not_applicable"] == 3 and both["unknown"] == 1 and both["missing"] == 0
+    assert fields["stats.p2_set3_aces"]["eligible"] == 4
+
+
+def test_set_count_contradicting_format_is_populated_but_invalid(tmp_path):
+    rows = [row(stats={"total_sets": 4}), row("b", best_of=None, stats={"total_sets": 2})]
+    fields = c.audit(*write(tmp_path / "cdb", {2026: rows}))["summary"]["fields"]
+    assert fields["stats.total_sets"]["populated"] == 2
+    assert fields["stats.total_sets"]["invalid"] == fields["stats.total_sets"]["valid"] == 1
+    assert fields["stats.p2_set3_aces"]["unknown"] == 1
+
+
+def test_catalog_matches_physical_ranges_and_eligibility():
+    catalog = c.registry()
+    assert set(catalog) == c.STAT_KEYS
+    assert {k for k, v in catalog.items() if v["consumer"]} == c.CORE
+    assert catalog["p1_set3_tiebreak_points"]["eligibility"] == "deciding_match_tiebreak"
+    assert catalog["p2_second_set_won"]["set"] == 2
+    for key, info in catalog.items():
+        assert info["recoverable"] is info["source_verified"] is None
+        assert c.stat_valid(key, 0) == info["zero_valid_in_scope"]
+        assert c.stat_valid(key, 0.5) == (info["type"] == "number")
+        assert c.stat_valid(key, info["min"]) and not c.stat_valid(key, info["min"] - 1)
+        if info["max"] is not None:
+            assert c.stat_valid(key, info["max"]) and not c.stat_valid(key, info["max"] + 1)
