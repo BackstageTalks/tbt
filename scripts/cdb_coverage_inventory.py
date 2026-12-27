@@ -243,6 +243,21 @@ def decode(raw):
     return value if isinstance(value, dict) else False
 
 
+def positive_provider_aliases(ctx):
+    """Same explicit positive numeric aliases as statistics_gapfill.event_id.
+
+    Keep the set rather than selecting one value: agreeing aliases identify
+    one event; conflicting aliases cannot confirm an eligible statistics row.
+    """
+    values = [ctx.get(k) for k in
+              ("_tbt_provider_event_id", "provider_event_id", "event_id", "eventId", "id")]
+    identity = ctx.get("_tbt_event_identity")
+    if isinstance(identity, dict):
+        values.append(identity.get("event_id"))
+    return {str(v) for v in values if v is not None and str(v).isascii()
+            and str(v).isdigit() and int(str(v)) > 0}
+
+
 def reason(row, discipline):
     ctx = row["provider_context_json"] or {}
     if row["stats_json"] is False or row["provider_context_json"] is False:
@@ -254,6 +269,8 @@ def reason(row, discipline):
     if any(k in ctx and ctx[k] is not None and not isinstance(ctx[k], dict)
            for k in ("_tbt_statistics", "_tbt_event_identity", "_tbt_score")):
         return "quarantine", "malformed_marker"
+    if len(positive_provider_aliases(ctx)) > 1:
+        return "quarantine", "provider_event_alias_conflict"
     if identity_quarantined(SimpleNamespace(provider_payload=ctx, player1_id=p1, player2_id=p2)):
         return "quarantine", "provider_identity"
     if row.get("status") in {"retired", "walkover", "canceled", "cancelled", "interrupted", "scheduled", "upcoming"}:
@@ -431,13 +448,20 @@ def register_identity(row, year, seen):
             or stamp.astimezone(timezone.utc).year != int(year)):
         raise ValueError("UTC partition mismatch")
     ctx = row["provider_context_json"] or {}
-    event = _provider_event_id(SimpleNamespace(provider_payload=ctx))
+    events = positive_provider_aliases(ctx)
+    if not events:
+        # Preserve the existing historical non-numeric alias/fallback duplicate
+        # check when the paid selector has no positive numeric provider ID.
+        fallback = _provider_event_id(SimpleNamespace(provider_payload=ctx))
+        if fallback:
+            events.add(fallback)
     mid = row.get("match_id")
-    if not identifier(mid) or mid in seen[0] or (event and event in seen[1]):
+    if not identifier(mid) or mid in seen[0] or events & seen[1]:
         raise ValueError("Missing or duplicate match identity")
     seen[0].add(mid)
-    if event:
-        seen[1].add(event)
+    # Register every conflicting claimed alias. An overlap with another row
+    # fails closed rather than silently selecting the first alias by precedence.
+    seen[1].update(events)
 
 
 def scan(path, year, entry, seen, reuse=None):

@@ -40,6 +40,12 @@ points won than played invalidate the contradictory counts and leave the
 rate's applicability uncertain, even when one total is zero. The field
 catalog records type, range and zero semantics using the same rules as
 the validator. Populated includes valid and invalid observations.
+Conflicting explicit positive numeric provider-event aliases are quarantined
+rather than counted as eligible. The alias set matches the paid statistics
+selector: agreeing aliases identify one event; conflicting aliases are not
+resolved by precedence. A claimed alias shared by another canonical row
+fails closed across rows and years; the previous private report is preserved.
+Historical non-numeric event duplicate checks remain unchanged.
 Nonstandard terminations and doubles are excluded
 from completed singles statistics. Row metadata is counted independently.
 The catalog includes named historical levels. Unclear level codes stay
@@ -49,7 +55,12 @@ Unrecognized keys are counted by digest. No player or match values are emitted.
 
 ## Tests, risks and rollback
 
-146 targeted tests passed locally, including 27 synthetic inventory tests.
+146 targeted tests passed on the prior reviewed revision, including 27
+synthetic inventory tests. Follow-up review reproduced both a contradictory
+alias counted as eligible and an overlapping alias accepted by precedence.
+The isolated follow-up passed the full inventory file: 32/32 synthetic tests
+(27 prior + 5 additional parametrized regressions), on the exact prior head
+with this patch. No current canonical data was read for that follow-up.
 Coverage tests exercise manifest checks, duplicate identities, weighted
 denominators, sentinel values, set eligibility, historical labels, privacy,
 cache reuse and preservation of the prior result on failure. Counts describe

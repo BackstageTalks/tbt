@@ -265,3 +265,55 @@ def test_only_consistent_zero_counts_prove_an_undefined_rate(tmp_path):
         assert fields["stats." + key]["not_applicable"] == 0
         assert fields["stats." + key]["unknown"] == 1
     assert fields["stats.p2_break_point_return_win"]["not_applicable"] == 1
+
+
+
+def test_conflicting_explicit_provider_aliases_not_eligible(tmp_path):
+    from types import SimpleNamespace
+    from tbt.services.statistics_gapfill import event_id
+    aliases = {"_tbt_provider_event_id": "100", "provider_event_id": "200"}
+    assert event_id(SimpleNamespace(provider_payload=aliases)) is None
+    data = {2026: [row("conflicted", stats={"p1_aces": 1},
+                       provider_context_json=json.dumps(aliases))]}
+    rep = c.audit(*write(tmp_path / "cdb", data))
+    fields = rep["summary"]["fields"]
+    assert fields["stats.p1_aces"]["quarantine"] == 1
+    assert fields["stats.p1_aces"]["eligible"] == 0
+    assert rep["years"]["2026"]["groups"][0]["reasons"] == {"provider_event_alias_conflict": 1}
+
+
+def test_agreeing_provider_aliases_confirm_one_event(tmp_path):
+    from types import SimpleNamespace
+    from tbt.services.statistics_gapfill import event_id
+    aliases = {"_tbt_provider_event_id": "100", "provider_event_id": 100,
+               "_tbt_event_identity": {"event_id": "100"}}
+    assert event_id(SimpleNamespace(provider_payload=aliases)) == "100"
+    rep = c.audit(*write(tmp_path / "cdb", {2026: [row("agreed",
+        stats={"p1_aces": 1}, provider_context_json=json.dumps(aliases))]}))
+    fields = rep["summary"]["fields"]
+    assert fields["stats.p1_aces"]["eligible"] == 1
+    assert fields["stats.p1_aces"]["valid"] == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_conflicting_provider_alias_overlap_with_other_row_fails_closed(tmp_path, reverse):
+    aliases = {"_tbt_provider_event_id": "100", "provider_event_id": "200"}
+    rows = [row("conflicted", provider_context_json=json.dumps(aliases)),
+            row("other", provider_context_json='{"eventId":200}')]
+    if reverse:
+        rows.reverse()
+    args = write(tmp_path / "cdb", {2026: rows})
+    args[2].write_bytes(b"last good")
+    with pytest.raises(ValueError, match="duplicate match identity"):
+        c.audit(*args)
+    assert args[2].read_bytes() == b"last good"
+
+
+def test_conflicting_provider_alias_cross_year_overlap_fails_closed(tmp_path):
+    args = write(tmp_path / "cdb", {
+        2025: [row("old", 2025, provider_context_json='{"event_id":"200"}')],
+        2026: [row("conflicted", 2026, provider_context_json=
+                  '{"_tbt_provider_event_id":"100","provider_event_id":"200"}')],
+    })
+    with pytest.raises(ValueError, match="duplicate match identity"):
+        c.audit(*args)
