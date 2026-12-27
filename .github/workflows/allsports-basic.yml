@@ -72,7 +72,7 @@ jobs:
           def get(kind,path):
               global count
               for attempt in range(2):
-                  if count>=90: raise StopIteration()
+                  if count>=70: raise StopIteration()
                   count+=1
                   time.sleep(.4+attempt*2)
                   try:
@@ -90,6 +90,7 @@ jobs:
                   sizes[kind].update({str(status):1,'bytes':len(data)})
                   if count%10==0 or count==1 or not left.isdigit() or int(left)<=5 or status==429:
                       log('quota',count,status,left,h.get('x-ratelimit-requests-reset'),h.get('retry-after'),int(time.time()))
+                  if status==404: return {}
                   if status in (401,403,429) or not left.isdigit() or int(left)<=5 or (count==1 and int(left)<20): raise StopIteration()
                   if status>=500:
                           if h.get("retry-after"): raise StopIteration()
@@ -157,22 +158,21 @@ jobs:
               log('compare',str(d),len(matches.keys()-ref.keys()),dict(sum(totals.values(),Counter())))
               for name,c in totals.items():
                   if name.startswith('ITF') or name=='Challenger':log(name,str(d),dict(c))
-              if d.year==today.year and d.month==7:
+              if d==today-dt.timedelta(days=3):
                   e=next((v for v in matches.values() if v.get('customId')),None)
                   if e:
                       p=str(e['homeTeam']['id'])
                       cid=str(e['customId'])
                       if p.isdigit() and cid.isalnum():
-                          for label,path in [('player','player/'+p),('details','player/'+p+'/details'),('near','player/'+p+'/events/near'),('nearAlias','player/'+p+'/near-events'),('eventH2H','event/'+cid+'/h2h'),('matchH2H','match/'+cid+'/h2h')]:
+                          for label,path in [('near','player/'+p+'/events/near'),('nearAlias','player/'+p+'/near-events'),('eventH2H','event/'+cid+'/h2h'),('matchH2H','match/'+cid+'/h2h')]:
                               log('alias',label,bool(get(label,path)))
           try:
-              audit(dt.date(today.year,7,9),df)
               audit(today)
+              audit(today-dt.timedelta(days=3),df)
               audit(today+dt.timedelta(days=1))
               f=read(2021)
               for day in [14,15,1]:
                   audit(dt.date(2021,1,day),f)
-              audit(today-dt.timedelta(days=3),df)
           except StopIteration:pass
           finally:
               log('calls',count,dict(sizes))
