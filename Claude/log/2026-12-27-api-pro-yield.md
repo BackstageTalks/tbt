@@ -30,3 +30,11 @@ Risk includes selection bias and delayed rare hits. Confirm model fields per
 100 total calls, zero-tip safety and coverage on natural runs after rollout.
 Set repository variable CDB_API_PRO_YIELD_DISABLED=true to disable the new
 policy for subsequent jobs, or revert this commit.
+
+Review against #2691 and merged #2710 retained the event-day recovery boundary
+and added only separate discovery and recovered queue counters. Both count
+yields, including interrupted requests, independently from charged calls.
+Reject non-integer proof totals and malformed event pairs before learning.
+170 offline tests passed across adaptive yield, deferred events, backfill,
+quota skip, closeout, follow-up, gapfill and coverage. No provider traffic.
+Revert the review commit to remove the new counters and receipt strictness.

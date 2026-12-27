@@ -45,8 +45,9 @@ def validated(summary, proof):
     if (not natural(count) or fields != proof["persisted_new_values_by_field"]
             or not natural(proof["repeat_new_values"]) or summary["lane"] != "auto" or summary.get("collection_error")
             or proof["status"] != ("VERIFIED" if count else "VERIFIED_NO_NEW_FIELDS")
-            or proof["repeat_new_values"] != 0 or data["version"] != 1
+            or proof["repeat_new_values"] != 0 or not natural(data["version"]) or data["version"] != 1
             or data["phase"] not in ("day", "night") or not isinstance(fields, dict)
+            or not all(natural(n) for n in proof["persisted_new_values_by_field"].values())
             or not all(natural(n) for n in fields.values()) or sum(fields.values()) != count):
         raise ValueError("unverified")
     calls = summary["used_calls"]
@@ -60,12 +61,15 @@ def validated(summary, proof):
     for key, row in data["events"].items():
         if not re.fullmatch(r"(?:main|itf):[a-z0-9_-]+:[0-9a-f]{24}", key):
             raise ValueError("invalid event")
+        if not isinstance(row, list) or len(row) != 2:
+            raise ValueError("invalid event shape")
         attempts, wins = row
         if not natural(attempts) or not attempts or not natural(wins) or wins > attempts * len(FIELDS):
             raise ValueError("invalid sample")
         paid += attempts
         gained += wins
     if (not natural(data["local"]) or paid != calls - calendar
+            or not natural(data["statistics_calls"]) or not natural(data["paid_model_fields"])
             or data["statistics_calls"] != paid or data["paid_model_fields"] != gained
             or gained + data["local"] != sum(fields.get(k, 0) for k in FIELDS)):
         raise ValueError("unreconciled")

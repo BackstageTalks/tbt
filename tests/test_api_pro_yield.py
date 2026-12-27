@@ -135,3 +135,19 @@ def test_corrupt_input_keeps_baseline_weights(monkeypatch, tmp_path):
     monkeypatch.setenv("CDB_YIELD_INPUT", str(p))
     policy = a.load("night", set())
     assert policy.weight("main:atp") == 1 and not policy.runs
+
+
+@pytest.mark.parametrize("field,invalid", [("version", True), ("statistics_calls", 2.0),
+                                           ("paid_model_fields", True)])
+def test_receipt_requires_strict_integers(match_factory, field, invalid):
+    summary = receipt(match_factory)
+    summary["api_pro"][field] = invalid
+    with pytest.raises(ValueError):
+        a.validated(summary, PROOF)
+
+
+def test_reject_boolean_independent_count(match_factory):
+    proof = PROOF | {"persisted_new_values_by_field":
+                     PROOF["persisted_new_values_by_field"] | {"p1_aces": True}}
+    with pytest.raises(ValueError):
+        a.validated(receipt(match_factory), proof)

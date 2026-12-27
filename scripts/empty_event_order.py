@@ -54,6 +54,8 @@ class EmptyEventOrder:
         self.empty_prefix_stop = False
         self.deferred = 0
         self.deferred_asked = 0
+        self.probe_yielded = 0
+        self.recovered_yielded = 0
         self.not_asked = 0
         self.ordinary_scan_complete = False
         self.diverse_night_probe = diverse_night_probe
@@ -151,6 +153,7 @@ class EmptyEventOrder:
             old_empty = (dict(match.provider_payload["_tbt_statistics"])
                          if before is False else None)
             self.deferred_asked += 1
+            self.probe_yielded += 1
             if self.diverse_night_probe:
                 tour, year = self._probe_cohort(match)
                 self.discovery_yielded_by_cohort[f"{tour}:{year}"] += 1
@@ -178,4 +181,5 @@ class EmptyEventOrder:
         for rows in recovered:
             for match in rows:
                 self.deferred_asked += 1
+                self.recovered_yielded += 1
                 yield match
