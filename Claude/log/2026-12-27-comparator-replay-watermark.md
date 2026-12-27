@@ -1,0 +1,5 @@
+# Comparator replay watermark (#2259)
+
+- The global diagnostic `latest_canonical_completed_match_utc` uses the same winner-confirmed, pre-cutoff replay predicate as the existing FeatureBuilder rather than one provider status spelling. This includes a valid `finished` result already consumed by replay and excludes a `completed` label without a valid winner. No feature replay, model, access, UI, provider, or CDB behavior changes.
+- Reproduced three failing synthetic cases on the original code (standalone, real shared engine-context, and prebuilt builder). All four focused tests pass after the change, including the empty result, exact indexed runtime round-trip, and unchanged response except the watermark. No real data or model evaluation used.
+- Existing cached artifacts are not changed; the corrected diagnostic appears after a separately approved release and normal artifact rebuild. Verify next natural generation and compare global versus per-player dates; no forced refresh or provider call. If needed revert this narrow diagnostic change.
