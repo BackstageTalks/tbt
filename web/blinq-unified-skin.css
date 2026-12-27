@@ -689,3 +689,36 @@ body#blinqPremium#blinqPremium .upgrade-tier-cta[data-extend] b{font-weight:600}
 body#blinqPremium#blinqPremium .upgrade-tier-cta[data-extend] small{font-weight:450;color:#a9cfc0}
 body#blinqPremium#blinqPremium .ap-pane .membership-term small,body#blinqPremium#blinqPremium .ap-pane .membership-term small b{font-weight:500!important}
 body#blinqPremium#blinqPremium#blinqPremium .upgrade-free-return>button[data-free-return]{border:1px solid rgba(236,176,120,.42)!important;background:rgba(190,120,64,.24)!important;color:#fff4ea!important;font-weight:600!important}
+
+/* Notifications and Icons in the profile window use the same green card as Profile. */
+body#blinqPremium#blinqPremium .ap-pane :is(.account-notify,.account-panel-card){padding:14px 18px 6px;border:1px solid rgba(116,232,204,.18);border-radius:18px;background:linear-gradient(135deg,rgba(7,34,32,.9),rgba(5,20,22,.94));box-shadow:none}
+body#blinqPremium#blinqPremium .ap-pane :is(.account-notify>header,.account-panel-card) h2{margin:0 0 4px;font-size:16px;line-height:1.3;color:#f2fffb}
+body#blinqPremium#blinqPremium .ap-pane :is(.account-notify,.account-panel-card) p{margin:0;max-width:none;font-size:12.5px;line-height:1.4;color:#93b0a6}
+body#blinqPremium#blinqPremium .ap-pane .account-notify .account-push-card h2{margin:2px 0;font-size:15px;color:#f3faf7}
+body#blinqPremium#blinqPremium .ap-pane .account-notify .account-push-actions span{color:#93b0a6}
+body#blinqPremium#blinqPremium .ap-pane .account-notify [data-reminder-lead]{border:1px solid rgba(116,232,204,.26);border-radius:11px;background-color:#041614;color:#fff}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-card{gap:10px}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-options{gap:0}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option{min-height:60px;padding:7px 0;border:0;border-top:1px solid rgba(116,232,204,.12)}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option label{font-size:15px;color:#f3faf7}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-card :is([data-panel-move],[data-panel-reset],[data-panel-import]){border:1px solid rgba(62,227,154,.4);border-radius:11px;background:rgba(49,190,128,.12);color:#c9f7e2;font-weight:650}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-card :is([data-panel-move],[data-panel-reset],[data-panel-import]):not(:disabled):hover{background:rgba(49,190,128,.24);color:#fff}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-card :is([data-panel-reset],[data-panel-import]){margin:8px 0}
+@media(max-width:560px){body#blinqPremium#blinqPremium .ap-pane :is(.account-notify,.account-panel-card){padding:12px 14px 6px}}
+/* One icon per row: icon, name, order buttons and the same switch as in Notifications at the right edge. */
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option{display:flex;align-items:center;gap:6px}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option label{display:contents}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option svg{order:-1;margin-right:8px}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option button svg{order:0;margin:auto}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option [data-panel-move="-1"]{margin-left:auto}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option button[data-panel-move]{flex:none;width:44px;height:44px;padding:0;border-color:transparent;background:transparent}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option button[data-panel-move]:not(:disabled):hover{border-color:rgba(62,227,154,.4);background:rgba(49,190,128,.18)}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option input[type=checkbox]{order:9;appearance:none;position:relative;flex:none;width:44px;height:26px;min-height:0;margin:0 0 0 8px;padding:0;border:1px solid #42675d;border-radius:99px;background:#0b2a24;cursor:pointer;transition:background .15s}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#9db8af;transform:none;transition:transform .15s}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option input[type=checkbox]:checked{border-color:#3ee39a;background:#1f9a68}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option input[type=checkbox]:checked::after{transform:translateX(18px);background:#fff}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option input[type=checkbox]:disabled{opacity:.45;cursor:default}
+body#blinqPremium#blinqPremium .ap-pane .account-panel-option input[type=checkbox]:focus-visible{outline:2px solid #5ef0a7;outline-offset:2px}
+@media(max-width:430px){body#blinqPremium#blinqPremium .ap-pane .account-panel-option{gap:0}body#blinqPremium#blinqPremium .ap-pane .account-panel-option button[data-panel-move]{width:40px}}
+@media(max-width:379px){body#blinqPremium#blinqPremium .ap-pane .account-panel-option button[data-panel-move]{width:36px;min-width:36px}}
+@media(prefers-reduced-motion:reduce){body#blinqPremium .ap-pane .account-panel-option input,body#blinqPremium .ap-pane .account-panel-option input::after{transition:none!important}}
