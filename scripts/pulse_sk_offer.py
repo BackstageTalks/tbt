@@ -190,7 +190,8 @@ def compact(book, events, captured):
         offered = {name: value for name, value in offered.items() if value}
         if offered:
             kept.append({"book": book, "event_id": str(event["eventId"]), "players": names,
-                         "scheduled_at": start.isoformat(), "captured_at": captured.isoformat(), **offered})
+                         "scheduled_at": start.isoformat(), "captured_at": captured.isoformat(),
+                         "source_updated_at": updated.isoformat(), **offered})
     return kept
 
 

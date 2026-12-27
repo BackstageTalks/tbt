@@ -324,3 +324,27 @@ def test_double_faults_under_other_are_recognised_by_name():
     row = offer(event(market("OTHER", line=2.5, rawName="Dvojchyby Zverev")))[0]
     assert row["double_faults"] == [{"player": 0, "line": 2.5, "market_id": "m1", "over": 1.85, "under": 1.9}]
     assert "double_faults" not in (offer(event(market("OTHER", line=2.5, rawName="Dvojchyby spolu"), two_way()))[0])
+
+def test_bracket_slovak_quote_uses_verified_upstream_time():
+    from retry_bracket_prices import add_slovak
+
+    row = model()
+    record = {"predicted_winner_id": str(row["player1"]["id"])}
+    now = NOW + timedelta(hours=5, minutes=45)
+    stale = offer(event(two_way(), updatedAt=(NOW - timedelta(minutes=50)).isoformat()))
+    assert stale[0]["source_updated_at"] == (NOW - timedelta(minutes=50)).isoformat()
+    assert add_slovak([(row, record)], stale, now) == 0
+    assert "prematch_quote" not in record
+
+    fresh = offer(event(two_way(), updatedAt=(NOW - timedelta(minutes=5)).isoformat()))[0]
+    for invalid in (
+        {key: value for key, value in fresh.items() if key != "source_updated_at"},
+        {**fresh, "source_updated_at": (NOW + timedelta(minutes=1)).isoformat()},
+        {**fresh, "source_updated_at": "malformed"},
+    ):
+        assert add_slovak([(row, record)], [invalid], now) == 0
+        assert "prematch_quote" not in record
+    assert add_slovak([(row, record)], [fresh], now) == 1
+    quote = record["prematch_quote"]
+    assert quote["captured_at"] == now.isoformat()
+    assert quote["odds_price_at"] == quote["odds_price_latest_at"] == fresh["source_updated_at"]
