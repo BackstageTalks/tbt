@@ -1,0 +1,1116 @@
+screen_or_state,width_css_px,role,status,reason,actual_render_width_css_px,document_horizontal_overflow_px
+hb / disabled_feature,360,Bronze,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,360,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results_loading,360,Bronze,not_applicable,Bronze Results entitlement locked,,
+tt / offer,360,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail,360,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,360,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,360,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results,360,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+tt / filters,360,Bronze,not_applicable,Results entitlement locked,,
+tt / pagination,360,Bronze,not_applicable,Results entitlement locked,,
+tt / range_dialog,360,Bronze,not_applicable,Results entitlement locked,,
+tt / results_empty,360,Bronze,not_applicable,Results entitlement locked,,
+tt / results_error,360,Bronze,not_applicable,Results entitlement locked,,
+tt / offer_empty,360,Bronze,checked,Fixture state rendered and inspected,,0
+tt / offer_error,360,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,360,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results_loading,360,Bronze,not_applicable,Bronze Results entitlement locked,,
+hb / offer,360,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail,360,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,360,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,360,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results,360,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+hb / filters,360,Bronze,not_applicable,Results entitlement locked,,
+hb / pagination,360,Bronze,not_applicable,Results entitlement locked,,
+hb / range_dialog,360,Bronze,not_applicable,Results entitlement locked,,
+hb / results_empty,360,Bronze,not_applicable,Results entitlement locked,,
+hb / results_error,360,Bronze,not_applicable,Results entitlement locked,,
+hb / offer_empty,360,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_error,360,Bronze,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,360,Silver,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_loading,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,360,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / results,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / filters,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / pagination,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_empty,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_error,360,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_error,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_loading,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,360,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / results,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / filters,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / pagination,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_empty,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_error,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_error,360,Silver,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,360,Gold,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_loading,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,360,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / results,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / filters,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / pagination,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_empty,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_error,360,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_error,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_loading,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,360,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / results,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / filters,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / pagination,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_empty,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_error,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_error,360,Gold,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,360,Platinum,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_loading,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,360,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / filters,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / pagination,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_empty,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_error,360,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_error,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_loading,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,360,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / filters,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / pagination,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_empty,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_error,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_error,360,Platinum,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,360,Diamond,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_loading,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,360,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / filters,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / pagination,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_empty,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_error,360,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_error,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_loading,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,360,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / filters,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / pagination,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_empty,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_error,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_error,360,Diamond,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,360,expired,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / locked_navigation,360,expired,checked,route blocked as entitlement; hint visible=True,,0
+tt / offer_loading,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail_keyboard,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / secondary_card,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_loading,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / filters,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / pagination,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / range_dialog,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_empty,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_empty,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_error,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_error,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / locked_navigation,360,expired,checked,route blocked as entitlement; hint visible=True,,0
+hb / offer_loading,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail_keyboard,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / secondary_card,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_loading,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / filters,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / pagination,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / range_dialog,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_empty,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_empty,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_error,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_error,360,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / disabled_feature,360,Admin,checked,Admin feature off; nav hidden=False; Admin exception,,
+tt / offer_loading,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_loading,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / detail,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,360,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / results,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / filters,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / pagination,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_empty,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_error,360,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_error,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_loading,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,360,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / results,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / filters,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / pagination,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_empty,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_error,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_error,360,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttpage / settings,360,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttkpi / settings,360,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbpage / settings,360,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbkpi / settings,360,Admin,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,390,Bronze,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,390,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results_loading,390,Bronze,not_applicable,Bronze Results entitlement locked,,
+tt / offer,390,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail,390,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,390,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,390,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results,390,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+tt / filters,390,Bronze,not_applicable,Results entitlement locked,,
+tt / pagination,390,Bronze,not_applicable,Results entitlement locked,,
+tt / range_dialog,390,Bronze,not_applicable,Results entitlement locked,,
+tt / results_empty,390,Bronze,not_applicable,Results entitlement locked,,
+tt / results_error,390,Bronze,not_applicable,Results entitlement locked,,
+tt / offer_empty,390,Bronze,checked,Fixture state rendered and inspected,,0
+tt / offer_error,390,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,390,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results_loading,390,Bronze,not_applicable,Bronze Results entitlement locked,,
+hb / offer,390,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail,390,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,390,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,390,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results,390,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+hb / filters,390,Bronze,not_applicable,Results entitlement locked,,
+hb / pagination,390,Bronze,not_applicable,Results entitlement locked,,
+hb / range_dialog,390,Bronze,not_applicable,Results entitlement locked,,
+hb / results_empty,390,Bronze,not_applicable,Results entitlement locked,,
+hb / results_error,390,Bronze,not_applicable,Results entitlement locked,,
+hb / offer_empty,390,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_error,390,Bronze,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,390,Silver,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_loading,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,390,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / results,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / filters,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / pagination,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_empty,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_error,390,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_error,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_loading,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,390,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / results,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / filters,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / pagination,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_empty,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_error,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_error,390,Silver,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,390,Gold,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_loading,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,390,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / results,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / filters,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / pagination,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_empty,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_error,390,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_error,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_loading,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,390,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / results,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / filters,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / pagination,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_empty,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_error,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_error,390,Gold,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,390,Platinum,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_loading,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,390,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / filters,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / pagination,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_empty,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_error,390,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_error,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_loading,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,390,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / filters,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / pagination,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_empty,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_error,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_error,390,Platinum,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,390,Diamond,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_loading,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,390,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / filters,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / pagination,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_empty,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_error,390,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_error,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_loading,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,390,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / filters,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / pagination,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_empty,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_error,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_error,390,Diamond,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,390,expired,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / locked_navigation,390,expired,checked,route blocked as entitlement; hint visible=True,,0
+tt / offer_loading,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail_keyboard,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / secondary_card,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_loading,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / filters,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / pagination,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / range_dialog,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_empty,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_empty,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_error,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_error,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / locked_navigation,390,expired,checked,route blocked as entitlement; hint visible=True,,0
+hb / offer_loading,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail_keyboard,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / secondary_card,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_loading,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / filters,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / pagination,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / range_dialog,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_empty,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_empty,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_error,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_error,390,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / disabled_feature,390,Admin,checked,Admin feature off; nav hidden=False; Admin exception,,
+tt / offer_loading,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_loading,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / detail,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,390,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / results,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / filters,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / pagination,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_empty,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_error,390,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_error,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_loading,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,390,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / results,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / filters,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / pagination,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_empty,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_error,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_error,390,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttpage / settings,390,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttkpi / settings,390,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbpage / settings,390,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbkpi / settings,390,Admin,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,768,Bronze,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,768,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results_loading,768,Bronze,not_applicable,Bronze Results entitlement locked,,
+tt / offer,768,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail,768,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,768,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,768,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results,768,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+tt / filters,768,Bronze,not_applicable,Results entitlement locked,,
+tt / pagination,768,Bronze,not_applicable,Results entitlement locked,,
+tt / range_dialog,768,Bronze,not_applicable,Results entitlement locked,,
+tt / results_empty,768,Bronze,not_applicable,Results entitlement locked,,
+tt / results_error,768,Bronze,not_applicable,Results entitlement locked,,
+tt / offer_empty,768,Bronze,checked,Fixture state rendered and inspected,,0
+tt / offer_error,768,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,768,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results_loading,768,Bronze,not_applicable,Bronze Results entitlement locked,,
+hb / offer,768,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail,768,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,768,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,768,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results,768,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+hb / filters,768,Bronze,not_applicable,Results entitlement locked,,
+hb / pagination,768,Bronze,not_applicable,Results entitlement locked,,
+hb / range_dialog,768,Bronze,not_applicable,Results entitlement locked,,
+hb / results_empty,768,Bronze,not_applicable,Results entitlement locked,,
+hb / results_error,768,Bronze,not_applicable,Results entitlement locked,,
+hb / offer_empty,768,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_error,768,Bronze,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,768,Silver,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_loading,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,768,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / results,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / filters,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / pagination,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_empty,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_error,768,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_error,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_loading,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,768,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / results,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / filters,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / pagination,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_empty,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_error,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_error,768,Silver,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,768,Gold,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_loading,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,768,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / results,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / filters,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / pagination,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_empty,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_error,768,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_error,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_loading,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,768,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / results,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / filters,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / pagination,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_empty,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_error,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_error,768,Gold,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,768,Platinum,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_loading,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,768,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / filters,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / pagination,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_empty,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_error,768,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_error,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_loading,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,768,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / filters,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / pagination,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_empty,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_error,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_error,768,Platinum,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,768,Diamond,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_loading,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,768,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / filters,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / pagination,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_empty,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_error,768,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_error,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_loading,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,768,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / filters,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / pagination,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_empty,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_error,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_error,768,Diamond,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,768,expired,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / locked_navigation,768,expired,checked,route blocked as entitlement; hint visible=True,,0
+tt / offer_loading,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail_keyboard,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / secondary_card,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_loading,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / filters,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / pagination,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / range_dialog,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_empty,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_empty,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_error,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_error,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / locked_navigation,768,expired,checked,route blocked as entitlement; hint visible=True,,0
+hb / offer_loading,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail_keyboard,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / secondary_card,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_loading,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / filters,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / pagination,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / range_dialog,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_empty,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_empty,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_error,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_error,768,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / disabled_feature,768,Admin,checked,Admin feature off; nav hidden=False; Admin exception,,
+tt / offer_loading,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_loading,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / detail,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,768,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / results,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / filters,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / pagination,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_empty,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_error,768,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_error,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_loading,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,768,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / results,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / filters,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / pagination,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_empty,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_error,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_error,768,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttpage / settings,768,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttkpi / settings,768,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbpage / settings,768,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbkpi / settings,768,Admin,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1280,Bronze,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1280,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1280,Bronze,not_applicable,Bronze Results entitlement locked,,
+tt / offer,1280,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail,1280,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1280,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1280,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results,1280,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+tt / filters,1280,Bronze,not_applicable,Results entitlement locked,,
+tt / pagination,1280,Bronze,not_applicable,Results entitlement locked,,
+tt / range_dialog,1280,Bronze,not_applicable,Results entitlement locked,,
+tt / results_empty,1280,Bronze,not_applicable,Results entitlement locked,,
+tt / results_error,1280,Bronze,not_applicable,Results entitlement locked,,
+tt / offer_empty,1280,Bronze,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1280,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1280,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1280,Bronze,not_applicable,Bronze Results entitlement locked,,
+hb / offer,1280,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail,1280,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1280,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1280,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results,1280,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+hb / filters,1280,Bronze,not_applicable,Results entitlement locked,,
+hb / pagination,1280,Bronze,not_applicable,Results entitlement locked,,
+hb / range_dialog,1280,Bronze,not_applicable,Results entitlement locked,,
+hb / results_empty,1280,Bronze,not_applicable,Results entitlement locked,,
+hb / results_error,1280,Bronze,not_applicable,Results entitlement locked,,
+hb / offer_empty,1280,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1280,Bronze,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1280,Silver,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1280,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / results,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / filters,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / pagination,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1280,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_error,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1280,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / results,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / filters,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / pagination,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_error,1280,Silver,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1280,Gold,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1280,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / results,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / filters,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / pagination,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1280,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_error,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1280,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / results,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / filters,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / pagination,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_error,1280,Gold,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1280,Platinum,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1280,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / filters,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / pagination,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1280,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_error,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1280,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / filters,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / pagination,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_error,1280,Platinum,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1280,Diamond,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1280,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / filters,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / pagination,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1280,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_error,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1280,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / filters,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / pagination,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_error,1280,Diamond,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1280,expired,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / locked_navigation,1280,expired,checked,route blocked as entitlement; hint visible=True,,0
+tt / offer_loading,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail_keyboard,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / secondary_card,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_loading,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / filters,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / pagination,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / range_dialog,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_empty,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_empty,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_error,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_error,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / locked_navigation,1280,expired,checked,route blocked as entitlement; hint visible=True,,0
+hb / offer_loading,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail_keyboard,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / secondary_card,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_loading,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / filters,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / pagination,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / range_dialog,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_empty,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_empty,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_error,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_error,1280,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / disabled_feature,1280,Admin,checked,Admin feature off; nav hidden=False; Admin exception,,
+tt / offer_loading,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / detail,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1280,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / results,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / filters,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / pagination,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1280,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_error,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1280,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / results,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / filters,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / pagination,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_error,1280,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttpage / settings,1280,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttkpi / settings,1280,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbpage / settings,1280,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbkpi / settings,1280,Admin,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1440,Bronze,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1440,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1440,Bronze,not_applicable,Bronze Results entitlement locked,,
+tt / offer,1440,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail,1440,Bronze,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1440,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1440,Bronze,checked,Fixture state rendered and inspected,,0
+tt / results,1440,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+tt / filters,1440,Bronze,not_applicable,Results entitlement locked,,
+tt / pagination,1440,Bronze,not_applicable,Results entitlement locked,,
+tt / range_dialog,1440,Bronze,not_applicable,Results entitlement locked,,
+tt / results_empty,1440,Bronze,not_applicable,Results entitlement locked,,
+tt / results_error,1440,Bronze,not_applicable,Results entitlement locked,,
+tt / offer_empty,1440,Bronze,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1440,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1440,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1440,Bronze,not_applicable,Bronze Results entitlement locked,,
+hb / offer,1440,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail,1440,Bronze,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1440,Bronze,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1440,Bronze,checked,Fixture state rendered and inspected,,0
+hb / results,1440,Bronze,not_applicable,Results locked by membership (actual route redirect); upgrade hint True,,0
+hb / filters,1440,Bronze,not_applicable,Results entitlement locked,,
+hb / pagination,1440,Bronze,not_applicable,Results entitlement locked,,
+hb / range_dialog,1440,Bronze,not_applicable,Results entitlement locked,,
+hb / results_empty,1440,Bronze,not_applicable,Results entitlement locked,,
+hb / results_error,1440,Bronze,not_applicable,Results entitlement locked,,
+hb / offer_empty,1440,Bronze,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1440,Bronze,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1440,Silver,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1440,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / results,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / filters,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / pagination,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1440,Silver,checked,Fixture state rendered and inspected,,0
+tt / results_error,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1440,Silver,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / results,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / filters,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / pagination,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / results_error,1440,Silver,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1440,Gold,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1440,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / results,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / filters,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / pagination,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1440,Gold,checked,Fixture state rendered and inspected,,0
+tt / results_error,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1440,Gold,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / results,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / filters,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / pagination,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / results_error,1440,Gold,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1440,Platinum,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1440,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / filters,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / pagination,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1440,Platinum,checked,Fixture state rendered and inspected,,0
+tt / results_error,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1440,Platinum,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / filters,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / pagination,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / results_error,1440,Platinum,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1440,Diamond,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / offer_loading,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / detail_keyboard,1440,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / filters,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / pagination,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1440,Diamond,checked,Fixture state rendered and inspected,,0
+tt / results_error,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1440,Diamond,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / filters,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / pagination,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / results_error,1440,Diamond,checked,Fixture state rendered and inspected,,0
+hb / disabled_feature,1440,expired,checked,Admin feature off; nav hidden=True; Admin exception,,
+tt / locked_navigation,1440,expired,checked,route blocked as entitlement; hint visible=True,,0
+tt / offer_loading,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / detail_keyboard,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / secondary_card,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_loading,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / filters,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / pagination,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / range_dialog,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_empty,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_empty,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / offer_error,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+tt / results_error,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / locked_navigation,1440,expired,checked,route blocked as entitlement; hint visible=True,,0
+hb / offer_loading,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / detail_keyboard,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / secondary_card,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_loading,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / filters,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / pagination,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / range_dialog,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_empty,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_empty,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / offer_error,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / results_error,1440,expired,not_applicable,Expired/locked sports route; no hidden offer or data forced,,
+hb / disabled_feature,1440,Admin,checked,Admin feature off; nav hidden=False; Admin exception,,
+tt / offer_loading,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_loading,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / detail,1440,Admin,checked,Fixture popup verified; screenshot retest,,0
+tt / detail_keyboard,1440,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+tt / secondary_card,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / results,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / filters,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / pagination,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / range_dialog,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_empty,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_empty,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / offer_error,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / results_error,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_loading,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_loading,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / detail_keyboard,1440,Admin,checked,Enter opens dialog; Tab leaves popup open on background control,,0
+hb / secondary_card,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / results,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / filters,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / pagination,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / range_dialog,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_empty,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_empty,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / offer_error,1440,Admin,checked,Fixture state rendered and inspected,,0
+hb / results_error,1440,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttpage / settings,1440,Admin,checked,Fixture state rendered and inspected,,0
+admin-ttkpi / settings,1440,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbpage / settings,1440,Admin,checked,Fixture state rendered and inspected,,0
+admin-hbkpi / settings,1440,Admin,checked,Fixture state rendered and inspected,,0
+tt / league/category/date apply follow-up,360,Silver,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,360,Silver,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,360,Gold,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,360,Gold,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,360,Platinum,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,360,Platinum,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,360,Diamond,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,360,Diamond,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,360,Admin,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,360,Admin,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,390,Silver,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,390,Silver,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,390,Gold,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,390,Gold,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,390,Platinum,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,390,Platinum,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,390,Diamond,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,390,Diamond,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,390,Admin,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,390,Admin,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,768,Silver,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,768,Silver,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,768,Gold,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,768,Gold,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,768,Platinum,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,768,Platinum,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,768,Diamond,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,768,Diamond,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,768,Admin,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,768,Admin,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1280,Silver,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1280,Silver,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1280,Gold,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1280,Gold,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1280,Platinum,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1280,Platinum,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1280,Diamond,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1280,Diamond,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1280,Admin,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1280,Admin,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1440,Silver,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1440,Silver,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1440,Gold,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1440,Gold,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1440,Platinum,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1440,Platinum,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1440,Diamond,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1440,Diamond,checked,Fixture selection + custom date verified,,0
+tt / league/category/date apply follow-up,1440,Admin,checked,Fixture selection + custom date verified,,0
+hb / league/category/date apply follow-up,1440,Admin,checked,Fixture selection + custom date verified,,0
+admin-ttpage / populated settings/KPI follow-up,360,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-ttkpi / populated settings/KPI follow-up,360,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbpage / populated settings/KPI follow-up,360,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbkpi / populated settings/KPI follow-up,360,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-ttpage / populated settings/KPI follow-up,390,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-ttkpi / populated settings/KPI follow-up,390,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbpage / populated settings/KPI follow-up,390,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbkpi / populated settings/KPI follow-up,390,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-ttpage / populated settings/KPI follow-up,768,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-ttkpi / populated settings/KPI follow-up,768,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbpage / populated settings/KPI follow-up,768,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbkpi / populated settings/KPI follow-up,768,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-ttpage / populated settings/KPI follow-up,1280,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-ttkpi / populated settings/KPI follow-up,1280,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbpage / populated settings/KPI follow-up,1280,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbkpi / populated settings/KPI follow-up,1280,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-ttpage / populated settings/KPI follow-up,1440,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-ttkpi / populated settings/KPI follow-up,1440,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbpage / populated settings/KPI follow-up,1440,Admin,checked,Actual admin route; measured controls and neutral notes,,0
+admin-hbkpi / populated settings/KPI follow-up,1440,Admin,checked,Actual admin route; measured controls and neutral notes,,0

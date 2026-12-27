@@ -1,0 +1,316 @@
+screen_or_state,width_css_px,role,status,reason,actual_render_width_css_px,document_horizontal_overflow_px
+profile,360,Bronze,checked,,,0
+membership,360,Bronze,checked,,,0
+account-page,360,Bronze,checked,,,0
+account-menu,360,Bronze,checked,,,0
+upgrade,360,Bronze,checked,,,0
+upgrade-locked,360,Bronze,checked,,,0
+profile,360,Silver,checked,,,0
+membership,360,Silver,checked,,,0
+account-page,360,Silver,checked,,,0
+account-menu,360,Silver,checked,,,0
+upgrade,360,Silver,checked,,,0
+upgrade-locked,360,Silver,checked,,,0
+profile,360,Gold,checked,,,0
+membership,360,Gold,checked,,,0
+account-page,360,Gold,checked,,,0
+account-menu,360,Gold,checked,,,0
+upgrade,360,Gold,checked,,,0
+upgrade-locked,360,Gold,checked,,,0
+profile,360,Platinum,checked,,,0
+membership,360,Platinum,checked,,,0
+account-page,360,Platinum,checked,,,0
+account-menu,360,Platinum,checked,,,0
+upgrade,360,Platinum,checked,,,0
+upgrade-locked,360,Platinum,checked,,,0
+profile,360,Diamond,checked,,,0
+membership,360,Diamond,checked,,,0
+account-page,360,Diamond,checked,,,0
+account-menu,360,Diamond,checked,,,0
+upgrade,360,Diamond,checked,,,0
+upgrade-locked,360,Diamond,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile,360,expired,checked,,,0
+membership,360,expired,checked,,,0
+account-page,360,expired,checked,,,0
+account-menu,360,expired,checked,,,0
+upgrade,360,expired,checked,,,0
+upgrade-locked,360,expired,checked,,,0
+profile,360,Admin,checked,,,0
+membership,360,Admin,checked,,,0
+account-page,360,Admin,checked,,,0
+account-menu,360,Admin,checked,,,0
+upgrade,360,Admin,not_applicable,Admin does not need paid-member upgrade; generic dialog direct invocation not representative,,
+upgrade-locked,360,Admin,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile,390,Bronze,checked,,,0
+membership,390,Bronze,checked,,,0
+account-page,390,Bronze,checked,,,0
+account-menu,390,Bronze,checked,,,0
+upgrade,390,Bronze,checked,,,0
+upgrade-locked,390,Bronze,checked,,,0
+profile,390,Silver,checked,,,0
+membership,390,Silver,checked,,,0
+account-page,390,Silver,checked,,,0
+account-menu,390,Silver,checked,,,0
+upgrade,390,Silver,checked,,,0
+upgrade-locked,390,Silver,checked,,,0
+profile,390,Gold,checked,,,0
+membership,390,Gold,checked,,,0
+account-page,390,Gold,checked,,,0
+account-menu,390,Gold,checked,,,0
+upgrade,390,Gold,checked,,,0
+upgrade-locked,390,Gold,checked,,,0
+profile,390,Platinum,checked,,,0
+membership,390,Platinum,checked,,,0
+account-page,390,Platinum,checked,,,0
+account-menu,390,Platinum,checked,,,0
+upgrade,390,Platinum,checked,,,0
+upgrade-locked,390,Platinum,checked,,,0
+profile,390,Diamond,checked,,,0
+membership,390,Diamond,checked,,,0
+account-page,390,Diamond,checked,,,0
+account-menu,390,Diamond,checked,,,0
+upgrade,390,Diamond,checked,,,0
+upgrade-locked,390,Diamond,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile,390,expired,checked,,,0
+membership,390,expired,checked,,,0
+account-page,390,expired,checked,,,0
+account-menu,390,expired,checked,,,0
+upgrade,390,expired,checked,,,0
+upgrade-locked,390,expired,checked,,,0
+profile,390,Admin,checked,,,0
+membership,390,Admin,checked,,,0
+account-page,390,Admin,checked,,,0
+account-menu,390,Admin,checked,,,0
+upgrade,390,Admin,not_applicable,Admin does not need paid-member upgrade; generic dialog direct invocation not representative,,
+upgrade-locked,390,Admin,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile,768,Bronze,checked,,,0
+membership,768,Bronze,checked,,,0
+account-page,768,Bronze,checked,,,0
+account-menu,768,Bronze,checked,,,0
+upgrade,768,Bronze,checked,,,0
+upgrade-locked,768,Bronze,checked,,,0
+profile,768,Silver,checked,,,0
+membership,768,Silver,checked,,,0
+account-page,768,Silver,checked,,,0
+account-menu,768,Silver,checked,,,0
+upgrade,768,Silver,checked,,,0
+upgrade-locked,768,Silver,checked,,,0
+profile,768,Gold,checked,,,0
+membership,768,Gold,checked,,,0
+account-page,768,Gold,checked,,,0
+account-menu,768,Gold,checked,,,0
+upgrade,768,Gold,checked,,,0
+upgrade-locked,768,Gold,checked,,,0
+profile,768,Platinum,checked,,,0
+membership,768,Platinum,checked,,,0
+account-page,768,Platinum,checked,,,0
+account-menu,768,Platinum,checked,,,0
+upgrade,768,Platinum,checked,,,0
+upgrade-locked,768,Platinum,checked,,,0
+profile,768,Diamond,checked,,,0
+membership,768,Diamond,checked,,,0
+account-page,768,Diamond,checked,,,0
+account-menu,768,Diamond,checked,,,0
+upgrade,768,Diamond,checked,,,0
+upgrade-locked,768,Diamond,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile,768,expired,checked,,,0
+membership,768,expired,checked,,,0
+account-page,768,expired,checked,,,0
+account-menu,768,expired,checked,,,0
+upgrade,768,expired,checked,,,0
+upgrade-locked,768,expired,checked,,,0
+profile,768,Admin,checked,,,0
+membership,768,Admin,checked,,,0
+account-page,768,Admin,checked,,,0
+account-menu,768,Admin,checked,,,0
+upgrade,768,Admin,not_applicable,Admin does not need paid-member upgrade; generic dialog direct invocation not representative,,
+upgrade-locked,768,Admin,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile,1280,Bronze,checked,,,0
+membership,1280,Bronze,checked,,,0
+account-page,1280,Bronze,checked,,,0
+account-menu,1280,Bronze,checked,,,0
+upgrade,1280,Bronze,checked,,,0
+upgrade-locked,1280,Bronze,checked,,,0
+profile,1280,Silver,checked,,,0
+membership,1280,Silver,checked,,,0
+account-page,1280,Silver,checked,,,0
+account-menu,1280,Silver,checked,,,0
+upgrade,1280,Silver,checked,,,0
+upgrade-locked,1280,Silver,checked,,,0
+profile,1280,Gold,checked,,,0
+membership,1280,Gold,checked,,,0
+account-page,1280,Gold,checked,,,0
+account-menu,1280,Gold,checked,,,0
+upgrade,1280,Gold,checked,,,0
+upgrade-locked,1280,Gold,checked,,,0
+profile,1280,Platinum,checked,,,0
+membership,1280,Platinum,checked,,,0
+account-page,1280,Platinum,checked,,,0
+account-menu,1280,Platinum,checked,,,0
+upgrade,1280,Platinum,checked,,,0
+upgrade-locked,1280,Platinum,checked,,,0
+profile,1280,Diamond,checked,,,0
+membership,1280,Diamond,checked,,,0
+account-page,1280,Diamond,checked,,,0
+account-menu,1280,Diamond,checked,,,0
+upgrade,1280,Diamond,checked,,,0
+upgrade-locked,1280,Diamond,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile,1280,expired,checked,,,0
+membership,1280,expired,checked,,,0
+account-page,1280,expired,checked,,,0
+account-menu,1280,expired,checked,,,0
+upgrade,1280,expired,checked,,,0
+upgrade-locked,1280,expired,checked,,,0
+profile,1280,Admin,checked,,,0
+membership,1280,Admin,checked,,,0
+account-page,1280,Admin,checked,,,0
+account-menu,1280,Admin,checked,,,0
+upgrade,1280,Admin,not_applicable,Admin does not need paid-member upgrade; generic dialog direct invocation not representative,,
+upgrade-locked,1280,Admin,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile,1440,Bronze,checked,,,0
+membership,1440,Bronze,checked,,,0
+account-page,1440,Bronze,checked,,,0
+account-menu,1440,Bronze,checked,,,0
+upgrade,1440,Bronze,checked,,,0
+upgrade-locked,1440,Bronze,checked,,,0
+profile,1440,Silver,checked,,,0
+membership,1440,Silver,checked,,,0
+account-page,1440,Silver,checked,,,0
+account-menu,1440,Silver,checked,,,0
+upgrade,1440,Silver,checked,,,0
+upgrade-locked,1440,Silver,checked,,,0
+profile,1440,Gold,checked,,,0
+membership,1440,Gold,checked,,,0
+account-page,1440,Gold,checked,,,0
+account-menu,1440,Gold,checked,,,0
+upgrade,1440,Gold,checked,,,0
+upgrade-locked,1440,Gold,checked,,,0
+profile,1440,Platinum,checked,,,0
+membership,1440,Platinum,checked,,,0
+account-page,1440,Platinum,checked,,,0
+account-menu,1440,Platinum,checked,,,0
+upgrade,1440,Platinum,checked,,,0
+upgrade-locked,1440,Platinum,checked,,,0
+profile,1440,Diamond,checked,,,0
+membership,1440,Diamond,checked,,,0
+account-page,1440,Diamond,checked,,,0
+account-menu,1440,Diamond,checked,,,0
+upgrade,1440,Diamond,checked,,,0
+upgrade-locked,1440,Diamond,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile,1440,expired,checked,,,0
+membership,1440,expired,checked,,,0
+account-page,1440,expired,checked,,,0
+account-menu,1440,expired,checked,,,0
+upgrade,1440,expired,checked,,,0
+upgrade-locked,1440,expired,checked,,,0
+profile,1440,Admin,checked,,,0
+membership,1440,Admin,checked,,,0
+account-page,1440,Admin,checked,,,0
+account-menu,1440,Admin,checked,,,0
+upgrade,1440,Admin,not_applicable,Admin does not need paid-member upgrade; generic dialog direct invocation not representative,,
+upgrade-locked,1440,Admin,not_applicable,Highest tier/Admin have no locked higher-level context in this fixture,,
+profile-saving,360,Bronze,checked,Ukladám…,,
+profile-save-error,360,Bronze,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,360,Bronze,checked,checked,,
+profile-saving,360,Silver,checked,Ukladám…,,
+profile-save-error,360,Silver,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,360,Silver,checked,checked,,
+profile-saving,360,Gold,checked,Ukladám…,,
+profile-save-error,360,Gold,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,360,Gold,checked,checked,,
+profile-saving,360,Platinum,checked,Ukladám…,,
+profile-save-error,360,Platinum,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,360,Platinum,checked,checked,,
+profile-saving,360,Diamond,checked,Ukladám…,,
+profile-save-error,360,Diamond,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,360,Diamond,not_applicable,not-applicable: highest tier missing link disables extension,,
+profile-saving,360,expired,checked,Ukladám…,,
+profile-save-error,360,expired,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,360,expired,checked,checked,,
+profile-saving,360,Admin,checked,Ukladám…,,
+profile-save-error,360,Admin,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,360,Admin,not_applicable,not-applicable: Admin no paid CTA,,
+profile-saving,390,Bronze,checked,Ukladám…,,
+profile-save-error,390,Bronze,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,390,Bronze,checked,checked,,
+profile-saving,390,Silver,checked,Ukladám…,,
+profile-save-error,390,Silver,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,390,Silver,checked,checked,,
+profile-saving,390,Gold,checked,Ukladám…,,
+profile-save-error,390,Gold,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,390,Gold,checked,checked,,
+profile-saving,390,Platinum,checked,Ukladám…,,
+profile-save-error,390,Platinum,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,390,Platinum,checked,checked,,
+profile-saving,390,Diamond,checked,Ukladám…,,
+profile-save-error,390,Diamond,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,390,Diamond,not_applicable,not-applicable: highest tier missing link disables extension,,
+profile-saving,390,expired,checked,Ukladám…,,
+profile-save-error,390,expired,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,390,expired,checked,checked,,
+profile-saving,390,Admin,checked,Ukladám…,,
+profile-save-error,390,Admin,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,390,Admin,not_applicable,not-applicable: Admin no paid CTA,,
+profile-saving,768,Bronze,checked,Ukladám…,,
+profile-save-error,768,Bronze,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,768,Bronze,checked,checked,,
+profile-saving,768,Silver,checked,Ukladám…,,
+profile-save-error,768,Silver,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,768,Silver,checked,checked,,
+profile-saving,768,Gold,checked,Ukladám…,,
+profile-save-error,768,Gold,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,768,Gold,checked,checked,,
+profile-saving,768,Platinum,checked,Ukladám…,,
+profile-save-error,768,Platinum,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,768,Platinum,checked,checked,,
+profile-saving,768,Diamond,checked,Ukladám…,,
+profile-save-error,768,Diamond,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,768,Diamond,not_applicable,not-applicable: highest tier missing link disables extension,,
+profile-saving,768,expired,checked,Ukladám…,,
+profile-save-error,768,expired,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,768,expired,checked,checked,,
+profile-saving,768,Admin,checked,Ukladám…,,
+profile-save-error,768,Admin,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,768,Admin,not_applicable,not-applicable: Admin no paid CTA,,
+profile-saving,1280,Bronze,checked,Ukladám…,,
+profile-save-error,1280,Bronze,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1280,Bronze,checked,checked,,
+profile-saving,1280,Silver,checked,Ukladám…,,
+profile-save-error,1280,Silver,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1280,Silver,checked,checked,,
+profile-saving,1280,Gold,checked,Ukladám…,,
+profile-save-error,1280,Gold,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1280,Gold,checked,checked,,
+profile-saving,1280,Platinum,checked,Ukladám…,,
+profile-save-error,1280,Platinum,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1280,Platinum,checked,checked,,
+profile-saving,1280,Diamond,checked,Ukladám…,,
+profile-save-error,1280,Diamond,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1280,Diamond,not_applicable,not-applicable: highest tier missing link disables extension,,
+profile-saving,1280,expired,checked,Ukladám…,,
+profile-save-error,1280,expired,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1280,expired,checked,checked,,
+profile-saving,1280,Admin,checked,Ukladám…,,
+profile-save-error,1280,Admin,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1280,Admin,not_applicable,not-applicable: Admin no paid CTA,,
+profile-saving,1440,Bronze,checked,Ukladám…,,
+profile-save-error,1440,Bronze,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1440,Bronze,checked,checked,,
+profile-saving,1440,Silver,checked,Ukladám…,,
+profile-save-error,1440,Silver,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1440,Silver,checked,checked,,
+profile-saving,1440,Gold,checked,Ukladám…,,
+profile-save-error,1440,Gold,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1440,Gold,checked,checked,,
+profile-saving,1440,Platinum,checked,Ukladám…,,
+profile-save-error,1440,Platinum,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1440,Platinum,checked,checked,,
+profile-saving,1440,Diamond,checked,Ukladám…,,
+profile-save-error,1440,Diamond,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1440,Diamond,not_applicable,not-applicable: highest tier missing link disables extension,,
+profile-saving,1440,expired,checked,Ukladám…,,
+profile-save-error,1440,expired,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1440,expired,checked,checked,,
+profile-saving,1440,Admin,checked,Ukladám…,,
+profile-save-error,1440,Admin,checked,Fixture: uloženie zlyhalo.,,
+fallback-account-link,1440,Admin,not_applicable,not-applicable: Admin no paid CTA,,

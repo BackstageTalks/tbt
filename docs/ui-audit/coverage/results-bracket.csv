@@ -1,0 +1,1261 @@
+screen_or_state,width_css_px,role,status,reason,actual_render_width_css_px,document_horizontal_overflow_px
+bracket,360,Bronze,checked,,,0
+bracket-analysis,360,Bronze,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,360,Bronze,not_applicable,No analysis permission for role,,
+bracket-cold-loading,360,Bronze,checked,Načítavam pavúky…,,
+bracket-empty,360,Bronze,checked,,,0
+bracket-error,360,Bronze,checked,,,0
+bracket-lock,360,Bronze,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,360,Bronze,checked,,,0
+bracket-refresh-pending,360,Bronze,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,360,Bronze,not_applicable,Stats access not present on fixture role,,
+hb-calendar,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,360,Bronze,checked,,,0
+tennis-calendar,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,360,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,360,Silver,checked,,,0
+bracket-analysis,360,Silver,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,360,Silver,not_applicable,No analysis permission for role,,
+bracket-cold-loading,360,Silver,checked,Načítavam pavúky…,,
+bracket-empty,360,Silver,checked,,,0
+bracket-error,360,Silver,checked,,,0
+bracket-lock,360,Silver,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,360,Silver,checked,,,0
+bracket-refresh-pending,360,Silver,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,360,Silver,not_applicable,Stats access not present on fixture role,,
+hb-calendar,360,Silver,checked,,,0
+hb-detail,360,Silver,not_applicable,No detail control on sport results route,,
+hb-empty,360,Silver,checked,,,0
+hb-error,360,Silver,checked,,,0
+hb-filters,360,Silver,checked,,,0
+hb-loading,360,Silver,checked,,,0
+hb-native-filter-options,360,Silver,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,360,Silver,checked,,,0
+results-lock,360,Silver,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,360,Silver,not_applicable,History range omitted by limited member entitlement or fixture control not rendered,,
+tennis-category,360,Silver,checked,,,0
+tennis-category-state-matrix,360,Silver,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,360,Silver,checked,,,0
+tennis-error,360,Silver,checked,,,0
+tennis-filters,360,Silver,checked,,,0
+tennis-loading,360,Silver,checked,,,0
+tennis-native-filter-options,360,Silver,checked,10 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,360,Silver,checked,,,0
+tt-calendar,360,Silver,checked,,,0
+tt-detail,360,Silver,not_applicable,No detail control on sport results route,,
+tt-empty,360,Silver,checked,,,0
+tt-error,360,Silver,checked,,,0
+tt-filters,360,Silver,checked,,,0
+tt-loading,360,Silver,checked,,,0
+tt-native-filter-options,360,Silver,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,360,Silver,checked,,,0
+bracket,360,Gold,checked,,,0
+bracket-analysis,360,Gold,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,360,Gold,not_applicable,No analysis permission for role,,
+bracket-cold-loading,360,Gold,checked,Načítavam pavúky…,,
+bracket-empty,360,Gold,checked,,,0
+bracket-error,360,Gold,checked,,,0
+bracket-lock,360,Gold,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,360,Gold,checked,,,0
+bracket-refresh-pending,360,Gold,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,360,Gold,not_applicable,Stats access not present on fixture role,,
+hb-calendar,360,Gold,checked,,,0
+hb-detail,360,Gold,not_applicable,No detail control on sport results route,,
+hb-empty,360,Gold,checked,,,0
+hb-error,360,Gold,checked,,,0
+hb-filters,360,Gold,checked,,,0
+hb-loading,360,Gold,checked,,,0
+hb-native-filter-options,360,Gold,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,360,Gold,checked,,,0
+results-lock,360,Gold,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,360,Gold,checked,,,0
+tennis-category,360,Gold,checked,,,0
+tennis-category-state-matrix,360,Gold,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,360,Gold,checked,,,0
+tennis-error,360,Gold,checked,,,0
+tennis-filters,360,Gold,checked,,,0
+tennis-loading,360,Gold,checked,,,0
+tennis-native-filter-options,360,Gold,checked,18 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,360,Gold,checked,,,0
+tt-calendar,360,Gold,checked,,,0
+tt-detail,360,Gold,not_applicable,No detail control on sport results route,,
+tt-empty,360,Gold,checked,,,0
+tt-error,360,Gold,checked,,,0
+tt-filters,360,Gold,checked,,,0
+tt-loading,360,Gold,checked,,,0
+tt-native-filter-options,360,Gold,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,360,Gold,checked,,,0
+bracket,360,Platinum,checked,,,0
+bracket-analysis,360,Platinum,checked,,,0
+bracket-analysis-inputs,360,Platinum,checked,,,0
+bracket-cold-loading,360,Platinum,checked,Načítavam pavúky…,,
+bracket-empty,360,Platinum,checked,,,0
+bracket-error,360,Platinum,checked,,,0
+bracket-lock,360,Platinum,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,360,Platinum,checked,,,0
+bracket-refresh-pending,360,Platinum,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,360,Platinum,checked,,,0
+hb-calendar,360,Platinum,checked,,,0
+hb-detail,360,Platinum,not_applicable,No detail control on sport results route,,
+hb-empty,360,Platinum,checked,,,0
+hb-error,360,Platinum,checked,,,0
+hb-filters,360,Platinum,checked,,,0
+hb-loading,360,Platinum,checked,,,0
+hb-native-filter-options,360,Platinum,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,360,Platinum,checked,,,0
+results-lock,360,Platinum,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,360,Platinum,checked,,,0
+tennis-category,360,Platinum,checked,,,0
+tennis-category-state-matrix,360,Platinum,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,360,Platinum,checked,,,0
+tennis-error,360,Platinum,checked,,,0
+tennis-filters,360,Platinum,checked,,,0
+tennis-loading,360,Platinum,checked,,,0
+tennis-native-filter-options,360,Platinum,checked,18 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,360,Platinum,checked,,,0
+tt-calendar,360,Platinum,checked,,,0
+tt-detail,360,Platinum,not_applicable,No detail control on sport results route,,
+tt-empty,360,Platinum,checked,,,0
+tt-error,360,Platinum,checked,,,0
+tt-filters,360,Platinum,checked,,,0
+tt-loading,360,Platinum,checked,,,0
+tt-native-filter-options,360,Platinum,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,360,Platinum,checked,,,0
+bracket,360,Diamond,checked,,,0
+bracket-analysis,360,Diamond,checked,,,0
+bracket-analysis-inputs,360,Diamond,checked,,,0
+bracket-cold-loading,360,Diamond,checked,Načítavam pavúky…,,
+bracket-empty,360,Diamond,checked,,,0
+bracket-error,360,Diamond,checked,,,0
+bracket-lock,360,Diamond,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,360,Diamond,checked,,,0
+bracket-refresh-pending,360,Diamond,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,360,Diamond,checked,,,0
+hb-calendar,360,Diamond,checked,,,0
+hb-detail,360,Diamond,not_applicable,No detail control on sport results route,,
+hb-empty,360,Diamond,checked,,,0
+hb-error,360,Diamond,checked,,,0
+hb-filters,360,Diamond,checked,,,0
+hb-loading,360,Diamond,checked,,,0
+hb-native-filter-options,360,Diamond,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,360,Diamond,checked,,,0
+results-lock,360,Diamond,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,360,Diamond,checked,,,0
+tennis-category,360,Diamond,checked,,,0
+tennis-category-state-matrix,360,Diamond,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,360,Diamond,checked,,,0
+tennis-error,360,Diamond,checked,,,0
+tennis-filters,360,Diamond,checked,,,0
+tennis-loading,360,Diamond,checked,,,0
+tennis-native-filter-options,360,Diamond,checked,18 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,360,Diamond,checked,,,0
+tt-calendar,360,Diamond,checked,,,0
+tt-detail,360,Diamond,not_applicable,No detail control on sport results route,,
+tt-empty,360,Diamond,checked,,,0
+tt-error,360,Diamond,checked,,,0
+tt-filters,360,Diamond,checked,,,0
+tt-loading,360,Diamond,checked,,,0
+tt-native-filter-options,360,Diamond,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,360,Diamond,checked,,,0
+bracket,360,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis,360,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis-inputs,360,Expired,not_applicable,No analysis permission for role,,
+bracket-cold-loading,360,Expired,not_applicable,locked role,,
+bracket-empty,360,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-error,360,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-lock,360,Expired,checked,,,0
+bracket-match,360,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-refresh-pending,360,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-stats,360,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+hb-calendar,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,360,Expired,checked,,,0
+tennis-calendar,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,360,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,360,Admin,checked,,,0
+bracket-analysis,360,Admin,checked,,,0
+bracket-analysis-inputs,360,Admin,checked,,,0
+bracket-cold-loading,360,Admin,checked,Načítavam pavúky…,,
+bracket-empty,360,Admin,checked,,,0
+bracket-error,360,Admin,checked,,,0
+bracket-lock,360,Admin,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,360,Admin,checked,,,0
+bracket-refresh-pending,360,Admin,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,360,Admin,checked,,,0
+hb-calendar,360,Admin,checked,,,0
+hb-detail,360,Admin,not_applicable,No detail control on sport results route,,
+hb-empty,360,Admin,checked,,,0
+hb-error,360,Admin,checked,,,0
+hb-filters,360,Admin,checked,,,0
+hb-loading,360,Admin,checked,,,0
+hb-native-filter-options,360,Admin,checked,20 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,360,Admin,checked,,,0
+results-lock,360,Admin,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,360,Admin,checked,,,0
+tennis-category,360,Admin,checked,,,0
+tennis-category-state-matrix,360,Admin,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,360,Admin,checked,,,0
+tennis-error,360,Admin,checked,,,0
+tennis-filters,360,Admin,checked,,,0
+tennis-loading,360,Admin,checked,,,0
+tennis-native-filter-options,360,Admin,checked,22 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,360,Admin,checked,,,0
+tt-calendar,360,Admin,checked,,,0
+tt-detail,360,Admin,not_applicable,No detail control on sport results route,,
+tt-empty,360,Admin,checked,,,0
+tt-error,360,Admin,checked,,,0
+tt-filters,360,Admin,checked,,,0
+tt-loading,360,Admin,checked,,,0
+tt-native-filter-options,360,Admin,partial,19 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,360,Admin,checked,,,0
+bracket,390,Bronze,checked,,,0
+bracket-analysis,390,Bronze,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,390,Bronze,not_applicable,No analysis permission for role,,
+bracket-cold-loading,390,Bronze,checked,Načítavam pavúky…,,
+bracket-empty,390,Bronze,checked,,,0
+bracket-error,390,Bronze,checked,,,0
+bracket-lock,390,Bronze,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,390,Bronze,checked,,,0
+bracket-refresh-pending,390,Bronze,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,390,Bronze,not_applicable,Stats access not present on fixture role,,
+hb-calendar,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,390,Bronze,checked,,,0
+tennis-calendar,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,390,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,390,Silver,checked,,,0
+bracket-analysis,390,Silver,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,390,Silver,not_applicable,No analysis permission for role,,
+bracket-cold-loading,390,Silver,checked,Načítavam pavúky…,,
+bracket-empty,390,Silver,checked,,,0
+bracket-error,390,Silver,checked,,,0
+bracket-lock,390,Silver,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,390,Silver,checked,,,0
+bracket-refresh-pending,390,Silver,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,390,Silver,not_applicable,Stats access not present on fixture role,,
+hb-calendar,390,Silver,checked,,,0
+hb-detail,390,Silver,not_applicable,No detail control on sport results route,,
+hb-empty,390,Silver,checked,,,0
+hb-error,390,Silver,checked,,,0
+hb-filters,390,Silver,checked,,,0
+hb-loading,390,Silver,checked,,,0
+hb-native-filter-options,390,Silver,partial,16 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,390,Silver,checked,,,0
+results-lock,390,Silver,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,390,Silver,not_applicable,History range omitted by limited member entitlement or fixture control not rendered,,
+tennis-category,390,Silver,checked,,,0
+tennis-category-state-matrix,390,Silver,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,390,Silver,checked,,,0
+tennis-error,390,Silver,checked,,,0
+tennis-filters,390,Silver,checked,,,0
+tennis-loading,390,Silver,checked,,,0
+tennis-native-filter-options,390,Silver,partial,10 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,390,Silver,checked,,,0
+tt-calendar,390,Silver,checked,,,0
+tt-detail,390,Silver,not_applicable,No detail control on sport results route,,
+tt-empty,390,Silver,checked,,,0
+tt-error,390,Silver,checked,,,0
+tt-filters,390,Silver,checked,,,0
+tt-loading,390,Silver,checked,,,0
+tt-native-filter-options,390,Silver,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,390,Silver,checked,,,0
+bracket,390,Gold,checked,,,0
+bracket-analysis,390,Gold,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,390,Gold,not_applicable,No analysis permission for role,,
+bracket-cold-loading,390,Gold,checked,Načítavam pavúky…,,
+bracket-empty,390,Gold,checked,,,0
+bracket-error,390,Gold,checked,,,0
+bracket-lock,390,Gold,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,390,Gold,checked,,,0
+bracket-refresh-pending,390,Gold,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,390,Gold,not_applicable,Stats access not present on fixture role,,
+hb-calendar,390,Gold,checked,,,0
+hb-detail,390,Gold,not_applicable,No detail control on sport results route,,
+hb-empty,390,Gold,checked,,,0
+hb-error,390,Gold,checked,,,0
+hb-filters,390,Gold,checked,,,0
+hb-loading,390,Gold,checked,,,0
+hb-native-filter-options,390,Gold,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,390,Gold,checked,,,0
+results-lock,390,Gold,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,390,Gold,checked,,,0
+tennis-category,390,Gold,checked,,,0
+tennis-category-state-matrix,390,Gold,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,390,Gold,checked,,,0
+tennis-error,390,Gold,checked,,,0
+tennis-filters,390,Gold,checked,,,0
+tennis-loading,390,Gold,checked,,,0
+tennis-native-filter-options,390,Gold,partial,18 real control selections; 3 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,390,Gold,checked,,,0
+tt-calendar,390,Gold,checked,,,0
+tt-detail,390,Gold,not_applicable,No detail control on sport results route,,
+tt-empty,390,Gold,checked,,,0
+tt-error,390,Gold,checked,,,0
+tt-filters,390,Gold,checked,,,0
+tt-loading,390,Gold,checked,,,0
+tt-native-filter-options,390,Gold,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,390,Gold,checked,,,0
+bracket,390,Platinum,checked,,,0
+bracket-analysis,390,Platinum,checked,,,0
+bracket-analysis-inputs,390,Platinum,checked,,,0
+bracket-cold-loading,390,Platinum,checked,Načítavam pavúky…,,
+bracket-empty,390,Platinum,checked,,,0
+bracket-error,390,Platinum,checked,,,0
+bracket-lock,390,Platinum,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,390,Platinum,checked,,,0
+bracket-refresh-pending,390,Platinum,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,390,Platinum,checked,,,0
+hb-calendar,390,Platinum,checked,,,0
+hb-detail,390,Platinum,not_applicable,No detail control on sport results route,,
+hb-empty,390,Platinum,checked,,,0
+hb-error,390,Platinum,checked,,,0
+hb-filters,390,Platinum,checked,,,0
+hb-loading,390,Platinum,checked,,,0
+hb-native-filter-options,390,Platinum,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,390,Platinum,checked,,,0
+results-lock,390,Platinum,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,390,Platinum,checked,,,0
+tennis-category,390,Platinum,checked,,,0
+tennis-category-state-matrix,390,Platinum,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,390,Platinum,checked,,,0
+tennis-error,390,Platinum,checked,,,0
+tennis-filters,390,Platinum,checked,,,0
+tennis-loading,390,Platinum,checked,,,0
+tennis-native-filter-options,390,Platinum,partial,18 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,390,Platinum,checked,,,0
+tt-calendar,390,Platinum,checked,,,0
+tt-detail,390,Platinum,not_applicable,No detail control on sport results route,,
+tt-empty,390,Platinum,checked,,,0
+tt-error,390,Platinum,checked,,,0
+tt-filters,390,Platinum,checked,,,0
+tt-loading,390,Platinum,checked,,,0
+tt-native-filter-options,390,Platinum,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,390,Platinum,checked,,,0
+bracket,390,Diamond,checked,,,0
+bracket-analysis,390,Diamond,checked,,,0
+bracket-analysis-inputs,390,Diamond,checked,,,0
+bracket-cold-loading,390,Diamond,checked,Načítavam pavúky…,,
+bracket-empty,390,Diamond,checked,,,0
+bracket-error,390,Diamond,checked,,,0
+bracket-lock,390,Diamond,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,390,Diamond,checked,,,0
+bracket-refresh-pending,390,Diamond,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,390,Diamond,checked,,,0
+hb-calendar,390,Diamond,checked,,,0
+hb-detail,390,Diamond,not_applicable,No detail control on sport results route,,
+hb-empty,390,Diamond,checked,,,0
+hb-error,390,Diamond,checked,,,0
+hb-filters,390,Diamond,checked,,,0
+hb-loading,390,Diamond,checked,,,0
+hb-native-filter-options,390,Diamond,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,390,Diamond,checked,,,0
+results-lock,390,Diamond,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,390,Diamond,checked,,,0
+tennis-category,390,Diamond,checked,,,0
+tennis-category-state-matrix,390,Diamond,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,390,Diamond,checked,,,0
+tennis-error,390,Diamond,checked,,,0
+tennis-filters,390,Diamond,checked,,,0
+tennis-loading,390,Diamond,checked,,,0
+tennis-native-filter-options,390,Diamond,partial,18 real control selections; 2 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,390,Diamond,checked,,,0
+tt-calendar,390,Diamond,checked,,,0
+tt-detail,390,Diamond,not_applicable,No detail control on sport results route,,
+tt-empty,390,Diamond,checked,,,0
+tt-error,390,Diamond,checked,,,0
+tt-filters,390,Diamond,checked,,,0
+tt-loading,390,Diamond,checked,,,0
+tt-native-filter-options,390,Diamond,partial,15 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,390,Diamond,checked,,,0
+bracket,390,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis,390,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis-inputs,390,Expired,not_applicable,No analysis permission for role,,
+bracket-cold-loading,390,Expired,not_applicable,locked role,,
+bracket-empty,390,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-error,390,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-lock,390,Expired,checked,,,0
+bracket-match,390,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-refresh-pending,390,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-stats,390,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+hb-calendar,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,390,Expired,checked,,,0
+tennis-calendar,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,390,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,390,Admin,checked,,,0
+bracket-analysis,390,Admin,checked,,,0
+bracket-analysis-inputs,390,Admin,checked,,,0
+bracket-cold-loading,390,Admin,checked,Načítavam pavúky…,,
+bracket-empty,390,Admin,checked,,,0
+bracket-error,390,Admin,checked,,,0
+bracket-lock,390,Admin,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,390,Admin,checked,,,0
+bracket-refresh-pending,390,Admin,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,390,Admin,checked,,,0
+hb-calendar,390,Admin,checked,,,0
+hb-detail,390,Admin,not_applicable,No detail control on sport results route,,
+hb-empty,390,Admin,checked,,,0
+hb-error,390,Admin,checked,,,0
+hb-filters,390,Admin,checked,,,0
+hb-loading,390,Admin,checked,,,0
+hb-native-filter-options,390,Admin,checked,20 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,390,Admin,checked,,,0
+results-lock,390,Admin,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,390,Admin,checked,,,0
+tennis-category,390,Admin,checked,,,0
+tennis-category-state-matrix,390,Admin,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,390,Admin,checked,,,0
+tennis-error,390,Admin,checked,,,0
+tennis-filters,390,Admin,checked,,,0
+tennis-loading,390,Admin,checked,,,0
+tennis-native-filter-options,390,Admin,partial,22 real control selections; 3 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,390,Admin,checked,,,0
+tt-calendar,390,Admin,checked,,,0
+tt-detail,390,Admin,not_applicable,No detail control on sport results route,,
+tt-empty,390,Admin,checked,,,0
+tt-error,390,Admin,checked,,,0
+tt-filters,390,Admin,checked,,,0
+tt-loading,390,Admin,checked,,,0
+tt-native-filter-options,390,Admin,checked,19 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,390,Admin,checked,,,0
+bracket,768,Bronze,checked,,,0
+bracket-analysis,768,Bronze,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,768,Bronze,not_applicable,No analysis permission for role,,
+bracket-cold-loading,768,Bronze,checked,Načítavam pavúky…,,
+bracket-empty,768,Bronze,checked,,,0
+bracket-error,768,Bronze,checked,,,0
+bracket-lock,768,Bronze,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,768,Bronze,checked,,,0
+bracket-refresh-pending,768,Bronze,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,768,Bronze,not_applicable,Stats access not present on fixture role,,
+hb-calendar,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,768,Bronze,checked,,,0
+tennis-calendar,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,768,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,768,Silver,checked,,,0
+bracket-analysis,768,Silver,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,768,Silver,not_applicable,No analysis permission for role,,
+bracket-cold-loading,768,Silver,checked,Načítavam pavúky…,,
+bracket-empty,768,Silver,checked,,,0
+bracket-error,768,Silver,checked,,,0
+bracket-lock,768,Silver,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,768,Silver,checked,,,0
+bracket-refresh-pending,768,Silver,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,768,Silver,not_applicable,Stats access not present on fixture role,,
+hb-calendar,768,Silver,checked,,,0
+hb-detail,768,Silver,not_applicable,No detail control on sport results route,,
+hb-empty,768,Silver,checked,,,0
+hb-error,768,Silver,checked,,,0
+hb-filters,768,Silver,checked,,,0
+hb-loading,768,Silver,checked,,,0
+hb-native-filter-options,768,Silver,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,768,Silver,checked,,,0
+results-lock,768,Silver,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,768,Silver,not_applicable,History range omitted by limited member entitlement or fixture control not rendered,,
+tennis-category,768,Silver,checked,,,0
+tennis-category-state-matrix,768,Silver,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,768,Silver,checked,,,0
+tennis-error,768,Silver,checked,,,0
+tennis-filters,768,Silver,checked,,,0
+tennis-loading,768,Silver,checked,,,0
+tennis-native-filter-options,768,Silver,checked,10 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,768,Silver,checked,,,0
+tt-calendar,768,Silver,checked,,,0
+tt-detail,768,Silver,not_applicable,No detail control on sport results route,,
+tt-empty,768,Silver,checked,,,0
+tt-error,768,Silver,checked,,,0
+tt-filters,768,Silver,checked,,,0
+tt-loading,768,Silver,checked,,,0
+tt-native-filter-options,768,Silver,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,768,Silver,checked,,,0
+bracket,768,Gold,checked,,,0
+bracket-analysis,768,Gold,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,768,Gold,not_applicable,No analysis permission for role,,
+bracket-cold-loading,768,Gold,checked,Načítavam pavúky…,,
+bracket-empty,768,Gold,checked,,,0
+bracket-error,768,Gold,checked,,,0
+bracket-lock,768,Gold,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,768,Gold,checked,,,0
+bracket-refresh-pending,768,Gold,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,768,Gold,not_applicable,Stats access not present on fixture role,,
+hb-calendar,768,Gold,checked,,,0
+hb-detail,768,Gold,not_applicable,No detail control on sport results route,,
+hb-empty,768,Gold,checked,,,0
+hb-error,768,Gold,checked,,,0
+hb-filters,768,Gold,checked,,,0
+hb-loading,768,Gold,checked,,,0
+hb-native-filter-options,768,Gold,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,768,Gold,checked,,,0
+results-lock,768,Gold,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,768,Gold,checked,,,0
+tennis-category,768,Gold,checked,,,0
+tennis-category-state-matrix,768,Gold,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,768,Gold,checked,,,0
+tennis-error,768,Gold,checked,,,0
+tennis-filters,768,Gold,checked,,,0
+tennis-loading,768,Gold,checked,,,0
+tennis-native-filter-options,768,Gold,checked,18 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,768,Gold,checked,,,0
+tt-calendar,768,Gold,checked,,,0
+tt-detail,768,Gold,not_applicable,No detail control on sport results route,,
+tt-empty,768,Gold,checked,,,0
+tt-error,768,Gold,checked,,,0
+tt-filters,768,Gold,checked,,,0
+tt-loading,768,Gold,checked,,,0
+tt-native-filter-options,768,Gold,partial,15 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,768,Gold,checked,,,0
+bracket,768,Platinum,checked,,,0
+bracket-analysis,768,Platinum,checked,,,0
+bracket-analysis-inputs,768,Platinum,checked,,,0
+bracket-cold-loading,768,Platinum,checked,Načítavam pavúky…,,
+bracket-empty,768,Platinum,checked,,,0
+bracket-error,768,Platinum,checked,,,0
+bracket-lock,768,Platinum,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,768,Platinum,checked,,,0
+bracket-refresh-pending,768,Platinum,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,768,Platinum,checked,,,0
+hb-calendar,768,Platinum,checked,,,0
+hb-detail,768,Platinum,not_applicable,No detail control on sport results route,,
+hb-empty,768,Platinum,checked,,,0
+hb-error,768,Platinum,checked,,,0
+hb-filters,768,Platinum,checked,,,0
+hb-loading,768,Platinum,checked,,,0
+hb-native-filter-options,768,Platinum,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,768,Platinum,checked,,,0
+results-lock,768,Platinum,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,768,Platinum,checked,,,0
+tennis-category,768,Platinum,checked,,,0
+tennis-category-state-matrix,768,Platinum,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,768,Platinum,checked,,,0
+tennis-error,768,Platinum,checked,,,0
+tennis-filters,768,Platinum,checked,,,0
+tennis-loading,768,Platinum,checked,,,0
+tennis-native-filter-options,768,Platinum,partial,18 real control selections; 4 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,768,Platinum,checked,,,0
+tt-calendar,768,Platinum,checked,,,0
+tt-detail,768,Platinum,not_applicable,No detail control on sport results route,,
+tt-empty,768,Platinum,checked,,,0
+tt-error,768,Platinum,checked,,,0
+tt-filters,768,Platinum,checked,,,0
+tt-loading,768,Platinum,checked,,,0
+tt-native-filter-options,768,Platinum,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,768,Platinum,checked,,,0
+bracket,768,Diamond,checked,,,0
+bracket-analysis,768,Diamond,checked,,,0
+bracket-analysis-inputs,768,Diamond,checked,,,0
+bracket-cold-loading,768,Diamond,checked,Načítavam pavúky…,,
+bracket-empty,768,Diamond,checked,,,0
+bracket-error,768,Diamond,checked,,,0
+bracket-lock,768,Diamond,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,768,Diamond,checked,,,0
+bracket-refresh-pending,768,Diamond,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,768,Diamond,checked,,,0
+hb-calendar,768,Diamond,checked,,,0
+hb-detail,768,Diamond,not_applicable,No detail control on sport results route,,
+hb-empty,768,Diamond,checked,,,0
+hb-error,768,Diamond,checked,,,0
+hb-filters,768,Diamond,checked,,,0
+hb-loading,768,Diamond,checked,,,0
+hb-native-filter-options,768,Diamond,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,768,Diamond,checked,,,0
+results-lock,768,Diamond,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,768,Diamond,checked,,,0
+tennis-category,768,Diamond,checked,,,0
+tennis-category-state-matrix,768,Diamond,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,768,Diamond,checked,,,0
+tennis-error,768,Diamond,checked,,,0
+tennis-filters,768,Diamond,checked,,,0
+tennis-loading,768,Diamond,checked,,,0
+tennis-native-filter-options,768,Diamond,partial,18 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,768,Diamond,checked,,,0
+tt-calendar,768,Diamond,checked,,,0
+tt-detail,768,Diamond,not_applicable,No detail control on sport results route,,
+tt-empty,768,Diamond,checked,,,0
+tt-error,768,Diamond,checked,,,0
+tt-filters,768,Diamond,checked,,,0
+tt-loading,768,Diamond,checked,,,0
+tt-native-filter-options,768,Diamond,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,768,Diamond,checked,,,0
+bracket,768,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis,768,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis-inputs,768,Expired,not_applicable,No analysis permission for role,,
+bracket-cold-loading,768,Expired,not_applicable,locked role,,
+bracket-empty,768,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-error,768,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-lock,768,Expired,checked,,,0
+bracket-match,768,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-refresh-pending,768,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-stats,768,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+hb-calendar,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,768,Expired,checked,,,0
+tennis-calendar,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,768,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,768,Admin,checked,,,0
+bracket-analysis,768,Admin,checked,,,0
+bracket-analysis-inputs,768,Admin,checked,,,0
+bracket-cold-loading,768,Admin,checked,Načítavam pavúky…,,
+bracket-empty,768,Admin,checked,,,0
+bracket-error,768,Admin,checked,,,0
+bracket-lock,768,Admin,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,768,Admin,checked,,,0
+bracket-refresh-pending,768,Admin,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,768,Admin,checked,,,0
+hb-calendar,768,Admin,checked,,,0
+hb-detail,768,Admin,not_applicable,No detail control on sport results route,,
+hb-empty,768,Admin,checked,,,0
+hb-error,768,Admin,checked,,,0
+hb-filters,768,Admin,checked,,,0
+hb-loading,768,Admin,checked,,,0
+hb-native-filter-options,768,Admin,checked,20 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,768,Admin,checked,,,0
+results-lock,768,Admin,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,768,Admin,checked,,,0
+tennis-category,768,Admin,checked,,,0
+tennis-category-state-matrix,768,Admin,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,768,Admin,checked,,,0
+tennis-error,768,Admin,checked,,,0
+tennis-filters,768,Admin,checked,,,0
+tennis-loading,768,Admin,checked,,,0
+tennis-native-filter-options,768,Admin,partial,22 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,768,Admin,checked,,,0
+tt-calendar,768,Admin,checked,,,0
+tt-detail,768,Admin,not_applicable,No detail control on sport results route,,
+tt-empty,768,Admin,checked,,,0
+tt-error,768,Admin,checked,,,0
+tt-filters,768,Admin,checked,,,0
+tt-loading,768,Admin,checked,,,0
+tt-native-filter-options,768,Admin,checked,19 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,768,Admin,checked,,,0
+bracket,1280,Bronze,checked,Retest recovered screenshot timeout,,0
+bracket-analysis,1280,Bronze,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,1280,Bronze,not_applicable,No analysis permission for role,,
+bracket-cold-loading,1280,Bronze,checked,Načítavam pavúky…,,
+bracket-empty,1280,Bronze,checked,,,0
+bracket-error,1280,Bronze,checked,,,0
+bracket-lock,1280,Bronze,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1280,Bronze,checked,,,0
+bracket-refresh-pending,1280,Bronze,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1280,Bronze,not_applicable,Stats access not present on fixture role,,
+hb-calendar,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,1280,Bronze,checked,,,0
+tennis-calendar,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,1280,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,1280,Silver,checked,,,0
+bracket-analysis,1280,Silver,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,1280,Silver,not_applicable,No analysis permission for role,,
+bracket-cold-loading,1280,Silver,checked,Načítavam pavúky…,,
+bracket-empty,1280,Silver,checked,,,0
+bracket-error,1280,Silver,checked,,,0
+bracket-lock,1280,Silver,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1280,Silver,checked,,,0
+bracket-refresh-pending,1280,Silver,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1280,Silver,not_applicable,Stats access not present on fixture role,,
+hb-calendar,1280,Silver,checked,,,0
+hb-detail,1280,Silver,not_applicable,No detail control on sport results route,,
+hb-empty,1280,Silver,checked,,,0
+hb-error,1280,Silver,checked,,,0
+hb-filters,1280,Silver,checked,,,0
+hb-loading,1280,Silver,checked,,,0
+hb-native-filter-options,1280,Silver,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1280,Silver,checked,,,0
+results-lock,1280,Silver,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1280,Silver,not_applicable,History range omitted by limited member entitlement or fixture control not rendered,,
+tennis-category,1280,Silver,checked,,,0
+tennis-category-state-matrix,1280,Silver,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1280,Silver,checked,,,0
+tennis-error,1280,Silver,checked,,,0
+tennis-filters,1280,Silver,checked,,,0
+tennis-loading,1280,Silver,checked,,,0
+tennis-native-filter-options,1280,Silver,checked,10 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1280,Silver,checked,,,0
+tt-calendar,1280,Silver,checked,,,0
+tt-detail,1280,Silver,not_applicable,No detail control on sport results route,,
+tt-empty,1280,Silver,checked,,,0
+tt-error,1280,Silver,checked,,,0
+tt-filters,1280,Silver,checked,,,0
+tt-loading,1280,Silver,checked,,,0
+tt-native-filter-options,1280,Silver,partial,15 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1280,Silver,checked,,,0
+bracket,1280,Gold,checked,,,0
+bracket-analysis,1280,Gold,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,1280,Gold,not_applicable,No analysis permission for role,,
+bracket-cold-loading,1280,Gold,checked,Načítavam pavúky…,,
+bracket-empty,1280,Gold,checked,,,0
+bracket-error,1280,Gold,checked,,,0
+bracket-lock,1280,Gold,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1280,Gold,checked,,,0
+bracket-refresh-pending,1280,Gold,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1280,Gold,not_applicable,Stats access not present on fixture role,,
+hb-calendar,1280,Gold,checked,,,0
+hb-detail,1280,Gold,not_applicable,No detail control on sport results route,,
+hb-empty,1280,Gold,checked,,,0
+hb-error,1280,Gold,checked,,,0
+hb-filters,1280,Gold,checked,,,0
+hb-loading,1280,Gold,checked,,,0
+hb-native-filter-options,1280,Gold,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1280,Gold,checked,,,0
+results-lock,1280,Gold,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1280,Gold,checked,,,0
+tennis-category,1280,Gold,checked,,,0
+tennis-category-state-matrix,1280,Gold,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1280,Gold,checked,,,0
+tennis-error,1280,Gold,checked,,,0
+tennis-filters,1280,Gold,checked,,,0
+tennis-loading,1280,Gold,checked,,,0
+tennis-native-filter-options,1280,Gold,checked,18 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1280,Gold,checked,,,0
+tt-calendar,1280,Gold,checked,,,0
+tt-detail,1280,Gold,not_applicable,No detail control on sport results route,,
+tt-empty,1280,Gold,checked,,,0
+tt-error,1280,Gold,checked,,,0
+tt-filters,1280,Gold,checked,,,0
+tt-loading,1280,Gold,checked,,,0
+tt-native-filter-options,1280,Gold,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1280,Gold,checked,,,0
+bracket,1280,Platinum,checked,,,0
+bracket-analysis,1280,Platinum,checked,,,0
+bracket-analysis-inputs,1280,Platinum,checked,,,0
+bracket-cold-loading,1280,Platinum,checked,Načítavam pavúky…,,
+bracket-empty,1280,Platinum,checked,,,0
+bracket-error,1280,Platinum,checked,,,0
+bracket-lock,1280,Platinum,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1280,Platinum,checked,,,0
+bracket-refresh-pending,1280,Platinum,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1280,Platinum,checked,,,0
+hb-calendar,1280,Platinum,checked,,,0
+hb-detail,1280,Platinum,not_applicable,No detail control on sport results route,,
+hb-empty,1280,Platinum,checked,,,0
+hb-error,1280,Platinum,checked,,,0
+hb-filters,1280,Platinum,checked,,,0
+hb-loading,1280,Platinum,checked,,,0
+hb-native-filter-options,1280,Platinum,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1280,Platinum,checked,,,0
+results-lock,1280,Platinum,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1280,Platinum,checked,,,0
+tennis-category,1280,Platinum,checked,,,0
+tennis-category-state-matrix,1280,Platinum,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1280,Platinum,checked,,,0
+tennis-error,1280,Platinum,checked,,,0
+tennis-filters,1280,Platinum,checked,,,0
+tennis-loading,1280,Platinum,checked,,,0
+tennis-native-filter-options,1280,Platinum,checked,18 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1280,Platinum,checked,,,0
+tt-calendar,1280,Platinum,checked,,,0
+tt-detail,1280,Platinum,not_applicable,No detail control on sport results route,,
+tt-empty,1280,Platinum,checked,,,0
+tt-error,1280,Platinum,checked,,,0
+tt-filters,1280,Platinum,checked,,,0
+tt-loading,1280,Platinum,checked,,,0
+tt-native-filter-options,1280,Platinum,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1280,Platinum,checked,,,0
+bracket,1280,Diamond,checked,,,0
+bracket-analysis,1280,Diamond,checked,,,0
+bracket-analysis-inputs,1280,Diamond,checked,,,0
+bracket-cold-loading,1280,Diamond,checked,Načítavam pavúky…,,
+bracket-empty,1280,Diamond,checked,,,0
+bracket-error,1280,Diamond,checked,,,0
+bracket-lock,1280,Diamond,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1280,Diamond,checked,,,0
+bracket-refresh-pending,1280,Diamond,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1280,Diamond,checked,,,0
+hb-calendar,1280,Diamond,checked,,,0
+hb-detail,1280,Diamond,not_applicable,No detail control on sport results route,,
+hb-empty,1280,Diamond,checked,,,0
+hb-error,1280,Diamond,checked,,,0
+hb-filters,1280,Diamond,checked,,,0
+hb-loading,1280,Diamond,checked,,,0
+hb-native-filter-options,1280,Diamond,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1280,Diamond,checked,,,0
+results-lock,1280,Diamond,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1280,Diamond,checked,,,0
+tennis-category,1280,Diamond,checked,,,0
+tennis-category-state-matrix,1280,Diamond,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1280,Diamond,checked,,,0
+tennis-error,1280,Diamond,checked,,,0
+tennis-filters,1280,Diamond,checked,,,0
+tennis-loading,1280,Diamond,checked,,,0
+tennis-native-filter-options,1280,Diamond,checked,18 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1280,Diamond,checked,,,0
+tt-calendar,1280,Diamond,checked,,,0
+tt-detail,1280,Diamond,not_applicable,No detail control on sport results route,,
+tt-empty,1280,Diamond,checked,,,0
+tt-error,1280,Diamond,checked,,,0
+tt-filters,1280,Diamond,checked,,,0
+tt-loading,1280,Diamond,checked,,,0
+tt-native-filter-options,1280,Diamond,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1280,Diamond,checked,,,0
+bracket,1280,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis,1280,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis-inputs,1280,Expired,not_applicable,No analysis permission for role,,
+bracket-cold-loading,1280,Expired,not_applicable,locked role,,
+bracket-empty,1280,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-error,1280,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-lock,1280,Expired,checked,,,0
+bracket-match,1280,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-refresh-pending,1280,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-stats,1280,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+hb-calendar,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,1280,Expired,checked,,,0
+tennis-calendar,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,1280,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,1280,Admin,checked,,,0
+bracket-analysis,1280,Admin,checked,,,0
+bracket-analysis-inputs,1280,Admin,checked,,,0
+bracket-cold-loading,1280,Admin,checked,Načítavam pavúky…,,
+bracket-empty,1280,Admin,checked,,,0
+bracket-error,1280,Admin,checked,,,0
+bracket-lock,1280,Admin,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1280,Admin,checked,,,0
+bracket-refresh-pending,1280,Admin,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1280,Admin,checked,,,0
+hb-calendar,1280,Admin,checked,,,0
+hb-detail,1280,Admin,not_applicable,No detail control on sport results route,,
+hb-empty,1280,Admin,checked,,,0
+hb-error,1280,Admin,checked,,,0
+hb-filters,1280,Admin,checked,,,0
+hb-loading,1280,Admin,checked,,,0
+hb-native-filter-options,1280,Admin,partial,20 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1280,Admin,checked,,,0
+results-lock,1280,Admin,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1280,Admin,checked,,,0
+tennis-category,1280,Admin,checked,,,0
+tennis-category-state-matrix,1280,Admin,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1280,Admin,checked,,,0
+tennis-error,1280,Admin,checked,,,0
+tennis-filters,1280,Admin,checked,,,0
+tennis-loading,1280,Admin,checked,,,0
+tennis-native-filter-options,1280,Admin,partial,22 real control selections; 2 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1280,Admin,checked,,,0
+tt-calendar,1280,Admin,checked,,,0
+tt-detail,1280,Admin,not_applicable,No detail control on sport results route,,
+tt-empty,1280,Admin,checked,,,0
+tt-error,1280,Admin,checked,,,0
+tt-filters,1280,Admin,checked,,,0
+tt-loading,1280,Admin,checked,,,0
+tt-native-filter-options,1280,Admin,checked,19 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1280,Admin,checked,,,0
+bracket,1440,Bronze,checked,,,0
+bracket-analysis,1440,Bronze,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,1440,Bronze,not_applicable,No analysis permission for role,,
+bracket-cold-loading,1440,Bronze,checked,Načítavam pavúky…,,
+bracket-empty,1440,Bronze,checked,,,0
+bracket-error,1440,Bronze,checked,,,0
+bracket-lock,1440,Bronze,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1440,Bronze,checked,,,0
+bracket-refresh-pending,1440,Bronze,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1440,Bronze,not_applicable,Stats access not present on fixture role,,
+hb-calendar,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,1440,Bronze,checked,,,0
+tennis-calendar,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,1440,Bronze,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,1440,Silver,checked,,,0
+bracket-analysis,1440,Silver,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,1440,Silver,not_applicable,No analysis permission for role,,
+bracket-cold-loading,1440,Silver,checked,Načítavam pavúky…,,
+bracket-empty,1440,Silver,checked,,,0
+bracket-error,1440,Silver,checked,,,0
+bracket-lock,1440,Silver,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1440,Silver,checked,,,0
+bracket-refresh-pending,1440,Silver,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1440,Silver,not_applicable,Stats access not present on fixture role,,
+hb-calendar,1440,Silver,checked,,,0
+hb-detail,1440,Silver,not_applicable,No detail control on sport results route,,
+hb-empty,1440,Silver,checked,,,0
+hb-error,1440,Silver,checked,,,0
+hb-filters,1440,Silver,checked,,,0
+hb-loading,1440,Silver,checked,,,0
+hb-native-filter-options,1440,Silver,partial,16 real control selections; 2 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1440,Silver,checked,,,0
+results-lock,1440,Silver,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1440,Silver,not_applicable,History range omitted by limited member entitlement or fixture control not rendered,,
+tennis-category,1440,Silver,checked,,,0
+tennis-category-state-matrix,1440,Silver,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1440,Silver,checked,,,0
+tennis-error,1440,Silver,checked,,,0
+tennis-filters,1440,Silver,checked,,,0
+tennis-loading,1440,Silver,checked,,,0
+tennis-native-filter-options,1440,Silver,checked,10 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1440,Silver,checked,,,0
+tt-calendar,1440,Silver,checked,,,0
+tt-detail,1440,Silver,not_applicable,No detail control on sport results route,,
+tt-empty,1440,Silver,checked,,,0
+tt-error,1440,Silver,checked,,,0
+tt-filters,1440,Silver,checked,,,0
+tt-loading,1440,Silver,checked,,,0
+tt-native-filter-options,1440,Silver,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1440,Silver,checked,,,0
+bracket,1440,Gold,checked,,,0
+bracket-analysis,1440,Gold,not_applicable,Analysis denied by role fixture,,
+bracket-analysis-inputs,1440,Gold,not_applicable,No analysis permission for role,,
+bracket-cold-loading,1440,Gold,checked,Načítavam pavúky…,,
+bracket-empty,1440,Gold,checked,,,0
+bracket-error,1440,Gold,checked,,,0
+bracket-lock,1440,Gold,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1440,Gold,checked,,,0
+bracket-refresh-pending,1440,Gold,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1440,Gold,not_applicable,Stats access not present on fixture role,,
+hb-calendar,1440,Gold,checked,,,0
+hb-detail,1440,Gold,not_applicable,No detail control on sport results route,,
+hb-empty,1440,Gold,checked,,,0
+hb-error,1440,Gold,checked,,,0
+hb-filters,1440,Gold,checked,,,0
+hb-loading,1440,Gold,checked,,,0
+hb-native-filter-options,1440,Gold,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1440,Gold,checked,,,0
+results-lock,1440,Gold,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1440,Gold,checked,,,0
+tennis-category,1440,Gold,checked,,,0
+tennis-category-state-matrix,1440,Gold,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1440,Gold,checked,,,0
+tennis-error,1440,Gold,checked,,,0
+tennis-filters,1440,Gold,checked,,,0
+tennis-loading,1440,Gold,checked,,,0
+tennis-native-filter-options,1440,Gold,partial,18 real control selections; 2 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1440,Gold,checked,,,0
+tt-calendar,1440,Gold,checked,,,0
+tt-detail,1440,Gold,not_applicable,No detail control on sport results route,,
+tt-empty,1440,Gold,checked,,,0
+tt-error,1440,Gold,checked,,,0
+tt-filters,1440,Gold,checked,,,0
+tt-loading,1440,Gold,checked,,,0
+tt-native-filter-options,1440,Gold,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1440,Gold,checked,,,0
+bracket,1440,Platinum,checked,,,0
+bracket-analysis,1440,Platinum,checked,,,0
+bracket-analysis-inputs,1440,Platinum,checked,,,0
+bracket-cold-loading,1440,Platinum,checked,Načítavam pavúky…,,
+bracket-empty,1440,Platinum,checked,,,0
+bracket-error,1440,Platinum,checked,,,0
+bracket-lock,1440,Platinum,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1440,Platinum,checked,,,0
+bracket-refresh-pending,1440,Platinum,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1440,Platinum,checked,,,0
+hb-calendar,1440,Platinum,checked,,,0
+hb-detail,1440,Platinum,not_applicable,No detail control on sport results route,,
+hb-empty,1440,Platinum,checked,,,0
+hb-error,1440,Platinum,checked,,,0
+hb-filters,1440,Platinum,checked,,,0
+hb-loading,1440,Platinum,checked,,,0
+hb-native-filter-options,1440,Platinum,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1440,Platinum,checked,,,0
+results-lock,1440,Platinum,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1440,Platinum,checked,,,0
+tennis-category,1440,Platinum,checked,,,0
+tennis-category-state-matrix,1440,Platinum,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1440,Platinum,checked,,,0
+tennis-error,1440,Platinum,checked,,,0
+tennis-filters,1440,Platinum,checked,,,0
+tennis-loading,1440,Platinum,checked,,,0
+tennis-native-filter-options,1440,Platinum,partial,18 real control selections; 2 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1440,Platinum,checked,,,0
+tt-calendar,1440,Platinum,checked,,,0
+tt-detail,1440,Platinum,not_applicable,No detail control on sport results route,,
+tt-empty,1440,Platinum,checked,,,0
+tt-error,1440,Platinum,checked,,,0
+tt-filters,1440,Platinum,checked,,,0
+tt-loading,1440,Platinum,checked,,,0
+tt-native-filter-options,1440,Platinum,partial,15 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1440,Platinum,checked,,,0
+bracket,1440,Diamond,checked,,,0
+bracket-analysis,1440,Diamond,checked,,,0
+bracket-analysis-inputs,1440,Diamond,checked,,,0
+bracket-cold-loading,1440,Diamond,checked,Načítavam pavúky…,,
+bracket-empty,1440,Diamond,checked,,,0
+bracket-error,1440,Diamond,checked,,,0
+bracket-lock,1440,Diamond,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1440,Diamond,checked,,,0
+bracket-refresh-pending,1440,Diamond,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1440,Diamond,checked,,,0
+hb-calendar,1440,Diamond,checked,,,0
+hb-detail,1440,Diamond,not_applicable,No detail control on sport results route,,
+hb-empty,1440,Diamond,checked,,,0
+hb-error,1440,Diamond,checked,,,0
+hb-filters,1440,Diamond,checked,,,0
+hb-loading,1440,Diamond,checked,,,0
+hb-native-filter-options,1440,Diamond,checked,16 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1440,Diamond,checked,,,0
+results-lock,1440,Diamond,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1440,Diamond,checked,,,0
+tennis-category,1440,Diamond,checked,,,0
+tennis-category-state-matrix,1440,Diamond,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1440,Diamond,checked,,,0
+tennis-error,1440,Diamond,checked,,,0
+tennis-filters,1440,Diamond,checked,,,0
+tennis-loading,1440,Diamond,checked,,,0
+tennis-native-filter-options,1440,Diamond,partial,18 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1440,Diamond,checked,,,0
+tt-calendar,1440,Diamond,checked,,,0
+tt-detail,1440,Diamond,not_applicable,No detail control on sport results route,,
+tt-empty,1440,Diamond,checked,,,0
+tt-error,1440,Diamond,checked,,,0
+tt-filters,1440,Diamond,checked,,,0
+tt-loading,1440,Diamond,checked,,,0
+tt-native-filter-options,1440,Diamond,checked,15 real control selections; 0 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1440,Diamond,checked,,,0
+bracket,1440,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis,1440,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-analysis-inputs,1440,Expired,not_applicable,No analysis permission for role,,
+bracket-cold-loading,1440,Expired,not_applicable,locked role,,
+bracket-empty,1440,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-error,1440,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-lock,1440,Expired,checked,,,0
+bracket-match,1440,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-refresh-pending,1440,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+bracket-stats,1440,Expired,not_applicable,"Bracket page locked by role, no access bypass",,
+hb-calendar,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-detail,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-empty,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-error,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-filters,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-loading,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-native-filter-options,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+hb-results,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+results-lock,1440,Expired,checked,,,0
+tennis-calendar,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-category-state-matrix,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-empty,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-error,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-filters,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-loading,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-native-filter-options,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tennis-results,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-calendar,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-detail,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-empty,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-error,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-filters,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-loading,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-native-filter-options,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+tt-results,1440,Expired,not_applicable,Results locked by committed UI config/fixture entitlement,,
+bracket,1440,Admin,checked,,,0
+bracket-analysis,1440,Admin,checked,,,0
+bracket-analysis-inputs,1440,Admin,checked,,,0
+bracket-cold-loading,1440,Admin,checked,Načítavam pavúky…,,
+bracket-empty,1440,Admin,checked,,,0
+bracket-error,1440,Admin,checked,,,0
+bracket-lock,1440,Admin,not_applicable,Role entitled to bracket (populated route rendered instead),,
+bracket-match,1440,Admin,checked,,,0
+bracket-refresh-pending,1440,Admin,checked,Warm refresh pending; prior draw/empty contents retained,,0
+bracket-stats,1440,Admin,checked,,,0
+hb-calendar,1440,Admin,checked,,,0
+hb-detail,1440,Admin,not_applicable,No detail control on sport results route,,
+hb-empty,1440,Admin,checked,,,0
+hb-error,1440,Admin,checked,,,0
+hb-filters,1440,Admin,checked,,,0
+hb-loading,1440,Admin,checked,,,0
+hb-native-filter-options,1440,Admin,partial,20 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+hb-results,1440,Admin,checked,,,0
+results-lock,1440,Admin,not_applicable,Role entitled to Results (populated route rendered instead),,
+tennis-calendar,1440,Admin,checked,,,0
+tennis-category,1440,Admin,checked,,,0
+tennis-category-state-matrix,1440,Admin,checked,Every available category rendered at real route; fixture data only,,
+tennis-empty,1440,Admin,checked,,,0
+tennis-error,1440,Admin,checked,,,0
+tennis-filters,1440,Admin,checked,,,0
+tennis-loading,1440,Admin,checked,,,0
+tennis-native-filter-options,1440,Admin,partial,22 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tennis-results,1440,Admin,checked,,,0
+tt-calendar,1440,Admin,checked,,,0
+tt-detail,1440,Admin,not_applicable,No detail control on sport results route,,
+tt-empty,1440,Admin,checked,,,0
+tt-error,1440,Admin,checked,,,0
+tt-filters,1440,Admin,checked,,,0
+tt-loading,1440,Admin,checked,,,0
+tt-native-filter-options,1440,Admin,partial,19 real control selections; 1 fixture timeouts/errors; combined permutations not exhausted,,
+tt-results,1440,Admin,checked,,,0

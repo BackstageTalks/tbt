@@ -1,0 +1,326 @@
+screen_or_state,width_css_px,role,status,reason,actual_render_width_css_px,document_horizontal_overflow_px
+Admin (all subsections),360,Bronze,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),360,Silver,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),360,Gold,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),360,Platinum,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),360,Diamond,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),360,expired,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+accounts,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+editor,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-rookie,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-sent,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-failed,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-pending,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-reactivated,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-other,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-empty,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-error,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-loading,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-guide,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-expanded,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-edit,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+projects,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+levels,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dashboard,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+offer,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pickdiagnostics,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-loading,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-error,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-expanded,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+shadow,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+testresults,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dataexport,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+monthlyresults,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+bracketreport,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-daily,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-order,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+panel,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttpage,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttkpi,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tttest,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbpage,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbkpi,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbtest,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+banners,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+telegram,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tgbot,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-results,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-retention,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-audience,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+calibration,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+system,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+api,360,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+Admin (all subsections),390,Bronze,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),390,Silver,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),390,Gold,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),390,Platinum,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),390,Diamond,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),390,expired,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+accounts,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+editor,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-rookie,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-sent,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-failed,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-pending,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-reactivated,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-other,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-empty,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-error,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-loading,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-guide,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-expanded,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-edit,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+projects,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+levels,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dashboard,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+offer,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pickdiagnostics,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-loading,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-error,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-expanded,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+shadow,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+testresults,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dataexport,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+monthlyresults,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+bracketreport,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-daily,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-order,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+panel,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttpage,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttkpi,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tttest,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbpage,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbkpi,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbtest,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+banners,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+telegram,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tgbot,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-results,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-retention,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-audience,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+calibration,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+system,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+api,390,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+Admin (all subsections),768,Bronze,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),768,Silver,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),768,Gold,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),768,Platinum,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),768,Diamond,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),768,expired,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+accounts,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+editor,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-rookie,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-sent,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-failed,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-pending,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-reactivated,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-other,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-empty,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-error,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-loading,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-guide,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-expanded,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-edit,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+projects,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+levels,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dashboard,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+offer,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pickdiagnostics,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-loading,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-error,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-expanded,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+shadow,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+testresults,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dataexport,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+monthlyresults,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+bracketreport,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-daily,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-order,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+panel,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttpage,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttkpi,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tttest,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbpage,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbkpi,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbtest,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+banners,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+telegram,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tgbot,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-results,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-retention,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-audience,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+calibration,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+system,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+api,768,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+Admin (all subsections),1280,Bronze,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1280,Silver,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1280,Gold,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1280,Platinum,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1280,Diamond,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1280,expired,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+accounts,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+editor,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-rookie,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-sent,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-failed,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-pending,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-reactivated,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-other,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-empty,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-error,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-loading,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-guide,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-expanded,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-edit,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+projects,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+levels,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dashboard,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+offer,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pickdiagnostics,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-loading,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-error,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-expanded,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+shadow,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+testresults,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dataexport,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+monthlyresults,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+bracketreport,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-daily,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-order,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+panel,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttpage,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttkpi,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tttest,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbpage,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbkpi,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbtest,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+banners,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+telegram,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tgbot,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-results,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-retention,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-audience,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+calibration,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+system,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+api,1280,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+Admin (all subsections),1440,Bronze,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1440,Silver,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1440,Gold,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1440,Platinum,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1440,Diamond,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+Admin (all subsections),1440,expired,not_applicable_denial_tested,Direct Admin route denied to Predictions; no visible Admin menu.,,
+accounts,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+editor,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-rookie,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-sent,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-failed,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-pending,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-reactivated,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+activity-other,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-empty,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-error,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+accounts-loading,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-guide,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-expanded,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+nav-edit,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+projects,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+levels,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dashboard,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+offer,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pickdiagnostics,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-loading,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-error,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+pick-expanded,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+shadow,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+testresults,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+dataexport,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+monthlyresults,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+bracketreport,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-daily,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+layout-order,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+panel,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttpage,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+ttkpi,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tttest,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbpage,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbkpi,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+hbtest,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+banners,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+telegram,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+tgbot,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-results,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-retention,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+insights-audience,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+calibration,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+system,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+api,1440,Admin,checked,Synthetic Admin screen/substate rendered; no actual state change.,,0
+model-training-confirm,360,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+model-release-confirm,360,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+model-training-confirm,390,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+model-release-confirm,390,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+model-training-confirm,768,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+model-release-confirm,768,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+model-training-confirm,1280,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+model-release-confirm,1280,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+model-training-confirm,1440,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+model-release-confirm,1440,Admin,checked_cancel_only,Confirmation opened and cancelled without submitting.,,
+offer-populated,360,Admin,not_checked,No browser fixture for populated Offer payload; loading state checked only.,,
+shadow-populated,360,Admin,not_checked,No browser fixture for populated Shadow payload; loading state checked only.,,
+system-populated,360,Admin,not_checked,No diagnostic payload fixture; empty / not loaded state checked only.,,
+bracketreport-populated,360,Admin,not_checked,No populated admin bracket report fixture; default state checked only.,,
+tttest-populated,360,Admin,not_checked,Sport-specific TT test list not populated; only empty/default rendered.,,
+hbtest-populated,360,Admin,not_checked,Sport-specific HB test list not populated; only empty/default rendered.,,
+dataexport-results-populated,360,Admin,not_checked,"Default data-export screen checked, real populated export report / download not checked.",,
+monthlyresults-populated,360,Admin,not_checked,"Default monthly reports checked, real populated metrics/filters not checked.",,
+account-payment-popup,360,Admin,not_checked,Actual payment and credential dialogs not checked; only account editor fixture.,,
+all-api-failure-offline-states,360,Admin,not_checked,"Only specific account/pick diagnostics errors/loaders, shell storage-unavailable and API quota mock checked; all other network/error/offline variations untested.",,
+offer-populated,390,Admin,not_checked,No browser fixture for populated Offer payload; loading state checked only.,,
+shadow-populated,390,Admin,not_checked,No browser fixture for populated Shadow payload; loading state checked only.,,
+system-populated,390,Admin,not_checked,No diagnostic payload fixture; empty / not loaded state checked only.,,
+bracketreport-populated,390,Admin,not_checked,No populated admin bracket report fixture; default state checked only.,,
+tttest-populated,390,Admin,not_checked,Sport-specific TT test list not populated; only empty/default rendered.,,
+hbtest-populated,390,Admin,not_checked,Sport-specific HB test list not populated; only empty/default rendered.,,
+dataexport-results-populated,390,Admin,not_checked,"Default data-export screen checked, real populated export report / download not checked.",,
+monthlyresults-populated,390,Admin,not_checked,"Default monthly reports checked, real populated metrics/filters not checked.",,
+account-payment-popup,390,Admin,not_checked,Actual payment and credential dialogs not checked; only account editor fixture.,,
+all-api-failure-offline-states,390,Admin,not_checked,"Only specific account/pick diagnostics errors/loaders, shell storage-unavailable and API quota mock checked; all other network/error/offline variations untested.",,
+offer-populated,768,Admin,not_checked,No browser fixture for populated Offer payload; loading state checked only.,,
+shadow-populated,768,Admin,not_checked,No browser fixture for populated Shadow payload; loading state checked only.,,
+system-populated,768,Admin,not_checked,No diagnostic payload fixture; empty / not loaded state checked only.,,
+bracketreport-populated,768,Admin,not_checked,No populated admin bracket report fixture; default state checked only.,,
+tttest-populated,768,Admin,not_checked,Sport-specific TT test list not populated; only empty/default rendered.,,
+hbtest-populated,768,Admin,not_checked,Sport-specific HB test list not populated; only empty/default rendered.,,
+dataexport-results-populated,768,Admin,not_checked,"Default data-export screen checked, real populated export report / download not checked.",,
+monthlyresults-populated,768,Admin,not_checked,"Default monthly reports checked, real populated metrics/filters not checked.",,
+account-payment-popup,768,Admin,not_checked,Actual payment and credential dialogs not checked; only account editor fixture.,,
+all-api-failure-offline-states,768,Admin,not_checked,"Only specific account/pick diagnostics errors/loaders, shell storage-unavailable and API quota mock checked; all other network/error/offline variations untested.",,
+offer-populated,1280,Admin,not_checked,No browser fixture for populated Offer payload; loading state checked only.,,
+shadow-populated,1280,Admin,not_checked,No browser fixture for populated Shadow payload; loading state checked only.,,
+system-populated,1280,Admin,not_checked,No diagnostic payload fixture; empty / not loaded state checked only.,,
+bracketreport-populated,1280,Admin,not_checked,No populated admin bracket report fixture; default state checked only.,,
+tttest-populated,1280,Admin,not_checked,Sport-specific TT test list not populated; only empty/default rendered.,,
+hbtest-populated,1280,Admin,not_checked,Sport-specific HB test list not populated; only empty/default rendered.,,
+dataexport-results-populated,1280,Admin,not_checked,"Default data-export screen checked, real populated export report / download not checked.",,
+monthlyresults-populated,1280,Admin,not_checked,"Default monthly reports checked, real populated metrics/filters not checked.",,
+account-payment-popup,1280,Admin,not_checked,Actual payment and credential dialogs not checked; only account editor fixture.,,
+all-api-failure-offline-states,1280,Admin,not_checked,"Only specific account/pick diagnostics errors/loaders, shell storage-unavailable and API quota mock checked; all other network/error/offline variations untested.",,
+offer-populated,1440,Admin,not_checked,No browser fixture for populated Offer payload; loading state checked only.,,
+shadow-populated,1440,Admin,not_checked,No browser fixture for populated Shadow payload; loading state checked only.,,
+system-populated,1440,Admin,not_checked,No diagnostic payload fixture; empty / not loaded state checked only.,,
+bracketreport-populated,1440,Admin,not_checked,No populated admin bracket report fixture; default state checked only.,,
+tttest-populated,1440,Admin,not_checked,Sport-specific TT test list not populated; only empty/default rendered.,,
+hbtest-populated,1440,Admin,not_checked,Sport-specific HB test list not populated; only empty/default rendered.,,
+dataexport-results-populated,1440,Admin,not_checked,"Default data-export screen checked, real populated export report / download not checked.",,
+monthlyresults-populated,1440,Admin,not_checked,"Default monthly reports checked, real populated metrics/filters not checked.",,
+account-payment-popup,1440,Admin,not_checked,Actual payment and credential dialogs not checked; only account editor fixture.,,
+all-api-failure-offline-states,1440,Admin,not_checked,"Only specific account/pick diagnostics errors/loaders, shell storage-unavailable and API quota mock checked; all other network/error/offline variations untested.",,
