@@ -87,6 +87,7 @@ def main():
                     context.close()
                 context, page, errors = fixture(width)
                 card = page.locator('#accountDialog [data-match-reminders]')
+                page.locator('#accountTab-notify').click()
                 toggle, times, test = [card.locator(f'[data-reminder-{name}]') for name in ('toggle','lead','test')]
                 page.wait_for_function("!document.querySelector('[data-reminder-toggle]').disabled")
                 assert not toggle.is_checked() and times.input_value() == "15" and test.is_disabled()
@@ -113,11 +114,13 @@ def main():
                                 ("de", "Spielerinnerungen"), ("pl", "Przypomnienia o meczach"),
                                 ("hu", "Meccsemlékeztetők")):
                 context, page, errors = fixture(390, locale=lang)
+                page.locator('#accountTab-notify').click()
                 assert page.get_by_role('switch', name=title).is_visible(), lang
                 assert not errors, errors
                 context.close()
 
             context, page, errors = fixture(390, ios=True)
+            page.locator('#accountTab-notify').click()
             assert page.locator('[data-reminder-status]').get_by_text('Na iPhone/iPade s iOS 16.4+ pridaj BlinQ').is_visible()
             assert page.locator('[data-reminder-toggle]').is_disabled() and not errors, errors
             context.close()

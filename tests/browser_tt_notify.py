@@ -66,7 +66,7 @@ def check_panel(page, width):
             .sort((a,b)=>a[1].getBoundingClientRect().x-b[1].getBoundingClientRect().x).map(([id])=>id)}""", nodes)
 
     def dialog(is_open):
-        page.evaluate("open=>open?document.querySelector('#profileAccountLink').click():document.querySelector('#accountDialog').close()", is_open)
+        page.evaluate("open=>open?(document.querySelector('#profileAccountLink').click(),document.querySelector('#accountTab-icons').click()):document.querySelector('#accountDialog').close()", is_open)
 
     def fixed_rows(expected):
         """Exactly these rows are grey: no checkbox, arrow or dragging works; every other row stays editable."""
@@ -367,6 +367,7 @@ def check_level_preview(browser, width):
       s.previewPlan='rookie';[s.feed.results,s.feed.daily_picks,s.feed.member_result_rules]=old;return out;}''')
     assert counts == {'rookie': [1, 1], 'goat': [3, 3], 'draft': [3, 3], 'scope': ['rookie', 'rookie']}, counts
     page.evaluate("document.querySelector('#profileAccountLink').click()")
+    page.locator('#accountTab-icons').click()
     row = page.locator('#accountDialog [data-panel-option=upgrade]')
     assert 'is-fixed' in row.get_attribute('class')
     page.locator('#accountDialog [data-panel-item=tennis]').click()
@@ -491,6 +492,7 @@ def main():
                 assert order[:4] == ['predictions', 'ttNavLink', 'hbNavLink', 'results'], order
             page.evaluate("document.querySelector('#profileAccountLink').click()")
             assert page.locator('#accountDialogTitle').inner_text() == 'Profil a nastavenia'
+            page.locator('#accountTab-notify').click()
             toggle = page.locator('#accountDialog [data-tt-notify-toggle]')
             page.wait_for_function("!document.querySelector('#accountDialog [data-tt-notify-toggle]').disabled")
             toggle.check()
@@ -522,6 +524,7 @@ def main():
                 assert page.evaluate("[...document.querySelectorAll('.reference-navigation .active')].map(n=>n.dataset.route)") == ['predictions']
             page.evaluate("document.querySelector('#profileAccountLink').click()")
             page.wait_for_function("document.querySelector('#accountDialog [data-tt-notify-toggle]').checked")
+            page.locator('#accountTab-notify').click()
             toggle.uncheck()
             page.wait_for_function("window.tt===false")
             page.evaluate("document.querySelector('#accountDialog').close()")

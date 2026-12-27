@@ -1339,15 +1339,23 @@
       }else{node.dataset.uiStateLabel='';if(node.dataset.accessAutoLock==='1'){delete node.dataset.upgradePlan;delete node.dataset.upgradeSection;delete node.dataset.accessAutoLock;}}
     });
   }
+  // The highest level has nothing to upgrade to; it can extend, if it is timed and Admin set a payment link.
+  function topLevelExtends(){
+    const status=String(state.feed?.account?.status||'').toLowerCase();
+    return accountPlan()==='goat'&&state.ui?.plans?.goat?.enabled!==false&&(Boolean(state.previewPlan)||status!=='lifetime')&&Boolean(safeExternalUrl(state.ui?.plans?.goat?.url||''));
+  }
   function refreshTopPlanCta(){
     applyPanel();
     const button=$('topUpgradeButton'),label=$('topUpgradeLabel');if(!button||!label)return;
     const plan=accountPlan();
-    if(plan==='goat'){button.hidden=true;return;}
+    label.textContent=lcopy('Upgrade','Upgrade','Upgrade');
+    if(plan==='goat')label.textContent=lcopy('Extend','Predĺžiť','Prodloužit');
+    button.setAttribute('aria-label',label.textContent);button.dataset.navTooltip=label.textContent;
+    button.dataset.upgradeSection='BlinQ Membership';
+    if(plan==='goat'){button.hidden=!topLevelExtends();button.dataset.upgradePlan='goat';return;}
     const current=membershipHierarchy.indexOf(plan);
     const next=current>=0&&current<membershipHierarchy.length-1?membershipHierarchy[current+1]:'pro';
-    button.hidden=false;button.dataset.upgradePlan=next;button.dataset.upgradeSection='BlinQ Membership';
-    label.textContent=lcopy('Upgrade','Upgrade','Upgrade');
+    button.hidden=false;button.dataset.upgradePlan=next;
   }
   function updateLanguageLinks(){
     const select = $('footerLocale');
@@ -6542,13 +6550,13 @@
     const closed=panelNoAccess(plan),place={live:'INFO & LIVE',tt:'Zobrazenie',hb:'Zobrazenie',results:'Zobrazenie',compare:'Zobrazenie',bracket:'Zobrazenie'};
     return order.map(id=>{
       const blocked=(id==='live'||id==='info')&&!alerts?(cfg.enabled?'tento level nemá INFO a LIVE':'INFO a LIVE sú vypnuté')
-        :id==='upgrade'&&plan==='goat'?'najvyšší level nemá kam prejsť'
+        :id==='upgrade'&&plan==='goat'&&!safeExternalUrl(state.ui?.plans?.goat?.url||'')?'chýba platobný odkaz na predĺženie, doplň ho v Členstvách'
         :id==='results'&&elements()?.SIDEBAR_RESULTS?.access?.[plan]==='hidden'?'Výsledky sú pre level skryté'
         :id==='hb'&&hbHub().enabled!==true?'zapni v Hádzaná karty':'';
       const where=place[id],shut=closed.includes(id),teaser=!blocked&&shut&&panelTeaser(id,{hidden,locked}),off=blocked||(shut&&!teaser?`bez prístupu, zapni v ${where}`:'');
       return {id,teaser,off:off||(hidden.includes(id)?'skryté v tomto nastavení':''),fixed:locked.includes(id),warn:Boolean(off)||teaser,
         status:teaser?`So zámkom, ponúka upgrade. Prístup zapneš v ${where}`:off?`Nezobrazí sa: ${off}${shut&&!blocked?'. Zobraziť + Zamknúť ju ukáže so zámkom':''}`
-          :id==='projects'?'Vidí ju iba člen skupiny':where?`Prístup zapnutý v ${where}`:'Bez obmedzenia prístupu'};
+          :id==='projects'?'Vidí ju iba člen skupiny':id==='upgrade'&&plan==='goat'?'Ukáže sa ako Predĺžiť, doživotnému účtu sa nezobrazí':where?`Prístup zapnutý v ${where}`:'Bez obmedzenia prístupu'};
     });
   }
   const adminPanelSvg=id=>document.querySelector(PANEL_NODES[id])?.querySelector('svg')?.outerHTML||'';
@@ -10711,12 +10719,14 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   // Extension link and remaining time of the current level; a level without an end has nothing to extend.
   function currentPlanAction(p,badge,button){
     const a=state.feed?.account||{},until=new Date(a.expires_at||'').getTime();
-    const timed=String(a.status||'').toLowerCase()!=='lifetime'&&until>Date.now();
+    // The Admin preview shows what a timed member of the level sees; free Bronze has no end.
+    const preview=Boolean(state.previewPlan&&isAdminAccount())&&accountPlan()!=='rookie';
+    const timed=preview||String(a.status||'').toLowerCase()!=='lifetime'&&until>Date.now();
     const url=safeExternalUrl((p.invite_only&&p.invite_url)||p.url||'');
     const head=timed&&url&&p.enabled!==false
-      ?`<a class="${button} is-extend" href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(lcopy('Extend membership','Predĺžiť členstvo','Prodloužit členství'))} →</a>`
+      ?`<a class="${button} is-extend" href="${escapeHtml(url)}" target="_blank" rel="noopener">${EXTEND_ICON}${escapeHtml(lcopy('Extend membership','Predĺžiť členstvo','Prodloužit členství'))}</a>`
       :`<span class="${badge}">${escapeHtml(lcopy('CURRENT','AKTUÁLNY','AKTUÁLNÍ'))}</span>`;
-    return `<div class="membership-term">${head}${timed?`<small>${escapeHtml(lcopy('Remaining','Zostáva','Zbývá'))} <b>${escapeHtml(remainingLabel(a.expires_at))}</b></small>`:''}</div>`;
+    return `<div class="membership-term">${head}${timed&&!preview?`<small>${escapeHtml(lcopy('Remaining','Zostáva','Zbývá'))} <b>${escapeHtml(remainingLabel(a.expires_at))}</b></small>`:''}</div>`;
   }
   function renderPlanCardsForAccount(){
     const a=state.feed?.account||{},status=String(a.status||'expired').toLowerCase(),current=accountPlan();
@@ -10738,14 +10748,17 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const detail=String(p.description||'').trim();
       return `<article class="account-modal-plan plan-${escapeHtml(id)}${current?' is-current':''}${unavailable?' is-unavailable-plan':''}"${unavailable?' aria-disabled="true"':''}>${planAvatarHtml(id,p)}<div class="account-modal-plan-copy">${planEyebrowHtml(p)}<strong>${escapeHtml(publicPlanLabel(id,p.card_title||p.label||id.toUpperCase()))}</strong>${detail?`<span>${escapeHtml(membershipCopy(detail))}</span>`:''}</div>${action}</article>`;
     }).join('');
-    return `<div class="account-modal-head"><div><h2 id="accountDialogTitle">${escapeHtml(lcopy('Profile and settings','Profil a nastavenia','Profil a nastavení'))}</h2><p>${escapeHtml(lcopy('Profile, membership and notifications in one place.','Profil, členstvo a notifikácie na jednom mieste.','Profil, členství a notifikace na jednom místě.'))}</p></div></div>
-      <form id="accountModalProfileForm" class="account-modal-main-card account-modal-main-card-v3 plan-${escapeHtml(plan)}">
-        <div class="account-modal-access"><div class="account-modal-avatar" id="accountModalAvatar">${escapeHtml(accountAvatarFallback(a))}</div><div class="account-access-copy"><small>AKTUÁLNY PRÍSTUP</small><strong>${escapeHtml(planLabel)}</strong><span class="account-access-status"><i></i>${escapeHtml(status==='lifetime'?'Aktívny · doživotne':status==='active'?'Aktívny':expiry)}</span></div></div>
-        <div class="account-term"><small>${escapeHtml(lcopy('Access ends in','Platnosť prístupu','Platnost přístupu'))}</small><strong>${escapeHtml(term?remainingLabel(a.expires_at):expiry)}</strong>${term?`<i class="account-term-bar" aria-hidden="true"><b style="width:${termShare}%"></b></i><span>${escapeHtml(lcopy('until','do','do'))} ${escapeHtml(fmtDate(a.expires_at))}</span>`:''}</div>
-        <div class="account-profile-editor"><div class="account-email-fact"><small>Registrovaný e-mail</small><strong title="${escapeHtml(a.email||'')}">${escapeHtml(a.email||'—')}</strong><b class="account-verified ${verified?'is-verified':'needs-verification'}">${verified?'✓ E-mail overený':'! E-mail neoverený'}</b></div><label class="account-inline-field account-inline-telegram"><span>${adminTelegramIcon()} Telegram nick</span><input id="accountModalTelegram" maxlength="33" value="${escapeHtml(tg)}" placeholder="@username"></label><button class="btn btn-primary account-profile-save" type="submit">Uložiť profil</button><p id="accountModalMessage" class="form-message account-inline-message"></p></div>
-      </form>
-      ${notifyGroup()}${panelCard()}<div class="account-modal-plans"><div class="account-modal-section-title"><div><h3>Vyber si svoju úroveň</h3></div></div>${plans}</div>
-      <div class="account-modal-security" aria-label="Zabezpečenie účtu"><button id="accountModalPassword" type="button" class="btn btn-ghost">Obnoviť heslo</button><button id="accountModalSignOut" type="button" class="btn btn-ghost account-signout-button">Odhlásiť sa</button></div>`;
+    const panel=panelCard(),active=state.accountTab||'profile';
+    const tabs=[['profile',lcopy('Profile','Profil','Profil')],['plans',lcopy('Membership','Členstvo','Členství')],['notify',lcopy('Notifications','Upozornenia','Upozornění')],...(/data-panel-settings hidden/.test(panel)?[]:[['icons',lcopy('Icons','Ikony','Ikony')]])];
+    const pane=(id,html)=>`<section class="ap-pane" id="accountPane-${id}" role="tabpanel" aria-labelledby="accountTab-${id}" data-account-pane="${id}"${id===active?'':' hidden'}>${html}</section>`;
+    return `<h2 id="accountDialogTitle" class="ap-title">${escapeHtml(lcopy('Profile and settings','Profil a nastavenia','Profil a nastavení'))}</h2>
+      <div class="ap-summary plan-${escapeHtml(plan)}"><div class="ap-avatar" id="accountModalAvatar">${escapeHtml(accountAvatarFallback(a))}</div><div class="ap-level"><strong>${escapeHtml(planLabel)}</strong><span><i></i>${escapeHtml(status==='lifetime'?lcopy('Active · lifetime','Aktívny · doživotne','Aktivní · doživotně'):['active','trial'].includes(status)?lcopy('Active','Aktívny','Aktivní'):lcopy('No active access','Bez aktívneho prístupu','Bez aktivního přístupu'))}</span></div>
+        <div class="ap-term"><small>${escapeHtml(lcopy('Access ends in','Platnosť prístupu','Platnost přístupu'))}</small><strong>${escapeHtml(term?remainingLabel(a.expires_at):expiry)}</strong>${term?`<i class="account-term-bar" aria-hidden="true"><b style="width:${termShare}%"></b></i><span>${escapeHtml(lcopy('until','do','do'))} ${escapeHtml(fmtDate(a.expires_at))}</span>`:''}</div></div>
+      <div class="ap-tabs" role="tablist" aria-label="${escapeHtml(lcopy('Profile sections','Časti profilu','Části profilu'))}">${tabs.map(([id,label])=>`<button type="button" role="tab" id="accountTab-${id}" data-account-tab="${id}" aria-controls="accountPane-${id}" aria-selected="${id===active}" tabindex="${id===active?0:-1}">${escapeHtml(label)}</button>`).join('')}</div>
+      <p id="accountModalMessage" class="form-message ap-message" role="status"></p>
+      ${pane('profile',`<form id="accountModalProfileForm" class="ap-card"><h3>${escapeHtml(lcopy('Personal details','Osobné údaje','Osobní údaje'))}</h3><div class="ap-row"><div><small>${escapeHtml(lcopy('Registered e-mail','Registrovaný e-mail','Registrovaný e-mail'))}</small><strong title="${escapeHtml(a.email||'')}">${escapeHtml(a.email||'—')}</strong></div><b class="account-verified ${verified?'is-verified':'needs-verification'}">${verified?'✓ Overený':'! Neoverený'}</b></div><div class="ap-row ap-nick"><label for="accountModalTelegram">${adminTelegramIcon()} Telegram nick</label><input id="accountModalTelegram" maxlength="33" value="${escapeHtml(tg)}" placeholder="@username"><button class="btn btn-primary" type="submit">${escapeHtml(lcopy('Save profile','Uložiť profil','Uložit profil'))}</button></div></form>
+        <div class="ap-card" aria-label="Zabezpečenie účtu"><h3>${escapeHtml(lcopy('Account security','Zabezpečenie účtu','Zabezpečení účtu'))}</h3><div class="ap-row"><div><strong>${escapeHtml(lcopy('Password','Heslo','Heslo'))}</strong><small>${escapeHtml(lcopy('We will e-mail you a link to change it','Na e-mail ti pošleme odkaz na zmenu hesla','Na e-mail ti pošleme odkaz na změnu hesla'))}</small></div><button id="accountModalPassword" type="button" class="ap-button">${escapeHtml(lcopy('Reset password','Obnoviť heslo','Obnovit heslo'))}</button></div><div class="ap-row"><div><strong>${escapeHtml(lcopy('Sign out','Odhlásenie','Odhlášení'))}</strong><small>${escapeHtml(lcopy('Ends the session on this device','Ukončí prihlásenie na tomto zariadení','Ukončí přihlášení na tomto zařízení'))}</small></div><button id="accountModalSignOut" type="button" class="ap-button is-exit">${escapeHtml(lcopy('Sign out','Odhlásiť sa','Odhlásit se'))}</button></div></div>`)}
+      ${pane('plans',`<div class="account-modal-plans">${plans}</div>`)}${pane('notify',notifyGroup())}${pane('icons',panel)}`;
   }
   async function reactivateFreeMembership(messageNode=null){
     const node=messageNode||$('accountModalMessage')||$('accountProfileMessage');
@@ -11351,8 +11364,24 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const found=findRowByEventId(id);
     if(found){setRoute('predictions',false);openMatch(normalize(found.row),found.tab,found.row);}
   }
+  function wireAccountTabs(host){
+    const tabs=[...host.querySelectorAll('[data-account-tab]')];
+    const show=(id,focus)=>{
+      state.accountTab=id;
+      tabs.forEach(tab=>{const on=tab.dataset.accountTab===id;tab.setAttribute('aria-selected',String(on));tab.tabIndex=on?0:-1;if(on&&focus)tab.focus();});
+      host.querySelectorAll('[data-account-pane]').forEach(pane=>{pane.hidden=pane.dataset.accountPane!==id;});
+      $('accountModalMessage').textContent='';$('accountDialog').scrollTop=0;
+    };
+    tabs.forEach((tab,i)=>{
+      tab.onclick=()=>show(tab.dataset.accountTab);
+      tab.onkeydown=event=>{const step={ArrowRight:1,ArrowLeft:-1}[event.key];if(step){event.preventDefault();show(tabs[(i+step+tabs.length)%tabs.length].dataset.accountTab,true);}};
+    });
+  }
   function openAccountDialog(){
-    const d=$('accountDialog'),host=$('accountDialogContent');if(!d||!host)return;host.innerHTML=renderAccountModal();setAccountAvatar($('accountModalAvatar'),state.feed?.account||{});
+    const d=$('accountDialog'),host=$('accountDialogContent');if(!d||!host)return;
+    // A fresh opening starts at the profile; a repaint after saving keeps the open section.
+    if(!d.open)state.accountTab='profile';
+    host.innerHTML=renderAccountModal();wireAccountTabs(host);setAccountAvatar($('accountModalAvatar'),state.feed?.account||{});
     const form=$('accountModalProfileForm');if(form)form.onsubmit=async e=>{e.preventDefault();const m=$('accountModalMessage');m.textContent='Ukladám…';try{await BlinqAuth.update({data:{telegram_nick:$('accountModalTelegram').value.trim()}});m.textContent='Profil uložený.';await loadFeed(false);openAccountDialog();}catch(err){m.textContent=err.message;}};
     host.querySelectorAll('[data-plan-link-missing]').forEach(button=>button.onclick=()=>showStatus(`Doplň odkaz pre ${publicPlanLabel(button.dataset.planLinkMissing)||'plán'} v Admin → Členstvá.`));
     host.querySelectorAll('[data-reactivate-free]').forEach(button=>button.onclick=async()=>{button.disabled=true;const ok=await reactivateFreeMembership($('accountModalMessage'));button.disabled=false;if(ok)openAccountDialog();});
@@ -12340,6 +12369,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     };
     return features[id]||[];
   }
+  const EXTEND_ICON='<svg class="extend-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.5 3.5v4.2h-4.2"/></svg>';
   function renderUpgradeTierCard(id,p,requiredIndex,lockedContext=false,currentIndex=-1){
     const idx=membershipHierarchy.indexOf(id),below=requiredIndex>0&&idx<requiredIndex;
     const url=safeExternalUrl(p?.url||''),label=String(p?.label||publicPlanLabel(id)),title=p?.card_title||label;
@@ -12352,14 +12382,15 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const alreadyOwned=idx<currentIndex;
     const actionLabel=p?.cta_label||lcopy(`Upgrade to ${publicPlanLabel(id)}`,`Upgrade na ${publicPlanLabel(id)}`,`Upgrade na ${publicPlanLabel(id)}`);
     let action='';
-    if(isCurrent&&url) action=`<a class="upgrade-tier-cta" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(lcopy(`Extend ${publicPlanLabel(id)} membership`,`Predĺžiť členstvo ${publicPlanLabel(id)}`,`Prodloužit členství ${publicPlanLabel(id)}`))} →</a>`;
+    const until=state.feed?.account?.expires_at,remaining=isCurrent&&!state.previewPlan&&new Date(until||'').getTime()>Date.now()?remainingLabel(until):'';
+    if(isCurrent&&url) action=`<a class="upgrade-tier-cta" data-extend href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${EXTEND_ICON}<span><b>${escapeHtml(lcopy(`Extend ${publicPlanLabel(id)} membership`,`Predĺžiť členstvo ${publicPlanLabel(id)}`,`Prodloužit členství ${publicPlanLabel(id)}`))}</b>${remaining?`<small>${escapeHtml(lcopy(`${remaining} left`,`zostáva ${remaining}`,`zbývá ${remaining}`))}</small>`:''}</span></a>`;
     else if(isCurrent) action=`<span class="upgrade-tier-cta is-disabled" aria-disabled="true">${escapeHtml(lcopy('Payment link not configured','Platobný odkaz nie je nastavený','Platební odkaz není nastaven'))}</span>`;
     else if(alreadyOwned) action=`<span class="upgrade-tier-cta is-disabled">${escapeHtml(lcopy('Already included','Už máte zahrnuté','Již máte zahrnuto'))}</span>`;
     else if(lockedContext&&below) action=`<span class="upgrade-tier-cta is-disabled">${escapeHtml(lcopy('Does not unlock this section','Neodomkne túto sekciu','Neodemkne tuto sekci'))}</span>`;
     else if(url) action=`<a class="upgrade-tier-cta" href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(membershipCopy(actionLabel))} →</a>`;
     else action=`<button class="upgrade-tier-cta" type="button" data-upgrade-account-route="1">${escapeHtml(membershipCopy(actionLabel))} →</button>`;
     const note=isCurrent
-      ?`<span class="upgrade-tier-note">${escapeHtml(lcopy('Your current level','Vaša aktuálna úroveň','Vaše aktuální úroveň'))}</span>`
+      ?`<span class="upgrade-tier-note is-current-level">${escapeHtml(lcopy('Your current level','Tvoja úroveň','Tvá úroveň'))}</span>`
       :lockedContext&&below
       ?`<span class="upgrade-tier-note is-warning">${escapeHtml(lcopy('Does not unlock this section','Neodomkne túto sekciu','Neodemkne tuto sekci'))}</span>`
       :required?`<span class="upgrade-tier-note">${escapeHtml(lcopy('Required for this section','Potrebné pre túto sekciu','Potřebné pro tuto sekci'))}</span>`:'';
@@ -12404,22 +12435,25 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const requiredId=membershipHierarchy.includes(String(planId||'').toLowerCase())?String(planId).toLowerCase():'pro';
     const requiredIndex=lockedContext?Math.max(1,membershipHierarchy.indexOf(requiredId)):0;
     const requiredName=String(upgradePlanLabel(requiredId)||requiredId).replace(/^BlinQ\s+/i,'').toUpperCase();
-    const isAdmin=Boolean(a.is_admin||String(a.role||'').toLowerCase()==='admin');
-    const rawMembership=String(a.plan||((String(a.status||'').toLowerCase()==='trial')?'rookie':'rookie')).toLowerCase();
+    const previewing=Boolean(state.previewPlan&&isAdminAccount());
+    const isAdmin=!previewing&&Boolean(a.is_admin||String(a.role||'').toLowerCase()==='admin');
+    const rawMembership=String(previewing?state.previewPlan:a.plan||((String(a.status||'').toLowerCase()==='trial')?'rookie':'rookie')).toLowerCase();
     const currentPlan=membershipHierarchy.includes(rawMembership)?rawMembership:'rookie';
-    const currentLabel=publicPlanLabel(currentPlan,a.plan_label).replace(/^BlinQ\s+/i,'').toUpperCase();
+    const currentLabel=publicPlanLabel(currentPlan,previewing?'':a.plan_label).replace(/^BlinQ\s+/i,'').toUpperCase();
     const accountName=String(a.name||a.telegram_nick||a.email||'BlinQ User');
     const avatar=accountAvatarUrl(a);
-    const upgradePlans=['pro','elite','legend','goat'].filter(id=>state.ui?.plans?.[id]?.enabled!==false);
+    const extend=!lockedContext&&topLevelExtends();
+    const upgradePlans=(extend?['goat']:['pro','elite','legend','goat']).filter(id=>state.ui?.plans?.[id]?.enabled!==false);
     const section=String(sectionLabel||'').trim();
     const availability=lockedContext
       ?lcopy(`This content requires ${requiredName} or higher.`, `Táto sekcia je dostupná od úrovne ${requiredName} a vyššie.`, `Tato sekce je dostupná od úrovně ${requiredName} a výše.`)
+      :extend?(a.expires_at&&new Date(a.expires_at).getTime()>Date.now()?lcopy(`Remaining ${remainingLabel(a.expires_at)}`,`Zostáva ${remainingLabel(a.expires_at)}`,`Zbývá ${remainingLabel(a.expires_at)}`):lcopy('You have the highest level','Máš najvyššiu úroveň','Máš nejvyšší úroveň'))
       :uiCopy('upgrade.generic_availability',lcopy('Choose the membership level that fits you best.','Vyber si úroveň, ktorá ti najviac vyhovuje.','Vyber si úroveň, která ti nejvíc vyhovuje.'));
     const badge=lockedContext
       ?uiCopyTemplate('upgrade.requires',lcopy(`Requires ${requiredName}`,`Vyžaduje ${requiredName}`,`Vyžaduje ${requiredName}`),{plan:requiredName})
       :uiCopy('upgrade.generic_badge',lcopy('Membership upgrade','Upgrade členstva','Upgrade členství'));
     const summaryLabel=isAdmin?'ADMIN':(currentLabel||publicPlanLabel('rookie'));
-    host.innerHTML=`<div class="upgrade-dialog-head"><div class="upgrade-dialog-intro"><span class="upgrade-dialog-eyebrow">${escapeHtml(uiCopy('upgrade.eyebrow',lcopy('BLINQ MEMBERSHIP','BLINQ ČLENSTVO','BLINQ ČLENSTVÍ')))}</span>${lockedContext?`<span class="upgrade-requires-pill is-required-context">▣ ${escapeHtml(badge)}</span>`:''}<h2 id="upgradeDialogTitle" class="upgrade-dialog-title">${escapeHtml(lcopy('Unlock ','Odomknúť ','Odemknout '))}<span class="accent">${escapeHtml(lcopy('higher access','vyšší prístup','vyšší přístup'))}</span></h2><p class="upgrade-dialog-copy"><strong>${escapeHtml(availability)}</strong></p></div><div class="upgrade-account-summary"><span class="upgrade-account-avatar">${avatar?`<img src="${escapeHtml(avatar)}" alt="">`:escapeHtml(accountAvatarFallback(a))}</span><div class="upgrade-account-copy"><small>${escapeHtml(lcopy('Your account','Tvoj účet','Tvůj účet'))}</small><strong>${escapeHtml(accountName)}</strong><b>${escapeHtml(membershipExpired()?'EXPIRED':summaryLabel)}</b></div></div></div><div class="upgrade-tier-heading"><div><h3>${escapeHtml(lcopy('Choose your level','Vyber si svoju úroveň','Vyber si svou úroveň'))}</h3></div></div>${freeReturnHtml()}<div class="upgrade-plan-grid">${upgradePlans.map(id=>renderUpgradeTierCard(id,state.ui?.plans?.[id]||{},requiredIndex,lockedContext,membershipHierarchy.indexOf(currentPlan))).join('')}</div>`;
+    host.innerHTML=`<div class="upgrade-dialog-head"><div class="upgrade-dialog-intro"><span class="upgrade-dialog-eyebrow">${escapeHtml(uiCopy('upgrade.eyebrow',lcopy('BLINQ MEMBERSHIP','BLINQ ČLENSTVO','BLINQ ČLENSTVÍ')))}</span>${lockedContext?`<span class="upgrade-requires-pill is-required-context">▣ ${escapeHtml(badge)}</span>`:''}<h2 id="upgradeDialogTitle" class="upgrade-dialog-title">${escapeHtml(extend?lcopy('Extend ','Predĺžiť ','Prodloužit '):lcopy('Unlock ','Odomknúť ','Odemknout '))}<span class="accent">${escapeHtml(extend?lcopy('membership','členstvo','členství'):lcopy('higher access','vyšší prístup','vyšší přístup'))}</span></h2><p class="upgrade-dialog-copy"><strong>${escapeHtml(availability)}</strong></p></div><div class="upgrade-account-summary"><span class="upgrade-account-avatar">${avatar?`<img src="${escapeHtml(avatar)}" alt="">`:escapeHtml(accountAvatarFallback(a))}</span><div class="upgrade-account-copy"><small>${escapeHtml(lcopy('Your account','Tvoj účet','Tvůj účet'))}</small><strong>${escapeHtml(accountName)}</strong><b>${escapeHtml(membershipExpired()?'EXPIRED':summaryLabel)}</b></div></div></div><div class="upgrade-tier-heading"><div><h3>${escapeHtml(extend?lcopy('Your level','Tvoja úroveň','Tvá úroveň'):lcopy('Choose your level','Vyber si svoju úroveň','Vyber si svou úroveň'))}</h3></div></div>${freeReturnHtml()}<div class="upgrade-plan-grid${extend?' is-single':''}">${upgradePlans.map(id=>renderUpgradeTierCard(id,state.ui?.plans?.[id]||{},requiredIndex,lockedContext,membershipHierarchy.indexOf(currentPlan))).join('')}</div>`;
     wireFreeReturn(dialog,host);
     host.querySelectorAll('[data-upgrade-account-route]').forEach(button=>button.onclick=()=>{if(dialog.open)dialog.close();setRoute('account',true);});
     if(locale!=='en')translatePublicDom(dialog);if(!dialog.open)dialog.showModal();
