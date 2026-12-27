@@ -322,6 +322,47 @@ def games_suspended(env: dict[str, str] | None = None) -> bool:
 ENV_SETS_SUSPENDED = "TBT_SETS_SUSPENDED"
 
 
+# First-failure input funnel in selector order. Market reasons are exclusive
+# within each eligible row and independent between SETS and GAMES.
+_SG_INPUT_COUNTS = ("input_rows", "itf_excluded", "missing_player_identity",
+                    "missing_best_of", "missing_baseline", "eligible")
+_SG_MARKET_COUNTS = ("not_on_discovered_board", "insufficient_history",
+                     "projection_rejected", "no_compatible_line",
+                     "candidate_before_limit")
+_SG_MARKETS = ("sets", "games")
+_SG_BOARD_FLAGS = ("market_board_supplied", "line_board_supplied")
+_SG_MODES = ("open", "paused", "slovak_only")
+
+
+def public_sg_preselection_funnel(report):
+    """Allowlist the aggregate diagnostics only; unavailable counts stay null.
+
+    A row absent from a partial discovery board is not proof of no bookmaker
+    market. The board-supplied flags distinguish that from unpriced/model-only
+    mode. Do not copy event, player, line, or price data into public logs.
+    """
+    def mapping(value):
+        return value if isinstance(value, dict) else {}
+
+    def n(value):
+        return value if type(value) is int and value >= 0 else None
+
+    raw = mapping(mapping(report).get("preselection_funnel"))
+    inputs = mapping(raw.get("input"))
+    markets = mapping(raw.get("markets"))
+    mode = mapping(raw.get("mode"))
+    board = mapping(raw.get("board"))
+    return {
+        "input": {k: n(inputs.get(k)) for k in _SG_INPUT_COUNTS},
+        "markets": {m: {k: n(mapping(markets.get(m)).get(k))
+                        for k in _SG_MARKET_COUNTS} for m in _SG_MARKETS},
+        "board": {k: board.get(k) if type(board.get(k)) is bool else None
+                  for k in _SG_BOARD_FLAGS},
+        "mode": {m: mode.get(m) if mode.get(m) in _SG_MODES else None
+                 for m in _SG_MARKETS},
+    }
+
+
 def sets_suspended(env: dict[str, str] | None = None) -> bool:
     """Owner-gated pause of the Total Sets market (default OFF).
 
@@ -462,15 +503,20 @@ def select_sg_picks(
     inferred_upcoming_best_of = 0
     upcoming_inference_sources: dict[str, int] = defaultdict(int)
     missing_baseline = 0
+    input_counts = dict.fromkeys(_SG_INPUT_COUNTS, 0)
+    market_counts = {m: dict.fromkeys(_SG_MARKET_COUNTS, 0) for m in _SG_MARKETS}
     from .top_policy import competition_group
     for row in predictions:
+        input_counts["input_rows"] += 1
         # Historical SG enrichment is allowed; new ITF SG cards are not.
         if competition_group(row) == "ITF":
+            input_counts["itf_excluded"] += 1
             continue
         p1_obj = row.get("player1") if isinstance(row.get("player1"), dict) else {}
         p2_obj = row.get("player2") if isinstance(row.get("player2"), dict) else {}
         p1_id, p2_id = str(p1_obj.get("id") or ""), str(p2_obj.get("id") or "")
         if not p1_id or not p2_id:
+            input_counts["missing_player_identity"] += 1
             continue
         declared_source = str(row.get("best_of_source") or "").strip().lower()
         provider_fact = declared_source in {"provider", "provider_payload", "provider_detail"}
@@ -483,6 +529,7 @@ def select_sg_picks(
         )
         if best_of not in {3, 5}:
             missing_best_of += 1
+            input_counts["missing_best_of"] += 1
             continue
         effective_row = row
         if best_of_source != "provider":
@@ -496,8 +543,10 @@ def select_sg_picks(
         baseline = baselines.get((tour, best_of))
         if not baseline:
             missing_baseline += 1
+            input_counts["missing_baseline"] += 1
             continue
         eligible += 1
+        input_counts["eligible"] += 1
         event_id = str(row.get("event_id") or "")
         offered = (available_markets_by_event.get(event_id, set())
                    if available_markets_by_event is not None else {"games", "sets"})
@@ -522,7 +571,11 @@ def select_sg_picks(
             tour=tour, surface=surface, best_of=best_of,
             baseline=float(baseline["long"]),
         )
-        if "sets" in offered and p1_sets_total and p2_sets_total and p1_sets_long and p2_sets_long:
+        if "sets" not in offered:
+            market_counts["sets"]["not_on_discovered_board"] += 1
+        elif not (p1_sets_total and p2_sets_total and p1_sets_long and p2_sets_long):
+            market_counts["sets"]["insufficient_history"] += 1
+        else:
             card = _sets_card(
                 effective_row, p1_sets_total, p2_sets_total, p1_sets_long, p2_sets_long,
                 best_of=best_of, baseline_sets=float(baseline["sets"]),
@@ -537,6 +590,11 @@ def select_sg_picks(
                     for line in offered_lines
                 ):
                     by_market["sets"].append(card)
+                    market_counts["sets"]["candidate_before_limit"] += 1
+                else:
+                    market_counts["sets"]["no_compatible_line"] += 1
+            else:
+                market_counts["sets"]["projection_rejected"] += 1
 
         p1_games = _player_estimate(
             p1_id, histories, "total_games", now,
@@ -548,7 +606,11 @@ def select_sg_picks(
             tour=tour, surface=surface, best_of=best_of,
             baseline=float(baseline["games"]),
         )
-        if "games" in offered and p1_games and p2_games:
+        if "games" not in offered:
+            market_counts["games"]["not_on_discovered_board"] += 1
+        elif not (p1_games and p2_games):
+            market_counts["games"]["insufficient_history"] += 1
+        else:
             # Evaluate the *actual bookmaker lines* first. An older model-only
             # run still evaluates its historical baseline as before.
             market_lines = ((bookmaker_lines_by_event or {}).get(event_id, {}).get("games", [])
@@ -569,7 +631,11 @@ def select_sg_picks(
                 )
                 if card:
                     by_market["games"].append(card)
+                    market_counts["games"]["candidate_before_limit"] += 1
                     break
+            else:
+                reason = "projection_rejected" if market_lines else "no_compatible_line"
+                market_counts["games"][reason] += 1
 
     # A suspended market is not published, but it keeps its exact selection so
     # the shadow evaluator can still freeze and settle comparable predictions.
@@ -634,6 +700,18 @@ def select_sg_picks(
     return combined, {
         "schema": 5,
         "model": "sets-games-projection-v4",
+        "preselection_funnel": {
+            "input": input_counts,
+            "markets": market_counts,
+            "board": {
+                "market_board_supplied": available_markets_by_event is not None,
+                "line_board_supplied": bookmaker_lines_by_event is not None,
+            },
+            "mode": {
+                m: "slovak_only" if slovak_only(m) else "paused" if m in suspended_markets else "open"
+                for m in _SG_MARKETS
+            },
+        },
         "cutoff_utc": cutoff.isoformat(),
         "projection_only": True,
         "odds_backed": False,

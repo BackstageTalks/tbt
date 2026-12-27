@@ -68,7 +68,7 @@ from fortuna_aces_quotes import (
     load_evening_report as load_fortuna_aces_report,
     attach_prices as attach_fortuna_aces_prices,
 )
-from tbt.services.sg_selection import select_sg_picks
+from tbt.services.sg_selection import select_sg_picks, public_sg_preselection_funnel
 from tbt.services.projection_odds import (
     enrich_projection_odds, prefetch_projection_market_board,
     extract_match_total_odds,
@@ -1623,6 +1623,7 @@ def _sg_selection_counts(report, tier, live, shadow):
         return value if type(value) is int and value >= 0 else None
 
     return {
+        "preselection_funnel": public_sg_preselection_funnel(report),
         "candidates": {m: count(m) for m in ("sets", "games")},
         "passed_confidence_before_pause": _sg_counts(tier),
         "suspended": {m: report.get(m + "_suspended") is True
