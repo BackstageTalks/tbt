@@ -23,9 +23,27 @@ jobs:
         run: |
           python -m pip install --quiet pandas pyarrow pytest httpx requests
           python -m pytest -q tests/test_audit_cdb_2026_coverage.py tests/test_tiers.py
-      - name: Historical team recheck
+      - name: Mint read-only research App token
+        if: github.event_name != 'pull_request'
+        id: token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: read
+      - name: Download coherent hash-verified CDB and measure coverage
+        if: github.event_name != 'pull_request'
+        shell: bash
         env:
-          KEY: ${{ secrets.RAPIDAPI_KEY_D }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          set -euo pipefail
+          python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/cov/current --report .cache/cov/source-report.json > /dev/null
+      - name: Tennis sample
+        env:
+          KEY: ${{ secrets.RAPIDAPI_KEY_K }}
         run: |
           python -u - <<'PY'
           import datetime as dt, hashlib, json, os, time, urllib.request as http, urllib.error
@@ -42,6 +60,10 @@ jobs:
               df=pd.read_parquet(f)
               log(year,hashlib.sha256(f.read_bytes()).hexdigest(),len(df))
               return df
+          df=read(today.year)
+          log('schema',list(df.columns))
+          rows=df.to_dict('records')
+          log('coverage', {k:[v['n'],v['pair'],v['full']] for k,v in census(rows).items()})
           class Safe(http.HTTPRedirectHandler):
               def redirect_request(self,*args): return None
           client=http.build_opener(Safe)
@@ -51,7 +73,7 @@ jobs:
           def get(kind,path):
               global count
               for attempt in range(2):
-                  if count>=21: raise StopIteration()
+                  if count>=90: raise StopIteration()
                   count+=1
                   time.sleep(.4+attempt*2)
                   try:
@@ -67,7 +89,7 @@ jobs:
                       continue
                   left=h.get('x-ratelimit-requests-remaining','')
                   sizes[kind].update({str(status):1,'bytes':len(data)})
-                  if count%4==0 or count==1 or not left.isdigit() or int(left)<=5 or status==429:
+                  if count%10==0 or count==1 or not left.isdigit() or int(left)<=5 or status==429:
                       log('quota',count,status,left,h.get('x-ratelimit-requests-reset'),h.get('retry-after'),int(time.time()))
                   if status==404: return {}
                   if status in (401,403,429) or not left.isdigit() or int(left)<=5 or (count==1 and int(left)<20): raise StopIteration()
@@ -101,66 +123,70 @@ jobs:
                       i=str(e.get('id'))
                       if i in matches:dup['duplicate']+=1
                       matches[i]=(k,e)
-              log('jan',str(d),len(rows_for(frame,d)),len(matches),dict(dup))
+              log('day',str(d),len(rows_for(frame,d)),len(matches),dict(dup))
               for mid,(cat,e) in matches.items():
                   if not mid.isdigit() or mid in seen:continue
                   seen.add(mid)
                   tour=e.get("tournament") or {}
                   name=(tour.get('category') or {}).get('name') or next(((a.get('category') or a).get('name') for a in cats if Client._category_id(a)==cat),'unknown')
                   tier=tier_of(dict(provider_context_json={**e,'_tbt_source_category_name':name,'_tbt_source_category_id':cat}))
-                  c=counts[str(name),tier]
+                  c=counts['original' if d in original else 'other',tier]
                   c['events']+=1
-                  c['cdbId']+=int(mid in ids)
-                  c['winner']+=int(e.get('winnerCode') in (1,2))
-                  c['score']+=int(all((e.get(side+'Score') or {}).get('current') is not None for side in ('home','away')))
-                  samples[str(d),str(name),tier].append(mid)
-          def values(obj,key):
-              if isinstance(obj,dict):
-                  if key in obj:yield obj[key]
-                  for v in obj.values():yield from values(v,key)
-              if isinstance(obj,list):
-                  for v in obj:yield from values(v,key)
-          def basket():
-              global sport
-              sport='basketball'
-              cats=get('basketCats','tournament/categories').get('categories') or []
-              targets={'USA','International','Spain','Germany','Europe'}
-              found={(c.get('category') or c).get('name'):Client._category_id(c) for c in cats}
-              log('basketCategories',len(cats),sorted(targets & found.keys()))
-              for d in [dt.date(today.year-i,3,12) for i in (1,3,5)]:
-                  t=token(d)
-                  board={}
-
-                  for name in ['USA','International','Europe','Spain','Germany']:
-                      if name not in found or found[name] is None:continue
-                      if d.year!=today.year and name!='USA':continue
-                      raw=get('basketSchedule',f'category/{found[name]}/events/{t}')
-                      events=raw.get('events') or raw.get('matches') or []
-                      selected={}
-                      for e in events:
-                          if not e.get('startTimestamp') or dt.datetime.fromtimestamp(e['startTimestamp'],dt.timezone.utc).date()!=d:continue
-                          tr=e.get('tournament') or {}
-                          lg=(tr.get('uniqueTournament') or {}).get('name') or tr.get('name','')
-                          if lg.lower() not in ('nba','euroleague','liga acb','liga endesa','bbl','basketball bundesliga','easycredit bbl'):continue
-                          selected[str(e['id'])]=e
-                      fin=[i for i,e in selected.items() if (e.get('status') or {}).get('type')=='finished']
-                      log('basketNoOddsTest',str(d),name,len(events),len(selected),len(fin),sum(i in board for i in selected),sum(all((selected[i].get(s+'Score') or {}).get('period'+str(p)) is not None for s in ('home','away') for p in range(1,5)) for i in fin))
-                      for i in fin[:1]:
-                          if not i.isdigit():continue
-                          if True:
-                              line=get('basketLineups','match/'+i+'/lineups')
-                              tid=str((selected[i].get('homeTeam') or {}).get('id'))
-                              if tid.isdigit():
-                                  shots=get('shotmap',f'match/{i}/team/{tid}/shotmap')
-                                  log('shots',str(d),sum(1 for v in values(shots,'x') if v is not None))
-                              log('players',str(d),sum(len(p) for p in values(line,'players') if isinstance(p,list)),sum(bool(p) for p in values(line,'statistics')))
+                  sides=[e.get(x+'Team') or {} for x in ('home','away')]
+                  pair=tuple(sorted(str(x.get('id','')) for x in sides))
+                  names=tuple(sorted(norm(x.get('name')) for x in sides))
+                  if mid in ids:c['id']+=1;continue
+                  if len(set(pair))!=2 or not all(pair) or not all(names):c['uncertain']+=1;continue
+                  if any((d+dt.timedelta(days=off),k) in index for off in range(-2,3) for k in (pair,names)):
+                      c['nearPair']+=1;continue
+                  if tier in SKIP or e.get('winnerCode') not in (1,2) or not all((e.get(side+'Score') or {}).get('current') is not None for side in ('home','away')):
+                      c['excluded']+=1;continue
+                  k=(d,pair,str(tour.get('id')))
+                  candidates[k].append((mid,c))
+          import unicodedata,random
+          def norm(s):
+              return tuple(sorted(''.join(x for x in unicodedata.normalize('NFKD',str(s or '').casefold()) if not unicodedata.combining(x) and (x.isalpha() or x.isspace())).split()))
           counts=defaultdict(Counter)
-          samples=defaultdict(list)
           seen=set()
+          ids=set()
+          index=set()
+          candidates=defaultdict(list)
+          original=[dt.date(2021,1,n) for n in (1,14,15)]
           try:
-              basket()
+              f=read(2021)
+              stamps=pd.to_datetime(f.scheduled_at,utc=True,errors='coerce').dt.date
+              days=set(stamps)
+              for day,r in zip(stamps,f.itertuples()):
+                  ids.add(str(r.match_id).split(':')[-1])
+                  ctx=json.loads(r.provider_context_json or '{}') or {}
+                  if ctx.get('id'):ids.add(str(ctx['id']))
+                  index.add((day,tuple(sorted([str(r.player1_id),str(r.player2_id)]))))
+                  index.add((day,tuple(sorted([norm(r.player1_name),norm(r.player2_name)]))))
+              missing=[t.date() for t in pd.date_range('2021-01-01','2021-12-31') if t.date() not in days]
+              log('missing',len(missing))
+              for d in original+[d for d in missing if d not in original]:
+                  if count>=68:break
+                  audit(d,f)
+              log('calendarCalls',count)
+              extra=[]
+              for (day,pair,tid),items in candidates.items():
+                  for mid,c in items:
+                      if len(items)!=1:c['ambiguous']+=1;continue
+                      c['candidate']+=1
+                      if day not in original:extra.append((mid,c))
+              random.Random(20211227).shuffle(extra)
+              for mid,c in extra[:24]:
+                  data=get('stats','event/'+mid+'/statistics')
+                  c['tested']+=1
+                  if not data.get('statistics'):c['empty']+=1;continue
+                  try:
+                      vals=parse_statistics(data,home_is_player1=True)
+                      ok=[all(vals.get(f'p{i}_{field}') is not None for i in (1,2)) for field in FIELDS]
+                      c['pair']+=int(all(ok[:2]))
+                      c['full']+=int(all(ok))
+                  except Exception:c['invalid']+=1
           except StopIteration:pass
           finally:
-              for k,c in counts.items():log('historical',k,dict(c))
+              for k,c in counts.items():log('result',k,dict(c))
               log('calls',count,dict(sizes))
           PY
