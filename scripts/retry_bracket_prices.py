@@ -39,14 +39,17 @@ def add_slovak(rows, offer, now):
         ids = [str(row[side]["id"]) for side in ("player1", "player2")]
         found = []
         for event, order in linked:
-            start = min(b._instant(event["scheduled_at"]), b._instant(row["scheduled_at"]))
-            seen = b._instant(event["captured_at"])
-            if not event.get("winner") or now >= start:
+            event_start = b._instant(event.get("scheduled_at"))
+            row_start = b._instant(row.get("scheduled_at"))
+            seen = b._instant(event.get("captured_at"))
+            updated = b._instant(event.get("source_updated_at"))
+            if (not event.get("winner") or not event_start or not row_start or not seen or not updated
+                    or not updated <= seen <= now < min(event_start, row_start)):
                 continue
             prices = {ids[order[int(slot)]]: odds for slot, odds in event["winner"].items()}
             quote = {"captured_at": now.isoformat(), "prices": prices, "odds_source": SOURCE,
                      "odds_bookmaker": BOOKS[event["book"]], "odds_price_basis": "single_classical_book",
-                     "odds_price_at": seen.isoformat(), "odds_price_latest_at": seen.isoformat()}
+                     "odds_price_at": updated.isoformat(), "odds_price_latest_at": updated.isoformat()}
             # Same gate as the reader, before assigning, counting or saving.
             if b._source_window(quote, now) and prices.get(record["predicted_winner_id"]):
                 found.append(quote)
