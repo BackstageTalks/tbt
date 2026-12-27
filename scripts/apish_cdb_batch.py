@@ -36,7 +36,7 @@ def additions(values, stats):
     return {key: value for key, value in sorted(values.items()) if stats.get(key) is None and key in APPROVED}
 
 
-def pair(pages, rows, *, collection_run=None):
+def pair(pages, rows, *, collection_run=None, observe_copy=None):
     """({match_id: values}, conflicting ids, counts) over every archived page."""
     import apish_cdb_pilot
     from tennis_collect import strict_history
@@ -62,9 +62,15 @@ def pair(pages, rows, *, collection_run=None):
                     counts["rejected_pages"] += 1
                     continue
                 for match in data["matches"]:
+                    def observe(mid, values, raw, match=match, include=include):
+                        if include:
+                            selected.add(mid)
+                        if observe_copy is not None:
+                            observe_copy(mid, match, raw)
+
                     try:
                         strict_history(dict(data, matches=[match]), pid, index[tour], evidence, conflicts, counts,
-                                       observe=(lambda mid, *_: selected.add(mid)) if include else None)
+                                       observe=observe if include or observe_copy is not None else None)
                     except (KeyError, TypeError, ValueError, AttributeError):
                         counts["rejected_matches"] += 1
     finally:
@@ -136,9 +142,23 @@ def archived_pages():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--history", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--extended-dry-run", action="store_true", help="Local verified archive only. Aggregate JSON on stdout.")
+    parser.add_argument("--pages", type=Path)
+    parser.add_argument("--tree", type=Path)
+    parser.add_argument("--tree-sha")
+    parser.add_argument("--manifest-sha256")
     parser.add_argument("--collection-run", default="", help="Limit proposals to one archived run. All copies can veto.")
     args = parser.parse_args()
+    pins = (args.pages, args.tree, args.tree_sha, args.manifest_sha256)
+    if args.extended_dry_run:
+        if not all(pins) or args.out or args.collection_run:
+            parser.error("Extended dry-run requires the full pinned local archive and CDB, with no output batch")
+        from apish_extended_review import review
+        print(json.dumps(review(args.history, *pins), sort_keys=True))
+        return
+    if not args.out or any(pins):
+        parser.error("Legacy batch requires --out and does not accept dry-run inputs")
     if args.collection_run and not re.fullmatch(r"[1-9][0-9]{0,18}", args.collection_run):
         parser.error("Expected a numeric collection run ID")
     if args.out.exists():
