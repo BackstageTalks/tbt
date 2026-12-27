@@ -6,7 +6,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from link_offline_serve_return import OfflineMatch, _candidate_score, _chart_score
+from link_offline_serve_return import OfflineMatch, _candidate_score, _chart_score, _CHART_PAIRS
 from tbt.schemas import MatchRecord
 
 
@@ -97,3 +97,47 @@ def test_incomplete_score_rejected_and_complete_score_confirmed():
     _, evidence, ok = _candidate_score(MCP, replace(CDB, stats=stats), charting_mode="strict")
     assert ok and "exact_set_games" in evidence and "winner" in evidence
     assert not accepted(replace(MCP, round_name=""))
+
+
+def test_reviewed_pair_count():
+    assert {tour: len(pairs) for tour, pairs in _CHART_PAIRS.items()} == {"atp": 59, "wta": 24}
+
+
+@pytest.mark.parametrize("tour,event,label", [
+    (tour, event, label) for tour, pairs in _CHART_PAIRS.items() for event, label in sorted(pairs)
+])
+def test_reviewed_pairs_are_directional_and_tour_scoped(tour, event, label):
+    source = replace(MCP, tournament=event, tour=tour)
+    match = replace(CDB, tournament=label, tour=tour,
+                    stats={**CDB.stats, "p1_set2_games": 3, "p2_set2_games": 6})
+    assert accepted(source, match)
+    assert not accepted(replace(source, tournament=label), replace(match, tournament=event))
+    other = "wta" if tour == "atp" else "atp"
+    if (event, label) not in _CHART_PAIRS[other]:
+        assert not accepted(replace(source, tour=other), replace(match, tour=other))
+    if {event, label} & {"Paris", "London", "Toronto", "Montreal"}:
+        assert not accepted(source, replace(match, stats=CDB.stats))
+        assert not accepted(replace(source, chart_score=()), match)
+        derived = {**CDB.stats, "total_sets": 2, "p1_games_won": 7, "p2_games_won": 12}
+        _, evidence, ok = _candidate_score(source, replace(match, stats=derived), charting_mode="strict")
+        assert "exact_set_games_derived" in evidence and not ok
+
+
+@pytest.mark.parametrize("tour,event,label", [
+    ("atp", "Paris Masters", "Paris Challenger"), ("atp", "Queens Club", "London ITF"),
+    ("atp", "Canada Masters", "Toronto, Canada"), ("wta", "Toronto", "Montreal, Canada"),
+    ("wta", "Adelaide 2", "Adelaide"), ("wta", "Chicago 2", "Chicago"),
+    ("wta", "Yarra Valley", "Melbourne"), ("wta", "WTA Finals", "Fort Worth"),
+    ("wta", "WTA Finals", "Indian Wells Finals"), ("atp", "Tour Finals", "WTA Finals"),
+])
+def test_unlisted_events_stay_in_review(tour, event, label):
+    match = replace(CDB, tournament=label, tour=tour,
+                    stats={**CDB.stats, "p1_set2_games": 3, "p2_set2_games": 6})
+    assert not accepted(replace(MCP, tournament=event, tour=tour), match)
+
+
+def test_same_bare_city_also_requires_direct_set_scores():
+    source = replace(MCP, tournament="Montreal", tour="wta")
+    match = replace(CDB, tournament="Montreal", tour="wta")
+    assert not accepted(source, match)
+    assert accepted(source, replace(match, stats={**CDB.stats, "p1_set2_games": 3, "p2_set2_games": 6}))

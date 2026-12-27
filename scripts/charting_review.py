@@ -47,7 +47,7 @@ def reconcile(old, incoming):
             if field in DETAIL:
                 adds[key] = value
         else:
-            limit = Decimal(1 if count else "0.02" if field in RATES else 0)
+            limit = Decimal(1 if count else "0.02" if field in RATES else "1e-6")
             if diff > limit:
                 conflicts.append(key)
     return ({} if conflicts else adds), differences, held, conflicts
@@ -123,6 +123,10 @@ def compare(sources, index, mode, commit, review):
             totals["conflicts"] += 1
         if not adds:
             continue
+        if mode == "strict" and any(
+            key[3:] in DETAIL and delta > 0 for key, delta in differences.items()
+        ):
+            totals["ready_due_to_rounding"] += 1
         totals["ready"] += 1
         totals["fields"] += len(adds)
         fields.update(adds.keys())

@@ -94,3 +94,25 @@ def test_yearly_pair_selection_keeps_competing_fixtures(tmp_path):
             assert row["incoming_stats"] == {DETAIL: .4}
             assert row["provenance"][0]["absolute_overlap_deltas"] == {"p2_aces": 1}
             assert row["provenance"][0]["commit"] == SHA
+
+
+@pytest.mark.parametrize("stored,incoming,allowed", [
+    (0.80487805, 0.8048780487804879, True),
+    (0.51, 0.50, False),
+    (0.50, 0.500001, True),
+    (0.50, 0.500001001, False),
+])
+def test_detail_rounding_never_replaces_stored_value(stored, incoming, allowed):
+    key = "p1_net_points_win"
+    old = {key: stored}
+    adds, delta, _, conflicts = reconcile(old, {key: incoming, DETAIL: .3})
+    assert adds == ({DETAIL: .3} if allowed else {})
+    assert conflicts == ([] if allowed else [key])
+    assert old == {key: stored}
+    assert delta[key] == pytest.approx(abs(stored - incoming))
+
+
+def test_whole_percentage_breakpoint_difference_blocks():
+    key = "p1_break_point_return_win"
+    adds, _, _, conflicts = reconcile({key: .33}, {key: 1 / 3, DETAIL: .3})
+    assert not adds and conflicts == [key]

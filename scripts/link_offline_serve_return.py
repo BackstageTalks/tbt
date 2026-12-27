@@ -650,6 +650,100 @@ _CHART_EVENTS = {
 }
 
 
+# Directional MCP -> CDB labels. Keep entire labels, including punctuation,
+# to avoid transitive aliases between cities or between tours.
+_CHART_PAIRS = {
+    "atp": {
+        ("Almaty", "Almaty, Kazakhstan"),
+        ("Athens", "Athens, Greece"),
+        ("Australian Open", "Australian Open, Melbourne, Australia"),
+        ("Australian Open", "Australian Open, Men"),
+        ("Barcelona", "Barcelona, Spain"),
+        ("Basel", "Basel, Switzerland"),
+        ("Bastad", "Bastad, Sweden"),
+        ("Beijing", "Beijing, China"),
+        ("Brisbane", "Brisbane, Australia"),
+        ("Brussels", "Brussels, Belgium"),
+        ("Canada Masters", "Montreal"),
+        ("Canada Masters", "Montreal, Canada"),
+        ("Canada Masters", "Toronto"),
+        ("Chengdu", "Chengdu, China"),
+        ("Cincinnati Masters", "Cincinnati"),
+        ("Cincinnati Masters", "Cincinnati, USA"),
+        ("Doha", "Doha, Qatar"),
+        ("Dubai", "Dubai, UAE"),
+        ("Estoril", "Estoril, Portugal"),
+        ("Gijon", "Gijon, Spain"),
+        ("Gstaad", "Gstaad, Switzerland"),
+        ("Halle", "Halle, Germany"),
+        ("Hamburg", "Hamburg, Germany"),
+        ("Hangzhou", "Hangzhou, China"),
+        ("Hong Kong", "Hong Kong, Hong Kong"),
+        ("Indian Wells Masters", "Indian Wells"),
+        ("Indian Wells Masters", "Indian Wells, USA"),
+        ("Kitzbuhel", "Kitzbuhel, Austria"),
+        ("Lyon", "Lyon, France"),
+        ("Madrid Masters", "ATP Madrid Masters"),
+        ("Mallorca", "Mallorca, Spain"),
+        ("Monte Carlo Masters", "Monte Carlo"),
+        ("Monte Carlo Masters", "Monte Carlo, Monaco"),
+        ("Montpellier", "Montpellier, France"),
+        ("Munich", "Munich, Germany"),
+        ("Newport", "Newport, USA"),
+        ("Paris Masters", "Paris"),
+        ("Paris Masters", "Paris, France"),
+        ("Queens Club", "London"),
+        ("Rio de Janeiro", "Rio de Janeiro, Brazil"),
+        ("Rome", "ATP Rome Masters"),
+        ("Rome Masters", "ATP Rome Masters"),
+        ("Rome Masters", "ATP Rome Masters, Italy"),
+        ("Rome Masters", "Rome, Italy"),
+        ("Rotterdam", "Rotterdam, Netherlands"),
+        ("Shanghai Masters", "Shanghai"),
+        ("Shanghai Masters", "Shanghai, China"),
+        ("Sydney", "ATP Sydney"),
+        ("Tel Aviv", "Tel Aviv, Israel"),
+        ("Tokyo", "Tokyo, Japan"),
+        ("Tour Finals", "ATP Finals"),
+        ("Tour Finals", "Tour Finals Turin, Italy"),
+        ("US Open", "US Open, Men"),
+        ("US Open", "US Open, New York, USA"),
+        ("Vienna", "Vienna, Austria"),
+        ("Washington", "Washington, USA"),
+        ("Winston Salem", "Winston Salem, USA"),
+        ("Winston-Salem", "Winston Salem, USA"),
+        ("s Hertogenbosch", "S-Hertogenbosch, Netherlands"),
+    },
+    "wta": {
+        ("Athens", "Athens, Greece"),
+        ("Australian Open", "Australian Open, Melbourne, Australia"),
+        ("Australian Open", "Australian Open, Women"),
+        ("Beijing", "Beijing, China"),
+        ("Charleston", "Charleston, USA"),
+        ("Doha", "Doha, Qatar"),
+        ("Guadalajara", "Guadalajara, Mexico"),
+        ("Guangzhou", "Guangzhou, China"),
+        ("Hobart", "Hobart, Australia"),
+        ("Hong Kong", "Hong Kong, Hong Kong"),
+        ("Indian Wells", "Indian Wells, USA"),
+        ("Montreal", "Montreal, Canada"),
+        ("Ningbo", "Ningbo, China"),
+        ("Olympics", "Olympic Tournament Paris, France, Women"),
+        ("Osaka", "Osaka, Japan"),
+        ("Rome", "WTA 1000 Rome"),
+        ("Rome", "WTA 1000 Rome, Italy"),
+        ("Strasbourg", "Strasbourg, France"),
+        ("Tokyo", "Tokyo, Japan"),
+        ("Toronto", "Toronto, Canada"),
+        ("US Open", "US Open, New York, USA"),
+        ("US Open", "US Open, Women"),
+        ("Washington", "Washington, USA"),
+        ("Wuhan", "Wuhan, China"),
+    },
+}
+_CHART_BARE_CITIES = {"paris", "london", "toronto", "montreal"}
+
+
 def _chart_event(value, tour):
     label = _norm_text(value)
     by_tour = {
@@ -1154,7 +1248,9 @@ def _candidate_score(source: OfflineMatch, match,
     strict = aliases and charting_mode == "strict"
     if aliases:
         a, b = (_chart_event(v, source.tour) for v in (source.tournament, match.tournament))
-        ts, te = (2, "tournament_exact") if a and a == b else (0, "tournament_mismatch")
+        labels = (source.tournament, match.tournament)
+        listed = labels in _CHART_PAIRS.get(source.tour, ())
+        ts, te = (2, "tournament_exact") if listed or (a and a == b) else (0, "tournament_mismatch")
     else:
         ts, te = _tournament_score(source.tournament, match.tournament)
     score += ts
@@ -1220,6 +1316,10 @@ def _candidate_score(source: OfflineMatch, match,
         if not tier and reason not in ("cdb_result_or_partial_score_only", "service_games_total_unconfirmed"):
             return score, evidence + [reason], False
         evidence.append(reason if tier else "score_partial_or_missing")
+
+    if strict and any(_norm_text(label) in _CHART_BARE_CITIES for label in labels):
+        if "exact_set_games" not in evidence:
+            return score, evidence + ["bare_city_requires_exact_set_games"], False
 
     # Source-specific gates. Match Charting identity is already constrained by
     # exact normalized player pair + tour and a narrow date window. Requiring an
