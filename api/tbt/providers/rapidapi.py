@@ -493,8 +493,10 @@ class RapidTennisClient:
             self._record_usage_cache(path, payload)
         return payload, received
 
-    def _schedule_json(self, path):
+    def _schedule_json(self, path, *, with_receipt=False):
         if getattr(self, "_verified_raw_cache", None) is None:
+            if with_receipt:
+                return self._get(path, with_receipt=True)
             return self._get(path), None  # Old behavior and callers remain unchanged.
         return self._verified_json(path, kind="schedule_v2")
 
@@ -912,6 +914,7 @@ class RapidTennisClient:
         """
         targets = {str(value) for value in (target_event_ids or set()) if str(value)}
         found: list[dict[str, Any]] = []
+        observed_at: list[float | None] = []
         found_ids: set[str] = set()
         category_limit = max(0, min(12, int(max_category_requests)))
         category_calls = 0
@@ -922,16 +925,19 @@ class RapidTennisClient:
             if category_calls >= category_limit:
                 break
             category_calls += 1
-            for event in self.category_events(category_id, day):
+            category_rows = self.category_events(category_id, day, status_receipt=True)
+            received = getattr(self, "_status_category_received", {}).get((day.isoformat(), int(category_id)))
+            for event in category_rows:
                 if not isinstance(event, dict):
                     continue
                 found.append(event)
+                observed_at.append(received)
                 event_id = first_present(event, "id", "eventId", "event_id")
                 if event_id not in (None, ""):
                     found_ids.add(str(event_id))
             if targets and targets.issubset(found_ids):
                 break
-        return {"events": found}
+        return {"events": found, "_clv_category_observed_at": observed_at}
 
     def tournament_cup_trees(self, tournament_id: str, season_id: str) -> Any:
         return self._get(
@@ -1496,6 +1502,7 @@ class RapidTennisClient:
         self,
         category_id: int,
         day: date,
+        *, status_receipt: bool = False,
     ) -> list[dict[str, Any]]:
         cache_key = (day.isoformat(), int(category_id))
         token = self._day_token(day)
@@ -1505,14 +1512,22 @@ class RapidTennisClient:
             self._record_usage_cache(path, cached)
             return cached
 
-        payload, received = self._schedule_json(path)
+        payload, received = (self._schedule_json(path, with_receipt=True) if status_receipt
+                             else self._schedule_json(path))
+        category_observed_at = received
         rows = self._response_rows(payload, "events")
         self._remember_prematch_authority(rows, received)
 
-        if rows or received is None:
+        if rows or received is None or getattr(self, "_verified_raw_cache", None) is None:
             self._event_cache[cache_key] = rows
         if rows and received is not None:
             self._schedule_cache_received[cache_key] = received
+        if not hasattr(self, "_status_category_received"):
+            self._status_category_received = {}
+        if category_observed_at is not None:
+            self._status_category_received[cache_key] = category_observed_at
+        else:
+            self._status_category_received.pop(cache_key, None)
         return rows
 
     @classmethod
