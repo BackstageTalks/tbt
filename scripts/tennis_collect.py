@@ -11,6 +11,8 @@ import os
 import re
 import time
 from collections import Counter, defaultdict
+from copy import deepcopy
+from apish_free_proof import Stop, ProofError, ReceiptError, FreeMetered, account_proof, utc_reset
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -23,10 +25,6 @@ SLOTS = ("main", "B", "BT", "D", "K", "L", "M")
 DAILY, MONTHLY, CHUNK = 30, 960, 10  # 1 000/month per account, spread over the month
 ABSTRACT = "https://api.api.sh/tennisabstract/v1/"
 REFUSED = (401, 402, 403, 429)
-
-
-class Stop(Exception):
-    """Account refused or exhausted: no further calls on it."""
 
 
 def secret(slot):
@@ -110,6 +108,10 @@ class Account:
             sent += 1
             try:
                 data, status = self.get(self.slot, path, params)
+            except ReceiptError:
+                self.stop = "credit_receipt"
+                self.c["unknown_outcome"] += 1
+                continue  # preserve unknown request reservation; never resend
             except Stop as exc:
                 self.stop = str(exc)
                 del self.seen[rid]  # refused, nothing was delivered
@@ -152,7 +154,7 @@ class Account:
 
     def report(self):
         c = self.c
-        bad = self.stop in ("HTTP_401", "HTTP_403", "network", "provider_errors")
+        bad = self.stop in ("HTTP_401", "HTTP_403", "network", "provider_errors", "credit_receipt")
         quota = self.stop == "HTTP_429" or (not self.cap and not bad)
         return dict(c, outcome="refused" if self.stop == "HTTP_402" else "cooldown" if self.stop == "payment_cooldown" else "failure" if bad else "data" if c["usable"] else "unavailable" if self.down else "quota" if quota else "no_new_data",
                     stop=self.stop, calls=c["calls"], usable=c["usable"], candidates=c["candidates"],
@@ -230,7 +232,41 @@ def strict_history(payload, pid, index, evidence, conflicts, counts, *, observe=
 
 
 
-def ash_history(acc, rows, tour):
+def selection_candidates(planner, more, open_request, tour, target_year=None):
+    return [(pid, name, offset) for pid, original in planner.names.items()
+            for name, offset in [more.get(pid, (original, 0))]
+            if open_request(f"history/{tour}/{pid}/{offset}")
+            and (not target_year or not offset or
+                 (planner.cursors.get(pid, {}).get("offset") == offset and
+                  (planner.cursors[pid].get("through") or "") >= f"{target_year}-01-01"))]
+
+
+def scoped_planner(rows, full_planner, cursors, year):
+    from apish_priority import Planner
+    scoped = Planner([r for r in rows if r["day"].year == year], deepcopy(cursors))
+    scoped.names = {pid: full_planner.names[pid] for pid in scoped.names}
+    return scoped
+
+
+def scope_summary(state, rows, manual, year, cap):
+    """Same first-chunk planner as collection; no mutation or provider call."""
+    from apish_priority import Planner
+    slot = MANUAL[manual]
+    tour = "atp" if slot == "main" else "wta"
+    subset = [r for r in rows if r["tour"] == tour]
+    cursors = state.data.get("ash_page_yield", {}).get(slot, {})
+    more = state.data.get("ash_next", {}).get(slot, {})
+    seen = state.data.get("seen", {}).get(manual, {})
+    scoped = scoped_planner(subset, Planner(subset, deepcopy(cursors)), cursors, year)
+    open_pages = selection_candidates(scoped, more, lambda rid: rid not in seen, tour, year)
+    initial = scoped.pick(open_pages, min(CHUNK, cap))
+    return {"target_year": year, "target_tour": tour,
+            "eligible_matches": len(scoped.stats), "eligible_players": len(scoped.names),
+            "open_page_candidates": len(open_pages),
+            "initial_planned_requests": len(initial), "local_cap": cap if initial else 0}
+
+
+def ash_history(acc, rows, tour, target_year=None):
     """Re-rank open main-tour pages after each reserved chunk."""
     from apish_priority import Planner
     rows = [r for r in rows if r["tour"] == tour]
@@ -242,6 +278,7 @@ def ash_history(acc, rows, tour):
 
     cursors = acc.state.data.setdefault("ash_page_yield", {}).setdefault(acc.slot, {})
     planner = Planner(rows, cursors)
+    selector = scoped_planner(rows, planner, cursors, target_year) if target_year else planner
 
     def request(pid, name, offset):
         params = {"player": name, "tour": tour, "limit": 500, **({"offset": offset} if offset else {}),
@@ -260,11 +297,15 @@ def ash_history(acc, rows, tour):
             def record(mid, values, raw):
                 matched.add(mid)
                 planner.record(mid, values, raw)
+                if selector is not planner:
+                    selector.record(mid, values, raw)
 
             strict_history(data, pid, index, evidence, conflicts, acc.c, observe=record)
             kind = "continuation" if offset else "first"
             acc.c[kind + "_pages"] += 1
             acc.c[kind + "_target_matches"] += planner.observe(pid, data, matched)
+            if selector is not planner:
+                acc.c[kind + "_2026_target_matches"] += selector.observe(pid, data, matched)
             acc.c["usable"] = len(evidence) - len(conflicts)
             acc.c["candidates"] = sum(n for mid, (_,n) in evidence.items() if mid not in conflicts)
             acc.c["conflicts"] = len(conflicts)
@@ -274,15 +315,15 @@ def ash_history(acc, rows, tour):
         return f"history/{tour}/{pid}/{offset}", "matches", params, handle
 
     while acc.room:
-        candidates = []
-        for pid, name in planner.names.items():
-            name, offset = more.get(pid, (name, 0))
-            if acc.open(f"history/{tour}/{pid}/{offset}"):
-                candidates.append((pid, name, offset))
-        chosen = planner.pick(candidates, min(CHUNK, acc.room))
+        candidates = selection_candidates(selector, more, acc.open, tour, target_year)
+        chosen = selector.pick(candidates, min(CHUNK, acc.room))
         if not chosen or not acc.send([request(*q) for q in chosen]):
             break
     planner.report(acc.c)
+    if selector is not planner:
+        scoped_counts = {}
+        selector.report(scoped_counts)
+        acc.c.update({"target_2026_" + k: v for k, v in scoped_counts.items()})
 
 
 def ash_profiles(acc, rows, have):
@@ -312,9 +353,9 @@ def ash_weekly(acc, today, path, extra, tours=("atp", "wta")):
     acc.send([(f"{path}/{tour}/{week}", path, {**extra, "tour": tour}, handle) for tour in tours])
 
 
-def ash(acc, rows, today, have):
+def ash(acc, rows, today, have, target_year=None):
     if acc.slot in ("main", "B"):
-        ash_history(acc, rows, "atp" if acc.slot == "main" else "wta")
+        ash_history(acc, rows, "atp" if acc.slot == "main" else "wta", target_year)
     elif acc.slot == "BT":
         ash_weekly(acc, today, "elo", {"limit": 1000})
     elif acc.slot == "D":
@@ -330,6 +371,15 @@ def ash(acc, rows, today, have):
 MANUAL = {f"ash:{s}": s for s in SLOTS if s not in ("K", "L")}
 
 
+def payment_cooldown(state, name, today):
+    day = today.isoformat()
+    refused = [d for d, entry in state.data.get("days", {}).items()
+               if d < day and entry.get("report", {}).get(name, {}).get("stop") == "HTTP_402"]
+    refused += [d for d, entries in state.data.get("manual", {}).items()
+                if d < day and entries.get(name, {}).get("report", {}).get("stop") == "HTTP_402"]
+    return bool(refused and (today - dt.date.fromisoformat(max(refused))).days < 7)
+
+
 def manual_room(state, name, day):
     # A manual run can use the unused part of a completed nightly allocation.
     nightly = state.data.get("days", {}).get(day, {})
@@ -342,9 +392,12 @@ def manual_room(state, name, day):
 
 
 def run(state, rows, chosen=SLOTS, get=http_get, clock=lambda: dt.datetime.now(TZ), run_id="local", pause=1.1,
-        have=(), manual=None, max_requests=None):
+        have=(), manual=None, max_requests=None, target_year=None, free_only_confirmed=False,
+        proof=account_proof, transport=ash_get):
     if max_requests is not None and (manual is None or not 1 <= max_requests <= DAILY):
         raise ValueError(f"max_requests requires a manual account and a value from 1 to {DAILY}")
+    if target_year is not None and (target_year != 2026 or manual not in ("ash:main", "ash:B") or not free_only_confirmed):
+        raise ValueError("2026 target requires history account and free-only confirmation")
     start = clock()
     today = start.astimezone(TZ).date()
     day, plan = today.isoformat(), list(chosen)
@@ -354,6 +407,18 @@ def run(state, rows, chosen=SLOTS, get=http_get, clock=lambda: dt.datetime.now(T
         caps = {manual: min(manual_room(state, manual, day), max_requests or DAILY)}
         if not caps[manual]:
             return {"status": "already_claimed_or_blocked", "account": manual, "calls": 0}
+        if target_year:
+            if payment_cooldown(state, manual, today):
+                return {"status": "payment_cooldown", "calls": 0}
+            summary = scope_summary(state, rows, manual, target_year, caps[manual])
+            caps[manual] = summary["local_cap"]
+            if not caps[manual]:
+                return {"status": "no_target_work", "calls": 0, **summary}
+            # Verify provider free-only balance/caps before any state mutation.
+            available = proof(os.environ[secret(plan[0])].strip(), start)
+            if available["free_room"] < caps[manual]:
+                raise ProofError("insufficient_verified_free_room")
+            get = FreeMetered(available["free_credits"], utc_reset(start.astimezone(dt.timezone.utc)), transport, clock)
         # Separate from the nightly day claim so the other accounts stay eligible.
         ledger = state.data.setdefault("manual", {})
         entry = {"run": str(run_id), "reserved": caps[manual], "used": None}
@@ -370,17 +435,11 @@ def run(state, rows, chosen=SLOTS, get=http_get, clock=lambda: dt.datetime.now(T
     for slot in plan:
         acc = Account(state, slot, caps[f"ash:{slot}"], get, clock, f"{day}-{run_id}", pause)
         # Do not repeat yesterday's payment refusal on each daily schedule.
-        refused = max((key for key, entry in state.data.get("days", {}).items()
-                       if key < day and entry.get("report", {}).get(acc.name, {}).get("stop") == "HTTP_402"),
-                      default=None)
         try:
-            manual_refusals = [d for d, entries in state.data.get("manual", {}).items()
-                               if d < day and entries.get(acc.name, {}).get("report", {}).get("stop") == "HTTP_402"]
-            refused = max(manual_refusals + ([refused] if refused else []), default=None)
-            if refused and (today - dt.date.fromisoformat(refused)).days < 7:
+            if payment_cooldown(state, acc.name, today):
                 acc.stop = "payment_cooldown"
             else:
-                ash(acc, rows, today, have)
+                ash(acc, rows, today, have, target_year)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             acc.stop = "provider_errors"
             acc.c["error_" + type(exc).__name__] += 1
@@ -403,9 +462,20 @@ def main():
     p.add_argument("--history", type=Path)
     p.add_argument("--ash-accounts", default=",".join(SLOTS))
     p.add_argument("--check", action="store_true", help="verify everything, no provider call and no state write")
+    p.add_argument("--target-year", type=int, choices=[2026])
+    p.add_argument("--quota-proof", action="store_true", help="free account GET only; no ledger writes")
+    p.add_argument("--free-only-confirmed", action="store_true", help="owner confirms no paid pool, auto-topup, or concurrent spending")
     a = p.parse_args()
     if a.max_requests is not None and (not a.manual or not 1 <= a.max_requests <= DAILY):
         p.error(f"--max-requests requires --manual and an integer from 1 to {DAILY}")
+    if a.target_year and a.manual not in ("ash:main", "ash:B"):
+        p.error("--target-year requires a manual history account")
+    if a.quota_proof and (not a.target_year or a.check or a.free_only_confirmed):
+        p.error("--quota-proof requires targeted mode only")
+    if a.free_only_confirmed and (not a.target_year or a.check):
+        p.error("--free-only-confirmed requires targeted collection")
+    if a.target_year and not (a.check or a.quota_proof or a.free_only_confirmed):
+        p.error("targeted collection requires --free-only-confirmed")
     now = dt.datetime.now(TZ)
     chosen = accounts(a.ash_accounts)
     if a.manual:
@@ -421,6 +491,13 @@ def main():
     if not rows:
         raise SystemExit("no CDB rows")
     state = State("nightly")
+    if a.quota_proof:
+        try:
+            report = account_proof(os.environ[names[0]].strip(), now)
+        except ProofError as exc:
+            raise SystemExit("free account proof: " + str(exc)) from None
+        print(json.dumps({"quota_proof": "ok", "metered_calls": 0, "account_calls": 1, **report}))
+        return
     if a.check:
         today = now.date()
         info = {}
@@ -428,6 +505,10 @@ def main():
             remaining = manual_room(state, a.manual, today.isoformat())
             info = {"manual": a.manual, "remaining": remaining,
                     "max_requests": min(remaining, a.max_requests or DAILY)}
+            if a.target_year:
+                blocked = payment_cooldown(state, a.manual, today)
+                info.update(scope_summary(state, rows, a.manual, a.target_year, 0 if blocked else info["max_requests"]))
+                info["payment_cooldown"] = blocked
         print(json.dumps({**info, "check": "ok", "cdb_rows": len(rows), "accounts": len(names), "provider_calls": 0,
                           "claimed_today": today.isoformat() in state.data.get("days", {})}, indent=1))
         return
@@ -435,7 +516,12 @@ def main():
     if "D" in chosen:
         from apish_player_profiles import archived
         have = archived()
-    result = run(state, rows, chosen, have=have, manual=a.manual, max_requests=a.max_requests, run_id=os.environ.get("GITHUB_RUN_ID", "local"))
+    try:
+        result = run(state, rows, chosen, have=have, manual=a.manual, max_requests=a.max_requests,
+                     target_year=a.target_year, free_only_confirmed=a.free_only_confirmed,
+                     run_id=os.environ.get("GITHUB_RUN_ID", "local"))
+    except ProofError as exc:
+        raise SystemExit("free account proof: " + str(exc)) from None
     print(json.dumps(result, indent=1, sort_keys=True), flush=True)
     if result["status"] == "failed":
         raise SystemExit("nightly collection: " + result["status"])

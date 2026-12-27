@@ -77,13 +77,22 @@ def pair(pages, rows, *, collection_run=None):
     return evidence, conflicts, counts
 
 
-def build(pages, history, since=2015, *, collection_run=None):
+def build(pages, history, since=2015, *, collection_run=None, target_year=None):
     import pyarrow.parquet as pq
     from apish_cdb_pilot import load, stats_of
-    evidence, conflicts, counts = pair(pages, load(history, since), collection_run=collection_run)
+    if target_year is not None and (target_year != 2026 or since != 2015):
+        raise ValueError("Targeted build must pair full identity population before 2026 filter")
+    identity_rows = load(history, since)
+    evidence, conflicts, counts = pair(pages, identity_rows, collection_run=collection_run)
+    if target_year:
+        relevant = {r["id"] for r in identity_rows if r["day"].year == target_year}
+        evidence = {mid: record for mid, record in evidence.items() if mid in relevant}
+        conflicts.intersection_update(relevant)
     staged, digests, report = [], {}, Counter(matched=len(evidence), conflicts=len(conflicts), rejected_pages=counts["rejected_pages"],
                                      rejected_matches=counts["rejected_matches"])
     for path in sorted(history.glob("history-*.parquet")):
+        if target_year and path.stem != f"history-{target_year}":
+            continue
         before = len(staged)
         for part in pq.ParquetFile(path).iter_batches(batch_size=5000, columns=["match_id", "stats_json"]):
             for row in part.to_pylist():
@@ -138,12 +147,14 @@ def main():
     parser.add_argument("--history", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--collection-run", default="", help="Limit proposals to one archived run. All copies can veto.")
+    parser.add_argument("--target-year", type=int, choices=[2026],
+                        help="Offline only: pair all archived identities, stage just 2026")
     args = parser.parse_args()
     if args.collection_run and not re.fullmatch(r"[1-9][0-9]{0,18}", args.collection_run):
         parser.error("Expected a numeric collection run ID")
     if args.out.exists():
         raise ValueError("Refusing to reuse a batch path")
-    batch, report = build(archived_pages(), args.history, collection_run=args.collection_run)
+    batch, report = build(archived_pages(), args.history, collection_run=args.collection_run, target_year=args.target_year)
     if batch["rows"]:
         args.out.write_text(json.dumps(batch, sort_keys=True), encoding="utf-8")
         preflight(args.out, digest(args.out), args.history)
