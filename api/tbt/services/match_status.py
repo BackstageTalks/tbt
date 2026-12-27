@@ -1736,7 +1736,8 @@ def scan_match_statuses(
     """
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     # Stop before the Azure HTTP gateway deadline; defer, never discard, unfinished rows.
-    deadline = (time.monotonic() + max(0.0, max_wall_seconds)
+    scan_started = time.monotonic()
+    deadline = (scan_started + max(0.0, max_wall_seconds)
                 if max_wall_seconds is not None else None)
     time_budget_exhausted = False
     public_contract_present = any(key in feed for key in (_PUBLIC_MATCH_WINNER_KEYS + _PUBLIC_PROJECTION_KEYS))
@@ -1818,6 +1819,10 @@ def scan_match_statuses(
                     point_events[key] = candidate
         return candidates
 
+    def receipt(row, event):
+        response_at = now + timedelta(seconds=time.monotonic() - scan_started)
+        update_actual_start_receipt(actual_start_receipts, row, event, now, response_at=response_at)
+
     def observe(eid: str, row: dict[str, Any], event: dict[str, Any]) -> None:
         nonlocal schedule_verified_this_run
         if bracket_events is not None and _provider_event_id(event) == eid:
@@ -1826,7 +1831,7 @@ def scan_match_statuses(
         if observed is not None:
             schedule_updates[eid] = observed
             schedule_verified_this_run += 1
-        update_actual_start_receipt(actual_start_receipts, row, event, now)
+        receipt(row, event)
         started = start_observation(row, event, now)
         if started is not None:
             start_observations[eid] = started
@@ -1943,7 +1948,7 @@ def scan_match_statuses(
                 live_row = rows.get(live_eid)
                 if live_row is None or live_eid in statuses:
                     continue
-                update_actual_start_receipt(actual_start_receipts, live_row, live_event, now)
+                receipt(live_row, live_event)
                 started = start_observation(live_row, live_event, now)
                 if started is not None:
                     start_observations[live_eid] = started

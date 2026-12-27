@@ -12,6 +12,13 @@ EVENT['startTimestamp']=int(datetime(2026,12,25,10,tzinfo=timezone.utc).timestam
 class Receipts(unittest.TestCase):
  def setUp(self):self.r={};self.row=copy.deepcopy(ROW);self.event=copy.deepcopy(EVENT)
  def apply(self):update(self.r,self.row,self.event,NOW)
+ def test_kickoff_during_request(self):
+  self.event['actual_started_at']=(NOW+timedelta(seconds=1)).isoformat()
+  response=NOW+timedelta(seconds=2)
+  update(self.r,self.row,self.event,NOW,response_at=response)
+  self.assertEqual(self.r,{})
+  update(self.r,self.row,self.event,response)
+  self.assertEqual(self.r['123']['status'],'verified_explicit')
  def test_valid(self):self.apply();self.assertEqual(self.r['123']['status'],'verified_explicit');self.assertEqual(self.r,clean_map(self.r,NOW))
  def test_omission(self):self.apply();prior=copy.deepcopy(self.r); del self.event['actual_started_at'];self.event['status']={'type':'finished'};self.apply();self.assertEqual(prior,self.r)
  def test_conflict_alias(self):self.event['actualStartTimestamp']=int(datetime(2026,12,25,10,2,tzinfo=timezone.utc).timestamp());self.apply();self.assertEqual(self.r['123']['status'],'conflict')

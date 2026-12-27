@@ -960,12 +960,13 @@ def prefetch_projection_market_board(
     }
 
 
-_DFS_BOOKS = ("prizepicks", "underdog", "sleeper", "betr", "dabble", "parlayplay", "pick6")
+_DFS_BOOKS = ("prizepicks", "underdog", "sleeper", "dabble", "parlayplay", "pick6")
 
 
 def _is_dfs_book(name: Any) -> bool:
     text = str(name or "").lower().replace(" ", "")
-    return any(tag in text for tag in _DFS_BOOKS)
+    # Match the web DFS gate. Betr and BetRivers are different providers.
+    return bool(re.search(r"betr(?![a-z])", str(name or "").lower())) or any(tag in text for tag in _DFS_BOOKS)
 
 
 def enrich_projection_odds(provider: Any, ace_picks: list[dict[str, Any]], sg_picks: list[dict[str, Any]], *, max_events: int = 40, provider_id: int = 1, prefetched_payloads: dict[str, Any] | None = None, alternate_market_payloads: dict[str, dict[str, dict]] | None = None, prefetched_at: dict | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
@@ -1137,4 +1138,3 @@ def enrich_projection_odds(provider: Any, ace_picks: list[dict[str, Any]], sg_pi
         "match_total_market_debug": market_debug,
         "policy": "exact_provider_market_only_no_confidence_as_odds",
     }
-

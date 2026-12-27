@@ -188,7 +188,7 @@ def _mark_loss(receipts, now):
     receipts[OVERFLOW] = {"status": "incomplete",
                           "observed_at": max(now, previous or now).isoformat()}
 
-def update(receipts, row, event, now):
+def update(receipts, row, event, now, *, response_at=None):
     eid = _id(row.get("event_id") or row.get("id") or row.get("match_id"))
     if not eid or eid == OVERFLOW:
         return
@@ -231,6 +231,10 @@ def update(receipts, row, event, now):
         quarantine()
         return
     if prior or not state or not identity or _complete(ef) != identity:
+        return
+    # The snapshot is frozen at scan start. A kickoff during I/O can be
+    # confirmed on the next poll without poisoning the event for a week.
+    if response_at is not None and now < actual <= response_at:
         return
     candidate = sanitize(eid, {**identity, "actual_started_at": actual.isoformat(),
                          "observed_at": now.isoformat(), "status": "verified_explicit",
