@@ -178,3 +178,98 @@ def test_check_cli_no_provider_or_ledger_write(monkeypatch,capsys):
     o=json.loads(capsys.readouterr().out)
     assert o["provider_calls"]==0 and o["local_cap"]==2 and o["eligible_matches"]==1
     assert not files and not state.data
+
+
+@pytest.mark.parametrize("status,stop,outcome,failed", [
+    (401, "HTTP_401", "failure", True),
+    (402, "HTTP_402", "refused", False),
+    (403, "HTTP_403", "failure", True),
+    (429, "HTTP_429", "quota", False),
+    (200, "credit_receipt", "failure", True),  # second response has no metering headers
+])
+def test_target_refusal_from_script_entry_preserves_chunk_and_ledger(
+        status, stop, outcome, failed, monkeypatch, capsys):
+    """Run the actual script as __main__, not the already imported module."""
+    import gzip, json, runpy, sys
+    import apish_cdb_pilot
+    import apish_free_proof
+    import tennis_state
+    from tbt.providers import quota_sample
+
+    rows = [eligible(f"m{i}", winner=f"{i}a",
+                     p1=(f"{i}a", f"First Player{chr(97+i)}"),
+                     p2=(f"{i}b", f"Second Player{chr(97+i)}"))
+            for i in range(3)]
+    for row in rows:
+        row["day"] = dt.date(2026, 11, 1)
+    state, files = fake_state("nightly")
+    calls = []
+    monkeypatch.setattr(tennis_state, "State", lambda *_: state)
+    monkeypatch.setattr(apish_cdb_pilot, "load", lambda *a, **k: rows)
+    monkeypatch.setattr(apish_free_proof, "account_proof",
+                        lambda *a: {"free_room": 3, "free_credits": 3})
+    monkeypatch.setattr(quota_sample, "observe", lambda *a, **k: None)
+    monkeypatch.setattr(tc.time, "sleep", lambda *_: None)
+    fixed = dt.datetime(2026, 12, 19, 2, 30, tzinfo=tc.TZ)
+
+    class FrozenDateTime(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed.astimezone(tz) if tz is not None else fixed.replace(tzinfo=None)
+
+    monkeypatch.setattr(dt, "datetime", FrozenDateTime)
+    monkeypatch.setattr("socket.socket.connect", lambda *a, **k: pytest.fail("network"))
+    monkeypatch.setenv("ASH", "synthetic")
+    monkeypatch.setenv("GITHUB_RUN_ID", "synthetic-cli")
+
+    def get(url, *, params, **kwargs):
+        assert url == tc.ABSTRACT + "matches"
+        calls.append(params["player"])
+        if len(calls) == 1:
+            return httpx.Response(200, json={
+                "credits_used": 1, "matches": [], "player": {"name": params["player"]}},
+                headers={"x-credits-used": "1", "x-credits-remaining": "2"})
+        assert len(calls) == 2  # no third request after the refusal / unknown receipt
+        return httpx.Response(status, json={"credits_used": 1})
+
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setattr(sys, "argv", ["tennis_collect.py", "--manual", "ash:main",
+                        "--target-year", "2026", "--max-requests", "3", "--free-only-confirmed"])
+    if failed:
+        with pytest.raises(SystemExit, match="nightly collection: failed"):
+            runpy.run_path(tc.__file__, run_name="__main__")
+    else:
+        runpy.run_path(tc.__file__, run_name="__main__")
+    result = json.loads(capsys.readouterr().out)
+    report = result["accounts"]["ash:main"]
+    assert result["status"] == ("failed" if failed else "ok")
+    assert report["stop"] == stop and report["outcome"] == outcome and report["calls"] == 2
+    assert len(calls) == 2
+
+    # Read back durable storage, not merely the mutated in-memory state.
+    restored, _ = fake_state("nightly", files)
+    day, accounts = next(iter(restored.data["manual"].items()))
+    entry = accounts["ash:main"]
+    assert entry["reserved"] == 3 and entry["used"] == 2 and entry["report"] == report
+    assert entry["finished"]
+    archive = [json.loads(gzip.decompress(raw)) for path, raw in files.items() if "/pages/" in path]
+    assert len(archive) == 1 and len(archive[0]["responses"]) == 1
+    rid, page = next(iter(archive[0]["responses"].items()))
+    assert page["player"]["name"] == calls[0]
+    seen = restored.data["seen"]["ash:main"]
+    assert seen[rid] == day
+    if stop == "credit_receipt":
+        assert report["unknown_outcome"] == 1
+        assert list(seen.values()).count("?") == 1 and len(seen) == 2
+    else:
+        assert seen == {rid: day}
+
+    if status == 402:
+        tomorrow = dt.datetime.fromisoformat(day).replace(tzinfo=tc.TZ) + dt.timedelta(days=1, hours=12)
+        before = copy.deepcopy(restored.data)
+        out = tc.run(restored, rows, [], clock=lambda: tomorrow, manual="ash:main", max_requests=3,
+                     target_year=2026, free_only_confirmed=True,
+                     proof=lambda *a: pytest.fail("cooldown must precede proof"),
+                     transport=lambda *a: pytest.fail("cooldown must prevent data call"), pause=0)
+        assert out == {"status": "payment_cooldown", "calls": 0}
+        assert restored.data == before

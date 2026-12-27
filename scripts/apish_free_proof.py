@@ -6,6 +6,10 @@ import httpx
 ACCOUNT_URL = "https://api.api.sh/v1/account"
 
 
+class Stop(Exception):
+    """Account refused or exhausted: no further calls on it."""
+
+
 class ProofError(RuntimeError):
     pass
 
@@ -87,7 +91,6 @@ class FreeMetered:
             raise ReceiptError("unknown_transport") from None
         status = response.status_code
         if status in (401, 402, 403, 429):
-            from tennis_collect import Stop
             raise Stop(f"HTTP_{status}")
         if status not in (200, 404):
             raise ReceiptError("unknown_credit_receipt")

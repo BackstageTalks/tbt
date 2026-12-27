@@ -12,7 +12,7 @@ import re
 import time
 from collections import Counter, defaultdict
 from copy import deepcopy
-from apish_free_proof import ProofError, ReceiptError, FreeMetered, account_proof, utc_reset
+from apish_free_proof import Stop, ProofError, ReceiptError, FreeMetered, account_proof, utc_reset
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -25,10 +25,6 @@ SLOTS = ("main", "B", "BT", "D", "K", "L", "M")
 DAILY, MONTHLY, CHUNK = 30, 960, 10  # 1 000/month per account, spread over the month
 ABSTRACT = "https://api.api.sh/tennisabstract/v1/"
 REFUSED = (401, 402, 403, 429)
-
-
-class Stop(Exception):
-    """Account refused or exhausted: no further calls on it."""
 
 
 def secret(slot):
