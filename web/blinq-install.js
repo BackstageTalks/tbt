@@ -8,6 +8,11 @@
     document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/manifest-android.webmanifest');
   }
 
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/blinq-sw.js', {scope: '/', updateViaCache: 'none'})
+      .catch(() => console.warn('BlinQ offline screen unavailable'));
+  }
+
   const buttons = [...document.querySelectorAll('[data-blinq-install]')];
   if (!buttons.length) return;
 
@@ -22,11 +27,53 @@
   const locale = new URLSearchParams(location.search).get('lang')?.toLowerCase();
   const installedMode = window.matchMedia('(display-mode: standalone)');
   const isStandalone = () => installedMode.matches || navigator.standalone === true;
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const safari = /Version\/.*Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
+  const hints = [];
+  if (ios && safari && !isStandalone()) {
+    const translations = {
+      sk: ['Zdieľať → Pridať na plochu', 'Zavrieť'],
+      cz: ['Sdílet → Přidat na plochu', 'Zavřít'],
+      en: ['Share → Add to Home Screen', 'Close'],
+      de: ['Teilen → Zum Home-Bildschirm', 'Schließen'],
+      pl: ['Udostępnij → Do ekranu początkowego', 'Zamknij'],
+      hu: ['Megosztás → Főképernyőhöz adás', 'Bezárás']
+    };
+    const [message, close] = Object.hasOwn(translations, locale) ? translations[locale] : translations.sk;
+    const key = 'blinq.iosHintDismissed';
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(key) === '1'; } catch {}
+    for (const button of buttons) {
+      if (dismissed) break;
+      const hint = document.createElement('div');
+      hint.className = 'ios-install-hint';
+      hint.style.cssText = 'text-align:center;font-size:13px;color:#8cebc4;margin:6px auto';
+      const dismiss = document.createElement('button');
+      dismiss.type = 'button';
+      dismiss.className = 'btn btn-ghost';
+      dismiss.setAttribute('aria-label', close);
+      dismiss.textContent = '×';
+      dismiss.style.cssText = 'margin-left:6px;min-width:36px;min-height:36px';
+      dismiss.addEventListener('click', () => {
+        hints.forEach(node => node.remove());
+        try { localStorage.setItem(key, '1'); } catch {}
+      });
+      hint.append(message, dismiss);
+      const footer = button.closest('footer');
+      if (footer) footer.before(hint);
+      else button.parentElement.after(hint);
+      hints.push(hint);
+    }
+  }
+
   let installEvent = null;
   let busy = false;
   let installed = false;
 
   function updateButtons() {
+    hints.forEach(node => { node.hidden = installed || isStandalone(); });
     for (const button of buttons) {
       button.hidden = installed || isStandalone() || !installEvent;
       button.disabled = busy;
