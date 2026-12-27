@@ -114,3 +114,86 @@
     });
   }
 })();
+
+// A running tab keeps its original deployment stamp until the user reloads.
+(() => {
+  const script = document.currentScript;
+  const current = script?.src && new URL(script.src).searchParams.get('deploy');
+  if (!/^[a-f0-9]{12}$/.test(current)) return;
+
+  const labels = {
+    sk: ['Nová verzia', 'Aktualizovať', 'Neskôr'],
+    cz: ['Nová verze', 'Aktualizovat', 'Později'],
+    en: ['New version', 'Update', 'Later'],
+    de: ['Neue Version', 'Aktualisieren', 'Später'],
+    pl: ['Nowa wersja', 'Aktualizuj', 'Później'],
+    hu: ['Új verzió', 'Frissítés', 'Később']
+  };
+  const locale = new URLSearchParams(location.search).get('lang')?.toLowerCase();
+  const [title, update, later] = Object.hasOwn(labels, locale) ? labels[locale] : labels.sk;
+  let dismissed;
+  let pending = false;
+  let lastCheck = 0;
+  let offered;
+
+  function show(version) {
+    if (version === offered) return;
+    offered = version;
+    document.querySelectorAll('.blinq-update').forEach(el => el.remove());
+    if (version.startsWith(current) || version === dismissed) return;
+
+    // The modal sign-in screen and the signed-in shell are mutually exclusive.
+    for (const host of document.querySelectorAll('#appShell, #authDialog .auth-card')) {
+      const bar = document.createElement('div');
+      bar.className = 'blinq-update';
+      bar.setAttribute('role', 'status');
+      const action = document.createElement('button');
+      action.type = 'button';
+      action.textContent = update;
+      action.addEventListener('click', () => {
+        if (navigator.onLine) location.reload();
+      });
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.textContent = '×';
+      close.setAttribute('aria-label', later);
+      close.addEventListener('click', () => {
+        dismissed = version;
+        document.querySelectorAll('.blinq-update').forEach(el => el.remove());
+      });
+      bar.append(title, action, close);
+      host.prepend(bar);
+    }
+  }
+
+  async function check() {
+    if (pending || document.hidden || !navigator.onLine || Date.now() - lastCheck < 60000) return;
+    lastCheck = Date.now();
+    pending = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch('/deployment.json', {
+        cache: 'no-store', credentials: 'omit', signal: controller.signal
+      });
+      if (!response.ok) return;
+      const {git_sha: version} = await response.json();
+      if (navigator.onLine && typeof version === 'string' && /^[a-f0-9]{40}$/.test(version)) show(version);
+    } catch {
+      // A missed check must never interrupt the current screen.
+    } finally {
+      clearTimeout(timeout);
+      pending = false;
+    }
+  }
+
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('offline', () => {
+    document.querySelectorAll('.blinq-update').forEach(el => el.remove());
+    offered = undefined;
+    lastCheck = 0;
+  });
+  window.addEventListener('online', check);
+  window.addEventListener('pageshow', event => { if (event.persisted) check(); });
+  setInterval(check, 15 * 60 * 1000);
+})();
