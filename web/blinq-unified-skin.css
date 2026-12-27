@@ -739,6 +739,6 @@ body#blinqPremium#blinqPremium#blinqPremium.blinq-route .results-table :is(td sm
 #authDialog .cookie-consent-actions .btn{flex:1 1 0;min-width:0;min-height:44px}
 body#blinqPremium#blinqPremium #authDialog .cookie-consent .btn-ghost{border-color:rgba(116,232,204,.35)!important;background:#07251f!important;color:#d5e8e1!important}
 body#blinqPremium#blinqPremium #authDialog .auth-card input:not([type=checkbox]){border-color:rgba(116,232,204,.42)!important;background-color:#041614!important}
-/* One complete description per plan. */
-body#blinqPremium#blinqPremium .upgrade-tier-copy span{display:block!important;overflow:visible!important}
+/* Every description set in Admin is complete: the short one, the long one or both. */
+body#blinqPremium#blinqPremium :is(.upgrade-tier-copy span,.upgrade-tier-description){overflow-wrap:anywhere;display:block!important;overflow:visible!important}
 body#blinqPremium .upgrade-plan-grid .upgrade-feature-heading{font-size:12px!important;color:#a5c2b8!important}
