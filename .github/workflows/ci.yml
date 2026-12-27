@@ -653,6 +653,7 @@ jobs:
           python tests/browser_preproduction_r61.py
           python tests/browser_match_detail_skin.py
           python tests/browser_ui_audit_wave1.py
+          python tests/browser_login_cookie_notice.py
           python tests/browser_banner_editor_r62.py
           python tests/browser_admin_account_filters.py
           python tests/browser_admin_account_activity_tabs.py
