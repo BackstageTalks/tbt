@@ -48,14 +48,15 @@ jobs:
     timeout-minutes: 80
     env:
       PYTHONPATH: api:scripts:.
-      ACCOUNT: ${{ inputs.account }}
-      MAX_REQUESTS: ${{ inputs.max_requests }}
-      TARGET_YEAR: ${{ inputs.target_year }}
-      QUOTA_PROOF: ${{ inputs.quota_proof }}
-      FREE_ONLY_CONFIRMED: ${{ inputs.free_only_confirmed }}
-      CHECK_ONLY: ${{ inputs.check_only }}
     steps:
       - name: Validate manual inputs
+        env:
+          ACCOUNT: ${{ inputs.account }}
+          MAX_REQUESTS: ${{ inputs.max_requests }}
+          TARGET_YEAR: ${{ inputs.target_year }}
+          QUOTA_PROOF: ${{ inputs.quota_proof }}
+          FREE_ONLY_CONFIRMED: ${{ inputs.free_only_confirmed }}
+          CHECK_ONLY: ${{ inputs.check_only }}
         run: |
           set -euo pipefail
           case "$ACCOUNT" in
@@ -94,6 +95,11 @@ jobs:
         run: python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/tennis/cdb --report .cache/tennis/source.json
       - name: Check or collect into private archive
         env:
+          ACCOUNT: ${{ inputs.account }}
+          MAX_REQUESTS: ${{ inputs.max_requests }}
+          TARGET_YEAR: ${{ inputs.target_year }}
+          QUOTA_PROOF: ${{ inputs.quota_proof }}
+          FREE_ONLY_CONFIRMED: ${{ inputs.free_only_confirmed }}
           CHECK_ONLY: ${{ inputs.check_only }}
           GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
