@@ -37,6 +37,7 @@ from tbt.services.tennisapi_extras_enrichment import needs_extras, enrich_event_
 from release_store import ReleaseStore
 from date_window import history_window
 from empty_event_order import EmptyEventOrder
+import api_pro_yield
 from hourly_extras_queue import HourlyExtrasQueue, extras_yield_guard_enabled
 from history_backfill import PROBE_DAYS, REQUEST_RESERVE, LegacyTwinFilter, next_task, rescan_days, split_years
 from itf_enrichment_budget import ItfEnrichmentBudget, ItfEnrichmentCapReached, itf_enrichment_max, split_enrichment_priority
@@ -662,12 +663,13 @@ def _record_budget_stop(report, exc):
     return str(exc)
 
 
-def auto_statistics_order(candidates, prediction_players, now, request_count=None, *, day_hit=None):
+def auto_statistics_order(candidates, prediction_players, now, request_count=None, *, day_hit=None, policy=None):
     from collections import deque
     def within_day(match):
         # Break ties by newest UTC day. Reusable identity avoids a detail lookup.
         timestamp = match.scheduled_at.timestamp()
-        return (_completion_cost(match), -(timestamp // 86400), not _finished_pair_matches(match), -timestamp)
+        rank = policy.priority(match) if policy and match.scheduled_at < recent else ()
+        return (_completion_cost(match), rank, -(timestamp // 86400), not _finished_pair_matches(match), -timestamp)
 
     regular, itf = split_enrichment_priority(candidates)
     groups = {}
@@ -687,6 +689,8 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
         while tours:
             def priority(tour):
                 weight = 3 if tour == "atp" else 2
+                if policy:
+                    weight *= policy.weight("main:" + tour)
                 return spent[tour] / weight, served[tour] / weight, tour
             tour = min(tours, key=priority)
             before = request_count() if request_count else 0
@@ -702,7 +706,34 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
         unproven = day_hit is not None and match.scheduled_at < recent and not day_hit(match)
         return cost, unproven, *ties
 
-    yield from sorted(itf, key=itf_priority)
+    ordered = sorted(itf, key=itf_priority)
+    if not policy or policy.weight("itf:atp") == policy.weight("itf:wta"):
+        yield from ordered
+        return
+    # Allocate actual attempts between ITF tours only within equivalent
+    # freshness, completeness, proven-day and active-player priorities.
+    from itertools import groupby
+    def band(match):
+        cost, unproven, rank, *_ = itf_priority(match)
+        return cost, unproven, rank[:1]
+    for _, rows in groupby(ordered, key=band):
+        queues = defaultdict(deque)
+        for match in rows:
+            queues[str(match.tour).lower()].append(match)
+        weights = {tour: policy.weight("itf:" + tour) for tour in queues}
+        if len(set(weights.values())) == 1:
+            yield from sorted((m for q in queues.values() for m in q), key=itf_priority)
+            continue
+        spent, served = Counter(), Counter()
+        while queues:
+            tour = min(queues, key=lambda t: (spent[t] / weights[t], served[t] / weights[t],
+                                              itf_priority(queues[t][0])))
+            before = request_count() if request_count else 0
+            yield queues[tour].popleft()
+            spent[tour] += request_count() - before if request_count else 1
+            served[tour] += 1
+            if not queues[tour]:
+                del queues[tour]
 
 
 def paid_statistics_scope(hourly_phase, include_itf="false", *, mode="statistics"):
@@ -1213,9 +1244,12 @@ def main():
                     diverse_night_probe=(provider_history_phase(clock) == "night"
                                          and os.getenv("BLINQ_HISTORY_BACKFILL_NOW") != "true"
                                          and not os.getenv("NIGHT_FOLLOWUP_CLAIM")))
+                if paid_statistics.stop_empty_day and os.getenv("CDB_YIELD_INPUT"):
+                    paid_statistics.policy = api_pro_yield.load(provider_history_phase(clock), players)
                 paid_statistics.candidates = auto_statistics_order(
                     statistics_candidates, players, clock, lambda: provider.request_count,
-                    day_hit=paid_statistics.has_day_hit if paid_statistics.stop_empty_day else None)
+                    day_hit=paid_statistics.has_day_hit if paid_statistics.stop_empty_day else None,
+                    policy=paid_statistics.policy)
             itf_denied = False
             empty_events = paid_statistics if auto else None
             # Crons backfill at night only: the daytime writer lock belongs to
@@ -1285,6 +1319,8 @@ def main():
                         continue
                     raise
                 finally:
+                    if auto and empty_events.policy:
+                        empty_events.policy.record(match, stats_before, provider.request_count - requests_before)
                     if deferred_trial:
                         deferred_paid_requests += provider.request_count - requests_before
                 if auto:
@@ -1436,11 +1472,15 @@ def main():
                         progress["fact_days"] = sorted(fact_days)
                         progress.setdefault("legacy_event_links", {}).update(twins.links)
 
+                    trial_days = PROBE_DAYS
+                    if auto and empty_events.policy:
+                        trial_days = empty_events.policy.trial_days(PROBE_DAYS)
+                        report["calendar_trial_days"] = trial_days
                     try:
                         download_days(
                             provider, near, progress, *block, save_days, provider_quarantine,
                             accept=twins,
-                            keep_going=lambda days, total: days < PROBE_DAYS or total > near_before)
+                            keep_going=lambda days, total: days < trial_days or total > near_before)
                     except RequestBudgetExceeded:
                         raise
                     except ProviderError as exc:
@@ -1500,6 +1540,9 @@ def main():
             if not statistics_queue_checkpointed:
                 report["eligible_queue_empty"] = 0
             if empty_events is not None:
+                if empty_events.policy:
+                    report["api_pro"] = empty_events.policy.report(provider.request_count)
+                    report["cooldown_held"] = empty_events.cooldown_held
                 report["empty_events_deferred"] = empty_events.deferred
                 report["empty_event_prefix_stop"] = int(empty_events.empty_prefix_stop)
                 report["empty_event_siblings_held"] = empty_events.skipped_same_day
@@ -1625,7 +1668,11 @@ def main():
                 write_json(directory / PRIVATE_EXTRAS_EXPECTED, {
                     "years": sorted(extras_changed_years), "markers": extras_expected,
                 })
-            print(json.dumps(output_report, indent=2), flush=True)
+            public_report = dict(output_report)
+            if "api_pro" in public_report:
+                public_report["api_pro"] = {k: v for k, v in output_report["api_pro"].items()
+                                            if k != "events"}
+            print(json.dumps(public_report, indent=2), flush=True)
         except Exception as exc:
             secondary_errors.append(("download report", exc))
 

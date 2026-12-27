@@ -79,8 +79,15 @@ def test_event_stored_under_another_year_is_not_added_again(match_factory):
     assert keep.known_skipped == 2
 
 
-@pytest.mark.parametrize("scenario", ["night", "day", "manual", "empty", "quota", "provider"])
+@pytest.mark.parametrize("scenario", ["night", "day", "manual", "empty", "adaptive_empty", "quota", "provider"])
 def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_factory, tmp_path, scenario):
+    adaptive = scenario == "adaptive_empty"
+    if adaptive:
+        scenario = "empty"
+    if adaptive or scenario in ("manual", "day"):
+        samples = tmp_path / "yield.json"
+        samples.write_text(json.dumps([["1", "night", {}, [30, 0]], ["2", "night", {}, [30, 0]]]))
+        monkeypatch.setenv("CDB_YIELD_INPUT", str(samples))
     legacy = _named(match_factory("hist-js:atp:1", "9", "8", "9"), "Ann Twin", "Bob Pair",
                     datetime(2022, 5, 16, 12, tzinfo=timezone.utc))
     sync_year_partition([legacy], tmp_path, 2022)
@@ -147,6 +154,12 @@ def test_auto_run_backfills_at_night_after_an_empty_queue(monkeypatch, match_fac
         assert not uploads and "backfill_days" not in report and report["used_calls"] == 0
         return
     expected_days = {"night": backfill.DAYS_PER_RUN, "manual": backfill.DAYS_PER_RUN, "empty": backfill.PROBE_DAYS}.get(scenario, 2)
+    if adaptive:
+        assert report["api_pro"]["runs"] == 2
+        expected_days = report["calendar_trial_days"]
+        assert expected_days == 5
+    if scenario == "manual":
+        assert "api_pro" not in report
     assert report["backfill_days"] == len(done) == expected_days
     assert "download_progress.json" in uploads[-1]
     assert len(uploads) == 1  # The whole block is one release write.
