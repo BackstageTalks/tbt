@@ -19,7 +19,7 @@ def test_r51_release_and_result_identity_are_id_authoritative():
     assert "function resultPickIdentity(publication,row)" in APP
     assert "const p1Selected=selectable&&pickIdentity.side==='p1';" in APP
     assert "const p2Selected=selectable&&pickIdentity.side==='p2';" in APP
-    assert ">TIP</i>" in APP
+    assert ">PRED.</i>" in APP
     assert "✓</i>" not in APP[APP.index("function renderResults()") : APP.index("function wireResultsFilters()")]
     assert "opacity:.34!important" in CSS
 

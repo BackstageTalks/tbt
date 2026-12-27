@@ -74,9 +74,9 @@ assert.ok(css.includes('.monthly-focused-table td:nth-child(n+3){\n  text-align:
 assert.ok(html.split('monthly-report-table=20261113').length===3, 'both JS and CSS cache keys updated');
 assert.ok(!rendered.includes('1. – 30. deň'));
 // Selected-level screenshot report hides the three specifically removed notes.
-assert.ok(!rendered.includes('Overené vyhodnotenia · 1 u / tip'));
+assert.ok(!rendered.includes('Overené vyhodnotenia · 1 u / predikciu'));
 assert.ok(!rendered.includes('Profit normalizovaný na 1 u / tip'));
-assert.ok(!rendered.includes('Vzorka 3 unikátnych vyhodnotených tipov'));
+assert.ok(!rendered.includes('Vzorka 3 unikátnych vyhodnotených predikcií'));
 // SVG uses different strokes and shaded areas on each side of zero.
 for(const token of ['monthlyAboveZero','monthlyBelowZero',
   'class="monthly-loss-line" clip-path="url(#monthlyBelowZero)"',
@@ -92,7 +92,7 @@ assert.ok(rendered.includes('is-monthly-fullscreen')&&rendered.includes('Zavrie�
 p.view='overview';
 rendered=t.renderMonthlyPerformance();
 assert.ok(!rendered.includes('is-monthly-fullscreen'));
-assert.ok(rendered.includes('Vzorka 3 unikátnych vyhodnotených tipov'), 'overview explanatory note retained');
+assert.ok(rendered.includes('Vzorka 3 unikátnych vyhodnotených predikcií'), 'overview explanatory note retained');
 // Date calendars filter all KPI metrics and support inclusive cross-month intervals.
 p.view='report';p.level='elite';p.fullscreen=false;
 p.from='2026-11-03';p.to='2026-11-03';

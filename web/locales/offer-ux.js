@@ -7,7 +7,7 @@
       noValue:'Dnes bez VALUE tipu', noPicks:'V tejto kategórii dnes nie sú vydané predikcie',
       unavailable:'Ponuka v tejto kategórii teraz nie je dostupná',
       noOpen:'V tejto kategórii teraz nie sú otvorené predikcie', history:'Zobraziť históriu',
-      preparing:'Pripravuje sa', todayResultsEmpty:'Pre vybrané filtre dnes nie sú vyhodnotené tipy (06:00–06:00)',
+      preparing:'Pripravuje sa', todayResultsEmpty:'Pre vybrané filtre dnes nie sú vyhodnotené predikcie (06:00–06:00)',
     },
     cz: {
       tabsMore:'Další kategorie', tabsStart:'Zpět na první kategorie',
@@ -15,7 +15,7 @@
       noValue:'Dnes bez VALUE tipu', noPicks:'V této kategorii dnes nejsou vydané predikce',
       unavailable:'Nabídka v této kategorii teď není dostupná',
       noOpen:'V této kategorii teď nejsou otevřené predikce', history:'Zobrazit historii',
-      preparing:'Připravuje se', todayResultsEmpty:'Pro vybrané filtry dnes nejsou vyhodnocené tipy (06:00–06:00)',
+      preparing:'Připravuje se', todayResultsEmpty:'Pro vybrané filtry dnes nejsou vyhodnocené predikce (06:00–06:00)',
     },
     en: {
       tabsMore:'More categories', tabsStart:'Back to first categories',
@@ -23,7 +23,7 @@
       noValue:'No VALUE pick today', noPicks:'No predictions have been published in this category today',
       unavailable:'The offer in this category is currently unavailable',
       noOpen:'There are no open predictions in this category', history:'Show history',
-      preparing:'Preparing', todayResultsEmpty:'No settled picks match these filters today (06:00–06:00)',
+      preparing:'Preparing', todayResultsEmpty:'No settled predictions match these filters today (06:00–06:00)',
     },
     de: {
       tabsMore:'Weitere Kategorien', tabsStart:'Zurück zu den ersten Kategorien',

@@ -98,7 +98,7 @@ def test_ace_df_results_kpis_use_displayed_normalized_or_real_api_odds_without_r
     assert "profit+=units" in APP
     assert "aceDfNormalizedKpis:aceDfCategory" in APP
     assert "approvedLocalAceResultOdds(publication)" in APP
-    assert "1u per settled pick with an accepted quote" in APP
+    assert "1u per settled prediction with an accepted quote" in APP
     assert "const unitsText=Number.isFinite(displayUnits)?" in APP
     assert "Number.isFinite(displayUnits)&&displayUnits>0?'correct'" in APP
     assert "Number.isFinite(displayUnits)&&displayUnits<0?'wrong'" in APP

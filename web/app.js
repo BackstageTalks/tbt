@@ -3976,7 +3976,7 @@
   }
   // Settled against published while something is still open, as on the tennis results.
   function resultsSample(n,closed,issued){
-    return [publicText('Sample'),closed<issued?n+'/'+issued:String(n),closed<issued?lcopy('settled from '+issued+' published picks','vyhodnotené z '+issued+' vydaných tipov','vyhodnocené z '+issued+' vydaných tipů'):lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')];
+    return [publicText('Sample'),closed<issued?n+'/'+issued:String(n),closed<issued?lcopy('settled from '+issued+' published predictions','vyhodnotené z '+issued+' vydaných predikcií','vyhodnocené z '+issued+' vydaných predikcí'):lcopy('settled predictions','vyhodnotené predikcie','vyhodnocené predikce')];
   }
   function ttItems(){return TT_READY.includes(ttView)?ttOffer(ttView).items:[];}
   // A match that is both a pick and a winner prediction counts once. The server counts locked rows too.
@@ -4032,7 +4032,7 @@
   // Same table, tags, cards and pager as the tennis results.
   function ttResultsRow(p){
     const outcome=ttOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void';
-    const side=i=>'<strong>'+escapeHtml(p.players[i])+'</strong>'+(i===p.side?'<i class="results-pick-mark" aria-label="Predikovaný hráč">TIP</i>':'');
+    const side=i=>'<strong>'+escapeHtml(p.players[i])+'</strong>'+(i===p.side?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted player','Predikovaný hráč','Predikovaný hráč'))+'">PRED.</i>':'');
     const who=i=>sideAvatarHtml({tour:'tt'},ttPlayer(p,i),'player'+(i+1),'hub-avatar')+side(i),state=i=>i===p.side?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
@@ -4080,12 +4080,12 @@
       memberships.length?field(lcopy('Membership','Členstvo','Členství'),'ttMembership',memberships.map(([v,l])=>option(v,l,f.membership)).join('')):''}</div></section>`;
     const cards=metricCards([
       [publicText('Record'),`${m.wins}-${m.n-m.wins}-${voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
-      [publicText('Hit rate'),m.n?pct(m.hit):'—',lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')],
-      ...(winner?[]:[[publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy')],
-      ['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled pick','1u na každý vyhodnotený tip','1u na každý vyhodnocený tip')],
+      [publicText('Hit rate'),m.n?pct(m.hit):'—',lcopy('settled predictions','vyhodnotené predikcie','vyhodnocené predikce')],
+      ...(winner?[]:[[publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',lcopy('settled predictions','vyhodnotené predikcie','vyhodnocené predikce')],
+      ['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled prediction','1u na každú vyhodnotenú predikciu','1u na každou vyhodnocenou predikci')],
       [publicText('Units'),m.n?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')]]),
       resultsSample(m.n,rows.length,issued.length)]);
-    if(!rows.length)return filters+cards+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No settled TT picks in this period.','V tomto období nie sú vyhodnotené TT tipy.','V tomto období nejsou vyhodnocené TT tipy.'))+'</div></div>';
+    if(!rows.length)return filters+cards+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No settled TT predictions in this period.','V tomto období nie sú vyhodnotené TT predikcie.','V tomto období nejsou vyhodnocené TT predikce.'))+'</div></div>';
     const pages=Math.ceil(rows.length/50);ttResultsPage=Math.max(0,Math.min(ttResultsPage,pages-1));
     const start=ttResultsPage*50,shown=rows.slice(start,start+50);
     const head='<tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th>BlinQ %</th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr>';
@@ -4281,7 +4281,7 @@
   }
   function hbResultsRow(p){
     const outcome=hbOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void',tip=i=>p.card!=='goals'&&i===p.side;
-    const who=i=>hbTeamBadge(p.players[i],p.league)+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">TIP</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
+    const who=i=>hbTeamBadge(p.players[i],p.league)+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">PRED.</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     return `<tr class="results-card-row result-${outcome.kind}" data-hb-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(hbCardLabel(p.card))}</span></td><td class="result-tournament">${hbLeagueVisual(p)}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(hbPick(p))}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${hbPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${p.score?'<span class="results-actual">'+escapeHtml(p.score.join(' : '))+'</span>':''}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
@@ -4301,7 +4301,7 @@
     const rule=f.membership?hbRule(category,f.membership):'all',limit=rule==='all'?Infinity:Number(rule)||0;
     // Settled matches only, like tennis and TT.
     const issued=hbPeriod(f.window,f.dateFrom,f.dateTo,category).filter(p=>p.rank<=limit&&(!league||p.league===league)),rows=issued.filter(p=>hbOutcome(p).kind!=='pending');
-    const m=hbSummary(rows),voids=rows.length-m.n,settled=lcopy('settled picks','vyhodnotené tipy','vyhodnocené tipy');
+    const m=hbSummary(rows),voids=rows.length-m.n,settled=lcopy('settled predictions','vyhodnotené predikcie','vyhodnocené predikce');
     const option=(v,l,on)=>`<option value="${escapeHtml(v)}"${v===on?' selected':''}>${escapeHtml(l)}</option>`;
     const field=(label,id,body)=>`<label class="results-filter-field${id==='hbMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
     const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',hbCardLabel(category),options.find(([v])=>v===f.window)[1]].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
@@ -4312,7 +4312,7 @@
     const metrics=metricCards([
       [publicText('Record'),`${m.wins}-${m.n-m.wins}-${voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
       [publicText('Hit rate'),m.n?pct(m.hit):'—',settled],
-      [publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',settled],['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled pick','1u na každý vyhodnotený tip','1u na každý vyhodnocený tip')],
+      [publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',settled],['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled prediction','1u na každú vyhodnotenú predikciu','1u na každou vyhodnocenou predikci')],
         [publicText('Units'),m.n?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
       resultsSample(m.n,rows.length,issued.length)]);
     if(!rows.length)return filters+metrics+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No settled handball predictions in this period.','V tomto období nie sú vyhodnotené predikcie z hádzanej.','V tomto období nejsou vyhodnocené predikce z házené.'))+'</div></div>';
@@ -5895,7 +5895,7 @@
       const cells=levelData.map(level=>{
         const d=displayDailyByLevel.get(level.id);
         if(!d)return '<td class="monthly-cell-na" aria-label="Pravidlá levelu nedostupné">—</td>';
-        if(!d.has(day))return '<td class="monthly-cell-empty" aria-label="Bez vyúčtovaných tipov">·</td>';
+        if(!d.has(day))return '<td class="monthly-cell-empty" aria-label="Bez vyúčtovaných predikcií">·</td>';
         const value=d.get(day);
         return '<td class="monthly-unit'+moneyClass(value)+'">'+escapeHtml(signed(value))+' u</td>';
       }).join('');
@@ -5934,7 +5934,7 @@
       (level.id===currentLevel?'true':'false')+'"'+(level.available?'':' disabled aria-description="Pravidlá levelu nie sú dostupné"')+
       '>'+escapeHtml(level.label)+'</button>').join('')+'</div>';
     const comparison='<section class="monthly-table-card"><div class="monthly-card-heading"><h3>Prehľad levelov</h3><span>Jednotky (u)</span></div>'+
-      '<div class="monthly-table-scroll"><table class="monthly-grid-table"><thead><tr><th>Level</th><th>Tipy</th><th>WIN</th><th>LOSS</th><th>VOID</th><th>ROI vzorka</th><th>Profit</th><th>ROI</th></tr></thead>'+
+      '<div class="monthly-table-scroll"><table class="monthly-grid-table"><thead><tr><th>Level</th><th>Predikcie</th><th>WIN</th><th>LOSS</th><th>VOID</th><th>ROI vzorka</th><th>Profit</th><th>ROI</th></tr></thead>'+
       '<tbody>'+levelRows+'</tbody></table></div></section>'+
       '<section class="monthly-table-card"><div class="monthly-card-heading"><h3>Denná mriežka · profit (u)</h3><span>'+escapeHtml(rangeLabel)+' · '+daysWithResults.length+' dní</span></div>'+
       '<div class="monthly-table-scroll"><table class="monthly-grid-table monthly-daily-table"><thead><tr><th>Deň</th>'+
@@ -5976,16 +5976,16 @@
       '<fieldset><legend>Výsledky</legend><div class="monthly-checks">'+outcomes+'</div></fieldset></div></details>'+
       '<div class="monthly-selected-head"><div><small>'+escapeHtml(rangeLabel)+' · '+escapeHtml(periodText)+'</small>'+
       '<h3>'+(reportMode?'Report – ':'Kumulatívny výkon – ')+escapeHtml(active.label)+'</h3></div>'+
-      (reportMode?'':'<span>Overené vyhodnotenia · 1 u / tip</span>')+'</div>'+
+      (reportMode?'':'<span>Overené vyhodnotenia · 1 u / predikciu</span>')+'</div>'+
       '<div class="monthly-stats">'+cards+'</div>'+
       '<section class="monthly-chart-card"><div class="monthly-card-heading"><h3>'+(singleDay?'Denný profit':'Kumulatívny profit')+' · '+escapeHtml(active.label)+'</h3>'+
-      '<span>1 u / tip · '+escapeHtml(periodText)+'</span></div>'+chart+'</section>'+
+      '<span>1 u / predikciu · '+escapeHtml(periodText)+'</span></div>'+chart+'</section>'+
       (reportMode?focused:'<div class="monthly-tables-pair">'+comparison+'</div>')+
       (auditResults?'<p class="monthly-parity-note'+(auditMatched?'':' is-mismatch')+'" role="status" aria-live="polite">'+escapeHtml(auditText)+'</p>':'')+
-      (reportMode?'':'<p class="monthly-report-note" role="status">Vzorka '+(m?m.all.length:0)+' unikátnych vyhodnotených tipov'+
+      (reportMode?'':'<p class="monthly-report-note" role="status">Vzorka '+(m?m.all.length:0)+' unikátnych vyhodnotených predikcií'+
       (m?'; '+m.excluded+' bez overeného kurzu alebo vyúčtovania nezahrnutých do ROI':'')+
       '. Profit je normalizovaný na vklad 1 u, VOID sa do ROI nezapočítava. '+
-      memberTiers.rookie+' až '+memberTiers.goat+' sú prekrývajúce sa skupiny podľa pravidiel dostupnosti tipov, nie samostatné stávky používateľov. '+
+      memberTiers.rookie+' až '+memberTiers.goat+' sú prekrývajúce sa skupiny podľa pravidiel dostupnosti predikcií, nie samostatné stávky používateľov. '+
       'Denné uzávierky sú 06:00–06:00 Europe/Bratislava, rovnako ako vo Výsledkoch. '+
       'Údaje sú len na čítanie; produkčné výsledky a lokálne kurzy sa nemenia.</p>')+'</section>';
   }
@@ -6002,17 +6002,17 @@
     if(plan){
       const name=memberTiers[plan];
       const other=settledPublishedEntries(rows,category,{...filters,membership:''}).length;
-      if(other)return lcopy(`${other} settled published picks match the date/category, but none is assigned to ${name} by the current rules.`,
-        `${other} vyhodnotených tipov zodpovedá dátumu/kategórii, ale žiadny nepatrí do členstva ${name}.`,
-        `${other} vyhodnocených tipů odpovídá datu/kategorii, ale žádný nepatří do členství ${name}.`);
+      if(other)return lcopy(`${other} settled published predictions match the date/category, but none is assigned to ${name} by the current rules.`,
+        `Počet vyhodnotených predikcií zodpovedajúcich dátumu/kategórii: ${other}. Žiadna nepatrí do členstva ${name}.`,
+        `Počet vyhodnocených predikcí odpovídajících datu/kategorii: ${other}. Žádná nepatří do členství ${name}.`);
     }
     if(String(filters?.window||'')==='today')return offerUx('todayResultsEmpty',
-      'No settled picks match these filters today (06:00–06:00).',
-      'Pre vybrané filtre dnes nie sú vyhodnotené tipy (06:00–06:00).',
-      'Pro vybrané filtry dnes nejsou vyhodnocené tipy (06:00–06:00).');
+      'No settled predictions match these filters today (06:00–06:00).',
+      'Pre vybrané filtre dnes nie sú vyhodnotené predikcie (06:00–06:00).',
+      'Pro vybrané filtry dnes nejsou vyhodnocené predikce (06:00–06:00).');
     return lcopy('No settled published predictions match these filters.',
       'Pre zvolené filtre nie sú dostupné vyhodnotené predikcie.',
-      'Pro vybrané filtry nejsou dostupné vyhodnocené publikované tipy.');
+      'Pro vybrané filtry nejsou dostupné vyhodnocené publikované predikce.');
   }
 
   // The same page controls above a long list. Both sets read and change one page number.
@@ -6076,7 +6076,7 @@
       const p2Selected=selectable&&pickIdentity.side==='p2';
       const p1Class=p1Selected?' is-pick':p2Selected?' is-opponent':'';
       const p2Class=p2Selected?' is-pick':p1Selected?' is-opponent':'';
-      const tipBadge='<i class="results-pick-mark" aria-label="Predikovaný hráč">TIP</i>';
+      const tipBadge='<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted player','Predikovaný hráč','Predikovaný hráč'))+'">PRED.</i>';
       const match=`<div class="results-match-player${p1Class}">${sideAvatarHtml(r,p1,'player1','hub-avatar')}${flagIconHtml(p1.country_code||p1.country_code2||p1.country_code3,true)}<strong>${escapeHtml(p1Name)}</strong>${aceSettledLeaderBallHtml(publication,p1,p1Name,p2)}${p1Selected?tipBadge:''}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${p2Class}">${sideAvatarHtml(r,p2,'player2','hub-avatar')}${flagIconHtml(p2.country_code||p2.country_code2||p2.country_code3,true)}<strong>${escapeHtml(p2Name)}</strong>${aceSettledLeaderBallHtml(publication,p2,p2Name,p1)}${p2Selected?tipBadge:''}</span></div>`;
       const tournamentCell=tournamentIdentityHtml(r);
       if(projection){
@@ -9498,7 +9498,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const yieldPct=Number.isFinite(summary.yield_percent)?(summary.yield_percent>0?'+':'')+summary.yield_percent.toFixed(1)+' %':'—';
     const select='<label class="admin-bracket-select"><span>Turnaj</span><select data-admin-bracket-tournament>'+data.tournaments.map(t=>'<option value="'+escapeHtml(t.id)+'"'+(t.id===tournament.id?' selected':'')+'>'+escapeHtml(t.name||t.id)+'</option>').join('')+'</select></label>';
     const kpi=(label,value)=>'<div class="admin-kpi"><small>'+label+'</small><strong>'+value+'</strong></div>';
-    const kpis='<div class="admin-bracket-kpis">'+kpi('Úspešnosť',accuracy)+kpi('Skóre',(summary.correct||0)+'–'+(summary.incorrect||0))+kpi('Yield',yieldPct)+kpi('Čistý zisk',adminBracketUnits(summary.yield_units))+kpi('Tipy s kurzom',(summary.yield_sample||0)+'/'+evaluated)+'</div>';
+    const kpis='<div class="admin-bracket-kpis">'+kpi('Úspešnosť',accuracy)+kpi('Skóre',(summary.correct||0)+'–'+(summary.incorrect||0))+kpi('Yield',yieldPct)+kpi('Čistý zisk',adminBracketUnits(summary.yield_units))+kpi('Predikcie s kurzom',(summary.yield_sample||0)+'/'+evaluated)+'</div>';
     const rows=[];
     for(const draw of tournament.draws||[])for(const round of draw.rounds||[])for(const match of round.matches||[]){
       const p=match.prediction;if(!p)continue;
@@ -11557,13 +11557,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const sampleNote=todayTotal==null
       ?lcopy('settled published rows','vyhodnotené publikované záznamy','vyhodnocené publikované záznamy')
       :memberName
-        ?lcopy(`settled from ${todayTotal} ${memberName} picks published today`,`vyhodnotené z ${todayTotal} dnešných ${memberName} pickov`,`vyhodnocené z ${todayTotal} dnešních ${memberName} tipů`)
-        :lcopy(`settled from ${todayTotal} published picks in the current betting day`,`vyhodnotené z ${todayTotal} dnešných publikovaných pickov`,`vyhodnocené z ${todayTotal} dnešních publikovaných tipů`);
+        ?lcopy(`settled from ${todayTotal} ${memberName} predictions published today`,`vyhodnotené z ${todayTotal} dnešných ${memberName} predikcií`,`vyhodnocené z ${todayTotal} dnešních ${memberName} predikcí`)
+        :lcopy(`settled from ${todayTotal} published predictions in the current betting day`,`vyhodnotené z ${todayTotal} dnešných publikovaných predikcií`,`vyhodnocené z ${todayTotal} dnešních publikovaných predikcí`);
     return metricCards([
       [publicText('Record'),missingMemberRules?'—':`${m.wins}-${m.losses}-${m.voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
       [publicText('Hit rate'),m.hit==null?'—':pct(m.hit),lcopy('filtered settled sample','filtrovaná vyhodnotená vzorka','filtrovaný vyhodnocený vzorek')],
-      [publicText('Avg Odds'),m.avgOdds==null?'—':m.avgOdds.toFixed(2),m.oddsSample?lcopy(`${m.oddsSample} picks with displayed odds`,`${m.oddsSample} predikcií s kurzom`,`${m.oddsSample} predikcí s kurzem`):resultNoOddsLabel()],
-      ['ROI',m.roi==null?'—':pct(m.roi),lcopy('1u per settled pick with an accepted quote','1u na každý vyhodnotený tip s platným kurzom','1u na každý vyhodnocený tip s platným kurzem')],
+      [publicText('Avg Odds'),m.avgOdds==null?'—':m.avgOdds.toFixed(2),m.oddsSample?lcopy(`${m.oddsSample} predictions with displayed odds`,`${m.oddsSample} predikcií s kurzom`,`${m.oddsSample} predikcí s kurzem`):resultNoOddsLabel()],
+      ['ROI',m.roi==null?'—':pct(m.roi),lcopy('1u per settled prediction with an accepted quote','1u na každú vyhodnotenú predikciu s platným kurzom','1u na každou vyhodnocenou predikci s platným kurzem')],
       [publicText('Units'),m.unitSample?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
       [publicText('Sample'),sampleValue,sampleNote],
     ]);
