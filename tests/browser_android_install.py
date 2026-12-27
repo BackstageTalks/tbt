@@ -14,7 +14,7 @@ from browser_runtime_r43 import WEB, browser_path, static_route
 
 class Site(SimpleHTTPRequestHandler):
     config = json.loads((WEB / "staticwebapp.config.json").read_text(encoding="utf-8"))
-    extensions_map = {**mimetypes.types_map, **config["mimeTypes"]}
+    extensions_map = {**mimetypes.types_map, ".webp": "image/webp", **config["mimeTypes"]}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB), **kwargs)
@@ -196,10 +196,15 @@ def main():
                     expect(button).to_be_hidden()
                     expect(footer).to_be_hidden()
                     assert not page.evaluate("installFixture.fire()")
-                    assert page.evaluate("navigator.serviceWorker.getRegistrations().then(all => all.length)") == 0
+                    page.wait_for_function("""async () => {
+                      const regs = await navigator.serviceWorker.getRegistrations();
+                      return regs.length === 1 && regs[0].scope === location.origin + '/' &&
+                        regs[0].active?.scriptURL === location.origin + '/blinq-sw.js';
+                    }""", timeout=5000)
+                    assert page.evaluate("Notification.permission") == "default"
                     assert page.evaluate("caches.keys().then(keys => keys.length)") == 0
                     context.close()
-                    print(f"PASS install absent/available/dismissed/fails/completed, no cache or worker, {locale}")
+                    print(f"PASS install absent/available/dismissed/fails/completed, one worker, no cache, {locale}")
 
                 context, page = open_site(browser, pixel, origin, stub_install=True, standalone=True)
                 assert not page.evaluate("installFixture.fire()")
