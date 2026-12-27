@@ -680,3 +680,12 @@ body#blinqPremium .ap-pane .account-notify [role=status]:empty{display:none}
 body#blinqPremium#blinqPremium .upgrade-tier-card .upgrade-tier-note.is-current-level{position:absolute!important;top:12px!important;right:12px!important;margin:0!important;padding:4px 9px!important;font-size:10px!important;line-height:1.2!important;letter-spacing:.02em!important;text-transform:none!important;white-space:nowrap!important;z-index:1}
 body#blinqPremium .upgrade-tier-card:has(.is-current-level){position:relative}
 body#blinqPremium .upgrade-tier-card:has(.is-current-level) .upgrade-tier-copy strong{padding-right:84px}
+
+/* One calm button style in the Upgrade and Profile windows: flat, white text, thin border. */
+body#blinqPremium#blinqPremium#blinqPremium :is(#upgradeDialog .upgrade-tier-cta:not(.is-disabled),.ap-pane .account-modal-plan .account-plan-upgrade,.ap-nick .btn.btn-primary){border:1px solid rgba(62,227,154,.34)!important;background:rgba(40,160,112,.2)!important;color:#f1fbf7!important;font-weight:600!important;box-shadow:none!important;text-shadow:none!important;transform:none!important}
+body#blinqPremium#blinqPremium#blinqPremium :is(#upgradeDialog .upgrade-tier-cta:not(.is-disabled),.ap-pane .account-modal-plan .account-plan-upgrade,.ap-nick .btn.btn-primary):is(:hover,:focus-visible){background:rgba(40,160,112,.36)!important;border-color:rgba(62,227,154,.6)!important;filter:none}
+body#blinqPremium#blinqPremium#blinqPremium #upgradeDialog .upgrade-tier-cta{min-height:48px!important;border-radius:12px!important;font-size:14px!important}
+body#blinqPremium#blinqPremium .upgrade-tier-cta[data-extend] b{font-weight:600}
+body#blinqPremium#blinqPremium .upgrade-tier-cta[data-extend] small{font-weight:450;color:#a9cfc0}
+body#blinqPremium#blinqPremium .ap-pane .membership-term small,body#blinqPremium#blinqPremium .ap-pane .membership-term small b{font-weight:500!important}
+body#blinqPremium#blinqPremium#blinqPremium .upgrade-free-return>button[data-free-return]{border:1px solid rgba(236,176,120,.42)!important;background:rgba(190,120,64,.24)!important;color:#fff4ea!important;font-weight:600!important}

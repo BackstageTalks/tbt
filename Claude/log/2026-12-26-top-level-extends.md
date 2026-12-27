@@ -8,6 +8,7 @@
 
 - The own level's extension in the Upgrade window has its own look with the remaining time. The Admin preview of a paid level now shows "Predĺžiť" too (it said AKTUÁLNY, because the Admin account has no end date). Free Bronze has no end and nothing to extend.
 - The label of the own level is shorter ("Tvoja úroveň") and sits in the corner, so the cards line up.
+- All buttons in the Upgrade and Profile windows share one calm style: flat, white text, thin border (owner: no mix of white and black text, less pushy).
 - The top level is not offered when Admin turned the plan off (Codex finding).
 
 ## Profile window
