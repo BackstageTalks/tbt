@@ -250,6 +250,8 @@ class OfflineMatch:
     source_id_namespace: str = ""
     # Match-day evidence is not the same as tournament-start evidence.
     source_date_kind: str = "match_exact"
+    chart_score: tuple = ()
+    chart_conflict: bool = False
 
     @property
     def pair_key(self) -> tuple[str, str]:
@@ -566,7 +568,7 @@ _CHARTING_MATCH_HEADERS = [
 ]
 
 
-def _charting_match_metadata(raw) -> list[dict[str, str]]:
+def _charting_match_metadata(raw, *, conflicts=None) -> list[dict[str, str]]:
     """Repair known short/duplicate MCP match rows before linking.
 
     A few current Match Charting Project rows omit player-name or Surface
@@ -623,13 +625,99 @@ def _charting_match_metadata(raw) -> list[dict[str, str]]:
                     continue
                 if key == "Best of" and value not in {"3", "5"}:
                     continue
+                if (conflicts is not None and merged[key] and key in {
+                    "Player 1", "Player 2", "Date", "Tournament", "Round", "Surface", "Best of"
+                } and _norm_text(value) != _norm_text(merged[key])):
+                    conflicts.add(row["match_id"])
                 if not merged[key]:
                     merged[key] = value
         merged_rows.append(merged)
     return merged_rows
 
 
-def _charting_rows(path: str) -> Iterable[OfflineMatch]:
+# Whole normalized labels only. Do not remove city, draw, tier or tour tokens.
+_CHART_ROUNDS = {
+    **ROUND_ALIASES, "quarterfinals": "qf", "semifinals": "sf",
+    "round of 128": "r128", "round robin": "rr",
+}
+_CHART_EVENTS = {
+    "wimbledon london great britain": "wimbledon",
+    "roland garros": "french open",
+    "miami masters": "miami",
+    "miami usa": "miami",
+    "french open paris france": "french open",
+    "madrid spain": "madrid",
+}
+
+
+def _chart_event(value, tour):
+    label = _norm_text(value)
+    by_tour = {
+        "atp": {"wimbledon men": "wimbledon", "roland garros men": "french open",
+                "madrid masters": "madrid"},
+        "wta": {"wimbledon women": "wimbledon", "roland garros women": "french open",
+                "wta 1000 madrid": "madrid"},
+    }
+    if label in by_tour.get(tour, {}):
+        return by_tour[tour][label]
+    return _CHART_EVENTS.get(label, label)
+
+
+def _chart_score(last_points):
+    """Read the pre-point game counts at set boundaries. Pts is server-first,
+    unlike Gm1/Gm2 and PtWinner. A last recorded point need not end a match.
+    """
+    wins = [0, 0]
+    sets = []
+    for row in last_points:
+        if [int(row[2]), int(row[3])] != wins or row[13] not in ("1", "2") or row[9] not in ("1", "2"):
+            raise ValueError("unverified point orientation")
+        games = [int(row[4]), int(row[5])]
+        side = int(row[13]) - 1
+        points = row[6].split("-")
+        if row[9] != row[13]:
+            points.reverse()
+        tb = None
+        if games == [6, 6] and row[8].lower() == "true":
+            own, other = map(int, points)
+            if own < 6 or own <= other:
+                raise ValueError("unfinished tiebreak")
+            tb = other
+        elif points not in (["AD", "40"], ["40", "0"], ["40", "15"], ["40", "30"]):
+            raise ValueError("unfinished game")
+        games[side] += 1
+        if games[side] <= games[1 - side]:
+            raise ValueError("unfinished set")
+        sets.append((*games, tb))
+        wins[side] += 1
+    return side, tuple(sets if side == 0 else [(b, a, tb) for a, b, tb in sets])
+
+
+def _chart_results(archive, code):
+    from itertools import groupby
+    results = {}
+    for filename in sorted(archive.namelist()):
+        if not filename.startswith(f"charting-{code}-points-") or not filename.endswith(".csv"):
+            continue
+        with archive.open(filename) as raw:
+            reader = csv.reader(line.decode("utf-8-sig", errors="replace") for line in raw)
+            header = next(reader)
+            if header != "match_id,Pt,Set1,Set2,Gm1,Gm2,Pts,Gm#,TbSet,Svr,1st,2nd,Notes,PtWinner".split(","):
+                raise ValueError(f"Unrecognized MCP points schema: {filename}")
+            for mid, rows in groupby(filter(bool, reader), key=lambda r: r[0]):
+                try:
+                    # Some files are not in point order inside a match.
+                    ordered = sorted(rows, key=lambda r: int(r[1]))
+                    if mid in results or any(int(r[1]) != i for i, r in enumerate(ordered, 1)):
+                        raise ValueError("duplicate or missing point")
+                    last = [list(group)[-1] for _, group in groupby(ordered, key=lambda r: r[2:4])]
+                    results[mid] = _chart_score(last)
+                except (ValueError, IndexError):
+                    results[mid] = None
+    return results
+
+
+def _charting_rows(path: str, *, strict: bool = False) -> Iterable[OfflineMatch]:
     """Yield charting matches with Overview plus high-confidence specialist rates.
 
     Specialist tables are normalized at match level here, not in the model.
@@ -645,6 +733,9 @@ def _charting_rows(path: str) -> Iterable[OfflineMatch]:
             if match_name not in names or overview_name not in names:
                 continue
 
+            results = _chart_results(archive, code) if strict else {}
+            conflicts = set()
+
             def load_stat_rows(dataset: str, wanted_row: str) -> dict[str, dict[str, dict[str, str]]]:
                 filename = f"charting-{code}-stats-{dataset}.csv"
                 values: dict[str, dict[str, dict[str, str]]] = defaultdict(dict)
@@ -658,6 +749,8 @@ def _charting_rows(path: str) -> Iterable[OfflineMatch]:
                         mid = str(stat.get("match_id") or "")
                         player = _norm_name(stat.get("player"))
                         if mid and player:
+                            if strict and player in values[mid] and values[mid][player] != stat:
+                                conflicts.add(mid)
                             values[mid][player] = stat
                 return values
 
@@ -667,7 +760,10 @@ def _charting_rows(path: str) -> Iterable[OfflineMatch]:
                 for row in csv.DictReader(text):
                     if str(row.get("set") or "").strip().lower() != "total":
                         continue
-                    overview[str(row.get("match_id") or "")][_norm_name(row.get("player"))] = row
+                    mid, player = str(row.get("match_id") or ""), _norm_name(row.get("player"))
+                    if strict and player in overview[mid] and overview[mid][player] != row:
+                        conflicts.add(mid)
+                    overview[mid][player] = row
 
             serve_basics = load_stat_rows("ServeBasics", "Total")
             return_outcomes = load_stat_rows("ReturnOutcomes", "Total")
@@ -735,7 +831,7 @@ def _charting_rows(path: str) -> Iterable[OfflineMatch]:
                 return result
 
             with archive.open(match_name) as raw:
-                for row in _charting_match_metadata(raw):
+                for row in _charting_match_metadata(raw, conflicts=conflicts if strict else None):
                     mid = str(row.get("match_id") or "")
                     day = _parse_yyyymmdd(row.get("Date"))
                     p1, p2 = str(row.get("Player 1") or "").strip(), str(row.get("Player 2") or "").strip()
@@ -775,6 +871,7 @@ def _charting_rows(path: str) -> Iterable[OfflineMatch]:
                         return result
 
                     bo = _num(row.get("Best of"))
+                    result = results.get(mid)
                     yield OfflineMatch(
                         source=f"charting:{Path(path).name}:{code}",
                         source_match_id=mid,
@@ -782,7 +879,9 @@ def _charting_rows(path: str) -> Iterable[OfflineMatch]:
                         event_date=day,
                         player_a=p1,
                         player_b=p2,
-                        winner="",
+                        winner=(p1, p2)[result[0]] if result else "",
+                        chart_score=result[1] if result else (),
+                        chart_conflict=strict and (mid in conflicts or not result or len(stat_rows) != 2),
                         tournament=str(row.get("Tournament") or ""),
                         surface=_norm_surface(row.get("Surface")),
                         round_name=_norm_round(row.get("Round")),
@@ -1002,7 +1101,8 @@ def _canonical_winner_name(match) -> str:
 
 
 def _candidate_score(source: OfflineMatch, match,
-                     verified_ids: tuple[str, str] | None = None) -> tuple[int, list[str], bool]:
+                     verified_ids: tuple[str, str] | None = None, *,
+                     charting_mode: str = "legacy") -> tuple[int, list[str], bool]:
     evidence: list[str] = []
     score = 0
     source_names = source.pair_key
@@ -1048,11 +1148,30 @@ def _candidate_score(source: OfflineMatch, match,
             evidence.append("surface_conflict")
             return score, evidence, False
 
-    ts, te = _tournament_score(source.tournament, match.tournament)
+    if charting_mode not in ("legacy", "aliases", "strict"):
+        raise ValueError("invalid charting mode")
+    aliases = source.source.startswith("charting:") and charting_mode != "legacy"
+    strict = aliases and charting_mode == "strict"
+    if aliases:
+        a, b = (_chart_event(v, source.tour) for v in (source.tournament, match.tournament))
+        ts, te = (2, "tournament_exact") if a and a == b else (0, "tournament_mismatch")
+    else:
+        ts, te = _tournament_score(source.tournament, match.tournament)
     score += ts
     evidence.append(te)
 
     cr, sr = _norm_round(match.round_name), source.round_name
+    if aliases:
+        cr, sr = _CHART_ROUNDS.get(cr, cr), _CHART_ROUNDS.get(_norm_text(sr), _norm_text(sr))
+    if strict:
+        if (source.chart_conflict or not source_names[0] or source_names[0] == source_names[1]
+                or source_names != canonical_names or match.player1_id == match.player2_id
+                or not match.player1_id or not match.player2_id):
+            return score, evidence + ["ambiguous_chart_identity_or_score"], False
+        if (not ts or a in {"unknown", "na", "n a"} or cr != sr or cr not in _CHART_ROUNDS.values()
+                or canonical_surface not in {"hard", "clay", "grass", "carpet"}
+                or "surface" not in evidence):
+            return score, evidence + ["unverified_chart_metadata"], False
     if cr and sr:
         if cr == sr:
             score += 1
@@ -1089,6 +1208,18 @@ def _candidate_score(source: OfflineMatch, match,
             return score, evidence, False
         score += 3
         evidence.append("winner")
+
+    if strict and source.chart_score:
+        from tbt.data.tennis_score import compare_evidence
+        best_of = source.best_of or match.best_of
+        if not best_of or not source.winner:
+            return score, evidence + ["unverified_chart_score"], False
+        tier, reason = compare_evidence({"score": source.chart_score, "best_of": best_of}, match)
+        # When canonical scores are partial, compare_evidence still checks
+        # every available game, set, tiebreak and aggregate for contradiction.
+        if not tier and reason not in ("cdb_result_or_partial_score_only", "service_games_total_unconfirmed"):
+            return score, evidence + [reason], False
+        evidence.append(reason if tier else "score_partial_or_missing")
 
     # Source-specific gates. Match Charting identity is already constrained by
     # exact normalized player pair + tour and a narrow date window. Requiring an
