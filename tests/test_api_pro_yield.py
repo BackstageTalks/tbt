@@ -151,3 +151,52 @@ def test_reject_boolean_independent_count(match_factory):
                      PROOF["persisted_new_values_by_field"] | {"p1_aces": True}}
     with pytest.raises(ValueError):
         a.validated(receipt(match_factory), proof)
+
+
+def test_day_burst_keeps_night_evidence_and_requires_explicit_calendar_counts(monkeypatch, match_factory):
+    blobs = {}
+    fetched = []
+    def asset(name, data):
+        ident = len(blobs) + 1
+        raw = blobs[ident] = json.dumps(data).encode()
+        return dict(id=ident, name=name, size=len(raw), digest="sha256:"+a.sha256(raw).hexdigest())
+
+    def release(n, stamp, phase, **calendar):
+        sample = receipt(match_factory) | dict(backfill_requests=30, used_calls=32) | calendar
+        sample["api_pro"]["phase"] = phase
+        return dict(tag_name=f"blinq-cdb-fill-auto-{n}-1", immutable=True,
+                    published_at=stamp.isoformat(),
+                    assets=[asset("summary.json", sample), asset("statistics_readback.json", PROOF)])
+
+    day = NOW - timedelta(hours=8)
+    releases = [release(i, day-timedelta(minutes=i), "day", backfill_days=1)
+                for i in range(14)]
+    # No proof of new-match count, no proof of completed days, and a
+    # malformed day count must all stay out of dry-calendar history.
+    releases += [release(14, day-timedelta(minutes=14), "day", backfill_new_matches=0),
+                 release(15, day-timedelta(minutes=15), "day", backfill_new_matches=0, backfill_days=True)]
+    nights = [release(i, NOW-timedelta(hours=23, minutes=i), "night",
+                      backfill_days=2, backfill_new_matches=0) for i in (20, 21)]
+    # A child with no yield metadata consumes a slot but contributes no evidence.
+    child = release(19, NOW-timedelta(hours=23), "night")
+    child["assets"] = [asset("summary.json", {})]
+    releases = [child] + nights[::-1] + [releases[0]] + releases[::-1]
+    def api(cmd, **kwargs):
+        if "/assets/" not in cmd[2]:
+            return json.dumps(releases).encode()
+        ident = int(cmd[2].rsplit("/", 1)[1])
+        fetched.append(ident)
+        return blobs[ident]
+    monkeypatch.setattr(a.subprocess, "check_output", api)
+    samples = a.fetch(NOW)
+    assert [s[0] for s in samples] == [str(i) for i in range(9)] + ["20", "21"]
+    assert len(fetched) == 23
+    assert a.YieldPolicy("night", set(), samples).trial_days(10) == 5
+    assert a.YieldPolicy("day", set(), samples).calendar == []
+    # Publication window must never relabel an authenticated receipt.
+    releases[:] = [release(22, day, "night", backfill_days=1, backfill_new_matches=0),
+                   release(23, day, "day", backfill_new_matches=0),
+                   release(24, day, "day", backfill_days=True, backfill_new_matches=0)]
+    samples = a.fetch(NOW)
+    assert samples[0][1] == "night"
+    assert a.YieldPolicy("day", set(), samples).calendar == []

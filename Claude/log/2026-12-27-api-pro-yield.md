@@ -38,3 +38,10 @@ Reject non-integer proof totals and malformed event pairs before learning.
 170 offline tests passed across adaptive yield, deferred events, backfill,
 quota skip, closeout, follow-up, gapfill and coverage. No provider traffic.
 Revert the review commit to remove the new counters and receipt strictness.
+
+Reserve up to six of twelve receipt lookups per publication window, rolling
+unused slots to the newest remaining unique runs. Only validated phase labels
+drive weights. Missing or malformed calendar counts cannot shorten a scan.
+171 tests passed, including a burst of 16 daytime receipts and an overnight
+child before two older night parents. Late publication may still affect
+sampling. The 100-release metadata limit and 25-second timeout are unchanged.

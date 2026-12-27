@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 
+from tbt.providers.quota_clock import history_window
 from tbt.services.statistics_gapfill import MODEL_INPUT_FIELDS
 from tbt.tour_scope import match_is_itf_like
 
@@ -82,22 +83,34 @@ def fetch(now):
         return subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}", "-H", f"Accept: {accept}"],
                                        timeout=6, stderr=subprocess.DEVNULL)
     releases = json.loads(api("releases?per_page=100", "application/vnd.github+json"))
-    selected, seen = [], set()
-    for release in releases:
-        if len(seen) >= MAX_RUNS:
-            break
+    candidates = []
+    for release in releases[:100]:
         tag = release["tag_name"]
         match = re.fullmatch(r"blinq-cdb-fill-auto-([0-9]+)-[0-9]+", tag)
-        if not match or not release.get("immutable") or release.get("draft") or match[1] in seen:
+        if not match or not release.get("immutable") or release.get("draft"):
             continue
         stamp = datetime.fromisoformat(release["published_at"].replace("Z", "+00:00"))
         if not timedelta(0) <= now - stamp <= AGE:
             continue
-        seen.add(match[1])
-        selected.append((match[1], release["assets"]))
+        candidates.append((stamp, match[1], release["assets"]))
+
+    # Publication time only reserves download slots. A late receipt can cross
+    # a boundary, so only the verified payload determines its learning phase.
+    seen, selected, overflow = set(), [], []
+    slots = Counter()
+    for stamp, run_id, assets in sorted(candidates, key=lambda row: row[0], reverse=True):
+        if run_id in seen:
+            continue
+        seen.add(run_id)
+        window = "night" if history_window(stamp) == "night" else "other"
+        queue = selected if slots[window] < MAX_RUNS // 2 else overflow
+        queue.append((stamp, run_id, assets))
+        slots[window] += 1
+    selected.extend(overflow[:MAX_RUNS - len(selected)])
+    selected.sort(key=lambda row: row[0], reverse=True)
 
     def read(item):
-        run_id, assets = item
+        _stamp, run_id, assets = item
         def get(name):
             asset = next(a for a in assets if a["name"] == name)
             if asset["size"] > 2_000_000:
@@ -113,8 +126,9 @@ def fetch(now):
             data = validated(summary, get("statistics_readback.json"))
             calendar = []
             attempts = summary.get("backfill_requests", 0)
-            found = summary.get("backfill_new_matches", 0)
-            if (attempts and natural(found) and summary.get("backfill_days", 0) > 0
+            found = summary.get("backfill_new_matches")
+            days = summary.get("backfill_days")
+            if (attempts and natural(found) and natural(days) and days > 0
                     and not summary.get("backfill_provider_error") and not summary.get("budget_stopped")):
                 calendar = [attempts, found]
             return [run_id, data["phase"], data["events"], calendar]
