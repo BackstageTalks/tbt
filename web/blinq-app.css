@@ -4722,6 +4722,17 @@ body#blinqPremium .hub-tournament-logo.logo-failed{background:linear-gradient(14
 body#blinqPremium .hub-tournament-logo.logo-failed>img[data-tournament-logo]{display:none!important}
 body#blinqPremium .hub-tournament-logo.logo-failed>.hub-logo-fallback{display:grid!important}
 @media(max-width:720px){.results-pagination{flex-wrap:wrap}.results-pagination-meta{order:1}.results-pagination label{order:2}.results-pagination-nav{order:3;width:100%;justify-content:space-between;border-top:1px solid var(--lean-line);padding-top:10px}}
+/* The upper pager is one short row; on touch every Results control can be hit with a finger. */
+body#blinqPremium#blinqPremium .results-pagination.results-pagination-top{flex-wrap:nowrap!important;margin:0 0 10px!important;padding:6px 10px!important}
+body#blinqPremium#blinqPremium .results-pagination-top .results-pagination-meta{min-width:0;white-space:nowrap}
+body#blinqPremium#blinqPremium .results-pagination-top .results-pagination-nav{order:2;width:auto;padding:0;border:0;gap:6px}
+body#blinqPremium#blinqPremium .results-pagination-top .results-pagination-nav span{min-width:0;white-space:nowrap}
+@media(max-width:900px),(pointer:coarse){
+  body#blinqPremium#blinqPremium.blinq-route:not(.blinq-admin) .results-pagination select{height:44px!important;min-height:44px!important}
+  body#blinqPremium#blinqPremium.blinq-route:not(.blinq-admin) .results-pagination-nav button{width:44px!important;height:44px!important}
+  body#blinqPremium#blinqPremium.blinq-route:not(.blinq-admin) .results-filter-shell :is(select,summary,button){min-height:44px!important}
+  body#blinqPremium#blinqPremium .results-sport-tabs .daily-hub-tab{min-width:44px!important;min-height:44px!important}
+}
 
 /* v7.2.2 projection market status */
 body#blinqPremium .hub-projection-badge{display:inline-flex;align-items:center;min-height:20px;padding:0 7px;border:1px solid rgba(121,242,177,.26);border-radius:999px;background:rgba(121,242,177,.07);color:#93e6b5;font-size:8px;font-weight:850;letter-spacing:.7px}

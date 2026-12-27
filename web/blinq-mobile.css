@@ -377,6 +377,7 @@ body#blinqPremium .results-filter-bar-v683{grid-template-columns:repeat(4,minmax
 #resultsRangeDialog .range-grid .range-edge{background:#2ce6a0;color:#03150e;border-color:#2ce6a0}
 #resultsRangeDialog .range-grid .range-inside{background:#164d39;border-color:#297254}
 #resultsRangeDialog footer button{padding:8px 12px}
+@media(max-width:900px),(pointer:coarse){#resultsRangeDialog#resultsRangeDialog{width:min(372px,calc(100vw - 10px));max-width:none;padding:16px 10px}}
 body#blinqPremium #resultsRangeDialog [data-range-apply]:disabled{border-color:#285447!important;background:transparent!important;color:#93b0a6!important;cursor:not-allowed}
 @media(max-width:1100px){body#blinqPremium .results-filter-bar-v683{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
 @media(max-width:700px){body#blinqPremium .results-filter-bar-v683{grid-template-columns:repeat(2,minmax(0,1fr))!important}body#blinqPremium .results-range-field{grid-column:1/-1}}
