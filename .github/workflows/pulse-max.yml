@@ -1,0 +1,47 @@
+name: BlinQ Pulse – maximálny zber (tenis, stolný tenis, hádzaná)
+# Started by hand only. Reads everything PulseScore still holds (results of 30 days, today's prices) into the private
+# archive in tbt-data. No CDB, TDB or HDB write, no publication, no model input. A repeated run reads only what is new.
+on:
+  workflow_dispatch:
+    inputs:
+      sport:
+        description: Šport
+        type: choice
+        options: [všetky, tennis, table-tennis, handball]
+        default: všetky
+      feed:
+        description: Výsledky za 30 dní, dnešné kurzy alebo oboje
+        type: choice
+        options: [oboje, results, events]
+        default: oboje
+permissions:
+  contents: read
+concurrency:
+  group: pulse-max
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      max-parallel: 1   # the pace is per bookmaker, so the sports take turns
+      matrix:
+        sport: ${{ fromJSON(inputs.sport == 'všetky' && '["handball","table-tennis","tennis"]' || format('["{0}"]', inputs.sport)) }}
+        feed: ${{ fromJSON(inputs.feed == 'oboje' && '["results","events"]' || format('["{0}"]', inputs.feed)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    concurrency:
+      group: ${{ matrix.sport == 'tennis' && format('pulse-results-{0}', matrix.feed) || format('pulse-max-{0}-{1}', matrix.sport, matrix.feed) }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python scripts/pulse_results.py --fast --pages 3000 --sport "$SPORT" --feed "$FEED"
+        env:
+          PYTHONPATH: api:scripts
+          SPORT: ${{ matrix.sport }}
+          FEED: ${{ matrix.feed }}
+          PULSE_PRO: ${{ secrets.PULSE_PRO }}
+          PULSE_MONTH_PLAN: ${{ vars.PULSE_MONTH_PLAN }}
+          TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}

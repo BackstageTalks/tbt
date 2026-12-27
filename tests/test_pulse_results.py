@@ -178,13 +178,64 @@ def test_feeds_run_side_by_side_and_count_each_other(monkeypatch):
     import types
     text = (pr.__file__.replace("scripts/pulse_results.py", ".github/workflows/pulse-results.yml"))
     assert "group: pulse-results-${{ inputs.feed }}" in open(text, encoding="utf-8").read()
-    used = {"pulse-sk": 5, "pulse-results": 7, "pulse-prices": 11}
+    used = {"pulse-sk": 5, "pulse-results": 7, "pulse-prices": 11, "pulse-results-handball": 100}
     month = datetime.now(timezone.utc).strftime("%Y-%m")
-    state = lambda name: types.SimpleNamespace(name=name, data={"usage": {pr.KEY: {month: used[name]}} if name == "pulse-sk" else {month: used[name]}})  # noqa: E731
+    state = lambda name: types.SimpleNamespace(name=name, data={"usage": {pr.KEY: {month: used[name]}} if name == "pulse-sk" else {month: used.get(name, 0)}})  # noqa: E731
     monkeypatch.setitem(sys.modules, "tennis_state", types.SimpleNamespace(State=state))
     seen = []
-    monkeypatch.setattr(pr, "collect", lambda s, now, books, feed, pages, other: seen.append((s.name, other)) or {"status": "ok"})
+    monkeypatch.setattr(pr, "collect", lambda s, now, books, feed, pages, other, sport, fast: seen.append((s.name, other)) or {"status": "ok"})
     for feed in ("results", "events"):
         monkeypatch.setattr(sys, "argv", ["x", "--feed", feed])
         pr.main()
-    assert seen == [("pulse-results", 16), ("pulse-prices", 12)]
+    assert seen == [("pulse-results", 116), ("pulse-prices", 112)]
+    monkeypatch.setattr(sys, "argv", ["x", "--feed", "results", "--sport", "handball", "--fast"])
+    monkeypatch.setattr(pr, "collect", lambda s, now, books, feed, pages, other, sport, fast: seen.append((s.name, other, len(books), sport, fast)) or {"status": "ok", "books": {}})
+    pr.main()
+    assert seen[-1] == ("pulse-results-handball", 23, 13, "handball", True)
+
+
+def test_fast_reading_uses_the_pro_pace_slovak_bookmakers_and_a_folder_per_sport():
+    store = Store()
+    result, waits = run(store, ["tipsport", "doxxbet-sk"], 3000, sport="handball", fast=True,
+                        get=lambda b, f, p, k: {"results": [row(p)], "hasNextPage": p < 60})
+    assert result["calls"] == 120 and sum(waits) == pytest.approx(pr.FAST_GAP * 59) and result["sport"] == "handball"
+    assert all(name.startswith("pulse-results-handball/") for name in store.files) and len(store.files) == 4
+    assert sum(len(page["rows"]) for f in store.files.values() for page in f["pages"]) == 120
+    assert store.data["seen"]["tipsport"] == ["1"]
+    for books, extra in ((["tipsport"], {}), (["bet365"], {"sport": "golf"})):
+        with pytest.raises(ValueError):
+            run(Store(), books, 1, lambda *a: pytest.fail("called"), **extra)
+
+
+def test_fast_reading_slows_down_after_a_refusal_and_goes_on():
+    def get(book, feed, page, key):
+        get.n += 1
+        if get.n in (2, 3):
+            raise HTTPError("u", 429, "busy", {}, None)
+        return {"results": [row(page)], "hasNextPage": page < 4}
+    get.n = 0
+    result, waits = run(Store(), ["nike-sk"], 3000, get, fast=True)
+    assert result["calls"] == 6 and result["books"]["nike-sk"]["status"] == "ok"
+    assert waits == pytest.approx([pr.FAST_GAP, pr.GAP, pr.GAP, pr.FAST_GAP, pr.FAST_GAP])
+
+
+def test_known_tennis_archive_does_not_shorten_another_sport():
+    old = {**row(1), "createdAt": "2026-12-01T08:00:00Z"}
+    result, _ = run(Store(), ["bet365"], 3, lambda b, f, p, k: {"results": [old], "hasNextPage": p < 3}, sport="table-tennis")
+    assert result["calls"] == 3
+
+
+def test_address_names_the_sport(monkeypatch):
+    seen = []
+
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"results": []}'
+    monkeypatch.setattr(pr, "urlopen", lambda request, timeout: seen.append(request.full_url) or Reply())
+    pr.fetch("bet365", "results", 2, "k")
+    pr.fetch("tipsport", "results", 1, "k", sport="handball")
+    pr.fetch("nike-sk", "events", 1, "k", sport="table-tennis")
+    assert [url.split("/api/")[1] for url in seen] == [
+        "v3/bet365/results?sport=tennis&limit=30&page=2", "tipsport/results?sport=handball&limit=30&page=1",
+        "nike-sk/table-tennis/events?limit=30&page=1"]
