@@ -348,3 +348,51 @@ def test_bracket_slovak_quote_uses_verified_upstream_time():
     quote = record["prematch_quote"]
     assert quote["captured_at"] == now.isoformat()
     assert quote["odds_price_at"] == quote["odds_price_latest_at"] == fresh["source_updated_at"]
+
+
+def test_collector_records_each_response_after_book_pause_for_bracket_retry(monkeypatch):
+    from retry_bracket_prices import add_slovak
+
+    row = model()
+    record = {"predicted_winner_id": str(row["player1"]["id"])}
+    store = Store()
+    cached = {"book": "tipsport", "event_id": "cached", "captured_at": (NOW - timedelta(hours=2)).isoformat(),
+              "source_updated_at": (NOW - timedelta(hours=2, minutes=5)).isoformat(),
+              "scheduled_at": START}
+    store.data["offer"] = {"captured_at": cached["captured_at"], "events": [cached]}
+    elapsed = 0
+    calls = []
+
+    def pause(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+
+    def get(book, page, key):
+        nonlocal elapsed
+        calls.append((book, page))
+        if book == "tipsport":
+            raise HTTPError("", 400, "", {}, None)
+        if book != "nike-sk":
+            return {"events": [], "hasNextPage": False}
+        if page == 1:
+            return {"events": [event(two_way(), eventId="first", home="Other Alpha", away="Other Beta")], "hasNextPage": True}
+        assert elapsed >= sk.GAP
+        elapsed += 1
+        return {"events": [event(two_way(), updatedAt=(NOW + timedelta(seconds=60)).isoformat())], "hasNextPage": False}
+
+    monkeypatch.setattr(sk.time, "monotonic", lambda: elapsed)
+    report = sk.collect(store, NOW, get, pause=pause, key="paid", clock=lambda: NOW + timedelta(seconds=elapsed))
+    assert calls == [("nike-sk", 1), ("tipsport", 1), ("fortuna-sk", 1), ("nike-sk", 2)]
+    assert report["calls"] == 4
+    observed = NOW + timedelta(seconds=elapsed)
+    assert observed == NOW + timedelta(seconds=62)
+    assert store.data["offer"]["captured_at"] == observed.isoformat()
+    offers = sk.load_offer(store, NOW + timedelta(minutes=5))
+    assert cached in offers
+    first = next(event for event in offers if event["event_id"] == "first")
+    fresh = next(event for event in offers if event["event_id"] == "77")
+    assert first["captured_at"] == NOW.isoformat()
+    assert fresh["captured_at"] == observed.isoformat()
+    assert fresh["source_updated_at"] == (NOW + timedelta(seconds=60)).isoformat()
+    assert add_slovak([(row, record)], [fresh], NOW + timedelta(minutes=5)) == 1
+    assert record["prematch_quote"]["odds_price_at"] == fresh["source_updated_at"]

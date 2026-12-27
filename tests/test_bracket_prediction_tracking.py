@@ -841,7 +841,7 @@ def test_stored_slovak_price_comes_first_and_needs_no_provider_call():
     def event(book, pair, **changes):
         return {"book": book, "event_id": book, "players": ["Beta Second", "Alpha First"],
                 "scheduled_at": START.isoformat(), "captured_at": NOW.isoformat(),
-                "winner": {"0": pair[0], "1": pair[1]}, **changes}
+                "source_updated_at": NOW.isoformat(), "winner": {"0": pair[0], "1": pair[1]}, **changes}
 
     offer = [event("nike-sk", (1.6, 2.3)), event("tipsport", (1.55, 2.4))]
     snapshot = prepared()
@@ -858,7 +858,9 @@ def test_stored_slovak_price_comes_first_and_needs_no_provider_call():
 
     # Another player, a price older than six hours or no winner price: the ordinary board is still asked.
     for bad in (event("nike-sk", (1.6, 2.3), players=["Beta Second", "Gama Third"]),
-                event("nike-sk", (1.6, 2.3), captured_at=(later - timedelta(hours=7)).isoformat()),
+                event("nike-sk", (1.6, 2.3), captured_at=(later - timedelta(hours=7)).isoformat(),
+                      source_updated_at=(later - timedelta(hours=7, minutes=5)).isoformat()),
+                {key: value for key, value in event("nike-sk", (1.6, 2.3)).items() if key != "source_updated_at"},
                 {key: value for key, value in event("nike-sk", (1.6, 2.3)).items() if key != "winner"}):
         snapshot, calls = prepared(), []
         client = SimpleNamespace(get=lambda *_: calls.append(True) or [])

@@ -298,7 +298,7 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
 
     charge(cap)  # A crash leaves the whole reservation charged.
     calls, successful_pages, last, refreshed = 0, 0, {}, set()
-    events, status = {book: [] for book in READ}, dict.fromkeys(READ, "ok")
+    pages, status = {book: [] for book in READ}, dict.fromkeys(READ, "ok")
     waiting = list(READ)
 
     def read(book, page):
@@ -317,10 +317,12 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
             last[book] = time.monotonic()
             try:
                 payload = get(book, page, key)
+                # Observe each response after the read, not before a multi-page scan.
+                captured = clock().astimezone(timezone.utc) if clock is not None else utc
                 if not isinstance(payload["events"], list) or not all(isinstance(row, dict) for row in payload["events"]):
                     raise ValueError("Invalid PulseScore events page")
                 status[book] = "ok"
-                return payload
+                return payload, captured
             except (URLError, OSError, ValueError, KeyError, TypeError) as error:
                 status[book] = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
                 if isinstance(error, HTTPError):
@@ -332,11 +334,12 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
     # Page 1 of every bookmaker, then page 2 and so on: one pause serves all three.
     for page in range(1, PAGES + 1):
         for book in list(waiting):
-            payload = read(book, page)
-            if payload is None:
+            response = read(book, page)
+            if response is None:
                 waiting.remove(book)
                 continue
-            events[book] += payload["events"]
+            payload, captured = response
+            pages[book].append((payload["events"], captured))
             successful_pages += 1
             refreshed.add(book)
             if not payload.get("hasNextPage"):
@@ -346,22 +349,25 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
     offer, doubles, report = [], [], {}
     markets = {name: [] for name in (*SECTIONS, DOUBLES_SECTION)}
     for book in READ:
-        rows = compact(book, events[book], now)
+        rows = []
+        for events, captured in pages[book]:
+            rows += compact(book, events, captured)
+            pairs = compact_doubles(book, events, captured)
+            doubles += pairs
+            markets[DOUBLES_SECTION] += pairs
+            for name, matches in sections(book, events, captured).items():
+                markets[name] += matches
         offer += rows
-        pairs = compact_doubles(book, events[book], now)
-        doubles += pairs
-        markets[DOUBLES_SECTION] += pairs
-        for name, matches in sections(book, events[book], now).items():
-            markets[name] += matches
-        report[book] = {"status": status[book], "events": len(events[book]), "events_with_aces": sum("lines" in row for row in rows),
+        report[book] = {"status": status[book], "events": sum(len(events) for events, _ in pages[book]), "events_with_aces": sum("lines" in row for row in rows),
                         "lines": sum(len(row.get("lines") or []) for row in rows)}
     coverage = {book: row["status"] for book, row in report.items()}
     if successful_pages:
         # A partial scan must not refresh (or claim to have read) unseen bookmakers.
         # Keep still-eligible lines from unseen books under their original row timestamps.
-        retained, pairs_kept = ([row for row in load_offer(state, now, key) if row.get("book") in READ
+        observed = max([utc] + [captured for book_pages in pages.values() for _, captured in book_pages])
+        retained, pairs_kept = ([row for row in load_offer(state, observed, key) if row.get("book") in READ
                                  and row["book"] not in refreshed] for key in ("events", "doubles"))
-        state.data["offer"] = {"captured_at": now.isoformat(), "events": offer + retained,
+        state.data["offer"] = {"captured_at": observed.isoformat(), "events": offer + retained,
                                "doubles": doubles + pairs_kept, "coverage": coverage}
     charge(calls)
     result = {"status": "partial" if any(status != "ok" for status in coverage.values()) else "ok",
@@ -373,7 +379,7 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
         return result
     try:
         state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
-                      {"schema": 1, "captured_at": now.isoformat(),
+                      {"schema": 1, "captured_at": observed.isoformat(),
                        "coverage": coverage,
                        "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
     except Exception as error:  # The aces offer for the model is already saved.
