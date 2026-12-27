@@ -115,10 +115,12 @@ jobs:
                       continue
                   left=h.get('x-ratelimit-requests-remaining','')
                   sizes[kind].update({str(status):1,'bytes':len(data)})
-                  if count==1 or not left.isdigit() or int(left)<=5 or status==429:
+                  if count in (1,60,90) or not left.isdigit() or int(left)<=5 or status==429:
                       log('quota',count,status,left,h.get('x-ratelimit-requests-reset'),h.get('retry-after'),int(time.time()))
                   if status in (401,403,429) or not left.isdigit() or int(left)<=5: raise StopIteration()
-                  if status>=500: continue
+                  if status>=500:
+                          if h.get("retry-after"): raise StopIteration()
+                          continue
                   if status!=200:return {}
                   try:return json.loads(data)
                   except ValueError:return {}
@@ -126,21 +128,31 @@ jobs:
           scores=defaultdict(Counter)
           try:
               if time.time()<1798329000: raise StopIteration()
-              d=today+dt.timedelta(days=1)
-              odds=get('dailyOdds',f'events/odds/{d.day}/{d.month}/{d.year}').get('odds') or {}
-              log('next_day_odds',len(odds))
-              for tour in ('atp','wta'):
-                  rank=get(tour,'rankings/'+tour+'/')
-                  log(tour,{k:len(v) for k,v in rank.items() if isinstance(v,list)})
+              import random
+              from tbt.services.cdb_fill_fields import REGISTRY,equivalent
+              rng=random.Random(today.isoformat())
               seen=set()
-              for offset in range(6):
-                  for (tier,q,before),group in sorted(pool.items()):
-                      if len(group)<=offset: continue
-                      mid,row,st=group[-1-offset]
-                      if mid in seen:continue
-                      seen.add(mid)
-                      c=scores[tier+('-Q' if q else '')+str(before)]
+              tournaments=set()
+              sample=[]
+              for group in pool.values():rng.shuffle(group)
+              for tiers,counts in [(('ITF-M','ITF-W'),(8,4,3)),(('Challenger','ATP 250','WTA 250'),(1,1,1))]:
+                  for before,n in zip([(False,False),(True,False),(True,True)],counts):
+                      for i in range(n):
+                          for tier in tiers:
+                              for q in [i%2==0,i%2!=0]:
+                                  group=pool[tier,q,before]
+                                  entry=next((z for z in group if z[0] not in seen and z[1]['tournament_id'] not in tournaments),None)
+                                  if entry:
+                                      seen.add(entry[0])
+                                      tournaments.add(entry[1]['tournament_id'])
+                                      sample.append((tier,q,before,entry))
+                                      break
+              log('design',len(sample),len(tournaments))
+              for tier,q,before,entry in sample:
+                      mid,row,st=entry
+                      c=scores[tier+str(before)]
                       c['tested']+=1
+                      c['qual']+=int(q)
                       e=get('event','event/'+mid).get('event') or {}
                       ids=[str((e.get(side+'Team') or {}).get('id')) for side in ('home','away')]
                       p=[str(row.get('player1_id')),str(row.get('player2_id'))]
@@ -156,7 +168,13 @@ jobs:
                       try:
                           values=parse_statistics(payload,home_is_player1=ids==p)
                           ext=extract(payload,home_is_player1=ids==p,existing=st)
-                          added,conflicts=null_additions(st,{**ext.values,**values})
+                          core={k:v for k,v in values.items() if k in REGISTRY}
+                          added,conflicts=null_additions(st,{**ext.values,**core})
+                          overlap=[k for k in core if st.get(k) is not None]
+                          c['common']+=len(overlap)
+                          c['different']+=sum(not equivalent(k,st[k],core[k]) for k in overlap)
+                          c['apiPair']+=int(mask(values)[0])
+                          c['nonempty']+=1
                       except Exception as ex:
                           c[type(ex).__name__]+=1
                           continue
@@ -165,6 +183,20 @@ jobs:
                       c['pairGain']+=int(after[0] and not before[0])
                       c['fullGain']+=int(after[1] and not before[1])
                       c['apiFull']+=int(mask(values)[1])
+              for tour in ('atp','wta'):
+                  rank=get(tour,'rankings/'+tour+'/')
+                  log(tour,{k:len(v) for k,v in rank.items() if isinstance(v,list)})
+              d=today+dt.timedelta(days=1)
+              odds=get('dailyOdds',f'events/odds/{d.day}/{d.month}/{d.year}').get('odds') or {}
+              log('next_day_odds',len(odds))
+              for mid in list(odds)[:2]:
+                  if not str(mid).isdigit():continue
+                  m=get('allOdds','event/'+str(mid)+'/odds/1/all').get('markets') or []
+                  log('markets',len(m),sum(len(x.get('choices',[]))==2 for x in m))
+              for tier,q,before,(mid,row,st) in sample:
+                  if before[1] and tier.startswith('ITF'):
+                      z=get('pbp','event/'+mid+'/point-by-point').get('pointByPoint') or []
+                      log('pbp',tier,len(z),sum(len(g.get('points') or []) for v in z for g in v.get('games',[])))
           except StopIteration:pass
           finally:
               log('calls',count,dict(sizes))
