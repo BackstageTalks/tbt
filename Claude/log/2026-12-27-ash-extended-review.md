@@ -79,3 +79,31 @@ regressions failed on the prior head. The existing report above describes the
 prior revision, and must not be used as approval of a revised proposal. Re-run
 on a current coherent canonical snapshot and independently confirm the exact
 retained field count and proposal digest before any staged write.
+
+## Separate guarded extension prototype (not production-enabled)
+
+The legacy APISH/Matchstat batch schema remains unchanged. The separate
+`apish_extended_history_v1` adapter accepts only the 66 typed box-score fields
+(48 counts, 18 rates) and requires an exact revised review digest, positive
+approved counts, verified source/tree and both canonical manifest pins.
+Its explicit CLI modes only create a private stage or rehearse on a new local
+copy. Local proof requires exact NULL-only mutation, full partition readback
+and source replay-zero. A successful rehearsal can emit exact private stage,
+receipt and SHA256SUMS evidence for immutable review.
+
+The default-off guarded executor is a transport contract, not a new remote
+credential, workflow or dispatch path. A separately reviewed existing
+transport must independently verify a successful same-revision immutable
+dry-run receipt, own the global writer lock, obtain coherent CDB bytes, re-run
+and match the entire approved stage, preserve an immutable physical backup
+and read it back, verify the live manifest CAS, publish only the exact affected
+partitions and manifest, independently download persisted bytes, compare all
+rows and repeat the source review to zero. A partial/failed publication retains
+the owned lock. The old writer allowlist is not broadened. Local synthetic
+fixture transports exercised success, default-off, invalid proof, changed
+source/target/typed fields, NULL-only, corrupted backup, CAS and partial
+publication; no actual remote transport is enabled or exercised.
+
+216 offline tests and 4 subtests passed on the isolated follow-up with the
+existing relevant API.SH, writer and typed-score tests. No provider traffic,
+private data access, real canonical mutation or workflow dispatch.
