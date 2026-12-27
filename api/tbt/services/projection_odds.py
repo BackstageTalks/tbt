@@ -933,14 +933,24 @@ def prefetch_projection_market_board(
         p1 = row.get("player1") if isinstance(row.get("player1"), dict) else {}
         p2 = row.get("player2") if isinstance(row.get("player2"), dict) else {}
         name1, name2 = str(p1.get("name") or ""), str(p2.get("name") or "")
-        for metric in ("aces", "double_faults"):
-            if ((name1 and name2 and extract_player_superiority_odds(
-                    payload, metric, name1, name2))
-                or (name1 and extract_player_total_ou(
-                    payload, metric, name1, player_slot=1))
-                or (name2 and extract_player_total_ou(
-                    payload, metric, name2, player_slot=2))):
-                supported.add(metric)
+        # DF attachment requires a complete exact-scope contract. Do not
+        # mark a legacy cross-book/time/container pair as covered and thereby
+        # suppress the already-budgeted optional PropLine fallback.
+        if ((name1 and name2 and _strict_df_options(
+                payload, players=(name1, name2), certified_flat=(provider_id == 1)))
+            or (name1 and _strict_df_options(
+                payload, player_name=name1, player_slot=1, certified_flat=(provider_id == 1)))
+            or (name2 and _strict_df_options(
+                payload, player_name=name2, player_slot=2, certified_flat=(provider_id == 1)))):
+            supported.add("double_faults")
+        # Existing ACE discovery remains unchanged.
+        if ((name1 and name2 and extract_player_superiority_odds(
+                payload, "aces", name1, name2))
+            or (name1 and extract_player_total_ou(
+                payload, "aces", name1, player_slot=1))
+            or (name2 and extract_player_total_ou(
+                payload, "aces", name2, player_slot=2))):
+            supported.add("aces")
         if supported:
             markets_by_event[event_id] = supported
             for metric in supported:
