@@ -1386,10 +1386,12 @@
     if($('cookieEssentialOnly'))$('cookieEssentialOnly').textContent=copy.essential||'Iba nevyhnutné';
     if($('cookieAcceptAnalytics'))$('cookieAcceptAnalytics').textContent=copy.accept||'Povoliť analytiku';
   }
-  // A modal sign-in makes the rest of the page inert, so the notice moves into it and back.
+  // A modal sign-in makes the rest of the page inert, so the notice moves into its card and back.
+  // Inside the card it scrolls with the form and can never cover a field.
   function placeCookieConsent(){
     const host=$('cookieConsent'),dialog=$('authDialog');if(!host||!dialog)return;
-    const target=dialog.open?dialog:document.body;if(host.parentNode!==target)target.append(host);
+    if(dialog.open){const form=$('authForm');if(form&&form.previousElementSibling!==host)form.before(host);}
+    else if(host.parentNode!==document.body)document.body.append(host);
   }
   function showPublicContentDialog(route){
     const dialog=$('publicContentDialog'),host=$('publicContentDialogContent');if(!dialog||!host)return;
@@ -12432,7 +12434,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     ]);
     const featureHeading=String(p?.note||'').trim();
     const displayFeatureHeading=legacyNotes.has(featureHeading)?'':featureHeading;
-    return `<article class="upgrade-tier-card plan-${escapeHtml(id)}${required?' is-required':''}${lockedContext&&below?' is-below-required':''}">${note}<div class="upgrade-tier-top">${planAvatarHtml(id,p)}<div class="upgrade-tier-copy">${planEyebrowHtml(p)}<strong>${escapeHtml(publicPlanLabel(id,title))}</strong>${short?`<span>${escapeHtml(membershipCopy(short))}</span>`:''}</div></div>${detail&&!short?`<p class="upgrade-tier-description">${escapeHtml(membershipCopy(detail))}</p>`:''}${displayFeatureHeading&&![short,detail].includes(displayFeatureHeading)?`<p class="upgrade-feature-heading">${escapeHtml(membershipCopy(displayFeatureHeading))}</p>`:''}<ul class="upgrade-feature-list">${features.map(item=>`<li>${escapeHtml(membershipCopy(item))}</li>`).join('')}</ul>${action}</article>`;
+    return `<article class="upgrade-tier-card plan-${escapeHtml(id)}${required?' is-required':''}${lockedContext&&below?' is-below-required':''}">${note}<div class="upgrade-tier-top">${planAvatarHtml(id,p)}<div class="upgrade-tier-copy">${planEyebrowHtml(p)}<strong>${escapeHtml(publicPlanLabel(id,title))}</strong>${short?`<span>${escapeHtml(membershipCopy(short))}</span>`:''}</div></div>${detail?`<p class="upgrade-tier-description">${escapeHtml(membershipCopy(detail))}</p>`:''}${displayFeatureHeading&&![short,detail].includes(displayFeatureHeading)?`<p class="upgrade-feature-heading">${escapeHtml(membershipCopy(displayFeatureHeading))}</p>`:''}<ul class="upgrade-feature-list">${features.map(item=>`<li>${escapeHtml(membershipCopy(item))}</li>`).join('')}</ul>${action}</article>`;
   }
   // An expired member may always return to free Bronze; the server allows it for expired accounts only.
   function membershipExpired(){

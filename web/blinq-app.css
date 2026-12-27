@@ -623,6 +623,20 @@ body#blinqPremium .account-profile-form-v676 label{display:grid;gap:6px;min-widt
 body#blinqPremium .account-profile-form-v676 input{width:100%;min-width:0}
 body#blinqPremium .account-profile-form-v676 .form-message{grid-column:1/-1!important;margin:0!important}
 body#blinqPremium .account-access-actions{display:flex!important;gap:8px!important;margin-top:14px!important}
+/* Account page (shown when a payment link is missing): readable facts, even plan cards, usable buttons. */
+body#blinqPremium#blinqPremium .account-access-card{padding:20px!important;border:1px solid rgba(116,232,204,.16)!important;border-radius:16px!important;margin-bottom:12px!important;background:rgba(5,30,26,.62)!important}
+body#blinqPremium#blinqPremium .account-access-top{display:flex!important;align-items:center!important;gap:12px!important;flex-direction:row-reverse!important;justify-content:flex-end!important;margin-bottom:10px!important}
+body#blinqPremium#blinqPremium .account-facts{display:grid!important;margin:14px 0 0!important}
+body#blinqPremium#blinqPremium .account-facts>span{display:flex!important;justify-content:space-between!important;align-items:baseline!important;gap:16px!important;padding:10px 0!important;border-top:1px solid rgba(116,232,204,.14)!important}
+body#blinqPremium#blinqPremium .account-facts small{flex:none!important;font-size:13px!important;color:#a5c2b8!important}
+body#blinqPremium#blinqPremium .account-facts strong{min-width:0!important;font-size:14px!important;text-align:right!important;overflow-wrap:anywhere!important}
+body#blinqPremium#blinqPremium .account-access-actions{flex-wrap:wrap!important}
+@media(max-width:480px){body#blinqPremium#blinqPremium .account-overview .account-notify :not([data-match-reminders])>.account-push-actions{max-width:150px}}
+body#blinqPremium#blinqPremium .account-membership-heading{margin:22px 4px 12px!important}
+body#blinqPremium#blinqPremium .account-plan-grid{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))!important}
+body#blinqPremium#blinqPremium .account-plan-grid>.membership-card.membership-card{grid-column:auto!important;width:auto!important;min-height:0!important;display:flex!important;flex-direction:column!important;border:1px solid rgba(116,232,204,.16)!important}
+body#blinqPremium#blinqPremium .account-plan-grid .membership-cta.membership-cta{display:flex!important;align-items:center!important;justify-content:center!important;width:100%!important;min-height:38px!important;margin-top:auto!important;padding:8px 14px!important;box-sizing:border-box!important;text-align:center!important;text-decoration:none!important;white-space:normal!important}
+@media(max-width:900px),(pointer:coarse){body#blinqPremium#blinqPremium :is(.account-access-actions .btn,.account-profile-form-v676 .btn,.account-push-actions .btn,.account-plan-grid .membership-cta.membership-cta){min-height:44px!important}}
 
 /* Public plan cards — consistent 3 + 1 + centered GOAT hierarchy. */
 body#blinqPremium .account-plan-grid{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:13px!important}

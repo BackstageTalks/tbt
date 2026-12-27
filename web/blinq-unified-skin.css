@@ -730,13 +730,15 @@ body#blinqPremium#blinqPremium .daily-empty{color:#c3d8d1!important;border-radiu
 body#blinqPremium .results-category-options label:has(input:focus-visible){outline:2px solid #5ef0a7;outline-offset:-2px;background:rgba(56,173,132,.14)}
 body#blinqPremium#blinqPremium#blinqPremium.blinq-route .results-table :is(td small,.tournament-location,.tournament-location span){color:#a5c2b8!important}
 @media(max-width:600px){html body#blinqPremium#blinqPremium #telegramGroupsPanel#telegramGroupsPanel.tg-compact .tg-group-cta.is-disabled{grid-column:1/-1!important;grid-row:2!important;width:100%!important;white-space:normal!important;text-align:center!important}}
-/* The cookie notice belongs to the sign-in screen while that is open. */
-#authDialog>.cookie-consent{border-color:rgba(116,232,204,.24);background:rgba(4,26,23,.98)}
-#authDialog>.cookie-consent :is(p,.cookie-consent-copy button){font-size:12px;line-height:1.45}
-#authDialog>.cookie-consent .btn{min-height:44px}
-body#blinqPremium#blinqPremium #authDialog>.cookie-consent .btn-ghost{border-color:rgba(116,232,204,.35)!important;background:#07251f!important;color:#d5e8e1!important}
-@media(max-width:700px){#authDialog:has(>.cookie-consent:not([hidden])) .auth-card{margin-bottom:200px!important}}
+/* The cookie notice is a part of the sign-in card while that is open. */
+#authDialog .cookie-consent{position:static;transform:none;width:100%;box-sizing:border-box;margin:0 0 16px;padding:12px;grid-template-columns:1fr;gap:10px;border-color:rgba(116,232,204,.24);border-radius:12px;background:rgba(4,26,23,.98);box-shadow:none;backdrop-filter:none}
+#authDialog .cookie-consent-copy>span{display:none}
+#authDialog .cookie-consent :is(p,.cookie-consent-copy button){font-size:12px;line-height:1.45}
+#authDialog .cookie-consent-copy>button{min-height:44px;margin:-6px 0 -8px;padding:0 12px 0 0;color:#9ed8c4}
+#authDialog .cookie-consent-actions{white-space:normal}
+#authDialog .cookie-consent-actions .btn{flex:1 1 0;min-width:0;min-height:44px}
+body#blinqPremium#blinqPremium #authDialog .cookie-consent .btn-ghost{border-color:rgba(116,232,204,.35)!important;background:#07251f!important;color:#d5e8e1!important}
 body#blinqPremium#blinqPremium #authDialog .auth-card input:not([type=checkbox]){border-color:rgba(116,232,204,.42)!important;background-color:#041614!important}
-/* One complete description per plan. */
-body#blinqPremium#blinqPremium .upgrade-tier-copy span{display:block!important;overflow:visible!important}
+/* Every description set in Admin is complete: the short one, the long one or both. */
+body#blinqPremium#blinqPremium :is(.upgrade-tier-copy span,.upgrade-tier-description){overflow-wrap:anywhere;display:block!important;overflow:visible!important}
 body#blinqPremium .upgrade-plan-grid .upgrade-feature-heading{font-size:12px!important;color:#a5c2b8!important}
