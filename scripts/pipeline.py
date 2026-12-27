@@ -68,7 +68,7 @@ from fortuna_aces_quotes import (
     load_evening_report as load_fortuna_aces_report,
     attach_prices as attach_fortuna_aces_prices,
 )
-from tbt.services.sg_selection import select_sg_picks
+from tbt.services.sg_selection import select_sg_picks, public_sg_preselection_funnel
 from tbt.services.projection_odds import (
     enrich_projection_odds, prefetch_projection_market_board,
     extract_match_total_odds,
@@ -519,7 +519,7 @@ def _load_prediction_ledger(store):
     return ledger
 
 def attach_propline_doubles(rows, payloads, betting_day):
-    """PropLine median for a pair without a price; the primary provider is asked later and wins."""
+    """PropLine median for a pair still without a primary price."""
     if os.getenv("BLINQ_PROPLINE_WINNER_FALLBACK", "true").strip().lower() == "false":
         return rows, 0
     out, attached = [], 0
@@ -1623,6 +1623,7 @@ def _sg_selection_counts(report, tier, live, shadow):
         return value if type(value) is int and value >= 0 else None
 
     return {
+        "preselection_funnel": public_sg_preselection_funnel(report),
         "candidates": {m: count(m) for m in ("sets", "games")},
         "passed_confidence_before_pause": _sg_counts(tier),
         "suspended": {m: report.get(m + "_suspended") is True
@@ -2675,6 +2676,19 @@ def main():
                               "primary_request_limit": provider.request_limit,
                               "primary_rate_limit_remaining": getattr(provider, "rate_limit_remaining", None)}, default=str), flush=True)
 
+        # Price doubles after the existing singles primary work, but before
+        # the optional secondary sweep. A complete primary price marks H2H
+        # covered below, avoiding a redundant PropLine request for that pair.
+        if args.doubles_odds_max_events and doubles_predictions:
+            doubles_predictions, doubles_odds_report = enrich_current_betting_day_odds(
+                provider, doubles_predictions, now=selection_now,
+                max_events=args.doubles_odds_max_events, provider_id=1,
+                timezone_name="Europe/Bratislava", start_hour=args.betting_day_start_hour,
+                candidate_min_probability=0.55, candidate_min_data_depth=0.35,
+                candidate_min_surface_matches=2, prefetched_at={},
+            )
+
+        if projection_odds_cap:
             # Paid/API requests only run as part of an explicitly authorized
             # refresh (the existing workflow auto-refresh gate is unchanged).
             # PropLine has its own independent 1000/day quota and keeps a hard
@@ -2818,16 +2832,7 @@ def main():
                                       "incremental_provider_requests": 0},
                                      ensure_ascii=False), flush=True)
 
-        # Doubles selection is performed only after both trusted H2H providers
-        # have had the chance to price an otherwise eligible fixture.
-        if args.doubles_odds_max_events and doubles_predictions:
-            doubles_predictions, doubles_odds_report = enrich_current_betting_day_odds(
-                provider, doubles_predictions, now=selection_now,
-                max_events=args.doubles_odds_max_events, provider_id=1,
-                timezone_name="Europe/Bratislava", start_hour=args.betting_day_start_hour,
-                candidate_min_probability=0.55, candidate_min_data_depth=0.35,
-                candidate_min_surface_matches=2, prefetched_at={},
-            )
+        # Doubles selection runs after primary, PropLine and stored SK pricing.
         # Stored Slovak prices fill pairs still without a price and price the ITF measurement; no provider call.
         doubles_sk = {}
         doubles_now = datetime.now(timezone.utc)
