@@ -232,3 +232,78 @@ def test_propose_accepts_equivalent_score_whitespace():
     adds, reason = review.propose(row, values, [
         (match, raw), (match | {"score": " 6-4   6-4 "}, raw)])
     assert reason == "proposed" and adds
+
+
+def _reciprocal_archive(match):
+    other = match | {"opponent": {"name": "John Smith"}, "result": "loss",
+                     "stats": match["opponent_stats"], "opponent_stats": match["stats"]}
+    archive = _archive(match)
+    archive[0]["responses"]["history/atp/2/0"] = {
+        "player": {"name": "Adam Brown"}, "matches": [other]}
+    return archive
+
+
+def test_reciprocal_copy_cannot_hide_ambiguous_canonical_pair(tmp_path, monkeypatch):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    import apish_archive_review
+    from cdb_matchstat_batch import digest
+
+    row, stats, _, copies = example()
+    row.update(match_id="fixture-a", player1_name="John Smith", player2_name="Adam Brown",
+               tournament_level="ATP 500", stats_json=json.dumps(stats))
+    other = row | {"match_id": "fixture-b", "player2_id": "3"}
+    parquet = tmp_path / "history-2025.parquet"
+    pq.write_table(pa.Table.from_pylist([row, other]), parquet)
+    manifest = tmp_path / "history_manifest.json"
+    manifest.write_text(json.dumps({"years": {"2025": {
+        "asset": parquet.name, "rows": 2, "sha256": digest(parquet)}}}))
+    archive = _reciprocal_archive(copies[0][0])
+    assert not review.colliding_ids(archive)
+    monkeypatch.setattr(apish_archive_review, "read_pages", lambda *_: archive)
+    report = review.review(tmp_path, None, None, "tree", digest(manifest))
+    assert report["pairing"]["ambiguous"] == 1
+    assert report["unique_matches"] == 1
+    assert report["decisions"]["ambiguous_source_id"] == 1
+    assert not report["totals"] and report["ambiguous_fields"] > 0
+
+
+def test_pair_observes_all_compatible_candidates_but_legacy_evidence_unchanged():
+    _, _, _, copies = example()
+    archive = _reciprocal_archive(copies[0][0])
+    rows = [cdb("a", SCORE), cdb("b", SCORE, p2=("3", "Adam Brown"))]
+    observed = {}
+    evidence, conflicts, counts = batch.pair(archive, rows, observe_candidates=(
+        lambda m, ids: observed.setdefault(m["match_id"], set()).update(ids)))
+    baseline = batch.pair(archive, rows)
+    assert (evidence, conflicts, counts) == baseline
+    assert observed == {"source": {"a", "b"}}
+    assert set(evidence) == {"a"} and not conflicts and counts["ambiguous"] == 1
+
+
+@pytest.mark.parametrize("changes", [
+    {"p1_set1_service_games_won_n": 4, "p1_set2_service_games_won_n": 4},
+    {"p1_set1_return_games_won_n": 2, "p1_set2_return_games_won_n": 2},
+    {"p1_set1_points_won_n": 30, "p1_set2_points_won_n": 39},
+    {"p1_set1_service_games_won_n": 10},
+    {"p2_set1_return_games_won_n": 2},
+    {"p2_set1_points_won_n": True},
+    {"p1_set1_service_games_won_n": -1},
+    {"p1_set1_return_games_won_n": 1.5},
+])
+def test_derived_whole_counts_conserve_canonical_per_set_counts(changes):
+    row, stats, values, copies = example()
+    row["stats_json"] = json.dumps(stats | changes)
+    assert review.propose(row, values, copies) == ({}, "inconsistent_totals")
+
+
+def test_complete_agreeing_and_partial_per_set_derived_counts_remain_eligible():
+    row, stats, values, copies = example()
+    row["stats_json"] = json.dumps(stats | {
+        "p1_set1_service_games_won_n": 4, "p1_set2_service_games_won_n": 5,
+        "p1_set1_return_games_won_n": 2, "p1_set2_return_games_won_n": 1,
+        "p1_set1_points_won_n": 35, "p1_set2_points_won_n": 35,
+        "p2_set1_service_games_won_n": 3,  # partial is a lower bound
+    })
+    adds, reason = review.propose(row, values, copies)
+    assert reason == "proposed" and adds

@@ -161,7 +161,7 @@ class Account:
 
 # ---- API.SH ------------------------------------------------------------------
 
-def strict_history(payload, pid, index, evidence, conflicts, counts, *, observe=None):
+def strict_history(payload, pid, index, evidence, conflicts, counts, *, observe=None, observe_candidates=None):
     """Audit per match. A conflicting duplicate vetoes the entire match."""
     from apish_cdb_pilot import derive
     player = full((payload.get("player") or {}).get("name"))
@@ -211,6 +211,11 @@ def strict_history(payload, pid, index, evidence, conflicts, counts, *, observe=
             if all(st.get(f"p{j}_set{n}_games") == games for n,pair in enumerate(sets,1)
                    for j,games in zip((w,3-w),pair)):
                 hits.append((r,i))
+        if hits and observe_candidates is not None:
+            # Keep all compatible canonical IDs before rejecting an ambiguous
+            # observation. The extended offline review can veto a reciprocal
+            # source copy that would otherwise hide these competing candidates.
+            observe_candidates(m, tuple(r["id"] for r, _ in hits))
         if len(hits) != 1:
             counts["ambiguous" if hits else "score_mismatch" if oriented else "identity_or_window"] += 1
             continue

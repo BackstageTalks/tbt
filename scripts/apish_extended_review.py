@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from hashlib import sha256
 import json
+import math
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -35,6 +36,20 @@ def normalize(raw, winner_first):
     return box.source_statistics(source, winner_is_p1=winner_first)
 
 
+def per_set_count_conserved(stats, key, whole, sets):
+    """Known per-set canonical counts may not contradict the whole count.
+
+    A partial set series establishes a lower bound; a complete series must
+    sum exactly. Reject malformed, negative, Boolean or nonintegral counts.
+    """
+    parts = [stats.get(f"{key[:3]}set{i}_{key[3:]}") for i in range(1, sets + 1)]
+    known = [value for value in parts if value is not None]
+    if any(type(value) not in (int, float) or not math.isfinite(value)
+           or value < 0 or value != int(value) for value in known):
+        return False
+    return sum(known) <= whole and (len(known) != sets or sum(known) == whole)
+
+
 def consistent(stats, data, raw):
     sets = int(stats["total_sets"])
     games = [(stats[f"p1_set{i}_games"], stats[f"p2_set{i}_games"]) for i in range(1, sets + 1)]
@@ -55,12 +70,17 @@ def consistent(stats, data, raw):
         points = data[side + "service_points_won_n"] + data[side + "return_points_won_n"]
         for name, value in (("games_won", won), ("points_won_n", points),
                             ("service_games_won_n", held), ("return_games_won_n", broken)):
-            if stats.get(side + name) not in (None, value):
+            known = stats.get(side + name)
+            if known is not None and (type(known) not in (int, float) or not math.isfinite(known)
+                                      or known != value):
+                return False
+            if name != "games_won" and not per_set_count_conserved(stats, side + name, value, sets):
+                # These derived game/point totals are not part of the box
+                # normalizer's field set. Still reconcile all canonical set
+                # evidence even when its matching whole-match key is NULL.
                 return False
     for key in box.SACKMANN_COUNT_FIELDS.intersection(data):
-        parts = [stats.get(f"{key[:3]}set{i}_{key[3:]}") for i in range(1, sets + 1)]
-        known = [v for v in parts if v is not None]
-        if sum(known) > data[key] or (len(known) == sets and sum(known) != data[key]):
+        if not per_set_count_conserved(stats, key, data[key], sets):
             return False
     return True
 
@@ -215,9 +235,11 @@ def colliding_ids(archive):
     return collisions
 
 
-def ambiguous_sources(copies, collisions):
-    """Reject missing IDs and non-bijective links, even when counts agree."""
+def ambiguous_sources(copies, collisions, associations=None):
+    """Reject non-bijective links, including copies rejected before pairing."""
     owners = defaultdict(set)
+    for source_id, matches in (associations or {}).items():
+        owners[source_id].update(matches)
     rejected = set()
     for mid, observations in copies.items():
         ids = set()
@@ -246,6 +268,7 @@ def review(history, pages, tree, tree_sha, manifest_sha256):
     pids = pa.array(sorted({key.split("/")[2] for key in requests}), type=pa.string())
     rows = {}
     copies = defaultdict(list)
+    associations = defaultdict(set)
 
     def inputs():
         for year, item, row in candidates(history, manifest_sha256, pids):
@@ -255,13 +278,19 @@ def review(history, pages, tree, tree_sha, manifest_sha256):
     def observe(mid, match, raw):
         copies[mid].append((match, raw))
 
-    evidence, conflicts, counts = batch.pair(archive, inputs(), observe_copy=observe)
+    def observe_candidates(match, ids):
+        source_id = match.get("match_id")
+        if isinstance(source_id, str) and source_id.strip():
+            associations[source_id].update(ids)
+
+    evidence, conflicts, counts = batch.pair(archive, inputs(), observe_copy=observe,
+                                             observe_candidates=observe_candidates)
     if not evidence or set(evidence) != set(copies) or counts["rejected_matches"] or counts["rejected_pages"]:
         raise ValueError("Incomplete pairing")
     fields, reasons, totals = Counter(), Counter(), Counter()
     years = defaultdict(Counter)
     fingerprint = sha256()
-    ambiguous = ambiguous_sources(copies, collisions)
+    ambiguous = ambiguous_sources(copies, collisions, associations)
     ambiguous_fields = 0
     for mid in sorted(evidence):
         year, row = rows[mid]

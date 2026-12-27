@@ -36,7 +36,7 @@ def additions(values, stats):
     return {key: value for key, value in sorted(values.items()) if stats.get(key) is None and key in APPROVED}
 
 
-def pair(pages, rows, *, collection_run=None, observe_copy=None):
+def pair(pages, rows, *, collection_run=None, observe_copy=None, observe_candidates=None):
     """({match_id: values}, conflicting ids, counts) over every archived page."""
     import apish_cdb_pilot
     from tennis_collect import strict_history
@@ -69,8 +69,9 @@ def pair(pages, rows, *, collection_run=None, observe_copy=None):
                             observe_copy(mid, match, raw)
 
                     try:
+                        options = ({"observe_candidates": observe_candidates} if observe_candidates is not None else {})
                         strict_history(dict(data, matches=[match]), pid, index[tour], evidence, conflicts, counts,
-                                       observe=observe if include or observe_copy is not None else None)
+                                       observe=observe if include or observe_copy is not None else None, **options)
                     except (KeyError, TypeError, ValueError, AttributeError):
                         counts["rejected_matches"] += 1
     finally:
