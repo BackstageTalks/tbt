@@ -68,7 +68,7 @@ from fortuna_aces_quotes import (
     load_evening_report as load_fortuna_aces_report,
     attach_prices as attach_fortuna_aces_prices,
 )
-from tbt.services.sg_selection import select_sg_picks
+from tbt.services.sg_selection import select_sg_picks, public_sg_preselection_funnel
 from tbt.services.projection_odds import (
     enrich_projection_odds, prefetch_projection_market_board,
     extract_match_total_odds,
@@ -120,6 +120,30 @@ def _memory_checkpoint(phase: str) -> int:
         return mem.get("VmHWM", 0)
     except (OSError, ValueError):
         return 0
+
+
+def _morning_memory_probe(phase: str) -> None:
+    """Best-effort numeric phase sample; deliberately no GC or malloc trimming.
+
+    Keep the existing memory budget and its checkpoints completely independent.
+    Static phase names and procfs numeric fields are the only emitted values.
+    """
+    if os.getenv("MORNING_REFRESH", "").lower() != "true":
+        return
+    try:
+        values = {}
+        for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
+            if line.startswith(("VmRSS:", "VmHWM:")):
+                key, raw = line.split(":", 1)
+                fields = raw.split()
+                if len(fields) == 2 and fields[1] == "kB":
+                    values[key] = int(fields[0])
+        print(json.dumps({"morning_memory_probe": phase,
+                          "rss_kib": values.get("VmRSS"),
+                          "peak_kib": values.get("VmHWM")}), flush=True)
+    except Exception:
+        # Diagnostics must never alter data, guard decisions or failure paths.
+        pass
 
 
 # #1945: phases whose own working set is small (private monthly candidate
@@ -374,11 +398,13 @@ def _refresh_history(provider, matches, history_dir, history_store, start, end):
     fail-closed because publishing a feed after losing today's discovery would
     be unsafe.
     """
+    _morning_memory_probe("history_provider_index_before")
     provider_years = {
         provider_id: match.scheduled_at.astimezone(timezone.utc).year
         for match in matches
         if (provider_id := _provider_event_id(match)) is not None
     }
+    _morning_memory_probe("history_provider_index_after")
     skipped_days: set[str] = set()
     # Persist canonical history once per refresh instead of rewriting/uploading
     # the same year after every ATP/WTA calendar response. Keep all provider and
@@ -394,17 +420,21 @@ def _refresh_history(provider, matches, history_dir, history_store, start, end):
         written = []
         removed = []
         for year in sorted(affected_years):
+            _morning_memory_probe("history_partition_write_before")
             path, was_removed = sync_year_partition(matches, history_dir, year)
+            _morning_memory_probe("history_partition_write_after")
             if path is not None:
                 written.append(path)
             elif was_removed:
                 removed.append(f"history-{year}.parquet")
         if written or removed:
             bundle = written + [history_dir / "history_manifest.json"]
+            _morning_memory_probe("history_bundle_upload_before")
             if removed:
                 history_store.upload_bundle(bundle, remove_names=removed)
             else:
                 history_store.upload_bundle(bundle)
+            _morning_memory_probe("history_bundle_upload_after")
         affected_years.clear()
 
     day = start
@@ -418,6 +448,7 @@ def _refresh_history(provider, matches, history_dir, history_store, start, end):
                     if day < end and optional_cap is not None:
                         provider.request_limit = optional_cap
                     try:
+                        _morning_memory_probe("history_discovery_before")
                         incoming = [
                             match
                             for match in provider.matches_for_day(
@@ -425,6 +456,7 @@ def _refresh_history(provider, matches, history_dir, history_store, start, end):
                             )
                             if match.is_completed
                         ]
+                        _morning_memory_probe("history_discovery_after")
                     finally:
                         if optional_cap is not None:
                             provider.request_limit = previous_limit
@@ -445,9 +477,11 @@ def _refresh_history(provider, matches, history_dir, history_store, start, end):
                     }, ensure_ascii=False), flush=True)
                     break
 
+                _morning_memory_probe("history_identity_merge_before")
                 matches, accepted_incoming = _merge_refresh_batch_safely(
                     matches, incoming, day=day, tour=tour
                 )
+                _morning_memory_probe("history_identity_merge_after")
 
                 affected_years.update(
                     match.scheduled_at.astimezone(timezone.utc).year
@@ -519,7 +553,7 @@ def _load_prediction_ledger(store):
     return ledger
 
 def attach_propline_doubles(rows, payloads, betting_day):
-    """PropLine median for a pair without a price; the primary provider is asked later and wins."""
+    """PropLine median for a pair still without a primary price."""
     if os.getenv("BLINQ_PROPLINE_WINNER_FALLBACK", "true").strip().lower() == "false":
         return rows, 0
     out, attached = [], 0
@@ -1039,9 +1073,12 @@ def _publish_predictions(
         ledger_predictions, ace_picks=issued_ace_picks, sg_picks=sg_picks,
         doubles_picks=doubles_picks, public_offer_day=public_offer_day,
     )
+    _morning_memory_probe("publication_settlement_input_before")
     settlement_source = matches if settlement_matches is None else settlement_matches
     settlement_rows = list(settlement_source) + list(doubles_matches or [])
+    _morning_memory_probe("publication_reconcile_before")
     records = reconcile_ledger(ledger, ledger_predictions, settlement_rows, now)
+    _morning_memory_probe("publication_reconcile_after")
     if morning_refresh and settlement_backfill_attempts is not None:
         count = settlement_safeguard.void_unresolved(
             records, now, settlement_backfill_attempts, morning_refresh=morning_refresh
@@ -1052,9 +1089,12 @@ def _publish_predictions(
             "void_unresolved": count, "void_cancelled": cancelled, "auto_void": settlement_safeguard.AUTO_VOID,
             "failed_lookups": len(settlement_backfill_attempts.failures)}}), flush=True)
     feed_upcoming = list(upcoming) + list(doubles_upcoming or [])
+    _morning_memory_probe("publication_serving_feed_before")
     feed = serving_feed(records, model, matches, report, feed_upcoming, now)
+    _morning_memory_probe("publication_serving_feed_after")
     # Market presentation fields are derived from current odds-backed predictions
     # and never alter the immutable Match Winner probability commitment.
+    _morning_memory_probe("publication_market_selection_before")
     feed = attach_market_sections_to_feed(
         feed, ledger_predictions, odds_report=odds_report,
         ace_picks=issued_ace_picks, ace_report=ace_report,
@@ -1062,6 +1102,7 @@ def _publish_predictions(
         doubles_picks=doubles_picks, doubles_report=doubles_report,
         public_offer_day=public_offer_day,
     )
+    _morning_memory_probe("publication_market_selection_after")
     paired_requested = os.getenv("TBT_PAIRED_MARKET_SHADOW_ENABLED", "").lower() == "true"
     paired_shadow_enabled = paired_requested and _optional_allowed("paired_capture")
     paired_status = {
@@ -1111,7 +1152,9 @@ def _publish_predictions(
     }}, default=str), flush=True)
     # PRIME remains internal, but its rows carry a separately trained-on-history
     # conditional projection used only after the favourite loses set 1 LIVE.
+    _morning_memory_probe("publication_comeback_before")
     feed, comeback_report = annotate_live_second_set_projections(feed, matches, now=now)
+    _morning_memory_probe("publication_comeback_after")
     feed["market_selection"] = {
         **(feed.get("market_selection") or {}),
         "live_second_set_projection_report": comeback_report,
@@ -1120,6 +1163,7 @@ def _publish_predictions(
     # The selector integrity contract is exact only at this stage: after the
     # betting-day snapshot is merged, the final public feed is intentionally a
     # superset because already-issued morning rows remain visible after start.
+    _morning_memory_probe("publication_integrity_before")
     feed = clean(feed)
     projection_quarantine = []
     feed = restore_published_market_snapshots(
@@ -1201,6 +1245,7 @@ def _publish_predictions(
     write_json(store.directory / "ledger.json", records)
     write_json(store.directory / "feed.json", feed)
     write_json(store.directory / "daily_offer_snapshot.json", snapshot)
+    _morning_memory_probe("publication_candidate_files_after")
 
     # Persist the complete pre-match singles selector universe for chronological
     # replay. Monthly gzip partitions keep release asset count bounded while
@@ -1212,6 +1257,7 @@ def _publish_predictions(
             if paired_shadow_enabled:
                 paired_status.update(status="SKIPPED_MORNING_MEMORY_BUDGET", phase="selection_diagnostics")
             raise MemoryError("morning memory budget")
+        _morning_memory_probe("selection_archive_prepare_before")
         candidate_snapshot = clean(build_selection_candidate_snapshot(
             predictions, generated_at=now, public_offer_day=public_offer_day,
         ))
@@ -1233,6 +1279,7 @@ def _publish_predictions(
             if not isinstance(existing, dict) or not isinstance(existing.get("snapshots"), list):
                 raise ValueError("Invalid selection candidate history; refusing to overwrite replay evidence")
             candidate_history = existing
+        _morning_memory_probe("selection_archive_existing_loaded")
         # The owner approved prospective selector shadow, NOT public champion
         # promotion. Reuse the existing single-writer private monthly candidate
         # partition instead of creating a new ledger, scheduler, API or writer.
@@ -1330,8 +1377,10 @@ def _publish_predictions(
                 "status": paired_status["status"], "counts": paired_status["counts"],
             }
         candidate_history["snapshots"].append(candidate_snapshot)
+        _morning_memory_probe("selection_archive_write_before")
         with gzip.open(candidate_month_path, "wt", encoding="utf-8", compresslevel=6) as handle:
             json.dump(clean(candidate_history), handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        _morning_memory_probe("selection_archive_write_after")
         archive_ready = True
         paired_status["candidate_archive_status"] = "PREPARED"
     except Exception as exc:
@@ -1623,6 +1672,7 @@ def _sg_selection_counts(report, tier, live, shadow):
         return value if type(value) is int and value >= 0 else None
 
     return {
+        "preselection_funnel": public_sg_preselection_funnel(report),
         "candidates": {m: count(m) for m in ("sets", "games")},
         "passed_confidence_before_pause": _sg_counts(tier),
         "suspended": {m: report.get(m + "_suspended") is True
@@ -2261,10 +2311,12 @@ def main():
                 }
             }), flush=True)
         else:
+            _morning_memory_probe("full_history_refresh_before")
             matches = _refresh_history(
                 provider, matches, history_dir, history_store,
                 now.date() - timedelta(days=7), now.date()
             )
+            _morning_memory_probe("full_history_refresh_after")
             skipped_history_days = set(
                 getattr(provider, "_tbt_skipped_history_days", set())
             )
@@ -2391,6 +2443,7 @@ def main():
         # BEFORE evaluating their projection models. Match Winner continues to
         # use its independent qualification rules and shares cached payloads.
         prediction_now = datetime.now(timezone.utc)
+        _morning_memory_probe("champion_predict_before")
         predictions, prediction_context = predict(
             model, matches, upcoming, now=prediction_now,
             atp_leaderboards=atp_leaderboards,
@@ -2399,8 +2452,10 @@ def main():
             wta_season_stats=wta_season_stats,
             return_context=True, quarantine=row_quarantine if args.morning_refresh else None,
         )
+        _morning_memory_probe("champion_predict_after")
         comparator_artifact = None
         try:
+            _morning_memory_probe("comparator_before")
             comparator_artifact = _published_comparator(
                 args.data_repository, cache / "comparator-today",
                 model_version=str(getattr(model, "version", "") or ""), cutoff=prediction_context["cutoff"],
@@ -2435,6 +2490,7 @@ def main():
 
         # The comparator is the last consumer of the champion replay builder.
         del prediction_context
+        _morning_memory_probe("comparator_context_released")
 
         # Score the exact same pre-match fixtures with the private challenger.
         # Only the first snapshot for a model-pair/fixture is retained. Results
@@ -2675,6 +2731,19 @@ def main():
                               "primary_request_limit": provider.request_limit,
                               "primary_rate_limit_remaining": getattr(provider, "rate_limit_remaining", None)}, default=str), flush=True)
 
+        # Price doubles after the existing singles primary work, but before
+        # the optional secondary sweep. A complete primary price marks H2H
+        # covered below, avoiding a redundant PropLine request for that pair.
+        if args.doubles_odds_max_events and doubles_predictions:
+            doubles_predictions, doubles_odds_report = enrich_current_betting_day_odds(
+                provider, doubles_predictions, now=selection_now,
+                max_events=args.doubles_odds_max_events, provider_id=1,
+                timezone_name="Europe/Bratislava", start_hour=args.betting_day_start_hour,
+                candidate_min_probability=0.55, candidate_min_data_depth=0.35,
+                candidate_min_surface_matches=2, prefetched_at={},
+            )
+
+        if projection_odds_cap:
             # Paid/API requests only run as part of an explicitly authorized
             # refresh (the existing workflow auto-refresh gate is unchanged).
             # PropLine has its own independent 1000/day quota and keeps a hard
@@ -2818,16 +2887,7 @@ def main():
                                       "incremental_provider_requests": 0},
                                      ensure_ascii=False), flush=True)
 
-        # Doubles selection is performed only after both trusted H2H providers
-        # have had the chance to price an otherwise eligible fixture.
-        if args.doubles_odds_max_events and doubles_predictions:
-            doubles_predictions, doubles_odds_report = enrich_current_betting_day_odds(
-                provider, doubles_predictions, now=selection_now,
-                max_events=args.doubles_odds_max_events, provider_id=1,
-                timezone_name="Europe/Bratislava", start_hour=args.betting_day_start_hour,
-                candidate_min_probability=0.55, candidate_min_data_depth=0.35,
-                candidate_min_surface_matches=2, prefetched_at={},
-            )
+        # Doubles selection runs after primary, PropLine and stored SK pricing.
         # Stored Slovak prices fill pairs still without a price and price the ITF measurement; no provider call.
         doubles_sk = {}
         doubles_now = datetime.now(timezone.utc)

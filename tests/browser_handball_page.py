@@ -97,7 +97,8 @@ def main():
                 page.locator('[data-tt-filter-toggle]').click()
             page.locator('#hbWindow').select_option('30')
             assert page.locator('[data-hb-result]').count() == 50
-            page.locator('[data-hb-page="1"]').click()
+            assert page.locator('[data-hb-page="1"]').count() == 2  # above and below the list
+            page.locator('.results-pagination-top [data-hb-page="1"]').click()
             assert page.locator('[data-hb-result]').count() == 10+SETTLED
             shot('results')
             if page.locator('[data-tt-filter-toggle]').is_visible():

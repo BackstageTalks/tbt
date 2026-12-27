@@ -145,7 +145,8 @@ def main():
             assert page.locator('[data-tt-result]').count() == 50
             page.evaluate("document.querySelectorAll('.results-filter-shell:not(.is-open)').forEach(n=>n.classList.add('keep'))")
             shot('results')
-            page.locator('[data-tt-page="1"]').click()
+            assert page.locator('[data-tt-page="1"]').count() == 2  # above and below the list
+            page.locator('.results-pagination-top [data-tt-page="1"]').click()
             assert page.locator('[data-tt-result]').count() == 13
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()

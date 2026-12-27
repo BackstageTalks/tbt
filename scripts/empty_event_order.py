@@ -10,7 +10,7 @@ statistics (23 Dec 2026: 1,087 of 1,087 such requests came back empty).
 from __future__ import annotations
 
 from collections import Counter, defaultdict, deque
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from tbt.tour_scope import match_is_itf_like
 
@@ -46,11 +46,16 @@ class EmptyEventOrder:
         self.candidates = candidates
         self.settled_before = now - SETTLED_AFTER
         self.hits, self.misses = defaultdict(int), defaultdict(int)
+        self.policy = None
+        self.cooling = set()
+        self.cooldown_held = 0
         self.stop_empty_day = stop_empty_day
         self.skipped_same_day = 0
         self.empty_prefix_stop = False
         self.deferred = 0
         self.deferred_asked = 0
+        self.probe_yielded = 0
+        self.recovered_yielded = 0
         self.not_asked = 0
         self.ordinary_scan_complete = False
         self.diverse_night_probe = diverse_night_probe
@@ -58,6 +63,15 @@ class EmptyEventOrder:
         self.discovery_yielded_by_cohort = Counter()
         for match in stored:
             self._learn(match)
+            if stop_empty_day and match.scheduled_at <= self.settled_before and _answer(match) is False:
+                marker = match.provider_payload["_tbt_statistics"]
+                try:
+                    checked = datetime.fromisoformat(marker["fetched_at"].replace("Z", "+00:00"))
+                    if (checked >= match.scheduled_at + SETTLED_AFTER
+                            and timedelta(0) <= now - checked < timedelta(days=14)):
+                        self.cooling.add(_groups(match)[0][0])
+                except (KeyError, AttributeError, ValueError, TypeError):
+                    pass
 
     def _learn(self, match):
         answer = _answer(match)
@@ -117,7 +131,11 @@ class EmptyEventOrder:
         # response only releases its own tour/event/draw/day, never a month.
         groups = defaultdict(deque)
         for match in later:
-            groups[_groups(match)[0][0]].append(match)
+            day = _groups(match)[0][0]
+            if self.policy and day in self.cooling and self.misses[day] >= 3 and not self.hits[day]:
+                self.cooldown_held += 1
+                continue
+            groups[day].append(match)
         rotations = self._probe_rotations(groups)
         recovered = []
         # Sample at least a quarter of the discovery allowance and cover
@@ -135,6 +153,7 @@ class EmptyEventOrder:
             old_empty = (dict(match.provider_payload["_tbt_statistics"])
                          if before is False else None)
             self.deferred_asked += 1
+            self.probe_yielded += 1
             if self.diverse_night_probe:
                 tour, year = self._probe_cohort(match)
                 self.discovery_yielded_by_cohort[f"{tour}:{year}"] += 1
@@ -157,9 +176,10 @@ class EmptyEventOrder:
                     and any(rotations)):
                 self.empty_prefix_stop = True
                 break
-        self.not_asked = self.skipped_same_day + sum(len(rows) for rotation in rotations
+        self.not_asked = self.cooldown_held + self.skipped_same_day + sum(len(rows) for rotation in rotations
                              for cohort in rotation for rows in cohort)
         for rows in recovered:
             for match in rows:
                 self.deferred_asked += 1
+                self.recovered_yielded += 1
                 yield match

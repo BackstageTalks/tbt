@@ -6,6 +6,10 @@ not proof that a row is absent from a member's screen. Additive status, fully
 proven count and missing-field aggregates describe this settled backend scope.
 Explicitly pending issued-only records do not expand the settled comparison
 cohort; a missing identity without settlement evidence remains unresolved.
+The supplementary membership census covers eligible exact identities in all
+three indexes, including issued-only keys; it is not settlement coverage.
+The site runtime-source buckets describe observed provenance labels, not proof
+that an archived or overlaid row was the origin of a settlement.
 """
 from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
@@ -42,6 +46,45 @@ def decimal(v):
     try:
         d=Decimal(str(v));return d if d.is_finite() else None
     except (InvalidOperation,ValueError,TypeError): return None
+
+
+_MEMBERSHIP_MASKS = {
+    1: 'issued_only', 2: 'local_result_only', 3: 'issued_and_local_result',
+    4: 'site_result_only', 5: 'issued_and_site_result',
+    6: 'local_and_site_result', 7: 'all_three',
+}
+_RUNTIME_BUCKETS = ('match_status_snapshot', 'missing', 'other', 'ambiguous_multiple_rows')
+
+
+def _membership_diagnostics(issued, local, remote):
+    """Count keys, never output a key, source value or record.
+
+    This is independent of the legacy settled comparison; in particular,
+    issued-only keys and ambiguous duplicate keys count once here, but do not
+    acquire a settled comparison or change its status.
+    """
+    membership = dict.fromkeys(_MEMBERSHIP_MASKS.values(), 0)
+    runtime = {_MEMBERSHIP_MASKS[mask]: dict.fromkeys(_RUNTIME_BUCKETS, 0)
+               for mask in (4, 5, 6, 7)}
+    for k in issued.keys() | local.keys() | remote.keys():
+        mask = (int(k in issued) | (int(k in local) << 1)
+                | (int(k in remote) << 2))
+        label = _MEMBERSHIP_MASKS[mask]
+        membership[label] += 1
+        if mask & 4:
+            rows = remote[k]
+            if len(rows) != 1:
+                bucket = 'ambiguous_multiple_rows'
+            else:
+                value = rows[0]['result'].get('runtime_source')
+                if value == 'match_status_snapshot':
+                    bucket = 'match_status_snapshot'
+                elif _missing_identity_value(value):
+                    bucket = 'missing'
+                else:
+                    bucket = 'other'
+            runtime[label][bucket] += 1
+    return membership, runtime
 
 
 def compare(ledger, results, site, day):
@@ -114,7 +157,9 @@ def compare(ledger, results, site, day):
     # missing counterpart also increments missing_issued in the settled join.
     elif unresolved_issued_identity or missing['local_result'] or any(name not in ('compared','missing_identity') and count for name,count in c.items()):status='INCOMPLETE'
     else:status='VERIFIED'
-    return {'day':day,'counts':dict(c),'provider_requests':0,'member_render_verified':False,
+    membership, runtime = _membership_diagnostics(issued, local, remote)
+    return {'identity_membership':membership, 'site_result_runtime_source_by_membership':runtime,
+            'day':day,'counts':dict(c),'provider_requests':0,'member_render_verified':False,
             'status':status,'comparison_scope':'settled_backend_results_pre_entitlement',
             'fully_proven_comparisons':fully_proven,
             'missing_identity_fields':{source:dict(sorted(fields.items())) for source,fields in missing.items()}}

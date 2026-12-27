@@ -75,6 +75,8 @@ def test_discovery_spreads_across_days_and_recovers_only_matching_day(match_fact
     asked = _ask(order, {m.match_id: m.match_id == "0-0" for m in rows})
     assert asked == [f"{i}-0" for i in range(PROBE)] + [f"0-{i}" for i in range(1, 40)]
     assert order.not_asked == 941
+    assert (order.probe_yielded, order.recovered_yielded) == (PROBE, 39)
+    assert order.probe_yielded + order.recovered_yielded == order.deferred_asked
 
 
 def _night_row(match_factory, name, tour, year, event, *, answer=None):

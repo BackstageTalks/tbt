@@ -1494,10 +1494,26 @@ jobs:
             --base-url "$BLINQ_BASE_URL" \
             --require-current "${target_day[@]}"
 
+      - name: Resolve private issued-identity archive policy
+        id: clv_issued_identity_policy
+        if: env.BLINQ_SKIP_STALE_DEPLOY != 'true'
+        env:
+          CLV_ARCHIVE_SETTING: ${{ vars.BLINQ_ISSUED_IDENTITY_ARCHIVE_ENABLED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          enabled=false
+          if [[ "${GITHUB_REPOSITORY:-}" == BackstageTalks/tbt && "${GITHUB_REF:-}" == refs/heads/main ]]; then
+            # Bash comparisons are case-sensitive; invalid nonempty settings fail closed.
+            case "${CLV_ARCHIVE_SETTING:-}" in
+              ''|true) enabled=true ;;
+            esac
+          fi
+          printf 'enabled=%s\n' "$enabled" >> "$GITHUB_OUTPUT"
       - name: Confirm exactly deployed prediction publication
         if: env.BLINQ_SKIP_STALE_DEPLOY != 'true'
         env:
-          BLINQ_ISSUED_IDENTITY_ARCHIVE_ENABLED: ${{ vars.BLINQ_ISSUED_IDENTITY_ARCHIVE_ENABLED }}
+          BLINQ_ISSUED_IDENTITY_ARCHIVE_ENABLED: ${{ steps.clv_issued_identity_policy.outputs.enabled }}
           MORNING_REFRESH: ${{ inputs.morning_refresh && 'true' || 'false' }}
           MORNING_PARENT_RUN_ID: ${{ inputs.morning_parent_run_id }}
           DEPLOY_CURRENT: ${{ inputs.mode == 'deploy-current' || contains(github.event.head_commit.message, '[deploy-current]') }}

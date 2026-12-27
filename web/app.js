@@ -1386,6 +1386,13 @@
     if($('cookieEssentialOnly'))$('cookieEssentialOnly').textContent=copy.essential||'Iba nevyhnutné';
     if($('cookieAcceptAnalytics'))$('cookieAcceptAnalytics').textContent=copy.accept||'Povoliť analytiku';
   }
+  // A modal sign-in makes the rest of the page inert, so the notice moves into its card and back.
+  // Inside the card it scrolls with the form and can never cover a field.
+  function placeCookieConsent(){
+    const host=$('cookieConsent'),dialog=$('authDialog');if(!host||!dialog)return;
+    if(dialog.open){const form=$('authForm');if(form&&form.previousElementSibling!==host)form.before(host);}
+    else if(host.parentNode!==document.body)document.body.append(host);
+  }
   function showPublicContentDialog(route){
     const dialog=$('publicContentDialog'),host=$('publicContentDialogContent');if(!dialog||!host)return;
     host.innerHTML=renderSiteContentPage(route)||'<section class="content-page"><p>Obsah nie je dostupný.</p></section>';
@@ -1463,6 +1470,7 @@
     if(!state.authEnabled)$('authMessage').textContent=publicText('Authentication is temporarily unavailable.');else $('authMessage').textContent='';
     $('appShell').hidden=true; translatePublicDom(document.body);
     if(!$('authDialog').open) $('authDialog').showModal();
+    $('authDialog').addEventListener('close',placeCookieConsent);placeCookieConsent();
   }
 
   // Progress belongs to the button that started it. #authMessage is only for
@@ -2127,10 +2135,12 @@
     if(update.textContent!==updateCopy)update.textContent=updateCopy;
     const matchMs=Date.parse(matchAt),ageMs=Date.now()-matchMs;
     const valid=Number.isFinite(matchMs)&&ageMs>=0;
-    const healthy=valid&&ageMs<=30*60*1000;
-    const delayed=valid&&!healthy;
+    // Without a connection the page shows stored data, whatever the last update says.
+    const offline=navigator.onLine===false;
+    const healthy=!offline&&valid&&ageMs<=30*60*1000;
+    const delayed=!offline&&valid&&!healthy;
     const version=shortModelVersion(state.feed?.model?.version||state.feed?.model_version||'');
-    const status=healthy?'ONLINE':delayed?'DELAY':lcopy('UNKNOWN','NEZNÁMY STAV','NEZNÁMÝ STAV');
+    const status=offline?'OFFLINE':healthy?'ONLINE':delayed?'DELAY':lcopy('UNKNOWN','NEZNÁMY STAV','NEZNÁMÝ STAV');
     const displayVersion=version.replace(/^v?(?=\d)/i,'v');
     const statusCopy=`BlinQ${displayVersion?' '+displayVersion:''}${healthy?'':' '+status}`;
     // Healthy state uses the existing green dot; retain text for screen readers and tooltip.
@@ -3921,6 +3931,7 @@
   }
   document.addEventListener('click',event=>{if($('ttPopover')&&!event.target.closest?.('#ttPopover,[data-tt-detail]'))closeTTDetails();});
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeTTDetails();});
+  document.addEventListener('focusin',event=>{if($('ttPopover')&&!event.target.closest?.('#ttPopover,[data-tt-detail][aria-expanded="true"]'))closeTTDetails();});
   window.addEventListener('resize',closeTTDetails);
   function ttBettingDay(p){return bratislavaBettingDayKey(Date.parse(p.start),6);}
   // Betting days of a results window, or of the KPI period set in Admin.
@@ -4080,7 +4091,8 @@
     const head='<tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th>BlinQ %</th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr>';
     const step=(by,label,mark,off)=>`<button type="button" data-tt-page="${by}" aria-label="${escapeHtml(label)}" ${off?'disabled':''}>${mark}</button>`;
     const pager=`<div class="results-pagination"><div class="results-pagination-meta"><strong>${start+1}–${start+shown.length}</strong><span>z ${rows.length}</span></div><div class="results-pagination-nav">${step(-1,lcopy('Previous page','Predchádzajúca strana','Předchozí strana'),'←',ttResultsPage===0)}<span>Strana <strong>${ttResultsPage+1}</strong> / ${pages}</span>${step(1,lcopy('Next page','Ďalšia strana','Další strana'),'→',ttResultsPage>=pages-1)}</div></div>`;
-    return filters+cards+`<div class="route-sub results-section-head results-section-clean"><div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead>${head}</thead><tbody>${shown.map(ttResultsRow).join('')}</tbody></table></div>${pager}</div>`;
+    const above=topResultsPager(start+1,start+shown.length,rows.length,ttResultsPage,pages,'tt-page');
+    return filters+cards+`<div class="route-sub results-section-head results-section-clean">${above}<div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead>${head}</thead><tbody>${shown.map(ttResultsRow).join('')}</tbody></table></div>${pager}</div>`;
   }
   function wireTTResults(host){
     host.querySelectorAll('[data-results-sport]').forEach(node=>{node.onclick=()=>{if(!node.classList.contains('active'))setRoute(node.dataset.resultsSport);};});
@@ -4093,7 +4105,7 @@
     const period=$('ttWindow'),range=$('resultsDateRange');
     if(period)period.onchange=()=>{Object.assign(ttFilters,{window:period.value,dateFrom:'',dateTo:''});redraw();if(ttFilters.window==='custom')openResultsRange(redraw,ttFilters);};
     if(range)range.onclick=()=>openResultsRange(redraw,ttFilters);
-    host.querySelectorAll('[data-tt-page]').forEach(node=>{node.onclick=()=>{ttResultsPage+=Number(node.dataset.ttPage);renderRoute('results');$('routePanel').scrollIntoView({block:'start'});};});
+    host.querySelectorAll('[data-tt-page]').forEach(node=>{node.onclick=event=>{const by=node.dataset.ttPage,top=Boolean(node.closest('.results-pagination-top'));ttResultsPage+=Number(by);renderRoute('results');if(event.detail===0)refocusPager('tt-page',by,top);else $('routePanel').scrollIntoView({block:'start'});};});
   }
   setInterval(()=>{if(ttVisible()&&!document.hidden&&!$('appShell').hidden)renderTT();},60000);
 
@@ -4309,7 +4321,8 @@
     const head='<tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th>BlinQ %</th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr>';
     const step=(by,label,mark,off)=>`<button type="button" data-hb-page="${by}" aria-label="${escapeHtml(label)}" ${off?'disabled':''}>${mark}</button>`;
     const pager=`<div class="results-pagination"><div class="results-pagination-meta"><strong>${start+1}–${start+shown.length}</strong><span>z ${rows.length}</span></div><div class="results-pagination-nav">${step(-1,lcopy('Previous page','Predchádzajúca strana','Předchozí strana'),'←',hbResultsPage===0)}<span>Strana <strong>${hbResultsPage+1}</strong> / ${pages}</span>${step(1,lcopy('Next page','Ďalšia strana','Další strana'),'→',hbResultsPage>=pages-1)}</div></div>`;
-    return filters+metrics+`<div class="route-sub results-section-head results-section-clean"><div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead>${head}</thead><tbody>${shown.map(hbResultsRow).join('')}</tbody></table></div>${pager}</div>`;
+    const above=topResultsPager(start+1,start+shown.length,rows.length,hbResultsPage,pages,'hb-page');
+    return filters+metrics+`<div class="route-sub results-section-head results-section-clean">${above}<div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead>${head}</thead><tbody>${shown.map(hbResultsRow).join('')}</tbody></table></div>${pager}</div>`;
   }
   function wireHBResults(host){
     const toggle=host.querySelector('[data-tt-filter-toggle]'),shell=()=>document.querySelector('.results-filter-shell');
@@ -4319,7 +4332,7 @@
     const period=$('hbWindow'),range=$('resultsDateRange');
     if(period)period.onchange=()=>{Object.assign(hbFilters,{window:period.value,dateFrom:'',dateTo:''});redraw();if(hbFilters.window==='custom')openResultsRange(redraw,hbFilters);};
     if(range)range.onclick=()=>openResultsRange(redraw,hbFilters);
-    host.querySelectorAll('[data-hb-page]').forEach(node=>{node.onclick=()=>{hbResultsPage+=Number(node.dataset.hbPage);renderRoute('results');$('routePanel').scrollIntoView({block:'start'});};});
+    host.querySelectorAll('[data-hb-page]').forEach(node=>{node.onclick=event=>{const by=node.dataset.hbPage,top=Boolean(node.closest('.results-pagination-top'));hbResultsPage+=Number(by);renderRoute('results');if(event.detail===0)refocusPager('hb-page',by,top);else $('routePanel').scrollIntoView({block:'start'});};});
   }
   setInterval(()=>{if(hbVisible()&&!document.hidden&&!$('appShell').hidden)renderHB();},60000);
   function sportTabHtml({id,attr,label,on,locked,plan,n}){
@@ -6002,6 +6015,18 @@
       'Pro vybrané filtry nejsou dostupné vyhodnocené publikované tipy.');
   }
 
+  // The same page controls above a long list. Both sets read and change one page number.
+  function topResultsPager(from,to,total,page,pages,attr){
+    if(pages<2)return '';
+    const step=(by,label,mark,off)=>`<button type="button" data-${attr}="${by}" aria-label="${escapeHtml(label)}" ${off?'disabled':''}>${mark}</button>`;
+    return `<div class="results-pagination results-pagination-top"><div class="results-pagination-meta"><strong>${from}–${to}</strong><span>z ${total}</span></div><div class="results-pagination-nav">${step(-1,lcopy('Previous page','Predchádzajúca strana','Předchozí strana'),'←',page<=0)}<span>Strana <strong>${page+1}</strong> / ${pages}</span>${step(1,lcopy('Next page','Ďalšia strana','Další strana'),'→',page>=pages-1)}</div></div>`;
+  }
+  // After a page change the keyboard stays on the same control, or on its neighbour when that one ended.
+  function refocusPager(attr,by,top){
+    const host=$('routePanel')?.querySelector(top?'.results-pagination-top':'.results-pagination:not(.results-pagination-top)');
+    (host?.querySelector(`[data-${attr}="${by}"]:enabled`)||host?.querySelector('.results-pagination-nav button:enabled'))?.focus({preventScroll:true});
+  }
+
   function renderResults(){
     if(state.feed?.results_exclusions_unavailable)return '<div class="state-card" role="alert">Vyhodnotené výsledky sú dočasne nedostupné – prebieha ochranné overenie administrátorských vylúčení. Predikcie zostávajú dostupné.</div>';
     const filters=state.resultsFilters||{},rows=filteredResults(filters),category=filters.category||'all',entries=settledPublishedEntries(rows,category,filters);
@@ -6092,8 +6117,9 @@
       return `<tr class="results-card-row result-${escapeHtml(outcome.kind)}"><td class="result-date">${escapeHtml(fmtResultDate(r.scheduled_at))}<small>${escapeHtml(fmtTime(r.scheduled_at))}</small></td><td class="result-category">${tags}</td><td class="result-tournament">${tournamentCell}</td><td class="result-match">${match}</td><td class="result-prediction"><strong>${escapeHtml(pickName)}</strong></td><td class="result-confidence">${Number.isFinite(probability)?pct(probability):'—'}</td><td class="result-odds${Number.isFinite(odds)&&odds>1?' is-quoted':''}">${Number.isFinite(odds)?odds.toFixed(2):'—'}${resultLiveMaxOddsHtml(publication,odds,outcome)}</td><td class="result-status">${resultHtml}</td><td class="result-units ${outcome.kind==='void'?'void':!Number.isFinite(units)?'unit-excluded':units>=0?'correct':'wrong'}">${outcome.kind==='void'?'0.00u':Number.isFinite(units)?`${units>0?'+':''}${units.toFixed(2)}u`:'—'}</td></tr>`;
     }).join('');
     const pager=`<div class="results-pagination"><div class="results-pagination-meta"><strong>${startIndex+1}–${endIndex}</strong><span>z ${entries.length}</span></div><label><span>Riadkov</span><select id="resultsPageSize">${allowedSizes.map(size=>`<option value="${size}"${size===pageSize?' selected':''}>${size}</option>`).join('')}</select></label><div class="results-pagination-nav"><button type="button" id="resultsPrevPage" aria-label="${escapeHtml(lcopy('Previous page','Predchádzajúca strana','Předchozí strana'))}" ${state.resultsPage<=0?'disabled':''}>←</button><span>Strana <strong>${state.resultsPage+1}</strong> / ${pages}</span><button type="button" id="resultsNextPage" aria-label="${escapeHtml(lcopy('Next page','Ďalšia strana','Další strana'))}" ${state.resultsPage>=pages-1?'disabled':''}>→</button></div></div>`;
+    const above=topResultsPager(startIndex+1,endIndex,entries.length,state.resultsPage,pages,'results-step');
     const head=`<tr><th>Dátum</th><th>Kategória</th><th>Turnaj</th><th>Zápas</th><th>Predikcia</th><th data-mobile-label="BlinQ %">Model / BlinQ %<small class="results-model-heading">${escapeHtml(lcopy('or projection','alebo predikcia','nebo predikce'))}</small></th><th>Kurz</th><th>Výsledok</th><th>Jednotky</th></tr>`;
-    return `<div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead>${head}</thead><tbody>${body}</tbody></table></div>${pager}`;
+    return `${above}<div class="admin-table-wrap results-table-wrap"><table class="admin-analytics-table results-table"><thead>${head}</thead><tbody>${body}</tbody></table></div>${pager}`;
   }
 
 
@@ -6269,13 +6295,17 @@
       renderRoute('results');
       if(restoreFocus){
         const same=$(button.id);
-        const target=same && !same.disabled ? same : $('routePanel')?.querySelector('.results-pagination-nav button:enabled');
+        const target=same && !same.disabled ? same : $('routePanel')?.querySelector('.results-pagination:not(.results-pagination-top) .results-pagination-nav button:enabled');
         target?.focus({preventScroll:event.detail!==0});
       }
       if(event.detail!==0)window.scrollTo({top:0,behavior:'smooth'});
     }
     if(prev)prev.onclick=event=>changePage(event,-1);
     if(next)next.onclick=event=>changePage(event,1);
+    document.querySelectorAll('[data-results-step]').forEach(node=>{node.onclick=event=>{
+      state.resultsPage+=Number(node.dataset.resultsStep);renderRoute('results');
+      if(event.detail===0)refocusPager('results-step',node.dataset.resultsStep,true);
+    };});
   }
 
   // Only FREE/ROOKIE is unlimited; legacy paid-tier flags cannot bypass expiry.
@@ -12404,7 +12434,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     ]);
     const featureHeading=String(p?.note||'').trim();
     const displayFeatureHeading=legacyNotes.has(featureHeading)?'':featureHeading;
-    return `<article class="upgrade-tier-card plan-${escapeHtml(id)}${required?' is-required':''}${lockedContext&&below?' is-below-required':''}">${note}<div class="upgrade-tier-top">${planAvatarHtml(id,p)}<div class="upgrade-tier-copy">${planEyebrowHtml(p)}<strong>${escapeHtml(publicPlanLabel(id,title))}</strong>${short?`<span>${escapeHtml(membershipCopy(short))}</span>`:''}</div></div>${detail?`<p class="upgrade-tier-description">${escapeHtml(membershipCopy(detail))}</p>`:''}${displayFeatureHeading?`<p class="upgrade-feature-heading">${escapeHtml(membershipCopy(displayFeatureHeading))}</p>`:''}<ul class="upgrade-feature-list">${features.map(item=>`<li>${escapeHtml(membershipCopy(item))}</li>`).join('')}</ul>${action}</article>`;
+    return `<article class="upgrade-tier-card plan-${escapeHtml(id)}${required?' is-required':''}${lockedContext&&below?' is-below-required':''}">${note}<div class="upgrade-tier-top">${planAvatarHtml(id,p)}<div class="upgrade-tier-copy">${planEyebrowHtml(p)}<strong>${escapeHtml(publicPlanLabel(id,title))}</strong>${short?`<span>${escapeHtml(membershipCopy(short))}</span>`:''}</div></div>${detail?`<p class="upgrade-tier-description">${escapeHtml(membershipCopy(detail))}</p>`:''}${displayFeatureHeading&&![short,detail].includes(displayFeatureHeading)?`<p class="upgrade-feature-heading">${escapeHtml(membershipCopy(displayFeatureHeading))}</p>`:''}<ul class="upgrade-feature-list">${features.map(item=>`<li>${escapeHtml(membershipCopy(item))}</li>`).join('')}</ul>${action}</article>`;
   }
   // An expired member may always return to free Bronze; the server allows it for expired accounts only.
   function membershipExpired(){
@@ -13099,8 +13129,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     setInterval(()=>{pollAdminModelFactory().catch(()=>{});},30*1000);
     document.addEventListener('visibilitychange',()=>{refresh();if(!document.hidden)refreshPrivateUpdates(true).catch(()=>{});});
     window.addEventListener('focus',refresh);
-    window.addEventListener('online',()=>{lastAttempt=0;refresh();refreshPrivateUpdates(true).catch(()=>{});});
-    window.addEventListener('offline',()=>{clearMorningOfferStatus();window.BlinqUI.sync('offline');});
+    window.addEventListener('online',()=>{renderSystemFooterStatus();lastAttempt=0;refresh();refreshPrivateUpdates(true).catch(()=>{});});
+    window.addEventListener('offline',()=>{renderSystemFooterStatus();clearMorningOfferStatus();window.BlinqUI.sync('offline');});
     window.addEventListener('storage',handleSessionStorageEvent);
     window.addEventListener('popstate',()=>{if(!$('appShell').hidden)setRoute(location.hash.slice(1)||'predictions',false);});
     window.addEventListener('hashchange',()=>{const route=location.hash.slice(1)||'predictions';if(!$('appShell').hidden&&route!==state.route)setRoute(route,false);});

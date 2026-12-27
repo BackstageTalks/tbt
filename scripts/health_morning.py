@@ -131,8 +131,88 @@ def shadow_findings(now, day_logs=None):
     return errors
 
 
-def morning_findings(log, jobs, day):
+POINT_SHADOW_JOB = "Post-deploy point model and SG shadow"
+_POINT_SHADOW_CORE = "python scripts/point_shadow_job.py"
+_BAD_JOB_CONCLUSIONS = {"failure", "cancelled", "timed_out", "startup_failure", "action_required"}
+
+
+def point_shadow_findings(log, jobs):
+    """Audit the consumer separately from market counts and optional job success."""
     errors = set()
+    attempted = False
+    superseded = False
+    for job, msg in reports(log):
+        if job == "pipeline" and msg.startswith("BLINQ_SG_HANDOFF "):
+            # This marker is emitted before upload. A subsequent producer
+            # failure or explicit skip cancels the expectation below.
+            try:
+                row = json.loads(msg.split(" ", 1)[1])
+                attempted = (isinstance(row, dict) and all(
+                    isinstance(row.get(market), dict)
+                    and all(_count(row[market].get(key)) for key in ("offered", "matched_event"))
+                    and row[market]["matched_event"] <= row[market]["offered"]
+                    for market in ("sets", "games")
+                ))
+            except (ValueError, KeyError, TypeError):
+                attempted = False
+        elif job == "pipeline" and msg.startswith('{"BLINQ_SG_HANDOFF"'):
+            try:
+                row = json.loads(msg)
+                reason = row["BLINQ_SG_HANDOFF"].get("reason")
+                if row.get("warning") or reason in (
+                        "disabled", "outside_window", "memory_gate",
+                        "low_memory", "memory_unavailable"):
+                    attempted = False
+                elif reason == "no_sg_context":
+                    # Emitted after the base point handoff has staged.
+                    attempted = True
+            except (ValueError, KeyError, TypeError, AttributeError):
+                attempted = False
+        elif job in ("deploy", "Deploy current prediction generation") and (
+                msg.startswith("##[notice]Skipping deployment: this data workflow started on ")
+                or msg.startswith("##[warning]Skipping old data-redeploy ")):
+            superseded = True
+
+    consumers = [job for job in jobs if job.get("name") == POINT_SHADOW_JOB]
+    deploy_ok = any(job.get("name") in ("deploy", "Deploy current prediction generation")
+                    and job.get("conclusion") == "success" for job in jobs)
+    expected = attempted and deploy_ok and not superseded
+    ran = False
+    for job in consumers:
+        conclusion = job.get("conclusion")
+        if conclusion in _BAD_JOB_CONCLUSIONS:
+            errors.add("Post-deploy point shadow: job zlyhal")
+            ran = True
+            continue
+        if conclusion == "skipped":
+            continue
+        if conclusion != "success":
+            if expected or conclusion:
+                errors.add("Post-deploy point shadow: chýba potvrdený výsledok jobu")
+            ran = True
+            continue
+        ran = True
+        steps = job.get("steps")
+        if isinstance(steps, list):
+            # The workflow has job-level continue-on-error, so inspect step
+            # conclusions even if Actions marks the whole run successful.
+            if any(step.get("conclusion") in _BAD_JOB_CONCLUSIONS
+                   for step in steps if isinstance(step, dict)):
+                errors.add("Post-deploy point shadow: krok zlyhal")
+            else:
+                core = [step for step in steps if isinstance(step, dict)
+                        and _POINT_SHADOW_CORE in (step.get("name") or "")]
+                if expected and (len(core) != 1 or core[0].get("conclusion") != "success"):
+                    errors.add("Post-deploy point shadow: chýba potvrdenie kroku")
+        elif expected:
+            errors.add("Post-deploy point shadow: chýba potvrdenie kroku")
+    if expected and not ran:
+        errors.add("Post-deploy point shadow: očakávaný job chýba alebo bol preskočený")
+    return errors
+
+
+def morning_findings(log, jobs, day):
+    errors = point_shadow_findings(log, jobs) if jobs is not None else set()
     offer = False
     empty = top_value_zero = False
     sections = ("top_daily_picks", "prime_picks", "value_picks", "ace_picks", "sg_picks", "doubles_picks")
@@ -182,7 +262,7 @@ def morning_group_findings(runs, fetch_log, fetch_jobs, day):
     if not matching:
         return {"Chýba ranný beh"}
     title = matching[0]["displayTitle"]
-    errors, logs, jobs = set(), [], []
+    errors, logs = set(), []
     for run in reversed([run for run in matching if run["displayTitle"] == title]):
         if run["status"] != "completed":
             errors.add("Ranný beh nedokončený")
@@ -193,11 +273,12 @@ def morning_group_findings(runs, fetch_log, fetch_jobs, day):
                 errors.add("Neoverený režim ranného behu")
                 continue
             logs.append(log)
-            jobs.extend(fetch_jobs(run["databaseId"]))
+            run_jobs = fetch_jobs(run["databaseId"])
+            errors.update(point_shadow_findings(log, run_jobs))
         except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
             errors.add("Nedostupné podklady ranného behu")
     # Keep skipped phases and warnings from refresh even when recovery deploy succeeds.
-    return errors | morning_findings("\n".join(logs), jobs, day)
+    return errors | morning_findings("\n".join(logs), None, day)
 
 
 def _count(value):
