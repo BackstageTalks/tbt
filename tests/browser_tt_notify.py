@@ -108,12 +108,13 @@ def check_panel(page, width):
     assert shown() == expected, (shown(), expected)
     assert panel.locator(f'[data-panel-id={first}][data-panel-move=end]').is_disabled()
     assert panel.locator('[data-panel-move]').evaluate_all('n=>n.every(x=>{const r=x.getBoundingClientRect();return r.width>=40&&r.height>=44})')
-    # The name never runs under the arrows on a narrow phone.
+    # The name never runs under the arrows on a narrow phone, and the switch stays behind them.
     if width < 760:
         for narrow in (360, width):
             page.set_viewport_size(dict(width=narrow, height=950))
-            assert panel.locator('[data-panel-option]').evaluate_all("""n=>n.every(x=>{const r=document.createRange();r.selectNodeContents(x.querySelector('label'));
-                return r.getBoundingClientRect().right<=x.querySelector('button').getBoundingClientRect().left;})"""), narrow
+            assert panel.locator('[data-panel-option]').evaluate_all("""n=>n.every(x=>{const r=document.createRange(),name=[...x.querySelector('label').childNodes].filter(c=>c.nodeType===3&&c.data.trim()).pop();r.selectNodeContents(name);
+                const buttons=[...x.querySelectorAll('button')].map(b=>b.getBoundingClientRect()),row=x.getBoundingClientRect(),toggle=x.querySelector('input').getBoundingClientRect();
+                return r.getBoundingClientRect().width>0&&r.getBoundingClientRect().right<=buttons[0].left&&buttons.at(-1).right<=toggle.left&&toggle.right<=row.right+1;})"""), narrow
             if os.getenv('BLINQ_SHOTS'):
                 panel.screenshot(path=f"{os.environ['BLINQ_SHOTS']}/end-{narrow}.png")
     # Without a connection the choice still works here and says so.
