@@ -12391,6 +12391,13 @@ body#blinqPremium .account-notify .account-push-actions span:empty{display:none}
   bottom:calc(16px + env(safe-area-inset-bottom)); width:max-content;
   max-width:calc(100vw - 24px); box-sizing:border-box;
 }
+/* The phone shell reserves 64px for the fixed .mobile-tabs plus its
+   legacy 8px bottom margin; leave at least 8px above either nav layout. */
+@media (max-width:900px) {
+  body#blinqPremium:not(.blinq-admin) #appShell > .blinq-update {
+    bottom:calc(80px + env(safe-area-inset-bottom,0px));
+  }
+}
 #authDialog .blinq-update { margin-bottom:12px; }
 .blinq-update button {
   min-height:44px; padding:0 12px; border:0; border-radius:10px;
