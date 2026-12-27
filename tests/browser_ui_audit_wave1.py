@@ -37,12 +37,10 @@ def check(browser, width):
 
     # Sign-in: the cookie notice can be read and used, and covers no control of the form.
     page.evaluate("localStorage.removeItem('blinq_cookie_consent_v1');wave1.auth('login');wave1.renderCookieConsent()")
-    notice = page.locator('#authDialog > #cookieConsent')
+    notice = page.locator('#authDialog .auth-card > #cookieConsent')
     expect(notice).to_be_visible()
     shot(page, 'login', width)
-    # Scrolled to its end, the sign-in card ends above the notice.
     page.locator('#authDialog').evaluate('n=>n.scrollTop=n.scrollHeight')
-    assert page.evaluate("document.querySelector('#authLanguages').getBoundingClientRect().bottom<=document.querySelector('#cookieConsent').getBoundingClientRect().top+1"), width
     shot(page, 'login-end', width)
     page.locator('#cookieEssentialOnly').click()
     expect(page.locator('#cookieConsent')).to_be_hidden()

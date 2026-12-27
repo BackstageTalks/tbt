@@ -276,3 +276,9 @@ body#blinqPremium .match-detail-shell :is(.ace-detail-main,.sg-detail-hero>div:l
     gap:8px!important;
   }
 }
+
+/* A locked tab: the name on its own line, the needed level as a small label under it. */
+body#blinqPremium#blinqPremium .match-detail-tabs{gap:6px!important}
+body#blinqPremium#blinqPremium .match-detail-tabs button.is-locked{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:4px!important}
+body#blinqPremium#blinqPremium .match-detail-tabs button.is-locked>span{min-width:0;max-width:100%;overflow-wrap:anywhere}
+body#blinqPremium#blinqPremium .match-detail-tabs button.is-locked>small{display:block!important;margin:0!important;padding:2px 7px!important;border:1px solid rgba(214,184,106,.45)!important;border-radius:999px!important;background:rgba(214,184,106,.1)!important;color:#ecd28f!important;font-size:10px!important;line-height:1.2!important;font-weight:800!important;letter-spacing:.06em!important;opacity:1!important}
