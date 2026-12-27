@@ -231,3 +231,37 @@ def test_catalog_matches_physical_ranges_and_eligibility():
         assert c.stat_valid(key, info["min"]) and not c.stat_valid(key, info["min"] - 1)
         if info["max"] is not None:
             assert c.stat_valid(key, info["max"]) and not c.stat_valid(key, info["max"] + 1)
+
+
+def test_short_finished_result_and_too_many_won_sets(tmp_path):
+    rows = [row(best_of=5, stats={"total_sets": 2}), row("b", stats={"total_sets": 3,
+             "p1_sets_won": 3, "p2_sets_won": 0})]
+    fields = c.audit(*write(tmp_path / "cdb", {2026: rows}))["summary"]["fields"]
+    assert fields["stats.total_sets"]["invalid"] == 1
+    assert fields["stats.p1_set3_aces"]["unknown"] == 1
+    assert fields["stats.p1_sets_won"]["invalid"] == 1
+
+
+@pytest.mark.parametrize("placeholder", ["unknown", " N/A ", "-1"])
+def test_placeholder_player_cannot_confirm_winner(tmp_path, placeholder):
+    sample = row(player1_id=placeholder, winner_id=placeholder, stats={"p2_aces": 1})
+    summary = c.audit(*write(tmp_path / "cdb", {2026: [sample]}))["summary"]
+    assert summary["states"] == {"quarantine": 1}
+    assert summary["fields"]["winner_id"]["invalid"] == 1
+    assert summary["fields"]["stats.p2_aces"]["quarantine"] == 1
+
+
+def test_only_consistent_zero_counts_prove_an_undefined_rate(tmp_path):
+    stats = {"p1_service_points_total": 42, "p1_service_points_total_n": 0,
+             "p1_break_point_serve_win_won_n": 1, "p1_break_point_serve_win_total_n": 0,
+             "p2_break_point_return_win_won_n": 0, "p2_break_point_return_win_total_n": 0,
+             "p2_return_points_won_n": 3, "p2_return_points_total": 2}
+    fields = c.audit(*write(tmp_path / "cdb", {2026: [row(stats=stats)]}))["summary"]["fields"]
+    for key in ("p1_service_points_total", "p1_service_points_total_n",
+                "p1_break_point_serve_win_won_n", "p1_break_point_serve_win_total_n",
+                "p2_return_points_won_n", "p2_return_points_total"):
+        assert fields["stats." + key]["invalid"] == 1
+    for key in ("p1_service_points_won", "p1_break_point_serve_win"):
+        assert fields["stats." + key]["not_applicable"] == 0
+        assert fields["stats." + key]["unknown"] == 1
+    assert fields["stats.p2_break_point_return_win"]["not_applicable"] == 1

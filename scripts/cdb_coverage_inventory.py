@@ -87,6 +87,13 @@ for key in list(DENOM):
     if key.endswith(("service_points_total_n", "return_points_total_n")):
         DENOM[key[:-2]] = DENOM[key]
 STAT_KEYS = frozenset(UNITS)
+COUNT_PAIRS = {}
+for key, ratio in DENOM.items():
+    if key not in STAT_KEYS:
+        continue
+    stem = key.removesuffix("_n").removesuffix("_total")
+    other = key[:-2] if key.endswith("_n") else key + "_n"
+    COUNT_PAIRS[key] = (ratio, stem + "_won_n", other if other in STAT_KEYS else None)
 ALL_CONTEXT = CONTEXT | ARCHIVE
 BUNDLE = "_tbt_bundle_manifest.json"
 
@@ -202,6 +209,10 @@ def stat_valid(key, value):
             and (UNITS[key] == "ratio" or value == int(value)))
 
 
+def identifier(v):
+    return isinstance(v, str) and v.strip().lower() not in ("", "unknown", "null", "nan", "n/a", "none", "-1")
+
+
 def column_valid(name, v, row):
     if name in ("player1_rank", "player2_rank", "best_of"):
         if type(v) not in (int, float) or not math.isfinite(v) or v != int(v):
@@ -212,14 +223,14 @@ def column_valid(name, v, row):
     if name == "scheduled_at":
         return True  # checked before counting
     if name == "winner_id":
-        return v in (row["player1_id"], row["player2_id"])
+        return identifier(v) and v in (row.get("player1_id"), row.get("player2_id"))
     if name in ("stats_json", "provider_context_json"):
         return isinstance(v, dict)
     if name == "tour":
         return v in ("atp", "wta")
     if name == "surface":
         return v in ("clay", "grass", "carpet", "hard", "indoor_hard")
-    return isinstance(v, str) and v.strip().lower() not in ("", "unknown", "null", "nan", "n/a", "none", "-1")
+    return identifier(v)
 
 
 def decode(raw):
@@ -237,7 +248,8 @@ def reason(row, discipline):
     if row["stats_json"] is False or row["provider_context_json"] is False:
         return "quarantine", "malformed_json"
     p1, p2 = row.get("player1_id"), row.get("player2_id")
-    if not p1 or not p2 or p1 == p2 or (row.get("winner_id") and row["winner_id"] not in (p1, p2)):
+    if (not identifier(p1) or not identifier(p2) or p1.strip() == p2.strip()
+            or (row.get("winner_id") not in (None, "") and not column_valid("winner_id", row["winner_id"], row))):
         return "quarantine", "identity"
     if any(k in ctx and ctx[k] is not None and not isinstance(ctx[k], dict)
            for k in ("_tbt_statistics", "_tbt_event_identity", "_tbt_score")):
@@ -271,6 +283,31 @@ def metrics(values):
     for key in ("valid", "missing"):
         out[key + "_pct"] = round(100 * out[key] / out["eligible"], 5) if out["eligible"] else None
     return out
+
+
+def check_counts(stats):
+    """Only consistent counts can prove an undefined rate. Never infer a missing count."""
+    invalid, uncertain, undefined = set(), set(), set()
+    for key in stats.keys() & COUNT_PAIRS.keys():
+        total = stats[key]
+        if total is None:
+            continue
+        rate, numerator, alias = COUNT_PAIRS[key]
+        won = stats.get(numerator)
+        other = stats.get(alias) if alias else None
+        if (not stat_valid(key, total)
+                or (other is not None and (not stat_valid(alias, other) or other != total))
+                or (won is not None and (not stat_valid(numerator, won) or won > total))):
+            invalid.add(key)
+            if other is not None:
+                invalid.add(alias)
+            if won is not None and (not stat_valid(numerator, won)
+                                    or (stat_valid(key, total) and won > total)):
+                invalid.add(numerator)
+            uncertain.add(rate)
+        elif total == 0:
+            undefined.add(rate)
+    return invalid, uncertain, undefined - uncertain
 
 
 class Cohort:
@@ -311,7 +348,8 @@ class Cohort:
         sets, best = stats.get("total_sets"), row.get("best_of")
         if not column_valid("best_of", best, row):
             best = None
-        if not stat_valid("total_sets", sets) or (best is not None and sets > best):
+        if (not stat_valid("total_sets", sets)
+                or (best is not None and not best // 2 + 1 <= sets <= best)):
             sets = None
         for n in range(1, 6):
             if (best in (1, 3, 5) and n > best) or (sets is not None and n > sets):
@@ -333,9 +371,9 @@ class Cohort:
             if tiebreak_scope is not None:
                 tiebreak_scope.update(MATCH_TIEBREAK)
         # Count 0/0 as an undefined rate, never a missing provider opportunity.
-        undefined = {DENOM[k] for k, v in stats.items() if k in DENOM and type(v) in (float, int) and v == 0}
+        invalid, uncertain, undefined = check_counts(stats)
         good = set()
-        for key in stats.keys() | undefined:
+        for key in stats.keys() | undefined | uncertain:
             if key not in UNITS:
                 continue
             n = PERIOD[key]
@@ -344,14 +382,18 @@ class Cohort:
             if tiebreak_scope is not None and key in MATCH_TIEBREAK:
                 continue
             value = stats.get(key)
-            if key in undefined:
+            if key in uncertain:
+                self.unknown[key] += 1
+            elif key in undefined:
                 if value is None:
                     self.na[key] += 1
                 else:
                     self.invalid[key] += 1
             elif value is None:
                 self.null[key] += 1
-            elif key == "total_sets" and sets is None:
+            elif (key in invalid or (key == "total_sets" and sets is None)
+                  or (key.endswith("_sets_won") and best is not None
+                      and stat_valid(key, value) and value > best // 2 + 1)):
                 self.invalid[key] += 1
             elif stat_valid(key, value):
                 good.add(key)
@@ -391,7 +433,7 @@ def register_identity(row, year, seen):
     ctx = row["provider_context_json"] or {}
     event = _provider_event_id(SimpleNamespace(provider_payload=ctx))
     mid = row.get("match_id")
-    if not isinstance(mid, str) or not mid.strip() or mid in seen[0] or (event and event in seen[1]):
+    if not identifier(mid) or mid in seen[0] or (event and event in seen[1]):
         raise ValueError("Missing or duplicate match identity")
     seen[0].add(mid)
     if event:

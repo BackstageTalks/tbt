@@ -34,7 +34,10 @@ A zero opportunity denominator excludes an undefined fraction. Unsupported
 set scope stays unknown. The first and second set results use their actual
 periods. A regular third set does not require match tiebreak points. Only a
 deciding match tiebreak recorded as a 1–0 third set by the score parser
-qualifies. Set counts above a known format limit are invalid. The field
+qualifies. Finished set counts outside a known format are invalid. Player
+placeholders cannot confirm a winner. Inconsistent total aliases or more
+points won than played invalidate the contradictory counts and leave the
+rate's applicability uncertain, even when one total is zero. The field
 catalog records type, range and zero semantics using the same rules as
 the validator. Populated includes valid and invalid observations.
 Nonstandard terminations and doubles are excluded
@@ -46,7 +49,7 @@ Unrecognized keys are counted by digest. No player or match values are emitted.
 
 ## Tests, risks and rollback
 
-141 targeted tests passed locally, including 22 synthetic inventory tests.
+146 targeted tests passed locally, including 27 synthetic inventory tests.
 Coverage tests exercise manifest checks, duplicate identities, weighted
 denominators, sentinel values, set eligibility, historical labels, privacy,
 cache reuse and preservation of the prior result on failure. Counts describe
