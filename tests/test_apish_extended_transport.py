@@ -23,7 +23,7 @@ def wiring(prepared, tmp_path):
         return {"id":int(r),"run_attempt":int(a),"path":t.WORKFLOW,
                 "event":"workflow_dispatch","head_branch":"main","head_sha":approval["revision"],
                 "repository":{"full_name":t.CODE_REPO},"head_repository":{"full_name":t.CODE_REPO},
-                "display_title":f"API.SH extended {mode} {approval['stage_sha256']}",
+                "display_title":f"API.SH extended {mode}",
                 "status":"completed" if mode=="dry-run" else "in_progress",
                 "conclusion":"success" if mode=="dry-run" else None}
     runs={(run,attempt):meta(run,attempt,"dry-run"),("99","1"):meta("99","1","write")}
@@ -92,7 +92,9 @@ def wiring(prepared, tmp_path):
         shutil.copytree(history,dest)
         return receipt
     def make(enabled=True):
-        return t.StagedStatsTransport(approval,enabled=enabled,env=env,github=gh,store=Store,
+        return t.StagedStatsTransport(approval,request_tag="blinq-apish-extended-request-"+"b"*32,
+                                      dry_run_request_tag="blinq-apish-extended-request-"+"a"*32,
+                                      enabled=enabled,env=env,github=gh,store=Store,
                                       stable=stable,locks=locks,revision=lambda:approval["revision"])
     return make,env,runs,override,calls,locks,published,history,pages,tree,approval
 

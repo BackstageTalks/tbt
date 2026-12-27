@@ -24,6 +24,7 @@ CODE_REPO = "BackstageTalks/tbt"
 WORKFLOW = ".github/workflows/cdb-staged-stats-import.yml"
 TAG = "tbt-data-v1"
 PRIVATE = guard.PRIVATE_REPO
+REQUEST = re.compile(r"blinq-apish-extended-request-[a-f0-9]{32}")
 
 
 def need(condition, message):
@@ -42,14 +43,18 @@ class StagedStatsTransport:
     Dependency injection exists only for isolated tests. No token is read by this
     module, and no provider clients or automatic execution path are present.
     """
-    def __init__(self, approval, *, enabled=False, env=None, github=gh,
+    def __init__(self, approval, *, request_tag, dry_run_request_tag, enabled=False, env=None, github=gh,
                  store=ReleaseStore, stable=download_with_rate_limit_wait,
-                 locks=lock_api, revision=checkout_revision):
+                 locks=lock_api, revision=checkout_revision, actions_github=None):
         need(enabled is True, "API.SH extended private transport disabled")
         guard.reviewed(approval, approval=True)
         self.approval = dict(approval)
+        need(REQUEST.fullmatch(request_tag) and REQUEST.fullmatch(dry_run_request_tag)
+             and request_tag != dry_run_request_tag, "Invalid private request references")
+        self.request_tag, self.dry_run_request_tag = request_tag, dry_run_request_tag
         self.env = os.environ if env is None else env
         self.github, self.store, self.stable, self.locks = github, store, stable, locks
+        self.actions_github = github if actions_github is None else actions_github
         self.revision = revision
         self.state = Path(lock_api.DEFAULT_STATE)
         e = self.env
@@ -76,7 +81,7 @@ class StagedStatsTransport:
         return json.loads(self.github(*args))
 
     def _run(self, run, attempt, mode):
-        data = self._json("api", f"repos/{CODE_REPO}/actions/runs/{run}/attempts/{attempt}")
+        data = json.loads(self.actions_github("api", f"repos/{CODE_REPO}/actions/runs/{run}/attempts/{attempt}"))
         need(str(data.get("id")) == run and str(data.get("run_attempt")) == attempt
              and data.get("path") == WORKFLOW
              and data.get("event") == "workflow_dispatch"
@@ -84,7 +89,7 @@ class StagedStatsTransport:
              and data.get("head_sha") == self.approval["revision"]
              and data.get("repository", {}).get("full_name") == CODE_REPO
              and data.get("head_repository", {}).get("full_name") == CODE_REPO
-             and data.get("display_title") == f"API.SH extended {mode} {self.approval['stage_sha256']}",
+             and data.get("display_title") == f"API.SH extended {mode}",
              "Action run identity or exact approved stage changed")
         return data
 

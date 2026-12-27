@@ -1,5 +1,5 @@
 name: BlinQ guarded staged stats import (NULL-only)
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.matchstat_batch_sha != '' && format('{0} {1} {2}{3}', startsWith(inputs.matchstat_batch_tag, 'blinq-primary-totals-pilot-') && 'TennisAPI' || startsWith(inputs.matchstat_batch_tag, 'blinq-legacy-score-') && 'Legacy' || 'Matchstat', inputs.matchstat_mode, inputs.matchstat_batch_sha, inputs.primary_revalidation_sha != '' && format(' against {0}', inputs.primary_revalidation_sha) || '') || 'BlinQ guarded staged stats import' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.apish_extended_mode == 'dry-run' && 'API.SH extended dry-run' || github.event_name == 'workflow_dispatch' && inputs.apish_extended_mode == 'write' && 'API.SH extended write' || github.event_name == 'workflow_dispatch' && inputs.matchstat_batch_sha != '' && format('{0} {1} {2}{3}', startsWith(inputs.matchstat_batch_tag, 'blinq-primary-totals-pilot-') && 'TennisAPI' || startsWith(inputs.matchstat_batch_tag, 'blinq-legacy-score-') && 'Legacy' || 'Matchstat', inputs.matchstat_mode, inputs.matchstat_batch_sha, inputs.primary_revalidation_sha != '' && format(' against {0}', inputs.primary_revalidation_sha) || '') || 'BlinQ guarded staged stats import' }}
 
 on:
   pull_request:
@@ -29,6 +29,14 @@ on:
     paths: ['.github/cdb-staged-stats-request.json', 'scripts/cdb_dedup_restore_write.py']
   workflow_dispatch:
     inputs:
+      apish_extended_mode:
+        description: Explicit API.SH extended private request, otherwise off
+        type: choice
+        options: ['off', dry-run, write]
+        default: 'off'
+      apish_extended_request:
+        description: Opaque immutable private request tag only (no hashes or counts)
+        type: string
       itf_mode:
         description: ITF release assets (dry-run or explicitly authorized write)
         type: choice
@@ -81,6 +89,8 @@ jobs:
       - id: request
         shell: bash
         env:
+          APISH_EXTENDED_MODE: ${{ inputs.apish_extended_mode || 'off' }}
+          APISH_EXTENDED_REQUEST: ${{ inputs.apish_extended_request }}
           ITF_MODE: ${{ inputs.itf_mode || 'legacy' }}
           PULSE_MODE: ${{ inputs.pulse_mode || 'off' }}
           MATCHSTAT_TAG: ${{ inputs.matchstat_batch_tag }}
@@ -90,6 +100,14 @@ jobs:
           PRIMARY_REVALIDATION_SHA: ${{ inputs.primary_revalidation_sha }}
         run: |
           set -euo pipefail
+          if [[ "${APISH_EXTENDED_MODE:-off}" != off || -n "${APISH_EXTENDED_REQUEST:-}" ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$ITF_MODE" == legacy ]]
+            [[ "$PULSE_MODE" == off && "$MATCHSTAT_MODE" == dry-run && -z "$MATCHSTAT_TAG$MATCHSTAT_SHA$MATCHSTAT_DRY_RUN${PRIMARY_REVALIDATION_SHA:-}" ]]
+            [[ "$APISH_EXTENDED_MODE" == dry-run || "$APISH_EXTENDED_MODE" == write ]]
+            [[ "$APISH_EXTENDED_REQUEST" =~ ^blinq-apish-extended-request-[a-f0-9]{32}$ ]]
+            printf 'source=apish_extended\nmode=%s\n' "$APISH_EXTENDED_MODE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "${PULSE_MODE:-off}" != off ]]; then
             [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$ITF_MODE" == legacy ]]
             [[ -z "$MATCHSTAT_TAG$MATCHSTAT_SHA$MATCHSTAT_DRY_RUN${PRIMARY_REVALIDATION_SHA:-}" && "$MATCHSTAT_MODE" == dry-run ]]
@@ -202,6 +220,38 @@ jobs:
             echo "C-040 writer lock cleanup needs operator review." >&2
             exit 1
           fi
+
+  apish-extended:
+    needs: route
+    if: needs.route.outputs.source == 'apish_extended' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PYTHONPATH: api:scripts
+      GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+      TBT_DATA_REPOSITORY: ${{ vars.TBT_DATA_REPOSITORY || 'BackstageTalks/tbt-data' }}
+      GH_ACTIONS_TOKEN: ${{ github.token }}
+      APISH_EXTENDED_MODE: ${{ needs.route.outputs.mode }}
+      APISH_EXTENDED_REQUEST: ${{ inputs.apish_extended_request }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r api/requirements-train.txt
+      - name: Execute reviewed exact private request
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/apish_extended_route.py --mode "$APISH_EXTENDED_MODE" --request "$APISH_EXTENDED_REQUEST"
+      # No generic cleanup: the guarded executor retains an owned lock after
+      # possibly partial publication until private backup/readback is inspected.
 
   enrich:
     needs: route
