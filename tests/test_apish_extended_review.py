@@ -133,3 +133,102 @@ def test_full_review_uses_local_inputs_only(tmp_path, monkeypatch, capsys):
     parquet.write_bytes(b"bad")
     with pytest.raises((pa.ArrowInvalid, ValueError), match="Parquet|partition"):
         batch.main()
+
+
+def _archive(*matches):
+    archive = pages(*matches)
+    del archive[0]["responses"]["profile/atp/1"]
+    return archive
+
+
+def test_unmatched_conflicting_score_copy_vetoes_matching_source():
+    row, stats, values, observations = example()
+    match, _ = observations[0]
+    archive = _archive(match, match | {"score": "6-3 6-4"})
+    by_match = {}
+    evidence, conflicts, _ = batch.pair(
+        archive, [cdb("m", SCORE)],
+        observe_copy=lambda mid, m, raw: by_match.setdefault(mid, []).append((m, raw)))
+    # The incompatible copy never makes it to the old observe_copy callback.
+    assert not conflicts and set(evidence) == {"m"} and len(by_match["m"]) == 1
+    assert review.propose(row | {"stats_json": json.dumps(stats)}, values, by_match["m"])[1] == "proposed"
+    assert review.colliding_ids(archive) == {"source"}
+    assert review.ambiguous_sources(by_match, review.colliding_ids(archive)) == {"m"}
+
+
+def test_agreeing_reciprocal_copies_and_benign_score_surface_format():
+    _, _, _, copies = example()
+    match, _ = copies[0]
+    other = match | {"opponent": {"name": "John Smith"}, "result": "loss",
+                     "stats": match["opponent_stats"], "opponent_stats": match["stats"],
+                     "score": "  6-4   6-4 ", "surface": "IHard"}
+    archive = _archive(match)
+    archive[0]["responses"]["history/atp/2/0"] = {
+        "player": {"name": "Adam Brown"}, "matches": [other]}
+    assert not review.colliding_ids(archive)
+
+
+def test_tiebreak_missing_evidence_does_not_hide_explicit_conflict():
+    _, _, _, copies = example()
+    match, _ = copies[0]
+    a = match | {"score": "7-6 6-4"}
+    b = match | {"score": "7-6(5) 6-4"}
+    c = match | {"score": "7-6(6) 6-4"}
+    assert not review.colliding_ids(_archive(a, b))
+    assert review.colliding_ids(_archive(a, b, c)) == {"source"}
+    assert review.colliding_ids(_archive(b, a, c)) == {"source"}
+
+
+@pytest.mark.parametrize("change", [
+    {"score": "6-4 RET"}, {"result": "loss"}, {"best_of": 5},
+    {"surface": "Clay"}, {"stats": None}, {"opponent_stats": dict(B, aces=99)},
+])
+def test_unpaired_invalid_or_incompatible_copy_vetoes_source(change):
+    _, _, _, copies = example()
+    match, _ = copies[0]
+    assert review.colliding_ids(_archive(match, match | change)) == {"source"}
+
+
+def test_source_id_collision_across_tours():
+    _, _, _, copies = example()
+    match, _ = copies[0]
+    archive = _archive(match)
+    archive[0]["responses"]["history/wta/1/0"] = {
+        "player": {"name": "John Smith"}, "matches": [match]}
+    assert review.colliding_ids(archive) == {"source"}
+
+
+def test_full_review_rejects_source_id_copy_filtered_by_score(tmp_path, monkeypatch):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    import apish_archive_review
+    from cdb_matchstat_batch import digest
+
+    row, stats, _, copies = example()
+    row.update(match_id="m", player1_name="John Smith", player2_name="Adam Brown",
+               tournament_level="ATP 500", stats_json=json.dumps(stats))
+    parquet = tmp_path / "history-2025.parquet"
+    pq.write_table(pa.Table.from_pylist([row]), parquet)
+    manifest = tmp_path / "history_manifest.json"
+    manifest.write_text(json.dumps({"years": {"2025": {
+        "asset": parquet.name, "rows": 1, "sha256": digest(parquet)}}}))
+    match = copies[0][0]
+    archive = _archive(match, match | {"score": "6-3 6-4"})
+    monkeypatch.setattr(apish_archive_review, "read_pages", lambda *_: archive)
+    before = {p.name: digest(p) for p in tmp_path.iterdir()}
+    data = review.review(tmp_path, None, None, "tree", digest(manifest))
+    assert data["unique_matches"] == 1
+    assert data["decisions"]["ambiguous_source_id"] == 1
+    assert not data["totals"]
+    assert data["ambiguous_fields"] > 0
+    assert data["overwrites"] == data["replay_delta"] == 0
+    assert before == {p.name: digest(p) for p in tmp_path.iterdir()}
+
+
+def test_propose_accepts_equivalent_score_whitespace():
+    row, stats, values, observations = example()
+    match, raw = observations[0]
+    row["stats_json"] = json.dumps(stats)
+    adds, reason = review.propose(row, values, [
+        (match, raw), (match | {"score": " 6-4   6-4 "}, raw)])
+    assert reason == "proposed" and adds

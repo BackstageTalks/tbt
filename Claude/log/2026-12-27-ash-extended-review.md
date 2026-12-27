@@ -61,3 +61,21 @@ In-memory replay found zero additional fields and zero overwrites.
 batch contracts. No provider call, CDB publication or remote readback.
 Do not treat this report as approval to import or evidence of predictive
 gain. Revert this PR to remove the review command.
+
+## Follow-up all-copies veto review
+
+Independent synthetic regressions reproduce the defect where a conflicting
+source copy is discarded before the score-pairing observation callback. The
+extended review now associates all source IDs before CDB pairing, checks
+normalized completed final games and merges optional tiebreak evidence,
+checks explicit winner/tour/best-of and compatible hard-surface labels, and
+compares original typed counters in a stable two-player orientation. Missing
+or incompatible evidence cannot silently confirm a usable copy.
+
+The original extended-dry-run CLI still cannot emit a write batch. Exact-head
+isolated tests passed: 74 targeted tests and 4 subtests; 199 tests and 4
+subtests in the expanded offline suite. Two new end-to-end synthetic
+regressions failed on the prior head. The existing report above describes the
+prior revision, and must not be used as approval of a revised proposal. Re-run
+on a current coherent canonical snapshot and independently confirm the exact
+retained field count and proposal digest before any staged write.

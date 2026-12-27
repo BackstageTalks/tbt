@@ -65,6 +65,38 @@ def consistent(stats, data, raw):
     return True
 
 
+def score_evidence(match):
+    """Winner-first completed set scores plus optional, explicit tiebreak points."""
+    games = box.source_score(match)
+    if games is None:
+        return None
+    points = tuple(int(token.split("(")[1][:-1]) if "(" in token else None
+                   for token in match["score"].split())
+    return games, points
+
+
+def merge_score_evidence(left, right):
+    """Compare actual scores, not whitespace or missing optional TB detail.
+
+    Every explicit tiebreak observation must agree, even if the first copy
+    omitted that optional value. A malformed/unavailable score cannot attest
+    a valid completed final.
+    """
+    if left is None or right is None:
+        if left is right:
+            return None
+        raise ValueError("Incomplete conflicting source score")
+    games, first = left
+    if games != right[0]:
+        raise ValueError("Conflicting source final score")
+    merged = []
+    for a, b in zip(first, right[1], strict=True):
+        if a is not None and b is not None and a != b:
+            raise ValueError("Conflicting source tiebreak score")
+        merged.append(a if a is not None else b)
+    return games, tuple(merged)
+
+
 def propose(row, values, copies):
     from apish_event_identity import exact_event
     stats = json.loads(row["stats_json"], object_pairs_hook=batch.unique_object)
@@ -77,7 +109,11 @@ def propose(row, values, copies):
         return {}, "raw_conflict"
     if not all(exact_event(m, row) for m, _ in copies):
         return {}, "identity"
-    if any(m.get("score") != match.get("score") for m, _ in copies):
+    try:
+        score = score_evidence(match)
+        for other, _ in copies[1:]:
+            score = merge_score_evidence(score, score_evidence(other))
+    except ValueError:
         return {}, "score_disagreement"
     try:
         data = normalize(raw, str(row["winner_id"]) == str(row["player1_id"]))
@@ -128,21 +164,54 @@ def candidates(history, pin, pids):
 
 
 def colliding_ids(archive):
-    """Include raw observations that did not make it through CDB matching."""
+    """Group every source ID before CDB score/pairing filters can hide copies."""
+    from apish_event_identity import _SURFACES
     from tennis_collect import full
     identities = {}
     collisions = set()
     for page in archive:
-        for response in page["responses"].values():
-            name = full(response["player"]["name"])
+        for request, response in page["responses"].items():
+            tour = request.split("/")[1]
+            if (not isinstance(response, dict) or not isinstance(response.get("player"), dict)
+                    or not isinstance(response.get("matches"), list)):
+                raise ValueError("Malformed archived history response")
+            name = full(response["player"].get("name"))
             for m in response["matches"]:
+                if not isinstance(m, dict):
+                    raise ValueError("Malformed archived history match")
                 key = m.get("match_id")
                 if not isinstance(key, str) or not key.strip():
                     continue
-                pair = sorted((name, full(m["opponent"]["name"])))
-                identity = (m.get("date"), *pair, m.get("round"), m.get("tournament"))
-                if identities.setdefault(key, identity) != identity:
+                if not isinstance(m.get("opponent"), dict):
+                    raise ValueError("Malformed archived opponent")
+                opponent = full(m["opponent"].get("name"))
+                pair = sorted((name, opponent))
+                result = m.get("result")
+                winner = name if result == "win" else opponent if result == "loss" else None
+                # Both player-history perspectives use a winner-first score,
+                # while the original counters follow the requesting player.
+                # Orient the raw counters by the exact normalized name pair.
+                raw = [m.get("stats"), m.get("opponent_stats")]
+                if name != pair[0]:
+                    raw.reverse()
+                surface = m.get("surface")
+                identity = (m.get("date"), *pair, m.get("round"), m.get("tournament"),
+                            tour, winner, _SURFACES.get(str(surface), surface),
+                            json.dumps(m.get("best_of"), sort_keys=True),
+                            json.dumps(raw, sort_keys=True))
+                score = score_evidence(m)
+                if key not in identities:
+                    identities[key] = (identity, score)
+                    continue
+                previous, prior_score = identities[key]
+                if previous != identity:
                     collisions.add(key)
+                try:
+                    score = merge_score_evidence(prior_score, score)
+                except ValueError:
+                    collisions.add(key)
+                else:
+                    identities[key] = (previous, score)
     return collisions
 
 
@@ -172,6 +241,7 @@ def ambiguous_sources(copies, collisions):
 def review(history, pages, tree, tree_sha, manifest_sha256):
     from apish_archive_review import read_pages
     archive = read_pages(tree, pages, tree_sha)
+    collisions = colliding_ids(archive)
     requests = [key for page in archive for key in page["responses"]]
     pids = pa.array(sorted({key.split("/")[2] for key in requests}), type=pa.string())
     rows = {}
@@ -191,7 +261,7 @@ def review(history, pages, tree, tree_sha, manifest_sha256):
     fields, reasons, totals = Counter(), Counter(), Counter()
     years = defaultdict(Counter)
     fingerprint = sha256()
-    ambiguous = ambiguous_sources(copies, colliding_ids(archive))
+    ambiguous = ambiguous_sources(copies, collisions)
     ambiguous_fields = 0
     for mid in sorted(evidence):
         year, row = rows[mid]
