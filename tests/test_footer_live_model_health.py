@@ -42,7 +42,7 @@ const until = source.indexOf('function insightTypeLabel(', from);
 assert(from >= 0 && until > from);
 const fn = source.slice(from, until);
 const now = Date.parse('2026-11-01T19:00:00Z');
-function run(matchAt, version = '7.2.1+build', feedAt = '2026-11-01T06:20:00Z') {
+function run(matchAt, version = '7.2.1+build', feedAt = '2026-11-01T06:20:00Z', onLine = true) {
   const texts = Object.fromEntries(['footerFeedUpdate', 'footerHealthLabel'].map(id => [id, {textContent:''}]));
   const classes = {};
   const host = {classList: {toggle: (name, on) => {classes[name] = on;}}};
@@ -54,6 +54,7 @@ function run(matchAt, version = '7.2.1+build', feedAt = '2026-11-01T06:20:00Z') 
     $: byId, lcopy: (en, sk, cz) => sk,
     fmtTime: s => s.slice(11, 16),
     shortModelVersion: s => String(s || '').split('+')[0],
+    navigator: {onLine},
     Date: {parse: Date.parse, now: () => now}
   };
   vm.runInNewContext(fn + '\nrenderSystemFooterStatus();', context, {timeout: 2000});
@@ -84,6 +85,12 @@ assert.equal(future.classes['is-stale'], true);
 assert.equal(future.classes['is-delayed'], false);
 const noVersion = run('2026-11-01T18:59:00Z', '');
 assert.equal(noVersion.texts.footerHealthLabel.textContent, 'BlinQ');
+// No connection: a fresh update time must not look healthy, nor like a server delay.
+const offline = run('2026-11-01T18:59:00Z', 'v7.2.1', undefined, false);
+assert.equal(offline.texts.footerHealthLabel.textContent, 'BlinQ v7.2.1 OFFLINE');
+assert.equal(offline.attributes['aria-label'], 'OFFLINE');
+assert.equal(offline.classes['is-stale'], true);
+assert.equal(offline.classes['is-delayed'], false);
 """
     proc = subprocess.run(
         ["node", "-e", script], cwd=ROOT, text=True, capture_output=True,
