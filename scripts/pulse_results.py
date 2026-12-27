@@ -1,10 +1,14 @@
 """PulseScore tennis results (kept 30 days by the provider) and foreign prices: bounded private collector.
 
+With --sport it also reads table tennis and handball, and with --fast it uses the pace of the PRO plan and the Slovak
+bookmakers too (workflow pulse-max.yml, started by hand). Every sport and feed has its own state and folder.
+
 Reads with the paid key PULSE_PRO, one call a minute per bookmaker, and stores the unchanged rows in tbt-data.
 The log is public, so it shows only counts and field names. No CDB write, no model input, no publication.
 """
 from collections import Counter
 from datetime import datetime, timezone
+from functools import partial
 import argparse
 import gzip
 import hashlib
@@ -22,11 +26,15 @@ from pulse_sk_offer import GAP, KEY, _clock, repeatable, usage
 BOOKS = {"bet365": "v3/bet365", "onexbet": "onexbet", "betclic": "betclic",
          "betathome": "betathome", "tipwin-de": "tipwin-de", "mozzart": "mozzart", "ps3838": "ps3838",
          "betfair-sb": "betfair-sb"}
-FEEDS = {"results": "results?sport=tennis&", "events": "tennis/events?"}
+MORE = {book: book for book in ("nike-sk", "tipsport", "fortuna-sk", "doxxbet-sk", "winamax")}  # only with --fast
+SPORTS = ("tennis", "table-tennis", "handball")
+FEEDS = {"results": "results?sport={}&", "events": "{}/events?"}
 PLAN = 500_000      # calls a month of the whole plan; the owner changes it in the repository variable PULSE_MONTH_PLAN
 STATES = {"results": "pulse-results", "events": "pulse-prices"}  # both feeds may run at once, each with its own state
 RESERVE = 10_000    # left for the Slovak offer and TTBT (about 2,100 a month in December 2026)
 MAX_PAGES = 300     # per bookmaker and run: about five hours at one call a minute
+FAST_PAGES = 3000   # with --fast; Fortuna alone keeps about 1,500 pages of table tennis
+FAST_GAP = 2.1      # seconds between two calls to one bookmaker on the PRO plan (one a second); a refusal slows it to GAP
 CHUNK = 10          # pages in one private file
 # Everything created before this is in the archive of run 51163092826. A bookmaker without an entry starts from its end.
 ARCHIVED = {"bet365": "2026-12-22T12:00:00+00:00"}
@@ -34,8 +42,12 @@ SEEN = 5            # results are newest first: this many matches of the previou
 DEADLINE = 320 * 60  # seconds; the job ends at 355 minutes and the last pages must still be saved
 
 
-def fetch(book, feed, page, key):
-    request = Request(f"https://api.pulsescore.net/api/{BOOKS[book]}/{FEEDS[feed]}limit=30&page={page}",
+def label(name, sport):
+    return name if sport == "tennis" else f"{name}-{sport}"
+
+
+def fetch(book, feed, page, key, sport="tennis"):
+    request = Request(f"https://api.pulsescore.net/api/{(BOOKS | MORE)[book]}/{FEEDS[feed].format(sport)}limit=30&page={page}",
                       headers={"X-Secret": key, "Accept-Encoding": "gzip", "User-Agent": "BlinQ/1.0",
                                "Accept": "application/json"})
     with urlopen(request, timeout=40) as response:
@@ -92,16 +104,16 @@ def summary(rows):
 
 
 def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep, key=None,
-            tick=time.monotonic, clock=None):
+            tick=time.monotonic, clock=None, sport="tennis", fast=False):
     """`other` = calls the offer collector already took from the same paid plan this month."""
-    get = get or fetch
+    get = get or partial(fetch, sport=sport)
     clock = clock or (lambda: datetime.now(timezone.utc))
     began = tick()
     key = (os.environ.get(KEY, "") if key is None else key).strip()
     if not key:
         raise ValueError(f"No {KEY} credential configured")
-    unknown = set(books) - set(BOOKS)
-    if unknown or not books or feed not in FEEDS or not 1 <= pages <= MAX_PAGES:
+    unknown = set(books) - set(BOOKS) - (set(MORE) if fast else set())
+    if unknown or not books or feed not in FEEDS or sport not in SPORTS or not 1 <= pages <= (FAST_PAGES if fast else MAX_PAGES):
         raise ValueError(f"Invalid request {sorted(unknown)} {feed} {pages}")
     month = now.astimezone(timezone.utc).strftime("%Y-%m")
     before = int((state.data.get("usage") or {}).get(month, 0))
@@ -116,23 +128,25 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
 
     charge(cap)  # a crash leaves the whole reservation charged
     calls, last = 0, {}
+    gap = dict.fromkeys(books, FAST_GAP if fast else GAP)
+    size = 50 if fast and feed == "results" else CHUNK
     rows, chunk = {book: [] for book in books}, {book: [] for book in books}
     status, totals, saved = dict.fromkeys(books, "ok"), {}, Counter()
 
     def flush(book):
         if chunk[book]:
-            state.archive(f"pulse-{feed}/{now:%Y-%m-%d-%H%M%S}-{book}-{saved[book]:03d}",
-                          {"schema": 1, "book": book, "feed": feed, "captured_at": now.isoformat(), "pages": chunk[book]})
+            state.archive(f"{label('pulse-' + feed, sport)}/{now:%Y-%m-%d-%H%M%S}-{book}-{saved[book]:03d}",
+                          {"schema": 1, "sport": sport, "book": book, "feed": feed, "captured_at": now.isoformat(), "pages": chunk[book]})
             saved[book] += 1
             chunk[book] = []
 
     def read(book, page):
         nonlocal calls
-        for _ in (0, 1):
+        for _ in range(4 if fast else 2):
             if calls >= cap:
                 status[book] = "run_cap"
                 return None
-            if book in last and (wait := GAP - (tick() - last[book])) > 0:
+            if book in last and (wait := gap[book] - (tick() - last[book])) > 0:
                 pause(wait)
             if tick() - began > DEADLINE or clock().astimezone(timezone.utc).strftime("%Y-%m") != month:
                 status[book] = "time_cap"
@@ -143,6 +157,7 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
                 payload = get(book, feed, page, key)
                 rows_of(payload, feed)
                 status[book] = "ok"
+                gap[book] = FAST_GAP if fast else GAP
                 return payload
             except (URLError, OSError, ValueError, KeyError, TypeError) as error:
                 status[book] = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
@@ -150,6 +165,7 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
                     error.close()
                 if not repeatable(error):
                     return None
+                gap[book] = GAP
         return None
 
     # Prices change, so only finished matches can be skipped.
@@ -176,11 +192,11 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
                 part["unchanged"] = [i for i, mark in now_prints if old.get(i) == mark]
                 prints[book].update(now_prints)
             chunk[book].append(part)
-            if len(chunk[book]) >= CHUNK:
+            if len(chunk[book]) >= size:
                 flush(book)
             ids = [str(row.get("eventId")) for row in found]
             marks.setdefault(book, ids)
-            archived = _clock(ARCHIVED.get(book)) if feed == "results" else None
+            archived = _clock(ARCHIVED.get(book)) if feed == "results" and sport == "tennis" else None
             if len(set(ids) & set(seen.get(book, ()))) >= SEEN or (archived and found and all(
                     (made := _clock(row.get("createdAt"))) and made < archived for row in found)):
                 status[book] = "caught_up"
@@ -204,7 +220,7 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
             known[book] = prints[book] if status[book] == "ok" else {**(known.get(book) or {}), **prints[book]}
         state.data["prices"] = known
     charge(calls)
-    return {"status": "ok" if any(rows.values()) else "unavailable", "feed": feed, "calls": calls,
+    return {"status": "ok" if any(rows.values()) else "unavailable", "sport": sport, "feed": feed, "calls": calls,
             "used_this_month": before + calls,
             "books": {book: {"status": status[book], "provider_total": totals.get(book), "files": saved[book],
                              **summary(rows[book])} for book in books}}
@@ -213,17 +229,24 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
 def main():
     from tennis_state import State
     args = argparse.ArgumentParser()
-    args.add_argument("--books", default=",".join(BOOKS))
+    args.add_argument("--books", default="")
+    args.add_argument("--sport", choices=SPORTS, default="tennis")
+    args.add_argument("--fast", action="store_true")
     args.add_argument("--feed", choices=sorted(FEEDS), default="results")
     args.add_argument("--pages", type=int, default=1)
     args = args.parse_args()
-    books = list(dict.fromkeys(book.strip() for book in args.books.split(",") if book.strip()))
+    names = args.books.split(",") if args.books.strip() else [*(MORE if args.fast else ()), *BOOKS]
+    books = list(dict.fromkeys(book.strip() for book in names if book.strip()))
     now = datetime.now(timezone.utc)
     month = now.strftime("%Y-%m")
-    second = next(name for feed, name in STATES.items() if feed != args.feed)
-    # The offer counts per key and month, this collector per month only.
-    other = usage(State("pulse-sk").data, month) + int((State(second).data.get("usage") or {}).get(month, 0))
-    result = collect(State(STATES[args.feed]), now, books, args.feed, args.pages, other=other)
+    # The offer counts per key and month, this collector per month only. All sports share one plan.
+    mine = label(STATES[args.feed], args.sport)
+    others = {label(name, sport) for name in STATES.values() for sport in SPORTS} - {mine}
+    other = usage(State("pulse-sk").data, month) + sum(int((State(name).data.get("usage") or {}).get(month, 0)) for name in sorted(others))
+    result = collect(State(mine), now, books, args.feed, args.pages, other=other, sport=args.sport, fast=args.fast)
+    if args.fast:  # the public log of the large reading needs no field names
+        for book in result["books"].values():
+            book.pop("fields", None)
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts and field names only
     if result["status"] == "unavailable":
         raise SystemExit("No bookmaker could be read")
