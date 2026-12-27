@@ -1,5 +1,5 @@
 """Exercise exact downloader queue-handover block without provider or storage calls."""
-import os, json, textwrap
+import ast, os, json, textwrap
 from pathlib import Path
 from collections import Counter
 from types import SimpleNamespace
@@ -14,6 +14,18 @@ import pytest
 # The fixture executes the exact block and mocks the surrounding I/O.
 s=Path(__file__).resolve().parents[1].joinpath('scripts/download_tennis_history.py').read_text();a=s.index('            queue_done = False');b=s.index('                if backfill_due and task == "rescan":',a)
 source=textwrap.dedent(s[a:b])
+# Compile the exact production construction of the deferred order, not a
+# reimplemented test predicate, to ensure the new behavior is actually wired.
+tree = ast.parse(s)
+constructor = next(
+    node.value for node in ast.walk(tree)
+    if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
+    and isinstance(node.value.func, ast.Name) and node.value.func.id == "EmptyEventOrder")
+order_source = compile(ast.Expression(constructor), "<downloader order construction>", "eval")
+def exact_order(rows, stored, instant):
+    return eval(order_source, dict(os=os, EmptyEventOrder=EmptyEventOrder,
+                statistics_candidates=rows, matches=stored, clock=instant,
+                provider_history_phase=qm.history_window))
 class RequestBudgetExceeded(Exception):pass
 class ItfEnrichmentCapReached(Exception):pass
 def val(before,after):
@@ -40,7 +52,7 @@ def run(rows,utc='2026-12-25T20:30:00+00:00',confirmed=True,explicit=False,night
   m.provider_payload['_tbt_statistics']=miss;return 'unavailable'
  def checkpoint(*a):
   if checkpoint_error:raise RuntimeError('checkpoint failed')
- order=EmptyEventOrder(rows,witness if stored is None else stored,instant)
+ order=exact_order(rows,witness if stored is None else stored,instant)
  g=dict(globals(),auto=True,report=Counter(),empty_events=order,paid_statistics=order,allocation=allocation,remaining=remaining,backfill_due=explicit or night,phases={'night','day'} if explicit else {'night'},REQUEST_RESERVE=600,itf_denied=itf_denied,daytime_itf_probe=None,statistics_adaptive_queue=None,processed=0,provider=provider,enricher=SimpleNamespace(enrich=enrich),itf_budget=SimpleNamespace(for_candidate=lambda *a:nullcontext()),endpoint_calls=lambda *a:0,STATS='x',deferred_started=0,deferred_processed=0,deferred_paid_requests=0,RequestBudgetExceeded=RequestBudgetExceeded,ItfEnrichmentCapReached=ItfEnrichmentCapReached,_only_itf_denied=lambda *a:False,match_is_itf_like=lambda *a:False,historical_key=None,args=SimpleNamespace(targeted_statistics=True),value_change=None,statistics_value_change=val,expected_per_set={},expected_statistics={},statistics_value=Counter(),statistics_segments={},statistics_unavailable_reasons=Counter(),_record_targeted_statistics_outcome=lambda *a:None,statistics_changed_years=set(),pending_years=set(),changed=set(),checkpoint=checkpoint,hourly_phase=None,statistics_coverage_circuit=None,provider_history_phase=qm.history_window,datetime=Clock,timezone=timezone,block=[1],statistics_queue_checkpointed=False)
  # The simulated downloader must not leave a stale cutoff or publication
  # flag in the process environment for later provider/settlement tests.
@@ -57,13 +69,13 @@ def test_actual_handover_block(monkeypatch):
         monkeypatch.setenv(key, '')
     def eq(a,b,label): assert a==b,(label,a,b)
     g=run([row(i) for i in range(25)])
-    for a,b in [(g['provider'].request_count,20),(g['provider'].request_limit,620),(g['report']['eligible_queue_empty'],0),(g['report']['closeout_calendar_fallback'],1),(g['statistics_queue_termination'],'prior_empty_probe_limit'),(g['deferred_started'],20),(g['deferred_paid_requests'],20)]:eq(a,b,'bounded queue')
+    for a,b in [(g['provider'].request_count,1),(g['provider'].request_limit,601),(g['report']['eligible_queue_empty'],0),(g['report']['closeout_calendar_fallback'],1),(g['statistics_queue_termination'],'prior_empty_probe_limit'),(g['deferred_started'],1),(g['deferred_paid_requests'],1)]:eq(a,b,'bounded queue')
     g=run([]);eq(g['provider'].request_limit,600,'true empty');eq(g['report']['eligible_queue_empty'],1,'true exhausted')
     for outcome in ['gain','conflict','malformed']:
      g=run([row(0,event='fresh',outcome=outcome)]+[row(i) for i in range(25)]);eq(g['report']['closeout_calendar_fallback'],0,outcome)
     g=run([row(i) for i in range(25)],confirmed=False);eq(g['report']['closeout_calendar_fallback'],0,'morning')
     g=run([row(i) for i in range(25)],utc='2026-12-25T20:29:00+00:00');eq(g['report']['closeout_calendar_fallback'],0,'early')
-    g=run([row(i) for i in range(25)],remaining=5,utc='2026-12-25T21:01:00+00:00');eq(g['provider'].request_limit,25,'remaining bound')
+    g=run([row(i) for i in range(25)],remaining=5,utc='2026-12-25T21:01:00+00:00');eq(g['provider'].request_limit,6,'remaining bound')
     g=run([row(i) for i in range(25)],remaining=5);eq(g['report']['closeout_calendar_fallback'],0,'daytime reserve')
     g=run([row(0,event='fresh',outcome='itfcap')]);eq(g['report']['closeout_calendar_fallback'],0,'ITF cap');eq(g['report']['eligible_queue_empty'],0,'ITF cap not exhausted')
     g=run([row(0,event='fresh')],cap_error=True);eq(g.get('error'),'RequestBudgetExceeded','budget');eq(g['report']['closeout_calendar_fallback'],0,'budget no fallback')
@@ -83,11 +95,11 @@ def test_night_parent_reaches_bounded_deferred_probes(monkeypatch):
     monkeypatch.delenv("NIGHT_FOLLOWUP_CLAIM", raising=False)
     g = run([row(i) for i in range(1000)], night=True, utc="2026-12-26T02:05:00+00:00")
     assert g["report"]["night_statistics_first"] == 1
-    assert g["provider"].request_count == 20
-    assert g["deferred_started"] == g["deferred_paid_requests"] == 20
+    assert g["provider"].request_count == 1
+    assert g["deferred_started"] == g["deferred_paid_requests"] == 1
     assert g["report"]["eligible_queue_empty"] == 0
     assert g["statistics_queue_termination"] == "prior_empty_probe_limit"
-    assert g["empty_events"].not_asked == 980
+    assert g["empty_events"].not_asked == 999
     assert g["backfill_due"]  # existing calendar block may follow
     assert g["provider"].request_limit == 3000
 
@@ -99,17 +111,18 @@ def test_night_parent_release_only_proven_deferred_day(monkeypatch):
     rows += [row(f"other-{i}", event="other") for i in range(40)]
     g = run(rows, stored=stored, night=True, utc="2026-12-26T02:05:00+00:00")
     assert all(r.stats for r in rows[:30])
-    assert sum(bool(r.provider_payload) for r in rows[30:]) == 19
-    assert g["deferred_paid_requests"] == 49
+    assert sum(bool(r.provider_payload) for r in rows[30:]) == 1
+    assert g["deferred_paid_requests"] == 31
     assert g["statistics_value"]["new_statistic_values"] == 30
-    assert g["empty_events"].not_asked == 21
+    assert g["empty_events"].not_asked == 39
     assert g["backfill_due"]
 
 
 def test_night_parent_keeps_calendar_reserve_and_budget_guards(monkeypatch):
     monkeypatch.delenv("NIGHT_FOLLOWUP_CLAIM", raising=False)
     kw = dict(night=True, utc="2026-12-26T02:05:00+00:00")
-    g = run([row(i) for i in range(25)], start_requests=2399, **kw)
+    g = run([row(0), row(1, event="other")], start_requests=2399, **kw,
+            stored=witness + [row(i, miss, event="other") for i in range(2)])
     assert g["provider"].request_count == 2400
     assert g["deferred_paid_requests"] == 1
     assert g["statistics_queue_termination"] == "backfill_transfer"
@@ -124,6 +137,35 @@ def test_night_parent_keeps_calendar_reserve_and_budget_guards(monkeypatch):
     assert g["error"] == "RequestBudgetExceeded"
     g = run([row(0)], checkpoint_error=True, **kw)
     assert g["error"] == "RuntimeError"
+
+
+def test_exact_order_enables_diversity_only_for_ordinary_night_parent(monkeypatch):
+    parent = datetime.fromisoformat("2026-12-26T02:05:00+00:00")
+    evening = datetime.fromisoformat("2026-12-26T20:30:00+00:00")
+    monkeypatch.delenv("NIGHT_FOLLOWUP_CLAIM", raising=False)
+    monkeypatch.delenv("BLINQ_HISTORY_BACKFILL_NOW", raising=False)
+    assert exact_order([], [], parent).diverse_night_probe
+    assert not exact_order([], [], evening).diverse_night_probe
+    monkeypatch.setenv("BLINQ_HISTORY_BACKFILL_NOW", "true")
+    assert not exact_order([], [], parent).diverse_night_probe
+    monkeypatch.setenv("BLINQ_HISTORY_BACKFILL_NOW", "false")
+    monkeypatch.setenv("NIGHT_FOLLOWUP_CLAIM", "verified-child")
+    assert not exact_order([], [], parent).diverse_night_probe
+
+
+def test_auto_empty_prefix_only_stops_on_verified_misses(monkeypatch):
+    monkeypatch.delenv("NIGHT_FOLLOWUP_CLAIM", raising=False)
+    monkeypatch.delenv("BLINQ_HISTORY_BACKFILL_NOW", raising=False)
+    stored = [row(f"s-{i}-{j}", miss, event=str(i)) for i in range(25) for j in range(2)]
+    for utc in ("2026-12-26T02:05:00+00:00", "2026-12-26T20:30:00+00:00"):
+        for outcome, expected in (("miss", 5), ("gain", 20), ("conflict", 20), ("malformed", 20)):
+            rows = [row(i, event=str(i), outcome=outcome if i == 2 else "miss") for i in range(25)]
+            g = run(rows, stored=stored, utc=utc, night="02:05" in utc)
+            order = g["empty_events"]
+            assert order.empty_prefix_stop == (expected == 5)
+            assert order.not_asked == 25 - expected
+            assert g["deferred_paid_requests"] == expected
+            assert all(not m.provider_payload for m in rows[expected:])
 
 
 @pytest.mark.parametrize("existing", [None, "original"])

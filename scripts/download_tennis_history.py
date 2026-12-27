@@ -662,7 +662,7 @@ def _record_budget_stop(report, exc):
     return str(exc)
 
 
-def auto_statistics_order(candidates, prediction_players, now, request_count=None):
+def auto_statistics_order(candidates, prediction_players, now, request_count=None, *, day_hit=None):
     from collections import deque
     def within_day(match):
         # Break ties by newest UTC day. Reusable identity avoids a detail lookup.
@@ -695,7 +695,14 @@ def auto_statistics_order(candidates, prediction_players, now, request_count=Non
             served[tour] += 1
             if not tours[tour]:
                 del tours[tour]
-    yield from sorted(itf, key=within_day)
+    def itf_priority(match):
+        cost, *ties = within_day(match)
+        # Within each gap size, keep fresh matches first. For older ITF
+        # prefer evidence from this exact event, draw and day over recency.
+        unproven = day_hit is not None and match.scheduled_at < recent and not day_hit(match)
+        return cost, unproven, *ties
+
+    yield from sorted(itf, key=itf_priority)
 
 
 def paid_statistics_scope(hourly_phase, include_itf="false", *, mode="statistics"):
@@ -1199,9 +1206,16 @@ def main():
             if os.getenv("BLINQ_CDB_FILL_AUTO") == "1":
                 from enrich_ace_history import _feed_player_ids
                 players = _feed_player_ids(read_json(Path(os.environ["CDB_FILL_FEED"]), {}))
-                paid_statistics = auto_statistics_order(
-                    statistics_candidates, players, clock, lambda: provider.request_count)
-                paid_statistics = EmptyEventOrder(paid_statistics, matches, clock)
+                paid_statistics = EmptyEventOrder(
+                    statistics_candidates, matches, clock,
+                    stop_empty_day=(os.getenv("BLINQ_HISTORY_BACKFILL_NOW") != "true"
+                                    and not os.getenv("NIGHT_FOLLOWUP_CLAIM")),
+                    diverse_night_probe=(provider_history_phase(clock) == "night"
+                                         and os.getenv("BLINQ_HISTORY_BACKFILL_NOW") != "true"
+                                         and not os.getenv("NIGHT_FOLLOWUP_CLAIM")))
+                paid_statistics.candidates = auto_statistics_order(
+                    statistics_candidates, players, clock, lambda: provider.request_count,
+                    day_hit=paid_statistics.has_day_hit if paid_statistics.stop_empty_day else None)
             itf_denied = False
             empty_events = paid_statistics if auto else None
             # Crons backfill at night only: the daytime writer lock belongs to
@@ -1487,6 +1501,11 @@ def main():
                 report["eligible_queue_empty"] = 0
             if empty_events is not None:
                 report["empty_events_deferred"] = empty_events.deferred
+                report["empty_event_prefix_stop"] = int(empty_events.empty_prefix_stop)
+                report["empty_event_siblings_held"] = empty_events.skipped_same_day
+                if empty_events.diverse_night_probe:
+                    report["empty_event_discovery_cohorts_yielded"] = dict(
+                        empty_events.discovery_yielded_by_cohort)
                 report["empty_events_asked_last"] = deferred_started
                 report["empty_events_completed"] = deferred_processed
                 report["empty_events_deferred_yielded"] = empty_events.deferred_asked
