@@ -43,7 +43,7 @@ jobs:
           python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/cov/current --report .cache/cov/source-report.json > /dev/null
       - name: Tennis sample
         env:
-          KEY: ${{ secrets.RAPIDAPI_KEY_BT }}
+          KEY: ${{ secrets.RAPIDAPI_KEY_D }}
         run: |
           python -u - <<'PY'
           import datetime as dt, hashlib, json, os, time, urllib.request as http, urllib.error
@@ -69,15 +69,16 @@ jobs:
           client=http.build_opener(Safe)
           count=0
           sizes=defaultdict(Counter)
+          sport="tennis"
           def get(kind,path):
               global count
               for attempt in range(2):
-                  if count>=70: raise StopIteration()
+                  if count>=88: raise StopIteration()
                   count+=1
                   time.sleep(.4+attempt*2)
                   try:
                       try:
-                          resp=client.open(http.Request("https://allsportsapi2.p.rapidapi.com/api/tennis/"+path,headers={'X-RapidAPI-Key':os.environ['KEY']}),timeout=20)
+                          resp=client.open(http.Request("https://allsportsapi2.p.rapidapi.com/api/"+sport+"/"+path,headers={'X-RapidAPI-Key':os.environ['KEY']}),timeout=20)
                       except urllib.error.HTTPError as e: resp=e
                       with resp:
                           h=resp.headers
@@ -111,8 +112,6 @@ jobs:
               keys=list(dict.fromkeys(Client._category_id(c) for c in cats if isinstance(c,dict)))
               keys=[k for k in keys if k is not None]
               log('calendar',str(d),len(keys))
-              offers=get('odds','events/odds/'+t).get('odds') or {}
-              board=set(offers) if isinstance(offers,dict) else set()
               matches={}
               dup=Counter()
               for k in keys[:16]:
@@ -123,57 +122,87 @@ jobs:
                       if frame is not None and (e.get('status') or {}).get('type')!='finished': continue
                       i=str(e.get('id'))
                       if i in matches:dup['duplicate']+=1
-                      matches[i]=e
-              log('board',str(d),len(matches),len(matches.keys()&board),len(matches.keys()-board),dict(dup))
-              if frame is None:
-                  future=[i for i,e in matches.items() if i in board and e['startTimestamp']>time.time() and (e.get('status') or {}).get('type')=='notstarted']
-                  log('future',len(future))
-                  for i in future[:2]:
-                      if not i.isdigit():continue
-                      markets=get('all','event/'+i+'/odds/1/all').get('markets') or []
-                      pairs=[m for m in markets if len(m.get('choices') or [])==2 and all(c.get('fractionalValue') for c in m['choices'])]
-                      log('pre',len(pairs),sum('timestamp' in m or 'updatedAt' in m for m in pairs))
-                  return
-              ref={}
-              for r in rows_for(frame,d):
-                  if not r.get('winner_id') or tier_of(r) in SKIP:continue
-                  ctx=json.loads(r.get('provider_context_json') or '{}') or {}
-                  i=str(ctx.get('id') or r.get('match_id') or '').split(':')[-1]
-                  ref.setdefault(i,[]).append(r)
-              totals=defaultdict(Counter)
-              for i,rs in ref.items():
-                  c=totals[tier_of(rs[0])]
-                  c['n']+=1
-                  if len(rs)!=1:c['ambig']+=1;continue
-                  if i not in matches:continue
-                  e=matches[i]
-                  r=rs[0]
-                  ids=[str((e.get(s+'Team') or {}).get('id')) for s in ('home','away')]
-                  if set(ids)!={str(r['player1_id']),str(r['player2_id'])}:c['badPlayers']+=1;continue
-                  c['matched']+=1
-                  c['noOdds']+=int(i not in board)
-                  c['shift']+=int(abs(utc(r['scheduled_at']).timestamp()-e['startTimestamp'])>60)
-                  wc=e.get('winnerCode')
-                  c['badWinner']+=int(wc not in (1,2) or ids[wc-1]!=str(r['winner_id']))
-              log('compare',str(d),len(matches.keys()-ref.keys()),dict(sum(totals.values(),Counter())))
-              for name,c in totals.items():
-                  if name.startswith('ITF') or name=='Challenger':log(name,str(d),dict(c))
-              if d==today-dt.timedelta(days=3):
-                  e=next((v for v in matches.values() if v.get('customId')),None)
-                  if e:
-                      p=str(e['homeTeam']['id'])
-                      cid=str(e['customId'])
-                      if p.isdigit() and cid.isalnum():
-                          for label,path in [('near','player/'+p+'/events/near'),('nearAlias','player/'+p+'/near-events'),('eventH2H','event/'+cid+'/h2h'),('matchH2H','match/'+cid+'/h2h')]:
-                              log('alias',label,bool(get(label,path)))
+                      matches[i]=(k,e)
+              log('jan',str(d),len(rows_for(frame,d)),len(matches),dict(dup))
+              for mid,(cat,e) in matches.items():
+                  if not mid.isdigit() or mid in seen:continue
+                  seen.add(mid)
+                  tour=e.get("tournament") or {}
+                  name=(tour.get('category') or {}).get('name') or next(((a.get('category') or a).get('name') for a in cats if Client._category_id(a)==cat),'unknown')
+                  tier=tier_of(dict(provider_context_json={**e,'_tbt_source_category_name':name,'_tbt_source_category_id':cat}))
+                  c=counts[str(name),tier]
+                  c['events']+=1
+                  c['cdbId']+=int(mid in ids)
+                  c['winner']+=int(e.get('winnerCode') in (1,2))
+                  c['score']+=int(all((e.get(side+'Score') or {}).get('current') is not None for side in ('home','away')))
+                  samples[str(d),str(name),tier].append(mid)
+          def values(obj,key):
+              if isinstance(obj,dict):
+                  if key in obj:yield obj[key]
+                  for v in obj.values():yield from values(v,key)
+              if isinstance(obj,list):
+                  for v in obj:yield from values(v,key)
+          def basket():
+              global sport
+              sport='basketball'
+              cats=get('basketCats','tournament/categories').get('categories') or []
+              targets={'USA','International','Spain','Germany','Europe'}
+              found={(c.get('category') or c).get('name'):Client._category_id(c) for c in cats}
+              log('basketCategories',len(cats),sorted(targets & found.keys()))
+              for d in [today-dt.timedelta(days=1),today+dt.timedelta(days=1),dt.date(today.year,3,12),dt.date(today.year-1,3,12),dt.date(today.year-3,3,12),dt.date(today.year-5,3,12)]:
+                  t=token(d)
+                  board=get('basketOdds','matches/odds/'+t).get('odds') or {}
+                  log('basketMarkets',str(d),len(board))
+                  for name in ['USA','International','Europe','Spain','Germany']:
+                      if name not in found or found[name] is None:continue
+                      if d.year!=today.year and name!='USA':continue
+                      raw=get('basketSchedule',f'category/{found[name]}/events/{t}')
+                      events=raw.get('events') or raw.get('matches') or []
+                      selected={}
+                      for e in events:
+                          if not e.get('startTimestamp') or dt.datetime.fromtimestamp(e['startTimestamp'],dt.timezone.utc).date()!=d:continue
+                          tr=e.get('tournament') or {}
+                          lg=(tr.get('uniqueTournament') or {}).get('name') or tr.get('name','')
+                          if lg.lower() not in ('nba','euroleague','liga acb','liga endesa','bbl','basketball bundesliga','easycredit bbl'):continue
+                          selected[str(e['id'])]=e
+                      fin=[i for i,e in selected.items() if (e.get('status') or {}).get('type')=='finished']
+                      log('basket',str(d),name,len(events),len(selected),len(fin),sum(i in board for i in selected),sum(all((selected[i].get(s+'Score') or {}).get('period'+str(p)) is not None for s in ('home','away') for p in range(1,5)) for i in fin))
+                      for i in fin[:1]:
+                          if not i.isdigit():continue
+                          stats=get('basketStats','match/'+i+'/statistics')
+                          items=[item for block in values(stats,'statisticsItems') if isinstance(block,list) for item in block if item.get('home') is not None and item.get('away') is not None]
+                          log('basketStats',name,len(items),sum('point' in str(item.get('name')).lower() for item in items))
+                          if d.year==today.year:
+                              line=get('basketLineups','match/'+i+'/lineups')
+                              tid=str((selected[i].get('homeTeam') or {}).get('id'))
+                          if tid.isdigit():
+                              shots=get('shotmap',f'match/{i}/team/{tid}/shotmap')
+                              log('shots',name,sum(1 for v in values(shots,'x') if v is not None))
+                          log('players',name,sum(len(p) for p in values(line,'players') if isinstance(p,list)),sum(bool(p) for p in values(line,'statistics')))
+          counts=defaultdict(Counter)
+          samples=defaultdict(list)
+          seen=set()
           try:
-              audit(today)
-              audit(today-dt.timedelta(days=3),df)
-              audit(today+dt.timedelta(days=1))
               f=read(2021)
-              for day in [14,15,1]:
-                  audit(dt.date(2021,1,day),f)
+              ids={str(i).split(':')[-1] for i in f.match_id}
+              for day in [1,14,15]:audit(dt.date(2021,1,day),f)
+              import random
+              rng=random.Random(202101)
+              for (day,name,tier),group in sorted(samples.items()):
+                  c=counts[name,tier]
+                  for mid in rng.sample(sorted(group),min(3,len(group))):
+                      c['tested']+=1
+                      data=get('stats','event/'+mid+'/statistics')
+                      if not data.get('statistics'): c['empty']+=1;continue
+                      try:
+                          st=parse_statistics(data,home_is_player1=True)
+                          ok=[all(st.get(f'p{i}_{field}') is not None for i in (1,2)) for field in FIELDS]
+                          c['pair']+=int(all(ok[:2]))
+                          c['full']+=int(all(ok))
+                      except Exception:c['invalid']+=1
+              basket()
           except StopIteration:pass
           finally:
+              for k,c in counts.items():log('historical',k,dict(c))
               log('calls',count,dict(sizes))
           PY
