@@ -642,6 +642,7 @@ jobs:
           PYTHONPATH=api:scripts python -m pytest -q tests/test_browser_bracket_tournament_stats.py tests/test_admin_telegram_sending.py
           python tests/browser_bracket_finish.py --out "$BLINQ_SCREENSHOTS/bracket"
           python tests/browser_bracket_rounds.py
+          python tests/browser_sport_categories.py
           python tests/browser_private_info_screenshots.py
           python tests/browser_info_live_title_presets.py
           python tests/browser_comparator_search.py

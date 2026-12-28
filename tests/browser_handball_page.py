@@ -92,18 +92,22 @@ def main():
             link.evaluate('n=>n.click()')
             page.wait_for_selector('[data-hb-result]')
             assert page.url.endswith('#resultshandball') and page.locator('.results-sport-tabs .active').inner_text().strip() == 'Hádzaná'
-            assert page.locator('[data-hb-result]').count() == SETTLED and not page.locator('.result-pending').count()  # open matches stay out
+            assert page.locator('[data-hb-result]').count() == SETTLED+1 and not page.locator('.result-pending').count()  # open matches stay out
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()
             page.locator('#hbWindow').select_option('30')
             assert page.locator('[data-hb-result]').count() == 50
             assert page.locator('[data-hb-page="1"]').count() == 2  # above and below the list
             page.locator('.results-pagination-top [data-hb-page="1"]').click()
-            assert page.locator('[data-hb-result]').count() == 10+SETTLED
+            assert page.locator('[data-hb-result]').count() == 11+SETTLED
             shot('results')
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()
             assert page.locator('#hbLeague option').all_inner_texts() == ['Všetky', 'Bundesliga (GER)', 'Starligue (FRA)', 'ASOBAL (ESP)', 'Herreligaen (DEN)', 'Superliga Ž (POL)'], width
+            for offer, count in (('added', 0), ('base', 50)):
+                page.locator('#hbOffer').select_option(offer)
+                assert page.locator('[data-hb-result]').count() == count, (offer, page.locator('[data-hb-result]').count())
+            page.locator('#hbOffer').select_option('all')
             page.locator('#hbLeague').select_option('fr-starligue')
             assert page.locator('[data-hb-result]').count() == 1
             page.locator('#hbCategory').select_option('goals')

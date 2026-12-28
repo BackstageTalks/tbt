@@ -45,7 +45,7 @@ function sandbox(locale, items=[]) {
   };
   vm.createContext(s);
   vm.runInContext(offer,s);
-  const names=['dailyHubPredictionCountLabel','resultsSample','emptyResultsExplanation','resultsSummary','sportResultsRows','sportResultsLabel','ttSummary','hbSummary','renderTTResults','renderHBResults','ttResultsRow','hbResultsRow'];
+  const names=['dailyHubPredictionCountLabel','resultsSample','emptyResultsExplanation','resultsSummary','sportOfferOptions','addedBadgeText','sportResultsRows','sportResultsLabel','ttSummary','hbSummary','renderTTResults','renderHBResults','ttResultsRow','hbResultsRow'];
   vm.runInContext(copySource+'\n'+uxSource+'\n'+names.map(x=>fn(app,x)).join('\n')+'\nthis.calls={'+names.join(',')+'};',s);
   return s;
 }

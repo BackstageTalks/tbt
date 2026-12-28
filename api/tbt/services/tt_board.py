@@ -252,6 +252,15 @@ def validate_day(board, now):
     return board
 
 
+def mark_added(rows):
+    """LOCKS carry no flag, so the first issue of the day from 06:00 to 09:00 is the morning offer, as for TOP."""
+    if not rows or not all(r.get("observed") for r in rows):
+        return rows
+    first = min(datetime.fromisoformat(r["observed"]) for r in rows)
+    late = not 6<=first.astimezone(TZ).hour<9
+    return [{**r,"added":True} if late or datetime.fromisoformat(r["observed"])!=first else r for r in rows]
+
+
 def results_view(board,now,hours,open_rows=True,open_winners=True):
     today = betting_day(now)
     keep = KEEP_DAYS if hours is None else max(1,-(-hours//24))
@@ -264,7 +273,7 @@ def results_view(board,now,hours,open_rows=True,open_winners=True):
                  for r in items if opened or r["score"] is not None or r.get("excluded")]
         return sorted(found,key=lambda r:r["start"],reverse=True)
 
-    return dict(items=rows(days,open_rows),winners=rows(board.get("winners",{}),open_winners),
+    return dict(items=rows(days,open_rows),winners=rows({d:mark_added(r) for d,r in board.get("winners",{}).items()},open_winners),
                 generated=board.get("generated"),day=str(today),hours=hours)
 
 

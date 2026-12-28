@@ -104,3 +104,12 @@ def test_a_day_of_history_ends_with_the_betting_day():
     row = {"start": "2026-12-22T10:00:00+00:00", "score": [3, 1]}
     board = {"day": "2026-12-23", "items": [{**row, "start": "2026-12-23T08:00:00+00:00"}], "history": {"2026-12-22": [row]}}
     assert [len(results_view(board, now, h)["items"]) for h in (24, 48, None)] == [1, 2, 2]
+
+
+def test_locks_first_morning_issue_is_the_base_offer():
+    from tbt.services.tt_board import mark_added
+    row = lambda at: {"observed": f"2026-12-28T{at}:00+00:00"}
+    marks = lambda *at: [r.get("added", False) for r in mark_added([row(a) for a in at])]
+    assert marks("05:20", "05:20", "06:30") == [False, False, True]   # 06:20 and 07:30 Bratislava
+    assert marks("08:00", "09:00") == [True, True]                    # the first issue came after 09:00
+    assert mark_added([]) == []
