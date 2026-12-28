@@ -10,7 +10,10 @@ assert.ok(start > 0 && end > start, 'UI helper must exist');
 const noteStart = source.indexOf('  function winnerDisplayOdds(row){');
 const noteEnd = source.indexOf('  function winnerWaveDetail(row){', noteStart);
 assert.ok(noteStart > 0 && noteEnd > noteStart, 'price-wave helpers must exist');
-const helper = source.slice(noteStart, noteEnd) + source.slice(start, end);
+const chanceStart = source.indexOf('  function marketProbability(row){');
+const chanceEnd = source.indexOf('\n  }\n', chanceStart) + 5;
+assert.ok(chanceStart > 0 && chanceEnd > chanceStart, 'probability helper must exist');
+const helper = source.slice(chanceStart, chanceEnd) + source.slice(noteStart, noteEnd) + source.slice(start, end);
 
 const base = {
   event_id: 'shelton-fils',
