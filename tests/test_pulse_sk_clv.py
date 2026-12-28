@@ -18,7 +18,8 @@ class PulseClv(unittest.TestCase):
     def test_exact(self):
         q=list(archive_quotes(board(),"2026-12-24T11:03:00Z"))[0]
         c=dict(provider="pulse_sk",bookmaker="Niké",event_id="1",market="TOTAL_SETS",
-               line=2.5,side="OVER",players=("B","A"))
+               line=2.5,side="OVER",players=("A","B"))
+        self.assertFalse(same_pulse_contract({**c, "players": ("B","A")}, q))
         self.assertTrue(same_pulse_contract(c,q))
         for k,v in (("bookmaker","Tipsport"),("event_id","2"),("line",3.5),("selection","UNDER"),("home","C")):
             self.assertFalse(same_pulse_contract(c,{**q,k:v}))
