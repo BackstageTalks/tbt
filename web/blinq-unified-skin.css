@@ -766,3 +766,13 @@ body#blinqPremium .ux-empty-results > [data-results-show-history]:not([hidden]) 
   display:block;
   margin:14px auto 0!important;
 }
+
+/* Profile dialog: the header keeps room for the whole close button, a 44px target on phones. */
+@media (max-width:760px) {
+  body#blinqPremium#blinqPremium .account-dialog > .dialog-close {
+    width:44px!important; height:44px!important; top:10px!important; right:10px!important;
+  }
+  body#blinqPremium#blinqPremium .account-dialog .ap-title {
+    display:flex; align-items:center; min-height:44px; margin:0 52px 12px 0; overflow-wrap:anywhere;
+  }
+}
