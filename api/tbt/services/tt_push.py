@@ -22,7 +22,6 @@ NOTICE = {PARTITION: ("tt_added", "TT · doplnený zápas", "/#tt"),
 MAX_SECONDS = 12
 MAX_ATTEMPTS = 100
 MIN_LEAD = timedelta(minutes=2)
-FRESH = timedelta(hours=2)   # a match added with its price is news only shortly after its issue
 
 
 def due(board, now):
@@ -37,23 +36,27 @@ def due(board, now):
 def with_priced(table, board, now):
     """TOP plus the LOCKS that got their first price after they were offered, or were added with one.
 
-    A marker is stored while a match waits for a price. Without it the price was there from the start,
-    so neither the morning offer nor the first run after a deployment sends anything.
+    A marker is stored while a match waits for a price. Without it the price was there from the start.
+    The first run of the day only stores its time, so neither the morning offer nor a deployment sends
+    anything already shown. A Czech price does not count, members here cannot use it.
     """
     day, news = board.get("day"), []
     if day != betting_day(now).isoformat():
         return board
+    part = f"tt-price-{day}"
+    _try_create(table, {"PartitionKey": part, "RowKey": "since", "at": now.isoformat()})
+    since = datetime.fromisoformat(_get(table, part, "since")["at"])
     for r in mark_added((board.get("winners") or {}).get(day) or []):
         if r.get("score") is not None or r.get("excluded") or datetime.fromisoformat(r["start"]) <= now + MIN_LEAD:
             continue
-        part, key = f"tt-price-{day}", match_key(day, r)
+        key, priced = match_key(day, r), any(b["book"].endswith(" SK") for b in r["books"])
         marker = _get(table, part, key)
         if marker is None:
-            if not r["books"]:
+            if not priced:
                 _try_create(table, {"PartitionKey": part, "RowKey": key, "state": "waiting"})
-            elif r.get("added") and now - datetime.fromisoformat(r["observed"]) <= FRESH:
+            elif r.get("added") and datetime.fromisoformat(r["observed"]) > since:
                 news.append({**r, "card": "winner"})
-        elif r["books"]:
+        elif priced:
             if not marker.get("priced_at"):
                 marker = {"PartitionKey": part, "RowKey": key, "state": "priced", "priced_at": now.isoformat()}
                 table.update_entity(marker, mode="merge")
