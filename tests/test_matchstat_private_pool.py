@@ -189,3 +189,42 @@ def test_unstable_inventory_stops_before_restore(monkeypatch, tmp_path, duplicat
     with pytest.raises(RuntimeError, match="inventory moved"):
         pool.restore_all(tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("reason", ["headroom", "duplicate", "changed_head"])
+@pytest.mark.parametrize("collect", [False, True])
+def test_cache_only_is_collect_specific(tmp_path, monkeypatch, capsys, reason, collect):
+    archive = tmp_path / "cache.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr(A, b"one")
+        z.writestr(B, b"old")
+    data = archive.read_bytes()
+    release = dict(id=1, tag_name=TAG, assets=[
+        meta(pool.CACHE, data), meta(A, b"one"), meta(B, b"two")])
+    pages = iter([[release, release]] if reason == "duplicate" else
+                 [[release], [] if reason == "changed_head" else [release]])
+
+    def api(command, url):
+        assert command == "api"
+        if url == "rate_limit":
+            assert reason == "headroom"
+            return json.dumps({"resources": {"core": {"remaining": 500}}})
+        return json.dumps(next(pages))
+
+    def download(args, stdout, **kwargs):
+        assert args[:2] == ["gh", "api"]
+        stdout.write(data)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(pool, "gh", api)
+    monkeypatch.setattr(pool.subprocess, "run", download)
+    dest = tmp_path / "out"
+    if not collect:
+        message = "headroom" if reason == "headroom" else "inventory moved"
+        with pytest.raises(RuntimeError, match=message):
+            pool.restore_all(dest)
+        return
+    pool.restore_all(dest, collect=True)
+    assert list(dest.iterdir()) == [dest / A]
+    assert (dest / A).read_bytes() == b"one"
+    assert "missing=1" in capsys.readouterr().out

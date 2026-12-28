@@ -96,7 +96,7 @@ jobs:
         if: inputs.mode == 'collect' && inputs.strategy != 'draws'
         run: |
           set -euo pipefail
-          python scripts/matchstat_private_pool.py restore work/pool
+          python scripts/matchstat_private_pool.py restore work/pool --collect
           python scripts/download_stable_cdb.py --repository "$CDB_REPO" \
             --out work/history --report work/source-snapshot.json --rate-limit-waits 3
       - name: Collect (private raw, public aggregates only)

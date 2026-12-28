@@ -79,7 +79,8 @@ def restore_cache(files, cache, dest, missing):
                     del missing[name]
 
 
-def raw_releases():
+def raw_releases(*, collect=False):
+    moved = False
     endpoint = f"repos/{REPO}/releases?per_page=100&page="
     seen, raw = set(), []
     for page in range(1, 101):
@@ -90,7 +91,10 @@ def raw_releases():
             head = [r["id"] for r in rows]
         for release in rows:
             if release["id"] in seen:
-                raise RuntimeError("Release inventory moved")
+                if not collect:
+                    raise RuntimeError("Release inventory moved")
+                moved = True
+                continue
             seen.add(release["id"])
             if release["tag_name"].startswith("blinq-matchstat-raw-"):
                 raw.append(release)
@@ -99,19 +103,21 @@ def raw_releases():
     else:
         raise RuntimeError("Release inventory incomplete")
     if head != [r["id"] for r in json.loads(gh("api", endpoint + "1"))]:
-        raise RuntimeError("Release inventory moved")
-    return raw
+        if not collect:
+            raise RuntimeError("Release inventory moved")
+        moved = True
+    return raw, moved
 
 
-def restore_all(dest):
-    releases = raw_releases()
+def restore_all(dest, *, collect=False):
+    releases, moved = raw_releases(collect=collect)
     files, cache = inventory(releases)
     older = [a for r in releases for a in r["assets"]
              if a["name"] == CACHE and a is not cache]
-    restore(files, cache, dest, older)
+    restore(files, cache, dest, older, collect=collect, moved=moved)
 
 
-def restore(files, cache, dest, older=()):
+def restore(files, cache, dest, older=(), *, collect=False, moved=False):
     dest.mkdir(parents=True, exist_ok=True)
     if any(dest.iterdir()):
         raise ValueError("Raw destination must be empty")
@@ -136,16 +142,30 @@ def restore(files, cache, dest, older=()):
     batches = [(tag, names[i:i+100]) for tag, names in groups.items()
                for i in range(0, len(names), 100)]
     pending = len(missing)
+    fallback = "inventory moved" if moved and collect else None
     for index, (tag, names) in enumerate(batches):
+        if fallback:
+            break
         if not re.fullmatch(r"blinq-matchstat-raw-[a-zA-Z0-9._-]+", tag):
             raise ValueError("Invalid tag")
         core = json.loads(gh("api", "rate_limit"))["resources"]["core"]
         print(f"GitHub core before individual downloads remaining={int(core['remaining'])}", flush=True)
         if core["remaining"] < pending + 2 * (len(batches) - index) + GITHUB_CORE_BUFFER:
+            if collect:
+                fallback = "insufficient GitHub headroom"
+                break
             raise RuntimeError("Insufficient GitHub headroom for raw downloads")
         args = [arg for name in names for arg in ("-p", name)]
         gh("release", "download", tag, "-R", REPO, "-D", str(dest), *args)
         pending -= len(names)
+    if fallback:
+        # Even if the reserve dropped mid-run, publish only verified ZIP hits.
+        for name in missing:
+            (dest / name).unlink(missing_ok=True)
+        files = {k: v for k, v in files.items() if k not in missing}
+        print(f"::warning::Collect cache-only ({fallback}) verified_from_cache={len(files)} "
+              f"missing={len(missing)} within observed inventory", flush=True)
+        missing = {}
     if set(p.name for p in dest.iterdir()) != set(files) or not all(
         valid((dest / name).read_bytes(), asset) for name, (_, asset) in files.items()
     ):
@@ -168,10 +188,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["restore", "pack"])
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--collect", action="store_true")
     args = parser.parse_args()
     if json.loads(gh("api", f"repos/{REPO}"))["private"] is not True:
         raise RuntimeError("Private repository required")
     if args.mode == "restore":
-        restore_all(args.directory)
+        restore_all(args.directory, collect=args.collect)
     else:
         pack(args.directory, Path("work/raw"), Path("work") / CACHE)
