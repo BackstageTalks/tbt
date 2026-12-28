@@ -1083,6 +1083,11 @@ def _publish_predictions(
             from winner_price_waves import prepare
             quotes, pulse = prepare(predictions, winner_offer, winner_pairs or {}, now=now, day=public_offer_day)
             wave_options["winner_quotes"] = quotes
+            from tbt.services.top_blend import enabled as top_blend_enabled, late_context
+            if top_blend_enabled():
+                wave_options["top_late_context"] = late_context(
+                    prior_feed, ledger, public_offer_day, morning=morning_refresh,
+                )
         except Exception as exc:
             # Optional enrichment can never hold the morning publication.
             print(json.dumps({"winner_waves_unavailable": type(exc).__name__}), flush=True)

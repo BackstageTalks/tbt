@@ -129,7 +129,7 @@ def unverified_top_market_outsider(card):
                 and public - fair > TOP_MARKET_OUTSIDER_CONFLICT_GAP + 1e-12)
 
 
-def rejection_reasons(card, *, min_probability=.60, min_depth=.30, min_surface=5, min_odds=1.50):
+def rejection_reasons(card, *, min_probability=.60, min_depth=.30, min_surface=5, min_odds=1.50, require_model_floor=True):
     from .price_integrity import extreme_winner_price_inversion, unsubstantiated_high_confidence_winner
 
     reasons = []
@@ -169,7 +169,7 @@ def rejection_reasons(card, *, min_probability=.60, min_depth=.30, min_surface=5
         reasons.append("inconsistent_probability_evidence")
     # Same candidate floor across approved groups; selection priority is
     # handled separately. Count-depth does NOT establish calibrated reliability.
-    if public is None or public < max(MIN_PROBABILITY, min_probability):
+    if require_model_floor and (public is None or public < max(MIN_PROBABILITY, min_probability)):
         reasons.append("probability_below_fixed_floor")
     if group == "ITF" and public is not None and public <= .65:
         reasons.append("itf_probability_not_above_65")

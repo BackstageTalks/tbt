@@ -660,6 +660,8 @@ def _deployed_match_winner_publication(
                 publication[field] = deepcopy(value)
                 break
 
+    if type(row.get("added")) is bool:
+        publication["added"] = row["added"]
     # Preserve a real issuance marker if an older/newer serving schema happens
     # to carry it, but never manufacture one merely to make Results render.
     issued_at = row.get("issued_at")
