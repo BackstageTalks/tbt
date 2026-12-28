@@ -47,7 +47,7 @@
       participant_change: ['Účastníci zápasu sa nezhodujú s uloženou predikciou.', 'The participants do not match the saved prediction.', 'Účastníci zápasu neodpovídají uložené predikci.'],
       conflicting_result_evidence: ['Zdrojové údaje uvádzajú rozdielnych víťazov. Predikcia sa zatiaľ nezapočítava.', 'Source evidence reports conflicting winners. The prediction is excluded from accuracy.', 'Zdrojové údaje uvádějí různé vítěze. Predikce se zatím nezapočítává.'],
       conflicting_start_evidence: ['Zdrojové údaje uvádzajú rozdielne časy začiatku. Predikcia sa nezapočítava.', 'Source evidence reports conflicting start times. The prediction is excluded from accuracy.', 'Zdrojové údaje uvádějí různé časy začátku. Predikce se nezapočítává.'],
-      conflicting_prediction_record: ['Uložené záznamy predikcie sa nezhodujú. Do úspešnosti sa nezapočítava.', 'Saved prediction records conflict. This pick is excluded from accuracy.', 'Uložené záznamy predikce se neshodují. Do úspěšnosti se nezapočítává.'],
+      conflicting_prediction_record: ['Uložené záznamy predikcie sa nezhodujú. Do úspešnosti sa nezapočítava.', 'Saved prediction records conflict. This prediction is excluded from accuracy.', 'Uložené záznamy predikce se neshodují. Do úspěšnosti se nezapočítává.'],
       invalid_prediction_record: ['Uložený záznam neobsahuje dostatočné údaje na overenie.', 'The saved record lacks sufficient evidence for evaluation.', 'Uložený záznam neobsahuje dostatečné údaje k ověření.'],
       awaiting_start_evidence: ['Výsledok je známy. Ešte chýba potvrdenie, že predikcia bola uložená pred začiatkom zápasu.', 'The result is known. Confirmation that this prediction was frozen before the match is still missing.', 'Výsledek je známý. Ještě chybí potvrzení, že predikce byla uložena před začátkem zápasu.'],
       invalid_start_evidence: ['Časové údaje zatiaľ neumožňujú spoľahlivé vyhodnotenie.', 'Timing evidence does not yet allow reliable evaluation.', 'Časové údaje zatím neumožňují spolehlivé vyhodnocení.'],
@@ -141,12 +141,12 @@
     const balance = element('div');
     balance.append(element('p', copy('Skóre', 'Record', 'Skóre'), 'bracket-figure-label'),
       element('strong', correct + '–' + summary.incorrect, 'bracket-summary-figure'));
-    balance.title = copy('Správne – nesprávne tipy', 'Correct – incorrect picks', 'Správné – nesprávné tipy');
+    balance.title = copy('Správne – nesprávne predikcie', 'Correct – incorrect predictions', 'Správné – nesprávné predikce');
     const gain = element('div');
     gain.append(element('p', 'Yield', 'bracket-figure-label'),
       element('strong', yieldText(summary), 'bracket-summary-figure'),
-      element('small', copy('Tipy s kurzom', 'Picks with odds', 'Tipy s kurzem') + ' ' + (summary.yield_sample || 0) + '/' + evaluated, 'bracket-figure-sample'));
-    gain.title = copy('Čistý zisk ako percento vkladov pri vklade 1 u na tip s kurzom', 'Net profit as a percentage of stakes at 1 u per priced pick', 'Čistý zisk jako procento vkladů při vkladu 1 u na tip s kurzem');
+      element('small', copy('Predikcie s kurzom', 'Predictions with odds', 'Predikce s kurzem') + ' ' + (summary.yield_sample || 0) + '/' + evaluated, 'bracket-figure-sample'));
+    gain.title = copy('Čistý zisk ako percento vkladov pri vklade 1 u na predikciu s kurzom', 'Net profit as a percentage of stakes at 1 u per priced prediction', 'Čistý zisk jako procento vkladů při vkladu 1 u na predikci s kurzem');
     // #2239: Yield only when the server explicitly allowed bracket financials.
     if (activeView?.financialsAllowed === true && Number.isFinite(summary.yield_sample)) metrics.append(main, balance, gain);
     else { metrics.classList.add('bracket-summary-metrics--sport'); metrics.append(main, balance); }
@@ -532,7 +532,7 @@
       if (shown.size === 4) break;
     }
     if (shown.size) dialog.append(element('h3', recorded
-      ? copy('Vydané tipy', 'Published picks', 'Vydané tipy') : copy('Predikcie', 'Predictions', 'Predikce')), list);
+      ? copy('Vydané predikcie', 'Published predictions', 'Vydané predikce') : copy('Predikcie', 'Predictions', 'Predikce')), list);
     if (rows.length && openDetail) {
       const detail = element('button', copy('Detail zápasu', 'Match details'), 'btn btn-ghost');
       detail.type = 'button';

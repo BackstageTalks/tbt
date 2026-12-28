@@ -97,7 +97,7 @@ def main():
             assert diagnostics['baseline']==4,diagnostics
             assert 'Pravidlá' in diagnostics['missing'],diagnostics
             assert '>—<' in diagnostics['record'],diagnostics
-            assert '4 vyhodnotených' in diagnostics['ruledOut'],diagnostics
+            assert 'dátumu/kategórii: 4.' in diagnostics['ruledOut'],diagnostics
             assert '06:00–06:00' in diagnostics['unsettled'],diagnostics
             assert 'Archív' in diagnostics['unavailable'],diagnostics
             assert not errors,errors
