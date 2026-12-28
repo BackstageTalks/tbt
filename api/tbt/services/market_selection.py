@@ -73,7 +73,8 @@ PRIME_MIN_COUNT = 5
 PRIME_MIN_DATA_DEPTH = 0.50
 PRIME_MIN_SURFACE_MATCHES = 5
 PRIME_MAX_NEGATIVE_EV = -1.0  # compatibility only; EV is not a publication gate
-PRIME_PREFERRED_MIN_ODDS = 1.01
+PRIME_MIN_ODDS = 1.20  # owner, 28 Dec 2026: the legs members combine, 1.20 to 1.49
+PRIME_PREFERRED_MIN_ODDS = PRIME_MIN_ODDS
 PRIME_PREFERRED_MAX_ODDS = 1.49
 PRIME_MAX_ODDS_EXCLUSIVE = 1.50
 PRIME_LIMIT = 30
@@ -1542,7 +1543,7 @@ def select_market_sections(
             card["blend_probability"] = card["issued_probability"]
             gate = card
         probability = _number(gate.get("probability")) or 0.0
-        if (odds < PRIME_MAX_ODDS_EXCLUSIVE
+        if (PRIME_MIN_ODDS <= odds < PRIME_MAX_ODDS_EXCLUSIVE
                 and _passes_candidate_gate(
             gate, min_probability=fallback_floor,
             min_data_depth=prime_min_data_depth,
@@ -1642,7 +1643,7 @@ def select_market_sections(
         raise ValueError("Top fallback probability floor invariant failed")
     if any((_number(card.get("probability")) or 0.0) + 1e-12 < PUBLICATION_MIN_PROBABILITY for card in value):
         raise ValueError("Value probability floor invariant failed")
-    if any((_number(card.get("odds")) or 0.0) >= PRIME_MAX_ODDS_EXCLUSIVE for card in prime):
+    if any(not PRIME_MIN_ODDS <= (_number(card.get("odds")) or 0.0) < PRIME_MAX_ODDS_EXCLUSIVE for card in prime):
         raise ValueError("ACCA odds bucket invariant failed")
     if any((_number(card.get("odds")) or 0.0) < TOP_FALLBACK_MIN_ODDS
            and not (card.get("selection_tier") == "low_odds_fill" and _fill_floor is not None
@@ -1727,7 +1728,7 @@ def select_market_sections(
                 "fallback_only_if_core_count_below": PRIME_MIN_COUNT,
                 "min_data_depth": float(prime_min_data_depth),
                 "min_surface_matches_each": int(prime_min_surface_matches),
-                "min_odds": None,
+                "min_odds": PRIME_MIN_ODDS,
                 "max_odds_exclusive": PRIME_MAX_ODDS_EXCLUSIVE,
                 "edge_ev_role": "diagnostic_only",
                 "limit": prime_limit,
