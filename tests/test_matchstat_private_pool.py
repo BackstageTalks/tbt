@@ -151,3 +151,41 @@ def test_release_is_created_once_with_every_asset(tmp_path, with_pool, pack, cod
     assert done.returncode == code, done.stderr
     assert calls.count("release create") == 1 and "release upload" not in calls
     assert "work/raw/" + A in calls and ("matchstat-pool-v1.zip" in calls) is zipped
+
+
+def test_paginated_restore_uses_older_cache_without_replacing_new(tmp_path, monkeypatch):
+    payloads = {}
+    releases = [dict(id=i, tag_name="other") for i in range(101)]
+    for i, data in [(0, {A: b"new"}), (100, {A: b"old", B: b"two"})]:
+        path = tmp_path / str(i)
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, value in data.items():
+                archive.writestr(name, value)
+        payloads[str(i)] = path.read_bytes()
+        cache = dict(meta(pool.CACHE, payloads[str(i)]), id=i)
+        releases[i] = dict(id=i, tag_name=TAG + str(i), assets=[
+            cache, *(meta(k, v) for k, v in data.items())])
+
+    def api(command, url):
+        assert command == "api"
+        return json.dumps(releases[:100] if url.endswith("page=1") else releases[100:])
+
+    def download(*args, stdout, **kwargs):
+        stdout.write(payloads[args[0][-1].split("/")[-1]])
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(pool, "gh", api)
+    monkeypatch.setattr(pool.subprocess, "run", download)
+    pool.restore_all(tmp_path / "out")
+    assert (tmp_path / "out" / A).read_bytes() == b"new"
+    assert (tmp_path / "out" / B).read_bytes() == b"two"
+
+
+@pytest.mark.parametrize("duplicate", [True, False])
+def test_unstable_inventory_stops_before_restore(monkeypatch, tmp_path, duplicate):
+    first = [dict(id=i, tag_name="other") for i in range(100)]
+    pages = iter([first, first[:1] if duplicate else [], first[1:]])
+    monkeypatch.setattr(pool, "gh", lambda *args: json.dumps(next(pages)))
+    with pytest.raises(RuntimeError, match="inventory moved"):
+        pool.restore_all(tmp_path / "out")
+    assert not (tmp_path / "out").exists()

@@ -79,23 +79,57 @@ def restore_cache(files, cache, dest, missing):
                     del missing[name]
 
 
-def restore(files, cache, dest):
+def raw_releases():
+    endpoint = f"repos/{REPO}/releases?per_page=100&page="
+    seen, raw = set(), []
+    for page in range(1, 101):
+        rows = json.loads(gh("api", endpoint + str(page)))
+        if not isinstance(rows, list):
+            raise ValueError("Invalid release list")
+        if page == 1:
+            head = [r["id"] for r in rows]
+        for release in rows:
+            if release["id"] in seen:
+                raise RuntimeError("Release inventory moved")
+            seen.add(release["id"])
+            if release["tag_name"].startswith("blinq-matchstat-raw-"):
+                raw.append(release)
+        if len(rows) < 100:
+            break
+    else:
+        raise RuntimeError("Release inventory incomplete")
+    if head != [r["id"] for r in json.loads(gh("api", endpoint + "1"))]:
+        raise RuntimeError("Release inventory moved")
+    return raw
+
+
+def restore_all(dest):
+    releases = raw_releases()
+    files, cache = inventory(releases)
+    older = [a for r in releases for a in r["assets"]
+             if a["name"] == CACHE and a is not cache]
+    restore(files, cache, dest, older)
+
+
+def restore(files, cache, dest, older=()):
     dest.mkdir(parents=True, exist_ok=True)
     if any(dest.iterdir()):
         raise ValueError("Raw destination must be empty")
     missing = dict(files)
-    if cache:
+    # Bound optional archive downloads. Cold fallback retains the core reserve.
+    for candidate in [cache, *older[:7]]:
+        if not missing or not candidate:
+            break
+        pending = dict(missing)
         try:
             with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
                 stage = Path(tmp)
-                restore_cache(files, cache, stage, missing)
+                restore_cache(missing, candidate, stage, pending)
                 for path in stage.iterdir():
                     path.replace(dest / path.name)
+                missing = pending
         except (RuntimeError, zipfile.BadZipFile, EOFError, subprocess.TimeoutExpired, zlib.error):
-            # A cache cannot be the sole recovery path. Only fetch raw data if
-            # the entire cold download fits the currently observed allowance.
-            print("Private cache unavailable; checking cold download budget")
-            missing = dict(files)
+            print("Private cache unavailable; trying remaining sources")
     groups = {}
     for name, (tag, _) in missing.items():
         groups.setdefault(tag, []).append(name)
@@ -138,6 +172,6 @@ if __name__ == "__main__":
     if json.loads(gh("api", f"repos/{REPO}"))["private"] is not True:
         raise RuntimeError("Private repository required")
     if args.mode == "restore":
-        restore(*inventory(json.loads(gh("api", f"repos/{REPO}/releases?per_page=100"))), args.directory)
+        restore_all(args.directory)
     else:
         pack(args.directory, Path("work/raw"), Path("work") / CACHE)
