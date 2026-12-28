@@ -154,63 +154,68 @@ def main():
                 context.close()
                 print("PASS Chromium manifest, real decoded icons, and same-origin app launch entry")
 
-                locales = {
-                    "sk": "Nainštalovať BlinQ", "cz": "Nainstalovat BlinQ",
-                    "en": "Install BlinQ", "de": "BlinQ installieren",
-                    "pl": "Zainstaluj BlinQ", "hu": "BlinQ telepítése",
-                }
-                for locale, name in locales.items():
+                titles = {"sk": "BlinQ ako appka", "cz": "BlinQ jako aplikace", "en": "BlinQ as an app",
+                          "de": "BlinQ als App", "pl": "BlinQ jako aplikacja", "hu": "BlinQ alkalmazásként"}
+                desktop = {"viewport": {"width": 1280, "height": 900}}
+                iphone = pw.devices["iPhone 13"]
+                iphone = {k: v for k, v in iphone.items() if k != "default_browser_type"}
+                for locale, title in titles.items():
+                    # Android offers our own app, never the browser's install prompt.
                     context, page = open_site(browser, pixel, f"{origin}/?lang={locale}", stub_install=True)
-                    button = page.locator("#authDialog [data-blinq-install]")
-                    footer = page.locator("footer [data-blinq-install]")
-                    expect(button).to_be_hidden()
-                    expect(footer).to_be_hidden()
+                    card = page.locator("#authDialog [data-blinq-app]")
+                    expect(card.get_by_role("heading")).to_have_text(title)
                     assert page.evaluate("installFixture.fire()")
-                    expect(button).to_be_visible()
-                    expect(button).to_have_accessible_name(name)
-                    assert button.bounding_box()["height"] >= 44
+                    expect(card.locator(".is-here")).to_have_attribute("data-app-device", "android")
+                    expect(card.locator(".blinq-app-guide")).to_be_hidden()
+                    for button in card.locator("[data-app-device]").all():
+                        assert button.bounding_box()["height"] >= 44
+                    card.locator(".is-here").click()
+                    window, below = page.locator("#authDialog .auth-card").bounding_box(), card.bounding_box()
+                    assert window["y"] + window["height"] <= below["y"], "the choice must stay under the sign-in window"
+                    link = card.locator("a.blinq-app-action")
+                    apk = context.request.get(origin + link.get_attribute("href"))
+                    assert apk.ok and apk.body()[:2] == b"PK" and link.get_attribute("download") == "BlinQ.apk"
+                    assert apk.headers["content-type"] == "application/vnd.android.package-archive"
+                    expect(card.locator("li")).to_have_count(3)
+                    assert page.evaluate("installFixture.calls") == 0
+                    card.locator("[data-app-device=ios]").click()
+                    expect(card.locator("img")).to_be_visible()
+                    assert card.locator("img").evaluate("async i => { await i.decode(); return i.naturalWidth > 0; }")
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
-                    button.click()
-                    expect(button).to_be_hidden()
-                    assert page.evaluate("installFixture.calls === 1 && installFixture.userActivated")
-                    assert not page.locator("#authForm").evaluate("(el) => el.matches(':focus-within')")
-                    assert page.evaluate("installFixture.fire(true)")
-                    button.click()
-                    expect(button).to_be_hidden()
-                    assert page.evaluate("installFixture.calls") == 2
-                    assert page.evaluate("installFixture.fire()")
-                    if locale == "sk":
-                        # Reveal the ordinary member layout without creating a real
-                        # session; same native prompt is accessible from the footer.
-                        page.evaluate("""() => {
-                          document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
-                          document.getElementById('appShell').hidden = false;
-                          document.getElementById('cookieConsent').hidden = true;
-                        }""")
-                        expect(footer).to_be_visible()
-                        footer.click()
-                        expect(footer).to_be_hidden()
-                        assert page.evaluate("installFixture.calls === 3 && installFixture.userActivated")
-                        assert page.evaluate("installFixture.fire()")
-                    page.evaluate("window.dispatchEvent(new Event('appinstalled'))")
-                    expect(button).to_be_hidden()
-                    expect(footer).to_be_hidden()
-                    assert not page.evaluate("installFixture.fire()")
-                    page.wait_for_function("""async () => {
-                      const regs = await navigator.serviceWorker.getRegistrations();
-                      return regs.length === 1 && regs[0].scope === location.origin + '/' &&
-                        regs[0].active?.scriptURL === location.origin + '/blinq-sw.js';
-                    }""", timeout=5000)
+                    card.locator("[data-app-device=ios]").click()
+                    expect(card.locator(".blinq-app-guide")).to_be_hidden()
                     assert page.evaluate("Notification.permission") == "default"
                     assert page.evaluate("caches.keys().then(keys => keys.length)") == 0
                     context.close()
-                    print(f"PASS install absent/available/dismissed/fails/completed, one worker, no cache, {locale}")
+
+                    context, page = open_site(browser, iphone, f"{origin}/?lang={locale}")
+                    page.locator("#authDialog .is-here[data-app-device=ios]").click()
+                    window, below = page.locator("#authDialog .auth-card").bounding_box(), page.locator("#authDialog [data-blinq-app]").bounding_box()
+                    assert window["y"] + window["height"] <= below["y"]
+                    expect(page.locator("#authDialog .blinq-app-guide li")).to_have_count(3)
+                    context.close()
+                    print(f"PASS choice by device on phones, {locale}")
+
+                context, page = open_site(browser, desktop, origin, stub_install=True)
+                card = page.locator("#authDialog [data-blinq-app]")
+                card.locator(".is-here[data-app-device=computer]").click()
+                expect(card.locator("li")).to_have_count(2)      # no prompt from the browser yet
+                for call in (1, 2):
+                    assert page.evaluate("fail => installFixture.fire(fail)", call == 2)
+                    card.locator("button.blinq-app-action").click()
+                    expect(card.locator("li")).to_have_count(2)
+                    assert page.evaluate("installFixture.calls === %d && installFixture.userActivated" % call)
+                page.evaluate("window.dispatchEvent(new Event('appinstalled'))")
+                expect(card).to_be_hidden()
+                expect(page.locator("footer [data-blinq-install]")).to_have_attribute("hidden", "")
+                context.close()
+                print("PASS computer install prompt, dismissed, failed and completed")
 
                 context, page = open_site(browser, pixel, origin, stub_install=True, standalone=True)
                 assert not page.evaluate("installFixture.fire()")
-                expect(page.locator("#authDialog [data-blinq-install]")).to_be_hidden()
+                expect(page.locator("#authDialog [data-blinq-app]")).to_be_hidden()
                 context.close()
-                print("PASS no install control in standalone mode")
+                print("PASS nothing is offered in the installed app")
             finally:
                 browser.close()
     finally:

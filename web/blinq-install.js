@@ -3,8 +3,9 @@
   // Android draws its own startup screen from the 512 px icon and the launcher icon from a smaller one.
   // Only there the largest icon is the BlinQ logo; computers would show it as the app icon.
   // With "Desktop site" on, an Android phone reports plain Linux, but still has a small touch screen.
-  if (/\bAndroid\b/.test(navigator.userAgent) || (/\bLinux\b/.test(navigator.userAgent) && navigator.maxTouchPoints > 0 &&
-      Math.min(screen.width, screen.height) < 700)) {
+  const android = /\bAndroid\b/.test(navigator.userAgent) || (/\bLinux\b/.test(navigator.userAgent) && navigator.maxTouchPoints > 0 &&
+      Math.min(screen.width, screen.height) < 700);
+  if (android) {
     document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/manifest-android.webmanifest');
   }
 
@@ -13,106 +14,173 @@
       .catch(() => console.warn('BlinQ offline screen unavailable'));
   }
 
-  const buttons = [...document.querySelectorAll('[data-blinq-install]')];
-  if (!buttons.length) return;
-
-  const copy = {
-    sk: 'Nainštalovať BlinQ',
-    cz: 'Nainstalovat BlinQ',
-    en: 'Install BlinQ',
-    de: 'BlinQ installieren',
-    pl: 'Zainstaluj BlinQ',
-    hu: 'BlinQ telepítése'
+  // One place that offers BlinQ as an app: a choice by device under the sign-in window and in Profile.
+  const APK = '/assets/app/BlinQ-1.0.2.apk';
+  const SITE = 'blinq.is-cool.dev';
+  const texts = {
+    sk: {title: 'BlinQ ako appka', computer: 'Počítač', here: 'toto zariadenie',
+      apk: 'Stiahnuť BlinQ app', android: ['Stiahni a otvor súbor BlinQ.apk.', 'Ak sa Android opýta, povoľ inštaláciu z tohto zdroja.', 'Otvor BlinQ, prihlás sa a povoľ upozornenia.'],
+      androidNote: 'Appka potrebuje v telefóne Chrome.',
+      ios: ['Otvor BlinQ v prehliadači Safari.', 'Klepni na Zdieľať → Pridať na plochu.', 'Otvor BlinQ z plochy a povoľ upozornenia.'], iosNote: 'Upozornenia fungujú od iOS 16.4.',
+      install: 'Nainštalovať BlinQ', pc: ['Otvor BlinQ v Chrome alebo Edge.', 'V riadku s adresou klikni na ikonu inštalácie.'],
+      scan: 'Naskenuj telefónom a pokračuj v ňom.', onPc: 'Na počítači otvor'},
+    cz: {title: 'BlinQ jako aplikace', computer: 'Počítač', here: 'toto zařízení',
+      apk: 'Stáhnout BlinQ app', android: ['Stáhni a otevři soubor BlinQ.apk.', 'Pokud se Android zeptá, povol instalaci z tohoto zdroje.', 'Otevři BlinQ, přihlas se a povol upozornění.'],
+      androidNote: 'Aplikace potřebuje v telefonu Chrome.',
+      ios: ['Otevři BlinQ v prohlížeči Safari.', 'Klepni na Sdílet → Přidat na plochu.', 'Otevři BlinQ z plochy a povol upozornění.'], iosNote: 'Upozornění fungují od iOS 16.4.',
+      install: 'Nainstalovat BlinQ', pc: ['Otevři BlinQ v Chrome nebo Edge.', 'V řádku s adresou klikni na ikonu instalace.'],
+      scan: 'Naskenuj telefonem a pokračuj v něm.', onPc: 'Na počítači otevři'},
+    en: {title: 'BlinQ as an app', computer: 'Computer', here: 'this device',
+      apk: 'Download BlinQ app', android: ['Download and open the file BlinQ.apk.', 'If Android asks, allow installs from this source.', 'Open BlinQ, sign in and allow notifications.'],
+      androidNote: 'The app needs Chrome on the phone.',
+      ios: ['Open BlinQ in Safari.', 'Tap Share → Add to Home Screen.', 'Open BlinQ from the Home Screen and allow notifications.'], iosNote: 'Notifications work from iOS 16.4.',
+      install: 'Install BlinQ', pc: ['Open BlinQ in Chrome or Edge.', 'Click the install icon in the address bar.'],
+      scan: 'Scan with your phone and continue there.', onPc: 'On a computer open'},
+    de: {title: 'BlinQ als App', computer: 'Computer', here: 'dieses Gerät',
+      apk: 'BlinQ-App laden', android: ['Datei BlinQ.apk laden und öffnen.', 'Falls Android fragt, die Installation aus dieser Quelle erlauben.', 'BlinQ öffnen, anmelden und Mitteilungen erlauben.'],
+      androidNote: 'Die App benötigt Chrome auf dem Handy.',
+      ios: ['BlinQ in Safari öffnen.', 'Teilen → Zum Home-Bildschirm wählen.', 'BlinQ vom Home-Bildschirm öffnen und Mitteilungen erlauben.'], iosNote: 'Mitteilungen funktionieren ab iOS 16.4.',
+      install: 'BlinQ installieren', pc: ['BlinQ in Chrome oder Edge öffnen.', 'In der Adresszeile auf das Installationssymbol klicken.'],
+      scan: 'Mit dem Handy scannen und dort fortfahren.', onPc: 'Am Computer öffnen'},
+    pl: {title: 'BlinQ jako aplikacja', computer: 'Komputer', here: 'to urządzenie',
+      apk: 'Pobierz aplikację BlinQ', android: ['Pobierz i otwórz plik BlinQ.apk.', 'Jeśli Android zapyta, zezwól na instalację z tego źródła.', 'Otwórz BlinQ, zaloguj się i zezwól na powiadomienia.'],
+      androidNote: 'Aplikacja wymaga Chrome w telefonie.',
+      ios: ['Otwórz BlinQ w Safari.', 'Wybierz Udostępnij → Do ekranu początkowego.', 'Otwórz BlinQ z ekranu początkowego i zezwól na powiadomienia.'], iosNote: 'Powiadomienia działają od iOS 16.4.',
+      install: 'Zainstaluj BlinQ', pc: ['Otwórz BlinQ w Chrome lub Edge.', 'Kliknij ikonę instalacji w pasku adresu.'],
+      scan: 'Zeskanuj telefonem i kontynuuj na nim.', onPc: 'Na komputerze otwórz'},
+    hu: {title: 'BlinQ alkalmazásként', computer: 'Számítógép', here: 'ez az eszköz',
+      apk: 'BlinQ app letöltése', android: ['Töltsd le és nyisd meg a BlinQ.apk fájlt.', 'Ha az Android kéri, engedélyezd a telepítést ebből a forrásból.', 'Nyisd meg a BlinQ-et, jelentkezz be, és engedélyezd az értesítéseket.'],
+      androidNote: 'Az alkalmazáshoz Chrome kell a telefonon.',
+      ios: ['Nyisd meg a BlinQ-et Safariban.', 'Koppints: Megosztás → Főképernyőhöz adás.', 'Nyisd meg a BlinQ-et a főképernyőről, és engedélyezd az értesítéseket.'], iosNote: 'Az értesítések iOS 16.4-től működnek.',
+      install: 'BlinQ telepítése', pc: ['Nyisd meg a BlinQ-et Chrome-ban vagy Edge-ben.', 'Kattints a telepítés ikonra a címsorban.'],
+      scan: 'Olvasd be a telefonoddal, és folytasd ott.', onPc: 'Számítógépen nyisd meg'}
   };
   const locale = new URLSearchParams(location.search).get('lang')?.toLowerCase();
+  const copy = Object.hasOwn(texts, locale) ? texts[locale] : texts.sk;
   const installedMode = window.matchMedia('(display-mode: standalone)');
   const isStandalone = () => installedMode.matches || navigator.standalone === true;
-  const ua = navigator.userAgent;
-  const ios = /iPhone|iPad|iPod/.test(ua) ||
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const safari = /Version\/.*Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
-  const hints = [];
-  if (ios && safari && !isStandalone()) {
-    const translations = {
-      sk: ['Zdieľať → Pridať na plochu', 'Zavrieť'],
-      cz: ['Sdílet → Přidat na plochu', 'Zavřít'],
-      en: ['Share → Add to Home Screen', 'Close'],
-      de: ['Teilen → Zum Home-Bildschirm', 'Schließen'],
-      pl: ['Udostępnij → Do ekranu początkowego', 'Zamknij'],
-      hu: ['Megosztás → Főképernyőhöz adás', 'Bezárás']
-    };
-    const [message, close] = Object.hasOwn(translations, locale) ? translations[locale] : translations.sk;
-    const key = 'blinq.iosHintDismissed';
-    let dismissed = false;
-    try { dismissed = localStorage.getItem(key) === '1'; } catch {}
-    for (const button of buttons) {
-      if (dismissed) break;
-      const hint = document.createElement('div');
-      hint.className = 'ios-install-hint';
-      hint.style.cssText = 'text-align:center;font-size:13px;color:#8cebc4;margin:6px auto';
-      const dismiss = document.createElement('button');
-      dismiss.type = 'button';
-      dismiss.className = 'btn btn-ghost';
-      dismiss.setAttribute('aria-label', close);
-      dismiss.textContent = '×';
-      dismiss.style.cssText = 'margin-left:6px;min-width:36px;min-height:36px';
-      dismiss.addEventListener('click', () => {
-        hints.forEach(node => node.remove());
-        try { localStorage.setItem(key, '1'); } catch {}
-      });
-      hint.append(message, dismiss);
-      const footer = button.closest('footer');
-      if (footer) footer.before(hint);
-      else button.parentElement.after(hint);
-      hints.push(hint);
-    }
-  }
+  const device = android ? 'android' : ios ? 'ios' : 'computer';
+  const icons = {
+    android: '<path d="M6 10v7h12v-7a6 6 0 0 0-12 0ZM8.2 5.4 7 3.5M15.8 5.4 17 3.5M9 17v3.5M15 17v3.5M3.5 11v4M20.5 11v4M9.6 8.8v.1M14.4 8.8v.1"/>',
+    ios: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M10.6 5.4h2.8M11 18.4h2"/>',
+    computer: '<rect x="3.2" y="4.5" width="17.6" height="11.5" rx="1.8"/><path d="M9 20h6M12 16v4"/>'
+  };
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  };
+  const steps = list => {
+    const node = el('ol', 'blinq-app-steps');
+    list.forEach(text => node.append(el('li', '', text)));
+    return node;
+  };
 
   let installEvent = null;
-  let busy = false;
   let installed = false;
+  let hosts = [];
 
-  function updateButtons() {
-    hints.forEach(node => { node.hidden = installed || isStandalone(); });
-    for (const button of buttons) {
-      button.hidden = installed || isStandalone() || !installEvent;
-      button.disabled = busy;
+  function guide(choice) {
+    if (choice !== device && choice !== 'computer') {    // a phone picked on another device
+      const row = el('div', 'blinq-app-scan');
+      const code = el('img');
+      Object.assign(code, {src: '/assets/app/qr.svg', alt: SITE, width: 116, height: 116});
+      const side = el('div');
+      side.append(el('strong', '', copy.scan), el('span', '', SITE));
+      row.append(code, side);
+      return [row];
     }
+    if (choice === 'android') {
+      const link = el('a', 'blinq-app-action', copy.apk);
+      link.href = APK;
+      link.download = 'BlinQ.apk';
+      return [link, steps(copy.android), el('small', '', copy.androidNote)];
+    }
+    if (choice === 'ios') return [steps(copy.ios), el('small', '', copy.iosNote)];
+    if (device !== 'computer') return [el('p', '', `${copy.onPc} ${SITE}`)];
+    if (!installEvent) return [steps(copy.pc)];
+    const button = el('button', 'blinq-app-action', copy.install);
+    button.type = 'button';
+    button.addEventListener('click', async () => {
+      const event = installEvent;
+      if (!event) return;
+      installEvent = null; // A browser prompt may be used only once.
+      button.disabled = true;
+      try {
+        await event.prompt(); // Called directly from the user's click.
+      } catch {
+        // The browser menu remains available if the native prompt cannot open.
+      } finally {
+        refresh();
+      }
+    });
+    return [button];
+  }
+
+  function paint(host) {
+    const choice = host.dataset.choice || '';
+    host.querySelectorAll('[data-app-device]').forEach(button =>
+      button.setAttribute('aria-expanded', String(button.dataset.appDevice === choice)));
+    const body = host.querySelector('.blinq-app-guide');
+    body.hidden = !choice;
+    body.replaceChildren(...(choice ? guide(choice) : []));
+  }
+
+  function refresh() {
+    const hide = installed || isStandalone();
+    document.querySelectorAll('[data-blinq-install]').forEach(button => { button.hidden = hide; });
+    hosts = hosts.filter(host => host.isConnected);
+    hosts.forEach(host => {
+      host.hidden = hide;
+      paint(host);
+    });
+  }
+
+  function mount(root) {
+    root?.querySelectorAll('[data-blinq-app]').forEach(host => {
+      if (hosts.includes(host)) return;
+      const row = el('div', 'blinq-app-devices');
+      for (const [id, name] of [['android', 'Android'], ['ios', 'iPhone'], ['computer', copy.computer]]) {
+        const button = el('button', id === device ? 'is-here' : '');
+        button.type = 'button';
+        button.dataset.appDevice = id;
+        if (id === device) button.setAttribute('aria-label', `${name} · ${copy.here}`);
+        button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icons[id]}</svg>`;
+        button.append(el('span', '', name));
+        button.addEventListener('click', () => {
+          host.dataset.choice = host.dataset.choice === id ? '' : id;
+          paint(host);
+          host.querySelector('.blinq-app-guide').scrollIntoView({block: 'nearest'});
+        });
+        row.append(button);
+      }
+      const body = el('div', 'blinq-app-guide');
+      host.replaceChildren(el('h3', '', copy.title), row, body);
+      hosts.push(host);
+    });
+    refresh();
   }
 
   window.addEventListener('beforeinstallprompt', event => {
     if (installed || isStandalone() || typeof event.prompt !== 'function') return;
     event.preventDefault();
     installEvent = event;
-    updateButtons();
+    refresh();
   });
-
   window.addEventListener('appinstalled', () => {
     installed = true;
     installEvent = null;
-    updateButtons();
+    refresh();
   });
-
-  installedMode.addEventListener?.('change', updateButtons);
-  for (const button of buttons) {
-    const label = button.querySelector('[data-blinq-install-label]') || button;
-    label.textContent = Object.hasOwn(copy, locale) ? copy[locale] : copy.sk;
-    button.addEventListener('click', async () => {
-      if (!installEvent || busy || installed || isStandalone()) return;
-      const event = installEvent;
-      installEvent = null; // A browser prompt may be used only once.
-      busy = true;
-      updateButtons();
-      try {
-        await event.prompt(); // Called directly from the user's click.
-      } catch {
-        // The browser menu remains available if the native prompt cannot open.
-      } finally {
-        busy = false;
-        updateButtons();
-      }
-    });
-  }
+  installedMode.addEventListener?.('change', refresh);
+  document.querySelectorAll('[data-blinq-install]').forEach(button => {
+    (button.querySelector('[data-blinq-install-label]') || button).textContent = copy.title;
+  });
+  window.BlinqApp = {mount, device};
+  mount(document);
 })();
 
 // A running tab keeps its original deployment stamp until the user reloads.

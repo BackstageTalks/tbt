@@ -776,3 +776,31 @@ body#blinqPremium .ux-empty-results > [data-results-show-history]:not([hidden]) 
     display:flex; align-items:center; min-height:44px; margin:0 52px 12px 0; overflow-wrap:anywhere;
   }
 }
+
+/* BlinQ as an app: the choice by device under the sign-in window and in Profile. */
+body#blinqPremium .auth-dialog[open]{grid-template-columns:minmax(0,1fr)!important;grid-auto-rows:max-content!important;align-content:safe center!important;gap:14px!important}
+body#blinqPremium .auth-dialog[open]::after{content:none!important;display:none!important}
+body#blinqPremium .blinq-app[hidden]{display:none!important}
+body#blinqPremium .blinq-app-auth{position:relative;z-index:1;box-sizing:border-box;width:min(var(--blinq-login-width,430px),100%);padding:14px 18px;border:1px solid rgba(116,232,204,.18);border-radius:18px;background:linear-gradient(135deg,rgba(7,34,32,.86),rgba(5,20,22,.92))}
+body#blinqPremium .blinq-app h3{margin:0 0 10px;font-size:15px;color:#f2fffb}
+body#blinqPremium .blinq-app-auth h3{text-align:center}
+body#blinqPremium .ap-card.blinq-app{padding-bottom:14px}
+body#blinqPremium .blinq-app-devices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+body#blinqPremium .blinq-app-devices button{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:46px;padding:0 6px;border:1px solid rgba(116,232,204,.2);border-radius:11px;background:rgba(10,40,36,.5);color:#b9d6cc;font:inherit;font-size:13.5px;font-weight:650;cursor:pointer}
+body#blinqPremium .blinq-app-devices:not(:has([aria-expanded="true"])) button.is-here{border-color:rgba(62,227,154,.6);background:rgba(49,190,128,.16);color:#dffbef}
+body#blinqPremium .blinq-app-devices button:hover,body#blinqPremium .blinq-app-devices button[aria-expanded="true"]{border-color:#3ee39a;background:rgba(49,190,128,.28);color:#fff}
+body#blinqPremium .blinq-app-devices button:focus-visible,body#blinqPremium .blinq-app-action:focus-visible{outline:2px solid #7be8ba;outline-offset:2px}
+body#blinqPremium .blinq-app-devices svg{flex:none;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:350px){body#blinqPremium .blinq-app-auth{padding:12px}body#blinqPremium .blinq-app-devices{gap:6px}body#blinqPremium .blinq-app-devices button{gap:4px;padding:0 3px;font-size:12.5px}}
+body#blinqPremium .blinq-app-guide{margin-top:12px;color:#c4ddd4;font-size:14px;line-height:1.45}
+body#blinqPremium .blinq-app-guide[hidden]{display:none}
+body#blinqPremium .blinq-app-action{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:46px;border:0;border-radius:11px;background:linear-gradient(135deg,#39e7a2,#22bf83);color:#03201a;font:inherit;font-size:15px;font-weight:750;text-decoration:none;cursor:pointer}
+body#blinqPremium .blinq-app-steps{margin:10px 0 0;padding-left:21px}
+body#blinqPremium .blinq-app-steps li{margin:4px 0;padding-left:3px}
+body#blinqPremium .blinq-app-steps:first-child{margin-top:0}
+body#blinqPremium .blinq-app-guide small{display:block;margin-top:8px;color:#8fb0a5;font-size:12.5px}
+body#blinqPremium .blinq-app-guide p{margin:0}
+body#blinqPremium .blinq-app-scan{display:flex;align-items:center;gap:14px}
+body#blinqPremium .blinq-app-scan img{flex:none;border-radius:9px}
+body#blinqPremium .blinq-app-scan strong{display:block;color:#f2fffb;font-size:14px}
+body#blinqPremium .blinq-app-scan span{display:block;margin-top:4px;color:#8ff0c8;overflow-wrap:anywhere}

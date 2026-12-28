@@ -212,7 +212,8 @@
     "apiRuntime": "python:3.11"
   },
   "mimeTypes": {
-    ".webmanifest": "application/manifest+json"
+    ".webmanifest": "application/manifest+json",
+    ".apk": "application/vnd.android.package-archive"
   },
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff",

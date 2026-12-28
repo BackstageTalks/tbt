@@ -493,6 +493,14 @@ def main():
                 assert order[:4] == ['predictions', 'ttNavLink', 'hbNavLink', 'results'], order
             page.evaluate("document.querySelector('#profileAccountLink').click()")
             assert page.locator('#accountDialogTitle').inner_text() == 'Profil a nastavenia'
+            app = page.locator('#accountDialog [data-blinq-app]')
+            assert app.is_visible() and app.locator('.blinq-app-guide').is_hidden()
+            page.evaluate("document.querySelector('#accountDialog').close()")
+            page.evaluate("document.querySelector('footer [data-blinq-install]').click()")
+            assert app.locator('.is-here').get_attribute('aria-expanded') == 'true'
+            assert app.locator('.blinq-app-guide').is_visible()
+            if os.getenv('BLINQ_SHOTS'):
+                page.screenshot(path=f"{os.getenv('BLINQ_SHOTS')}/profile-app-{width}.png")
             page.locator('#accountTab-notify').click()
             toggle = page.locator('#accountDialog [data-tt-notify-toggle]')
             page.wait_for_function("!document.querySelector('#accountDialog [data-tt-notify-toggle]').disabled")
