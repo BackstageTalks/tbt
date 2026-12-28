@@ -134,3 +134,40 @@ for (const needle of [
   'data-admin-export-csv="predictions"', 'csvButton.dataset.adminExportCsv',
 ]) assert.ok(app.includes(needle), 'missing integration: ' + needle);
 console.log('Admin Results + predictions CSV contract: PASS');
+
+// Both the partial feed and the lazy-loaded admin must wait for a complete ledger.
+const vm = require('node:vm');
+const source = app.slice(app.indexOf('  function csvArchiveState('),app.indexOf('  async function syncExternalSession('));
+const sandbox={state:{route:'admin',adminTab:'dataexport',feed:{results:[],results_boot_partial:true}},
+  window:{BlinqAdminCsv:csv},fullResultsFlight:null,fullResultsError:'',feedGeneration:1,resultsLoadVersion:1,
+  todayResultsNonce:0,recentResultsNonce:0,resultsAccessAllowed:()=>true,isAdminAccount:()=>true,
+  rerenderAdmin:()=>{},renderRoute:()=>{},bratislavaBettingDayKey:()=> '2027-01-01',normalizeFeedAceOdds:()=>{},
+  BlinqAuth:{},setTimeout:f=>f()};
+vm.runInNewContext(source,sandbox);
+(async()=>{
+  for (const flag of ['results_archive_unavailable','results_exclusions_unavailable']) {
+    sandbox.BlinqAuth.resultsPage=async()=>({page:0,total:0,limit:2000,snapshot:'empty',results:[],[flag]:true});
+    const pending=sandbox.loadCompleteResults();
+    assert.equal(sandbox.csvArchiveState(),'loading');
+    await pending;
+    assert.equal(sandbox.csvArchiveState(),'failed');
+    assert.equal(sandbox.state.feed.results_boot_partial,true);
+  }
+  let attempts=0;
+  sandbox.BlinqAuth.resultsPage=async()=>{
+    if(!attempts++)throw Object.assign(new Error('temporary'),{status:503});
+    return {page:0,total:2,limit:2000,snapshot:'new',results:[{},{}],has_more:false};
+  };
+  await sandbox.retryCsvArchive();
+  assert.equal(attempts,2);
+  assert.equal(sandbox.csvArchiveState(),'ready');
+  assert.equal(sandbox.state.feed.results.length,2);
+  const local={module:{exports:{}},Intl,Date:class extends Date{constructor(){super('2026-12-31T23:10:00Z');}},
+    Blob,URL:{createObjectURL:()=>''},setTimeout:()=>{},
+    document:{body:{appendChild(){}},createElement:()=>({click(){},remove(){}})}};
+  vm.runInNewContext(fs.readFileSync(path.join(root,'web/admin-csv-export.js'),'utf8'),local);
+  for(const kind of ['results','predictions']){
+    assert.ok(local.module.exports.download(kind,[{}]).filename.endsWith('_2027-01-01.csv'));
+  }
+  console.log('CSV retry, partial pages and Bratislava midnight: PASS');
+})().catch(err=>{console.error(err);process.exitCode=1;});

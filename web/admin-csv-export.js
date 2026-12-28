@@ -176,7 +176,7 @@
   function download(kind, rows) {
     if (!Array.isArray(rows) || !rows.length) throw new Error('Nie sú dostupné riadky na export.');
     const filename = 'blinq_' + (kind === 'results' ? 'vysledky' : 'predikcie') +
-      '_' + new Date().toISOString().slice(0, 10) + '.csv';
+      '_' + new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Bratislava',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()) + '.csv';
     const blob = new Blob([serialize(rows, kind)], {type: 'text/csv;charset=utf-8'});
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

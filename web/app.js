@@ -9047,24 +9047,35 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     return window.BlinqAdminCsv.mergePredictionInputs(historical,current);
   }
   function renderAdminDataExport(){
-    const archiveReady=!state.feed?.results_archive_unavailable&&!state.feed?.results_exclusions_unavailable
-      &&!state.feed?.results_boot_partial;
-    const resultsCount=archiveReady?adminCsvResultsEntries().length:0;
-    const predictionCount=archiveReady?adminCsvPredictionInputs().length:0;
-    return '<section class="admin-ux-section admin-data-export"><header class="admin-test-head"><div><h3>Dostupné tabuľky</h3><p>Kompletné dostupné tabuľky bez stránkovania. CSV v UTF-8 s hlavičkami, kategóriami a zdrojovými údajmi tipov.</p></div></header>'+
-      '<div class="admin-ux-section"><div class="admin-subsection-heading"><div><strong>Výsledky</strong><span>'+(archiveReady?resultsCount+' vyhodnotených tipov':'Archív nedostupný')+'</span></div></div>'+
-      '<p>Celá dostupná história publikovaných tipov vrátane všetkých kategórií, trhov, výsledku, kurzu, jednotiek, projekcií a zdrojových polí. Bez obmedzenia na aktuálnu stránku alebo filtre.</p>'+
-      '<button type="button" class="btn btn-primary" data-admin-export-csv="results" '+(archiveReady&&resultsCount?'':'disabled')+'>↓ Export výsledkov CSV</button>'+
-      (archiveReady?'':'<p role="alert">Archív alebo politika vylúčení nie sú dostupné; neúplný CSV sa neexportuje.</p>')+'</div>'+
-      '<div class="admin-ux-section"><div class="admin-subsection-heading"><div><strong>Predikcie</strong><span>'+predictionCount+' publikovaných riadkov</span></div></div>'+
-      '<p>Celé dostupné obdobie publikovaných predikcií TOP, LOCKS, Value, Esá, Viac es, Dvojchyby, Štvorhra, Sety a Gamy: historické vydané tipy z archívu výsledkov + aktuálna ponuka, bez filtrov dátumu a stránkovania. Nedochované publikácie sa nevymýšľajú.</p>'+
-      '<button type="button" class="btn btn-primary" data-admin-export-csv="predictions" '+(archiveReady&&predictionCount?'':'disabled')+'>↓ Export predikcií CSV</button>'+
-      (archiveReady?'':'<p role="alert">História alebo politika vylúčení nie sú dostupné; neúplný CSV sa neexportuje.</p>')+'</div>'+
-      '<p class="admin-detail-help">Dáta pochádzajú z publikovaného admin feedu a overeného archívu. Bez nových provider API požiadaviek, CDB zápisov alebo zmeny modelu.</p></section>';
+    const status=csvArchiveState();
+    const ready=status==='ready';
+    const resultsCount=ready?adminCsvResultsEntries().length:0;
+    const predictionCount=ready?adminCsvPredictionInputs().length:0;
+    const notice={
+      loading:'Načítavam úplnú históriu…',
+      failed:'Načítanie histórie sa nepodarilo.',
+      archive:'Archív výsledkov je dočasne nedostupný.',
+      policy:'Pravidlá vylúčenia záznamov sa nepodarilo overiť.',
+      module:'Modul CSV sa nepodarilo načítať.'
+    }[status];
+    const label=(title,count)=>!ready
+      ?(status==='loading'?'Pripravujem CSV…':'Export pozastavený')
+      :count?'<span aria-hidden="true">✓</span> '+title:'Žiadne riadky na export';
+    const countText=(count,description)=>ready
+      ?'<span style="display:block;margin-top:4px">'+count+' '+description+'</span>':'';
+    return '<section class="admin-ux-section admin-data-export"><header class="admin-test-head"><div><h3>Dostupné tabuľky</h3><p>Celá história bez obmedzenia na rok, filtre alebo stránku · CSV v UTF-8</p></div></header>'+
+      (ready?'<p role="status">'+(resultsCount||predictionCount?'✓ CSV pripravené na stiahnutie':'Archív je prázdny')+'</p>':
+        '<p role="status">'+notice+'</p>'+(status==='loading'?'':'<button type="button" class="btn" data-csv-retry>Skúsiť znova</button>'))+
+      '<div class="admin-ux-section"><div class="admin-subsection-heading"><div><strong>Výsledky</strong>'+countText(resultsCount,'vyhodnotených predikcií')+'</div></div>'+
+      '<p>Vyhodnotené predikcie vrátane výsledkov, kurzov, jednotiek a zdrojových údajov.</p>'+
+      '<button type="button" class="btn btn-primary" data-admin-export-csv="results" '+(resultsCount?'':'disabled')+'>'+label('Stiahnuť výsledky CSV',resultsCount)+'</button></div>'+
+      '<div class="admin-ux-section"><div class="admin-subsection-heading"><div><strong>Predikcie</strong>'+countText(predictionCount,'publikovaných riadkov')+'</div></div>'+
+      '<p>Publikované predikcie zo všetkých kategórií vrátane aktuálnej ponuky.</p>'+
+      '<button type="button" class="btn btn-primary" data-admin-export-csv="predictions" '+(predictionCount?'':'disabled')+'>'+label('Stiahnuť predikcie CSV',predictionCount)+'</button></div></section>';
   }
   function adminDownloadCsv(kind){
     if(!isAdminAccount()||state.previewPlan||!['results','predictions'].includes(kind))return;
-    if(state.feed?.results_boot_partial||state.feed?.results_archive_unavailable||state.feed?.results_exclusions_unavailable){
+    if(csvArchiveState()!=='ready'){
       showStatus('Úplný archív ešte nie je dostupný. Export je zastavený.');return;
     }
     if(!window.BlinqAdminCsv){showStatus('CSV export nie je načítaný. Obnov stránku.');return;}
@@ -9896,6 +9907,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(hubStep){
         const order=orderedDailyHubTabs(),source=hubStep.dataset.adminHubOrderId,from=order.indexOf(source),target=order[from+Number(hubStep.dataset.adminHubOrderStep)];
         if(target&&moveDailyHubTab(source,target)){renderAllUiContent();rerenderAdmin();}
+        return;
+      }
+      const retry=event.target.closest('[data-csv-retry]');
+      if(retry){
+        retry.disabled=true;
+        try{await retryCsvArchive();}catch{showStatus('Archív sa nepodarilo obnoviť');}
+        finally{retry.disabled=false;}
         return;
       }
       const csvButton=event.target.closest('[data-admin-export-csv]');
@@ -12283,8 +12301,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function renderRoute(route){
     const host=$('routePanel'),feed=state.feed,p=feed.performance||{},history=feed.history||{},report=feed.model?.report||{}; let body='';
     if(route==='admin'){
-      // Admin controls and prediction export stay usable while full Results
-      // hydrate. The results CSV itself is fail-closed until completion.
+      // Both CSV downloads require the complete authorized Results ledger.
       if(state.feed?.results_boot_partial&&!fullResultsError)loadCompleteResults();
       host.innerHTML=renderAdminRoute();wireAdmin();if(state.adminTab==='accounts'){loadAdminUsers();loadAdminAccountActivity();loadAdminTelemetry();}if(state.adminTab==='projects'){loadAdminProjectGroups();loadAdminUsers();loadAdminInsights();loadAdminInfoResults();}if(state.adminTab==='system')loadAdminDiagnostics();if(state.adminTab==='calibration')loadAdminCalibration();if(state.adminTab==='bracketreport')loadAdminBracketReport();return;}
     if(route==='bracket'){
@@ -12851,9 +12868,33 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     recentResultsFlightDays=days;
     return operation;
   }
+  // Read live loader state even when the Admin module is lazy-loaded.
+  function csvArchiveState(){
+    if(!window.BlinqAdminCsv)return 'module';
+    const feed=state.feed;
+    if(feed?.results_exclusions_unavailable)return 'policy';
+    if(feed?.results_archive_unavailable)return 'archive';
+    if(!Array.isArray(feed?.results))return 'failed';
+    if(feed.results_boot_partial||feed.results_stale_ready||feed.results_stale_full_ready)
+      return fullResultsError||!fullResultsFlight?'failed':'loading';
+    return 'ready';
+  }
+  async function retryCsvArchive(){
+    if(!isAdminAccount()||state.previewPlan||state.route!=='admin'||state.adminTab!=='dataexport')return;
+    if(csvArchiveState()==='module'){window.location.reload();return;}
+    if(csvArchiveState()==='failed'&&state.feed?.results_boot_partial){
+      fullResultsError='';
+      const pending=loadCompleteResults();
+      rerenderAdmin();
+      await pending;
+      return;
+    }
+    await loadFeed(false);
+  }
   async function loadCompleteResults() {
     if (!state.feed?.results_boot_partial || !resultsAccessAllowed()) return;
     if (fullResultsFlight) return fullResultsFlight;
+    fullResultsError='';
     todayResultsNonce++;todayResultsFlight=null;
     recentResultsNonce++;recentResultsFlight=null; // Full read supersedes partial read.
     const version=resultsLoadVersion, generation=feedGeneration;
@@ -12866,6 +12907,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
             if(version!==resultsLoadVersion||generation!==feedGeneration)return;
             const batch=await BlinqAuth.resultsPage(page,2000,snapshot);
             if(version!==resultsLoadVersion||generation!==feedGeneration)return;
+            if(batch.results_archive_unavailable||batch.results_exclusions_unavailable)
+              throw new Error('Úplný archív výsledkov nie je dostupný.');
             if(expectedTotal===null){expectedTotal=batch.total;snapshot=batch.snapshot;}
             if(batch.snapshot!==snapshot||batch.total!==expectedTotal||
                batch.page!==page||batch.limit!==2000)
@@ -12899,6 +12942,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
           // from page zero once. Never combine two different snapshots.
           if(restart===0&&Number(error?.status)===409
              &&String(error?.code||'')==='results_snapshot_changed')continue;
+          if(restart===0&&state.route==='admin'&&state.adminTab==='dataexport'
+             &&[502,503,504].includes(Number(error?.status))){
+            await new Promise(resolve=>setTimeout(resolve,1000));
+            continue;
+          }
           throw error;
         }
       }
