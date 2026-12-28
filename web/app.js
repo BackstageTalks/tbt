@@ -10850,7 +10850,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       <div class="ap-tabs" role="tablist" aria-label="${escapeHtml(lcopy('Profile sections','Časti profilu','Části profilu'))}">${tabs.map(([id,label])=>`<button type="button" role="tab" id="accountTab-${id}" data-account-tab="${id}" aria-controls="accountPane-${id}" aria-selected="${id===active}" tabindex="${id===active?0:-1}">${escapeHtml(label)}</button>`).join('')}</div>
       <p id="accountModalMessage" class="form-message ap-message" role="status"></p>
       ${pane('profile',`<form id="accountModalProfileForm" class="ap-card"><h3>${escapeHtml(lcopy('Personal details','Osobné údaje','Osobní údaje'))}</h3><div class="ap-row"><div><small>${escapeHtml(lcopy('Registered e-mail','Registrovaný e-mail','Registrovaný e-mail'))}</small><strong title="${escapeHtml(a.email||'')}">${escapeHtml(a.email||'—')}</strong></div><b class="account-verified ${verified?'is-verified':'needs-verification'}">${verified?'✓ Overený':'! Neoverený'}</b></div><div class="ap-row ap-nick"><label for="accountModalTelegram">${adminTelegramIcon()} Telegram nick</label><input id="accountModalTelegram" maxlength="33" value="${escapeHtml(tg)}" placeholder="@username"><button class="btn btn-primary" type="submit">${escapeHtml(lcopy('Save profile','Uložiť profil','Uložit profil'))}</button></div></form>
-        <div class="ap-card" aria-label="Zabezpečenie účtu"><h3>${escapeHtml(lcopy('Account security','Zabezpečenie účtu','Zabezpečení účtu'))}</h3><div class="ap-row"><div><strong>${escapeHtml(lcopy('Password','Heslo','Heslo'))}</strong><small>${escapeHtml(lcopy('We will e-mail you a link to change it','Na e-mail ti pošleme odkaz na zmenu hesla','Na e-mail ti pošleme odkaz na změnu hesla'))}</small></div><button id="accountModalPassword" type="button" class="ap-button">${escapeHtml(lcopy('Reset password','Obnoviť heslo','Obnovit heslo'))}</button></div><div class="ap-row"><div><strong>${escapeHtml(lcopy('Sign out','Odhlásenie','Odhlášení'))}</strong><small>${escapeHtml(lcopy('Ends the session on this device','Ukončí prihlásenie na tomto zariadení','Ukončí přihlášení na tomto zařízení'))}</small></div><button id="accountModalSignOut" type="button" class="ap-button is-exit">${escapeHtml(lcopy('Sign out','Odhlásiť sa','Odhlásit se'))}</button></div></div>`)}
+        <div class="ap-card" aria-label="Zabezpečenie účtu"><h3>${escapeHtml(lcopy('Account security','Zabezpečenie účtu','Zabezpečení účtu'))}</h3><div class="ap-row"><div><strong>${escapeHtml(lcopy('Password','Heslo','Heslo'))}</strong><small>${escapeHtml(lcopy('We will e-mail you a link to change it','Na e-mail ti pošleme odkaz na zmenu hesla','Na e-mail ti pošleme odkaz na změnu hesla'))}</small></div><button id="accountModalPassword" type="button" class="ap-button">${escapeHtml(lcopy('Reset password','Obnoviť heslo','Obnovit heslo'))}</button></div><div class="ap-row"><div><strong>${escapeHtml(lcopy('Sign out','Odhlásenie','Odhlášení'))}</strong><small>${escapeHtml(lcopy('Ends the session on this device','Ukončí prihlásenie na tomto zariadení','Ukončí přihlášení na tomto zařízení'))}</small></div><button id="accountModalSignOut" type="button" class="ap-button is-exit">${escapeHtml(lcopy('Sign out','Odhlásiť sa','Odhlásit se'))}</button></div></div>
+        <section class="ap-card blinq-app" data-blinq-app hidden></section>`)}
       ${pane('plans',`<div class="account-modal-plans">${plans}</div>`)}${pane('notify',notifyGroup())}${pane('icons',panel)}`;
   }
   async function reactivateFreeMembership(messageNode=null){
@@ -11471,11 +11472,19 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       tab.onkeydown=event=>{const step={ArrowRight:1,ArrowLeft:-1}[event.key];if(step){event.preventDefault();show(tabs[(i+step+tabs.length)%tabs.length].dataset.accountTab,true);}};
     });
   }
+  // The footer link opens the choice by device in Profile, with this device already unfolded.
+  document.querySelector('footer [data-blinq-install]')?.addEventListener('click',()=>{
+    if($('accountDialog')?.open)return;
+    openAccountDialog();
+    const card=$('accountDialogContent')?.querySelector('[data-blinq-app]');
+    card?.querySelector(`[data-app-device="${window.BlinqApp?.device}"]`)?.click();
+    card?.scrollIntoView({block:'center'});
+  });
   function openAccountDialog(){
     const d=$('accountDialog'),host=$('accountDialogContent');if(!d||!host)return;
     // A fresh opening starts at the profile; a repaint after saving keeps the open section.
     if(!d.open)state.accountTab='profile';
-    host.innerHTML=renderAccountModal();wireAccountTabs(host);setAccountAvatar($('accountModalAvatar'),state.feed?.account||{});
+    host.innerHTML=renderAccountModal();wireAccountTabs(host);window.BlinqApp?.mount(host);setAccountAvatar($('accountModalAvatar'),state.feed?.account||{});
     const form=$('accountModalProfileForm');if(form)form.onsubmit=async e=>{e.preventDefault();const m=$('accountModalMessage');m.textContent='Ukladám…';try{await BlinqAuth.update({data:{telegram_nick:$('accountModalTelegram').value.trim()}});m.textContent='Profil uložený.';await loadFeed(false);openAccountDialog();}catch(err){m.textContent=err.message;}};
     host.querySelectorAll('[data-plan-link-missing]').forEach(button=>button.onclick=()=>showStatus(`Doplň odkaz pre ${publicPlanLabel(button.dataset.planLinkMissing)||'plán'} v Admin → Členstvá.`));
     host.querySelectorAll('[data-reactivate-free]').forEach(button=>button.onclick=async()=>{button.disabled=true;const ok=await reactivateFreeMembership($('accountModalMessage'));button.disabled=false;if(ok)openAccountDialog();});

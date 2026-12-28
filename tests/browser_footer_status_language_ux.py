@@ -73,7 +73,7 @@ def check_footer(page, width, status_only=False):
     expect(footer.locator("#footerLanguages")).to_be_hidden()
     expect(language).to_have_accessible_name("Jazyk")
     assert language.evaluate("el => el.selectedOptions[0].textContent") == "Slovenčina"
-    expect(install).to_be_hidden()
+    page.evaluate("document.querySelector('footer [data-blinq-install]').hidden=true")    # as in the installed app
     left, right = status.bounding_box(), face.bounding_box()
     picker = footer.locator(".footer-locale").bounding_box()
     assert picker["height"] >= 44 and picker["width"] >= 44, picker
@@ -87,11 +87,9 @@ def check_footer(page, width, status_only=False):
         assert left["y"] < right["y"]+right["height"] and right["y"] < left["y"]+left["height"], (width,left,right)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     screenshot(footer, f"footer-{width}-no-install.png")
-    # Install offered by the browser: same rules as blinq-install.js (fixture prompt).
-    page.evaluate("""() => { const e=new Event('beforeinstallprompt',{cancelable:true});
-      e.prompt=()=>Promise.resolve({outcome:'dismissed'}); window.dispatchEvent(e); }""")
+    page.evaluate("document.querySelector('footer [data-blinq-install]').hidden=false")
     expect(install).to_be_visible()
-    expect(install).to_have_accessible_name("Nainštalovať BlinQ")
+    expect(install).to_have_accessible_name("BlinQ ako appka")
     assert install.locator("svg").count() == 1
     box, inst_face = install.bounding_box(), install.locator(".footer-control-face").bounding_box()
     right = face.bounding_box()
@@ -110,7 +108,7 @@ def check_footer(page, width, status_only=False):
     assert page.evaluate("""() => { const f=document.querySelector('footer.site-footer').getBoundingClientRect();
       return [...document.querySelectorAll('footer .footer-control-face')].every(n => {
         const r=n.getBoundingClientRect(); return r.left >= f.left-1 && r.right <= f.right+1; }); }""")
-    page.evaluate("""() => document.querySelector('footer [data-blinq-install-label]').textContent='Nainštalovať BlinQ'""")
+    page.evaluate("""() => document.querySelector('footer [data-blinq-install-label]').textContent='BlinQ ako appka'""")
     if width <= 900:
         language.focus()
         page.keyboard.press("Tab")

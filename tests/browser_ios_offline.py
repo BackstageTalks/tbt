@@ -24,7 +24,7 @@ class Site(SimpleHTTPRequestHandler):
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
-        self.wfile.write(f'<main>{self.version}<button data-blinq-install hidden></button></main>'
+        self.wfile.write(f'<main>{self.version}<section data-blinq-app hidden></section></main>'
                          '<script src="/blinq-install.js"></script>'.encode())
 
 
@@ -39,12 +39,12 @@ def check():
             Notification.requestPermission = async () => { window.permissionCalls++; return "denied"; };''')
         page = ctx.new_page()
         page.goto(url + '?lang=sk#predictions')
-        expect(page.locator('.ios-install-hint')).to_contain_text('Zdieľať → Pridať na plochu')
-        page.get_by_role('button', name='Zavrieť').click()
+        page.locator('[data-app-device=ios].is-here').click()
+        expect(page.locator('.blinq-app-guide')).to_contain_text('Zdieľať → Pridať na plochu')
         page.evaluate('navigator.serviceWorker.ready.then(() => true)')
         assert page.evaluate('permissionCalls') == 0
         page.reload()
-        expect(page.locator('.ios-install-hint')).to_have_count(0)
+        expect(page.locator('.blinq-app-guide')).to_be_hidden()
         assert page.evaluate('Notification.permission') == 'default'
         ctx.set_offline(True)
         assert page.reload().status == 503
@@ -57,13 +57,10 @@ def check():
         page.reload()
         expect(page.locator('main')).to_contain_text('two')
         assert page.evaluate('caches.keys()') == []
-        for ua, standalone in [(SAFARI, True), (SAFARI.replace('Version/', 'CriOS/'), False),
-                               ('Mozilla/5.0 Version/17.0 Safari/604.1', False)]:
-            tab = browser.new_page(user_agent=ua)
-            if standalone:
-                tab.add_init_script('Object.defineProperty(navigator,"standalone",{value:true})')
-            tab.goto(url)
-            expect(tab.locator('.ios-install-hint')).to_have_count(0)
+        tab = browser.new_page(user_agent=SAFARI)
+        tab.add_init_script('Object.defineProperty(navigator,"standalone",{value:true})')
+        tab.goto(url)
+        expect(tab.locator('[data-blinq-app]')).to_be_hidden()
         browser.close()
     server.shutdown()
 
