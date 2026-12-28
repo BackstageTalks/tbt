@@ -3880,7 +3880,7 @@
     const winner=id==='winner',items=(winner?ttWinners(ttCache):ttCache?.items)||[],rule=ttRule(id),limit=rule==='all'?Infinity:Number(rule)||0;
     return {items:items.slice(0,limit),locked:Math.max(0,items.length-limit)+(Number(winner?ttCache?.winners_locked:ttCache?.locked)||0)};
   }
-  // Winner predictions carry no units: their odds are information only.
+  // LOCKS informational odds remain separate from a validated frozen-price YIELD receipt.
   function ttWinners(data){return (data?.winners||[]).map(p=>({...p,winner:true}));}
   // Every bookmaker holding a price for the pick. One bookmaker: its price; more: the mean.
   const TT_BOOK_COLORS={'Niké SK':'#ff922b','Tipsport SK':'#459dff','Tipsport':'#459dff','Fortuna SK':'#ffda35'};
@@ -3903,10 +3903,30 @@
     return (books.length>1?'~':'')+Number(p.winner?books.reduce((a,b)=>a+b.price,0)/books.length:p.price).toFixed(2);
   }
   function ttDots(p){return '<span class="sk-marks">'+ttBooks(p).map(b=>ttDot(b.book)).join('')+'</span>';}
+  function ttYieldPrice(p){
+    if(!p.winner)return Number.isFinite(p.price)&&p.price>=1.4?p.price:null;
+    const q=p.yield_quote;
+    if(!q||!['Niké SK','Fortuna SK'].includes(q.book)||!Number.isFinite(q.price)||q.price<=1)return null;
+    const frozen=Date.parse(p.observed),seen=Date.parse(q.observed),start=Date.parse(p.start);
+    if(!(Number.isFinite(frozen)&&Number.isFinite(seen)&&frozen<start&&seen<=frozen&&frozen-seen<=600000))return null;
+    return Array.isArray(p.books)&&p.books.some(b=>b.book===q.book&&b.price===q.price)?q.price:null;
+  }
+  function sportYieldSummary(items,outcome,priceOf){
+    const settled=items.map(p=>({p,...outcome(p)})).filter(x=>['win','loss'].includes(x.kind));
+    const priced=settled.map(x=>({...x,price:priceOf(x.p)})).filter(x=>Number.isFinite(x.price)&&x.price>1);
+    const n=settled.length,wins=settled.filter(x=>x.kind==='win').length;
+    const profit=priced.reduce((a,x)=>a+(x.kind==='win'?x.price-1:-1),0);
+    return {n,wins,priced:priced.length,profit,hit:n?wins/n:null,roi:priced.length?profit/priced.length:null,
+      avg:priced.length?priced.reduce((a,x)=>a+x.price,0)/priced.length:null};
+  }
+  function sportYieldCaption(m){
+    return lcopy('Verified odds: ','Overený kurz: ','Ověřený kurz: ')+m.priced+'/'+m.n;
+  }
   function ttOutcome(p){
     const settled=!p.excluded&&Array.isArray(p.score)&&p.score.length===2&&Math.max(...p.score)===3&&Math.min(...p.score)>=0&&Math.min(...p.score)<3&&(p.winner||Number.isFinite(p.price)&&p.price>=1.4);
     const won=settled&&p.score[p.side]===3;
-    return {kind:p.excluded?'void':!settled?'pending':won?'win':'loss',profit:settled&&!p.winner?(won?p.price-1:-1):null};
+    const price=state.ui?.dashboard?.tt_hub?.verified_yield===true?ttYieldPrice(p):p.winner?null:p.price;
+    return {kind:p.excluded?'void':!settled?'pending':won?'win':'loss',profit:settled&&price!==null?(won?price-1:-1):null};
   }
   function ttOutcomeLabel(kind){
     return ({win:lcopy('WIN','VÝHRA','VÝHRA'),loss:lcopy('LOSS','PREHRA','PREHRA'),void:lcopy('VOID','VYRADENÉ','VYŘAZENO'),pending:'Detail'})[kind];
@@ -4015,7 +4035,8 @@
     if(metric==='today_picks')return {label,value:ttCache?String(ttToday()):'—',note:''};
     const field={success:'hit',avg_odds:'avg',roi:'roi',units:'profit'}[metric];
     // Automatic picks the period with the highest value, as the tennis cards do.
-    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(ttKpiWindow))].map(v=>({v,m:ttSummary(ttPeriod(v))})).filter(x=>x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
+    const verified=state.ui?.dashboard?.tt_hub?.verified_yield===true;
+    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(ttKpiWindow))].map(v=>({v,m:ttSummary(verified?sportResultsRows(ttVisibleCards(),{window:v,membership:accountPlan(),offer:'all'},ttPeriod,ttRule,true):ttPeriod(v))})).filter(x=>verified&&metric!=='success'?x.m.priced:x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
     if(!best)return {label,value:'—',note:''};
     const {m,v}=best,sign=x=>x>0?'+':'';
     const value={success:(100*m.hit).toFixed(1)+'%',avg_odds:m.avg.toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
@@ -4023,6 +4044,7 @@
     return {label,value,note:caption?ttKpiLabel(v):''};
   }
   function ttSummary(items){
+    if(state.ui?.dashboard?.tt_hub?.verified_yield===true)return sportYieldSummary(items,ttOutcome,ttYieldPrice);
     const bets=items.map(p=>({p,...ttOutcome(p)})).filter(x=>['win','loss'].includes(x.kind)),n=bets.length,wins=bets.filter(x=>x.kind==='win').length,profit=bets.reduce((a,x)=>a+x.profit,0);
     return {n,wins,profit,hit:n?wins/n:null,roi:n?profit/n:null,avg:n?bets.reduce((a,x)=>a+x.p.price,0)/n:null};
   }
@@ -4086,12 +4108,16 @@
   function ttResultsRow(p){
     const outcome=ttOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void';
     const side=i=>'<strong>'+escapeHtml(p.players[i])+'</strong>'+(i===p.side?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted player','Predikovaný hráč','Predikovaný hráč'))+'">PRED.</i>':'');
-    const who=i=>sideAvatarHtml({tour:'tt'},ttPlayer(p,i),'player'+(i+1),'hub-avatar')+side(i),state=i=>i===p.side?' is-pick':' is-opponent';
+    const who=i=>sideAvatarHtml({tour:'tt'},ttPlayer(p,i),'player'+(i+1),'hub-avatar')+side(i),stateOf=i=>i===p.side?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
-    const units=p.winner||outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
+    const verified=state.ui?.dashboard?.tt_hub?.verified_yield===true;
+    const units=verified?(outcome.profit===null?'—':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u')
+      :p.winner||outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
+    const proof=verified&&p.winner&&ttYieldPrice(p)!==null;
+    const price=proof?Number(p.yield_quote.price).toFixed(2)+'<span class="sk-marks">'+ttDot(p.yield_quote.book)+'</span>':ttPrice(p)+ttDots(p);
     const league=ttLeagueVisual(p);
-    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small>${p.added===true?'<small class="result-added">'+escapeHtml(addedBadgeText())+'</small>':''}</td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel(p.winner?'winner':'daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttPrice(p)}${ttDots(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
+    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small>${p.added===true?'<small class="result-added">'+escapeHtml(addedBadgeText())+'</small>':''}</td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel(p.winner?'winner':'daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${price}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function resultsSportTabs(){
     const current=hbResultsVisible()?'resultshandball':ttResultsOn?'resultstt':'results';
@@ -4111,7 +4137,7 @@
   function sportOfferOptions(){
     return [['all',lcopy('All','Všetky','Všechny')],['base',lcopy('Without added','Bez doplnených','Bez doplněných')],['added',lcopy('Added only','Iba doplnené','Jen doplněné')]];
   }
-  function sportResultsRows(ids,f,period,rule){
+  function sportResultsRows(ids,f,period,rule,verified=false){
     const unique=new Map();
     for(const id of ids){
       const access=f.membership?rule(id,f.membership):'all';
@@ -4123,7 +4149,8 @@
         // A TT winner also in TOP is one prediction. Handball totals and winners
         // are separate markets even when issued for the same match.
         const key=row.start&&row.players?.length===2&&row.players.every(Boolean)
-          ?JSON.stringify([row.league,row.start,row.players,id==='goals'?'goals':'winner',row.side,id==='goals'?row.line:null])
+          ?JSON.stringify([row.league,row.start,verified?[...row.players].sort():row.players,id==='goals'?'goals':'winner',
+            verified&&id!=='goals'?row.players[row.side]:row.side,id==='goals'?row.line:null])
           :Symbol();
         if(!unique.has(key))unique.set(key,row);
       }
@@ -4143,10 +4170,12 @@
     f.membership=selectedResultsMembership(f);
     const markets=ttVisibleCards(),memberships=resultsMembershipOptions();
     const category=markets.includes(f.category)?f.category:'all';
-    const issued=sportResultsRows(category==='all'?markets:[category],f,ttPeriod,ttRule);
+    const verified=state.ui?.dashboard?.tt_hub?.verified_yield===true;
+    const issued=sportResultsRows(category==='all'?markets:[category],f,ttPeriod,ttRule,verified);
     const rows=issued.filter(p=>ttOutcome(p).kind!=='pending');
     const m=ttSummary(rows),voids=rows.length-m.n;
-    const priced=ttSummary(rows.filter(p=>!p.winner));
+    const priced=verified?m:ttSummary(rows.filter(p=>!p.winner));
+    const priceN=verified?priced.priced:priced.n;
     const offerLabel=sportOfferOptions().slice(1).find(([v])=>v===f.offer)?.[1];
     const option=(v,l,on)=>`<option value="${escapeHtml(v)}"${v===on?' selected':''}>${escapeHtml(l)}</option>`;
     const field=(label,id,body)=>`<label class="results-filter-field${id==='ttMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
@@ -4160,9 +4189,9 @@
     const cards=metricCards([
       [publicText('Record'),`${m.wins}-${m.n-m.wins}-${voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
       [publicText('Hit rate'),m.n?pct(m.hit):'—',lcopy('settled predictions','vyhodnotené predikcie','vyhodnocené predikce')],
-      ...(category==='winner'||(category==='all'&&!priced.n)?[]:[[publicText('Avg Odds'),priced.n?priced.avg.toFixed(2):'—',lcopy('TOP only','Iba TOP','Pouze TOP')],
-      ['ROI',priced.n?pct(priced.roi):'—',lcopy('1u per settled TOP prediction','1u na každú vyhodnotenú TOP predikciu','1u na každou vyhodnocenou TOP predikci')],
-      [publicText('Units'),priced.n?`${priced.profit>=0?'+':''}${priced.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')]]),
+      ...(!verified&&(category==='winner'||(category==='all'&&!priceN))?[]:[[publicText('Avg Odds'),priceN?priced.avg.toFixed(2):'—',verified?sportYieldCaption(priced):lcopy('TOP only','Iba TOP','Pouze TOP')],
+      ['ROI',priceN?pct(priced.roi):'—',verified?sportYieldCaption(priced):lcopy('1u per settled TOP prediction','1u na každú vyhodnotenú TOP predikciu','1u na každou vyhodnocenou TOP predikci')],
+      [verified?'YIELD':publicText('Units'),priceN?`${priced.profit>=0?'+':''}${priced.profit.toFixed(2)}u`:'—',verified?sportYieldCaption(priced):lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')]]),
       resultsSample(m.n,rows.length,issued.length)]);
     if(!rows.length)return filters+cards+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No settled TT predictions in this period.','V tomto období nie sú vyhodnotené TT predikcie.','V tomto období nejsou vyhodnocené TT predikce.'))+'</div></div>';
     const pages=Math.ceil(rows.length/50);ttResultsPage=Math.max(0,Math.min(ttResultsPage,pages-1));
@@ -4232,13 +4261,19 @@
   function hbPick(p){return p.card==='goals'?(p.side?lcopy('Under','Menej ako','Méně než'):lcopy('Over','Viac ako','Více než'))+' '+p.line:p.players[p.side];}
   function hbPrice(p){return Number.isFinite(p.price)?p.price.toFixed(2):ttNoPrice(p);}
   // Regulation time only: a draw loses a winner prediction.
+  function hbYieldPrice(p){
+    // Published TOP and half-goal O/U rows already carry the verified contract.
+    return ['daily','goals'].includes(p.card)&&Number.isFinite(p.price)&&p.price>1?p.price:null;
+  }
   function hbOutcome(p){
     if(p.excluded)return {kind:'void',profit:null};
     if(!Array.isArray(p.score)||p.score.length!==2)return {kind:'pending',profit:null};
     const [home,away]=p.score,edge=p.card==='goals'?home+away-p.line:home-away,won=p.side?edge<0:edge>0;
-    return {kind:won?'win':'loss',profit:won?p.price-1:-1};
+    const price=state.ui?.dashboard?.handball_hub?.verified_yield===true?hbYieldPrice(p):p.price;
+    return {kind:won?'win':'loss',profit:price===null?null:won?price-1:-1};
   }
   function hbSummary(items){
+    if(state.ui?.dashboard?.handball_hub?.verified_yield===true)return sportYieldSummary(items,hbOutcome,hbYieldPrice);
     const bets=items.map(p=>({p,...hbOutcome(p)})).filter(x=>['win','loss'].includes(x.kind)),n=bets.length,wins=bets.filter(x=>x.kind==='win').length;
     const priced=bets.filter(x=>x.profit!==null),profit=priced.reduce((a,x)=>a+x.profit,0);
     return {n,wins,profit,hit:n?wins/n:null,roi:priced.length?profit/priced.length:null,avg:priced.length?priced.reduce((a,x)=>a+x.p.price,0)/priced.length:null};
@@ -4264,7 +4299,8 @@
     if(metric==='today_picks')return {label,value:hbCache?String(Number(hbCache.total)||0):'—',note:''};
     const field={success:'hit',settled:'n',avg_odds:'avg',roi:'roi',units:'profit'}[metric];
     const days=hbResultsCache?.hours?Math.ceil(hbResultsCache.hours/24):0,cap=v=>days&&(v==='all'||Number(v)>days)?String(days):v;
-    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(cap))].map(v=>({v,m:hbSummary(hbPeriod(v))})).filter(x=>x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
+    const verified=state.ui?.dashboard?.handball_hub?.verified_yield===true;
+    const best=[...new Set((period==='auto'?TT_KPI_DAYS:[period]).map(cap))].map(v=>({v,m:hbSummary(verified?sportResultsRows(hbVisibleCards(),{window:v,membership:accountPlan(),offer:'all'},hbPeriod,hbRule,true):hbPeriod(v))})).filter(x=>verified&&!['success','settled'].includes(metric)?x.m.priced:x.m.n).sort((a,b)=>b.m[field]-a.m[field])[0];
     if(!best)return {label,value:'—',note:''};
     const {m,v}=best,sign=x=>x>0?'+':'';
     const value={success:(100*m.hit).toFixed(1)+'%',settled:String(m.n),avg_odds:Number(m.avg).toFixed(2),roi:sign(m.roi)+(100*m.roi).toFixed(1)+'%',units:sign(m.profit)+m.profit.toFixed(2)+'u'}[metric];
@@ -4363,7 +4399,7 @@
     const outcome=hbOutcome(p),cls=outcome.kind==='win'?'correct':outcome.kind==='loss'?'wrong':'void',tip=i=>p.card!=='goals'&&i===p.side;
     const who=i=>hbTeamBadge(p.players[i],p.league)+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">PRED.</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
-    const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
+    const units=outcome.kind==='pending'||state.ui?.dashboard?.handball_hub?.verified_yield===true&&outcome.profit===null?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     return `<tr class="results-card-row result-${outcome.kind}" data-hb-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small>${p.added===true?'<small class="result-added">'+escapeHtml(addedBadgeText())+'</small>':''}</td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(hbCardLabel(p.card))}</span></td><td class="result-tournament">${hbLeagueVisual(p)}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(hbPick(p))}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${hbPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${p.score?'<span class="results-actual">'+escapeHtml(p.score.join(' : '))+'</span>':''}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function renderHBResults(){
@@ -4379,9 +4415,11 @@
     const cards=hbVisibleCards(),memberships=resultsMembershipOptions(),category=cards.includes(f.category)?f.category:'all';
     const selected=category==='all'?cards:[category];
     const played=new Set(selected.flatMap(id=>hbResultsCache.cards?.[id]||[]).map(p=>p.league)),leagues=[...[...HB_LEAGUES.keys()].filter(id=>played.has(id)),...[...played].filter(id=>!HB_LEAGUES.has(id))],league=leagues.includes(f.league)?f.league:'';
-    const issued=sportResultsRows(selected,f,hbPeriod,hbRule).filter(p=>!league||p.league===league),rows=issued.filter(p=>hbOutcome(p).kind!=='pending');
+    const verified=state.ui?.dashboard?.handball_hub?.verified_yield===true;
+    const issued=sportResultsRows(selected,f,hbPeriod,hbRule,verified).filter(p=>!league||p.league===league),rows=issued.filter(p=>hbOutcome(p).kind!=='pending');
     const offerLabel=sportOfferOptions().slice(1).find(([v])=>v===f.offer)?.[1];
     const m=hbSummary(rows),voids=rows.length-m.n,settled=lcopy('settled predictions','vyhodnotené predikcie','vyhodnocené predikce');
+    const priceN=verified?m.priced:m.n;
     const option=(v,l,on)=>`<option value="${escapeHtml(v)}"${v===on?' selected':''}>${escapeHtml(l)}</option>`;
     const field=(label,id,body)=>`<label class="results-filter-field${id==='hbMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
     const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',sportResultsLabel(category,hbCardLabel),offerLabel,options.find(([v])=>v===f.window)[1]].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
@@ -4393,8 +4431,8 @@
     const metrics=metricCards([
       [publicText('Record'),`${m.wins}-${m.n-m.wins}-${voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
       [publicText('Hit rate'),m.n?pct(m.hit):'—',settled],
-      [publicText('Avg Odds'),m.n?m.avg.toFixed(2):'—',settled],['ROI',m.n?pct(m.roi):'—',lcopy('1u per settled prediction','1u na každú vyhodnotenú predikciu','1u na každou vyhodnocenou predikci')],
-        [publicText('Units'),m.n?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
+      [publicText('Avg Odds'),priceN?m.avg.toFixed(2):'—',verified?sportYieldCaption(m):settled],['ROI',priceN?pct(m.roi):'—',verified?sportYieldCaption(m):lcopy('1u per settled prediction','1u na každú vyhodnotenú predikciu','1u na každou vyhodnocenou predikci')],
+        [verified?'YIELD':publicText('Units'),priceN?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',verified?sportYieldCaption(m):lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
       resultsSample(m.n,rows.length,issued.length)]);
     if(!rows.length)return filters+metrics+'<div class="state-card ux-empty-results"><div role="status">'+escapeHtml(lcopy('No settled handball predictions in this period.','V tomto období nie sú vyhodnotené predikcie z hádzanej.','V tomto období nejsou vyhodnocené predikce z házené.'))+'</div></div>';
     const pages=Math.ceil(rows.length/50);hbResultsPage=Math.max(0,Math.min(hbResultsPage,pages-1));
@@ -6798,20 +6836,21 @@
     const slots=hbKpiCards().map((card,i)=>{
       const view=hbKpiValue(card),periods=card.metric==='today_picks'?['today']:['auto',...TT_KPI_DAYS],off=i===3&&!fourth;
       return `<div class="admin-dashboard-slot${off?' is-hidden-public':''}" data-admin-hb-slot="${i}"><strong>Karta ${i+1}${off?' · skrytá na stránke':''}</strong>
-        <label><span>Ukazovateľ</span><select data-admin-hb="kpi-metric" data-admin-hb-index="${i}">${Object.entries(HB_KPI_METRICS).map(([id,label])=>`<option value="${id}"${id===card.metric?' selected':''}>${escapeHtml(label)}</option>`).join('')}</select></label>
+        <label><span>Ukazovateľ</span><select data-admin-hb="kpi-metric" data-admin-hb-index="${i}">${Object.entries(HB_KPI_METRICS).map(([id,label])=>`<option value="${id}"${id===card.metric?' selected':''}>${escapeHtml(hbHub().verified_yield===true?label.replace(/ TOP/g,''):label)}</option>`).join('')}</select></label>
         <div class="admin-dashboard-period-field"><label><span>Obdobie</span><select data-admin-hb="kpi-period" data-admin-hb-index="${i}" ${periods.length===1?'disabled':''}>${periods.map(v=>`<option value="${v}"${v===card.period?' selected':''}>${escapeHtml(names[v]||v+' dní')}</option>`).join('')}</select></label>
         <label class="admin-kpi-period-toggle"><input type="checkbox" data-admin-hb="kpi-caption" data-admin-hb-index="${i}" ${card.caption?'checked':''}> Zobraziť obdobie pod kartou</label></div>
         <div class="admin-dashboard-slot-preview" aria-live="polite"><span>Náhľad hodnoty</span><strong>${escapeHtml(view.value)}</strong>${view.note?`<small>${escapeHtml(view.note)}</small>`:''}</div></div>`;
     }).join('');
     return `<section class="admin-ux-section admin-dashboard-setting"><div class="admin-detail-access-card admin-dashboard-setting-card">
-      <header><div><small>STRÁNKA #HANDBALL</small><h3>KPI hádzanej</h3><p>Karty nad ponukou hádzanej. Úspešnosť a počet sú z vyhodnotených víťazov, kurz, ROI a Yield iba z karty TOP.</p></div></header>
-      <div class="admin-dashboard-kpi-switches"><label class="admin-inline-check"><input type="checkbox" data-admin-hb="kpi-fourth" ${fourth?'checked':''}> Zobraziť štvrtú kartu (PC aj mobil)</label></div>
+      <header><div><small>STRÁNKA #HANDBALL</small><h3>KPI hádzanej</h3><p>${hbHub().verified_yield===true?'KPI z povolených vydaných kategórií; ROI a Yield iba s platným kurzom.':'Karty nad ponukou hádzanej. Úspešnosť a počet sú z vyhodnotených víťazov, kurz, ROI a Yield iba z karty TOP.'}</p></div></header>
+      <div class="admin-dashboard-kpi-switches"><label class="admin-inline-check"><input type="checkbox" data-admin-hb="kpi-fourth" ${fourth?'checked':''}> Zobraziť štvrtú kartu (PC aj mobil)</label><label class="admin-inline-check"><input type="checkbox" data-admin-hb="verified-yield" ${hbHub().verified_yield===true?'checked':''}> Započítať YIELD z overených kurzov</label></div>
       <div class="admin-dashboard-slot-list">${slots}</div>
       <small class="admin-detail-help">Level s kratšou históriou výsledkov vidí hodnotu za svoje obdobie. Level bez prístupu k výsledkom vidí pomlčku. Zmeny sú live až po Publikovať.</small></div></section>`;
   }
   function changeAdminHB(node){
     const {adminHb:kind,adminHbCard:id,adminHbPlan:plan}=node.dataset,dash=state.ui.dashboard=state.ui.dashboard||{},hub=dash.handball_hub=dash.handball_hub||{};
     if(kind==='page'){hub.enabled=node.checked;renderAllUiContent();rerenderAdmin();showStatus(`Hádzaná ${node.checked?'zapnutá':'vypnutá'} v koncepte. Klikni Publikovať.`);return;}
+    if(kind==='verified-yield'){hub.verified_yield=node.checked;rerenderAdmin();showStatus('HB YIELD pripravené. Klikni Publikovať.');return;}
     if(kind.startsWith('kpi-')){
       const cards=hbKpiCards(),i=Number(node.dataset.adminHbIndex),field=kind.slice(4);
       if(field==='fourth')hub.fourth_card=node.checked;
@@ -6843,7 +6882,7 @@
     }).join('');
     return `<section class="admin-ux-section admin-dashboard-setting"><div class="admin-detail-access-card admin-dashboard-setting-card">
       <header><div><small>STRÁNKA #TT</small><h3>KPI stolného tenisa</h3><p>Štyri karty nad ponukou TT. Počítajú sa iba z vyhodnotených TT tipov, nezávisle od tenisu.</p></div></header>
-      <div class="admin-dashboard-kpi-switches"><label class="admin-inline-check"><input type="checkbox" data-admin-tt="kpi-fourth" ${fourth?'checked':''}> Zobraziť štvrtú kartu (PC aj mobil)</label></div>
+      <div class="admin-dashboard-kpi-switches"><label class="admin-inline-check"><input type="checkbox" data-admin-tt="kpi-fourth" ${fourth?'checked':''}> Zobraziť štvrtú kartu (PC aj mobil)</label><label class="admin-inline-check"><input type="checkbox" data-admin-tt="verified-yield" ${state.ui?.dashboard?.tt_hub?.verified_yield===true?'checked':''}> Započítať YIELD z overených kurzov</label></div>
       <div class="admin-dashboard-slot-list">${slots}</div>
       <small class="admin-detail-help">Level s kratšou históriou výsledkov vidí hodnotu za svoje obdobie. Level bez prístupu k výsledkom TT vidí pomlčku. Zmeny sú live až po Publikovať.</small></div></section>`;
   }
@@ -10553,6 +10592,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       if(t.dataset.adminHb){changeAdminHB(t);return;}
       if(t.dataset.adminTt){
         const dash=state.ui.dashboard=state.ui.dashboard||{},hub=dash.tt_hub=dash.tt_hub||{};hub.tabs=hub.tabs||{};
+        if(t.dataset.adminTt==='verified-yield'){hub.verified_yield=t.checked;rerenderAdmin();showStatus('TT YIELD pripravené. Klikni Publikovať.');return;}
         if(t.dataset.adminTt.startsWith('kpi-')){
           const cards=ttKpiCards(),i=Number(t.dataset.adminTtIndex),kind=t.dataset.adminTt.slice(4);
           if(kind==='fourth')hub.fourth_card=t.checked;

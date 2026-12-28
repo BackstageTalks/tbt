@@ -25,7 +25,7 @@ def _hub(ui):
 def validate_cards(hub):
     """Admin settings of the handball page: dashboard.handball_hub."""
     from .entitlements import RESULT_HISTORY_WINDOW_OPTIONS
-    fields = {"enabled", "tabs", "kpi_cards", "kpi_captions", "fourth_card", "access", "history"}
+    fields = {"enabled", "tabs", "kpi_cards", "kpi_captions", "fourth_card", "access", "history", "verified_yield"}
     if (not isinstance(hub, dict) or not set(hub) <= fields or type(hub.get("enabled", False)) is not bool
             or not isinstance(hub.get("tabs", {}), dict) or not set(hub.get("tabs", {})) <= set(CARDS)):
         raise ValueError("Invalid handball page configuration")
@@ -43,7 +43,7 @@ def validate_cards(hub):
         raise ValueError("Invalid handball KPI cards")
     if (captions is not None and not (isinstance(captions, list) and len(captions) == 4
                                       and all(type(c) is bool for c in captions))
-            or type(hub.get("fourth_card", False)) is not bool):
+            or type(hub.get("fourth_card", False)) is not bool or type(hub.get("verified_yield",False)) is not bool):
         raise ValueError("Invalid handball KPI display")
     for card, row in hub.get("tabs", {}).items():
         if (not isinstance(row, dict) or not set(row) <= {"enabled", "label", "plans"}
