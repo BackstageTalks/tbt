@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .admin_storage import UI_TABLE, _table, _storage_not_found
 from .propline_live import PROVIDER_DAILY_PLAN_LIMIT, MIN_PROVIDER_REMAINING
-from ..providers.quota_sample import TENNIS_ACCOUNTS
+from ..providers.quota_sample import TENNIS_ACCOUNTS, PULSE_FREE_POOLS
 from ..providers.shared_budget import status, SharedBudgetUnavailable
 
 POOLS = {
@@ -16,6 +16,7 @@ POOLS = {
     "prop": "PropLine · PROPL",
     **{"prop" + k: "PropLine " + k for k in ("B", "M", "K", "D", "L", "BT")},
     "pulse": "PulseScore · slovenské kurzy",
+    **PULSE_FREE_POOLS,
     "matchstat": "Matchstat · Tennis API ATP/WTA/ITF",
     **{"matchstat" + k: "Matchstat " + k for k in ("B", "BT", "D", "K", "L", "M")},
     "ash": "API.SH · Tennis Abstract",
@@ -286,7 +287,7 @@ def check_sample(s, pool=None):
             and type(s.get("at")) is int and s == dict(at=s["at"], status=None,
             limit=None, left=None, error="timeout")):
         return
-    max_window = 32 * 86400 if pool in TENNIS_BATCH or pool == "pulse" else 86400
+    max_window = 32 * 86400 if pool in TENNIS_BATCH or pool == "pulse" or pool in PULSE_FREE_POOLS else 86400
     if not isinstance(s, dict) or set(s) - {"quality", "reset"} != {"at", "limit", "left", "status"}:
         raise ValueError
     if type(s["at"]) is not int or type(s["status"]) is not int or not 100 <= s["status"] <= 599:
@@ -310,6 +311,9 @@ def report(now):
         budget = None
     results = []
     for pool, name in POOLS.items():
+        # No new cards in disabled/never-observed installations.
+        if pool in PULSE_FREE_POOLS and "last-" + pool not in rows:
+            continue
         row = rows.get(pool, {})
         guard = None
         plan = PROVIDER_DAILY_PLAN_LIMIT if pool.startswith("prop") else None
@@ -324,6 +328,8 @@ def report(now):
             default = dict(EMPTY, kind="daily", zone="UTC", time=end.strftime("%H:%M"))
         if pool == "pulse":  # fixed paid plan, calendar month
             plan, default = 30_000, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
+        elif pool in PULSE_FREE_POOLS:
+            plan, default = 500, dict(EMPTY, kind="monthly", day=1, time="00:00", zone="UTC")
         c = json.loads(row["config"]) if row else default
         period = window(c, now)
         # Historical matchstat samples mixed accounts. Keep settings, isolate new readings.
@@ -335,7 +341,7 @@ def report(now):
         if sample:
             check_sample(sample, pool)
             observed = datetime.fromtimestamp(sample["at"], UTC)
-            if (pool.startswith("prop") or pool in TENNIS_BATCH or pool == "pulse") and sample.get("reset"):
+            if (pool.startswith("prop") or pool in TENNIS_BATCH or pool == "pulse" or pool in PULSE_FREE_POOLS) and sample.get("reset"):
                 reset = datetime.fromtimestamp(sample["reset"], UTC)
             limit = sample["limit"]
             left = sample["left"]
@@ -356,7 +362,7 @@ def report(now):
                 used = plan - left
                 if (guard and observed < end - timedelta(days=1)) or (reset and now >= reset):
                     state = "Pred obnovou · neoverené"
-                elif pool != "pulse" and now - observed > timedelta(minutes=60):
+                elif pool != "pulse" and pool not in PULSE_FREE_POOLS and now - observed > timedelta(minutes=60):
                     state = "Zastarané"
                 elif not guard and not reset:
                     state = "Obdobie neoverené"
@@ -382,6 +388,10 @@ def report(now):
         elif pool == "pulse":
             policy = ("Jeden platený kľúč pre všetky stávkové, spoločný so stolným tenisom · 30 000 volaní mesačne · "
                       "jedno za minútu na stávkovú · tu je len čerpanie tenisu, počíta ho BlinQ")
+        elif pool in PULSE_FREE_POOLS:
+            policy = "Počítadlo BlinQ · rezervované volania · 500 za mesiac UTC · bez prelievania medzi kľúčmi"
+            if reset and now >= reset:
+                left = used = None
         elif pool == "prop":
             policy = f"Predvolená rezerva LIVE · {MIN_PROVIDER_REMAINING}"
         elif pool.startswith("prop"):
