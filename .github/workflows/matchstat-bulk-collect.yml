@@ -101,6 +101,7 @@ jobs:
             --out work/history --report work/source-snapshot.json --rate-limit-waits 3
       - name: Collect (private raw, public aggregates only)
         env:
+          IN_CORR: ${{ inputs.corr }}
           IN_STRATEGY: ${{ inputs.strategy }}
           IN_YEAR: ${{ inputs.year }}
           IN_MAX: ${{ inputs.max_requests }}
@@ -116,6 +117,11 @@ jobs:
               --probe-path "$IN_PROBE" --match-key "$IN_KEY" --state work/state.json \
               --out-dir work/raw --report work/report.json
             mv work/raw/probe.json "work/probe-$(date -u +%s).json" 2>/dev/null || true
+            exit 0
+          fi
+          # Only the daily players collector can wait. No report.json means no raw/state publication.
+          if [[ "$IN_MODE" == collect && "$IN_STRATEGY" == players && "$IN_CORR" =~ ^c[0-9]+$ && ! -f "work/history/history-$IN_YEAR.parquet" ]]; then
+            python scripts/cdb_first_match.py players work/history work/source-snapshot.json "$IN_YEAR" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           extra=()
