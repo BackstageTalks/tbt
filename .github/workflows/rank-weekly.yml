@@ -44,4 +44,6 @@ jobs:
           RAPIDAPI_KEY_K: ${{ secrets.RAPIDAPI_KEY_K }}
           RAPIDAPI_KEY_L: ${{ secrets.RAPIDAPI_KEY_L }}
           RAPIDAPI_KEY_M: ${{ secrets.RAPIDAPI_KEY_M }}
+          RAPIDAPI_KEY_HBTBT: ${{ secrets.RAPIDAPI_KEY_HBTBT }}
+          RAPIDAPI_KEY_TTTBT: ${{ secrets.RAPIDAPI_KEY_TTTBT }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}

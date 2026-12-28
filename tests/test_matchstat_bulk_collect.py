@@ -221,14 +221,26 @@ def test_transport_error_moves_to_next_key():
 
 def test_accounts_skip_blank_and_duplicate_keys():
     env = {"MATCHSTAT_RAPIDAPI_KEY": "a", "RAPIDAPI_KEY_B": "a", "RAPIDAPI_KEY_BT": "bt", "RAPIDAPI_KEY_D": " ",
-           "RAPIDAPI_KEY_K": "k", "RAPIDAPI_KEY_L": "l", "RAPIDAPI_KEY_M": "m"}
-    assert m.accounts(env) == [("primary", "a"), ("BT", "bt"), ("K", "k"), ("L", "l"), ("M", "m")]
+           "RAPIDAPI_KEY_K": "k", "RAPIDAPI_KEY_L": "l", "RAPIDAPI_KEY_M": "m",
+           "RAPIDAPI_KEY_HBTBT": "h", "RAPIDAPI_KEY_TTTBT": "t"}
+    assert m.accounts(env) == [("primary", "a"), ("BT", "bt"), ("K", "k"), ("L", "l"), ("M", "m"),
+                               ("HBTBT", "h"), ("TTTBT", "t")]
 
 
 def test_workflow_passes_every_key():
-    text = pathlib.Path(".github/workflows/matchstat-bulk-collect.yml").read_text()
-    for name in m.KEY_ENVS[1:]:
-        assert f"{name}: ${{{{ secrets.{name} }}}}" in text
+    for flow in ("matchstat-bulk-collect", "rank-weekly"):
+        text = pathlib.Path(f".github/workflows/{flow}.yml").read_text()
+        for name in m.KEY_ENVS[1:]:
+            assert f"{name}: ${{{{ secrets.{name} }}}}" in text
+
+
+def test_every_key_has_its_own_quota_row():
+    from tbt.providers import quota_sample
+    from tbt.services import admin_quotas
+    slots = [name.replace("RAPIDAPI_KEY_", "") for name in m.KEY_ENVS[1:]]
+    assert list(quota_sample.MATCHSTAT) == ["Main", *slots]
+    assert all("matchstat" + slot in admin_quotas.POOLS for slot in slots)
+    assert not [k for k in quota_sample.TENNIS_ACCOUNTS if k.endswith("TBT")]
 
 
 def test_matchstat_daily_cap_is_50_per_key():
@@ -242,13 +254,13 @@ def test_matchstat_daily_cap_is_50_per_key():
 def test_fifty_call_cap_and_zero_reserve():
     import pytest
     # The per-key ceiling cannot be exceeded, even if the quota header is high.
-    clients = [client([R(200, {}, "99")] * 50, cap=50) for _ in range(7)]
+    clients = [client([R(200, {}, "99")] * 50, cap=50) for _ in range(9)]
     pool = m.KeyPool((str(i), c) for i, c in enumerate(clients))
-    for _ in range(350):
+    for _ in range(450):
         pool.get("x", "/a")
     with pytest.raises(m.Stop, match="all_keys_stopped"):
         pool.get("x", "/a")
-    assert pool.attempts == 350
+    assert pool.attempts == 450
     assert all(c.attempts == 50 for c in clients)
 
     # Full free quota: the 50th response with remaining=0 is retained.

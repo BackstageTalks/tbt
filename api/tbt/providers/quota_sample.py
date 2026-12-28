@@ -8,11 +8,12 @@ HOSTS = {"tennisapi1.p.rapidapi.com": "pro",
          "tennis-api-atp-wta-itf.p.rapidapi.com": "matchstat"}
 
 
-MATCHSTAT = ("Main", "B", "BT", "D", "K", "L", "M")
+ASH_SLOTS = ("B", "BT", "D", "K", "L", "M")
+MATCHSTAT = ("Main", *ASH_SLOTS, "HBTBT", "TTTBT")
 # Public configuration names only.
 TENNIS_ACCOUNTS = {
     "ASH" + ("_" + slot if slot else ""): "ash" + slot
-    for slot in ("", *MATCHSTAT[1:])
+    for slot in ("", *ASH_SLOTS)
 }
 PULSE_FREE_POOLS = {
     "pulseTennisTipsport": "PulseScore · Tenis Tipsport",
