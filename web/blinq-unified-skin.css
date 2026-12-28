@@ -742,3 +742,16 @@ body#blinqPremium#blinqPremium #authDialog .auth-card input:not([type=checkbox])
 /* Every description set in Admin is complete: the short one, the long one or both. */
 body#blinqPremium#blinqPremium :is(.upgrade-tier-copy span,.upgrade-tier-description){overflow-wrap:anywhere;display:block!important;overflow:visible!important}
 body#blinqPremium .upgrade-plan-grid .upgrade-feature-heading{font-size:12px!important;color:#a5c2b8!important}
+
+/* Keep the offer editor separate from other admin forms. */
+body#blinqPremium .admin-ux-section.admin-offer-rules .admin-form-section {
+  background:rgba(8,51,39,.63)!important;
+  border-color:rgba(107,228,173,.28)!important;
+}
+body#blinqPremium .admin-offer-rules .admin-offer-control input[type=checkbox] {
+  accent-color:#6be4ad!important;
+}
+body#blinqPremium .ux-empty-results > [data-results-show-history]:not([hidden]) {
+  display:block;
+  margin:14px auto 0!important;
+}
