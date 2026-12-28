@@ -4776,7 +4776,7 @@
       radar:lcopy('Winner model','Model víťaza','Model vítěze'),
       history:lcopy('History / H2H','História / H2H','Historie / H2H')
     };
-    const overview=`<div class="match-detail-overview">${winnerWhyBlinqHtml(row,tab)}${winnerWaveDetail(row)}<div class="dialog-duel-grid">${insightPlayerCard(row,1)}${insightPlayerCard(row,2)}</div><div class="match-overview-context">${renderMotivationPanel(row)}${renderMatchMarketTrend(row)}</div></div>`;
+    const overview=`<div class="match-detail-overview">${winnerWhyBlinqHtml(row,tab)}${winnerWaveDetail(row)}<div class="dialog-duel-grid">${insightPlayerCard(row,1)}${insightPlayerCard(row,2)}</div><div class="match-overview-context">${renderMotivationPanel(row)}${renderMatchMarketTrend(row)}${tennisReceiptUiEnabled()&&Array.isArray(row.market_publications)?row.market_publications.map(p=>tennisMovementNotice(p)+tennisReceiptDetail(p)).join(''): ''}</div></div>`;
     const statistics=matchDetailSectionAllowed('statistics')?`<div class="match-detail-statistics">${renderMatchStatsPanel(row)}</div>`:matchDetailLockHtml('statistics',labels.statistics);
     const radar=matchDetailSectionAllowed('radar')?`<div class="match-detail-radar"><div class="dialog-section dialog-radar-wrap">${renderRadarComparison(row)}<p class="match-detail-note">${escapeHtml(lcopy('Radar axes use a comparison scale of 0–100, not win probabilities.','Osi radaru používajú porovnávaciu škálu 0–100. Nejde o pravdepodobnosti výhry.','Osy radaru používají srovnávací škálu 0–100. Nejde o pravděpodobnosti výhry.'))}</p></div><div class="dialog-section match-model-signals"><h3>${escapeHtml(lcopy('Winner model signals','Signály modelu víťaza','Signály modelu vítěze'))}</h3>${signalRows}</div></div>`:matchDetailLockHtml('radar',labels.radar);
     const history=matchDetailSectionAllowed('history')?`<div class="match-detail-history">${renderMatchHistoryPanel(row)}</div>`:matchDetailLockHtml('history',labels.history);
@@ -5347,10 +5347,53 @@
     const override=String(rule.row_overrides?.[String(position)]||'').toLowerCase();
     return !['hidden','blurred'].includes(override);
   }
+  function tennisReceiptUiEnabled(){return state.ui?.presentation_flags?.tennis_receipt_ui_v1===true;}
+  function tennisOfferScope(filters){
+    const value=filters?.offer;
+    return tennisReceiptUiEnabled()&&['morning','added'].includes(value)?value:'all';
+  }
+  function tennisOfferOptions(){
+    return [['all',lcopy('All','Všetky','Všechny')],['morning',lcopy('Without additions','Bez doplnených','Bez doplněných')],['added',lcopy('Only additions','Iba doplnené','Pouze doplněné')]];
+  }
+  function tennisOfferIncludes(publication,scope){
+    return scope==='all'||(scope==='added'&&publication?.added===true)||(scope==='morning'&&publication?.added===false);
+  }
+  function tennisAddedNotice(publication){
+    if(!tennisReceiptUiEnabled()||publication?.added!==true)return '';
+    const issued=Date.parse(publication.issued_at||'');
+    const label=lcopy('Added','Doplnené','Doplněné')+(Number.isFinite(issued)?' · '+fmtTime(publication.issued_at):'');
+    return `<span class="tennis-receipt-tag">${escapeHtml(label)}</span>`;
+  }
+  function tennisStrictReceipt(publication){
+    if(!tennisReceiptUiEnabled()||!publication?.tennis_receipt)return null;
+    const r=publication.tennis_receipt;
+    if(r.strict_true_clv!==true||typeof r.clv_pct!=='number'||!Number.isFinite(r.clv_pct)
+      ||typeof r.closing_odds!=='number'||r.closing_odds<=1||!Number.isFinite(r.closing_odds)
+      ||publication.odds==null||Number(publication.odds)<=1)return null;
+    if(Math.abs(r.clv_pct-(Number(publication.odds)/r.closing_odds-1)*100)>.02)return null;
+    return r;
+  }
+  function tennisMovementNotice(publication){
+    if(!tennisReceiptUiEnabled())return '';
+    const r=publication?.tennis_receipt,d=r?.movement_pp;
+    if(typeof d!=='number'||!Number.isFinite(d)||Math.abs(d)<2||Math.abs(d)>100||!Number.isFinite(Date.parse(r.movement_at||'')))return '';
+    const label=lcopy('Market movement','Pohyb trhu','Pohyb trhu');
+    return `<span class="tennis-receipt-tag ${d>0?'correct':'wrong'}">${escapeHtml(label)} ${d>0?'+':''}${d.toFixed(1)} p. b.</span>`;
+  }
+  function tennisReceiptDetail(publication){
+    const r=tennisStrictReceipt(publication);
+    if(!r)return '';
+    return `<span class="tennis-receipt-tag">${escapeHtml(lcopy('Closing odds','Záverečný kurz','Závěrečný kurz'))}: ${r.closing_odds.toFixed(2)} · CLV ${r.clv_pct>=0?'+':''}${r.clv_pct.toFixed(2)}%</span>`;
+  }
+  function tennisReceiptSummary(entries){
+    const values=entries.map(({publication})=>tennisStrictReceipt(publication)?.clv_pct).filter(v=>typeof v==='number'&&Number.isFinite(v));
+    return {sample:values.length,mean:values.length>=30?values.reduce((a,b)=>a+b,0)/values.length:null};
+  }
   function resultsMobileScopeLabel(filters,periodLabel=''){
     const member=memberTiers[selectedResultsMembership(filters)]||'';
     const category=filters?.category==='all'?'':resultOfferLabel(filters?.category||'all');
-    return [member,category,periodLabel].filter(Boolean).join(' · ')
+    const offer=tennisOfferScope(filters);
+    return [member,category,offer!=='all'?tennisOfferOptions().find(([v])=>v===offer)?.[1]:'',periodLabel].filter(Boolean).join(' · ')
       ||resultOfferLabel(filters?.category||'all');
   }
   function resultsSurfaceLabel(surface){
@@ -5403,6 +5446,7 @@
       <label class="results-filter-field"><span>${escapeHtml(publicText('Tour'))}</span><span class="select-shell"><select id="resultsTour">${option('',publicText('All Tours'),filters.tour||'')}${tours.map(v=>option(v,v,filters.tour||'')).join('')}</select><i aria-hidden="true"></i></span></label>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Surface'))}</span><span class="select-shell"><select id="resultsSurface">${option('',publicText('All Surfaces'),filters.surface||'')}${surfaces.map(v=>option(v,resultsSurfaceLabel(v),filters.surface||'')).join('')}</select><i aria-hidden="true"></i></span></label>
       <label class="results-filter-field"><span>${escapeHtml(publicText('Period'))}</span><span class="select-shell"><select id="resultsWindow">${periodOptions.map(([v,l])=>option(v,l,filters.window||periodOptions[0][0])).join('')}</select><i aria-hidden="true"></i></span></label>
+      ${tennisReceiptUiEnabled()?`<label class="results-filter-field"><span>${escapeHtml(lcopy('Offer','Ponuka','Nabídka'))}</span><span class="select-shell"><select id="tennisResultsOffer">${tennisOfferOptions().map(([v,l])=>option(v,l,tennisOfferScope(filters))).join('')}</select><i aria-hidden="true"></i></span><small class="tennis-receipt-scope-note">${escapeHtml(lcopy('Older unclassified records only appear in All','Staršie nerozlíšené záznamy sú len vo Všetky','Starší nerozlišené záznamy jsou jen ve Všechny'))}</small></label>`:''}
       ${hours?'':resultsRangeButton(filters)}
       ${memberships.length?`<label class="results-filter-field results-membership-field"><span>${escapeHtml(lcopy('Membership','Členstvo','Členství'))}</span><span class="select-shell"><select id="resultsMembership">${memberships.map(([value,label])=>option(value,label,filters.membership)).join('')}</select><i aria-hidden="true"></i></span></label>`:''}
       </div>
@@ -5605,7 +5649,7 @@
         }
       });
     });
-    return [...unique.values()].sort((a,b)=>new Date(b.row?.scheduled_at||0)-new Date(a.row?.scheduled_at||0));
+    return [...unique.values()].filter(({publication})=>tennisOfferIncludes(publication,tennisOfferScope(filters))).sort((a,b)=>new Date(b.row?.scheduled_at||0)-new Date(a.row?.scheduled_at||0));
   }
   function approvedLocalAceResultOdds(publication){
     if(aceWithoutMarketOdds(publication))return NaN;
@@ -6244,6 +6288,7 @@
       const tipBadge='<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted player','Predikovaný hráč','Predikovaný hráč'))+'">PRED.</i>';
       const match=`<div class="results-match-player${p1Class}">${sideAvatarHtml(r,p1,'player1','hub-avatar')}${flagIconHtml(p1.country_code||p1.country_code2||p1.country_code3,true)}<strong>${escapeHtml(p1Name)}</strong>${aceSettledLeaderBallHtml(publication,p1,p1Name,p2)}${p1Selected?tipBadge:''}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${p2Class}">${sideAvatarHtml(r,p2,'player2','hub-avatar')}${flagIconHtml(p2.country_code||p2.country_code2||p2.country_code3,true)}<strong>${escapeHtml(p2Name)}</strong>${aceSettledLeaderBallHtml(publication,p2,p2Name,p1)}${p2Selected?tipBadge:''}</span></div>`;
       const tournamentCell=tournamentIdentityHtml(r);
+      const receiptNotice=tennisAddedNotice(publication)+tennisMovementNotice(publication)+tennisReceiptDetail(publication);
       if(projection){
         const displayPick=projectionResultSelectionText(publication,pickName),projectionText=projectionResultProjectionText(publication),actualText=projectionResultActualText(publication);
         const projectionOdds=publication?.odds==null||aceWithoutMarketOdds(publication)?NaN:Number(publication?.odds),projectionUnits=publication?.result?.profit_units==null?NaN:Number(publication?.result?.profit_units);
@@ -6277,9 +6322,9 @@
         const unitsText=Number.isFinite(displayUnits)?
           `${displayUnits>0?'+':''}${displayUnits.toFixed(2)}u`:'—';
         const outcomeDetail=actualText&&actualText!=='—'?`<span class="results-actual">${escapeHtml(actualText)}</span>`:'';
-        return `<tr class="results-card-row result-${escapeHtml(outcome.kind)} is-projection"><td class="result-date">${escapeHtml(fmtResultDate(r.scheduled_at))}<small>${escapeHtml(fmtTime(r.scheduled_at))}</small></td><td class="result-category">${tags}</td><td class="result-tournament">${tournamentCell}</td><td class="result-match">${match}</td><td class="result-prediction"><strong>${escapeHtml(displayPick)}</strong></td><td class="result-confidence result-projection"><span class="result-projection-value">${escapeHtml(projectionText)}</span><small class="result-projection-label">${escapeHtml(lcopy('Prediction','Predikcia','Predikce'))}</small></td><td class="result-odds${Number.isFinite(approvedLocalQuote)||Number.isFinite(verifiedAceProviderOdds(publication))||(String(publication?.odds_contract_version||'')==='ace_df_real_api_v1'&&Number.isFinite(projectionOdds)&&projectionOdds>1)?' is-quoted':''}">${escapeHtml(displayedProjectionOdds)}</td><td class="result-status"><span class="results-outcome-stack">${resultHtml}${outcomeDetail}</span></td><td class="result-units"><span class="results-units-depth"><b class="${Number.isFinite(displayUnits)&&displayUnits>0?'correct':Number.isFinite(displayUnits)&&displayUnits<0?'wrong':'void'}">${escapeHtml(unitsText)}</b></span></td></tr>`;
+        return `<tr class="results-card-row result-${escapeHtml(outcome.kind)} is-projection"><td class="result-date">${escapeHtml(fmtResultDate(r.scheduled_at))}<small>${escapeHtml(fmtTime(r.scheduled_at))}</small></td><td class="result-category">${tags}</td><td class="result-tournament">${tournamentCell}</td><td class="result-match">${match}</td><td class="result-prediction"><strong>${escapeHtml(displayPick)}</strong>${receiptNotice}</td><td class="result-confidence result-projection"><span class="result-projection-value">${escapeHtml(projectionText)}</span><small class="result-projection-label">${escapeHtml(lcopy('Prediction','Predikcia','Predikce'))}</small></td><td class="result-odds${Number.isFinite(approvedLocalQuote)||Number.isFinite(verifiedAceProviderOdds(publication))||(String(publication?.odds_contract_version||'')==='ace_df_real_api_v1'&&Number.isFinite(projectionOdds)&&projectionOdds>1)?' is-quoted':''}">${escapeHtml(displayedProjectionOdds)}</td><td class="result-status"><span class="results-outcome-stack">${resultHtml}${outcomeDetail}</span></td><td class="result-units"><span class="results-units-depth"><b class="${Number.isFinite(displayUnits)&&displayUnits>0?'correct':Number.isFinite(displayUnits)&&displayUnits<0?'wrong':'void'}">${escapeHtml(unitsText)}</b></span></td></tr>`;
       }
-      return `<tr class="results-card-row result-${escapeHtml(outcome.kind)}"><td class="result-date">${escapeHtml(fmtResultDate(r.scheduled_at))}<small>${escapeHtml(fmtTime(r.scheduled_at))}</small></td><td class="result-category">${tags}</td><td class="result-tournament">${tournamentCell}</td><td class="result-match">${match}</td><td class="result-prediction"><strong>${escapeHtml(pickName)}</strong></td><td class="result-confidence">${Number.isFinite(probability)?pct(probability):'—'}</td><td class="result-odds${Number.isFinite(odds)&&odds>1?' is-quoted':''}">${Number.isFinite(odds)?odds.toFixed(2):'—'}${resultLiveMaxOddsHtml(publication,odds,outcome)}</td><td class="result-status">${resultHtml}</td><td class="result-units ${outcome.kind==='void'?'void':!Number.isFinite(units)?'unit-excluded':units>=0?'correct':'wrong'}">${outcome.kind==='void'?'0.00u':Number.isFinite(units)?`${units>0?'+':''}${units.toFixed(2)}u`:'—'}</td></tr>`;
+      return `<tr class="results-card-row result-${escapeHtml(outcome.kind)}"><td class="result-date">${escapeHtml(fmtResultDate(r.scheduled_at))}<small>${escapeHtml(fmtTime(r.scheduled_at))}</small></td><td class="result-category">${tags}</td><td class="result-tournament">${tournamentCell}</td><td class="result-match">${match}</td><td class="result-prediction"><strong>${escapeHtml(pickName)}</strong>${receiptNotice}</td><td class="result-confidence">${Number.isFinite(probability)?pct(probability):'—'}</td><td class="result-odds${Number.isFinite(odds)&&odds>1?' is-quoted':''}">${Number.isFinite(odds)?odds.toFixed(2):'—'}${resultLiveMaxOddsHtml(publication,odds,outcome)}</td><td class="result-status">${resultHtml}</td><td class="result-units ${outcome.kind==='void'?'void':!Number.isFinite(units)?'unit-excluded':units>=0?'correct':'wrong'}">${outcome.kind==='void'?'0.00u':Number.isFinite(units)?`${units>0?'+':''}${units.toFixed(2)}u`:'—'}</td></tr>`;
     }).join('');
     const pager=`<div class="results-pagination"><div class="results-pagination-meta"><strong>${startIndex+1}–${endIndex}</strong><span>z ${entries.length}</span></div><label><span>Riadkov</span><select id="resultsPageSize">${allowedSizes.map(size=>`<option value="${size}"${size===pageSize?' selected':''}>${size}</option>`).join('')}</select></label><div class="results-pagination-nav"><button type="button" id="resultsPrevPage" aria-label="${escapeHtml(lcopy('Previous page','Predchádzajúca strana','Předchozí strana'))}" ${state.resultsPage<=0?'disabled':''}>←</button><span>Strana <strong>${state.resultsPage+1}</strong> / ${pages}</span><button type="button" id="resultsNextPage" aria-label="${escapeHtml(lcopy('Next page','Ďalšia strana','Další strana'))}" ${state.resultsPage>=pages-1?'disabled':''}>→</button></div></div>`;
     const above=topResultsPager(startIndex+1,endIndex,entries.length,state.resultsPage,pages,'results-step');
@@ -6398,6 +6443,7 @@
       refreshCategoryResults();
     });
     [['resultsCategory','category'],['resultsTour','tour'],['resultsSurface','surface']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{state.resultsFilters[key]=el.value;rerender();};});
+    const offer=$('tennisResultsOffer');if(offer)offer.onchange=()=>{state.resultsFilters.offer=offer.value;rerender();$('tennisResultsOffer')?.focus({preventScroll:true});};
     const membership=$('resultsMembership');
     if(membership)membership.onchange=()=>{
       state.resultsFilters.membership=selectedResultsMembership({membership:membership.value});
@@ -11750,7 +11796,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       &&filters.dateFrom===currentDay&&(filters.dateTo||filters.dateFrom)===currentDay
       &&!filters.tour&&!filters.surface;
     const todayTotal=(filters.window==='today'||exactCurrentBettingDay)
-      &&category==='all'&&!statsHaveExcludedMarkets()
+      &&category==='all'&&tennisOfferScope(filters)==='all'&&!statsHaveExcludedMarkets()
       &&(availableResultCategories().length===orderedResultCategories().length
         ||(!isAdminAccount()&&state.feed?.entitlements?.member_daily_pick_count!=null))
         &&!missingMemberRules ?todayPublishedPickCount(membership):null;
@@ -11768,6 +11814,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       ['ROI',m.roi==null?'—':pct(m.roi),lcopy('1u per settled prediction with an accepted quote','1u na každú vyhodnotenú predikciu s platným kurzom','1u na každou vyhodnocenou predikci s platným kurzem')],
       [publicText('Units'),m.unitSample?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
       [publicText('Sample'),sampleValue,sampleNote],
+      ...(tennisReceiptUiEnabled()?(()=>{const c=tennisReceiptSummary(settledPublishedEntries(rows,category,filters,true));return [['CLV',c.mean==null?'—':`${c.mean>=0?'+':''}${c.mean.toFixed(2)}%`,lcopy(`Verified sample ${c.sample}; minimum 30`,`Overená vzorka ${c.sample}; minimum 30`,`Ověřený vzorek ${c.sample}; minimum 30`)]];})():[]),
     ]);
   }
   function primeDetailCard(m,index=0){

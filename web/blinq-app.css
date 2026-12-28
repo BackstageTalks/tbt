@@ -12502,4 +12502,19 @@ body#blinqPremium .acca-ticket .card-metric>small{font-size:.76rem!important;col
 body#blinqPremium .acca-ticket .card-metric>strong{font-variant-numeric:tabular-nums;font-size:.92rem!important;line-height:1.35!important}
 body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket .acca-ticket-legs{
  display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:7px!important;width:100%!important;min-width:0!important;
+
+/* Optional tennis receipts: no change to default-off views. */
+.tennis-receipt-tag {
+  display:block;
+  font-size: .73rem;
+  font-weight: 600;
+  color: #a5c2b8;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.tennis-receipt-tag.correct { color: #5ef0a7; }
+.tennis-receipt-tag.wrong { color: #ff9a9a; }
+.tennis-receipt-scope-note { font-size:.72rem; color:#a5c2b8; white-space: normal; }
+@media (max-width:767px) {
+  #tennisResultsOffer { min-height:44px; }
 }
