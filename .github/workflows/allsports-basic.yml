@@ -3,94 +3,23 @@ on:
   push:
     branches: ['audit/allsports-basic-1226']
     paths: ['.github/workflows/allsports-basic.yml']
-permissions:
-  contents: read
+permissions: {}
 concurrency: allsports-basic-readonly
 jobs:
   sample:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
-    env:
-      PYTHONPATH: api:scripts:.
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Test audit
-        run: |
-          python -m pip install --quiet pandas pyarrow pytest
-          python -m pytest -q tests/test_audit_cdb_2026_coverage.py tests/test_tiers.py
-      - name: Mint read-only research App token
-        if: github.event_name != 'pull_request'
-        id: token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
-        with:
-          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
-          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
-          owner: BackstageTalks
-          repositories: tbt-data
-          permission-contents: read
-      - name: Download coherent hash-verified CDB and measure coverage
-        if: github.event_name != 'pull_request'
-        shell: bash
+      - name: Survey nonempty records
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
+          KEY: ${{ secrets.RAPIDAPI_KEY_BT }}
         run: |
-          set -euo pipefail
-          python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/cov/current --report .cache/cov/source-report.json > /dev/null
-      - name: Tennis sample
-        env:
-          KEY: ${{ secrets.RAPIDAPI_KEY_B }}
-        run: |
-          python -u - <<'PY'
+          python3 -u - <<'PY'
           import datetime as dt, hashlib, json, os, time, urllib.request as http, urllib.error
           from collections import Counter, defaultdict
-          from pathlib import Path
-          import pandas as pd
-          from audit_cdb_2026_coverage import census, FIELDS, SKIP, tier_of
-          from tbt.providers.statistics import parse_statistics
-          from tbt.services.cdb_fill_fields import extract, null_additions
-          def log(*args): print("AUD",*args,flush=True)
+          from fractions import Fraction
+          def log(*args): print('AUD',*args,flush=True)
           today=dt.datetime.now(dt.timezone.utc).date()
-          def read(year):
-              f=Path(f'.cache/cov/current/history-{year}.parquet')
-              df=pd.read_parquet(f)
-              log(year,hashlib.sha256(f.read_bytes()).hexdigest(),len(df))
-              return df
-          df=read(today.year)
-          log('schema',list(df.columns))
-          rows=df.to_dict('records')
-          log('coverage', {k:[v['n'],v['pair'],v['full']] for k,v in census(rows).items()})
-          for y in [2021,2022]:
-              f=read(y)
-              col=next((k for k in ('scheduled_at','date','match_date','start_time','start_timestamp','start_utc') if k in f),None)
-              if col:
-                  dates=pd.to_datetime(f[col],utc=True,errors='coerce',unit='s' if col=='start_timestamp' else None)
-                  if (dates.dt.year==y).any():
-                      days=set(dates.dt.date)
-                      missing=[d.date() for d in pd.date_range(str(y)+'-01-01',str(y)+'-12-31' if y==2021 else '2022-05-19') if d.date() not in days]
-                      log('empty_days',y,len(missing),[str(d) for d in missing[:5]])
-          def mask(st):
-              ok=[all(st.get(f'p{i}_{k}') is not None for i in (1,2)) for k in FIELDS]
-              return all(ok[:2]),all(ok)
-          pool=defaultdict(list)
-          for row in rows:
-              tier=tier_of(row)
-              if tier in SKIP or not row.get('winner_id'): continue
-              st=json.loads(row.get('stats_json') or '{}') or {}
-              ctx=json.loads(row.get('provider_context_json') or '{}') or {}
-              mid=str(ctx.get('id') or row.get('event_id') or row.get('match_id') or '').split(':')[-1]
-              if not mid.isdigit(): continue
-              qual='qual' in str(row.get('round_name','')).lower()
-              pool[tier,qual,mask(st)].append((mid,row,st))
-          log('eligible',sum(map(len,pool.values())),len(pool))
-          for label in ['ITF-M','ITF-W','Challenger','other']:
-              subset=[r for r in rows if r.get('winner_id') and tier_of(r) not in SKIP and (tier_of(r)==label if label!='other' else tier_of(r) not in ('ITF-M','ITF-W','Challenger'))]
-              masks=Counter(mask(json.loads(r.get('stats_json') or '{}') or {}) for r in subset)
-              log('gaps',label,dict(masks))
           class Safe(http.HTTPRedirectHandler):
               def redirect_request(self,*args): return None
           client=http.build_opener(Safe)
@@ -104,7 +33,7 @@ jobs:
                   time.sleep(.4+attempt*2)
                   try:
                       try:
-                          resp=client.open(http.Request("https://allsportsapi2.p.rapidapi.com/api/tennis/"+path,headers={'X-RapidAPI-Key':os.environ['KEY']}),timeout=20)
+                          resp=client.open(http.Request("https://allsportsapi2.p.rapidapi.com/api/"+sport+"/"+path,headers={'X-RapidAPI-Key':os.environ['KEY']}),timeout=20)
                       except urllib.error.HTTPError as e: resp=e
                       with resp:
                           h=resp.headers
@@ -125,89 +54,83 @@ jobs:
                   try:return json.loads(data)
                   except ValueError:return {}
               return {}
-          scores=defaultdict(Counter)
+          def walk(x):
+              if isinstance(x,dict):
+                  yield x
+                  for v in x.values():yield from walk(v)
+              if isinstance(x,list):
+                  for v in x:yield from walk(v)
+          def check(e):
+              i=str(e.get('id'))
+              if not i.isdigit():return
+              path='event/'+i+'/'
+              state=e.get('status',{}).get('type')
+              future=state=='notstarted' and e.get('startTimestamp',0)>time.time()
+              c=counts[sport,'pre' if future else 'history']
+              c['tested']+=1
+              odds=get('odds',path+'odds')
+              markets=odds.get('markets') or []
+              labels=set()
+              for m in markets:
+                  choices=m.get('choices') or []
+                  if len(choices)!=2:continue
+                  try:
+                      if not all(Fraction(str(x.get('fractionalValue')))>0 for x in choices):continue
+                  except (ValueError,ZeroDivisionError):continue
+                  name=str(m.get('marketName') or m.get('name') or m.get('marketId') or '?')
+                  labels.add(name)
+                  if name.lower() in ('winner','match winner','full time','full time result','moneyline','match odds'):
+                      c['pricedWinner']+=1
+                      c['timefield']+=int(any('time' in k.lower() for k in m))
+                      c['bookfield']+=int(any('book' in k.lower() or 'provider' in k.lower() for k in m))
+                      break
+              c['pair']+=int(bool(labels))
+              if future:return log('pre',sport,sorted(labels)[:3])
+              st=get('stats',path+'statistics')
+              keys={v.get('name') for v in walk(st) if v.get('home') not in ('',None) and v.get('away') not in ('',None) and isinstance(v.get('name'),str)}
+              c['stats']+=int(bool(keys))
+              for key in ('Average 3 darts','Thrown 180','Checkouts accuracy','Points won','Match points'):
+                  c[key]+=int(key in keys)
+              c['score']+=int(all((e.get(s+'Score') or {}).get('current') is not None for s in ('home','away')))
+              c['parts']+=int(all((e.get(s+'Score') or {}).get('period1') is not None for s in ('home','away')))
+              if c['tested']<=6:
+                  z=get('pbp',path+'point-by-point')
+                  c['pbpTest']+=1
+                  c['pbpList']+=int(bool(z.get('pointByPoint')))
+                  c['nestedPoints']+=int(any(v.get('points') for v in walk(z)))
+              log('sample',sport,str(group(e))[:45],len(keys),sorted(labels)[:3])
+          def group(e):
+              return str((e.get('tournament') or {}).get('name',''))
+          def kind(e):
+              n=group(e).lower()
+              if sport=='darts':
+                  return next((s for s in ['modus','players championship','pdc','world championship'] if s in n),'other')
+              if 'double' in n or 'mixed' in n or any((e.get(k) or {}).get('type')==2 for k in ('homeTeam','awayTeam')):return 'double'
+              return 'women' if 'women' in n else 'men' if 'men' in n else 'unknown'
+          counts=defaultdict(Counter)
+          pool=defaultdict(list)
+          seen=set()
           try:
-              if time.time()<1798415400: raise StopIteration()
-              import random
-              from tbt.providers.tennisapi_pbp_replay import replay_point_by_point
-              from tbt.services.cdb_fill_fields import REGISTRY,equivalent
-              rng=random.Random(today.isoformat())
-              seen=set()
-              tournaments=set()
-              sample=[]
-              for group in pool.values():rng.shuffle(group)
-              for tiers,counts in [(('ITF-M','ITF-W'),(6,2,2)),(('Challenger','ATP 250','WTA 250'),(1,1,1))]:
-                  for before,n in zip([(False,False),(True,False),(True,True)],counts):
-                      for i in range(n):
-                          for tier in tiers:
-                              for q in [i%2==0,i%2!=0]:
-                                  group=pool[tier,q,before]
-                                  entry=next((z for z in group if z[0] not in seen and z[1]['tournament_id'] not in tournaments),None)
-                                  if entry:
-                                      seen.add(entry[0])
-                                      tournaments.add(entry[1]['tournament_id'])
-                                      sample.append((tier,q,before,entry))
-                                      break
-              log('design',len(sample),len(tournaments))
-              for tier,q,before,entry in sample:
-                      mid,row,st=entry
-                      c=scores[tier+str(before)]
-                      c['tested']+=1
-                      c['qual']+=int(q)
-                      e=get('event','event/'+mid).get('event') or {}
-                      ids=[str((e.get(side+'Team') or {}).get('id')) for side in ('home','away')]
-                      p=[str(row.get('player1_id')),str(row.get('player2_id'))]
-                      if str(e.get('id'))!=mid or set(ids)!=set(p) or len(set(p))!=2 or (e.get('status') or {}).get('type')!='finished':
-                          c['unverified']+=1
-                          continue
-                      c['matched']+=1
-                      if e.get('winnerCode') not in (1,2) or ids[e['winnerCode']-1]!=str(row['winner_id']):
-                          c['winnerConflict']+=1
-                          continue
-                      payload=get('stats','event/'+mid+'/statistics')
-                      tape=get('pbp','event/'+mid+'/point-by-point')
-                      if tape.get('pointByPoint'):
-                          c['tape']+=1
-                          sets=[tuple((e.get(s+'Score') or {}).get('period'+str(n)) for s in ('home','away')) for n in range(1,6)]
-                          sets=[pair for pair in sets if pair!=(None,None)]
-                          try:
-                              replay=replay_point_by_point(tape,event_id=mid,expected_sets=sets)['counts']
-                              c['replay']+=1
-                              c['points']+=replay.get('points',0)
-                              rates={}
-                              for i in (1,2):
-                                  j=i if ids==p else 3-i
-                                  rate=replay.get(f'p{i}_service_points_won',0)/replay[f'p{i}_service_points_played']
-                                  rates[f'p{j}_service_points_won']=rate
-                                  rates[f'p{3-j}_return_points_won']=1-rate
-                              if all(st.get(k) is None or equivalent(k,st[k],v) for k,v in rates.items()):
-                                  c['replayCompatible']+=1
-                                  c['replayCandidate']+=int(not before[0])
-                              else:c['rateConflict']+=1
-                          except Exception as ex:
-                              c['pbp'+type(ex).__name__]+=1
-                      else:c['noTape']+=1
-                      if not payload.get('statistics'): c['empty']+=1;continue
-                      try:
-                          values=parse_statistics(payload,home_is_player1=ids==p)
-                          ext=extract(payload,home_is_player1=ids==p,existing=st)
-                          core={k:v for k,v in values.items() if k in REGISTRY}
-                          added,conflicts=null_additions(st,{**ext.values,**core})
-                          overlap=[k for k in core if st.get(k) is not None]
-                          c['common']+=len(overlap)
-                          c['different']+=sum(not equivalent(k,st[k],core[k]) for k in overlap)
-                          c['apiPair']+=int(mask(values)[0])
-                          c['nonempty']+=1
-                      except Exception as ex:
-                          c[type(ex).__name__]+=1
-                          continue
-                      if conflicts or ext.conflicts: c['conflict']+=1;continue
-                      after=mask({**st,**added})
-                      c['pairGain']+=int(after[0] and not before[0])
-                      c['fullGain']+=int(after[1] and not before[1])
-                      c['apiFull']+=int(mask(values)[1])
+              for sport,cat in [('badminton',259),('darts',104)]:
+                  dates=[today,today+dt.timedelta(days=1),today-dt.timedelta(days=1)]
+                  dates+=[dt.date(yr,3,15 if yr==2023 else 13 if yr==2025 else 18 if yr==2021 else 5) if sport=='badminton' else dt.date(yr,12,20) for yr in [2026,2025,2023,2021]]
+                  dates+=([dt.date(2026,6,4),dt.date(2026,1,8)] if sport=='badminton' else [dt.date(2026,2,9),dt.date(2026,10,13)])
+                  for d in dates:
+                      events=get('days',f'category/{cat}/events/{d.day}/{d.month}/{d.year}').get('events') or []
+                      a=[e for e in events if e.get('startTimestamp') and dt.datetime.fromtimestamp(e['startTimestamp'],dt.timezone.utc).date()==d]
+                      log('day',sport,str(d),dict(Counter(map(kind,a))),Counter(group(e) for e in a).most_common(2))
+                      for e in a:
+                          if (sport,e['id']) in seen or kind(e)=='double':continue
+                          state=e.get('status',{}).get('type')
+                          if state=='finished' or (state=='notstarted' and e['startTimestamp']>time.time()):
+                              seen.add((sport,e['id']))
+                              pool[sport,state,kind(e),d.year].append(e)
+              for n in range(3):
+                  for sport in ('darts','badminton'):
+                      for k,v in sorted(pool.items(),key=lambda z:z[0][1]!='notstarted'):
+                          if sport==k[0] and len(v)>n and count<88:check(v[n])
           except StopIteration:pass
           finally:
+              for k,v in counts.items():log('result',k,dict(v))
               log('calls',count,dict(sizes))
-              for k,c in scores.items():log(k,dict(c))
           PY
