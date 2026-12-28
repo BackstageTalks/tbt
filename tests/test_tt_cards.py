@@ -104,3 +104,25 @@ def test_a_day_of_history_ends_with_the_betting_day():
     row = {"start": "2026-12-22T10:00:00+00:00", "score": [3, 1]}
     board = {"day": "2026-12-23", "items": [{**row, "start": "2026-12-23T08:00:00+00:00"}], "history": {"2026-12-22": [row]}}
     assert [len(results_view(board, now, h)["items"]) for h in (24, 48, None)] == [1, 2, 2]
+
+
+def test_locks_first_morning_issue_is_the_base_offer():
+    from tbt.services.tt_board import mark_added
+    row = lambda at: {"observed": f"2026-12-28T{at}:00+00:00"}
+    marks = lambda *at: [r.get("added", False) for r in mark_added([row(a) for a in at])]
+    assert marks("05:20", "05:20", "06:30") == [False, False, True]   # 06:20 and 07:30 Bratislava
+    assert marks("08:00", "09:00") == [True, True]                    # the first issue came after 09:00
+    assert mark_added([]) == []
+
+
+def test_excluding_the_first_issue_keeps_later_locks_added():
+    from tbt.services import sport_exclusions
+    from tbt.services.tt_board import with_added
+    row = lambda n, at: {"start": f"2026-12-28T1{n}:00:00+00:00", "players": ["A", f"B{n}"], "side": 0, "score": [3, 1], "rank": n, "books": [], "observed": at}
+    board = {"day": "2026-12-28", "generated": "x", "items": [], "history": {},
+             "winners": {"2026-12-28": [row(1, "2026-12-28T05:20:00+00:00"), row(2, "2026-12-28T06:30:00+00:00")]}}
+    key = next(r["id"] for r in sport_exclusions.candidates(board, "tt") if r["selection"] and "B1" in str(r))
+    marked = with_added(board)
+    assert next(r["id"] for r in sport_exclusions.candidates(marked, "tt") if "B1" in str(r)) == key
+    left, = sport_exclusions.without(marked, "tt", {key})["winners"]["2026-12-28"]
+    assert left["rank"] == 2 and left["added"] is True

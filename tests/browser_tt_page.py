@@ -133,6 +133,7 @@ def main():
             link.evaluate('n=>n.click()')
             page.wait_for_selector('[data-tt-result]')
             assert page.url.endswith('#resultstt') and page.locator('[data-results-sport].active').inner_text().strip() == 'TT'
+            page.locator('#ttCategory').evaluate("n=>{n.value='daily';n.dispatchEvent(new Event('change'))}")
             # Today is the betting day; the late night pick before 06:00 belongs to it.
             assert page.locator('[data-tt-result]').count() == 3 and not page.locator('.result-pending').count()  # open matches stay out
             assert '/7' in page.locator('#routePanel').inner_text()
@@ -150,7 +151,7 @@ def main():
             assert page.locator('[data-tt-result]').count() == 13
             if page.locator('[data-tt-filter-toggle]').is_visible():
                 page.locator('[data-tt-filter-toggle]').click()
-            assert page.locator('#ttCategory option').evaluate_all('o=>o.map(x=>x.value)') == ['daily', 'winner']
+            assert page.locator('#ttCategory option').evaluate_all('o=>o.map(x=>x.value)') == ['all', 'daily', 'winner']
             page.locator('#ttCategory').select_option('winner')
             assert page.locator('[data-tt-result]').count() == 2
             assert page.locator('.result-units').all_inner_texts() == ['—'] * 2

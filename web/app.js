@@ -3798,7 +3798,7 @@
   let ttView='daily', ttViewChosen=false, ttResultsCache=null, ttResultsDenied=false, ttPageOn=null;
   // #resultstt is the table tennis view of the Results route.
   let ttResultsOn=location.hash==='#resultstt', ttResultsPage=0;
-  let ttFilters={category:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
+  let ttFilters={category:'all',offer:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
   function ttVisible(){return ttSelected&&state.route==='predictions';}
   function ttResultsVisible(){return ttResultsOn&&state.route==='results';}
   // TT has its own markets in the home layout. TOP holds picks with odds from 1.50, LOCKS (id winner) the surest predictions at any price.
@@ -4056,7 +4056,7 @@
     const score=p.score?'<span class="results-actual">'+escapeHtml((p.side===0?p.score:[...p.score].reverse()).join(' : '))+'</span>':'';
     const units=p.winner||outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
     const league=ttLeagueVisual(p);
-    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel(p.winner?'winner':'daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttPrice(p)}${ttDots(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
+    return `<tr class="results-card-row result-${outcome.kind}" data-tt-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small>${p.added===true?'<small class="result-added">'+escapeHtml(addedBadgeText())+'</small>':''}</td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(ttCardLabel(p.winner?'winner':'daily'))}</span></td><td class="result-tournament">${league}</td><td class="result-match"><div class="results-match-player${state(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${state(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(p.players[p.side])}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${ttPrice(p)}${ttDots(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${score}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function resultsSportTabs(){
     const current=hbResultsVisible()?'resultshandball':ttResultsOn?'resultstt':'results';
@@ -4072,6 +4072,10 @@
   function sportResultsLabel(id,label){
     return id==='all'?lcopy('All categories','Všetky kategórie','Všechny kategorie'):label(id);
   }
+  // The morning offer against picks added during the day, by the mark stored at issue.
+  function sportOfferOptions(){
+    return [['all',lcopy('All','Všetky','Všechny')],['base',lcopy('Without added','Bez doplnených','Bez doplněných')],['added',lcopy('Added only','Iba doplnené','Jen doplněné')]];
+  }
   function sportResultsRows(ids,f,period,rule){
     const unique=new Map();
     for(const id of ids){
@@ -4080,6 +4084,7 @@
       if(limit<=0)continue;
       for(const row of period(f.window,f.dateFrom,f.dateTo,id)){
         if(!(row.rank<=limit))continue;
+        if(f.offer==='base'&&row.added===true||f.offer==='added'&&row.added!==true)continue;
         // A TT winner also in TOP is one prediction. Handball totals and winners
         // are separate markets even when issued for the same match.
         const key=row.start&&row.players?.length===2&&row.players.every(Boolean)
@@ -4107,11 +4112,13 @@
     const rows=issued.filter(p=>ttOutcome(p).kind!=='pending');
     const m=ttSummary(rows),voids=rows.length-m.n;
     const priced=ttSummary(rows.filter(p=>!p.winner));
+    const offerLabel=sportOfferOptions().slice(1).find(([v])=>v===f.offer)?.[1];
     const option=(v,l,on)=>`<option value="${escapeHtml(v)}"${v===on?' selected':''}>${escapeHtml(l)}</option>`;
     const field=(label,id,body)=>`<label class="results-filter-field${id==='ttMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
     const periodLabel=options.find(([v])=>v===f.window)[1];
-    const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',sportResultsLabel(category,ttCardLabel),periodLabel].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
+    const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',sportResultsLabel(category,ttCardLabel),offerLabel,periodLabel].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
       field(publicText('Category'),'ttCategory',['all',...markets].map(id=>option(id,sportResultsLabel(id,ttCardLabel),category)).join(''))}${
+      field(lcopy('Offer','Ponuka','Nabídka'),'ttOffer',sportOfferOptions().map(([v,l])=>option(v,l,f.offer)).join(''))}${
       field(lcopy('Competition','Súťaž','Soutěž'),'ttCompetition',option('elite','TT Elite Series','elite'))}${
       field(publicText('Period'),'ttWindow',options.map(([v,l])=>option(v,l,f.window)).join(''))}${hours?'':resultsRangeButton(f)}${
       memberships.length?field(lcopy('Membership','Členstvo','Členství'),'ttMembership',memberships.map(([v,l])=>option(v,l,f.membership)).join('')):''}</div></section>`;
@@ -4138,7 +4145,7 @@
     const toggle=host.querySelector('[data-tt-filter-toggle]'),shell=()=>document.querySelector('.results-filter-shell');
     const redraw=()=>{const open=shell()?.classList.contains('is-open');ttResultsPage=0;renderRoute('results');if(open){shell()?.classList.add('is-open');shell()?.querySelector('[data-tt-filter-toggle]')?.setAttribute('aria-expanded','true');}};
     if(toggle)toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(shell().classList.toggle('is-open')));
-    [['ttCategory','category'],['ttMembership','membership']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{ttFilters[key]=el.value;redraw();$(id)?.focus({preventScroll:true});};});
+    [['ttCategory','category'],['ttOffer','offer'],['ttMembership','membership']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{ttFilters[key]=el.value;redraw();$(id)?.focus({preventScroll:true});};});
     const period=$('ttWindow'),range=$('resultsDateRange');
     if(period)period.onchange=()=>{Object.assign(ttFilters,{window:period.value,dateFrom:'',dateTo:''});redraw();if(ttFilters.window==='custom')openResultsRange(redraw,ttFilters);};
     if(range)range.onclick=()=>openResultsRange(redraw,ttFilters);
@@ -4150,7 +4157,7 @@
   // until then only the admin sees it. The offer has two cards, TOP and U/O, every pick with a Slovak price.
   let hbSelected=location.hash==='#handball', hbResultsOn=location.hash==='#resultshandball', hbPending=false, hbCache=null, hbUntil=0;
   let hbView='daily', hbResultsCache=null, hbResultsPage=0;
-  let hbFilters={category:'all',league:'',window:'today',dateFrom:'',dateTo:'',membership:''};
+  let hbFilters={category:'all',offer:'all',league:'',window:'today',dateFrom:'',dateTo:'',membership:''};
   const HB_PICKS=['daily','goals'];
   function hbHub(){return state.ui?.dashboard?.handball_hub||{};}
   function hbOn(){return hbHub().enabled===true||accountPlan()==='admin';}
@@ -4321,7 +4328,7 @@
     const who=i=>hbTeamBadge(p.players[i],p.league)+'<strong>'+escapeHtml(p.players[i])+'</strong>'+(tip(i)?'<i class="results-pick-mark" aria-label="'+escapeHtml(lcopy('Predicted team','Predikovaný tím','Predikovaný tým'))+'">PRED.</i>':''),stateOf=i=>tip(i)?' is-pick':' is-opponent';
     const label=outcome.kind==='win'?'✓ '+lcopy('WIN','VÝHRA','VÝHRA'):outcome.kind==='loss'?'× '+lcopy('LOSS','PREHRA','PREHRA'):outcome.kind==='pending'?lcopy('Pending','Čaká','Čeká'):'○ VOID';
     const units=outcome.kind==='pending'?'—':outcome.profit===null?'0.00u':(outcome.profit>0?'+':'')+outcome.profit.toFixed(2)+'u';
-    return `<tr class="results-card-row result-${outcome.kind}" data-hb-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small></td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(hbCardLabel(p.card))}</span></td><td class="result-tournament">${hbLeagueVisual(p)}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(hbPick(p))}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${hbPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${p.score?'<span class="results-actual">'+escapeHtml(p.score.join(' : '))+'</span>':''}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
+    return `<tr class="results-card-row result-${outcome.kind}" data-hb-result><td class="result-date">${escapeHtml(fmtResultDate(p.start))}<small>${escapeHtml(fmtTime(p.start))}</small>${p.added===true?'<small class="result-added">'+escapeHtml(addedBadgeText())+'</small>':''}</td><td class="result-category"><span class="result-tag top_daily">${escapeHtml(hbCardLabel(p.card))}</span></td><td class="result-tournament">${hbLeagueVisual(p)}</td><td class="result-match"><div class="results-match-player${stateOf(0)}">${who(0)}</div><div class="results-match-sub"><span class="results-vs">vs</span><span class="results-opponent${stateOf(1)}">${who(1)}</span></div></td><td class="result-prediction"><strong>${escapeHtml(hbPick(p))}</strong></td><td class="result-confidence">${pct(p.probability)}</td><td class="result-odds is-quoted">${hbPrice(p)}</td><td class="result-status"><span class="results-outcome-stack"><b class="${cls}">${escapeHtml(label)}</b>${p.score?'<span class="results-actual">'+escapeHtml(p.score.join(' : '))+'</span>':''}</span></td><td class="result-units ${cls}">${units}</td></tr>`;
   }
   function renderHBResults(){
     if(!hbResultsAllowed()){
@@ -4337,11 +4344,13 @@
     const selected=category==='all'?cards:[category];
     const played=new Set(selected.flatMap(id=>hbResultsCache.cards?.[id]||[]).map(p=>p.league)),leagues=[...[...HB_LEAGUES.keys()].filter(id=>played.has(id)),...[...played].filter(id=>!HB_LEAGUES.has(id))],league=leagues.includes(f.league)?f.league:'';
     const issued=sportResultsRows(selected,f,hbPeriod,hbRule).filter(p=>!league||p.league===league),rows=issued.filter(p=>hbOutcome(p).kind!=='pending');
+    const offerLabel=sportOfferOptions().slice(1).find(([v])=>v===f.offer)?.[1];
     const m=hbSummary(rows),voids=rows.length-m.n,settled=lcopy('settled predictions','vyhodnotené predikcie','vyhodnocené predikce');
     const option=(v,l,on)=>`<option value="${escapeHtml(v)}"${v===on?' selected':''}>${escapeHtml(l)}</option>`;
     const field=(label,id,body)=>`<label class="results-filter-field${id==='hbMembership'?' results-membership-field':''}"><span>${escapeHtml(label)}</span><span class="select-shell"><select id="${id}">${body}</select><i aria-hidden="true"></i></span></label>`;
-    const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',sportResultsLabel(category,hbCardLabel),options.find(([v])=>v===f.window)[1]].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
+    const filters=`<section class="results-filter-shell"><button class="results-mobile-filter-toggle" type="button" data-tt-filter-toggle aria-expanded="false"><span class="results-mobile-filter-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.1v5.7l-3.6 1.7v-7.4z"></path></svg><strong>${escapeHtml(lcopy('Filters','Filtre','Filtry'))}</strong></span><span class="results-mobile-filter-current">${escapeHtml([memberTiers[f.membership]||'',sportResultsLabel(category,hbCardLabel),offerLabel,options.find(([v])=>v===f.window)[1]].filter(Boolean).join(' · '))}<i aria-hidden="true"></i></span></button><div class="results-filter-bar results-filter-bar-v683">${
       field(publicText('Category'),'hbCategory',['all',...cards].map(id=>option(id,sportResultsLabel(id,hbCardLabel),category)).join(''))}${
+      field(lcopy('Offer','Ponuka','Nabídka'),'hbOffer',sportOfferOptions().map(([v,l])=>option(v,l,f.offer)).join(''))}${
       field(lcopy('Competition','Súťaž','Soutěž'),'hbLeague',option('',lcopy('All','Všetky','Všechny'),league)+leagues.map(id=>option(id,hbLeagueName(id)+(HB_LEAGUES.has(id)?' ('+HB_LEAGUES.get(id)[2]+')':''),league)).join(''))}${
       field(publicText('Period'),'hbWindow',options.map(([v,l])=>option(v,l,f.window)).join(''))}${hours?'':resultsRangeButton(f)}${
       memberships.length?field(lcopy('Membership','Členstvo','Členství'),'hbMembership',memberships.map(([v,l])=>option(v,l,f.membership)).join('')):''}</div></section>`;
@@ -4364,7 +4373,7 @@
     const toggle=host.querySelector('[data-tt-filter-toggle]'),shell=()=>document.querySelector('.results-filter-shell');
     const redraw=()=>{const open=shell()?.classList.contains('is-open');hbResultsPage=0;renderRoute('results');if(open){shell()?.classList.add('is-open');shell()?.querySelector('[data-tt-filter-toggle]')?.setAttribute('aria-expanded','true');}};
     if(toggle)toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(shell().classList.toggle('is-open')));
-    [['hbCategory','category'],['hbLeague','league'],['hbMembership','membership']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{hbFilters[key]=el.value;redraw();$(id)?.focus({preventScroll:true});};});
+    [['hbCategory','category'],['hbOffer','offer'],['hbLeague','league'],['hbMembership','membership']].forEach(([id,key])=>{const el=$(id);if(el)el.onchange=()=>{hbFilters[key]=el.value;redraw();$(id)?.focus({preventScroll:true});};});
     const period=$('hbWindow'),range=$('resultsDateRange');
     if(period)period.onchange=()=>{Object.assign(hbFilters,{window:period.value,dateFrom:'',dateTo:''});redraw();if(hbFilters.window==='custom')openResultsRange(redraw,hbFilters);};
     if(range)range.onclick=()=>openResultsRange(redraw,hbFilters);
@@ -12526,7 +12535,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     $('upgradeDialogClose')?.focus({preventScroll:true});
   }
   function clearPrivateWorkspaceState(){
-    ttCache=null;ttResultsCache=null;ttResultsDenied=false;ttUntil=0;ttNotifyUntil=0;ttFilters={category:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
+    ttCache=null;ttResultsCache=null;ttResultsDenied=false;ttUntil=0;ttNotifyUntil=0;ttFilters={category:'all',offer:'all',window:'today',dateFrom:'',dateTo:'',membership:''};
     document.querySelector('blinq-quotas')?.remove();
     state.adminBracket=null;state.adminBracketError='';state.adminBracketLoading=false;
     // Rendered Results HTML contains private member data; discard on sign-out.
@@ -12559,7 +12568,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     // A disconnected OS push service must not hold up an explicit logout.
     await Promise.race([stopPushForThisDevice,new Promise(resolve=>setTimeout(resolve,1000))]);
     ttNotifyUntil=0;ttUntil=0;ttCache=null;ttResultsCache=null;ttStore(TT_SEEN_KEY,null);paintTTNotify();
-    hbNotifyUntil=0;hbUntil=0;hbCache=null;hbResultsCache=null;hbFilters={category:'all',league:'',window:'today',dateFrom:'',dateTo:'',membership:''};ttStore(HB_SEEN_KEY,null);paintHB();
+    hbNotifyUntil=0;hbUntil=0;hbCache=null;hbResultsCache=null;hbFilters={category:'all',offer:'all',league:'',window:'today',dateFrom:'',dateTo:'',membership:''};ttStore(HB_SEEN_KEY,null);paintHB();
     try{await BlinqAuth.signOut();}finally{auth('login');}
   }
   function closeProfileMenu(){
