@@ -350,6 +350,7 @@
     clearLegacy();
     config = await loadAuthConfig();
     provider();
+    if(config.pwa_stats_enabled===true) startPwaObservation();
     return {...config, recovery: false, runtime: AUTH_RUNTIME};
   }
 
@@ -957,6 +958,9 @@
   async function adminAccountTelemetry() {
     return apiWithSession('/api/v1/admin/account-telemetry');
   }
+  async function adminPwaUsage() {
+    return apiWithSession('/api/v1/admin/pwa-usage');
+  }
   async function adminSetTelemetryRetention(days) {
     return apiWithSession('/api/v1/admin/account-telemetry/retention', {
       method:'PUT', body:JSON.stringify({retention_days: days}),
@@ -1107,6 +1111,63 @@
     else window.addEventListener('load', startReloadObservation, {once: true});
   }
 
+  // Optional foreground-only telemetry. No browser fingerprint or account ID in storage/payload.
+  const PWA_INSTANCE_KEY = 'blinq_pwa_instance_v1';
+  const PWA_CONSENT_KEY = 'blinq_cookie_consent_v1';
+  let pwaObservationStarted = false, pwaBusy = false, pwaLastAttempt = 0;
+  function pwaPlatform() {
+    const ua = navigator.userAgent || '', platform = navigator.userAgentData?.platform || navigator.platform || '';
+    if (/Android/i.test(ua+' '+platform)) return 'android';
+    if (/iPhone|iPad|iPod/i.test(ua+' '+platform) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1)) return 'ios';
+    return /Windows|Win32|Mac|Linux|Chrome OS|CrOS/i.test(platform+' '+ua) ? 'desktop' : 'other';
+  }
+  async function observePwa() {
+    if(pwaBusy)return;
+    let acquired=false;
+    try {
+      if (config?.pwa_stats_enabled !== true || document.visibilityState !== 'visible' ||
+          navigator.onLine === false || !session()?.access_token) return;
+      if (localStorage.getItem(PWA_CONSENT_KEY) !== 'analytics') return;
+      if (!(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true)) return;
+      const now = Date.now();
+      if (now - pwaLastAttempt < 120000) return;
+      let instance = localStorage.getItem(PWA_INSTANCE_KEY);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(instance || '')) {
+        instance = crypto.randomUUID();
+        localStorage.setItem(PWA_INSTANCE_KEY, instance);
+      }
+      pwaBusy = true; acquired=true; pwaLastAttempt = now;
+      const asked = epoch(), active = await restore();
+      // Recheck after asynchronous token restore; never send after logout, opt-out or backgrounding.
+      if (epoch() !== asked || !active?.access_token || document.visibilityState !== 'visible' ||
+          navigator.onLine === false || localStorage.getItem(PWA_CONSENT_KEY) !== 'analytics' ||
+          !(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true)) return;
+      await json('/api/v1/telemetry/pwa-usage', {
+        method:'POST', cache:'no-store', timeoutMs:3000,
+        headers:{'X-Blinq-Access-Token':active.access_token},
+        body: JSON.stringify({instance,platform:pwaPlatform(),consent:true})
+      });
+    } catch (_) { /* Optional, never block login or feed. */ }
+    finally { if(acquired)pwaBusy = false; }
+  }
+  function startPwaObservation() {
+    if (pwaObservationStarted || typeof document==='undefined' || config?.pwa_stats_enabled!==true) return;
+    try {
+      if (!(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone===true)) return;
+    } catch { return; }
+    pwaObservationStarted = true;
+    const run = () => {
+      // Only installed, foreground app; wait beyond the critical startup path.
+      setTimeout(observePwa, 4500);
+      setInterval(observePwa, 30000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') setTimeout(observePwa, 1000);
+      });
+    };
+    if (document.readyState==='complete') run();
+    else window.addEventListener('load',run,{once:true});
+  }
+
   window.BlinqAuth = {
     ttBoard, ttResults, handballBoard, handballResults,
     init, ensureReady, status, restore, signIn, signUp, resendVerification, reset, update, updateNavigationPreferences, reactivateFree, signOut, feed, feedDiagnostics, resultsPage, matchIntelligence, tournamentBrackets, adminTournamentBrackets,
@@ -1115,7 +1176,7 @@
     adminInsights, adminCreateInsight, adminUpdateInsight, adminDeleteInsight, adminInfoResults, adminSettleInfoResult, adminDeleteInfoResult, adminInfoResultRetention, adminDeleteAllInfoResults,
     adminResultTestExclusions, adminSetResultTestExclusions,
     adminDiagnostics, adminApiCollection,
-    adminQuotas, adminModelCalibration, adminModelLab, adminModelTraining, adminPickDiagnostics, adminOfferFlags, adminOfferShadow, adminUsers, adminAccountAudit, adminAccountTelemetry, adminSetTelemetryRetention, adminClearTelemetry, adminSetAccountActivityRetention, adminClearAccountActivity, adminConfirmTelegramCleanup, adminUpdateAccess, adminUpdateMetadata, adminUpdateUserProfile, adminDeleteUser,
+    adminQuotas, adminModelCalibration, adminModelLab, adminModelTraining, adminPickDiagnostics, adminOfferFlags, adminOfferShadow, adminUsers, adminAccountAudit, adminAccountTelemetry, adminPwaUsage, adminSetTelemetryRetention, adminClearTelemetry, adminSetAccountActivityRetention, adminClearAccountActivity, adminConfirmTelegramCleanup, adminUpdateAccess, adminUpdateMetadata, adminUpdateUserProfile, adminDeleteUser,
     runtimeUiConfig, contentNews, comparatorPlayers, comparatorCompare,
     bannerEvent, adminSaveUiConfig, adminUiSnapshots, adminUiSnapshot, pushConfig, pushPreferences, pushSubscribe, pushUnsubscribe, pushReminderTest, adminUploadMedia, adminUploadInsightMedia, insightMedia, clear,
     sessionStorageKeys, sessionEpochKey,

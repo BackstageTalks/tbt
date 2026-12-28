@@ -12563,3 +12563,16 @@ html body#blinqPremium:not(.blinq-admin) .site-footer-minimal.footer-two-line-st
 }
 html body#blinqPremium .footer-two-line-status-v1 #footerSystemStatus .footer-system-health {grid-column:1!important;grid-row:1!important}
 html body#blinqPremium .footer-two-line-status-v1 #footerSystemStatus #footerFeedUpdate {grid-column:1!important;grid-row:2!important}
+
+/* Private admin-only PWA statistics, in the existing glass account panel. */
+body#blinqPremium .admin-pwa-usage .admin-pwa-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+body#blinqPremium .admin-pwa-usage .admin-pwa-grid article{min-width:0;padding:12px 14px;border:1px solid #1a4b3d;border-radius:10px;background:#05251f;display:grid;gap:6px;overflow-wrap:anywhere}
+body#blinqPremium .admin-pwa-usage .admin-pwa-grid span{color:#a5c2b8;font-size:12px}
+body#blinqPremium .admin-pwa-usage .admin-pwa-grid strong{color:#e4f7ef;font-size:24px;font-variant-numeric:tabular-nums}
+body#blinqPremium .admin-pwa-usage h4{margin:16px 0 8px;color:#cce9df;font-size:14px}
+body#blinqPremium .admin-pwa-usage .admin-pwa-status{color:#9bcdb9;font-size:12px;margin:0 0 12px}
+body#blinqPremium .admin-pwa-usage .admin-activity-foot{margin:12px 0 0;color:#a5c2b8;line-height:1.55}
+@media(max-width:767px){
+  body#blinqPremium .admin-pwa-usage .admin-pwa-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  body#blinqPremium .admin-pwa-usage .admin-activity-head-actions button{min-height:44px}
+}

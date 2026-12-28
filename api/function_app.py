@@ -174,6 +174,7 @@ from tbt.services.entitlements import (
 )
 from tbt.services.login_metrics import load_login_statistics, TRACKING_STARTED_AT
 from tbt.services.page_reload_metrics import record_reload, load_reload_statistics
+from tbt.services import pwa_usage
 from tbt.services.account_telemetry import (
     load_account_telemetry_settings, save_account_telemetry_settings,
     prune_account_telemetry,
@@ -1129,6 +1130,7 @@ def auth_config(req):
         "provider": provider,
         "release": RELEASE,
         "server_ready": False,
+        "pwa_stats_enabled": pwa_usage.enabled(),
     }
     if provider != "firebase":
         payload["error"] = "firebase_not_configured"
@@ -3773,6 +3775,12 @@ def internal_account_inactivity_worker(req):
         except AdminStorageUnavailable:
             logging.exception("Account telemetry retention cleanup unavailable")
             result["telemetry_pruned"] = {"error": "storage_unavailable"}
+        if pwa_usage.enabled():
+            try:
+                result["pwa_stats_pruned"] = pwa_usage.prune()
+            except AdminStorageUnavailable:
+                logging.warning("App telemetry retention unavailable")
+                result["pwa_stats_pruned"] = {"error": "storage_unavailable"}
         persisted=True
         try:
             save_account_worker_status(result)
@@ -5013,6 +5021,41 @@ def page_reload_event(req):
         return response({"error": "invalid_event_id"}, 400)
     except AuthUnavailable:
         return response({"error": "auth_unavailable"}, 503)
+    except AdminStorageUnavailable:
+        return response({"error": "telemetry_storage_unavailable"}, 503)
+
+
+@app.route(route="v1/telemetry/pwa-usage", methods=["POST"])
+def pwa_usage_event(req):
+    """Only authenticated, verified, consented standalone-instance metrics."""
+    if not pwa_usage.enabled():
+        return response({"recorded": False, "enabled": False})
+    try:
+        user = _verified_user(req)
+        if not user:
+            return response({"error": "unauthorized"}, 401)
+        if not user.get("email_verified") or is_suspended(user):
+            return response({"error": "forbidden"}, 403)
+        if len(req.get_body()) > 512:
+            return response({"error": "invalid_app_observation"}, 400)
+        return response({"recorded": pwa_usage.observe(req.get_json()), "enabled": True})
+    except (ValueError, TypeError):
+        return response({"error": "invalid_app_observation"}, 400)
+    except AuthUnavailable:
+        return response({"error": "auth_unavailable"}, 503)
+    except AdminStorageUnavailable:
+        return response({"error": "telemetry_storage_unavailable"}, 503)
+
+
+@app.route(route="v1/admin/pwa-usage", methods=["GET"])
+def admin_pwa_usage(req):
+    try:
+        _, denied = _admin_user(req)
+        if denied:
+            return denied
+        return response(pwa_usage.aggregate())
+    except AuthUnavailable:
+        return response({"error": "admin_auth_unavailable"}, 503)
     except AdminStorageUnavailable:
         return response({"error": "telemetry_storage_unavailable"}, 503)
 

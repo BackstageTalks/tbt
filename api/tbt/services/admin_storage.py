@@ -179,8 +179,20 @@ class _FirestoreTableAdapter:
         except AlreadyExists as exc:
             raise _StorageWriteConflict("Entity was already created") from exc
 
-    def delete_entity(self, *, partition_key, row_key):
-        self._collection.document(self._doc_id(partition_key, row_key)).delete()
+    def delete_entity(self, *, partition_key, row_key, etag=None, match_condition=None):
+        ref = self._collection.document(self._doc_id(partition_key, row_key))
+        if etag is None and match_condition is None:
+            ref.delete()
+            return
+        from azure.core import MatchConditions
+        from google.api_core.exceptions import FailedPrecondition, NotFound
+        from google.cloud.firestore_v1 import LastUpdateOption
+        if etag is None or match_condition != MatchConditions.IfNotModified:
+            raise ValueError("Conditional delete requires last-read version")
+        try:
+            ref.delete(option=LastUpdateOption(etag))
+        except (FailedPrecondition, NotFound) as exc:
+            raise _StorageWriteConflict("Entity changed before conditional delete") from exc
 
     def query_entities(self, query_filter=None):
         query = self._collection
