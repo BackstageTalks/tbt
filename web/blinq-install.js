@@ -122,15 +122,15 @@
   if (!/^[a-f0-9]{12}$/.test(current)) return;
 
   const labels = {
-    sk: ['Nová verzia', 'Aktualizovať', 'Neskôr'],
-    cz: ['Nová verze', 'Aktualizovat', 'Později'],
-    en: ['New version', 'Update', 'Later'],
-    de: ['Neue Version', 'Aktualisieren', 'Später'],
-    pl: ['Nowa wersja', 'Aktualizuj', 'Później'],
-    hu: ['Új verzió', 'Frissítés', 'Később']
+    sk: ['Nová verzia BlinQ', 'Aktualizovať', 'Neskôr', 'Obnovenie trvá len chvíľu'],
+    cz: ['Nová verze BlinQ', 'Aktualizovat', 'Později', 'Obnovení trvá jen chvíli'],
+    en: ['New BlinQ version', 'Update', 'Later', 'Refreshing takes just a moment'],
+    de: ['Neue BlinQ-Version', 'Aktualisieren', 'Später', 'Das Neuladen dauert nur kurz'],
+    pl: ['Nowa wersja BlinQ', 'Aktualizuj', 'Później', 'Odświeżenie potrwa chwilę'],
+    hu: ['Új BlinQ-verzió', 'Frissítés', 'Később', 'A frissítés csak egy pillanat']
   };
   const locale = new URLSearchParams(location.search).get('lang')?.toLowerCase();
-  const [title, update, later] = Object.hasOwn(labels, locale) ? labels[locale] : labels.sk;
+  const [title, update, later, detail] = Object.hasOwn(labels, locale) ? labels[locale] : labels.sk;
   let dismissed;
   let pending = false;
   let lastCheck = 0;
@@ -147,21 +147,34 @@
       const bar = document.createElement('div');
       bar.className = 'blinq-update';
       bar.setAttribute('role', 'status');
+      const icon = document.createElement('span');
+      icon.className = 'blinq-update-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = '<svg viewBox="0 0 24 24" focusable="false"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5"/></svg>';
+      const copy = document.createElement('span');
+      copy.className = 'blinq-update-copy';
+      const heading = document.createElement('strong');
+      heading.textContent = title;
+      const note = document.createElement('small');
+      note.textContent = detail;
+      copy.append(heading, note);
       const action = document.createElement('button');
       action.type = 'button';
       action.textContent = update;
       action.addEventListener('click', () => {
-        if (navigator.onLine) location.reload();
+        if (!navigator.onLine) return;
+        bar.classList.add('is-updating');
+        location.reload();
       });
       const close = document.createElement('button');
       close.type = 'button';
-      close.textContent = '×';
+      close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7 7 10 10M17 7 7 17"/></svg>';
       close.setAttribute('aria-label', later);
       close.addEventListener('click', () => {
         dismissed = version;
         document.querySelectorAll('.blinq-update').forEach(el => el.remove());
       });
-      bar.append(title, action, close);
+      bar.append(icon, copy, action, close);
       host.prepend(bar);
     }
   }

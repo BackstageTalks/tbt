@@ -12,3 +12,6 @@ eligible quote. It does not establish a real production pair.
 
 Risk: fewer comparable quotes if a provider reverses players. Revert this
 PR to restore prior matching and reporting. Production remains NOT_MEASURED.
+
+Rechecked against main 0edccc46 with the PR files overlaid. All 18 archive
+and Pulse unittest cases and four native publication functions passed offline.
