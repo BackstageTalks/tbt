@@ -12462,3 +12462,15 @@ body#blinqPremium .account-notify .account-push-actions span:empty{display:none}
   .blinq-update button { padding:0 13px; font-size:13px; }
 }
 .blinq-update button:focus-visible { outline:2px solid white; outline-offset:2px; }
+
+/* D2: truthful source/settlement copy, present only with the opt-in flag. */
+body#blinqPremium .tennis-projection-label {
+  display:block;color:#a6c4b8;font-size:10px;line-height:1.35;
+  white-space:normal;overflow-wrap:anywhere;margin-top:3px;
+}
+body#blinqPremium .market-card > .tennis-projection-label,
+body#blinqPremium .ace-detail-shell > .tennis-projection-label {padding:0 12px}
+body#blinqPremium #dailyHub .hub-pick-stack .tennis-projection-label {
+  display:block!important;width:100%!important;font-size:10px!important;
+  color:#a6c4b8!important;text-transform:none!important;letter-spacing:normal!important;
+}
