@@ -202,17 +202,22 @@ def test_auto_queue_recent_then_prediction_history_then_itf(monkeypatch):
         "3", "2", "1", "4", "5", "6"]
 
 
-def test_auto_empty_statistics_expire_at_thirty_days():
+def test_early_empty_statistics_are_asked_once_more_after_a_week():
     from datetime import timedelta
-    from tbt.services.statistics_gapfill import retry_due
+    from tbt.services.statistics_gapfill import EMPTY_IS_FINAL_AFTER_DAYS, retry_due
     row = match()
-    checked = row.scheduled_at + timedelta(hours=2)
-    row.provider_payload["_tbt_statistics"] = {
-        "event_id": "1", "schema": 3, "status": "unavailable",
-        "reason": "empty_whole_match_statistics", "fetched_at": checked.isoformat()}
-    assert not retry_due(row, 3, checked + timedelta(days=2))
-    assert not retry_due(row, 3, checked + timedelta(days=30, seconds=-1))
-    assert retry_due(row, 3, checked + timedelta(days=30))
+    def asked(after):
+        row.provider_payload["_tbt_statistics"] = {
+            "event_id": "1", "schema": 3, "status": "unavailable",
+            "reason": "empty_whole_match_statistics", "fetched_at": (row.scheduled_at + after).isoformat()}
+    final = row.scheduled_at + timedelta(days=EMPTY_IS_FINAL_AFTER_DAYS)
+    asked(timedelta(hours=2))
+    assert not retry_due(row, 3, final - timedelta(seconds=1))
+    assert retry_due(row, 3, final)
+    asked(timedelta(days=EMPTY_IS_FINAL_AFTER_DAYS, seconds=-1))    # at least a day between two questions
+    assert not retry_due(row, 3, final) and retry_due(row, 3, final + timedelta(days=1))
+    asked(timedelta(days=EMPTY_IS_FINAL_AFTER_DAYS))                # the second answer is final
+    assert not retry_due(row, 3, final + timedelta(days=30)) and retry_due(row, 3, final + timedelta(days=180))
 
 
 def test_empty_answer_long_after_the_match_is_not_asked_every_month():

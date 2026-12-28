@@ -32,6 +32,15 @@ def _answer(match):
     return True if marker.get("status") in {"available", "ok"} else None
 
 
+def _too_early(match):
+    """An empty answer from the first days after a match is no evidence, the provider may still have added it."""
+    try:
+        checked = datetime.fromisoformat(match.provider_payload["_tbt_statistics"]["fetched_at"].replace("Z", "+00:00"))
+        return checked < match.scheduled_at + SETTLED_AFTER
+    except (KeyError, AttributeError, ValueError, TypeError):
+        return False
+
+
 def _groups(match):
     qualifying = "qualif" in f"{match.tournament} {match.round_name}".lower()
     event = str(match.tournament_id or match.tournament)
@@ -75,7 +84,7 @@ class EmptyEventOrder:
 
     def _learn(self, match):
         answer = _answer(match)
-        if answer is None or match.scheduled_at > self.settled_before:
+        if answer is None or match.scheduled_at > self.settled_before or (answer is False and _too_early(match)):
             return
         for key, _limit in _groups(match):
             (self.hits if answer else self.misses)[key] += 1

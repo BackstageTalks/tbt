@@ -163,3 +163,16 @@ def test_unchanged_old_empty_marker_is_not_a_new_miss(match_factory):
     order = EmptyEventOrder(rows, rows, NOW, stop_empty_day=True)
     assert len(list(order)) == PROBE
     assert not order.empty_prefix_stop and not order.skipped_same_day
+
+
+def test_an_empty_answer_right_after_the_match_does_not_close_its_day(match_factory):
+    def stored(after):
+        rows = [_match(match_factory, f"s{n}", answer=False) for n in range(3)]
+        for row in rows:
+            row.provider_payload["_tbt_statistics"]["fetched_at"] = (row.scheduled_at + after).isoformat()
+        return rows
+    fresh = [_match(match_factory, "x"), _match(match_factory, "y", event="8")]
+    answers = {"x": True, "y": True}
+    assert _ask(EmptyEventOrder(fresh, stored(timedelta(hours=3)), NOW), answers) == ["x", "y"]
+    fresh = [_match(match_factory, "x"), _match(match_factory, "y", event="8")]
+    assert _ask(EmptyEventOrder(fresh, stored(timedelta(days=8)), NOW), answers) == ["y", "x"]
