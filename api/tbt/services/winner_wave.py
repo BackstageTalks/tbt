@@ -69,9 +69,10 @@ class Pair:
     provider_event: str = ""
     price_at: datetime | None = None
     source_id: str = ""
+    consensus: bool = False  # stored classical median of several named books
 
     def usable(self, *, event, players, start, now):
-        if (self.provider not in SOURCES or not self.book or self.book.casefold() == "median"
+        if (self.provider not in SOURCES or not self.book or (self.book.casefold() == "median" and not self.consensus)
                 or not event or self.event != event or len(self.players) != 2
                 or len(set(players)) != 2 or not all(players) or set(self.players) != set(players)
                 or len(self.prices) != 2
@@ -97,7 +98,12 @@ class Pair:
 
 
 def observed_pair(row):
-    """Never infer a book from the provider or decompose a historical median."""
+    """The price already attached to the card: one named book, or a verified median.
+
+    A classical median of at least two named books is the price BlinQ issues
+    today, so it is kept whole. It is never decomposed into single books, and a
+    book is never inferred from the provider.
+    """
     b, m = row.get("betting") or {}, row.get("match_winner_market") or {}
     provider = b.get("provider_id")
     winner, players = str(row.get("winner_id") or ""), identity(row)
@@ -106,8 +112,21 @@ def observed_pair(row):
             or str(b.get("selection_id") or "") != winner or m.get("provider_id") != provider
             or not stamp or aware_time(m.get("captured_at")) != stamp):
         return None
-    if any(d.get("odds_price_basis") == "classical_median" or d.get("odds_bookmaker_count") not in (None, 1)
-           or len(d.get("odds_bookmakers") or []) > 1 for d in (b, m)):
+    consensus = b.get("odds_price_basis") == "classical_median"
+    if consensus:
+        # Stored snapshots keep the provenance on the card only, so the market
+        # may omit a field but must never contradict it.
+        books, middle = b.get("odds_bookmakers"), b.get("odds_market_median") or {}
+        if (not isinstance(books, list) or not all(books) or len(set(books)) != len(books) or len(books) < 2
+                or b.get("odds_bookmaker_count") != len(books)
+                or any(m.get(k) is not None and m[k] != b.get(k)
+                       for k in ("odds_bookmakers", "odds_bookmaker_count"))
+                or any(number(middle.get(side)) is None
+                       or abs(number(middle[side]) - (number(m.get(side + "_odds")) or 0)) > 1e-3
+                       for side in SLOTS)):
+            return None
+    elif any(d.get("odds_price_basis") == "classical_median" or d.get("odds_bookmaker_count") not in (None, 1)
+             or len(d.get("odds_bookmakers") or []) > 1 for d in (b, m)):
         return None
     if any(m.get(k) is not None and str(m[k]) != str(b.get(k)) for k in (
             "odds_source", "odds_source_id", "odds_provider_event_id", "odds_bookmaker",
@@ -119,7 +138,9 @@ def observed_pair(row):
     book = str(b.get("odds_bookmaker") or "").strip()
     if not book and provider == 1 and source_id:
         book = f"primary:{source_id}"
-    if not book or any(d.get("odds_bookmakers") and list(d["odds_bookmakers"]) != [book] for d in (b, m)):
+    if consensus:
+        book = "median"
+    elif not book or any(d.get("odds_bookmakers") and list(d["odds_bookmakers"]) != [book] for d in (b, m)):
         return None
     prices = tuple(number(m.get(side + "_odds")) for side in SLOTS)
     if None in prices or number(b.get("odds")) != prices[players.index(winner)]:
@@ -131,7 +152,7 @@ def observed_pair(row):
                 and (latest is None or latest > stamp or (first and latest < first)))):
         return None
     return Pair(str(row.get("event_id") or ""), players, prices, book, provider, stamp, start_time(row),
-                str(b.get("odds_provider_event_id") or ""), first, source_id)
+                str(b.get("odds_provider_event_id") or ""), first, source_id, consensus)
 
 
 def choose(pairs, *, event, players, winner, start, now):

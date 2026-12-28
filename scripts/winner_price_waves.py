@@ -120,6 +120,12 @@ def prepare(predictions, offer, propline, *, now, day):
         args = context(row, now)
         pairs = all_pairs(row, propline, pulse, now)
         api = choose((p for p in pairs if p.provider != 5), **args)
+        # A median of several books is steadier than the best single price, which
+        # would always flatter the selected side. Keep it when the card has one.
+        issued = observed_pair(row)
+        if issued and issued.consensus and issued.usable(event=event, players=args["players"],
+                                                         start=args["start"], now=now):
+            api = issued
         first = api or choose(pairs, **args)
         if first is None:
             continue

@@ -167,7 +167,7 @@ def test_direct_book_propline_ledger_and_dynamic_refresh_are_disjoint(monkeypatc
     assert len(actual["winner_pairs"]) == 2 and actual["provenance"] == off["provenance"]
     median = price_row(row, replace(BASE, provider=2, book="median", prices=(1.67, 2.225)), DAY)
     median["betting"].update(actual["provenance"])
-    assert observed_pair(median) is None
+    assert observed_pair(median) is None  # these prices are not the stored median
     quotes, _ = prepare([median], [], {"e": actual["winner_pairs"]}, now=NOW, day=DAY)
     assert quotes["e"]["betting"]["odds"] == 1.72
     annotated = annotate_market_publication_candidates([median], winner_quotes=quotes, public_offer_day=DAY)
@@ -231,6 +231,44 @@ def test_fresh_pulse_can_reach_top_from_unpriced_or_incomplete_api(have_api):
 def test_ambiguous_provenance_never_enters_a_blend(field, value):
     row = price_row(fixture(), BASE, DAY)
     row["match_winner_market"][field] = value
+    assert observed_pair(row) is None
+
+
+def consensus_row():
+    row = price_row(fixture(), replace(BASE, provider=2, prices=(1.67, 2.225)), DAY)
+    books = {"odds_price_basis": "classical_median", "odds_bookmaker": None,
+             "odds_bookmakers": ["one", "two"], "odds_bookmaker_count": 2,
+             "odds_market_median": {"player1": 1.67, "player2": 2.225}}
+    row["betting"].update(books)
+    for key in ("odds_price_basis", "odds_bookmaker", "odds_bookmakers", "odds_bookmaker_count"):
+        row["match_winner_market"].pop(key, None)  # the stored two-way market omits them
+    return row
+
+
+def test_verified_median_is_issued_whole_and_beats_the_best_single_price():
+    row = consensus_row()
+    pair = observed_pair(row)
+    assert pair.consensus and pair.prices == (1.67, 2.225)
+    single = {"players": ["x", "y"], "prices": [1.72, 2.11], "book": "two", "provider_event": "s",
+              "scheduled_at": START.isoformat(), "captured_at": BASE.captured.isoformat(),
+              "price_at": BASE.captured.isoformat()}
+    quotes, _ = prepare([row], [], {"e": [single]}, now=NOW, day=DAY)
+    assert quotes["e"]["betting"] == row["betting"]
+    fair = (1/1.67) / (1/1.67 + 1/2.225)
+    assert quotes["e"]["issued_probability"] == pytest.approx(blend(.72, fair))
+
+
+@pytest.mark.parametrize("place,field,value", [
+    ("betting", "odds_bookmakers", ["one"]), ("betting", "odds_bookmakers", ["one", "one"]),
+    ("betting", "odds_bookmakers", None), ("betting", "odds_bookmaker_count", 3),
+    ("betting", "odds_market_median", None),
+    ("betting", "odds_market_median", {"player1": 1.8, "player2": 2.225}),
+    ("match_winner_market", "odds_bookmaker_count", 1),
+    ("match_winner_market", "odds_bookmakers", ["one", "three"]),
+])
+def test_unverifiable_median_is_refused(place, field, value):
+    row = consensus_row()
+    row[place][field] = value
     assert observed_pair(row) is None
 
 
