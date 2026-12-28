@@ -8,3 +8,7 @@ Owner request: the hourly CDB fill ends after about six minutes with thousands o
 - No block starts within 30 minutes before a tennis refresh (8:15, 10:15, 12:15, 15:15, 18:15 Bratislava), because the refresh waits at most 20 minutes for the CDB lock.
 
 The new rows go through the existing importer and its readback, nothing existing is replaced. No workflow, cron, budget or key change. Rollback: revert.
+
+**Tests:** `pytest tests/test_cdb_fill*.py tests/test_empty_event_order.py` and the users of `api_hourly_evening`: 133 passed. They run the real handover block of the downloader with a mocked provider at 11:10 and 14:10 (a block starts), 12:10 and 18:10 (refresh, no block), in summer time, and after the cutoff. `pytest tests`: 9,499 passed, 1 skipped. No live daytime block was run.
+
+**Risk:** a block holds the CDB lock for about 15 minutes more in hours that used to end early. If it lasted over 45 minutes, a refresh could wait too long for the lock and fail. The refresh clearance and the cap of 600 calls bound this, the first daytime runs should be checked for their duration.
