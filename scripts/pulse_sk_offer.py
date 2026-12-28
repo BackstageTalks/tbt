@@ -732,18 +732,27 @@ def quota_sample(result, now):
 
 def main():
     from tennis_state import State
-    if not os.environ.get(KEY, "").strip():
+    import pulse_free_keys as free
+    if not free.enabled() and not os.environ.get(KEY, "").strip():
         raise SystemExit(f"Secret {KEY} is not configured")
     now = datetime.now(timezone.utc)
-    result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc))
-    if result["calls"] and os.getenv("RUNNER_TEMP"):
-        from tbt.providers.quota_sample import _stage
-        _stage("pulse", quota_sample(result, now))
+    if free.enabled():
+        result = free.collect(State("pulse-sk"), now, fetch, pause=time.sleep,
+                              clock=lambda: datetime.now(timezone.utc))
+        if os.getenv("RUNNER_TEMP"):
+            from tbt.providers.quota_sample import _stage
+            for pool, sample in free.quota_samples(result, now).items():
+                _stage(pool, sample)
+    else:
+        result = collect(State("pulse-sk"), now, clock=lambda: datetime.now(timezone.utc))
+        if result["calls"] and os.getenv("RUNNER_TEMP"):
+            from tbt.providers.quota_sample import _stage
+            _stage("pulse", quota_sample(result, now))
     print(json.dumps(result, ensure_ascii=False, indent=1))  # counts only
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write("### Slovenské kurzy a hranice\n```json\n" + json.dumps(result, ensure_ascii=False, indent=1) + "\n```\n")
-    if result["status"] == "unavailable":
+    if result["status"] == "unavailable" and not free.enabled():
         raise SystemExit("No Slovak bookmaker could be read")
 
 

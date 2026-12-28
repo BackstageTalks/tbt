@@ -228,6 +228,12 @@ def collect(state, now, books, feed, pages, other=0, get=None, pause=time.sleep,
 
 def main():
     from tennis_state import State
+    from pulse_free_keys import enabled
+    if enabled():
+        # The legacy bulk archive has a separate paid-plan budget. In free mode it
+        # must not draw from the common fallback key or retry refusals every hour.
+        print(json.dumps({"status": "free_key_archive_paused", "calls": 0}))
+        return
     args = argparse.ArgumentParser()
     args.add_argument("--books", default="")
     args.add_argument("--sport", choices=SPORTS, default="tennis")

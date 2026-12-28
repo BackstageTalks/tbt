@@ -36,6 +36,7 @@ jobs:
           FEED: ${{ inputs.feed }}
           BOOKS: ${{ inputs.books }}
           PAGES: ${{ inputs.pages }}
+          BLINQ_PULSE_FREE_KEYS: ${{ vars.BLINQ_PULSE_FREE_KEYS }}
           PULSE_PRO: ${{ secrets.PULSE_PRO }}
           PULSE_MONTH_PLAN: ${{ vars.PULSE_MONTH_PLAN }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
