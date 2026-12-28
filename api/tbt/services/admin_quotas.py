@@ -18,7 +18,7 @@ POOLS = {
     "pulse": "PulseScore · slovenské kurzy",
     **PULSE_FREE_POOLS,
     "matchstat": "Matchstat · Tennis API ATP/WTA/ITF",
-    **{"matchstat" + k: "Matchstat " + k for k in ("B", "BT", "D", "K", "L", "M")},
+    **{"matchstat" + k: "Matchstat " + k for k in ("B", "BT", "D", "K", "L", "M", "HBTBT", "TTTBT")},
     "ash": "API.SH · Tennis Abstract",
     **{"ash" + k: "API.SH " + k for k in ("B", "BT", "D", "K", "L", "M")},
 }
