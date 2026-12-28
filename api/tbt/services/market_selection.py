@@ -1437,12 +1437,15 @@ def select_market_sections(
     doubles_picks: list[dict[str, Any]] | None = None,
     public_offer_day: str | None = None,
     winner_quotes: dict | None = None,
+    top_late_context: dict | None = None,
 ) -> dict[str, Any]:
     """Publish existing TOP/ACCA/VALUE with unchanged markets and price contracts.
 
     TOP ranks the entire safe priced Match Winner slate, aiming for three
     quality-qualified picks. VALUE remains higher priority; ACES is untouched.
     """
+    from . import top_blend
+    blend_top = top_blend.enabled() and winner_quotes is not None
     slate = [
         row for row in predictions
         if isinstance(row, dict)
@@ -1553,7 +1556,11 @@ def select_market_sections(
             min_depth=max(TOP_MIN_DATA_DEPTH, float(top_min_data_depth)),
             min_surface=max(TOP_MIN_SURFACE_MATCHES, int(top_min_surface_matches)),
             min_odds=max(TOP_FALLBACK_MIN_ODDS, float(top_min_odds or 1.50)),
+            require_model_floor=not blend_top,
         )
+        if blend_top and (winner_quotes is None or _number(card.get("issued_probability")) is None
+                          or not 0 < float(card["issued_probability"]) < 1):
+            reasons.append("no_verified_market_pair")
         if top_market_side_violation(card):
             # Optional, owner-gated TOP-only veto; VALUE and PRIME unchanged.
             # This rule may reduce the day's TOP count. It never adds picks.
@@ -1590,11 +1597,15 @@ def select_market_sections(
     prime_qualified, prime_fallback_added = _fill_to_minimum(
         prime_core, prime_fallback, minimum_count=PRIME_MIN_COUNT, rank_key=rank
     )
-    top_qualified, top_fallback_added, top_fallback_applied = _rank_full_slate_top(
-        top_core, top_fallback, target=top_limit, minimum=_top_min,
-    )
+    if blend_top:
+        top_qualified = top_blend.ranked(top_core, limit=top_limit, late=top_late_context)
+        top_fallback_added, top_fallback_applied = 0, {"step": 0, "rank": top_blend.POLICY, "min_probability": 0, "min_odds": TOP_FALLBACK_MIN_ODDS}
+    else:
+        top_qualified, top_fallback_added, top_fallback_applied = _rank_full_slate_top(
+            top_core, top_fallback, target=top_limit, minimum=_top_min,
+        )
     # Legacy shadow only: 1.40-1.49 TOP only when the >=1.50 slate is below minimum.
-    if len(top_qualified) < _top_min and top_low_odds_pool:
+    if not blend_top and len(top_qualified) < _top_min and top_low_odds_pool:
         used = {_selection_identity(card) for card in top_qualified}
         for card in sorted(top_low_odds_pool, key=rank, reverse=True):
             if len(top_qualified) >= _top_min:
@@ -1605,16 +1616,17 @@ def select_market_sections(
             card["selection_tier"] = "low_odds_fill"
             top_qualified.append(card)
             used.add(ident)
-    top_qualified = emergency_fill(
-        top_qualified,
-        [card for card in top_emergency_pool if _selection_identity(card) not in value_ids],
-        minimum=_top_min, identity=_selection_identity, rank_key=rank,
-    )
+    if not blend_top:
+        top_qualified = emergency_fill(
+            top_qualified,
+            [card for card in top_emergency_pool if _selection_identity(card) not in value_ids],
+            minimum=_top_min, identity=_selection_identity, rank_key=rank,
+        )
 
     selected, duplicate_removed, limited_out = _exclusive_section_assignment(
         {"value": value_qualified, "prime": prime_qualified, "top_daily": top_qualified},
         priority=section_priority,
-        limits={"value": value_limit, "prime": prime_limit, "top_daily": top_limit},
+        limits={"value": value_limit, "prime": prime_limit, "top_daily": None if blend_top else top_limit},
     )
     value = selected.get("value", [])
     prime = _prime_display_rank(selected.get("prime", []))
@@ -1625,7 +1637,7 @@ def select_market_sections(
         raise ValueError("Market section exclusivity invariant failed")
     if any((_number(card.get("probability")) or 0.0) + 1e-12 < PRIME_TOP_FALLBACK_PROBABILITY for card in prime):
         raise ValueError("ACCA fallback probability floor invariant failed")
-    if any((_number(card.get("probability")) or 0.0) + 1e-12 < top_core_floor
+    if not blend_top and any((_number(card.get("probability")) or 0.0) + 1e-12 < top_core_floor
            and card.get("selection_tier") != EMERGENCY_TIER for card in top):
         raise ValueError("Top fallback probability floor invariant failed")
     if any((_number(card.get("probability")) or 0.0) + 1e-12 < PUBLICATION_MIN_PROBABILITY for card in value):
@@ -1650,7 +1662,7 @@ def select_market_sections(
         "doubles_picks": deepcopy(doubles_picks or []),
         "market_selection": {
             "schema": 16,
-            "selection_policy": "sports_tiered_top5_60_v26",
+            "selection_policy": top_blend.POLICY if blend_top else "sports_tiered_top5_60_v26",
             "selection_counts": {
                 "priced_match_winner_rows": len(cards),
                 "extreme_price_inversion_quarantined": extreme_inversion_quarantined,
@@ -1755,8 +1767,14 @@ def select_market_sections(
                 "limit": top_limit,
                 "sort": "competition_tier_then_probability_desc_then_event_id",
                 "ranked_full_slate": True,
-                "policy": "sports_tiered_top5_60_v26",
-                "competition_priority": [["ATP", "WTA"], ["Challenger", "WTA 125", "BJK Cup", "Davis Cup"]],
+                "policy": top_blend.POLICY if blend_top else "sports_tiered_top5_60_v26",
+                **({"core_min_probability": 0, "fallback_min_probability": 0,
+                    "probability_tiers": [], "competition_tiers": [],
+                    "objective": "blend_probability_desc_then_event_id",
+                    "sort": "blend_probability_desc_then_event_id",
+                    "probability_basis": "frozen_winner_blend",
+                    "added_limit": top_blend.ADDED_TOP_LIMIT} if blend_top else {}),
+                "competition_priority": [] if blend_top else [["ATP", "WTA"], ["Challenger", "WTA 125", "BJK Cup", "Davis Cup"]],
                 "quality_fallback": False,
                 "daily_preferred_count": TOP_TARGET_COUNT,
                 "backup_min_data_depth": TOP_BACKUP_MIN_DATA_DEPTH,
@@ -1931,6 +1949,8 @@ def annotate_market_publication_candidates(
     sections = select_market_sections(predictions, **selection_kwargs)
     membership: dict[str, str] = {}
     winner_quotes = selection_kwargs.get("winner_quotes")
+    top_added = {_selection_identity(card): card["added"] for card in sections["top_daily_picks"]
+                 if type(card.get("added")) is bool}
     for section_name, key in (
         ("prime", "prime_picks"),
         ("top_daily", "top_daily_picks"),
@@ -1989,6 +2009,9 @@ def annotate_market_publication_candidates(
                 if section_name in ("prime", "top_daily"):
                     betting = quote["betting"]
                     issued["issued_probability"] = quote["issued_probability"]
+                    ident = _selection_identity({**row, **quote})
+                    if section_name == "top_daily" and ident in top_added:
+                        issued["added"] = top_added[ident]
         if betting.get("market") == "match_winner" and section_name:
             event_id = str(row.get("event_id") or "").strip()
             selection_id = str(betting.get("selection_id") or "").strip()
@@ -2183,6 +2206,7 @@ def attach_market_sections_to_feed(
     doubles_report: dict[str, Any] | None = None,
     public_offer_day: str | None = None,
     winner_quotes: dict | None = None,
+    top_late_context: dict | None = None,
 ) -> dict[str, Any]:
     """Attach live market presentation without changing prediction commitments."""
     result = deepcopy(feed)
@@ -2204,7 +2228,7 @@ def attach_market_sections_to_feed(
 
     sections = select_market_sections(
         enriched_predictions, ace_picks=ace_picks, sg_picks=sg_picks, doubles_picks=doubles_picks,
-        public_offer_day=public_offer_day, winner_quotes=winner_quotes,
+        public_offer_day=public_offer_day, winner_quotes=winner_quotes, top_late_context=top_late_context,
     )
     result.update(sections)
     result["market_selection"] = {

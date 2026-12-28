@@ -313,7 +313,8 @@ def _winner_issue(row):
     contract = row.get("betting") or row
     return (("winner_wave_v1", row["issued_probability"], contract.get("provider_id"),
              contract.get("captured_at"), contract.get("odds_bookmaker"), contract.get("odds_source_id"),
-             contract.get("fair_implied_probability")),)
+             contract.get("fair_implied_probability"),
+             *([row["added"]] if type(row.get("added")) is bool else [])),)
 
 
 def _market_commitment_from_feed_row(row, section):
@@ -694,6 +695,12 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
             row["market_publications"] = [public_market_publication(snapshot)]
             if section in {"prime", "top_daily"}:
                 row.pop("issued_probability", None)
+                row.pop("added", None)
+                row.pop("added_at", None)
+                if type(snapshot.get("added")) is bool:
+                    row["added"] = snapshot["added"]
+                    if snapshot.get("added") and snapshot.get("issued_at"):
+                        row["added_at"] = snapshot["issued_at"]
                 if "issued_probability" in snapshot:
                     row["issued_probability"] = row["blend_probability"] = snapshot["issued_probability"]
             betting = row.get("betting")
@@ -1432,6 +1439,7 @@ def carry_forward_betting_day_market_rows(
                     # counting picks already issued earlier in the same day.
                     continue
             if (key == "top_daily_picks" and not already_published
+                    and type(row.get("added")) is not bool
                     and len(core_ids) >= core_minimum
                     and (_top_display_probability(row) or 0) + 1e-12 < core_floor):
                 # A never-issued weak pick can be skipped. A previously issued
@@ -1439,6 +1447,14 @@ def carry_forward_betting_day_market_rows(
                 skipped_top_fallback += 1
                 continue
 
+            if key == "top_daily_picks" and not already_published and row.get("added") is True:
+                from .top_blend import ADDED_TOP_LIMIT
+                if not intraday_enabled or sum(x.get("added") is True for x in kept) >= ADDED_TOP_LIMIT:
+                    continue
+                if not _market_row_before_cutoff(row, now, intraday_cutoff):
+                    skipped_cutoff += 1
+                    continue
+                intraday_row = True
             added = deepcopy(row)
             if intraday_row:
                 added["publication_source"] = "intraday"
