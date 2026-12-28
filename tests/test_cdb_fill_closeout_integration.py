@@ -74,7 +74,8 @@ def test_actual_handover_block(monkeypatch):
     for outcome in ['gain','conflict','malformed']:
      g=run([row(0,event='fresh',outcome=outcome)]+[row(i) for i in range(25)]);eq(g['report']['closeout_calendar_fallback'],0,outcome)
     g=run([row(i) for i in range(25)],confirmed=False);eq(g['report']['closeout_calendar_fallback'],0,'morning')
-    g=run([row(i) for i in range(25)],utc='2026-12-25T20:29:00+00:00');eq(g['report']['closeout_calendar_fallback'],0,'early')
+    g=run([row(i) for i in range(25)],utc='2026-12-25T11:10:00+00:00');eq(g['report']['closeout_calendar_fallback'],0,'tennis refresh')
+    g=run([row(i) for i in range(25)],utc='2026-12-25T13:10:00+00:00');eq(g['report']['closeout_calendar_fallback'],1,'afternoon')
     g=run([row(i) for i in range(25)],remaining=5,utc='2026-12-25T21:01:00+00:00');eq(g['provider'].request_limit,6,'remaining bound')
     g=run([row(i) for i in range(25)],remaining=5);eq(g['report']['closeout_calendar_fallback'],0,'daytime reserve')
     g=run([row(0,event='fresh',outcome='itfcap')]);eq(g['report']['closeout_calendar_fallback'],0,'ITF cap');eq(g['report']['eligible_queue_empty'],0,'ITF cap not exhausted')

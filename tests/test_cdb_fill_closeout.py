@@ -3,7 +3,7 @@ from datetime import datetime
 from types import SimpleNamespace
 import pytest
 from tbt.providers.quota_clock import daytime_history_cutoff
-from scripts.api_hourly_evening import closeout_budget_remaining, late_day_calendar_limit
+from scripts.api_hourly_evening import closeout_budget_remaining, day_calendar_limit
 from scripts.empty_event_order import EmptyEventOrder
 
 
@@ -17,14 +17,16 @@ def decide(utc='2026-12-25T20:30:00', **kw):
                 queue_exhausted=True, itf_denied=False, unsafe_attempt=False,
                 useful_gain=False, has_block=True, paid=20, allocation=3000, remaining=4000)
     opts.update(kw)
-    return late_day_calendar_limit(d, **opts)
+    return day_calendar_limit(d, **opts)
 
 
 @pytest.mark.parametrize('utc, expected', [
-    ('2026-12-25T20:30:00', 620), ('2026-12-25T20:29:59', None),
-    ('2026-12-25T22:06:59', 620), ('2026-12-25T22:07:00', None),
-    ('2026-12-26T02:05:00', None), ('2026-07-25T19:30:00', 620),
-    ('2026-07-25T19:29:00', None),
+    ('2026-12-25T10:10:00', 620), ('2026-12-25T13:10:00', 620),    # 11:10 and 14:10 Bratislava
+    ('2026-12-25T11:10:00', None), ('2026-12-25T10:45:00', 620),   # tennis refresh at 12:15
+    ('2026-12-25T10:45:01', None), ('2026-12-25T17:10:00', None),  # and at 18:15
+    ('2026-07-25T10:10:00', None), ('2026-07-25T09:10:00', 620),   # the same local times in summer
+    ('2026-12-25T20:30:00', 620), ('2026-12-25T22:06:59', 620),
+    ('2026-12-25T22:07:00', None), ('2026-12-26T02:05:00', None),
 ])
 def test_exact_window(utc, expected):
     assert decide(utc) == expected
