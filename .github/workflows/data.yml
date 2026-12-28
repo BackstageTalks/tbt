@@ -214,6 +214,8 @@ jobs:
       TBT_RANK_SOURCE: ${{ vars.TBT_MARKET_ANCHORED_OWNER_APPROVED == 'true' && vars.TBT_RANK_SOURCE == 'market_anchored' && 'market_anchored' || 'model' }}
       # Frozen model+market blend for Match Winner. Both owner variables required; merge is harmless.
       TBT_MARKET_BLEND: ${{ vars.TBT_MARKET_BLEND_OWNER_APPROVED == 'true' && vars.TBT_MARKET_BLEND == 'true' && 'true' || 'false' }}
+      # Read-only opt-in for the winner display. No new collector or schedule.
+      TBT_BLEND_TWO_WAVE: ${{ vars.TBT_BLEND_TWO_WAVE == 'true' && 'true' || 'false' }}
       # Separate product-policy approval; emergency TOP fill is NEVER implicit.
       TBT_TOP_EMERGENCY_FILL: ${{ vars.TBT_TOP_EMERGENCY_FILL_OWNER_APPROVED == 'true' && vars.TBT_TOP_EMERGENCY_FILL == 'true' && 'true' || 'false' }}
       # Separate owner approval; a market disagreement may LOWER TOP coverage.

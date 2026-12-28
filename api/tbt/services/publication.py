@@ -306,6 +306,16 @@ def _section_feed_rows(feed, section, key):
     return rows
 
 
+def _winner_issue(row):
+    """Bind the issued blend and quote, never a later presentation overlay."""
+    if "issued_probability" not in row:
+        return ()
+    contract = row.get("betting") or row
+    return (("winner_wave_v1", row["issued_probability"], contract.get("provider_id"),
+             contract.get("captured_at"), contract.get("odds_bookmaker"), contract.get("odds_source_id"),
+             contract.get("fair_implied_probability")),)
+
+
 def _market_commitment_from_feed_row(row, section):
     if not isinstance(row, dict):
         raise ValueError("Invalid market publication feed row")
@@ -332,7 +342,7 @@ def _market_commitment_from_feed_row(row, section):
         row.get("projection_metric"),
         row.get("projection_confidence"),
         row.get("projection_label"),
-    ) + exact_ace_contract(row)
+    ) + exact_ace_contract(row) + _winner_issue(row)
 
 
 def _market_commitment_from_publication(event_id, publication):
@@ -354,13 +364,14 @@ def _market_commitment_from_publication(event_id, publication):
         publication.get("projection_metric"),
         publication.get("projection_confidence"),
         publication.get("projection_label"),
-    ) + exact_ace_contract(publication)
+    ) + exact_ace_contract(publication) + _winner_issue(publication)
 
 
 def _prepared_market_commitment_hash(commitment):
     # Preserve pre-existing pre-deployment hashes. The added ACES identity is
     # matched exactly by the ledger lookup and frozen independently below.
-    return _evidence_hash(commitment[:15])
+    winner = isinstance(commitment[-1], tuple) and commitment[-1][:1] == ("winner_wave_v1",)
+    return _evidence_hash(commitment if winner else commitment[:15])
 
 
 def _value_issuance_evidence_ready(feed_row: dict) -> tuple[bool, str]:
@@ -681,6 +692,10 @@ def restore_published_market_snapshots(feed, ledger, *, quarantine_report=None):
             # match_status.runtime_settled_results consumes this exact record
             # to build same-day Results rows from the external status snapshot.
             row["market_publications"] = [public_market_publication(snapshot)]
+            if section in {"prime", "top_daily"}:
+                row.pop("issued_probability", None)
+                if "issued_probability" in snapshot:
+                    row["issued_probability"] = row["blend_probability"] = snapshot["issued_probability"]
             betting = row.get("betting")
             if isinstance(betting, dict):
                 for field in ("odds", "model_probability", "edge", "expected_value", "fair_implied_probability", "captured_at", "provider_id", "selection"):
@@ -1331,7 +1346,9 @@ def carry_forward_betting_day_market_rows(
             )
             if not ident or ident in seen:
                 continue
-            kept.append(deepcopy(row))
+            carried_row = deepcopy(row)
+            carried_row.pop("winner_wave", None)  # refreshed separately after publication integrity
+            kept.append(carried_row)
             seen.add(ident)
             carried += 1
 
@@ -1490,6 +1507,8 @@ def build_daily_offer_snapshot(
                 start_hour=start_hour,
             ) == day
         ]
+        for card in kept:
+            card.pop("winner_wave", None)  # never freeze a display-only refresh into issuance
         snapshot[key] = kept
         totals[key] = len(kept)
     snapshot["totals"] = totals

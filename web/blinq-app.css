@@ -12462,3 +12462,7 @@ body#blinqPremium .account-notify .account-push-actions span:empty{display:none}
   .blinq-update button { padding:0 13px; font-size:13px; }
 }
 .blinq-update button:focus-visible { outline:2px solid white; outline-offset:2px; }
+.winner-wave-note { display:block; font-size:.75rem; white-space:normal; overflow-wrap:anywhere; }
+.winner-wave-detail { display:grid; gap:.3rem; padding:.75rem 1rem; border:1px solid rgba(139,202,170,.2); border-radius:14px; }
+.winner-wave-detail p { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.35rem 1rem; margin:0; }
+.winner-wave-detail strong { font-variant-numeric:tabular-nums; }

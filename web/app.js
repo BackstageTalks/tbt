@@ -1563,9 +1563,9 @@
     const inferredWinner=p1Known&&p2Known?(p1>=p2?player1?.id:player2?.id):'';
     const winnerId=String(row?.winner_id || inferredWinner || '');
     const winner=winnerId===String(player1?.id)?player1:winnerId===String(player2?.id)?player2:null;
-    const probability=p1Known&&p2Known?Math.max(p1,p2):p1Known?p1:p2Known?p2:null;
+    const probability=row?.winner_wave?marketProbability(row):p1Known&&p2Known?Math.max(p1,p2):p1Known?p1:p2Known?p2:null;
     const betting=row?.betting&&typeof row.betting==='object'?row.betting:{};
-    return {id:row?.event_id||row?.id,date:row?.scheduled_at,tour:String(row?.tour||'').toUpperCase(),tournament:row?.tournament||'Tournament',surface:row?.surface||'unknown',round:row?.round||'',p1:player1?.name||'Player 1',p2:player2?.name||'Player 2',p1Id:player1?.id,p2Id:player2?.id,p1Prob:p1,p2Prob:p2,p1Rank:player1?.rank??null,p2Rank:player2?.rank??null,p1PrevRank:player1?.previous_rank??null,p2PrevRank:player2?.previous_rank??null,p1BestRank:player1?.best_rank??null,p2BestRank:player2?.best_rank??null,p1RankingPoints:player1?.ranking_points??null,p2RankingPoints:player2?.ranking_points??null,p1Country:player1?.country_code||'',p2Country:player2?.country_code||'',p1Photo:playerPhotoSource(row,player1,'player1'),p2Photo:playerPhotoSource(row,player2,'player2'),pick:winner?.name||'—',pickId:winnerId,probability,confidence:Number.isFinite(probability)?confidenceBand(probability):'unknown',signals:Array.isArray(row?.signals)?row.signals:[],quality:row?.quality&&typeof row.quality==='object'?row.quality:{},dataDepth:Number(row?.data_depth),odds:firstFinite(betting.odds,row?.odds),edge:firstFinite(betting.edge,row?.edge),expectedValue:firstFinite(betting.expected_value,row?.expected_value),bettingDay:betting.betting_day||'',model:row?.model_version||state.feed?.model?.version||'',raw:row};
+    return {id:row?.event_id||row?.id,date:row?.scheduled_at,tour:String(row?.tour||'').toUpperCase(),tournament:row?.tournament||'Tournament',surface:row?.surface||'unknown',round:row?.round||'',p1:player1?.name||'Player 1',p2:player2?.name||'Player 2',p1Id:player1?.id,p2Id:player2?.id,p1Prob:p1,p2Prob:p2,p1Rank:player1?.rank??null,p2Rank:player2?.rank??null,p1PrevRank:player1?.previous_rank??null,p2PrevRank:player2?.previous_rank??null,p1BestRank:player1?.best_rank??null,p2BestRank:player2?.best_rank??null,p1RankingPoints:player1?.ranking_points??null,p2RankingPoints:player2?.ranking_points??null,p1Country:player1?.country_code||'',p2Country:player2?.country_code||'',p1Photo:playerPhotoSource(row,player1,'player1'),p2Photo:playerPhotoSource(row,player2,'player2'),pick:winner?.name||'—',pickId:winnerId,probability,confidence:Number.isFinite(probability)?confidenceBand(probability):'unknown',signals:Array.isArray(row?.signals)?row.signals:[],quality:row?.quality&&typeof row.quality==='object'?row.quality:{},dataDepth:Number(row?.data_depth),odds:row?.winner_wave?winnerDisplayOdds(row):firstFinite(betting.odds,row?.odds),edge:firstFinite(betting.edge,row?.edge),expectedValue:firstFinite(betting.expected_value,row?.expected_value),bettingDay:betting.betting_day||'',model:row?.model_version||state.feed?.model?.version||'',raw:row};
   }
 
   function populateSelect(id,values,label){ const select=$(id),selected=select.value; select.innerHTML=`<option value="">${label}</option>`; [...values].filter(Boolean).sort().forEach(value=>{const opt=document.createElement('option');opt.value=value;opt.textContent=String(value).replaceAll('_',' ');select.appendChild(opt)}); if([...select.options].some(o=>o.value===selected)) select.value=selected; }
@@ -1639,8 +1639,9 @@
       const value=confidence==null?NaN:Number(confidence);
       return Number.isFinite(value)&&value>=0&&value<=1?value:null;
     }
-    // TOP only: show the same model + market number that already orders TOP.
-    // LOCKS, VALUE and the settled ledger keep the model's own percentage.
+    // The chosen player stays fixed even below 50%. Results read only the publication.
+    const current=row?.winner_wave?.probability;
+    if(Number.isFinite(current)&&current>0&&current<1)return current;
     const blended=row?.selection_tier==='sports_0.60'?Number(row?.blend_probability):NaN;
     if(blended>0&&blended<1)return blended;
     const raw=row?.blinq_probability??row?.probability??row?.win_probability??row?.model_probability??row?.confidence_probability;
@@ -2697,7 +2698,7 @@
   }
   function shortOddsDisplayRows(rows){
     const source=(Array.isArray(rows)?rows:[]).filter(offerSurfaceEligible);
-    const probability=row=>marketProbability(row)??-1;
+    const probability=row=>row?.winner_wave?.issued_probability??marketProbability(row)??-1;
     const odds=row=>{const value=Number(row?.odds??row?.betting?.odds);return Number.isFinite(value)?value:0;};
     // LOCKS has two jobs: surface attractive pre-match picks and keep the
     // full favourite pool available to Comeback Radar. Re-rank display only.
@@ -3149,7 +3150,7 @@
     return '<div class="insight-radar-head"><div><h3>'+escapeHtml(lcopy('Player radar','Radar hráčov','Radar hráčů'))+'</h3></div><div class="insight-radar-legend"><span><i class="legend-dot player-1"></i>'+escapeHtml(match.p1)+'</span><span><i class="legend-dot player-2"></i>'+escapeHtml(match.p2)+'</span></div></div><svg class="insight-radar-svg" viewBox="0 0 340 340" role="img" aria-label="Player comparison radar chart">'+grids.join('')+axes+'<polygon points="'+p2Polygon+'" class="insight-radar-area player-2"></polygon><polygon points="'+p1Polygon+'" class="insight-radar-area player-1"></polygon></svg>';
   }
   function insightSummaryCards(row,tab){
-    const match=normalize(row),stats1=playerInsightStats(row,1),stats2=playerInsightStats(row,2);const probability=marketProbability(row);const line=apiMarketLine(row),odds=Number(row?.odds??row?.betting?.odds),ev=Number(row?.expected_value??row?.betting?.expected_value);
+    const match=normalize(row),stats1=playerInsightStats(row,1),stats2=playerInsightStats(row,2);const probability=marketProbability(row);const line=apiMarketLine(row),odds=winnerDisplayOdds(row),ev=Number(row?.expected_value??row?.betting?.expected_value);
     const lineValue=tab==='ace'||tab==='double_faults'||tab==='games'?(Number.isFinite(line)?line.toFixed(1):'—'):(Number.isFinite(odds)?odds.toFixed(2):'—');
     const marketLabel=tab==='value'?lcopy('Close market','Trh','Trh'):tab==='ace'?lcopy('Aces line','Hranica es','Hranica es'):tab==='double_faults'?lcopy('Double faults line','Hranica dvojchýb','Hranice dvojchyb'):tab==='games'?lcopy('Games line','Hranica gemov','Hranice gemů'):lcopy('Odds','Kurz','Kurz');
     const winnerTab=['daily','top','prime','value'].includes(tab);
@@ -3619,14 +3620,40 @@
   // A pick issued after the morning offer (≈06:00 Bratislava) was added by a
   // later refresh. Earliest publication time of the row decides; no time, no badge.
   function addedAfterMorning(row){
+    if(row?.winner_wave)return row.added===true||row.winner_wave.wave===2;
     const times=(Array.isArray(row?.market_publications)?row.market_publications:[])
       .map(item=>Date.parse(String(item?.issued_at||''))).filter(Number.isFinite);
     if(!times.length)return false;
     const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bratislava',hour:'2-digit',hourCycle:'h23'}).format(new Date(Math.min(...times))));
     return Number.isFinite(hour)&&(hour>=7||hour<5);
   }
-  function addedBadgeText(){
+  function addedBadgeText(row=null){
+    if(row?.winner_wave){
+      const stamp=row.winner_wave.wave===2?row.winner_wave.captured_at:row.added_at;
+      return [lcopy('Added','Doplnené','Doplněno'),stamp?fmtTime(stamp):''].filter(Boolean).join(' ');
+    }
     return lcopy('ADDED','DOPLNENÉ','DOPLNĚNO');
+  }
+  function winnerDisplayOdds(row){
+    if(!row?.winner_wave)return Number(row?.odds??row?.betting?.odds);
+    const odds=row.winner_wave.odds;
+    return Number.isFinite(odds)&&odds>1?odds:NaN;
+  }
+  function winnerWaveNote(row){
+    if(!row?.winner_wave||row.runtime_match_started===true||!(Date.parse(row.scheduled_at)>Date.now()))return '';
+    if(!Number.isFinite(winnerDisplayOdds(row)))return lcopy('Odds not listed yet','Kurz zatiaľ nevypísaný','Kurz zatím nevypsaný');
+    return addedAfterMorning(row)?addedBadgeText(row):'';
+  }
+  function winnerWaveDetail(row){
+    const wave=row?.winner_wave;
+    if(!wave)return '';
+    const price=odds=>Number.isFinite(odds)&&odds>1?odds.toFixed(2):lcopy('No odds','Bez kurzu','Bez kurzu');
+    const line=(label,probability,odds)=>`<p><span>${escapeHtml(label)}</span><strong>${escapeHtml(pct(probability))} · ${escapeHtml(price(odds))}</strong></p>`;
+    const label=row.added===true?lcopy('At issue','Pri vydaní','Při vydání'):lcopy('Morning','Ráno','Ráno');
+    const note=winnerWaveNote(row);
+    const latest=wave.wave===2?line(label,wave.issued_probability,wave.issued_odds):'';
+    const current=line(note||lcopy('At issue','Pri vydaní','Při vydání'),wave.probability,wave.odds);
+    return `<section class="winner-wave-detail">${latest}${current}</section>`;
   }
   function dailyHubRow(row,tab,active=false,index=0){
     const sourceTab=tab==='see_all'?String(row?._hub_source||''):tab;
@@ -3645,14 +3672,14 @@
       :uncertain
       ?`<span class="hub-time-stack"><strong>${escapeHtml(fmtTime(scheduled))}</strong><small>${escapeHtml(fmtCompactDate(scheduled))}</small><em class="hub-offer-status">${escapeHtml(lcopy('TIME UNCONFIRMED','ČAS SA OVERUJE','ČAS SE OVĚŘUJE'))}</em></span>`
       :addedAfterMorning(row)
-      ?`<span class="hub-time-stack"><strong>${escapeHtml(fmtTime(scheduled))}</strong><small>${escapeHtml(fmtCompactDate(scheduled))}</small><em class="hub-offer-status is-added">${escapeHtml(addedBadgeText())}</em></span>`
+      ?`<span class="hub-time-stack"><strong>${escapeHtml(fmtTime(scheduled))}</strong><small>${escapeHtml(fmtCompactDate(scheduled))}</small><em class="hub-offer-status is-added">${escapeHtml(addedBadgeText(row))}</em></span>`
       :timeDateHtml(scheduled);
     // The mobile tournament metadata mirrors the provider-verified status.
     // The desktop time cell keeps its existing status; no clock-derived STARTED state.
     const mobileStatus=started
       ?`<span class="hub-mobile-started is-started">${escapeHtml(lcopy('STARTED','ZAČATÉ','ZAHÁJENO'))}</span>`
       :uncertain?`<span class="hub-mobile-started is-uncertain">${escapeHtml(lcopy('CHECKING TIME','OVERUJE SA','OVĚŘUJE SE'))}</span>`
-      :addedAfterMorning(row)?`<span class="hub-mobile-started is-added">${escapeHtml(addedBadgeText())}</span>`:'';
+      :addedAfterMorning(row)?`<span class="hub-mobile-started is-added">${escapeHtml(addedBadgeText(row))}</span>`:'';
     const mobileTournament=mobileStatus?tournament.replace('</small>',mobileStatus+'</small>'):tournament;
     const leading=`<td class="hub-rank">${index+1}</td><td class="hub-time">${timeHtml}</td><td class="hub-tournament-cell">${mobileTournament}</td><td class="hub-match-cell">${dailyHubMatch(row)}</td>`;
     if(sourceTab==='games'||sourceTab==='sets'){
@@ -3674,8 +3701,9 @@
       }
       return `<tr${rowClass} data-hub-event="${key}" data-hub-market="${escapeHtml(sourceTab)}">${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick,market||(sourceTab==='double_faults'?'DVOJCHYBY':'ACES'))}</td><td class="hub-odds hub-number-cell">${oddsHtml}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(projectionText,projectionUnit)}</td><td class="hub-confidence-cell">${hubConfidenceHtml(confidence,row)}</td><td class="hub-action-cell hub-mobile-only">${action}</td></tr>`;
     }
-    const probability=marketProbability(row),odds=Number(row?.odds??row?.betting?.odds),pick=modelPickName(row);
-    const base=`${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick)}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(Number.isFinite(odds)?odds.toFixed(2):'—',lcopy('odds','kurz','kurz'),skMarks(row))}</td><td class="hub-confidence-cell">${hubConfidenceHtml(probability,row)}</td>`;
+    const probability=marketProbability(row),odds=winnerDisplayOdds(row),pick=modelPickName(row);
+    const missing=row?.winner_wave&&!Number.isFinite(odds)?winnerWaveNote(row):'';
+    const base=`${leading}<td class="hub-pick">${hubPredictionHtml(sourceTab,pick)}${missing?'<small class="winner-wave-note">'+escapeHtml(missing)+'</small>':''}</td><td class="hub-odds hub-number-cell">${hubNumberHtml(Number.isFinite(odds)?odds.toFixed(2):'—',lcopy('odds','kurz','kurz'),skMarks(row))}</td><td class="hub-confidence-cell">${hubConfidenceHtml(probability,row)}</td>`;
     if(tab==='value'){
       return `<tr${rowClass} data-hub-event="${key}">${base}<td class="hub-action-cell">${hubMatchDetailButtonHtml()}</td></tr>`;
     }
@@ -4500,7 +4528,7 @@
 
   function marketPreviewCard(row,key,index=0,locked=false,compact=false){
     if(locked)return lockedPickCard(key,index);
-    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const odds=['aces','most_aces'].includes(row?.market)?NaN:Number(row?.odds);
+    const p1=row?.player1||{},p2=row?.player2||{};const probability=marketProbability(row);let pick=row?.pick||row?.selection||row?.prediction||'—';const odds=['aces','most_aces'].includes(row?.market)?NaN:row?.winner_wave?winnerDisplayOdds(row):Number(row?.odds);
     const acesPrice=aceOfferPrice(row);
     const projection=Number(row?.projection),opponentProjection=Number(row?.opponent_projection),projectionGap=Number(row?.projection_gap),projectionConfidence=Number(row?.projection_confidence);const samples=row?.projection_samples||{};const projectionOnly=(row?.price_status==='projection_only'||(key==='ace'&&row?.market==='aces'&&row?.ui_local_ace_ou_line!=null))&&Number.isFinite(projection);
     let badge='',mainValue='—',confidenceClass='low',pickLabel=publicText(key==='prime'?'LOCKS Prediction':key==='value'?'Value Prediction':key==='ace'?'Ace / DF Prediction':key==='sg'?'Set / Game Prediction':'TOP Prediction'),note='',metrics=[];
@@ -4540,6 +4568,7 @@
     const p1Photo=playerPhotoSource(row,p1,'player1'),p2Photo=playerPhotoSource(row,p2,'player2');const avatar=(player,side)=>sideAvatarHtml(row,player,side,'player-avatar');const p1Name=p1.name||row?.player1_name||'Player 1',p2Name=p2.name||row?.player2_name||'Player 2';
     const metricHtml=metrics.map(([label,value,marks])=>{const raw=String(value??'');const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}${skMarksHtml(marks)}</strong></span>`}).join('');
     const footer=`<div class="card-metrics-bar match-kpi-bar">${metricHtml}</div><div class="card-link-row"><button class="card-more-link" type="button" data-route="${escapeHtml(key)}">${escapeHtml(publicText('See more →'))}</button></div>`;
+    if(row?.winner_wave&&winnerWaveNote(row))pickLabel+=' · '+winnerWaveNote(row);
     const optionalNote=note&&!compact?`<div class="market-card-note">${escapeHtml(note)}</div>`:'';
     const tournamentMeta=tournamentDisplayMeta(row);
     return `<article class="prediction-card featured market-card match-card-v3${projectionOnly?' projection-card':''}${compact?' dashboard-preview-card':''}"><div class="card-meta match-card-meta"><span class="tour match-card-tournament">${tournamentVisual(row)}<span class="match-card-tournament-copy"><b>${escapeHtml(tournamentMeta.name)}</b>${tournamentMeta.location?`<small>${escapeHtml(tournamentMeta.location)}</small>`:''}</span></span><span class="time">${timeDateHtml(row?.scheduled_at||row?.date,'card-time-stack')}</span><span class="surface">${escapeHtml(String(row?.surface||key).replaceAll('_',' ').toUpperCase())}</span></div><div class="players-row match-players-row"><div class="player">${avatar(p1,'player1')}<strong class="player-name">${escapeHtml(p1Name)}${aceLeaderHintHtml(row,p1,p1Name)}</strong><small class="player-rank">${playerMetaHtml(p1.rank,p1.country_code,row?.tour)}</small></div><div class="vs match-vs">VS</div><div class="player">${avatar(p2,'player2')}<strong class="player-name">${escapeHtml(p2Name)}${aceLeaderHintHtml(row,p2,p2Name)}</strong><small class="player-rank">${playerMetaHtml(p2.rank,p2.country_code,row?.tour)}</small></div></div><div class="pick-row match-pick-row"><div class="pick-copy"><small>${escapeHtml(pickLabel)}</small><strong class="pick-name">${escapeHtml(pick)}</strong></div><div class="pick-score"><div class="probability">${mainValue}</div><span class="confidence ${confidenceClass}">${escapeHtml(badge)}</span></div></div>${optionalNote}${footer}</article>`;
@@ -4581,6 +4610,10 @@
     card.querySelector('.tour').textContent=`${m.tour} ${m.tournament}${m.round?` · ${offerRoundLabel(m.round)}`:''}`;card.querySelector('.time').innerHTML=timeDateHtml(m.date,'card-time-stack');card.querySelector('.surface').textContent=String(m.surface).replaceAll('_',' ').toUpperCase();
     setPlayerIdentity(card.querySelector('.player-a'),m.p1,m.p1Rank,m.p1Country,m.p1Photo,m.tour);setPlayerIdentity(card.querySelector('.player-b'),m.p2,m.p2Rank,m.p2Country,m.p2Photo,m.tour);
     const depth=card.querySelector('.data-depth-row');if(depth){const label=dataDepthLabel(m);depth.textContent=label;depth.hidden=!label;}
+    if(m.raw?.winner_wave&&winnerWaveNote(m.raw)){
+      const mark=document.createElement('small');mark.className='winner-wave-note';mark.textContent=winnerWaveNote(m.raw);
+      card.querySelector('.pick-name').after(mark);
+    }
     card.querySelector('.pick-name').textContent=m.pick;card.querySelector('.probability').textContent=pct(m.probability);
     const conf=card.querySelector('.confidence');conf.textContent=confidenceLabel(m.confidence);conf.classList.add(m.confidence);
     const bettingRow=card.querySelector('.betting-row');if(bettingRow){bettingRow.hidden=false;const oddsNode=card.querySelector('.betting-odds'),dataNode=card.querySelector('.betting-data'),surfaceNode=card.querySelector('.betting-surface'),formNode=card.querySelector('.betting-form');if(oddsNode)oddsNode.innerHTML=`<small>${escapeHtml(publicText('Odds'))}</small><strong>${Number.isFinite(m.odds)&&m.odds>1?m.odds.toFixed(2):'—'}</strong>`;if(dataNode)dataNode.innerHTML=`<small>${escapeHtml(lcopy('History','História','Historie'))}</small><strong>${escapeHtml(dataDepthMetric(m.raw||m))}</strong>`;if(surfaceNode)surfaceNode.innerHTML=`<small>${escapeHtml(publicText('Surface'))}</small><strong>${escapeHtml(surfaceSampleLabel(m.raw||m))}</strong>`;if(formNode)formNode.innerHTML=`<small>${escapeHtml(lcopy('Form','Forma','Forma'))}</small><strong>${escapeHtml(publicFormLabel(m.raw||m,m.pickId))}</strong>`;}
@@ -4682,7 +4715,7 @@
       radar:lcopy('Winner model','Model víťaza','Model vítěze'),
       history:lcopy('History / H2H','História / H2H','Historie / H2H')
     };
-    const overview=`<div class="match-detail-overview">${winnerWhyBlinqHtml(row,tab)}<div class="dialog-duel-grid">${insightPlayerCard(row,1)}${insightPlayerCard(row,2)}</div><div class="match-overview-context">${renderMotivationPanel(row)}${renderMatchMarketTrend(row)}</div></div>`;
+    const overview=`<div class="match-detail-overview">${winnerWhyBlinqHtml(row,tab)}${winnerWaveDetail(row)}<div class="dialog-duel-grid">${insightPlayerCard(row,1)}${insightPlayerCard(row,2)}</div><div class="match-overview-context">${renderMotivationPanel(row)}${renderMatchMarketTrend(row)}</div></div>`;
     const statistics=matchDetailSectionAllowed('statistics')?`<div class="match-detail-statistics">${renderMatchStatsPanel(row)}</div>`:matchDetailLockHtml('statistics',labels.statistics);
     const radar=matchDetailSectionAllowed('radar')?`<div class="match-detail-radar"><div class="dialog-section dialog-radar-wrap">${renderRadarComparison(row)}<p class="match-detail-note">${escapeHtml(lcopy('Radar axes use a comparison scale of 0–100, not win probabilities.','Osi radaru používajú porovnávaciu škálu 0–100. Nejde o pravdepodobnosti výhry.','Osy radaru používají srovnávací škálu 0–100. Nejde o pravděpodobnosti výhry.'))}</p></div><div class="dialog-section match-model-signals"><h3>${escapeHtml(lcopy('Winner model signals','Signály modelu víťaza','Signály modelu vítěze'))}</h3>${signalRows}</div></div>`:matchDetailLockHtml('radar',labels.radar);
     const history=matchDetailSectionAllowed('history')?`<div class="match-detail-history">${renderMatchHistoryPanel(row)}</div>`:matchDetailLockHtml('history',labels.history);
@@ -6090,7 +6123,7 @@
       const p1=r.player1||{},p2=r.player2||{},outcome=publicationOutcome(publication),projection=isProjectionPublication(publication);
       const pickIdentity=resultPickIdentity(publication,r);
       const pickName=projection?(publication?.selection||pickIdentity.name||'—'):pickIdentity.name;
-      const probability=publication?.model_probability==null?NaN:Number(publication?.model_probability);
+      const probability=publication?.issued_probability??(publication?.model_probability==null?NaN:Number(publication?.model_probability));
       const odds=publication?.odds==null?NaN:Number(publication?.odds),rawUnits=publication?.result?.profit_units==null?NaN:Number(publication?.result?.profit_units);
       const units=outcome.kind==='void'?0:rawUnits;
       const projectionMarket=String(publication?.market||publication?.projection_metric||'').toLowerCase();
@@ -8981,7 +9014,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const pick=projection?projectionResultSelectionText(p,identity.name):identity.name;
       if(!projection){
         const rawUnits=p?.result?.profit_units==null?NaN:Number(p.result.profit_units);
-        return {...entry,pick,outcome,displayPrediction:p?.model_probability==null?'':pct(Number(p.model_probability)),
+        return {...entry,pick,outcome,displayPrediction:p?.model_probability==null?'':pct(Number(p.issued_probability??p.model_probability)),
           displayOdds:Number.isFinite(rawOdds)?rawOdds.toFixed(2):'',
           displayOddsType:Number.isFinite(rawOdds)&&rawOdds>1?'publikovany_kurz':'bez_kurzu',
           displayUnits:outcome.kind==='void'?0:Number.isFinite(rawUnits)?rawUnits:''};
@@ -11636,7 +11669,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const avatar=(src,name)=>playerAvatarHtml(src,name,m.tour,'','player-avatar');
     const metrics=[[publicText('Odds'),Number.isFinite(m.odds)?m.odds.toFixed(2):'—'],[lcopy('History','História','Historie'),dataDepthMetric(m.raw||{})],[publicText('Surface'),surfaceSampleLabel(m.raw||{})]];
     const metricHtml=metrics.map(([label,value])=>{const raw=String(value);const tone=raw.trim().startsWith('+')?' metric-positive':raw.trim().startsWith('-')?' metric-negative':'';return `<span class="card-metric${tone}"><small>${escapeHtml(label)}</small><strong>${escapeHtml(raw)}</strong></span>`}).join('');
-    return `<article class="prediction-card featured detail-pick-card match-card-v3"><div class="card-meta match-card-meta"><span class="tour">${escapeHtml(m.tour)} ${escapeHtml(m.tournament)}</span><span class="time">${timeDateHtml(m.date,'card-time-stack')}</span><span class="surface">${escapeHtml(String(m.surface||'').replaceAll('_',' ').toUpperCase())}</span></div><div class="players-row match-players-row"><div class="player">${avatar(photo1,m.p1)}<strong class="player-name">${escapeHtml(m.p1)}</strong></div><div class="vs match-vs">VS</div><div class="player">${avatar(photo2,m.p2)}<strong class="player-name">${escapeHtml(m.p2)}</strong></div></div><div class="pick-row match-pick-row"><div class="pick-copy"><small>${escapeHtml(lcopy('BlinQ prediction','Naša predikcia','Naše predikce'))}</small><strong class="pick-name">${escapeHtml(m.pick)}</strong></div><div class="pick-score"><div class="probability">${pct(m.probability)}</div><span class="confidence ${escapeHtml(m.confidence)}">${escapeHtml(confidenceLabel(m.confidence))}</span></div></div><div class="card-metrics-bar match-kpi-bar">${metricHtml}</div></article>`;
+    return `<article class="prediction-card featured detail-pick-card match-card-v3"><div class="card-meta match-card-meta"><span class="tour">${escapeHtml(m.tour)} ${escapeHtml(m.tournament)}</span><span class="time">${timeDateHtml(m.date,'card-time-stack')}</span><span class="surface">${escapeHtml(String(m.surface||'').replaceAll('_',' ').toUpperCase())}</span></div><div class="players-row match-players-row"><div class="player">${avatar(photo1,m.p1)}<strong class="player-name">${escapeHtml(m.p1)}</strong></div><div class="vs match-vs">VS</div><div class="player">${avatar(photo2,m.p2)}<strong class="player-name">${escapeHtml(m.p2)}</strong></div></div><div class="pick-row match-pick-row"><div class="pick-copy"><small>${escapeHtml(lcopy('BlinQ prediction','Naša predikcia','Naše predikce'))}</small><strong class="pick-name">${escapeHtml(m.pick)}</strong>${winnerWaveNote(m.raw)?'<small class="winner-wave-note">'+escapeHtml(winnerWaveNote(m.raw))+'</small>':''}</div><div class="pick-score"><div class="probability">${pct(m.probability)}</div><span class="confidence ${escapeHtml(m.confidence)}">${escapeHtml(confidenceLabel(m.confidence))}</span></div></div><div class="card-metrics-bar match-kpi-bar">${metricHtml}</div></article>`;
   }
   function detailCards(rows,key){
     // Only the dashboard is a preview. The full TOP page must show every
@@ -11674,9 +11707,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const calibrated=Number(row?.blinq_probability);
       const hasCalibrated=row?.blinq_probability!==null&&row?.blinq_probability!==undefined&&Number.isFinite(calibrated);
       const depth=Number(row?.data_depth);
-      const probability=hasCalibrated?calibrated:
+      const probability=row.winner_wave?marketProbability(row):hasCalibrated?calibrated:
         Number.isFinite(m.probability)&&Number.isFinite(depth)?0.5+(m.probability-0.5)*depth:null;
-      const hasPrediction=Number.isFinite(probability)&&probability>=.5&&probability<1&&m.pickId;
+      const hasPrediction=Number.isFinite(probability)&&probability>=(row.winner_wave?0:.5)&&probability<1&&m.pickId;
       const status=selectedIds.has(event)
         ?lcopy('Published TOP selection','Publikovaný TOP tip','Publikovaný TOP tip')
         :valueIds.has(event)?'VALUE'
@@ -11686,7 +11719,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         :lcopy('Not confirmed in your visible TOP selection','Nepotvrdené vo vašej zobrazenej TOP ponuke','Nepotvrzeno ve vaší zobrazené TOP nabídce');
       const summary=hasPrediction?`${escapeHtml(m.pick)} · ${Math.round(probability*1000)/10}%`:
         escapeHtml(lcopy('No score','Bez skóre','Bez skóre'));
-      return `<div class="route-sub route-rules"><strong>${escapeHtml(m.p1)} (#${rankOf(row,'player1')}) – ${escapeHtml(m.p2)} (#${rankOf(row,'player2')})</strong><span>${summary} · ${escapeHtml(status)}</span></div>`;
+      return `<div class="route-sub route-rules"><strong>${escapeHtml(m.p1)} (#${rankOf(row,'player1')}) – ${escapeHtml(m.p2)} (#${rankOf(row,'player2')})</strong><span>${summary} · ${escapeHtml(status)}${winnerWaveNote(row)?' · '+escapeHtml(winnerWaveNote(row)):''}</span></div>`;
     }).join('');
     return `<section class="route-sub"><h3>${escapeHtml(lcopy('TOP 20 head-to-head coverage','Duel dvoch hráčov TOP 20','Duel dvou hráčů TOP 20'))}</h3><p>${escapeHtml(lcopy('Sports predictions from your authorized match board, independent of the TOP betting offer. A non-TOP status is not a new bet or an invented price.','Športové predikcie z vášho oprávneného prehľadu zápasov, oddelene od stávkovej ponuky TOP. Stav mimo TOP nie je nový tip ani vymyslený kurz.','Sportovní predikce z vašeho oprávněného přehledu zápasů, odděleně od sázkové nabídky TOP. Stav mimo TOP není nový tip ani smyšlený kurz.'))}</p>${rows}</section>`;
   }

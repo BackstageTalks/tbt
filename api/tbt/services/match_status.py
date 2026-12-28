@@ -634,6 +634,7 @@ def _deployed_match_winner_publication(
         publication["selection"] = deepcopy(selection_text)
 
     field_sources = {
+        "issued_probability": (row.get("issued_probability"),),
         "odds": (betting.get("odds"), row.get("odds")),
         "model_probability": (
             betting.get("model_probability"),
