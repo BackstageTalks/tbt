@@ -1252,8 +1252,8 @@ def main():
                     policy=paid_statistics.policy)
             itf_denied = False
             empty_events = paid_statistics if auto else None
-            # Crons backfill at night only: the daytime writer lock belongs to
-            # predictions. The owner may start one daytime block by hand.
+            # Crons backfill first at night only. By day a block follows an exhausted
+            # queue, never close to a tennis refresh, or the owner starts one by hand.
             task, block = next_task(progress, clock.date(), matches) if auto else (None, None)
             phases = {"night"} | ({"day"} if os.getenv("BLINQ_HISTORY_BACKFILL_NOW") == "true" else set())
             backfill_due = bool(block) and provider_history_phase(clock) in phases
@@ -1408,10 +1408,10 @@ def main():
                 backfill_due = (backfill_due and not itf_denied
                                 and provider_history_phase(now) in phases)
                 # Existing night/manual backfill stays unchanged. A naturally exhausted
-                # zero-gain statistics queue may use one bounded calendar block only
-                # in the already authorized late-day collection window.
+                # zero-gain statistics queue may use one bounded calendar block in the
+                # daytime window too. Its new matches feed the statistics of the next runs.
                 if not followup and not backfill_due and "day" not in phases:
-                    from api_hourly_evening import closeout_budget_remaining, late_day_calendar_limit
+                    from api_hourly_evening import closeout_budget_remaining, day_calendar_limit
                     last = provider._shared_reservation.last_budget or {}
                     if not last and provider.request_count == 0:
                         try:
@@ -1419,7 +1419,7 @@ def main():
                         except (TypeError, ValueError):
                             last = {}
                     remaining = closeout_budget_remaining(now, last)
-                    new_limit = late_day_calendar_limit(
+                    new_limit = day_calendar_limit(
                         now, cutoff=os.getenv("BLINQ_API_AUTOFILL_STOP_AT_UTC", ""),
                         morning_confirmed=os.getenv("BLINQ_CDB_FILL_MORNING_CONFIRMED") == "true",
                         queue_exhausted=queue_done, itf_denied=itf_denied,

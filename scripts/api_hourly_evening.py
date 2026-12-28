@@ -47,7 +47,16 @@ def collection_window(instant: datetime) -> CollectionWindow | None:
     return None
 
 
-LATE_DAY_CALENDAR_CAP = 600
+DAY_CALENDAR_CAP = 600
+# data.yml waits at most 20 minutes for the CDB lock that a calendar block holds for about 15.
+TENNIS_REFRESH_SK = (time(8, 15), time(10, 15), time(12, 15), time(15, 15), time(18, 15))
+REFRESH_CLEARANCE = timedelta(minutes=30)
+
+
+def tennis_refresh_near(now: datetime) -> bool:
+    local = now.astimezone(BRATISLAVA)
+    return any(timedelta(0) <= datetime.combine(local.date(), start, BRATISLAVA) - local < REFRESH_CLEARANCE
+               for start in TENNIS_REFRESH_SK)
 
 
 def closeout_budget_remaining(now: datetime, budget: dict) -> int | None:
@@ -65,11 +74,11 @@ def closeout_budget_remaining(now: datetime, budget: dict) -> int | None:
     return max(0, min(global_left, history_left, daytime_collection_ceiling(now) - spent))
 
 
-def late_day_calendar_limit(now: datetime, *, cutoff: str, morning_confirmed: bool,
+def day_calendar_limit(now: datetime, *, cutoff: str, morning_confirmed: bool,
                             queue_exhausted: bool, itf_denied: bool, unsafe_attempt: bool,
                             useful_gain: bool, has_block: bool, paid: int, allocation: int,
                             remaining: int | None) -> int | None:
-    """Absolute per-run ceiling for the optional zero-gain closeout calendar block."""
+    """Absolute per-run ceiling for one daytime block of never collected match days, only when statistics have run out."""
     if (not morning_confirmed or not queue_exhausted or itf_denied or unsafe_attempt
             or useful_gain or not has_block):
         return None
@@ -77,10 +86,10 @@ def late_day_calendar_limit(now: datetime, *, cutoff: str, morning_confirmed: bo
         return None
     window = collection_window(now)
     if (window is None or window.phase != "day" or
-            now.astimezone(BRATISLAVA).time() < AUTO_API_LAST_TOPUP_SK or
+            tennis_refresh_near(now) or
             cutoff != window.cutoff.isoformat()):
         return None
-    return paid + min(LATE_DAY_CALENDAR_CAP, allocation - paid, remaining)
+    return paid + min(DAY_CALENDAR_CAP, allocation - paid, remaining)
 
 
 def provider_launch_deadline(created: datetime) -> datetime:
