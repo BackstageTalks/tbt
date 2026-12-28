@@ -62,8 +62,8 @@ function run(matchAt, version = '7.2.1+build', feedAt = '2026-11-01T06:20:00Z', 
 }
 const at30 = run('2026-11-01T18:30:00Z');
 assert.equal(at30.texts.footerHealthLabel.textContent, 'BlinQ v7.2.1');
-assert.equal(at30.attributes['aria-label'], 'ONLINE');
-assert.equal(at30.dot.title, 'ONLINE');
+assert.equal(at30.attributes['aria-label'], 'Údaje sú aktuálne');
+assert.equal(at30.dot.title, 'Údaje sú aktuálne');
 assert.equal(run('2026-11-01T18:59:00Z', 'v7.2.1').texts.footerHealthLabel.textContent, 'BlinQ v7.2.1');
 assert.equal(run('2026-11-01T18:59:00Z', 'V7.2.1').texts.footerHealthLabel.textContent, 'BlinQ v7.2.1');
 assert.equal(at30.texts.footerFeedUpdate.textContent, 'Aktualizácia 18:30');

@@ -1,7 +1,5 @@
-# Slovak offer and results polish
+# 2026-12-28: green offer rules and one Slovak term for predictions
 
-Scope includes #2267 and #2259. The rules editor uses scoped green glass and native checkbox accents. Localized headings, counts, market text, qualification and surface labels preserve API values. The empty Results action has space above it only when available.
-
-Offline checks on 7097a16 plus this diff passed with node --check web/app.js and node tests/mobile_offer_copy.cjs. The same test fails on main. The browser binary was absent. Review at 360, 390 and 1280 px remains pending, including screenshots, computed styles, long text and detail access. Physical phone NEOVERENÉ. No changes to the update notice.
-
-Risk includes legacy CSS specificity and translated strings. Rollback by reverting this PR.
+**Change (#2267, #2259):** Admin → Ponuka has the approved green glass and one checkbox style. Slovak texts say predikcia instead of tip or pick in the offer rules, the match detail, the results sample and the Admin menu. Rounds and surfaces are in Slovak. The history button in empty Results no longer touches the text. The healthy footer dot is announced as "Údaje sú aktuálne" instead of ONLINE.
+**Evidence:** full test suite and new wording tests. Screenshots at 360, 390 and 1280 px without sideways overflow. A physical phone was not checked.
+**Risk:** texts and scoped CSS only. API values, rules and data are unchanged. **Rollback:** revert.
