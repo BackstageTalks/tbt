@@ -1769,7 +1769,7 @@ def filter_feed_for_access(payload: dict, access: dict, ui_config: dict | None =
         for row in payload.get("upcoming",[]):
             if not isinstance(row,dict) or str(row.get("event_id") or "") not in permitted_ids: continue
             copy=deepcopy(row)
-            for key in ("winner_id","signals","quality","betting","model_version"): copy.pop(key,None)
+            for key in ("winner_id","signals","quality","betting","model_version","winner_wave"): copy.pop(key,None)
             for player_key in ("player1","player2"):
                 player=copy.get(player_key)
                 if isinstance(player,dict): player.pop("probability",None)

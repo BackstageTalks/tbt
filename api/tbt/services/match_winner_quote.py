@@ -198,12 +198,23 @@ def representative_h2h(payload, row, *, captured_at, provider_event_id, observat
         "odds_price_basis": "classical_median" if len(labels) > 1 else "single_classical_book",
         "odds_provider_event_id": str(provider_event_id),
     }
-    return {"payload": {"markets": [{"name": "Match Winner", "choices": [
+    result = {"payload": {"markets": [{"name": "Match Winner", "choices": [
                 {"choiceName": name, "decimalOdds": price} for name, price in zip(names, med)
             ]}]}, "provider_id": 2, "source": "propline",
             "bookmaker": labels[0] if len(labels) == 1 else "median",
             "provider_event_id": str(provider_event_id),
-            "captured_at": captured_at.isoformat(), "provenance": meta}, None
+            "captured_at": captured_at.isoformat(), "provenance": meta}
+    if os.getenv("TBT_BLEND_TWO_WAVE", "").strip().lower() == "true":
+        # Side channel for the winner selector only. Never copy a book list to
+        # the public card, VALUE, the source report or ledger diagnostics.
+        result["winner_pairs"] = [
+            {"players": [str((row.get(s) or {}).get("id") or "") for s in ("player1", "player2")],
+             "prices": [p for p, _ in pair], "book": book, "provider_event": str(provider_event_id),
+             "scheduled_at": row.get("scheduled_at"), "captured_at": captured_at.isoformat(),
+             "price_at": oldest_time(t for _, t in pair)}
+            for book, pair, _ in classical
+        ]
+    return result, None
 
 
 def diagnosed_h2h(payload, row, *, captured_at, provider_event_id, report):
@@ -291,7 +302,8 @@ def frozen_winner_events(ledger, prior_feed):
     return frozen
 
 
-def refresh_stale_h2h(client, predictions, ledger, prior_feed, *, now, attach, extract, max_calls=150, clock=None):
+def refresh_stale_h2h(client, predictions, ledger, prior_feed, *, now, attach, extract, max_calls=150, clock=None,
+                      winner_pairs=None):
     """Refresh only new, known PropLine IDs with stale prices, before candidate creation.
 
     Reuses the same client and its remaining/day reserve. Never touches issued or
@@ -337,6 +349,8 @@ def refresh_stale_h2h(client, predictions, ledger, prior_feed, *, now, attach, e
                 if market and fresh is not None and timedelta(0) <= captured - fresh <= MAX_PRICE_AGE:
                     market.update(quote["provenance"])
                     new = attach(row, market, captured_at=captured, provider_id=2, betting_day=bet.get("betting_day"))
+                    if winner_pairs is not None:
+                        winner_pairs[event] = quote.get("winner_pairs", ())
                     report["refreshed"] += 1
                 else:
                     if captured >= start:

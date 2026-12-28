@@ -1436,19 +1436,20 @@ def select_market_sections(
     sg_picks: list[dict[str, Any]] | None = None,
     doubles_picks: list[dict[str, Any]] | None = None,
     public_offer_day: str | None = None,
+    winner_quotes: dict | None = None,
 ) -> dict[str, Any]:
     """Publish existing TOP/ACCA/VALUE with unchanged markets and price contracts.
 
     TOP ranks the entire safe priced Match Winner slate, aiming for three
     quality-qualified picks. VALUE remains higher priority; ACES is untouched.
     """
-    cards = [
-        card for row in predictions
+    slate = [
+        row for row in predictions
         if isinstance(row, dict)
         and row.get("prediction_family") != "doubles"
         and (public_offer_day is None or _belongs_to_public_offer_day(row, public_offer_day))
-        and (card := _market_card(row)) is not None
     ]
+    cards = [card for row in slate if (card := _market_card(row)) is not None]
 
     prime_core_floor = max(PRIME_TOP_CORE_PROBABILITY, float(prime_min_probability))
     top_core_floor = max(TOP_MIN_PROBABILITY, float(top_min_probability))
@@ -1481,6 +1482,7 @@ def select_market_sections(
     extreme_inversion_quarantined = 0
     market_conflict_missing_rank_quarantined = 0
     post_start_quote_quarantined = 0
+    winner_cards = []
     for card in cards:
         odds = _number(card.get("odds"))
         if odds is None:
@@ -1498,6 +1500,7 @@ def select_market_sections(
             market_conflict_missing_rank_quarantined += 1
             continue
 
+        winner_cards.append(card)
         value_card = card
         if (
             (_number(value_card.get("odds")) or 0.0) > max(VALUE_MIN_ODDS, float(value_min_odds))
@@ -1511,13 +1514,30 @@ def select_market_sections(
         ):
             value_qualified.append(value_card)
 
+    if winner_quotes is not None:
+        # A complete Pulse pair can price even a model-only row. Keep the
+        # original VALUE pool entirely separate from these new observations.
+        winner_cards = [
+            priced for row in slate
+            if (quote := winner_quotes.get(str(row.get("event_id") or "")))
+            and (priced := _market_card({**row, **quote})) is not None
+            and not post_start_winner_quote(priced)
+            and not extreme_winner_price_inversion(priced.get("probability"), priced.get("odds"))
+            and not unsubstantiated_high_confidence_winner(priced)
+        ]
+    for card in winner_cards:
+        odds = _number(card.get("odds"))
         # LOCKS/ACCA (legacy key: prime): restore the pre-#1753 universe.
         # #1753 limited ACCA to ATP/WTA main tour by mistake (its comment
         # claimed that was the original scope; the original had no competition
         # filter). Off-season that emptied LOCKS from 22. 11. Ledger evidence:
         # ITF 86.6 %, Challenger 83.1 %, WTA 125 86.8 % (Wilson lower >= 79 %).
         # PR #2507 (owner-gated): the market blend only orders TOP and LOCKS.
-        card, gate = blend_gate_view(card)
+        if winner_quotes is None:
+            card, gate = blend_gate_view(card)
+        else:
+            card["blend_probability"] = card["issued_probability"]
+            gate = card
         probability = _number(gate.get("probability")) or 0.0
         if (odds < PRIME_MAX_ODDS_EXCLUSIVE
                 and _passes_candidate_gate(
@@ -1910,6 +1930,7 @@ def annotate_market_publication_candidates(
     """
     sections = select_market_sections(predictions, **selection_kwargs)
     membership: dict[str, str] = {}
+    winner_quotes = selection_kwargs.get("winner_quotes")
     for section_name, key in (
         ("prime", "prime_picks"),
         ("top_daily", "top_daily_picks"),
@@ -1960,6 +1981,14 @@ def annotate_market_publication_candidates(
         publications: list[dict[str, Any]] = []
         identity = _selection_identity(row)
         section_name = membership.get(identity)
+        issued = {}
+        if section_name != "value" and winner_quotes is not None:
+            quote = winner_quotes.get(str(row.get("event_id") or ""))
+            if quote and row.get("prediction_family") != "doubles":
+                section_name = membership.get(_selection_identity({**row, **quote}))
+                if section_name in ("prime", "top_daily"):
+                    betting = quote["betting"]
+                    issued["issued_probability"] = quote["issued_probability"]
         if betting.get("market") == "match_winner" and section_name:
             event_id = str(row.get("event_id") or "").strip()
             selection_id = str(betting.get("selection_id") or "").strip()
@@ -1983,6 +2012,7 @@ def annotate_market_publication_candidates(
                     "market": "match_winner",
                     "selection": canonical_selection,
                     "selection_id": selection_id,
+                    **issued,
                     "odds": betting.get("odds"),
                     "fair_implied_probability": betting.get("fair_implied_probability"),
                     "model_probability": betting.get("model_probability"),
@@ -2152,6 +2182,7 @@ def attach_market_sections_to_feed(
     doubles_picks: list[dict[str, Any]] | None = None,
     doubles_report: dict[str, Any] | None = None,
     public_offer_day: str | None = None,
+    winner_quotes: dict | None = None,
 ) -> dict[str, Any]:
     """Attach live market presentation without changing prediction commitments."""
     result = deepcopy(feed)
@@ -2173,7 +2204,7 @@ def attach_market_sections_to_feed(
 
     sections = select_market_sections(
         enriched_predictions, ace_picks=ace_picks, sg_picks=sg_picks, doubles_picks=doubles_picks,
-        public_offer_day=public_offer_day,
+        public_offer_day=public_offer_day, winner_quotes=winner_quotes,
     )
     result.update(sections)
     result["market_selection"] = {
