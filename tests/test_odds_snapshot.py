@@ -19,6 +19,38 @@ def native_event(i=1, now=NOW):
                 awayTeam={"id": str(i * 2 + 1), "name": "B"})
 
 
+def setUpModule():
+    """The single-match lane is off in production; its guards stay tested for a later probe."""
+    import odds_snapshot
+    odds_snapshot.SUPPLEMENT_DETAILS = True
+
+
+def tearDownModule():
+    import odds_snapshot
+    odds_snapshot.SUPPLEMENT_DETAILS = False
+
+
+class DailyBoardOnlyTest(unittest.TestCase):
+    def test_no_single_match_requests_and_a_short_window_between_full_scans(self):
+        import odds_snapshot
+        from odds_snapshot import CATEGORIES, collect_rapid, window_hours
+        self.assertEqual([window_hours(NOW.replace(hour=h, minute=m)) for h, m in ((0, 0), (12, 0), (12, 30), (13, 0))],
+                         [48, 48, 12, 12])
+        odds_snapshot.SUPPLEMENT_DETAILS = False
+        try:
+            for hour in (12, 13, 21):
+                slot = NOW.replace(hour=hour, minute=0)
+                client = FakeRapid()
+                client.events = [dict(e, startTimestamp=int((slot + timedelta(hours=5)).timestamp())) for e in client.events]
+                report = collect_rapid(slot, client, lambda: slot)
+                days = days_in_window(slot, window_hours(slot))
+                self.assertIsNone(report["error"])
+                self.assertEqual(client.request_count, len(days) * (len(CATEGORIES) + 1))
+                self.assertEqual(len(report["rows"]), 2 * len(client.events))
+        finally:
+            odds_snapshot.SUPPLEMENT_DETAILS = True
+
+
 def market(mid=1, **kwargs):
     choices = [dict(name="1", fractionalValue="2/3"), dict(name="2", fractionalValue="6/5")]
     if mid == 12:
@@ -214,7 +246,9 @@ class CoverageTest(unittest.TestCase):
         client = FakeRapid(n=3)
         responses = iter([None, {"odds": {"1": market(), "2": {"marketId": 1}}}])
         client.events_with_odds_for_status_day = lambda day: next(responses, {"odds": {}})
-        result = collect_rapid(NOW, client, lambda: NOW)
+        from unittest.mock import patch
+        with patch("odds_snapshot.window_hours", lambda slot: 48):
+            result = collect_rapid(NOW, client, lambda: NOW)
         self.assertIsNone(result["error"])
         counts = result["diagnostics"]
         self.assertEqual(counts["bulk_unavailable"], 1)

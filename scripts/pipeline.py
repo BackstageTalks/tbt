@@ -2758,6 +2758,11 @@ def main():
             # Price eligible singles first. The prop scan reuses the exact same payloads.
             remaining_total = max(0, allowance - provider.request_count)
             reserved_match_winner = min(remaining_total, odds_reserve)
+            from tbt.services.bulk_winner_odds import prefetch as prefetch_daily_board
+            board_report = prefetch_daily_board(provider, predictions, now=selection_now,
+                                                payloads=projection_market_cache,
+                                                captured=projection_market_capture_times)
+            print(json.dumps({"daily_odds_board": board_report}), flush=True)
             predictions, odds_report = enrich_current_betting_day_odds(
                 provider, predictions, now=selection_now,
                 max_events=projection_odds_cap, provider_id=1,

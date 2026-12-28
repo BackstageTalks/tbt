@@ -35,6 +35,8 @@ PROP_MARKETS = frozenset(("player_aces", "total_aces", "total_sets",
                           "player_double_faults", "spreads"))
 MAX_RAPID_CALLS = 40  # <= 1,960 per any rolling 24h, <= 2,000 cap
 MAX_PROP_CALLS = 1    # boards per hour; failover may try up to 7 accounts for it
+# 12-28 Dec 2026: 9,310 single-match requests stored one new winner pair and no other market.
+SUPPLEMENT_DETAILS = False
 MISSING_PROBES = 2    # details for events absent from the bulk board (see detail_order)
 PUT_ATTEMPTS = 6
 # One create-only PUT and its independent GET per attempt, plus usage
@@ -114,12 +116,17 @@ def tier_label(category, event):
     return match[0] if match else "category_" + str(category)
 
 
-def days_in_window(slot):
+def window_hours(slot):
+    """The far board every six hours, otherwise the dates of the coming matches."""
+    return 48 if slot.minute == 0 and slot.hour % 6 == 0 else 12
+
+
+def days_in_window(slot, hours=48):
     # Cover all dates touched in both UTC and the operating timezone.
     days = set()
     for zone in (timezone.utc, TZ):
         start = slot.astimezone(zone).date()
-        end = (slot + timedelta(hours=48)).astimezone(zone).date()
+        end = (slot + timedelta(hours=hours)).astimezone(zone).date()
         while start <= end:
             days.add(start)
             start += timedelta(days=1)
@@ -359,7 +366,7 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
         return payload, clock()
 
     try:
-        days = days_in_window(slot)
+        days = days_in_window(slot, window_hours(slot))
         # Native schedule is required: bulk odds alone contain no reliable
         # start time/players. Enumerate the documented stable categories.
         for day in days:
@@ -422,7 +429,7 @@ def collect_rapid(slot, client, clock=current_time, *, offer=(), pending=None):
         recovered = set()
         diagnostics["coverage_denominator"] = len(identities)
         diagnostics["bulk_winner_events"] = len(winners)
-        order = detail_order(identities, winners, slot)
+        order = detail_order(identities, winners, slot) if SUPPLEMENT_DETAILS else iter(())
         if pending is not None and offer:
             from timed_odds import targets
             capacity = min(room, len(identities))
