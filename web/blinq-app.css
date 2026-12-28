@@ -12462,3 +12462,19 @@ body#blinqPremium .account-notify .account-push-actions span:empty{display:none}
   .blinq-update button { padding:0 13px; font-size:13px; }
 }
 .blinq-update button:focus-visible { outline:2px solid white; outline-offset:2px; }
+
+/* Optional tennis receipts: no change to default-off views. */
+.tennis-receipt-tag {
+  display:block;
+  font-size: .73rem;
+  font-weight: 600;
+  color: #a5c2b8;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.tennis-receipt-tag.correct { color: #5ef0a7; }
+.tennis-receipt-tag.wrong { color: #ff9a9a; }
+.tennis-receipt-scope-note { font-size:.72rem; color:#a5c2b8; white-space: normal; }
+@media (max-width:767px) {
+  #tennisResultsOffer { min-height:44px; }
+}
