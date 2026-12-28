@@ -19,7 +19,7 @@ def test_confirmed_targets_use_real_receipts_inside_original_cap():
     pending = []
     report = osnap.collect_rapid(NOW, client, lambda: NOW, offer=[row], pending=pending)
     assert report["error"] is None
-    assert len(pending) == 2 and client.request_count == osnap.MAX_RAPID_CALLS - 2
+    assert len(pending) == 2 and client.request_count == 8    # one date: 7 categories and its board
     tick = [NOW]
     files = {}
 
@@ -38,7 +38,7 @@ def test_confirmed_targets_use_real_receipts_inside_original_cap():
     with patch.object(osnap, "put_new", write), patch.object(osnap, "require_archive_capacity") as check:
         serve(NOW, pending, client, "test", "private", clock=lambda: tick[0],
               sleep=lambda sec: tick.__setitem__(0, tick[0] + timedelta(seconds=sec)))
-    assert client.request_count == osnap.MAX_RAPID_CALLS
+    assert client.request_count == 10
     assert check.call_count == len(files) == 2
     from closing_receipts import receipt
     quotes = [q for f in files.values() for q in f["rows"]]
