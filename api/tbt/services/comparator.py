@@ -460,11 +460,11 @@ def build_serving_artifact(
         ],
     }
 
-    # Explicit source-watermark: snapshot creation time is not proof that
-    # canonical matches were imported through that timestamp.
+    # Explicit source-watermark: match the existing FeatureBuilder.replay
+    # eligibility, not provider status spelling or artifact creation time.
     newest = max(
         (m.scheduled_at for m in replay
-         if str(m.status).strip().lower() == "completed" and m.scheduled_at < cutoff),
+         if m.is_completed and m.scheduled_at < cutoff),
         default=None,
     )
     # Canonical, pre-cutoff Aces/DF evidence is indexed separately at serving.
