@@ -187,3 +187,26 @@ def test_monitor_report_has_separate_favorite_table_without_identifiers():
     assert {b["original_odds_from"]: b["n"] for b in fav["rolling_window"]}[1.6] == 1
     assert "m123" not in json.dumps(fav) and "synthetic-publication" not in json.dumps(fav)
     assert "odds_band_calibration" in report
+
+
+def test_production_ledger_id_is_the_match_identity():
+    row = example()
+    row["id"] = row.pop("match_id")  # the real ledger has no match_id field
+    report = d.build_monitor([row], config(), NOW, replicates=50)
+    assert report["n"] == report["match_clusters"] == 1
+
+
+@pytest.mark.parametrize("moved,expected", [
+    ("2026-12-01T08:20:00Z", 1),   # start moved after the tip was issued
+    ("2026-12-01T04:40:00Z", 0),   # moved before the tip was issued
+])
+def test_moved_start_keeps_the_original_announced_time(moved, expected):
+    row = example()
+    row["original_scheduled_at"], row["scheduled_at"] = row["scheduled_at"], moved
+    assert d.build_monitor([row], config(), NOW, replicates=50)["n"] == expected
+
+
+def test_unexplained_start_difference_stays_rejected():
+    row = example()
+    row["scheduled_at"] = "2026-12-01T08:20:00Z"
+    assert d.build_monitor([row], config(), NOW, replicates=50)["n"] == 0
