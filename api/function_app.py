@@ -5910,7 +5910,8 @@ def tt_board(req):
             if not _results_access_allowed(ui,plan) or hours==0 or card_rule(ui,"results",plan)!="all":
                 return response({"error":"results_access_denied"},403)
             from tbt.services import sport_exclusions
-            stored = sport_exclusions.without(snapshot(results=True),"tt",sport_exclusions.load("tt"))
+            from tbt.services.tt_board import with_added
+            stored = sport_exclusions.without(with_added(snapshot(results=True)),"tt",sport_exclusions.load("tt"))
             return response(results_view(stored,datetime.now(timezone.utc),hours,offer=="all",winner=="all"))
         board = snapshot()
         return response(member_offer(board,(offer,winner)))

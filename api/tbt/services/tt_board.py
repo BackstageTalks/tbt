@@ -261,6 +261,11 @@ def mark_added(rows):
     return [{**r,"added":True} if late or datetime.fromisoformat(r["observed"])!=first else r for r in rows]
 
 
+def with_added(board):
+    """Marked before Admin exclusions, so leaving out the first issue cannot turn a later one into the base offer."""
+    return {**board,"winners":{day:mark_added(rows) for day,rows in (board.get("winners") or {}).items()}}
+
+
 def results_view(board,now,hours,open_rows=True,open_winners=True):
     today = betting_day(now)
     keep = KEEP_DAYS if hours is None else max(1,-(-hours//24))
@@ -273,7 +278,7 @@ def results_view(board,now,hours,open_rows=True,open_winners=True):
                  for r in items if opened or r["score"] is not None or r.get("excluded")]
         return sorted(found,key=lambda r:r["start"],reverse=True)
 
-    return dict(items=rows(days,open_rows),winners=rows({d:mark_added(r) for d,r in board.get("winners",{}).items()},open_winners),
+    return dict(items=rows(days,open_rows),winners=rows(board.get("winners",{}),open_winners),
                 generated=board.get("generated"),day=str(today),hours=hours)
 
 
