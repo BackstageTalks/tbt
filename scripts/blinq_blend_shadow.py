@@ -61,6 +61,11 @@ def ident(x):
     return str(x).strip() if type(x) in (str, int) else ""
 
 
+def match_ident(rec):
+    """Canonical match ID. The production ledger stores it as ``id``."""
+    return ident(rec.get("match_id")) or ident(rec.get("id"))
+
+
 def unique_object(items):
     result = {}
     for key, value in items:
@@ -164,9 +169,13 @@ def evidence(rec, pub, status_snapshot, as_of):
     if type(provider) is not int or provider <= 0 or provider != snap.get("provider_id") or provider != pub.get("provider_id", provider):
         return None, "source_mismatch"
     cap = stamp(pair.get("captured_at"))
+    # A moved match keeps its first announced time in original_scheduled_at.
+    # The tip must precede both the first and the current start.
+    current = stamp(rec.get("scheduled_at"))
+    original = stamp(rec["original_scheduled_at"]) if rec.get("original_scheduled_at") else current
     if (not cap or cap != stamp(snap.get("market_captured_at")) or not scheduled
-            or scheduled != stamp(rec.get("scheduled_at"))
-            or not cap <= issued < scheduled or issued > as_of):
+            or not current or not original or scheduled not in (current, original)
+            or not cap <= issued < min(scheduled, current) or issued > as_of):
         return None, "timing_invalid"
     actual, conflict = actual_start(rec, status_snapshot, as_of)
     if conflict or (actual is not None and issued >= actual):
@@ -242,7 +251,7 @@ def collect(ledger, config, since, until, as_of, status_snapshot=None, *, settle
             if since <= d <= until:
                 counts["considered"] += 1
             event, selection, key = ident(rec.get("event_id")), ident(pub.get("selection_id")), pub.get("publication_key")
-            match = ident(rec.get("match_id"))
+            match = match_ident(rec)
             # Daily cluster bootstrap requires both real match and event identity.
             # Never substitute a missing match ID with the event ID, or group
             # unidentified matches into a fabricated common cluster.
@@ -259,7 +268,7 @@ def collect(ledger, config, since, until, as_of, status_snapshot=None, *, settle
                 if since <= d <= until:
                     counts["future_issuance"] += 1
                 continue
-            canonical = ident(rec.get("match_id")) or event
+            canonical = match_ident(rec) or event
             identity = (canonical, selection)
             key_owners[key].add(identity)
             seen.setdefault(identity, []).append((rec, pub, d))
@@ -306,7 +315,7 @@ def collect(ledger, config, since, until, as_of, status_snapshot=None, *, settle
         if settlement_since is not None:
             # Internal only: cluster two selections of the same match together
             # during the paired bootstrap. Never exported by the daily report.
-            records[-1]["match_cluster"] = ident(rec.get("match_id"))
+            records[-1]["match_cluster"] = match_ident(rec)
             # Internal only: verified original two-way pair (with margin) for
             # the market-favourite table. Never exported individually.
             records[-1]["original_pair"] = proof["pair"]
