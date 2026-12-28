@@ -18,10 +18,32 @@ class PulseClv(unittest.TestCase):
     def test_exact(self):
         q=list(archive_quotes(board(),"2026-12-24T11:03:00Z"))[0]
         c=dict(provider="pulse_sk",bookmaker="Niké",event_id="1",market="TOTAL_SETS",
-               line=2.5,side="OVER",players=("B","A"))
+               line=2.5,side="OVER",players=("A","B"))
+        self.assertTrue(same_pulse_contract({**c, "players": ("B","A")}, q))
         self.assertTrue(same_pulse_contract(c,q))
         for k,v in (("bookmaker","Tipsport"),("event_id","2"),("line",3.5),("selection","UNDER"),("home","C")):
             self.assertFalse(same_pulse_contract(c,{**q,k:v}))
+    def test_winner_price_follows_player_in_both_orders(self):
+        fixture = board()
+        event = fixture["sections"].pop("sety")[0]
+        # Distinct synthetic prices already in the fixture, now for a two-way winner.
+        fixture["sections"]["vitaz"] = [event]
+        for player_order in (["A", "B"], ["B", "A"]):
+            event["players"] = player_order
+            for item, side in zip(event["prices"], ("HOME", "AWAY")):
+                item[0], item[2], item[3] = "MATCH_RESULT", side, None
+            quotes = list(archive_quotes(fixture, "2026-12-24T11:03:00Z"))
+            self.assertEqual(len(quotes), 2)
+            for chosen in ("A", "B"):
+                c = dict(provider="pulse_sk", bookmaker="Niké", event_id="1", market="MATCH_RESULT",
+                         line=None, side=chosen, players=("A", "B"))
+                matches = [q["odds"] for q in quotes if same_pulse_contract(c, q)]
+                self.assertEqual(matches, [event["prices"][player_order.index(chosen)][5]])
+                # Even the correct selected player is insufficient with a different opponent.
+                for q in quotes:
+                    other = "away" if q["home"] == chosen else "home"
+                    self.assertFalse(same_pulse_contract(c, {**q, other: "C"}))
+
     def test_unreliable_collection(self):
         for end in (None,"2026-12-24T10:59:00Z","2026-12-24T12:01:00Z"):
             self.assertEqual(list(archive_quotes(board(),end)),[])
