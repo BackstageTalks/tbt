@@ -92,6 +92,16 @@ body#blinqPremium.blinq-route[data-current-route="bracket"] .route-panel {
 .bracket-round { width: clamp(15rem, calc((100cqw - 4.5rem) / 3), 24rem); flex: none; display: flex; flex-direction: column; min-width: 0; }
 .bracket-round h2 { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin: 0 0 1rem; min-height: 37px; padding: .5rem .1rem; border-bottom: 1px solid var(--bracket-edge); color: #cae5d6; font-size: .82rem; font-weight: 600; }
 .bracket-round-count { display: inline-grid; place-items: center; min-width: 1.35rem; min-height: 1.35rem; padding: 0 .25rem; border: 1px solid var(--bracket-edge); border-radius: 5px; color: var(--bracket-muted); font-size: .65rem; font-variant-numeric: tabular-nums; }
+/* The chevron before the match count: a native list, so no viewport can clip it. */
+.bracket-round-ranged { position: relative; }
+.bracket-round-ranged h2 { padding-right: .1rem; }
+.bracket-round-ranged .bracket-round-count { margin-left: 2.1rem; }
+.bracket-range { position: absolute; z-index: 1; top: 0; right: 1.75rem; width: 44px; height: 37px; border-radius: 8px; }
+.bracket-range::before { content: ""; position: absolute; top: 13px; left: 18px; width: 7px; height: 7px; border: solid var(--bracket-winner); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
+.bracket-range select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: inherit; opacity: 0; font-size: 16px; cursor: pointer; }
+.bracket-range option { background: #051812; color: #e7fff5; }
+.bracket-range:hover { background: rgba(60, 135, 95, .16); }
+.bracket-range:focus-within { outline: 2px solid var(--bracket-winner); outline-offset: -3px; }
 .bracket-round-matches { position: relative; flex: none; min-height: 1px; }
 .bracket-match-slot { position: absolute; inset-inline: 0; display: grid; min-width: 0; z-index: 1; overflow: hidden; border: 1px solid var(--bracket-edge); border-radius: 10px; background: var(--bracket-card); box-shadow: 0 5px 18px rgba(0, 10, 6, .12); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
 .bracket-match-slot:has(button.bracket-match:hover), .bracket-match-slot:focus-within { border-color: rgba(138, 239, 191, .55); }

@@ -164,6 +164,8 @@
   let selectedTournament = '';
   let selectedDraw = '';
   let activeView = null;
+  // First shown round of each draw in this session: a round key or 'all'.
+  const roundStarts = new Map();
 
   const roundKey = round => String(round?.name || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
   const qualificationKeys = new Set(['qualification', 'qualifications', 'qualifying']);
@@ -191,6 +193,42 @@
       roundrobin: ['Skupinová fáza', 'Round robin', 'Skupinová fáze'],
     };
     return Object.hasOwn(names, key) ? copy(...names[key]) : name || copy('Kolo', 'Round');
+  }
+
+  const qualifying = round => /^(quali|q\d)/.test(roundKey(round));
+
+  // A draw opens at the round of 16, or at its first main round when that one
+  // is missing. Group stages, qualification lists and repeated names stay whole.
+  function defaultStart(rounds) {
+    const keys = rounds.map(roundKey);
+    if (new Set(keys).size !== keys.length || keys.some(key => !key || key.includes('robin') || key.includes('group'))) return 0;
+    const sixteen = keys.findIndex(key => key === 'roundof16' || key === 'r16');
+    if (sixteen >= 0) return sixteen;
+    return Math.max(0, rounds.findIndex(round => !qualifying(round)));
+  }
+
+  function firstRound(rounds, saved) {
+    if (saved === 'all') return 0;
+    const index = saved ? rounds.findIndex(round => roundKey(round) === saved) : -1;
+    return index >= 0 ? index : defaultStart(rounds);
+  }
+
+  function rangeChoice(round, rounds, start, onChange) {
+    const field = element('span', '', 'bracket-range');
+    const select = element('select');
+    select.setAttribute('aria-label', copy('Zobraziť od kola', 'Show from round', 'Zobrazit od kola'));
+    select.title = select.getAttribute('aria-label');
+    select.dataset.bracketFocus = 'range-' + roundKey(round);
+    for (const [value, name] of [['all', copy('Celý žreb', 'Full draw', 'Celý los')],
+      ...rounds.map(item => [roundKey(item), copy('Od: ', 'From: ', 'Od: ') + roundName(item)]).slice(1)]) {
+      const option = element('option', name);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = start ? roundKey(rounds[start]) : 'all';
+    select.addEventListener('change', () => onChange(select.value));
+    field.append(select);
+    return field;
   }
 
   function dismissOutside(dialog) {
@@ -920,7 +958,8 @@
       return;
     }
     selectedTournament = current.id;
-    const draw = current.draws.find(item => item.id === selectedDraw) || current.draws[0];
+    const draw = current.draws.find(item => item.id === selectedDraw) ||
+      current.draws.find(item => item.rounds.some(round => !qualifying(round))) || current.draws[0];
     const panel = element('div', '', 'bracket-panel');
     panel.id = 'bracket-active-tournament';
     panel.setAttribute('role', 'tabpanel');
@@ -954,6 +993,9 @@
     }
     selectedDraw = draw.id;
     const positionKey = selectedTournament + '/' + selectedDraw;
+    const uniqueRounds = new Set(draw.rounds.map(roundKey)).size === draw.rounds.length;
+    const start = uniqueRounds ? firstRound(draw.rounds, roundStarts.get(positionKey)) : 0;
+    const visibleRounds = draw.rounds.slice(start);
     if (view.position?.key !== positionKey) view.position = null;
     if (current.draws.length > 1) {
       const draws = current.draws.map((item, index) => ({
@@ -986,7 +1028,7 @@
     viewport.setAttribute('aria-label', title());
     const columns = element('div', '', 'bracket-rounds');
     const matchCards = new Map();
-    for (const [roundIndex, round] of draw.rounds.entries()) {
+    for (const [roundIndex, round] of visibleRounds.entries()) {
       const column = element('section', '', 'bracket-round');
       column.id = 'bracket-round-' + roundIndex;
       const heading = element('h2', roundName(round));
@@ -997,6 +1039,16 @@
       heading.append(badge);
       column.setAttribute('aria-labelledby', heading.id);
       column.append(heading);
+      if (uniqueRounds && draw.rounds.length > 1) {
+        column.classList.add('bracket-round-ranged');
+        column.append(rangeChoice(round, draw.rounds, start, value => {
+          roundStarts.set(positionKey, value);
+          view.position = null;
+          render(view, tournaments);
+          const selects = [...view.root.querySelectorAll('.bracket-range select')];
+          (selects.find(node => node.dataset.bracketFocus === 'range-' + roundKey(round)) || selects[0])?.focus({ preventScroll: true });
+        }));
+      }
       const cards = element('div', '', 'bracket-round-matches');
       for (const match of round.matches) {
         const card = element(match.pending_slot ? 'div' : 'button', '', 'bracket-match');
@@ -1074,7 +1126,7 @@
     // A flat qualification list has no cross-round connectors or nav target.
     // Keep the semantic round heading/count and the incomplete-draw note.
     view.lines = qualificationOnly ? null : connectMatches(columns, matchCards);
-    view.navigation = qualificationOnly ? null : roundNavigation(view, toolbar, viewport, columns, draw.rounds);
+    view.navigation = qualificationOnly ? null : roundNavigation(view, toolbar, viewport, columns, visibleRounds);
     restoreFocus();
   }
 
