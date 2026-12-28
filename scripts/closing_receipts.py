@@ -93,7 +93,7 @@ ROOT = "data/odds-snapshot/v1"
 UTC = timezone.utc
 
 
-def plan(ledger, now):
+def plan(ledger, now, *, extended=False):
     """Overlap external ticks. Immutable paths deduplicate repeated work."""
     batches = defaultdict(dict)
     for r in ledger:
@@ -106,7 +106,7 @@ def plan(ledger, now):
             if x.get("publication_status") != "published" or not issued or issued >= start:
                 continue
             key = hashlib.sha256(x["publication_key"].encode()).hexdigest()
-            for lead in (10, 2, 0):
+            for lead in ((10, 2, 0, -120) if extended else (10, 2, 0)):
                 target = start - timedelta(minutes=lead)
                 # Reconcile the fallback after the source has finished writing.
                 due = target if lead else start + timedelta(minutes=35)
@@ -222,6 +222,39 @@ def capture(due, lead, batch, cache):
                           "observed": sum(r["scheduled_proxy_clv_pct"] is not None for r in rows)}))
 
 
+def capture_extended(due, batch, cache):
+    """Additional final observation, separate schema/path; never rewrite v3."""
+    from actual_start_archive import verify_private_destination
+    from closing_archives import Archives
+    from closing_observations import Evidence
+    from odds_snapshot import DATA_REPOSITORY, remote_sha, put_new
+    if os.getenv("BLINQ_CLOSING_ARCHIVE_V2_ENABLED") != "true":
+        return
+    start = due - timedelta(hours=2)
+    fingerprint = hashlib.sha256("".join(sorted(batch)).encode()).hexdigest()[:20]
+    path = f"{ROOT}/clv/extended/v1/{start:%Y/%m/%d/%H%M%S}-final120-{fingerprint}.json.gz"
+    if not verify_private_destination():
+        raise ValueError("Private destination unavailable")
+    if remote_sha(DATA_REPOSITORY, path).returncode == 0:
+        return
+    first = min(stamp(x["issued_at"]) for r, x in batch.values())
+    if not first < start or start-first > timedelta(days=7):
+        raise ValueError("Extended source scope unavailable")
+    now = datetime.now(UTC)
+    source = Archives(cache)
+    series = Evidence(source, first, start, now, {start})
+    rows = [series.quote(key, r, x, now, -120) for key, (r, x) in sorted(batch.items())]
+    raw = gzip.compress(json.dumps(dict(schema=4, board_commit=source.sha, rows=rows),
+                                   allow_nan=False, separators=(",", ":"), sort_keys=True).encode(), mtime=0)
+    if not verify_private_destination():
+        raise ValueError("Private destination unavailable")
+    if put_new(DATA_REPOSITORY, path, raw):
+        print(json.dumps({"extended_clv_rows": len(rows),
+                          "within_sixty": sum(r["closing_odds"] is not None for r in rows),
+                          "strict_measured": sum(r["clv_pct"] is not None for r in rows),
+                          "movement": sum(r["movement_pp"] is not None for r in rows)}))
+
+
 def wait_for_offer():
     from issued_replay_aggregate import UnresolvedTransaction
     for attempt in range(5):
@@ -247,13 +280,17 @@ def main():
     offer = wait_for_offer()
     if offer is None:
         return
-    batches = plan(offer, datetime.now(UTC))
+    extended = os.getenv("BLINQ_CLOSING_ARCHIVE_V2_ENABLED") == "true"
+    batches = plan(offer, datetime.now(UTC), extended=extended)
     cache = {}
     failed = 0
     for (due, lead), batch in sorted(batches.items()):
         time.sleep(max(0, (due - datetime.now(UTC)).total_seconds()))
         try:
-            capture(due, lead, batch, cache)
+            if lead == -120:
+                capture_extended(due, batch, cache)
+            else:
+                capture(due, lead, batch, cache)
         except Exception as exc:
             print("Closing receipt failed:", type(exc).__name__)
             failed += 1
