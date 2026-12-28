@@ -10,9 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Elite timing and league odds
+      - name: Basketball league coverage
         env:
-          KEY: ${{ secrets.RAPIDAPI_KEY_D }}
+          KEY: ${{ secrets.RAPIDAPI_KEY_K }}
         run: |
           python3 -u - <<'PY'
           import datetime as dt, hashlib, json, os, time, urllib.request as http, urllib.error
@@ -28,7 +28,7 @@ jobs:
           def get(kind,path):
               global count
               for attempt in range(2):
-                  if count>=23: raise StopIteration()
+                  if count>=86: raise StopIteration()
                   count+=1
                   time.sleep(.4+attempt*2)
                   try:
@@ -44,9 +44,9 @@ jobs:
                       continue
                   left=h.get('x-ratelimit-requests-remaining','')
                   sizes[kind].update({str(status):1,'bytes':len(data)})
-                  if count%10==0 or count==1 or not left.isdigit() or int(left)<=5 or status==429:
+                  if count%10==0 or count==1 or not left.isdigit() or int(left)<=10 or status==429:
                       log('quota',count,status,left,h.get('x-ratelimit-requests-reset'),h.get('retry-after'),int(time.time()))
-                  if status in (401,403,429) or not left.isdigit() or int(left)<=5: raise StopIteration()
+                  if status in (401,403,429) or not left.isdigit() or int(left)<=10: raise StopIteration()
                   if status>=500:
                           if h.get("retry-after"): raise StopIteration()
                           continue
@@ -55,35 +55,60 @@ jobs:
                   except ValueError:return {}
               return {}
           import re,unicodedata
-          sport='table-tennis'
+          sport='basketball'
           from pathlib import Path
           def league(e):
               t=e.get('tournament') or {}
               return (t.get('uniqueTournament') or {}).get('name') or t.get('name','')
+          def walk(x):
+              if isinstance(x,dict):
+                  for k,v in x.items():
+                      yield k,v
+                      yield from walk(v)
+              elif isinstance(x,list):
+                  for v in x: yield from walk(v)
+          def pair(m):
+              try:return len(m['choices'])==2 and all(Fraction(str(c['fractionalValue']))>0 for c in m['choices'])
+              except Exception:return False
           try:
-              for delta in [0,1,-1,-2,-3]:
-                  d=today+dt.timedelta(days=delta)
-                  t=f'{d.day}/{d.month}/{d.year}'
-                  odds=get('odds','events/odds/'+t).get('odds') or {}
-                  for cid in ([1340,1369,1713,88,1554] if delta in [0,-1] else [1340]):
-                      ev=get('category',f'category/{cid}/events/'+t).get('events') or []
-                      rows=defaultdict(Counter)
-                      for e in ev:
-                          if not e.get('startTimestamp'):continue
-                          stamp=dt.datetime.fromtimestamp(e['startTimestamp'],dt.timezone.utc)
-                          if stamp.date()!=d:continue
-                          name=league(e)
-                          c=rows[name]
-                          status=(e.get('status') or {}).get('type')
-                          c[status]+=1
-                          c['future']+=int(stamp.timestamp()>time.time())
-                          c['odds']+=int(str(e.get('id')) in odds)
-                          if 'elite' in name.lower():
-                              c['window'+str(stamp.hour//6)]+=1
-                              if status=='finished':
-                                  score=sorted((e.get(k+'Score') or {}).get('current',-1) for k in ['home','away'])
-                                  c[str(score)]+=1
-                      for k,v in rows.items():log(str(d),k,dict(v))
-          except StopIteration:pass
+              cats=get('cats','tournament/categories')['categories']
+              ids={x['name']:x['id'] for c in cats for x in [c.get('category') or c]}
+              sample=defaultdict(list)
+              for age in [0,1,3,5,-1,-2]:
+                  d=dt.date(today.year-max(age,0),3,14)
+                  d+=dt.timedelta(days=(5-d.weekday())%7)
+                  if age<0:d=today+dt.timedelta(days=-1-age)
+                  for day in ([d,d+dt.timedelta(days=1)] if age>=0 else [d]):
+                      t=f'{day.day}/{day.month}/{day.year}'
+                      board=get('daily','matches/odds/'+t).get('odds') or {}
+                      for country in (['Spain','Germany'] if age>=0 else ['Spain','Germany','USA','International']):
+                          raw=get('schedule',f'category/{ids[country]}/events/'+t)
+                          names=Counter()
+                          c=Counter()
+                          for e in raw.get('events') or raw.get('matches') or []:
+                              if dt.datetime.fromtimestamp(e.get('startTimestamp') or 0,dt.timezone.utc).date()!=day:continue
+                              lg=league(e)
+                              names[lg]+=1
+                              if lg.lower() not in ('liga acb','liga endesa','acb','bbl','basketball bundesliga','easycredit bbl','bundesliga','nba','euroleague'):continue
+                              i=str(e['id'])
+                              done=e['status']['type']=='finished'
+                              pre=e['startTimestamp']>time.time() and e['status']['type']=='notstarted'
+                              ot=all((e.get(s+'Score') or {}).get('overtime') is not None for s in ('home','away'))
+                              c.update(dict(n=1,finished=int(done),pre=int(pre),daily=int(i in board),pair=int(pair(board.get(i))),ot=int(ot),q4=int(all((e.get(s+'Score') or {}).get('period'+str(p)) is not None for s in ('home','away') for p in range(1,5)))))
+                              if pre or done:sample[lg,pre].append((not ot,i,e))
+                          log(day,country,dict(c),names.most_common(6) if not c else '')
+              for (lg,pre),pool in sorted(sample.items(),key=lambda x:not x[0][1]):
+                  for _,i,e in sorted(pool,key=lambda x:x[0])[:2 if pre else 3]:
+                      path='match/'+i+'/'
+                      z=get('all',path+'odds/1/all')
+                      ms=[m for m in z.get('markets') or [] if pair(m)]
+                      names=Counter(m.get('marketName') or m.get('name') for m in ms)
+                      log(lg,pre,'markets',len(ms),names.most_common(5),sorted({k for k,v in walk(z) if v and re.search('provider|bookmaker|timestamp',k,re.I)}),int(e['startTimestamp']-time.time())//3600 if pre else '-')
+                      if pre:continue
+                      stats=get('stats',path+'statistics')
+                      line=get('line',path+'lineups')
+                      shots=get('shot',path+'team/'+str(e['homeTeam']['id'])+'/shotmap')
+                      log(lg,'detail',sum(len(v) for k,v in walk(stats) if k=='statisticsItems' and v),sum(bool(v) for k,v in walk(line) if k=='statistics'),sum(v is not None for k,v in walk(shots) if k=='x'))
+          except StopIteration:log('stop')
           finally:log('calls',count,dict(sizes))
           PY
