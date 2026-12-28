@@ -54,6 +54,12 @@ FLAGS: list[dict] = [
     {"key": "TBT_ACES_MIN_GAP", "type": "number", "group": "Esá",
      "label": "Esá: preferovaný rozdiel", "help": "0 = predvolené.",
      "default": 0.0, "min": 0.0, "max": 5.0, "step": 0.5},
+    {"key": "TBT_ACES_DAILY_LIMIT", "type": "number", "group": "Esá",
+     "label": "Esá a Viac es: najviac tipov denne", "help": "Pre každú z dvoch kategórií, najistejšie prvé. 0 = bez obmedzenia.",
+     "default": 0, "min": 0, "max": 20, "step": 1},
+    {"key": "TBT_MOST_ACES_MIN_GAP", "type": "number", "group": "Esá",
+     "label": "Viac es: minimálny rozdiel", "help": "O koľko es viac musí mať náš hráč v odhade. 0 = predvolené (0,85).",
+     "default": 0, "min": 0, "max": 5, "step": 0.1},
     {"key": "TBT_GAMES_SUSPENDED", "type": "bool", "group": "Gemy / Sety",
      "label": "Gemy: pozastaviť", "help": "Zapnuté = gemy sa nepublikujú. Vypnuté = vychádzajú len gemy so slovenským kurzom.", "default": True,
      "env_true": "true", "env_false": "sk"},
@@ -102,7 +108,7 @@ def _validate(key: str, value):
             raise ValueError("invalid_number")
         if not spec["min"] <= float(value) <= spec["max"]:
             raise ValueError("number_out_of_range")
-        if key in ("TBT_ACE_MIN_STAT_MATCHES", MIN_N) and not float(value).is_integer():
+        if key in ("TBT_ACE_MIN_STAT_MATCHES", "TBT_ACES_DAILY_LIMIT", MIN_N) and not float(value).is_integer():
             raise ValueError("invalid_number")
         return float(value)
     if kind == "choice_multi":
