@@ -459,10 +459,10 @@ def test_value_audit_reports_filter_bottlenecks_without_changing_selection():
 
 def test_prime_display_ranking_blends_probability_and_relative_odds_without_changing_pool():
     rows = [
-        row("elite-low-price", .90, 1.08, 4.00, depth=1.0),
-        row("strong-tiny-price", .86, 1.02, 5.00, depth=1.0),
+        row("elite-low-price", .90, 1.22, 4.00, depth=1.0),
+        row("strong-tiny-price", .86, 1.21, 4.20, depth=1.0),
         row("strong-better-price", .85, 1.49, 2.80, depth=1.0),
-        row("mid-price", .84, 1.20, 3.80, depth=1.0),
+        row("mid-price", .84, 1.25, 3.80, depth=1.0),
         row("weak-high-price", .74, 1.44, 2.90, depth=1.0),
     ]
     sections = select_market_sections(rows)
@@ -474,6 +474,15 @@ def test_prime_display_ranking_blends_probability_and_relative_odds_without_chan
     assert rule["display_ranking_only"] is True
     assert rule["eligibility_pool_unchanged"] is True
     assert rule["display_weights"] == {"probability_percentile": .75, "odds_percentile": .25}
+
+
+def test_locks_take_only_legs_from_120_to_149():
+    prices = {"tiny": 1.01, "below": 1.19, "low": 1.20, "high": 1.49, "above": 1.50}
+    rows = [row(name, .85, price, 3.60, depth=1.0) for name, price in prices.items()]
+    sections = select_market_sections(rows)
+    assert {x["event_id"] for x in sections["prime_picks"]} == {"low", "high"}
+    rule = sections["market_selection"]["prime_rule"]
+    assert (rule["min_odds"], rule["max_odds_exclusive"]) == (1.20, 1.50)
 
 
 def test_uncapped_odds_enrichment_attempts_every_eligible_match_before_budget():
