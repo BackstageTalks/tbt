@@ -201,7 +201,7 @@ def test_cache_only_is_collect_specific(tmp_path, monkeypatch, capsys, reason, c
     data = archive.read_bytes()
     release = dict(id=1, tag_name=TAG, assets=[
         meta(pool.CACHE, data), meta(A, b"one"), meta(B, b"two")])
-    pages = iter([[release, release]] if reason == "duplicate" else
+    pages = iter([[release, release]] * 2 if reason == "duplicate" else
                  [[release], [] if reason == "changed_head" else [release]])
 
     def api(command, url):
@@ -228,3 +228,11 @@ def test_cache_only_is_collect_specific(tmp_path, monkeypatch, capsys, reason, c
     assert list(dest.iterdir()) == [dest / A]
     assert (dest / A).read_bytes() == b"one"
     assert "missing=1" in capsys.readouterr().out
+
+
+def test_collect_stops_when_no_file_can_be_verified(tmp_path, monkeypatch):
+    release = dict(id=1, tag_name=TAG, assets=[meta(A, b"one")])
+    monkeypatch.setattr(pool, "gh", lambda command, url: json.dumps(
+        {"resources": {"core": {"remaining": 500}}} if url == "rate_limit" else [release]))
+    with pytest.raises(RuntimeError, match="No verified Matchstat pool"):
+        pool.restore_all(tmp_path / "out", collect=True)

@@ -165,6 +165,8 @@ def restore(files, cache, dest, older=(), *, collect=False, moved=False):
         files = {k: v for k, v in files.items() if k not in missing}
         print(f"::warning::Collect cache-only ({fallback}) verified_from_cache={len(files)} "
               f"missing={len(missing)} within observed inventory", flush=True)
+        if not files:
+            raise RuntimeError("No verified Matchstat pool")
         missing = {}
     if set(p.name for p in dest.iterdir()) != set(files) or not all(
         valid((dest / name).read_bytes(), asset) for name, (_, asset) in files.items()

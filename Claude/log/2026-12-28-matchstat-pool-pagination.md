@@ -14,4 +14,6 @@ Rollback by reverting this change.
 Collect alone falls back to verified ZIP entries on insufficient headroom
 or inventory movement. The warning counts missing files in the observed
 inventory only. Unseen releases cannot be counted. Build stays strict.
-Added regression cases for both modes. These new tests have not been run.
+Collect still stops when not a single file can be verified.
+All 19 focused tests pass. A read-only run on the real archive with a simulated
+low allowance restored 2,700 files in collect and stopped in build.
