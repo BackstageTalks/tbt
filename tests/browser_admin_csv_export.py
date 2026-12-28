@@ -1,5 +1,6 @@
 """Chromium end-to-end: admin CSV buttons download all Results and offered predictions."""
 import os
+from pathlib import Path
 import csv
 import io
 from urllib.parse import urlparse
@@ -35,15 +36,15 @@ def main():
             page.evaluate("""() => {
               const s=adminCsvHarness.state;
               const row=i=>({
-                event_id:'evt-'+i,scheduled_at:'2026-11-07T14:00:00Z',
+                event_id:'evt-'+i,scheduled_at:i===120?'2027-01-01T14:00:00Z':'2026-11-07T14:00:00Z',
                 tour:'ATP',tournament:'Fixture',surface:'hard',round:'R32',
                 player1:{id:'p1',name:'A'},player2:{id:'p2',name:'B'},
                 market_publications:[
                   {section:'top_daily',market:'match_winner',selection_id:'p1',selection:'A',
-                   issued_at:'2026-11-07T08:00:00Z',model_probability:.78,odds:1.83,
+                   issued_at:i===120?'2027-01-01T08:00:00Z':'2026-11-07T08:00:00Z',model_probability:.78,odds:1.83,
                    result:{status:'hit',correct:true,profit_units:.83}},
                   {section:'value',market:'match_winner',selection_id:'p1',selection:'A',
-                   issued_at:'2026-11-07T09:00:00Z',model_probability:.78,odds:1.83,
+                   issued_at:i===120?'2027-01-01T09:00:00Z':'2026-11-07T09:00:00Z',model_probability:.78,odds:1.83,
                    result:{status:'hit',correct:true,profit_units:.83}}
                 ]
               });
@@ -66,13 +67,29 @@ def main():
               host.hidden=false;host.innerHTML=adminCsvHarness.renderAdminRoute();
               adminCsvHarness.wireAdmin();
             }""")
-            assert page.get_by_text("121 vyhodnotených tipov").count() == 1
+            assert page.get_by_text("121 vyhodnotených predikcií").count() == 1
+            assert page.locator('[data-admin-export-csv] span').all_text_contents() == ['✓', '✓']
+            if os.getenv("BLINQ_SCREENSHOTS"):
+                out = Path(os.environ["BLINQ_SCREENSHOTS"]) / "admin-csv"
+                out.mkdir(parents=True, exist_ok=True)
+                before = (Path(__file__).parent / "fixtures/admin-csv-before.html").read_text(encoding="utf-8")
+                for width in (390, 1280):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    section = page.locator(".admin-data-export")
+                    section.evaluate("(el,html)=>{el.outerHTML=html}", before)
+                    section.screenshot(path=out / f"before-{width}.png")
+                    page.evaluate("""() => {
+                      document.getElementById('routePanel').innerHTML=adminCsvHarness.renderAdminRoute();
+                      adminCsvHarness.wireAdmin();
+                    }""")
+                    section.screenshot(path=out / f"ready-{width}.png")
             with page.expect_download() as info:
                 page.locator('[data-admin-export-csv="results"]').click()
             results_dl = info.value
             assert results_dl.suggested_filename.startswith("blinq_vysledky_")
             results_text = results_dl.path().read_bytes().decode("utf-8-sig")
             lines = [line for line in results_text.split("\r\n") if line]
+            assert '2027-01-01' in results_text and '2026-11-07' in results_text
             assert len(lines) == 122, len(lines)
             assert '"TOP | Value"' in results_text
             assert '"0.83"' in results_text
@@ -82,6 +99,7 @@ def main():
             assert predictions_dl.suggested_filename.startswith("blinq_predikcie_")
             predictions_text = predictions_dl.path().read_bytes().decode("utf-8-sig")
             records = list(csv.DictReader(io.StringIO(predictions_text), delimiter=";"))
+            assert any(row['Publikované'] == '2027-01-01T08:00:00Z' for row in records)
             assert len(records) == 244, len(records)  # 121 × (TOP + Value), plus 2 current picks
             assert {row['Kategória'] for row in records} == {'TOP', 'Value', 'LOCKS'}
             assert sum(row['Zdroj_záznamu'] == 'archív publikácií' for row in records) == 242

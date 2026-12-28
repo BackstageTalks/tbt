@@ -2415,6 +2415,8 @@ def results_page(req):
         "total": total,
         "has_more": start + size < total,
         "snapshot": revision,
+        **{key: True for key in ("results_archive_unavailable", "results_exclusions_unavailable")
+           if authorized.get(key)},
         **({"scope_days": int(window_days), "scope_day": scope_day} if scope_day else {}),
     })
 

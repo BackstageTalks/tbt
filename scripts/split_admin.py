@@ -25,7 +25,7 @@ def split_admin(web: Path):
     names = ",".join("""
         $ PANEL_END_ICON PANEL_NODES PANEL_PERSONAL_IDS applyPanel panelNoAccess panelTeaser panelLabel panelRule DAILY_HUB_TABS MONTHLY_LEVELS MONTHLY_SECTIONS RESULT_CATEGORY_BY_TAB STATS_MARKET_TABS
         TELEGRAM_SENDING_FIELDS VERIFIED_RUNTIME_UI_KEY accessContexts adminTierLabel
-        aceDfLegacyResultDisplayOdds aceDfResultKpiOdds adminTelegramIcon applyV6514AdminCleanup
+        aceWithoutMarketOdds csvArchiveState retryCsvArchive aceDfLegacyResultDisplayOdds aceDfResultKpiOdds adminTelegramIcon applyV6514AdminCleanup
         approvedLocalAceResultOdds bannerColorOptions bannerCreativeClasses bannerCreativeStyle
         bannerLineHtml bannerSocialLabel bracketAnalysisAccessConfig bracketFinancialsAccessConfig bracketPageAllowed bracketPageConfig
         bratislavaBettingDayKey clone comparatorAccessConfig dailyHubConfig dailyHubEntitlement
