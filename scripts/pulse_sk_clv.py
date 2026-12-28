@@ -124,7 +124,9 @@ def contract(row, pub, proof):
 def same_pulse_contract(c, q):
     if not c or any(c[k] != q.get(k) for k in ("provider","bookmaker","event_id","market","line")):
         return False
-    if tuple(c["players"]) != (q.get("home"), q.get("away")):
+    # Bookmaker home/away may reverse the native order. Resolve the winner
+    # against this quote's own sides, after checking the exact unordered pair.
+    if set(c["players"]) != {q.get("home"), q.get("away")}:
         return False
     if c["market"] == "MATCH_RESULT":
         return q.get("selection") in ("HOME","AWAY") and q[
@@ -205,7 +207,7 @@ def measure(ledger, archives, now, actual_start_receipts=None, issued_identity=N
         if not c or not price(opening) or proof.get("odds") != opening:
             excluded["unverified_book_or_contract"] += 1
             continue
-        # Keep the original schedule and the original player order.
+        # Only the original schedule and the original pair are comparable.
         quotes = [q for q in index[c["bookmaker"],c["event_id"]] if same_pulse_contract(c,q)
                   and issued < q["captured_at"] <= q["completed_at"] < min(actual, scheduled)
                   and q["scheduled_at"] == updated_schedule]

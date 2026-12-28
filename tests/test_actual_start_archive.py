@@ -10,6 +10,7 @@ import sys
 import subprocess
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from tbt.services.actual_start_receipts import OVERFLOW, RETENTION, clean_map
@@ -261,8 +262,6 @@ class Archive(unittest.TestCase):
             with self.assertRaises(ValueError):load_pinned_archive(manifest,manifest_sha256=pin,private_commit=commit)
 
 
-
-
 class ProspectiveClv(unittest.TestCase):
     def setUp(self):
         from tbt.services.actual_start_receipts import row_identity
@@ -295,6 +294,7 @@ class ProspectiveClv(unittest.TestCase):
                             check_private=lambda: True, put_new=lambda repo, path, raw: self.blobs.setdefault(path, raw),
                             remote_sha=sha)
 
+    @patch.dict("os.environ", {"BLINQ_CLV_IDENTITY_REASONS": "1"})
     def test_incomplete_safe_codes(self):
         from issued_identity_sidecar import archive_confirmed_new
         for scope, field, code in [
@@ -316,6 +316,20 @@ class ProspectiveClv(unittest.TestCase):
                 self.assertEqual(archive_confirmed_new(rows, **self.options),
                                  {"archived": 0, "incomplete": 1, "incomplete_reasons": {code: 1}})
                 self.assertFalse(self.blobs)
+
+    def test_reasons_default_off_and_identical_valid_bytes(self):
+        from issued_identity_sidecar import archive_confirmed_new
+        incomplete = copy.deepcopy(self.rows[0])
+        incomplete["market_publications"][0].pop("clv_confirmation_witness")
+        with patch.dict("os.environ", {}, clear=True):
+            result = archive_confirmed_new([*self.rows, incomplete], **self.options)
+            self.assertEqual(result, {"archived": 1, "incomplete": 1, "readback_verified": True})
+            blobs = self.blobs.copy()
+        self.blobs.clear()
+        with patch.dict("os.environ", {"BLINQ_CLV_IDENTITY_REASONS": "1"}):
+            result_on = archive_confirmed_new([*self.rows, incomplete], **self.options)
+        self.assertEqual(self.blobs, blobs)
+        self.assertEqual(result_on, {**result, "incomplete_reasons": {"confirmation_witness": 1}})
 
     def test_publication_to_strict_last_quote(self):
         from issued_identity_sidecar import archive_confirmed_new, IssuedIdentityEvidence
@@ -342,7 +356,8 @@ class ProspectiveClv(unittest.TestCase):
         result = evaluate(last, quote("11:00", 1.8))
         self.assertEqual(result["groups"]["SETS"]["n"], 1)
         self.assertAlmostEqual(result["groups"]["SETS"]["mean_clv_pct"], 10.)
-        for bad in (quote("11:59", 2., players=["B","A"]), quote("11:59", 2., book="tipsport"),
+        self.assertEqual(evaluate(quote("11:59", 2., players=["B","A"])), result)
+        for bad in (quote("11:59", 2., players=["B","C"]), quote("11:59", 2., book="tipsport"),
                     quote("12:02", 2.), quote("11:59", 2., scheduled_at="2026-12-24T13:00:00Z")):
             with self.subTest(quote=bad):
                 self.assertEqual(evaluate(bad)["measurement_status"], "NOT_MEASURED")

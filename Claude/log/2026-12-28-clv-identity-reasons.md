@@ -1,17 +1,17 @@
-# Prospective CLV evidence
+# Pulse closing identity and prospective diagnostics
 
-The confirmation command already logs the archive summary. Count incomplete
-records by fixed reason only. Never log exception text or record values.
-Require the frozen player order for Pulse closing quotes. No backfill.
+Keep exact unordered player pairs. Winner quotes follow the chosen player in
+the bookmaker's order. A different opponent, book, market or line still fails.
+BLINQ_CLV_IDENTITY_REASONS=1 adds fixed rejection counts to the existing
+confirmation summary. Default off preserves the summary and sidecar bytes.
+No change to issuance, prior evidence, clock requirements or reporting KPIs.
 
-Offline regression on base 7097a16: reversed players were accepted and
-six missing-field cases had no reason. With this patch 18 unittest cases
-and four native publication tests pass. The synthetic id-only app fixture
-(no match_id) joins a pinned identity, explicit start archive and last
-eligible quote. It does not establish a real production pair.
+Offline tests on the previous PR head found four regressions. All 24 tests
+and 10 subtests now pass, including the reversed totals and winner cases,
+a substituted opponent, diagnostic opt-in and byte-for-byte sidecar parity.
 
-Risk: fewer comparable quotes if a provider reverses players. Revert this
-PR to restore prior matching and reporting. Production remains NOT_MEASURED.
-
-Rechecked against main 0edccc46 with the PR files overlaid. All 18 archive
-and Pulse unittest cases and four native publication functions passed offline.
+Private read-only name comparison for 22–28 December found a spelling
+difference in 5 of 5 issued bookmaker-event pairs and 46 of 46 distinct
+candidate pairs (69 observations). All five frozen Pulse snapshots also lack
+player names. No alias is promoted to proof. Strict historical Pulse CLV
+remains unmeasured. Disable diagnostics for rollback.
