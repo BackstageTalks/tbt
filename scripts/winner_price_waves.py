@@ -139,6 +139,17 @@ def prepare(predictions, offer, propline, *, now, day):
     return quotes, pulse
 
 
+def book_pairs(predictions, offer, propline, *, now, day):
+    """Every named bookmaker's verified pair per match, for the separate ACCA ticket."""
+    rows = [r for r in predictions if isinstance(r, dict) and r.get("prediction_family") != "doubles"
+            and _belongs_to_public_offer_day(r, day)]
+    try:
+        pulse = pulse_pairs(offer, rows, now)
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        pulse = {}
+    return {event_id(row): all_pairs(row, propline, pulse, now) for row in rows}
+
+
 def _previous_by_key(feed):
     previous = {}
     for section in ("upcoming", "top_daily_picks", "prime_picks"):

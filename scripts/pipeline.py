@@ -1279,7 +1279,7 @@ def _publish_predictions(
     from tbt.services import acca_triple
     if acca_triple.enabled():
         try:
-            from winner_price_waves import all_pairs, price_row, event_id
+            from winner_price_waves import book_pairs, price_row
             from actual_start_archive import verify_private_destination
             if store.repository != "BackstageTalks/tbt-data" or not verify_private_destination():
                 raise RuntimeError("ACCA private archive unverified")
@@ -1290,10 +1290,10 @@ def _publish_predictions(
                 previous = read_json(acca_asset,None)
             else:
                 previous = acca_triple.empty_state()
-            pairs = {event_id(row): all_pairs(row, winner_pairs or {}, pulse, now)
-                     for row in predictions if isinstance(row,dict)} if wave_options else {}
+            # Works without the two price waves: TOP, LOCKS and VALUE never see these pairs.
+            pairs = book_pairs(predictions, winner_offer, winner_pairs or {}, now=now, day=public_offer_day)
             catalog = acca_triple.eligible_legs(predictions, pairs, day=public_offer_day,
-                                                now=now, price_row=price_row) if wave_options else {}
+                                                now=now, price_row=price_row)
             acca = acca_triple.update(previous,catalog,records,day=public_offer_day,now=now,morning=morning_refresh)
             feed[acca_triple.KEY] = acca_triple.display(acca,public_offer_day,now)
             write_json(acca_asset,clean(acca))
@@ -3341,7 +3341,8 @@ def main():
                 "priced_selection_policy": "odds_first_exact_market_then_model_independent_top10",
             }
         # Stored Slovak winner prices fill only matches both providers left unpriced; no provider call.
-        if projection_odds_cap or os.getenv("TBT_BLEND_TWO_WAVE", "").strip().lower() == "true":
+        if projection_odds_cap or any(os.getenv(name, "").strip().lower() == "true"
+                                      for name in ("TBT_BLEND_TWO_WAVE", "TBT_ACCA_TRIPLE")):
             try:
                 from pulse_sk_offer import attach_winners, load_offer
                 from tennis_state import State

@@ -204,8 +204,8 @@ def representative_h2h(payload, row, *, captured_at, provider_event_id, observat
             "bookmaker": labels[0] if len(labels) == 1 else "median",
             "provider_event_id": str(provider_event_id),
             "captured_at": captured_at.isoformat(), "provenance": meta}
-    if os.getenv("TBT_BLEND_TWO_WAVE", "").strip().lower() == "true":
-        # Side channel for the winner selector only. Never copy a book list to
+    if any(os.getenv(name, "").strip().lower() == "true" for name in ("TBT_BLEND_TWO_WAVE", "TBT_ACCA_TRIPLE")):
+        # Side channel for the winner selector and the ACCA ticket only. Never copy a book list to
         # the public card, VALUE, the source report or ledger diagnostics.
         result["winner_pairs"] = [
             {"players": [str((row.get(s) or {}).get("id") or "") for s in ("player1", "player2")],

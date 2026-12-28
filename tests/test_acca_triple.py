@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 from test_winner_waves import BASE, NOW, DAY, fixture
-from winner_price_waves import price_row
+from winner_price_waves import book_pairs, price_row
 from tbt.services import acca_triple as a
 
 
@@ -117,3 +117,30 @@ def test_a_median_is_never_a_ticket_book():
     assert "median" not in cat
     ticket=a.choose_ticket(cat,day=DAY,now=NOW,added=False)
     assert ticket is None or ticket["bookmaker"]!="median"
+
+
+def test_ticket_needs_no_price_wave_switch(monkeypatch):
+    """ACCA alone must work: the two waves would also change LOCKS for members."""
+    monkeypatch.delenv("TBT_BLEND_TWO_WAVE", raising=False)
+    monkeypatch.setenv("TBT_ACCA_TRIPLE", "true")
+    rows,_=slate()
+    before=deepcopy(rows)
+    named={}
+    for row,odd in zip(rows,(1.20,1.35,1.28)):
+        event=str(row["event_id"])
+        named[event]=[{"players":[row["player1"]["id"],row["player2"]["id"]],"prices":[odd,4.0],"book":"two",
+                       "provider_event":"s"+event,"scheduled_at":row["scheduled_at"],
+                       "captured_at":BASE.captured.isoformat(),"price_at":BASE.captured.isoformat()}]
+    pairs=book_pairs(rows,[],named,now=NOW,day=DAY)
+    ticket=a.choose_ticket(a.eligible_legs(rows,pairs,day=DAY,now=NOW,price_row=price_row),day=DAY,now=NOW,added=False)
+    assert ticket["bookmaker"]=="two" and len(ticket["legs"])==3
+    assert rows==before
+
+
+def test_the_publishing_job_knows_the_switch():
+    """Without it a shown ticket would never get its issue time, nor a result."""
+    from pathlib import Path
+    import yaml
+    jobs=yaml.safe_load((Path(__file__).parents[1]/".github/workflows/data.yml").read_text())["jobs"]
+    for name in ("pipeline","deploy"):
+        assert "vars.TBT_ACCA_TRIPLE == 'true'" in jobs[name]["env"]["TBT_ACCA_TRIPLE"]
