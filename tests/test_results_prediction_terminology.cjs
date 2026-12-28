@@ -45,12 +45,12 @@ function sandbox(locale, items=[]) {
   };
   vm.createContext(s);
   vm.runInContext(offer,s);
-  const names=['resultsSample','emptyResultsExplanation','resultsSummary','ttSummary','hbSummary','renderTTResults','renderHBResults','ttResultsRow','hbResultsRow'];
+  const names=['dailyHubPredictionCountLabel','resultsSample','emptyResultsExplanation','resultsSummary','ttSummary','hbSummary','renderTTResults','renderHBResults','ttResultsRow','hbResultsRow'];
   vm.runInContext(copySource+'\n'+uxSource+'\n'+names.map(x=>fn(app,x)).join('\n')+'\nthis.calls={'+names.join(',')+'};',s);
   return s;
 }
 const expected={
- sk:{settled:'vyhodnotené predikcie',partial:'vyhodnotené z 2 vydaných predikcií',roi:'1u na každú vyhodnotenú predikciu',today:'Pre vybrané filtre dnes nie sú vyhodnotené predikcie (06:00–06:00)',published:'dnešných publikovaných predikcií',tt:'V tomto období nie sú vyhodnotené TT predikcie.',member:'Žiadna nepatrí do členstva Gold.'},
+ sk:{settled:'vyhodnotené predikcie',partial:'vyhodnotené z 2 vydaných predikcií',roi:'1u na každú vyhodnotenú predikciu',today:'Pre vybrané filtre dnes nie sú vyhodnotené predikcie (06:00–06:00)',published:'Vyhodnotené / vydané dnes · 2 predikcie',tt:'V tomto období nie sú vyhodnotené TT predikcie.',member:'Žiadna nepatrí do členstva Gold.'},
  cz:{settled:'vyhodnocené predikce',partial:'vyhodnocené z 2 vydaných predikcí',roi:'1u na každou vyhodnocenou predikci',today:'Pro vybrané filtry dnes nejsou vyhodnocené predikce (06:00–06:00)',published:'dnešních publikovaných predikcí',tt:'V tomto období nejsou vyhodnocené TT predikce.',member:'Žádná nepatří do členství Gold.'},
  en:{settled:'settled predictions',partial:'settled from 2 published predictions',roi:'1u per settled prediction',today:'No settled predictions match these filters today (06:00–06:00)',published:'published predictions in the current betting day',tt:'No settled TT predictions in this period.',member:'none is assigned to Gold'},
 };
