@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from tbt.errors import ProviderError
 from tbt.providers.budget import RequestBudgetExceeded
-from tbt.services.bulk_winner_odds import prefetch
+from tbt.services.bulk_winner_odds import full_market_payloads, prefetch
 from tbt.services.market_selection import enrich_current_betting_day_odds, extract_match_winner_odds
 
 NOW = datetime(2026, 12, 15, 5, tzinfo=timezone.utc)
@@ -68,13 +68,22 @@ def test_enrichment_uses_the_board_without_a_request():
 
 
 def test_doubtful_board_leaves_single_requests():
-    for board in (ProviderError("HTTP 500"), {}, {"odds": {}}, {"odds": {"99": winner()}}, None, RequestBudgetExceeded("stop")):
+    for board in (ProviderError("HTTP 500"), {}, {"odds": {}}, {"odds": {"99": winner()}}, None,
+                  {"odds": {"11": winner()}, "suspended": True}, {"odds": {"11": winner()}, "isLive": True}, RequestBudgetExceeded("stop")):
         _, payloads, _, report = run({"2026-12-15": board}, [row("11", 5)])
         assert not payloads and report["left_to_single_calls"] == 1, board
     # Close to midnight a match can stand on either date, so one missing board proves nothing.
     late = row("11", 18.5)
     _, payloads, _, report = run({"2026-12-15": {"odds": {"12": winner()}}, "2026-12-16": ProviderError("x")}, [late, row("12", 5)])
     assert set(payloads) == {"12"} and report["left_to_single_calls"] == 1
+
+
+def test_main_tours_keep_the_request_for_their_other_markets():
+    rows = [dict(row("11", 5), tour="ATP", tournament="Brisbane", tournament_level="ATP"),
+            dict(row("12", 5), tour="ATP", tournament="M25 Monastir", tournament_level="ITF Men"), row("13", 5)]
+    payloads = {"11": {"a": 1}, "12": {"b": 1}, "13": {"c": 1}}
+    assert set(full_market_payloads(rows, payloads, {"11", "12"})) == {"12", "13"}
+    assert full_market_payloads(rows, payloads, set()) == payloads
 
 
 def test_known_payloads_are_not_replaced():

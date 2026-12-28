@@ -17,6 +17,16 @@ TZ = ZoneInfo("Europe/Bratislava")
 WINDOW = timedelta(hours=36)    # the betting day and the night after it
 
 
+def full_market_payloads(rows: list[dict], payloads: dict, from_board: set) -> dict:
+    """Payloads that already answer the set, game and ace markets.
+
+    The board holds winners only. ATP and WTA matches can have more, so they keep their single request.
+    """
+    from .top_policy import competition_group
+    main = {str(row.get("event_id") or "") for row in rows if competition_group(row) in {"ATP", "WTA"}}
+    return {event: payload for event, payload in payloads.items() if event not in from_board or event not in main}
+
+
 def _start(row):
     try:
         when = datetime.fromisoformat(str(row.get("scheduled_at") or row.get("date")).replace("Z", "+00:00"))
@@ -47,7 +57,8 @@ def prefetch(provider: Any, rows: list[dict], *, now: datetime, payloads: dict, 
             report["boards_failed"] += 1
             continue
         at = clock()
-        markets = board.get("odds") if isinstance(board, dict) else None
+        closed = isinstance(board, dict) and any(board.get(flag, False) is not False for flag in ("suspended", "isLive"))
+        markets = board.get("odds") if isinstance(board, dict) and not closed else None
         found = 0
         for event in upcoming if isinstance(markets, dict) else ():
             market = markets.get(event)
