@@ -10963,7 +10963,8 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   function ttStore(key,value){try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}catch{}}
   function ttNotifyCard(sport='tt'){
     const name=sport==='hb'?hbName():lcopy('Table tennis','Stolný tenis','Stolní tenis'),title=lcopy('Added matches','Doplnené zápasy','Doplněné zápasy');
-    const text=lcopy('Every match added to the offer during the day, with its start time.','Každý zápas pridaný do ponuky počas dňa, aj s časom štartu.','Každý zápas přidaný do nabídky během dne, i s časem začátku.');
+    const text=sport==='hb'?lcopy('Every match added to the offer during the day, with its start time.','Každý zápas pridaný do ponuky počas dňa, aj s časom štartu.','Každý zápas přidaný do nabídky během dne, i s časem začátku.')
+      :lcopy('Every match added during the day and every price added to a match in the offer, with its start time.','Každý zápas pridaný počas dňa a každý kurz doplnený k zápasu v ponuke, aj s časom štartu.','Každý zápas přidaný během dne a každý kurz doplněný k zápasu v nabídce, i s časem začátku.');
     return `<article class="account-push-card" data-${sport}-notify aria-label="${escapeHtml(name+' · '+title)}"><div><b class="account-notify-sport">${escapeHtml(name)}</b><h2>${escapeHtml(title)}</h2><p>${escapeHtml(text)}</p></div><div class="account-push-actions"><label><input type="checkbox" role="switch" aria-label="${escapeHtml(name+' · '+title)}" data-tt-notify-toggle disabled> ${escapeHtml(title)}</label><span data-tt-notify-status role="status" aria-live="polite"></span></div></article>`;
   }
   async function wireTTNotify(card,channel='tt'){

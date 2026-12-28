@@ -77,3 +77,57 @@ def test_yesterday_board_sends_nothing_and_channel_exists():
     assert tt_push.drain(Table(), dict(day="2026-12-21", items=[row("X", added=True)]), now=NOW,
                          recipients=lambda: [device()], recheck=None, send=None)["attempts"] == 0
     assert PUSH_CHANNELS["tt"] == tt_push.PARTITION
+
+
+def test_first_price_of_an_offered_match_is_a_notice_like_a_new_pick():
+    table, later = Table(), NOW + timedelta(hours=1)
+    morning = (NOW - timedelta(hours=5)).isoformat()    # 08:00 Bratislava
+
+    def lock(name, *prices, **extra):
+        return {**row(name, hours=4), "observed": morning, "rank": 1,
+                "books": [dict(book="Niké SK", price=p) for p in prices], **extra}
+
+    def news(now, *rows, items=()):
+        board = tt_push.with_priced(table, dict(day="2026-12-22", items=list(items), winners={"2026-12-22": list(rows)}), now)
+        return board["items"]
+
+    assert news(NOW, lock("Bez"), lock("S kurzom", 1.4)) == []    # the base offer, also right after a deployment
+    assert news(later, lock("Bez"), lock("S kurzom", 1.4, 1.5)) == []
+    first = news(later, lock("Bez", 1.45), lock("S kurzom", 1.4))
+    assert [(r["players"][0], r["card"], r["observed"]) for r in first] == [("Bez", "winner", later.isoformat())]
+    assert news(later + timedelta(hours=1), lock("Bez", 1.45))[0]["observed"] == later.isoformat()
+    assert news(later, lock("Bez", 1.45, score=[3, 0])) == []
+    sent, _ = run(table, first, [device()])
+    assert [(b["title"], b["body"]) for _, b, _ in sent] == [("TT · doplnený kurz", "17:00 · Bez – Súper")]
+    assert "1.45" not in str(sent) and run(table, first, [device()])[0] == []
+
+    shown = lock("Zobrazený", 1.4, observed=(NOW - timedelta(minutes=30)).isoformat())    # before the first run
+    fresh = lock("Nový", 1.4, observed=later.isoformat())
+    for _ in range(2):    # a repeated board continues with unsent notices
+        added = news(later, lock("Ráno", 1.3), shown, fresh)
+        assert [(r["players"][0], r.get("priced")) for r in added] == [("Nový", None)]
+    first_run = tt_push.with_priced(Table(), dict(day="2026-12-22", winners={"2026-12-22": [lock("Ráno", 1.3), shown]}), NOW)
+    assert first_run["items"] == []
+    # The same match in TOP and LOCKS is one notice.
+    assert len(run(Table(), news(later, lock("Ráno", 1.3), fresh, items=[row("Nový", hours=4, added=True)]), [device()])[0]) == 1
+
+
+def test_price_notice_follows_the_locks_access():
+    from tbt.services.tt_board import sees
+    ui = {"dashboard": {"tt_hub": {"tabs": {"daily": {"plans": {"pro": "all"}}, "winner": {"plans": {"pro": "locked"}}}}}}
+    assert sees(ui, "pro", {"rank": 1}) and not sees(ui, "pro", {"rank": 1, "card": "winner"})
+
+
+def test_a_czech_price_waits_for_the_slovak_one():
+    table, morning = Table(), (NOW - timedelta(hours=5)).isoformat()
+    base = {**row("Ráno", hours=4), "observed": morning, "rank": 1, "books": []}
+    late = {**row("Nový", hours=4), "observed": (NOW + timedelta(minutes=5)).isoformat(), "rank": 2}
+
+    def names(minutes, *books):
+        rows = [{**r, "books": [dict(book=b, price=1.7) for b in books]} for r in (base, late)]
+        board = tt_push.with_priced(table, dict(day="2026-12-22", winners={"2026-12-22": rows}), NOW + timedelta(minutes=minutes))
+        return [r["players"][0] for r in board["items"]]
+
+    tt_push.with_priced(table, dict(day="2026-12-22", winners={"2026-12-22": [base]}), NOW)
+    assert names(10, "Tipsport") == []
+    assert names(20, "Tipsport", "Niké SK") == ["Ráno", "Nový"]

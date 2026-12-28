@@ -5861,8 +5861,11 @@ def _notify_added_tt(board, sport="tt"):
             plans[row["RowKey"]] = effective_plan(account)
             return _clean_subscription(_subscription_from_row(current))
 
+        table = _reminder_table(offer_push.TABLE)
+        if sport == tt_push.PARTITION:
+            board = tt_push.with_priced(table, board, datetime.now(timezone.utc))
         result = tt_push.drain(
-            _reminder_table(offer_push.TABLE), board, now=datetime.now(timezone.utc),
+            table, board, now=datetime.now(timezone.utc),
             recipients=lambda: prefs.query_entities(query_filter=f"PartitionKey eq '{sport}'"),
             recheck=recheck, send=offer_push.transport, sport=sport,
             sees=lambda device, match: rule(ui, plans[device["RowKey"]], match))

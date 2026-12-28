@@ -1,5 +1,7 @@
 """One explicit notice per TT or handball match added during the day.
 
+A TT match offered without a Slovak price is usable only once the price comes, so its first price counts as added.
+
 Runs after a verified board has been stored. A send is claimed durably
 before transport, so a republished board or a retry never repeats a notice and
 an ambiguous attempt is never replayed. The lock screen shows the match and its
@@ -11,7 +13,7 @@ from hashlib import sha256
 import time
 
 from .offer_push import TABLE, HEX_DIGEST, _get, _record_result, _try_create, _utc
-from .tt_board import TZ, betting_day
+from .tt_board import TZ, betting_day, mark_added
 
 PARTITION = "tt"
 HANDBALL = "hb"
@@ -31,12 +33,45 @@ def due(board, now):
     return sorted(rows, key=lambda r: r["start"])
 
 
+def with_priced(table, board, now):
+    """TOP plus the LOCKS that got their first price after they were offered, or were added with one.
+
+    A marker is stored while a match waits for a price. Without it the price was there from the start.
+    The first run of the day only stores its time, so neither the morning offer nor a deployment sends
+    anything already shown. A Czech price does not count, members here cannot use it.
+    """
+    day, news = board.get("day"), []
+    if day != betting_day(now).isoformat():
+        return board
+    part = f"tt-price-{day}"
+    _try_create(table, {"PartitionKey": part, "RowKey": "since", "at": now.isoformat()})
+    since = datetime.fromisoformat(_get(table, part, "since")["at"])
+    for r in mark_added((board.get("winners") or {}).get(day) or []):
+        if r.get("score") is not None or r.get("excluded") or datetime.fromisoformat(r["start"]) <= now + MIN_LEAD:
+            continue
+        key, priced = match_key(day, r), any(b["book"].endswith(" SK") for b in r["books"])
+        marker = _get(table, part, key)
+        if marker is None:
+            if not priced:
+                _try_create(table, {"PartitionKey": part, "RowKey": key, "state": "waiting"})
+            elif r.get("added") and datetime.fromisoformat(r["observed"]) > since:
+                news.append({**r, "card": "winner"})
+        elif priced:
+            if not marker.get("priced_at"):
+                marker = {"PartitionKey": part, "RowKey": key, "state": "priced", "priced_at": now.isoformat()}
+                table.update_entity(marker, mode="merge")
+            news.append({**r, "card": "winner", "added": True, "priced": True, "observed": marker["priced_at"]})
+    return {**board, "items": [*(board.get("items") or []), *news]}
+
+
 def match_key(day, row):
     return sha256("\0".join([day, row["start"], *row["players"]]).encode()).hexdigest()
 
 
 def payload(day, row, sport=PARTITION):
     kind, title, url = NOTICE[sport]
+    if row.get("priced"):
+        title = "TT · doplnený kurz"
     local = datetime.fromisoformat(row["start"]).astimezone(TZ)
     return {"type": kind, "title": title,
             "body": f"{local:%H:%M} · {row['players'][0]} – {row['players'][1]}",
