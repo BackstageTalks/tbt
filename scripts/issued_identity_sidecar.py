@@ -1,4 +1,5 @@
 """Private prospective identity proof. No historical reconstruction or provider I/O."""
+from collections import Counter
 import hashlib
 import json
 import re
@@ -11,20 +12,39 @@ def digest(value):
     return hashlib.sha256(json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
 
 
+class _Incomplete(ValueError):
+    """Only static codes may leave the private archive boundary."""
+
+
 def freeze_at_confirmation(row,pub,*,confirmed_at,source_manifest_sha256):
+    if not pub.get("issued_snapshot"):
+        raise _Incomplete("issued_snapshot")
+    if not pub.get("prepared_snapshot"):
+        raise _Incomplete("prepared_snapshot")
     proof=frozen_snapshot(row,pub)
-    if (not proof or not isinstance(confirmed_at,datetime) or confirmed_at.tzinfo is None
+    if not proof:
+        raise _Incomplete("snapshot_mismatch")
+    if (not isinstance(confirmed_at,datetime) or confirmed_at.tzinfo is None
             or aware(pub.get('issued_at')) != confirmed_at or not isinstance(source_manifest_sha256,str)
             or not re.fullmatch(r'[a-f0-9]{64}',source_manifest_sha256)):
-        raise ValueError('unverified confirmation')
+        raise _Incomplete("confirmation_time_or_manifest")
+    if not isinstance(pub.get("publication_key"), str) or not pub["publication_key"]:
+        raise _Incomplete("publication_key")
     players=proof.get('players') or {}
     identity=row_identity(dict(event_id=proof.get('event_id'),player1=players.get('player1'),player2=players.get('player2'),tournament_id=proof.get('tournament_id'),season_id=proof.get('season_id'),scheduled_at=proof.get('scheduled_at'),tournamentId=proof.get('tournamentId'),seasonId=proof.get('seasonId'),date=proof.get('date')))
+    if not identity:
+        for field, alias in (("event_id", "event_id"), ("scheduled_at", "date"),
+                             ("tournament_id", "tournamentId"), ("season_id", "seasonId")):
+            if proof.get(field) in (None, "") and proof.get(alias) in (None, ""):
+                raise _Incomplete(field)
+        for side in ("player1", "player2"):
+            if not isinstance(players.get(side), dict) or players[side].get("id") in (None, ""):
+                raise _Incomplete(side + "_id")
+        raise _Incomplete("identity_conflict")
     confirmation={'schema':1,'source':'deployed_card_prepared_reverified','issued_at':pub.get('issued_at'),'prepared_sha256':digest(pub.get('prepared_snapshot'))}
     if pub.get('clv_confirmation_witness')!=confirmation:
-        raise ValueError('missing exact confirmation witness')
+        raise _Incomplete("confirmation_witness")
     key=pub.get('publication_key')
-    if not isinstance(key,str) or not key or not identity:
-        raise ValueError('incomplete issued identity')
     return {'schema':1,'source':'confirmed_publication','publication_hash':hashlib.sha256(key.encode()).hexdigest(),'issued_at':pub['issued_at'],'snapshot_sha256':digest(proof),'identity':identity,'source_manifest_sha256':source_manifest_sha256}
 
 
@@ -68,19 +88,26 @@ def archive_confirmed_new(rows, *, confirmed_at, source_manifest_sha256, ledger_
     if (repository!='BackstageTalks/tbt-data' or ledger_readback is not True or authority_readback is not True
             or not isinstance(confirmed_at,datetime) or confirmed_at.tzinfo is None):
         raise ValueError('confirmation authority unavailable')
-    records=[];seen=set();skipped=0
+    records=[];seen=set();reasons=Counter()
     for row in rows:
         for pub in row.get('market_publications') or []:
             if pub.get('publication_status')!='published' or aware(pub.get('issued_at'))!=confirmed_at:
                 continue
             try:
                 record=freeze_at_confirmation(row,pub,confirmed_at=confirmed_at,source_manifest_sha256=source_manifest_sha256)
-            except (ValueError,TypeError,KeyError):
-                skipped+=1
+            except _Incomplete as exc:
+                reasons[exc.args[0]] += 1
+                continue
+            except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
+                reasons["invalid_record"] += 1
                 continue
             if record['publication_hash'] in seen: raise ValueError('duplicate issuance')
             seen.add(record['publication_hash']);records.append(record)
-    if not records:return {'archived':0,'incomplete':skipped}
+    result = {"archived": len(records), "incomplete": sum(reasons.values())}
+    if reasons:
+        result["incomplete_reasons"] = dict(reasons)
+    if not records:
+        return result
     if check_private() is not True:raise ValueError('private destination unverified')
     raw=json.dumps(sorted(records,key=lambda r:r['publication_hash']),sort_keys=True,separators=(',',':'),allow_nan=False).encode()
     if len(raw)>1024*1024:raise ValueError('sidecar capture bound')
@@ -91,4 +118,4 @@ def archive_confirmed_new(rows, *, confirmed_at, source_manifest_sha256, ledger_
     put_new(repository,path,raw)
     persisted=remote_sha(repository,path)
     if persisted.returncode or persisted.stdout.strip()!=expected:raise ValueError('sidecar readback mismatch')
-    return {'archived':len(records),'incomplete':skipped,'readback_verified':True}
+    return {**result, "readback_verified": True}
