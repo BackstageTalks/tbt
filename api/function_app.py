@@ -2153,6 +2153,14 @@ def _build_authorized_feed_payload(req, *, bootstrap=False, results_only=False):
             # Results-only exits after the complete authorization/settlement
             # boundary, before unrelated dashboard/KPI/storage work.
             if results_only:
+                # Private in-process grant only; never included in the public
+                # Results payload. No source access on the default-off path.
+                if (os.getenv("BLINQ_CLOSING_RECEIPT_PROJECTION_ENABLED") == "true"
+                        and exclusions_available and not data.get("results_archive_unavailable")
+                        and not source_feed.get("results_archive_unavailable")
+                        and entitlements.get("results") is True
+                        and not is_suspended(user)):
+                    data["_closing_receipt_detail_grant"] = match_detail_entitlements(account_data, runtime_ui)
                 return scrub_clv_internal_fields(data)
             # Results-based dashboard scalars must observe exactly the same
             # category, position and per-account grants as the Results table.
@@ -2408,6 +2416,32 @@ def results_page(req):
     else:
         page_rows = rows[start:start + size]
         total = len(rows)
+    # Response-only enrichment after existing member authorization and page
+    # window. The optional minimized private projection never rewrites ledger,
+    # revision, KPI or independently authenticated issued results.
+    if os.getenv("BLINQ_CLOSING_RECEIPT_PROJECTION_ENABLED") == "true":
+        from tbt.services.closing_receipt_projection import (
+            attach_authorized_results, load_configured_projection, stamp as receipt_stamp,
+        )
+        now = datetime.now(timezone.utc)
+        if window_days:
+            lower_bound = datetime.fromtimestamp(lower, timezone.utc)
+            upper_bound = datetime.fromtimestamp(upper, timezone.utc)
+        else:
+            # Only rows on this already-authorized unscoped page are eligible.
+            dates = [dt for row in page_rows if isinstance(row, dict)
+                     if (dt := receipt_stamp(row.get("scheduled_at"))) is not None]
+            lower_bound = min(dates, default=now)
+            upper_bound = now + timedelta(microseconds=1)
+        detail_grant = authorized.get("_closing_receipt_detail_grant")
+        page_rows = attach_authorized_results(
+            page_rows, enabled=os.getenv("BLINQ_CLOSING_RECEIPT_PROJECTION_ENABLED"),
+            authenticated=isinstance(detail_grant, dict), email_verified=isinstance(detail_grant, dict),
+            suspended=False, detail_access=detail_grant,
+            results_allowed=(authorized.get("entitlements") or {}).get("results") is True,
+            window_start=lower_bound, window_end=upper_bound, now=now,
+            load_private_index=load_configured_projection,
+        )
     return response({
         "results": [_results_page_row(row) for row in page_rows],
         "page": page,
