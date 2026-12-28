@@ -26,7 +26,10 @@ def build_feed():
         for i in range(12)
     ]
     return dict(account=dict(name="Test", plan="elite", status="lifetime"),
-                entitlements={}, upcoming=cards, daily_picks=cards, prime_picks=cards,
+                entitlements=dict(sections={
+                    k:dict(total=12, returned=12, visible_picks="ALL", enabled=True,
+                           slot_states=["visible"]*12) for k in ("daily", "prime")}),
+                upcoming=cards, daily_picks=cards, prime_picks=cards,
                 results=[], results_boot_partial=True)
 
 
@@ -96,6 +99,7 @@ for(const type of ['largest-contentful-paint','layout-shift','event']){
 """
 READ = r"""()=>{
   for(const entry of performance.getEntriesByType('resource')){
+    if(entry.responseStatus!==200)continue;
     const p=new URL(entry.name).pathname;
     const k=p.endsWith('.css')?'css':p.endsWith('.js')?'js':
       p.endsWith('/feed')?'feed':/\.(svg|webp|jpe?g|png|gif|avif)$/i.test(p)?'img':null;
@@ -124,6 +128,10 @@ def measure(browser, port, width, screenshot):
         page.locator("#dailyHub").wait_for(state="visible")
         page.locator("#bootSplash").wait_for(state="hidden")
         page.wait_for_timeout(800)
+        rows = page.locator("#dailyHubBody tr:not(.hub-row-locked)")
+        assert rows.count() == 10 and rows.first.is_visible(), page.locator("body").inner_text()[:550]
+        assert "Adam Test" in rows.first.inner_text()
+        assert page.locator("#dashboardKpis").is_visible()
         if screenshot:
             page.screenshot(path=screenshot)
         page.locator("#profileButton").click()
