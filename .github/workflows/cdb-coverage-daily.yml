@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - 'scripts/audit_cdb_2026_coverage.py'
+      - 'scripts/cdb_first_match.py'
+      - 'tests/test_cdb_first_match.py'
       - 'tests/test_audit_cdb_2026_coverage.py'
       - '.github/workflows/cdb-coverage-daily.yml'
 
@@ -32,7 +34,7 @@ jobs:
       - name: Test audit
         run: |
           python -m pip install --quiet pandas pyarrow pytest
-          python -m pytest -q tests/test_audit_cdb_2026_coverage.py tests/test_tiers.py
+          python -m pytest -q tests/test_audit_cdb_2026_coverage.py tests/test_tiers.py tests/test_cdb_first_match.py
       - name: Mint read-only research App token
         if: github.event_name != 'pull_request'
         id: token
@@ -52,6 +54,11 @@ jobs:
           set -euo pipefail
           python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/cov/current --report .cache/cov/source-report.json
           year=$(date -u +%Y)
+          if [[ ! -f ".cache/cov/current/history-$year.parquet" ]]; then
+            python scripts/cdb_first_match.py coverage .cache/cov/current .cache/cov/source-report.json "$year" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf '{"status":"WAITING_FIRST_MATCH","year":%s,"coverage":null}\n' "$year" > ".cache/cov/coverage-$year.json"
+            exit 0
+          fi
           python scripts/audit_cdb_2026_coverage.py --history ".cache/cov/current/history-${year}.parquet" \
             --snapshot-report .cache/cov/source-report.json --out ".cache/cov/coverage-${year}.json" \
             --summary "$GITHUB_STEP_SUMMARY"
