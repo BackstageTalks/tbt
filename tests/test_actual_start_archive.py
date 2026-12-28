@@ -261,4 +261,93 @@ class Archive(unittest.TestCase):
             with self.assertRaises(ValueError):load_pinned_archive(manifest,manifest_sha256=pin,private_commit=commit)
 
 
+
+
+class ProspectiveClv(unittest.TestCase):
+    def setUp(self):
+        from tbt.services.actual_start_receipts import row_identity
+        from tbt.services.publication import prepare_market_publication_evidence, confirm_market_publications
+        row = dict(copy.deepcopy(ROW), id="local-app-id", clv_native_identity=row_identity(ROW))
+        self.assertNotIn("match_id", row)
+        quote = dict(odds_source="pulse_sk", odds_bookmaker="Niké", odds_provider_event_id="1",
+                     odds_scheduled_at=ROW["scheduled_at"], odds_market_id="total-sets",
+                     captured_at="2026-12-24T09:00:00Z", price_status="priced_projection",
+                     provider_id=99, market_line=2.5, selection_id="sets:over:2.5",
+                     odds=2.2, model_version="v", market="sets")
+        feed = dict(generated_at=quote["captured_at"], sg_picks=[{**row, **quote}])
+        row["market_publications"] = [dict(quote, section="sets", publication_key="synthetic-key",
+                                            publication_status="pending")]
+        issued = T0 - timedelta(hours=2, minutes=2)
+        prepared, n = prepare_market_publication_evidence([row], feed, issued - timedelta(minutes=1))
+        self.assertEqual(n, 1)
+        self.rows, n = confirm_market_publications(prepared, feed, issued, require_prepared=True)
+        self.assertEqual(n, 1)
+        self.pub = self.rows[0]["market_publications"][0]
+        self.blobs = {}
+
+        def sha(repo, path):
+            raw = self.blobs[path]
+            oid = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\x00" + raw).hexdigest()
+            return SimpleNamespace(returncode=0, stdout=oid)
+
+        self.options = dict(confirmed_at=issued, source_manifest_sha256="a"*64, ledger_readback=True,
+                            authority_readback=True, repository="BackstageTalks/tbt-data",
+                            check_private=lambda: True, put_new=lambda repo, path, raw: self.blobs.setdefault(path, raw),
+                            remote_sha=sha)
+
+    def test_incomplete_safe_codes(self):
+        from issued_identity_sidecar import archive_confirmed_new
+        for scope, field, code in [
+            ("pub", "clv_confirmation_witness", "confirmation_witness"),
+            ("pub", "publication_key", "publication_key"),
+            ("pub", "issued_snapshot", "issued_snapshot"),
+            ("proof", "season_id", "season_id"),
+            ("proof", "scheduled_at", "scheduled_at"),
+            ("proof", "tournament_id", "tournament_id"),
+        ]:
+            with self.subTest(field=field):
+                rows = copy.deepcopy(self.rows)
+                pub = rows[0]["market_publications"][0]
+                if scope == "proof":
+                    for key in ("issued_snapshot", "prepared_snapshot"):
+                        pub[key].pop(field)
+                else:
+                    pub.pop(field)
+                self.assertEqual(archive_confirmed_new(rows, **self.options),
+                                 {"archived": 0, "incomplete": 1, "incomplete_reasons": {code: 1}})
+                self.assertFalse(self.blobs)
+
+    def test_publication_to_strict_last_quote(self):
+        from issued_identity_sidecar import archive_confirmed_new, IssuedIdentityEvidence
+        report = archive_confirmed_new(self.rows, **self.options)
+        self.assertTrue(report["readback_verified"])
+        raw, = self.blobs.values()
+        identity = IssuedIdentityEvidence(raw, sha256=hashlib.sha256(raw).hexdigest(), private_commit="b"*40)
+        receipts = ArchiveEvidence(chain())
+        now = T0 + timedelta(hours=170)
+
+        def quote(clock, price, **changes):
+            stamp = "2026-12-24T" + clock + ":00Z"
+            event = dict(book="nike-sk", event_id="1", players=["A","B"], scheduled_at=ROW["scheduled_at"],
+                         updated_at=stamp, prices=[["TOTAL_SETS","FULL_TIME","OVER",2.5,"",price],
+                                                   ["TOTAL_SETS","FULL_TIME","UNDER",2.5,"",1.8]])
+            event.update(changes)
+            return (dict(schema=1, captured_at=stamp, sections={"sety":[event]},
+                         price=["market","period","outcome","line","name","odds"]), stamp)
+
+        def evaluate(*quotes):
+            return measure(self.rows, quotes, now, receipts, identity)
+
+        last = quote("11:59", 2.)
+        result = evaluate(last, quote("11:00", 1.8))
+        self.assertEqual(result["groups"]["SETS"]["n"], 1)
+        self.assertAlmostEqual(result["groups"]["SETS"]["mean_clv_pct"], 10.)
+        for bad in (quote("11:59", 2., players=["B","A"]), quote("11:59", 2., book="tipsport"),
+                    quote("12:02", 2.), quote("11:59", 2., scheduled_at="2026-12-24T13:00:00Z")):
+            with self.subTest(quote=bad):
+                self.assertEqual(evaluate(bad)["measurement_status"], "NOT_MEASURED")
+        self.pub["result"] = {"scheduled_at":"2026-12-24T13:00:00Z"}
+        self.assertEqual(evaluate(last)["measurement_status"], "NOT_MEASURED")
+
+
 if __name__=="__main__":unittest.main()
