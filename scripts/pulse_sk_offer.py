@@ -356,6 +356,10 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
             doubles += pairs
             markets[DOUBLES_SECTION] += pairs
             for name, matches in sections(book, events, captured).items():
+                if os.environ.get("BLINQ_SK_LAG_V1_ENABLED") == "true" and name == "vitaz":
+                    # Exact per-page response receipt, never the end of the scan.
+                    for match in matches:
+                        match["captured_at"] = captured.isoformat()
                 markets[name] += matches
         offer += rows
         report[book] = {"status": status[book], "events": sum(len(events) for events, _ in pages[book]), "events_with_aces": sum("lines" in row for row in rows),
@@ -377,13 +381,20 @@ def collect(state, now, get=None, pause=None, key=None, clock=None):
     if not successful_pages:
         result["status"] = "unavailable"
         return result
+    archive_name = f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk"
+    archived_board = {"schema": 1, "captured_at": observed.isoformat(),
+                      "coverage": coverage,
+                      "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets}
     try:
-        state.archive(f"pages/{now:%Y-%m-%d-%H%M%S}-pulse-sk",
-                      {"schema": 1, "captured_at": observed.isoformat(),
-                       "coverage": coverage,
-                       "price": ["market", "period", "outcome", "line", "name", "odds"], "sections": markets})
+        state.archive(archive_name, archived_board)
     except Exception as error:  # The aces offer for the model is already saved.
         result["archive"] = type(error).__name__
+    else:
+        if os.environ.get("BLINQ_SK_LAG_V1_ENABLED") == "true":
+            from sk_lag_live import after_archive
+            result["sk_lag_shadow"] = after_archive(
+                state, archive_name, archived_board,
+                clock=clock or (lambda: datetime.now(timezone.utc)))
     return result
 
 

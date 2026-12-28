@@ -22,6 +22,7 @@ jobs:
           PYTHONPATH: api:scripts
           PULSE_PRO: ${{ secrets.PULSE_PRO }}
           TBT_DATA_GH_TOKEN: ${{ secrets.TBT_DATA_GH_TOKEN }}
+          BLINQ_SK_LAG_V1_ENABLED: ${{ vars.BLINQ_SK_LAG_V1_ENABLED }}
       - name: Publish the private Admin quota sample
         if: always()
         continue-on-error: true
