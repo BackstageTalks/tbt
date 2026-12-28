@@ -47,7 +47,7 @@ def check_footer(page, width, status_only=False):
     install = footer.locator("[data-blinq-install]")
     expect(status).to_be_visible()
     expect(footer.locator("#footerHealthLabel")).to_have_text("BlinQ v7.3.6")
-    expect(footer.locator("#footerSystemDot")).to_have_accessible_name("ONLINE")
+    expect(footer.locator("#footerSystemDot")).to_have_accessible_name("Údaje sú aktuálne")
     expect(footer.locator("#footerFeedUpdate")).to_have_text(re.compile(r"Aktualizácia \d{2}:\d{2}"))
     # Recreate the previous label using the identical fixture/layout, then restore
     # the actual new runtime output. Capture both mobile and desktop evidence.

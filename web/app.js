@@ -1829,12 +1829,12 @@
       const when=quoteDate.toLocaleString(contentLocale()==='en'?'en-GB':contentLocale()==='cs'?'cs-CZ':'sk-SK',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
       const quoteLabel='<span>'+label('Verified quote','Overený kurz','Ověřený kurz')+'</span> · <time datetime="'+quoteDate.toISOString()+'">'+escapeHtml(when)+'</time>';
       const sourceText=escapeHtml(describeSource(quote));
-      return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status neutral">'+quoteLabel+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+quote.pick.toFixed(2)+'</strong></span><span>'+label('Opponent','Súper','Soupeř')+': <strong>'+quote.opponent.toFixed(2)+'</strong></span></div><div class="market-trend-source">'+sourceText+'</div><div class="market-trend-empty">'+label('A second verified observation is needed to draw the market trend.','Na vykreslenie trendu potrebujeme druhý overený záznam.','Pro vykreslení trendu potřebujeme druhý ověřený záznam.')+'</div>'+caveat+'</section>';
+      return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status neutral">'+quoteLabel+'</span><span>'+label('Pick odds','Kurz','Kurz tipu')+': <strong>'+quote.pick.toFixed(2)+'</strong></span><span>'+label('Opponent','Súper','Soupeř')+': <strong>'+quote.opponent.toFixed(2)+'</strong></span></div><div class="market-trend-source">'+sourceText+'</div><div class="market-trend-empty">'+label('A second verified observation is needed to draw the market trend.','Na vykreslenie trendu potrebujeme druhý overený záznam.','Pro vykreslení trendu potřebujeme druhý ověřený záznam.')+'</div>'+caveat+'</section>';
     }
     const first=series[0],last=series[series.length-1];
     const pctMove=(last.pick/first.pick-1)*100;
     const direction=pctMove>3?'against':pctMove< -3?'toward':'neutral';
-    const status=direction==='against'?label('Market moving against pick','Trh ide proti picku','Trh jde proti tipu'):direction==='toward'?label('Market supporting pick','Trh podporuje pick','Trh podporuje tip'):label('No significant movement','Bez výrazného pohybu','Bez výrazného pohybu');
+    const status=direction==='against'?label('Market moving against pick','Trh ide proti predikcii','Trh jde proti tipu'):direction==='toward'?label('Market supporting pick','Trh podporuje predikciu','Trh podporuje tip'):label('No significant movement','Bez výrazného pohybu','Bez výrazného pohybu');
     const all=series.flatMap(p=>[p.pick,p.opponent]),min=Math.min(...all),max=Math.max(...all),pad=Math.max(.08,(max-min)*.16),lo=Math.max(1.01,min-pad),hi=max+pad;
     const x=p=>32+(p.timestamp-first.timestamp)/Math.max(1,last.timestamp-first.timestamp)*666;
     const y=v=>160-(v-lo)/(hi-lo)*126;
@@ -1843,9 +1843,9 @@
     const chart='<svg class="market-trend-chart" role="img" aria-label="'+label('Verified bookmaker odds over time','Overený vývoj kurzov v čase','Ověřený vývoj kurzů v čase')+'" viewBox="0 0 730 194" preserveAspectRatio="xMidYMid meet"><path d="M32 18V160H698" fill="none" stroke="#416158" stroke-width="1"/><path d="'+path('pick')+'" fill="none" stroke="#7cf2bc" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="'+path('opponent')+'" fill="none" stroke="#f8b16f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="'+x(last).toFixed(1)+'" cy="'+y(last.pick).toFixed(1)+'" r="4" fill="#7cf2bc"/><circle cx="'+x(last).toFixed(1)+'" cy="'+y(last.opponent).toFixed(1)+'" r="4" fill="#f8b16f"/><text x="32" y="182" fill="#91aea4" font-size="12">'+escapeHtml(date(first.timestamp))+'</text><text x="698" y="182" text-anchor="end" fill="#91aea4" font-size="12">'+escapeHtml(date(last.timestamp))+'</text></svg>';
     const odds=v=>v.toFixed(2);
     const separateQuote=currentQuote&&!comparableCurrent
-      ?'<div class="market-trend-source">'+label('Other verified source (not mixed into the trend)','Iný overený zdroj (nezmiešaný do trendu)','Jiný ověřený zdroj (nezamíchaný do trendu)')+': '+escapeHtml(describeSource(currentQuote))+' · '+label('Pick odds','Kurz picku','Kurz tipu')+' '+odds(currentQuote.pick)+'</div>'
+      ?'<div class="market-trend-source">'+label('Other verified source (not mixed into the trend)','Iný overený zdroj (nezmiešaný do trendu)','Jiný ověřený zdroj (nezamíchaný do trendu)')+': '+escapeHtml(describeSource(currentQuote))+' · '+label('Pick odds','Kurz','Kurz tipu')+' '+odds(currentQuote.pick)+'</div>'
       :'';
-    return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status '+direction+'">'+status+'</span><span>'+label('Pick odds','Kurz picku','Kurz tipu')+': <strong>'+odds(first.pick)+' → '+odds(last.pick)+'</strong></span><span class="market-trend-change '+direction+'">'+(pctMove>0?'+':'')+pctMove.toFixed(1)+'%</span></div><div class="market-trend-legend"><span><i class="pick"></i>'+escapeHtml(pickName||'Pick')+'</span><span><i class="opponent"></i>'+escapeHtml(opponentName||'Opponent')+'</span></div>'+chart+'<div class="market-trend-source">'+escapeHtml(describeSource(first))+' · '+series.length+' '+label('observations','meraní','měření')+'</div>'+separateQuote+caveat+'</section>';
+    return '<section class="market-trend-panel">'+heading+'<div class="market-trend-summary"><span class="market-trend-status '+direction+'">'+status+'</span><span>'+label('Pick odds','Kurz','Kurz tipu')+': <strong>'+odds(first.pick)+' → '+odds(last.pick)+'</strong></span><span class="market-trend-change '+direction+'">'+(pctMove>0?'+':'')+pctMove.toFixed(1)+'%</span></div><div class="market-trend-legend"><span><i class="pick"></i>'+escapeHtml(pickName||'Pick')+'</span><span><i class="opponent"></i>'+escapeHtml(opponentName||'Opponent')+'</span></div>'+chart+'<div class="market-trend-source">'+escapeHtml(describeSource(first))+' · '+series.length+' '+label('observations','meraní','měření')+'</div>'+separateQuote+caveat+'</section>';
   }
   function renderMotivationPanel(row){
     const match=normalize(row),m1=motivationContext(row,1),m2=motivationContext(row,2);
@@ -2143,10 +2143,11 @@
     const status=offline?'OFFLINE':healthy?'ONLINE':delayed?'DELAY':lcopy('UNKNOWN','NEZNÁMY STAV','NEZNÁMÝ STAV');
     const displayVersion=version.replace(/^v?(?=\d)/i,'v');
     const statusCopy=`BlinQ${displayVersion?' '+displayVersion:''}${healthy?'':' '+status}`;
+    const spoken=healthy?lcopy('Data are up to date','Údaje sú aktuálne','Údaje jsou aktuální'):status;
     // Healthy state uses the existing green dot; retain text for screen readers and tooltip.
     if(dot){
-      if(dot.getAttribute('aria-label')!==status)dot.setAttribute('aria-label',status);
-      if(dot.title!==status)dot.title=status;
+      if(dot.getAttribute('aria-label')!==spoken)dot.setAttribute('aria-label',spoken);
+      if(dot.title!==spoken)dot.title=spoken;
     }
     if(label.textContent!==statusCopy)label.textContent=statusCopy;
     host.classList.toggle('is-stale',!healthy);
@@ -2993,7 +2994,7 @@
     const display=tournamentDisplayMeta(row);
     const country=display.countryCode||row?.tournament_country_code||row?.country_code||row?.venue_country_code||'';
     const tour=String(row?.tour||'').trim().toUpperCase();
-    const round=String(row?.round||row?.round_name||'').trim();
+    const round=offerRoundLabel(row?.round||row?.round_name);
     const surface=surfaceShortName(row?.surface||'');
     const meta=[tour,round,surface&&surface!=='Surface'?surface:''].filter(Boolean);
     const location=display.location?`<span class="hub-tournament-location">${flagIconHtml(country,true)}${escapeHtml(display.location)}</span>`:'';
@@ -3026,7 +3027,24 @@
     if(form.matches==null||form.matches<=0||form.winPct==null)return '—';
     return `${label} L${Math.round(form.matches)} = ${Math.round(form.winPct*100)}%`;
   }
+  function offerRoundLabel(value){
+    const raw=String(value||'').trim();
+    if(locale!=='sk')return raw;
+    const round=raw.replace(/[_-]+/g,' ').replace(/\s+/g,' ').toLowerCase();
+    if(/^(qualification|qualifying|qualifiers?|qualifying round|qualification round|qual\.)$/.test(round))return 'Kvalifikácia';
+    if(/^(final (qualification|qualifying)|(qualification|qualifying) final)$/.test(round))return 'Finále kvalifikácie';
+    const match=round.match(/^(?:q|qualifying|qualification)\s*(?:round )?([1-4])$/)
+      ||round.match(/^([1-4])(?:st|nd|rd|th)? (?:round )?(?:qualifying|qualification)(?: round)?$/);
+    return match?match[1]+'. kolo kvalifikácie':raw;
+  }
   function surfaceShortName(value){
+    if(locale==='sk'){
+      const key=String(value||'').trim().toLowerCase().replace(/[ _-]+/g,'_');
+      const labels={hard:'Tvrdý povrch',clay:'Antuka',grass:'Tráva',carpet:'Koberec',
+        indoor_hard:'Halový tvrdý povrch',hard_indoor:'Halový tvrdý povrch',
+        indoor_clay:'Halová antuka',clay_indoor:'Halová antuka'};
+      if(Object.hasOwn(labels,key))return labels[key];
+    }
     const text=String(value||'').toLowerCase();
     if(text.includes('clay'))return 'Clay';
     if(text.includes('grass'))return 'Grass';
@@ -3140,7 +3158,7 @@
     const oldPct=Number.isFinite(oldDepth)?Math.round(Math.max(0,Math.min(1,oldDepth))*100):null;
     const oldLabel=oldPct==null?'—':oldPct>=85?lcopy('High coverage','Vysoké pokrytie','Vysoké pokrytí'):oldPct>=65?lcopy('Good coverage','Dobré pokrytie','Dobré pokrytí'):lcopy('Limited coverage','Obmedzené pokrytie','Omezené pokrytí');
     const cards=[
-      ['BlinQ pick',match.pick],
+      [lcopy('BlinQ pick','Predikcia BlinQ','Predikce BlinQ'),match.pick],
       ['BlinQ %',probability==null?'—':pct(probability)],
       [marketLabel,lineValue],
       [winnerTab?lcopy('History / serve-return','História / servis-return','Historie / servis-return'):lcopy('Data coverage','Pokrytie dát','Pokrytí dat'),
@@ -3169,7 +3187,7 @@
     ];
     if(Number.isFinite(Number(bestRank))&&Number(bestRank)>0) metrics.push([lcopy('Career high','Career high','Career high'),'#'+Math.trunc(Number(bestRank))]);
     if(Number.isFinite(Number(rankingPoints))&&Number(rankingPoints)>0) metrics.push([lcopy('Points','Body','Body'),Math.trunc(Number(rankingPoints)).toLocaleString()]);
-    return '<article class="insight-player-card'+(picked?' picked':'')+'">'+(picked?'<span class="insight-picked-badge">BLINQ PICK</span>':'')+'<div class="insight-player-head">'+smallAvatar(photo,name,row?.tour||'')+'<div><h4>'+escapeHtml(name)+'</h4><p class="insight-player-rankline">'+playerMetaHtml(rank,country,tour)+'</p></div></div><div class="insight-player-metrics">'+metrics.map(([label,value])=>'<span><small>'+escapeHtml(label)+'</small><strong>'+escapeHtml(value)+'</strong></span>').join('')+'</div></article>';
+    return '<article class="insight-player-card'+(picked?' picked':'')+'">'+(picked?'<span class="insight-picked-badge">'+lcopy('BLINQ PICK','Predikcia BlinQ','Predikce BlinQ')+'</span>':'')+'<div class="insight-player-head">'+smallAvatar(photo,name,row?.tour||'')+'<div><h4>'+escapeHtml(name)+'</h4><p class="insight-player-rankline">'+playerMetaHtml(rank,country,tour)+'</p></div></div><div class="insight-player-metrics">'+metrics.map(([label,value])=>'<span><small>'+escapeHtml(label)+'</small><strong>'+escapeHtml(value)+'</strong></span>').join('')+'</div></article>';
   }
 
   function aceProjectionDetailData(row){
@@ -4551,7 +4569,7 @@
   function renderCard(m, slotIndex=0){
     const template=$('predictionTemplate').content.cloneNode(true),card=template.querySelector('.prediction-card');
     card.dataset.id=m.id;card.dataset.uiElement=slotIndex<8?`TOP_PICK_${slotIndex+1}`:'TOP_PICK_MORE';card.classList.add('featured','dashboard-preview-card');
-    card.querySelector('.tour').textContent=`${m.tour} ${m.tournament}${m.round?` · ${m.round}`:''}`;card.querySelector('.time').innerHTML=timeDateHtml(m.date,'card-time-stack');card.querySelector('.surface').textContent=String(m.surface).replaceAll('_',' ').toUpperCase();
+    card.querySelector('.tour').textContent=`${m.tour} ${m.tournament}${m.round?` · ${offerRoundLabel(m.round)}`:''}`;card.querySelector('.time').innerHTML=timeDateHtml(m.date,'card-time-stack');card.querySelector('.surface').textContent=String(m.surface).replaceAll('_',' ').toUpperCase();
     setPlayerIdentity(card.querySelector('.player-a'),m.p1,m.p1Rank,m.p1Country,m.p1Photo,m.tour);setPlayerIdentity(card.querySelector('.player-b'),m.p2,m.p2Rank,m.p2Country,m.p2Photo,m.tour);
     const depth=card.querySelector('.data-depth-row');if(depth){const label=dataDepthLabel(m);depth.textContent=label;depth.hidden=!label;}
     card.querySelector('.pick-name').textContent=m.pick;card.querySelector('.probability').textContent=pct(m.probability);
@@ -4729,7 +4747,7 @@
     predictions:['TENNIS INTELLIGENCE','Dashboard','Daily predictions, model signals and current BlinQ intelligence.'],prime:['LOCKS','LOCKS','Most reliable picks of the day'],top_daily:['CONFIDENCE FIRST','TOP','Strongest daily predictions ranked by model probability and data quality.'],value:['VALUE','Value','Predictions selected for stronger model value with probability, price and data-quality context.'],doubles:['DOUBLES','Doubles','Separate doubles model and team-pair intelligence.'],ace:['ACES + DOUBLE FAULTS','Aces','Top Aces and Double Faults market selections.'],sg:['SETS + GAMES','Sets / Games','Top Sets and Games market selections.'],results:['SETTLED PREDICTIONS','Results','Settled predictions, hit rate, ROI, units and related performance statistics.'],compare:['MATCH COMPARATOR','Compare players','Choose two players, surface and maximum sets. BlinQ compares their current model profile.'],account:['BLINQ MEMBERS','Account','Profile, security, membership and access.'],admin:['BLINQ CONTROL','Admin centrum','Správa modelu, publikovania, prístupov, účtov a obsahu BlinQ.'],how_blinq_works:['LEARN','How BlinQ Works','How the BlinQ workflow turns point-in-time tennis data into probabilities.'],methodology:['LEARN','Methodology','The principles used to keep predictions point-in-time and auditable.'],model_data:['LEARN','Model & Data','What the published feed exposes about data and model state.'],faq:['LEARN','FAQ','Common questions about probabilities, results and model output.'],responsible_use:['LEARN','Responsible Use','Use probabilities as information, never as guarantees.'],terms:['LEGAL','Terms of Use','Rules for using the BlinQ service.'],privacy:['LEGAL','Privacy','How BlinQ works with account and service data.'],cookies:['LEGAL','Cookies','Browser storage, essential functionality and analytics preferences.']
   };
   const routeMetaSk={
-    predictions:['TENISOVÁ ANALYTIKA','Prehľad','Denné predikcie, kľúčové modelové signály a aktuálna BlinQ analytika.'],prime:['LOCKS','LOCKS','Najistejšie tipy dňa'],top_daily:['NAJSILNEJŠIE SIGNÁLY','TOP','Najsilnejšie denné predikcie zoradené podľa pravdepodobnosti modelu a kvality dát.'],value:['MODEL VALUE','Value','Predikcie so zvýšenou modelovou hodnotou a priaznivým pomerom rizika a ceny.'],doubles:['ŠTVORHRA','Štvorhra','Samostatný model štvorhry a inteligencia dvojíc/tímov.'],ace:['ESÁ + DVOJCHYBY','Esá','Najlepšie predikcie pre esá a dvojchyby.'],sg:['SETY + HRY','Sety / hry','Najlepšie predikcie pre sety a počet hier.'],results:['VYHODNOTENÉ PREDIKCIE','Výsledky','Vyhodnotené predikcie, úspešnosť, ROI, jednotky a súvisiace štatistiky výkonu.'],compare:['POROVNÁVAČ','Porovnať hráčov','Vyber dvoch hráčov, povrch a maximálny počet setov. BlinQ porovná ich aktuálny modelový profil.'],account:['BLINQ ČLENSTVO','Účet','Profil, zabezpečenie, členstvo a prístup.'],how_blinq_works:['INFO','Ako funguje BlinQ','Ako BlinQ mení point-in-time tenisové dáta na pravdepodobnosti.'],methodology:['INFO','Metodika','Princípy, ktoré udržujú predikcie point-in-time a auditovateľné.'],model_data:['INFO','Model a dáta','Čo publikovaný feed ukazuje o dátach a stave modelu.'],faq:['INFO','FAQ','Najčastejšie otázky o pravdepodobnostiach, výsledkoch a výstupe modelu.'],responsible_use:['INFO','Zodpovedné používanie','Pravdepodobnosti používaj ako informáciu, nikdy nie ako záruku.'],terms:['LEGAL','Podmienky používania','Pravidlá používania služby BlinQ.'],privacy:['LEGAL','Ochrana súkromia','Ako BlinQ pracuje s údajmi používateľov.'],cookies:['LEGAL','Cookies','Nevyhnutné úložisko, preferencie a analytika.']
+    predictions:['TENISOVÁ ANALYTIKA','Prehľad','Denné predikcie, kľúčové modelové signály a aktuálna BlinQ analytika.'],prime:['LOCKS','LOCKS','Najistejšie tipy dňa'],top_daily:['NAJSILNEJŠIE SIGNÁLY','TOP','Najsilnejšie denné predikcie zoradené podľa pravdepodobnosti modelu a kvality dát.'],value:['MODEL VALUE','Value','Predikcie so zvýšenou modelovou hodnotou a priaznivým pomerom rizika a ceny.'],doubles:['ŠTVORHRA','Štvorhra','Samostatný model štvorhry a inteligencia dvojíc/tímov.'],ace:['ESÁ + DVOJCHYBY','Esá','Najlepšie predikcie pre esá a dvojchyby.'],sg:['SETY + HRY','Sety / hry','Najlepšie predikcie pre sety a počet hier.'],results:['VYHODNOTENÉ PREDIKCIE','Výsledky','Vyhodnotené predikcie, úspešnosť, ROI, jednotky a súvisiace štatistiky výkonu.'],compare:['POROVNÁVAČ','Porovnávač','Vyber dvoch hráčov, povrch a maximálny počet setov. BlinQ porovná ich aktuálny modelový profil.'],account:['BLINQ ČLENSTVO','Účet','Profil, zabezpečenie, členstvo a prístup.'],how_blinq_works:['INFO','Ako funguje BlinQ','Ako BlinQ mení point-in-time tenisové dáta na pravdepodobnosti.'],methodology:['INFO','Metodika','Princípy, ktoré udržujú predikcie point-in-time a auditovateľné.'],model_data:['INFO','Model a dáta','Čo publikovaný feed ukazuje o dátach a stave modelu.'],faq:['INFO','FAQ','Najčastejšie otázky o pravdepodobnostiach, výsledkoch a výstupe modelu.'],responsible_use:['INFO','Zodpovedné používanie','Pravdepodobnosti používaj ako informáciu, nikdy nie ako záruku.'],terms:['LEGAL','Podmienky používania','Pravidlá používania služby BlinQ.'],privacy:['LEGAL','Ochrana súkromia','Ako BlinQ pracuje s údajmi používateľov.'],cookies:['LEGAL','Cookies','Nevyhnutné úložisko, preferencie a analytika.']
   };
   const routeMetaCz={
     predictions:['TENISOVÁ ANALYTIKA','Přehled','Denní predikce, klíčové modelové signály a aktuální BlinQ analytika.'],prime:['LOCKS','LOCKS','Nejjistější tipy dne'],top_daily:['NEJSILNĚJŠÍ SIGNÁLY','TOP','Nejsilnější denní predikce seřazené podle pravděpodobnosti modelu a kvality dat.'],value:['MODEL VALUE','Value','Predikce se zvýšenou modelovou hodnotou a příznivým poměrem rizika a ceny.'],doubles:['ČTYŘHRA','Čtyřhra','Samostatný model čtyřhry a inteligence dvojic/týmů.'],ace:['ESA + DVOJCHYBY','Esa','Nejlepší predikce pro esa a dvojchyby.'],sg:['SETY + HRY','Sety / hry','Nejlepší predikce pro sety a počet her.'],results:['VYHODNOCENÉ PREDIKCE','Výsledky','Vyhodnocené predikce, úspěšnost, ROI, jednotky a související statistiky výkonu.'],compare:['POROVNÁVAČ','Porovnat hráče','Vyber dva hráče, povrch a maximální počet setů. BlinQ porovná jejich aktuální modelový profil.'],account:['BLINQ ČLENSTVÍ','Účet','Profil, zabezpečení, členství a přístup.'],how_blinq_works:['INFO','Jak funguje BlinQ','Jak BlinQ mění point-in-time tenisová data na pravděpodobnosti.'],methodology:['INFO','Metodika','Principy, které udržují predikce point-in-time a auditovatelné.'],model_data:['INFO','Model a data','Co publikovaný feed ukazuje o datech a stavu modelu.'],faq:['INFO','FAQ','Nejčastější otázky o pravděpodobnostech, výsledcích a výstupu modelu.'],responsible_use:['INFO','Zodpovědné používání','Pravděpodobnosti používej jako informaci, nikdy ne jako záruku.'],terms:['LEGAL','Podmínky používání','Pravidla používání služby BlinQ.'],privacy:['LEGAL','Ochrana soukromí','Jak BlinQ pracuje s údaji uživatelů.'],cookies:['LEGAL','Cookies','Nezbytné úložiště, preference a analytika.']
@@ -6373,11 +6391,11 @@
       ['Stolný tenis',[
         ['ttpage','TT karty','Karty, názvy a prístupy stránky TT · Publikovať'],
         ['ttkpi','TT KPI','Štyri ukazovatele nad ponukou TT · Publikovať'],
-        ['tttest','TT testovacie tipy','Manuálne vylúčenia · uložiť po potvrdení']]],
+        ['tttest','TT testovacie predikcie','Manuálne vylúčenia · uložiť po potvrdení']]],
       ['Hádzaná',[
         ['hbpage','Hádzaná karty','Zapnutie stránky, karty, názvy a prístupy · Publikovať'],
         ['hbkpi','Hádzaná KPI','Ukazovatele nad ponukou hádzanej · Publikovať'],
-        ['hbtest','Hádzaná testovacie tipy','Manuálne vylúčenia · uložiť po potvrdení']]],
+        ['hbtest','Hádzaná testovacie predikcie','Manuálne vylúčenia · uložiť po potvrdení']]],
       ['Obsah & komunita',[
         ['insights','INFO & LIVE','Správy, publikum a história · samostatné operácie'],
         ['projects','Projektové skupiny','Členovia, žiadosti a skupinové INFO · samostatné operácie'],
@@ -6385,8 +6403,8 @@
         ['banners','Bannery','Obrázky, texty a pozadie · Publikovať']]],
       ['Výsledky & systém',[
         ['dashboard','Dashboard · KPI','Tri hlavné ukazovatele · Publikovať'],
-        ['testresults','Testovacie tipy','Manuálne vylúčenia · uložiť po potvrdení'],
-        ['pickdiagnostics','Diagnostika pickov','Prečo je tip v TOP alebo VALUE · len čítanie'],
+        ['testresults','Testovacie predikcie','Manuálne vylúčenia · uložiť po potvrdení'],
+        ['pickdiagnostics','Diagnostika predikcií','Prečo je predikcia v TOP alebo VALUE · len čítanie'],
         ['calibration','Model Lab','Tréning, shadow a kalibrácia · riadené operácie'],
         ['api','API','Čerpanie a obnova limitov'],
         ['system','Systém','Diagnostika a prevádzkový stav · len čítanie']]]];
@@ -9089,7 +9107,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       <path d="M0 ${y(0)} H600" stroke="currentColor" opacity=".3" stroke-dasharray="4 4"/>
       <polyline points="${path}" fill="none" stroke="currentColor" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>
       <figcaption>${escapeHtml(m.series[0][0])} · ${escapeHtml(m.series.at(-1)[0])}</figcaption></figure>`:'';
-    const tiles=[['Tipy',m?.n||0],['Úspešnosť',pct(m?.hit_rate)],['ROI',pct(m?.roi)],['Ø kurz',num(m?.avg_odds)],
+    const tiles=[['Predikcie',m?.n||0],['Úspešnosť',pct(m?.hit_rate)],['ROI',pct(m?.roi)],['Ø kurz',num(m?.avg_odds)],
       ['CLV',pct(m?.clv)],['Dolná hranica 95 %',pct(m?.lower)]].map(([k,v])=>'<div>'+k+'<strong>'+v+'</strong></div>').join('');
     const ranking=rows.filter(r=>r.windows[days].lower!=null).sort((a,b)=>b.windows[days].lower-a.windows[days].lower).slice(0,10);
     const alert=rows.filter(decline).map(r=>label(r.tier)).join(', ');
@@ -9103,11 +9121,11 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       <div class="tier-bar"><h3>${escapeHtml(label(tier))} · ${markets[market]}</h3><div class="tier-options">${windows}</div></div>
       ${error?'<p role="alert">Výsledky sa nepodarilo načítať.</p>'+btn('retry','','Skúsiť znova'):!state.adminShadow?'<p role="status">Načítavam výsledky…</p>':
         `<div class="tier-tiles">${tiles}</div>
-        ${m?.n?chart:'<p role="status">Zatiaľ bez vyhodnotených tipov s kurzom.</p>'}
+        ${m?.n?chart:'<p role="status">Zatiaľ bez vyhodnotených predikcií s kurzom.</p>'}
         <div class="tier-tags">${selected&&badge(selected)?'<span>'+badge(selected)+'</span>':''}
         <span>Max. pokles ${num(m?.drawdown)} j.</span><span>${m?.coverage<.8?'Nízke pokrytie':'Pokrytie'} ${pct(m?.coverage)}</span>
-        <span>${num(m?.tips_day)} tipov denne</span></div>`}
-      ${market==='value'?`<div class="tier-bar"><small>${held?'Len sledovanie':live?'V ponuke Value':'Min. '+settings.OFFER_MIN_N+' tipov · dolná hranica ROI nad '+settings.OFFER_MIN_ROI+' %'}</small>
+        <span>${num(m?.tips_day)} predikcií denne</span></div>`}
+      ${market==='value'?`<div class="tier-bar"><small>${held?'Len sledovanie':live?'V ponuke Value':'Min. '+settings.OFFER_MIN_N+' predikcií · dolná hranica ROI nad '+settings.OFFER_MIN_ROI+' %'}</small>
       ${btn('change',tier,live?'Odobrať z ponuky':'Pridať do ponuky',live,held||(!live&&(!passes(m)||!!error)))}</div>`:'<small>Zaradenie do ponuky sa riadi výsledkami trhu Value.</small>'}
       ${alert?'<p role="alert">Pod hranicou · zvážte odobratie z ponuky — '+escapeHtml(alert)+'</p>':''}
       <h3>Top 10 · dolná hranica ROI</h3>
@@ -9170,7 +9188,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const meta=it.saved?('Uložené '+escapeHtml(fmtDate(it.updated_at)+' · '+fmtTime(it.updated_at))):'Neuložené · platí GitHub Variable';
       return '<div class="admin-form-row admin-offer-row admin-offer-type-'+it.type+'"><label for="'+id+'"><strong>'+escapeHtml(it.label)+'</strong><small class="admin-offer-help">'+escapeHtml(it.help||'')+'</small><small class="admin-offer-meta'+(it.saved?' is-saved':'')+'">'+meta+'</small></label><div class="admin-offer-control">'+input+'</div></div>';};
     const body=Object.keys(groups).map(g=>'<div class="admin-form-section"><div class="admin-form-section-title"><strong>'+escapeHtml(g)+'</strong></div>'+groups[g].map(field).join('')+'</div>').join('');
-    return '<section class="admin-ux-section"><div class="admin-ux-heading"><div><small>PONUKA</small><h2>Pravidlá výberu predikcií</h2><p>Zmena platí od najbližšieho ranného/obnovovacieho behu. Neuložené položky sa riadia GitHub Variables.</p></div></div><div id="offer-tiers">'+tierPanel(d)+'</div>'+body+'</section>';
+    return '<section class="admin-ux-section admin-offer-rules"><div class="admin-ux-heading"><div><small>PONUKA</small><h2>Pravidlá výberu predikcií</h2><p>Zmena platí od najbližšieho ranného/obnovovacieho behu. Neuložené položky sa riadia GitHub Variables.</p></div></div><div id="offer-tiers">'+tierPanel(d)+'</div>'+body+'</section>';
   }
   function renderAdminShadow(){
     const d=state.adminShadow;
@@ -9189,7 +9207,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     }
     if(point?.sg_comparison){
       const body=point.sg_comparison.map(r=>'<tr><td>'+escapeHtml(r.market.toUpperCase())+'</td><td>'+escapeHtml(r.level)+'</td><td>'+(r.model==='point'?'Bodový model':'Záložka')+'</td><td>'+r.n+'</td><td>'+r.push+'</td><td>'+pct(r.hit)+'</td><td>'+(r.hit_ci?r.hit_ci.map(pct).join(' až '):'—')+'</td><td>'+pct(r.yield)+'</td><td>'+(r.ci?r.ci.map(pct).join(' až '):'—')+'</td><td>'+num(r.per_day)+'</td></tr>').join('');
-      pointSection+='<section class="admin-ux-section"><h2>Gemy a sety s kurzami</h2><p>Vyhodnotené tipy za 90 dní pri vklade 1 jednotka.</p><div class="admin-table-wrap admin-shadow-scroll"><table class="admin-table"><thead><tr><th>Trh</th><th>Súťaž</th><th>Model</th><th>Tipy</th><th>Push</th><th>Úspešnosť</th><th>95 % interval úspešnosti</th><th>Yield</th><th>95 % interval yieldu</th><th>Tipy/deň</th></tr></thead><tbody>'+body+'</tbody></table></div></section>';
+      pointSection+='<section class="admin-ux-section"><h2>Gemy a sety s kurzami</h2><p>Vyhodnotené predikcie za 90 dní pri vklade 1 jednotky.</p><div class="admin-table-wrap admin-shadow-scroll"><table class="admin-table"><thead><tr><th>Trh</th><th>Súťaž</th><th>Model</th><th>Predikcie</th><th>Push</th><th>Úspešnosť</th><th>95 % interval úspešnosti</th><th>Yield</th><th>95 % interval yieldu</th><th>Predikcie/deň</th></tr></thead><tbody>'+body+'</tbody></table></div></section>';
     }
     const table=rows?'<div class="admin-table-wrap admin-shadow-scroll" tabindex="0" role="region" aria-label="Shadow testing tabuľka"><table class="admin-table"><thead><tr><th>Test</th><th>Kategória</th><th>Vydané</th><th>Vyhodnotené</th><th>Úspešnosť</th><th>Ø kurz</th><th>ROI</th><th>Zisk (j.)</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p role="status">Zatiaľ bez záznamov. Prvé virtuálne predikcie pribudnú pri najbližšom behu.</p>';
     return '<section class="admin-ux-section admin-shadow-section"><div class="admin-ux-heading"><div><small>SHADOW TESTING</small><h2>Nepublikované predikcie</h2><p>Virtuálne predikcie v kategóriách, ktoré Ponuka vylučuje. Nepublikujú sa, len sa vyhodnocujú, aby bolo vidno, kedy sa oplatí kategóriu zapnúť. Dni: '+(d.days||0)+' · mesiace: '+escapeHtml((d.months||[]).join(', ')||'—')+'.</p></div><div class="admin-system-actions"><button class="btn" type="button" data-admin-action="shadow-reload">Obnoviť</button></div></div>'+table+'<p class="admin-detail-help">Rovný vklad 1 jednotka. Zarátané len predikcie, ktoré naživo publikované neboli. Odporúčanie: kategóriu zapnúť až pri aspoň 200 vyhodnotených a kladnom ROI.</p></section>'+pointSection;
@@ -9262,10 +9280,10 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
   function renderAdminRoute(){
-    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika pickov','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie tipy','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['panel','Horný panel','Ikony · poradie · levely'],['ttpage','TT karty','Karty · názvy · levely'],['ttkpi','TT KPI','4 karty · obdobia'],['tttest','TT testovacie tipy','Manuálne vylúčenia'],['hbpage','Hádzaná karty','Zapnutie · karty · levely'],['hbkpi','Hádzaná KPI','4 karty · obdobia'],['hbtest','Hádzaná testovacie tipy','Manuálne vylúčenia'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
+    const tabs=[['accounts','Účty','Prístup · platnosť'],['projects','Projektové skupiny','Skupiny · INFO · výsledky'],['levels','Členstvá','Levely · odkazy'],['dashboard','Dashboard · KPI','3 karty · KPI'],['offer','Ponuka','Pravidlá výberu predikcií'],['pickdiagnostics','Diagnostika predikcií','TOP · VALUE · vysvetlenie'],['shadow','Shadow testing','Nepublikované · vyhodnotenie'],['testresults','Testovacie predikcie','Manuálne vylúčenia'],['dataexport','Export CSV','Výsledky · predikcie'],['monthlyresults','Mesačný výkon','ROI · profit · filtre'],['bracketreport','Turnajový pavúk','Kurzy · Yield · units'],['layout','Zobrazenie','Prístupy · panely · riadky'],['panel','Horný panel','Ikony · poradie · levely'],['ttpage','TT karty','Karty · názvy · levely'],['ttkpi','TT KPI','4 karty · obdobia'],['tttest','TT testovacie predikcie','Manuálne vylúčenia'],['hbpage','Hádzaná karty','Zapnutie · karty · levely'],['hbkpi','Hádzaná KPI','4 karty · obdobia'],['hbtest','Hádzaná testovacie predikcie','Manuálne vylúčenia'],['banners','Bannery','Hero · pozadie'],['telegram','Telegram skupiny','Skupiny · odkazy'],['tgbot','Telegram bot','Tipy · rozvrh'],['insights','INFO & LIVE','Správy · radar'],['calibration','Model Lab','Tréning · kalibrácia'],['system','Systém','Diagnostika'],['api','API','Čerpanie a obnova limitov']];
     const valid=tabs.map(row=>row[0]);if(!valid.includes(state.adminTab))state.adminTab='accounts';
     const renderers={accounts:renderAdminAccounts,projects:renderAdminProjectGroups,levels:renderAdminLevels,dashboard:renderAdminDashboardSettings,offer:renderAdminOffer,pickdiagnostics:renderAdminPickDiagnostics,shadow:renderAdminShadow,testresults:renderAdminTestList,tttest:renderAdminTestList,hbtest:renderAdminTestList,dataexport:renderAdminDataExport,monthlyresults:renderAdminMonthlyResults,bracketreport:renderAdminBracketReport,layout:renderAdminLayout,panel:renderAdminPanel,ttpage:renderAdminTT,ttkpi:renderAdminTTKpi,hbpage:renderAdminHB,hbkpi:renderAdminHBKpi,banners:renderAdminBanners,telegram:renderAdminTelegram,tgbot:renderAdminTelegramBot,insights:renderAdminInsights,calibration:()=>renderAdminModelLab()+renderAdminCalibration(),api:()=>'<blinq-quotas tabindex="-1">Načítavam kvóty…</blinq-quotas>',system:renderAdminSystem};const panel=renderers[state.adminTab]();const uiHistoryPanel=state.adminTab==='banners'?renderAdminUiHistory():'';
-    const info={panel:['Horný panel','Všetky ikony, ich poradie, zobrazenie a zámok pre každý level.'],ttkpi:['TT KPI','Ukazovatele a obdobia nad ponukou stolného tenisa.'],hbpage:['Hádzaná karty','Stránka #handball: zapnutie, karty, názvy a prístup pre každý level.'],hbkpi:['Hádzaná KPI','Ukazovatele a obdobia nad ponukou hádzanej.'],ttpage:['TT karty','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika pickov','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie tipy','Manuálne vylúčenie testovacích predikcií.'],tttest:['TT testovacie tipy','Manuálne vylúčenie testovacích predikcií stolného tenisa.'],hbtest:['Hádzaná testovacie tipy','Manuálne vylúčenie testovacích predikcií hádzanej.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
+    const info={panel:['Horný panel','Všetky ikony, ich poradie, zobrazenie a zámok pre každý level.'],ttkpi:['TT KPI','Ukazovatele a obdobia nad ponukou stolného tenisa.'],hbpage:['Hádzaná karty','Stránka #handball: zapnutie, karty, názvy a prístup pre každý level.'],hbkpi:['Hádzaná KPI','Ukazovatele a obdobia nad ponukou hádzanej.'],ttpage:['TT karty','Karty stránky #tt: zapnutie, názov a prístup pre každý level.'],bracketreport:['Turnajový pavúk','Overené kurzy, units a Yield predikcií v pavúku. Len na čítanie.'],accounts:['Účty','Používatelia, level a platnosť prístupu.'],projects:['Projektové skupiny','Samostatné skupiny bez ohľadu na level, ich INFO kanál a vyhodnotenia.'],levels:['Členstvá','Názvy, popisy, odkazy a dostupnosť levelov.'],dashboard:['Dashboard · KPI','Nastavenie troch hlavných metrík bez zmeny grafiky.'],offer:['Ponuka','Prepínače, ktoré menia výber publikovaných predikcií. Platí od najbližšieho behu.'],pickdiagnostics:['Diagnostika predikcií','Modelový odhad a zaradenie do potvrdenej ponuky.'],shadow:['Shadow testing','Nepublikované predikcie vylúčených kategórií a ich vyhodnotenie.'],testresults:['Testovacie predikcie','Manuálne vylúčenie testovacích predikcií.'],tttest:['TT testovacie predikcie','Manuálne vylúčenie testovacích predikcií stolného tenisa.'],hbtest:['Hádzaná testovacie predikcie','Manuálne vylúčenie testovacích predikcií hádzanej.'],dataexport:['Export CSV','Kompletné výsledky a publikované predikcie na stiahnutie.'],monthlyresults:['Mesačný výkon','Mesačné výsledky a nastaviteľné filtre výpočtu.'],layout:['Zobrazenie','Všetky prístupy levelov, história výsledkov, panely a denné riadky.'],banners:['Bannery','Hero carousel, texty, odkazy, mobilný podklad a pozadie.'],telegram:['Telegram skupiny','Skupiny, odkazy a minimálna úroveň prístupu.'],tgbot:['Telegram bot','TOP, Value, Esá · čas a formát odosielania.'],insights:['INFO & LIVE','Správy podľa levelu a Comeback radar.'],calibration:['Model Lab & kalibrácia','Riadený tréning, shadow a porovnanie s produkciou.'],api:['API','Čerpanie a očakávaná obnova limitov.'],system:['Systém','Úložisko, API, feed a prevádzková diagnostika.']}[state.adminTab];
     let contextual='';
     if(state.adminTab==='api'||state.adminTab==='accounts')contextual='';
     else if(state.adminTab==='projects')contextual='<div class="admin-account-direct-note"><span></span>Projektové operácie majú vlastné uloženie · bez globálneho Publikovať</div>';
@@ -11575,12 +11593,12 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     const sampleNote=todayTotal==null
       ?lcopy('settled published rows','vyhodnotené publikované záznamy','vyhodnocené publikované záznamy')
       :memberName
-        ?lcopy(`settled from ${todayTotal} ${memberName} predictions published today`,`vyhodnotené z ${todayTotal} dnešných ${memberName} predikcií`,`vyhodnocené z ${todayTotal} dnešních ${memberName} predikcí`)
-        :lcopy(`settled from ${todayTotal} published predictions in the current betting day`,`vyhodnotené z ${todayTotal} dnešných publikovaných predikcií`,`vyhodnocené z ${todayTotal} dnešních publikovaných predikcí`);
+        ?lcopy(`settled from ${todayTotal} ${memberName} predictions published today`,`Vyhodnotené / vydané dnes · ${memberName} · ${dailyHubPredictionCountLabel(todayTotal)}`,`vyhodnocené z ${todayTotal} dnešních ${memberName} predikcí`)
+        :lcopy(`settled from ${todayTotal} published predictions in the current betting day`,`Vyhodnotené / vydané dnes · ${dailyHubPredictionCountLabel(todayTotal)}`,`vyhodnocené z ${todayTotal} dnešních publikovaných predikcí`);
     return metricCards([
       [publicText('Record'),missingMemberRules?'—':`${m.wins}-${m.losses}-${m.voids}`,lcopy('WIN - LOSS - VOID','VÝHRA - PREHRA - VOID','VÝHRA - PREHRA - VOID')],
       [publicText('Hit rate'),m.hit==null?'—':pct(m.hit),lcopy('filtered settled sample','filtrovaná vyhodnotená vzorka','filtrovaný vyhodnocený vzorek')],
-      [publicText('Avg Odds'),m.avgOdds==null?'—':m.avgOdds.toFixed(2),m.oddsSample?lcopy(`${m.oddsSample} predictions with displayed odds`,`${m.oddsSample} predikcií s kurzom`,`${m.oddsSample} predikcí s kurzem`):resultNoOddsLabel()],
+      [publicText('Avg Odds'),m.avgOdds==null?'—':m.avgOdds.toFixed(2),m.oddsSample?lcopy(`${m.oddsSample} predictions with displayed odds`,`${dailyHubPredictionCountLabel(m.oddsSample)} s kurzom`,`${m.oddsSample} predikcí s kurzem`):resultNoOddsLabel()],
       ['ROI',m.roi==null?'—':pct(m.roi),lcopy('1u per settled prediction with an accepted quote','1u na každú vyhodnotenú predikciu s platným kurzom','1u na každou vyhodnocenou predikci s platným kurzem')],
       [publicText('Units'),m.unitSample?`${m.profit>=0?'+':''}${m.profit.toFixed(2)}u`:'—',lcopy('settled profit','vyhodnotený zisk','vyhodnocený zisk')],
       [publicText('Sample'),sampleValue,sampleNote],
@@ -12127,7 +12145,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       <form id="comparatorForm" class="comparator-form">
         <div class="comparator-context">
           <label><span>${escapeHtml(lcopy('Tour','Okruh','Okruh'))}</span><select id="comparatorTour"><option value="atp"${s.tour==='atp'?' selected':''}>ATP</option><option value="wta"${s.tour==='wta'?' selected':''}>WTA</option></select></label>
-          <label><span>${escapeHtml(lcopy('Surface','Povrch','Povrch'))}</span><select id="comparatorSurface"><option value="hard"${s.surface==='hard'?' selected':''}>Hard</option><option value="clay"${s.surface==='clay'?' selected':''}>Clay</option><option value="grass"${s.surface==='grass'?' selected':''}>Grass</option><option value="indoor_hard"${s.surface==='indoor_hard'?' selected':''}>Indoor hard</option></select></label>
+          <label><span>${escapeHtml(lcopy('Surface','Povrch','Povrch'))}</span><select id="comparatorSurface"><option value="hard"${s.surface==='hard'?' selected':''}>${escapeHtml(lcopy('Hard',surfaceShortName('hard'),'Hard'))}</option><option value="clay"${s.surface==='clay'?' selected':''}>${escapeHtml(lcopy('Clay',surfaceShortName('clay'),'Clay'))}</option><option value="grass"${s.surface==='grass'?' selected':''}>${escapeHtml(lcopy('Grass',surfaceShortName('grass'),'Grass'))}</option><option value="indoor_hard"${s.surface==='indoor_hard'?' selected':''}>${escapeHtml(lcopy('Indoor hard',surfaceShortName('indoor_hard'),'Indoor hard'))}</option></select></label>
           <label><span>${escapeHtml(lcopy('Maximum sets','Max. počet setov','Max. počet setů'))}</span><select id="comparatorBestOf"><option value="3"${Number(s.bestOf)===3?' selected':''}>3</option>${s.tour==='atp'?`<option value="5"${Number(s.bestOf)===5?' selected':''}>5</option>`:''}</select>${major&&s.tour==='atp'&&s.bestOfAuto? `<small class="comparator-auto-note">${escapeHtml(major)} · AUTO</small>`:''}</label>
         </div>
         <div class="comparator-player-grid">

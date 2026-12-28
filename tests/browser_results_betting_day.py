@@ -343,7 +343,7 @@ def main():
                   eliteCount,proCount,allCount,
                   eliteCustomSample,historicalSample,calendarSample,
                   eliteFraction:eliteHtml.includes('2/3'),
-                  eliteDescription:eliteHtml.includes('dnešných Gold predikcií'),
+                  eliteDescription:eliteHtml.includes('Vyhodnotené / vydané dnes · Gold'),
                   eliteNoGlobal:!eliteHtml.includes('2/58'),
                   allFraction:allHtml.includes('3/58')
                 };
