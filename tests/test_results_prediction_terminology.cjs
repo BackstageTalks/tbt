@@ -45,7 +45,7 @@ function sandbox(locale, items=[]) {
   };
   vm.createContext(s);
   vm.runInContext(offer,s);
-  const names=['dailyHubPredictionCountLabel','resultsSample','emptyResultsExplanation','resultsSummary','ttSummary','hbSummary','renderTTResults','renderHBResults','ttResultsRow','hbResultsRow'];
+  const names=['dailyHubPredictionCountLabel','resultsSample','emptyResultsExplanation','resultsSummary','sportResultsRows','sportResultsLabel','ttSummary','hbSummary','renderTTResults','renderHBResults','ttResultsRow','hbResultsRow'];
   vm.runInContext(copySource+'\n'+uxSource+'\n'+names.map(x=>fn(app,x)).join('\n')+'\nthis.calls={'+names.join(',')+'};',s);
   return s;
 }
@@ -69,7 +69,8 @@ for (const [locale,e] of Object.entries(expected)) {
     const empty=sandbox(locale),full=sandbox(locale,published);
     for(const f of ['renderTTResults','renderHBResults']){
       const zero=empty.calls[f](),nonzero=full.calls[f]();
-      assert.ok(zero.includes(e.settled)); assert.ok(zero.includes(e.roi));
+      assert.ok(zero.includes(e.settled)); const roi=f==='renderTTResults'?{sk:'1u na každú vyhodnotenú TOP predikciu',cz:'1u na každou vyhodnocenou TOP predikci',en:'1u per settled TOP prediction'}[locale]:e.roi;
+      assert.ok(zero.includes(roi)); assert.ok(nonzero.includes(roi));
       if(f==='renderTTResults')assert.ok(zero.includes(e.tt));
       assert.ok(nonzero.includes(e.partial));assert.ok(nonzero.includes('1/2'));
       assert.ok(nonzero.includes('+0.75u')); assert.ok(nonzero.includes('PRED.'));
