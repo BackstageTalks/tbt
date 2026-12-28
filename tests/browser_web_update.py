@@ -78,6 +78,10 @@ def check_layout(browser):
         expect(bar).to_be_visible()
         assert page.locator('#update-fixture-edit').input_value() == 'unsubmitted edit'
         assert nav.is_visible() == mobile, (width, safe_area)
+        # Measure the resting place, not a frame of the short entrance.
+        bar.evaluate('n => Promise.all(n.getAnimations().map(a => a.finished))')
+        assert bar.evaluate('n => n.scrollWidth <= n.clientWidth'), width
+        assert bar.locator('button').evaluate_all('n => n.every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44)')
         geometry = page.evaluate("""() => {
             const bar = document.querySelector('#appShell > .blinq-update').getBoundingClientRect();
             const nav = document.querySelector('#mobileTabs').getBoundingClientRect();
