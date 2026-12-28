@@ -4552,6 +4552,12 @@
     $('matchCount').textContent=total;const primeSeeCount=$('primeSeeAllCardCount');if(primeSeeCount)primeSeeCount.textContent=publicText(`${total} published`);
     const pageCount=Math.max(1,Math.ceil(previewCount/size));state.page=Math.min(state.page,pageCount-1);const start=state.page*size,end=Math.min(previewCount,start+size);
     grid.classList.remove('show-all');grid.innerHTML='';
+    // The current shell keeps the old carousel only for its counters and hooks.
+    // Avoid building duplicate cards (and loading their images) outside the visible hub.
+    if(grid.closest?.('.runtime-hooks')){
+      renderDashboardComposition();
+      return;
+    }
     if(!previewCount)grid.innerHTML='<div class="state-card">No LOCKS predictions available yet. This board updates automatically when new predictions qualify.</div>';
     else for(let absoluteIndex=start;absoluteIndex<end;absoluteIndex++){const m=allRows[absoluteIndex];if(m)grid.appendChild(renderCard(m,Number.isInteger(m.accessIndex)?m.accessIndex:absoluteIndex));else grid.insertAdjacentHTML('beforeend',lockedPickCard('prime',absoluteIndex));}
     grid.style.setProperty('--visible-cards',String(Math.max(1,end-start)));window.BlinqUI.pager(grid,state.page,pageCount);
@@ -11517,6 +11523,9 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
   function renderDashboardResultsPreview(){
     const host=$('resultsPreviewContent');if(!host)return;
+    // The hidden legacy preview has no visible consumers. The actual Results
+    // route and dashboard KPI use their own renderers and authorization checks.
+    if(host.closest?.('.runtime-hooks'))return;
     const filters={category:'all',tour:'',surface:'',window:'today',dateFrom:'',dateTo:'',bettingDay:true};
     const allCategories=availableResultCategories().length===orderedResultCategories().length;
     const hasMemberTotal=!isAdminAccount()&&state.feed?.entitlements?.member_daily_pick_count!=null;
