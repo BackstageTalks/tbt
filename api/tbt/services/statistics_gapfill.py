@@ -1,6 +1,6 @@
 """Shared eligibility for the API queue and collector; no provider calls."""
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from .cdb_fill_fields import REGISTRY
 
 TARGET_FIELDS = tuple(f"{side}_{field}" for side in ("p1", "p2") for field in
@@ -123,4 +123,8 @@ def retry_due(match, schema, now=None, *, break_points_focus=False):
     if (marker.get("reason") == "empty_whole_match_statistics"
             and (checked - match.scheduled_at).total_seconds() >= EMPTY_IS_FINAL_AFTER_DAYS * 86400):
         days = 180  # The provider had time to publish and has nothing for this match.
+    elif marker.get("reason") == "empty_whole_match_statistics":
+        # Asked too early to be a verdict: once more as soon as an empty answer would be final.
+        final = match.scheduled_at + timedelta(days=EMPTY_IS_FINAL_AFTER_DAYS)
+        return now >= final and (now - checked).total_seconds() >= 86400
     return (now - checked).total_seconds() >= days * 86400
