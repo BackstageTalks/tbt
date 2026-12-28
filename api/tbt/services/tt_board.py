@@ -31,7 +31,7 @@ def betting_day(moment):
 def validate_cards(hub):
     """Admin settings of the TT page: dashboard.tt_hub.tabs."""
     tabs = hub.get("tabs") if isinstance(hub,dict) else None
-    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card","min_plan","access","history"} or hub.get("min_plan",PLANS[0]) not in PLANS or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
+    if not isinstance(tabs,dict) or not set(hub)<={"tabs","kpi_days","kpi_cards","kpi_captions","fourth_card","min_plan","access","history","verified_yield"} or hub.get("min_plan",PLANS[0]) not in PLANS or hub.get("kpi_days","30") not in KPI_DAYS or not set(tabs)<=set(CARDS):
         raise ValueError("Invalid TT page configuration")
     access = hub.get("access",{})
     if not isinstance(access,dict) or not set(access)<=set(PLANS) or any(type(v) is not bool for v in access.values()):
@@ -47,7 +47,7 @@ def validate_cards(hub):
             and c["period"] in (("today",) if c["metric"]=="today_picks" else ("auto",*KPI_DAYS)) for c in cards)):
         raise ValueError("Invalid TT KPI cards")
     if (captions is not None and not (isinstance(captions,list) and len(captions)==4 and all(type(c) is bool for c in captions))
-            or type(hub.get("fourth_card",True)) is not bool):
+            or type(hub.get("fourth_card",True)) is not bool or type(hub.get("verified_yield",False)) is not bool):
         raise ValueError("Invalid TT KPI display")
     for card,row in tabs.items():
         if (not isinstance(row,dict) or not set(row)<={"enabled","label","plans"}
@@ -218,6 +218,24 @@ def valid_match(r,day,rank,stamp):
             and (r["score"] is None or sorted(r["score"]) in ([0,3],[1,3],[2,3])))
 
 
+def valid_yield_quote(row):
+    """Optional sanitized receipt from the trusted TT publisher, not informational odds."""
+    if "yield_quote" not in row:
+        return True
+    q = row["yield_quote"]
+    try:
+        if (not isinstance(q,dict) or set(q)!={"book","price","observed"}
+                or q["book"] not in ("Niké SK","Fortuna SK")
+                or type(q["price"]) not in (int,float) or not isfinite(q["price"]) or q["price"]<=1):
+            return False
+        frozen, seen = (datetime.fromisoformat(v) for v in (row["observed"],q["observed"]))
+        return (frozen.tzinfo is not None and seen.tzinfo is not None
+                and timedelta(0)<=frozen-seen<=timedelta(minutes=10)
+                and any(b["book"]==q["book"] and b["price"]==q["price"] for b in row["books"]))
+    except (TypeError,ValueError,KeyError,OverflowError):
+        return False
+
+
 def validate_winners(days, current, stamp):
     """Predictions without an odds condition, by betting day. Their prices are information only."""
     if not isinstance(days,dict) or len(days)>KEEP_DAYS:
@@ -227,13 +245,13 @@ def validate_winners(days, current, stamp):
                 or not isinstance(items,list) or len(items)>MAX_WINNERS):
             raise ValueError("winners")
         for n,r in enumerate(items,1):
-            if set(r)-{"excluded"}!={"start","players","side","probability","rank","observed","score","books"}:
+            if set(r)-{"excluded","yield_quote"}!={"start","players","side","probability","rank","observed","score","books"}:
                 raise ValueError("winner fields")
             books = r["books"]
             if (not valid_match(r,day,n,stamp) or not isinstance(books,list) or len(books)>len(BOOKS)
                     or not all(isinstance(b,dict) and set(b)=={"book","price"} and b["book"] in BOOKS
                                and type(b["price"]) in (int,float) and isfinite(b["price"]) and b["price"]>1 for b in books)
-                    or len({b["book"] for b in books})!=len(books)):
+                    or len({b["book"] for b in books})!=len(books) or not valid_yield_quote(r)):
                 raise ValueError("winner")
 
 
