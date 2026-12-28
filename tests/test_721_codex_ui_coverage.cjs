@@ -6,7 +6,11 @@ const source = fs.readFileSync('web/app.js', 'utf8');
 const start = source.indexOf('  function renderTop20MatchCoverage(){');
 const end = source.indexOf('  function contentLocale(){', start);
 assert.ok(start > 0 && end > start, 'UI helper must exist');
-const helper = source.slice(start, end);
+// The card shows the price-wave note, so run the real helpers, not a stub.
+const noteStart = source.indexOf('  function winnerDisplayOdds(row){');
+const noteEnd = source.indexOf('  function winnerWaveDetail(row){', noteStart);
+assert.ok(noteStart > 0 && noteEnd > noteStart, 'price-wave helpers must exist');
+const helper = source.slice(noteStart, noteEnd) + source.slice(start, end);
 
 const base = {
   event_id: 'shelton-fils',
@@ -41,6 +45,9 @@ assert.ok(!visible.includes('Publikovaný TOP tip'));
 assert.equal(render({...fullFeed, board_meta: {locked: true}}), '');
 assert.equal(render({...fullFeed, upcoming: [{...base, player2: {...base.player2, rank: 51}}]}), '');
 assert.ok(render(fullFeed, {top_daily: [{event_id: 'shelton-fils'}]}).includes('Publikovaný TOP tip'));
+assert.ok(!visible.includes('Kurz zatiaľ nevypísaný'), 'no note while the switch is off');
+const unpriced = {...base, scheduled_at: new Date(Date.now() + 36e5).toISOString(), winner_wave: {wave: 0, odds: null}};
+assert.ok(render({...fullFeed, upcoming: [unpriced]}).includes('Kurz zatiaľ nevypísaný'));
 const malicious = {...base, player1: {...base.player1, name: '<script>bad</script>'}};
 assert.ok(!render({...fullFeed, upcoming: [malicious]}).includes('<script>'));
 console.log('7.2.1 authorized important-duel display and access isolation: PASS');
