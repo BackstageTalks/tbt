@@ -1644,6 +1644,8 @@ def filter_feed_for_access(payload: dict, access: dict, ui_config: dict | None =
     # Results and selected picks are independently copied by the access gates
     # below; keep the unfiltered upcoming list detached for full-access tiers.
     result=dict(payload)
+    if manifest["plan"]!="admin":
+        result.pop("acca_triple",None)
     if manifest["plan"] in {"elite", "legend", "goat", "admin"}:
         result["upcoming"] = deepcopy(payload.get("upcoming", []))
 

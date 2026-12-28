@@ -1071,7 +1071,7 @@ def _publish_predictions(
         freeze_most_aces_price(row) for row in (ace_winner_picks or [])
     ]
     from tbt.services.winner_wave import enabled as waves_enabled
-    wave_options, wave_audit = {}, []
+    wave_options, wave_audit, pulse = {}, [], {}
     if waves_enabled():
         try:
             from winner_price_waves import prepare
@@ -1262,6 +1262,34 @@ def _publish_predictions(
                                                  datetime.now(timezone.utc))}), flush=True)
     except Exception as exc:
         print(json.dumps({"sk_marks": "unavailable:" + type(exc).__name__}), flush=True)
+    # Separate ACCA ledger never enters the singles betting KPI or ordinary
+    # publication arrays. All existing data comes from this generation.
+    acca_asset = None
+    from tbt.services import acca_triple
+    if acca_triple.enabled():
+        try:
+            from winner_price_waves import all_pairs, price_row, event_id
+            from actual_start_archive import verify_private_destination
+            if store.repository != "BackstageTalks/tbt-data" or not verify_private_destination():
+                raise RuntimeError("ACCA private archive unverified")
+            acca_asset = store.directory / acca_triple.ASSET
+            if acca_triple.ASSET in store._asset_names():
+                store.download(extra_names=(acca_triple.ASSET,), required_names=(acca_triple.ASSET,),
+                               require_bundle_manifest=True)
+                previous = read_json(acca_asset,None)
+            else:
+                previous = acca_triple.empty_state()
+            pairs = {event_id(row): all_pairs(row, winner_pairs or {}, pulse, now)
+                     for row in predictions if isinstance(row,dict)} if wave_options else {}
+            catalog = acca_triple.eligible_legs(predictions, pairs, day=public_offer_day,
+                                                now=now, price_row=price_row) if wave_options else {}
+            acca = acca_triple.update(previous,catalog,records,day=public_offer_day,now=now,morning=morning_refresh)
+            feed[acca_triple.KEY] = acca_triple.display(acca,public_offer_day,now)
+            write_json(acca_asset,clean(acca))
+        except Exception as exc:
+            acca_asset = None
+            feed.pop(acca_triple.KEY,None)
+            print(json.dumps({"acca_triple_unavailable": type(exc).__name__}),flush=True)
     write_json(store.directory / "ledger.json", records)
     write_json(store.directory / "feed.json", feed)
     write_json(store.directory / "daily_offer_snapshot.json", snapshot)
@@ -1420,6 +1448,8 @@ def _publish_predictions(
         store.directory / "feed.json",
         store.directory / "daily_offer_snapshot.json",
     ]
+    if acca_asset is not None:
+        bundle.append(acca_asset)
     if archive_ready and not morning_refresh:
         bundle.append(candidate_month_path)
     if isinstance(comparator_artifact, dict) and not comparator_artifact.get("reused"):
