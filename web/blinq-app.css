@@ -12462,6 +12462,7 @@ body#blinqPremium .account-notify .account-push-actions span:empty{display:none}
   .blinq-update button { padding:0 13px; font-size:13px; }
 }
 .blinq-update button:focus-visible { outline:2px solid white; outline-offset:2px; }
+
 .winner-wave-note { display:block; font-size:.75rem; white-space:normal; overflow-wrap:anywhere; }
 .winner-wave-detail { display:grid; gap:.3rem; padding:.75rem 1rem; border:1px solid rgba(139,202,170,.2); border-radius:14px; }
 .winner-wave-detail p { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.35rem 1rem; margin:0; }
@@ -12502,6 +12503,7 @@ body#blinqPremium .acca-ticket .card-metric>small{font-size:.76rem!important;col
 body#blinqPremium .acca-ticket .card-metric>strong{font-variant-numeric:tabular-nums;font-size:.92rem!important;line-height:1.35!important}
 body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket .acca-ticket-legs{
  display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:7px!important;width:100%!important;min-width:0!important;
+}
 
 /* Optional tennis receipts: no change to default-off views. */
 .tennis-receipt-tag {
@@ -12517,6 +12519,7 @@ body#blinqPremium#blinqPremium#blinqPremium#blinqPremium .acca-ticket .acca-tick
 .tennis-receipt-scope-note { font-size:.72rem; color:#a5c2b8; white-space: normal; }
 @media (max-width:767px) {
   #tennisResultsOffer { min-height:44px; }
+}
 
 /* D2: truthful source/settlement copy, present only with the opt-in flag. */
 body#blinqPremium .tennis-projection-label {

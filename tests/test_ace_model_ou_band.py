@@ -19,7 +19,7 @@ const endAuth=source.indexOf('  function authenticMarketSectionRow(',startAuth);
 const start=source.indexOf('  function aceDfResultKpiOdds(');
 const end=source.indexOf('  function dailyHubRow(',start);
 assert(startAuth>0&&endAuth>startAuth&&start>0&&end>start);
-const context={firstFinite:x=>x==null?NaN:Number(x),
+const context={state:{},firstFinite:x=>x==null?NaN:Number(x),
   hubNumberHtml:(value,label)=>value+' | '+label,
   lcopy:(_en,sk)=>sk,
   escapeHtml:value=>String(value)};

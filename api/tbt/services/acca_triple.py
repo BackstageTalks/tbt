@@ -52,7 +52,8 @@ def eligible_legs(rows, pairs_by_event, *, day, now, price_row):
             # A primary provider's opaque source ID is not a verified
             # bookmaker identity. It can price one match in B1 but cannot
             # prove that three distinct legs are available at the same book.
-            if book.startswith("primary:"): continue
+            # A median of several books is a fair price, not a book either.
+            if pair.consensus or book.startswith("primary:"): continue
             old = newest.get(book)
             if old is None or pair.captured>old.captured:
                 newest[book]=pair

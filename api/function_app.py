@@ -1130,8 +1130,9 @@ def auth_config(req):
         "provider": provider,
         "release": RELEASE,
         "server_ready": False,
-        "pwa_stats_enabled": pwa_usage.enabled(),
     }
+    if pwa_usage.enabled():  # the public answer stays unchanged while the feature is off
+        payload["pwa_stats_enabled"] = True
     if provider != "firebase":
         payload["error"] = "firebase_not_configured"
         return response(payload, 503)
@@ -5028,12 +5029,12 @@ def page_reload_event(req):
 @app.route(route="v1/telemetry/pwa-usage", methods=["POST"])
 def pwa_usage_event(req):
     """Only authenticated, verified, consented standalone-instance metrics."""
-    if not pwa_usage.enabled():
-        return response({"recorded": False, "enabled": False})
     try:
         user = _verified_user(req)
         if not user:
             return response({"error": "unauthorized"}, 401)
+        if not pwa_usage.enabled():
+            return response({"recorded": False, "enabled": False})
         if not user.get("email_verified") or is_suspended(user):
             return response({"error": "forbidden"}, 403)
         if len(req.get_body()) > 512:

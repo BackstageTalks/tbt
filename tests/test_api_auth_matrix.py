@@ -46,6 +46,7 @@ OTHER = {
     "v1/insights": "_verified_user",
     "v1/insights/{insight_id}/read": "_verified_user",
     "v1/telemetry/page-reload": "_verified_user",
+    "v1/telemetry/pwa-usage": "_verified_user",
 }
 
 # Calls allowed before the guard: pure request parsing / response helpers.

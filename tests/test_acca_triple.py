@@ -107,3 +107,13 @@ def test_admin_only_never_in_member_count():
 def test_opaque_primary_source_is_not_bookmaker_identity():
     rows,pairs=slate(book="primary:opaque")
     assert a.eligible_legs(rows,pairs,day=DAY,now=NOW,price_row=price_row)=={}
+
+
+def test_a_median_is_never_a_ticket_book():
+    """Three medians are fair prices, but no bookmaker sells that ticket."""
+    rows,pairs=slate(book="median")
+    pairs={k:[replace(v[0],consensus=True)] for k,v in pairs.items()}
+    cat=a.eligible_legs(rows,pairs,day=DAY,now=NOW,price_row=price_row)
+    assert "median" not in cat
+    ticket=a.choose_ticket(cat,day=DAY,now=NOW,added=False)
+    assert ticket is None or ticket["bookmaker"]!="median"
