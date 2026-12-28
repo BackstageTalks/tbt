@@ -2530,9 +2530,12 @@
     return [...order,...DAILY_HUB_TABS.filter(id=>!order.includes(id))];
   }
   // Results filters follow the configurable home tab order, including admin changes.
-  const RESULT_CATEGORY_BY_TAB={daily:'top_daily',prime:'prime',value:'value',ace:'ace',ace_winner:'ace_winner',double_faults:'double_faults',sets:'sets',doubles:'doubles',games:'games'};
+  function accaAdminVisible(){return accountPlan()==='admin'&&!state.previewPlan&&state.feed?.acca_triple!=null;}
+  const RESULT_CATEGORY_BY_TAB={daily:'top_daily',acca_triple:'acca_triple',prime:'prime',value:'value',ace:'ace',ace_winner:'ace_winner',double_faults:'double_faults',sets:'sets',doubles:'doubles',games:'games'};
   function orderedResultCategories(){
-    return ['all',...orderedDailyHubTabs().map(tab=>RESULT_CATEGORY_BY_TAB[tab]).filter(Boolean)];
+    const order=['all',...orderedDailyHubTabs().map(tab=>RESULT_CATEGORY_BY_TAB[tab]).filter(Boolean)];
+    if(accaAdminVisible())order.splice(order.indexOf('top_daily')+1,0,'acca_triple');
+    return order;
   }
   function availableResultCategories(){
     const order=orderedResultCategories();
@@ -2557,6 +2560,7 @@
   function normalizedResultsCategory(value){
     const allowed=new Set(availableResultCategories().filter(value=>value!=='all'));
     const selected=[...new Set(String(value||'all').split(',').filter(value=>allowed.has(value)))];
+    if(selected.includes('acca_triple'))return 'acca_triple';
     return selected.length?selected.join(','):'all';
   }
   function authorizedResultPublication(publication){
@@ -2720,6 +2724,7 @@
   }
 
   function dailyHubRows(tab){
+    if(tab==='acca_triple')return accaAdminVisible()&&state.feed.acca_triple.ticket?[state.feed.acca_triple.ticket]:[];
     if(tab==='daily'){
       // `daily_picks` is already server-authorized; never re-merge legacy arrays client-side.
       // Do not re-merge the legacy prime/top arrays here or a low tier could receive extra rows.
@@ -2761,7 +2766,7 @@
     });
   }
   function dailyHubTabLabel(tab){
-    return {daily:'TOP',prime:'LOCKS',value:'VALUE',ace:lcopy('ACES','ESÁ','ESA'),ace_winner:lcopy('MORE ACES','VIAC ES','VÍCE ES'),double_faults:lcopy('DOUBLE FAULTS','DVOJCHYBY','DVOJCHYBY'),doubles:lcopy('DOUBLES','ŠTVORHRA','ČTYŘHRA'),games:lcopy('GAMES','GAMY','GEMY'),sets:lcopy('SETS','SETY','SETY'),see_all:lcopy('SEE ALL','VŠETKY','VŠECHNY')}[tab]||String(tab||'').toUpperCase();
+    return {daily:'TOP',acca_triple:'ACCA',prime:'LOCKS',value:'VALUE',ace:lcopy('ACES','ESÁ','ESA'),ace_winner:lcopy('MORE ACES','VIAC ES','VÍCE ES'),double_faults:lcopy('DOUBLE FAULTS','DVOJCHYBY','DVOJCHYBY'),doubles:lcopy('DOUBLES','ŠTVORHRA','ČTYŘHRA'),games:lcopy('GAMES','GAMY','GEMY'),sets:lcopy('SETS','SETY','SETY'),see_all:lcopy('SEE ALL','VŠETKY','VŠECHNY')}[tab]||String(tab||'').toUpperCase();
   }
   function dailyHubPredictionCountLabel(n){
     const few=n>=2&&n<=4,plFew=n%10>=2&&n%10<=4&&!(n%100>=12&&n%100<=14);
@@ -3816,6 +3821,7 @@
     return {sourceRows,rows,ent,includedButUnavailable,preview,allCount,canExpand,slotStates,entries,visibleUnlocked};
   }
   function dailyHubVisibleCount(tab,cfg,plan){
+    if(tab==='acca_triple')return dailyHubRows(tab).length;
     if(dailyHubIsComingSoon(tab))return 0;
     const ent=dailyHubEntitlement(tab);
     if(tab==='see_all'&&String(ent.display_state||'').toLowerCase()==='blurred')return 0;
@@ -4063,6 +4069,7 @@
     rail.scrollLeft=scroll;rail.onscroll=updateDailyHubTabCue;requestAnimationFrame(updateDailyHubTabCue);
   }
   function renderTT(){
+    resetAccaHub();
     closeTTDetails();loadTT();renderTTTabs();renderTTKpis();
     const labels=dailyHubColumns('value').slice(),keys=dailyHubColumnKeys('value');
     $('dailyHubHead').innerHTML='<tr>'+labels.map((v,i)=>'<th class="hub-head-'+keys[i]+'">'+escapeHtml(v)+'</th>').join('')+'</tr>';
@@ -4331,6 +4338,7 @@
     if(hbVisible())renderHB();else if(hbResultsVisible())renderRoute('results');else if(state.route==='admin'&&state.adminTab==='hbkpi')rerenderAdmin();
   }
   function renderHB(){
+    resetAccaHub();
     closeTTDetails();loadHB();
     const cards=hbVisibleCards();
     if(!cards.includes(hbView)||hbLocked(hbView))hbView=cards.find(id=>!hbLocked(id))||cards[0]||'';
@@ -4412,10 +4420,15 @@
     return `<button type="button" role="tab" class="daily-hub-tab${on?' active':''}${locked?' is-locked':''}" aria-selected="${on}" data-${attr}-view="${id}"${locked?` data-upgrade-plan="${escapeHtml(plan)}" data-upgrade-section="${escapeHtml(label)}"`:''}><span class="daily-hub-tab-copy"><span>${escapeHtml(label)}</span></span>${locked?'<i class="hub-tab-lock" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="4" y="8" width="12" height="9" rx="2"/><path d="M6.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg></i>':''}${n?`<b class="daily-hub-count">${n}</b>`:''}</button>`;
   }
 
+  function resetAccaHub(){
+    $('accaHubTicket')?.remove();
+    $('dailyHubBody')?.closest('.table-scroller')?.classList.remove('acca-table-hidden');
+  }
   function renderDailyHub(){
-    const host=$('dailyHub'); if(!host)return; wireDailyHub();
+    const host=$('dailyHub'); if(!host)return; wireDailyHub();resetAccaHub();
     const cfg=dailyHubConfig(); host.hidden=cfg.enabled===false; if(host.hidden)return;
     const tabs=orderedDailyHubTabs();
+    if(accaAdminVisible())tabs.splice(tabs.indexOf('daily')+1,0,'acca_triple');
     if(!tabs.includes(state.dailyHubTab))state.dailyHubTab='daily';
     const plan=accountPlan();
     const visibleTabs=tabs.filter(tab=>dailyHubEntitlement(tab).enabled!==false);
@@ -4452,6 +4465,16 @@
       if(tournamentSelect)tournamentSelect.parentElement.hidden=true;
       const insight=$('dailyHubInsightBoard');if(insight)insight.hidden=true;
       if(ttSelected)renderTT();else renderHB();return;
+    }
+    if(tab==='acca_triple'){
+      head.innerHTML='';body.innerHTML='';
+      const scroller=body.closest('.table-scroller'),ticketHost=document.createElement('div');
+      ticketHost.id='accaHubTicket';ticketHost.className='acca-hub-ticket';
+      ticketHost.innerHTML=dailyHubRows(tab).map(accaTicketHtml).join('');
+      scroller?.classList.add('acca-table-hidden');scroller?.after(ticketHost);
+      if(empty){empty.hidden=dailyHubRows(tab).length>0;empty.textContent=empty.hidden?'':lcopy('No qualifying ticket','Žiadny kvalifikovaný tiket','Žádný kvalifikovaný tiket');}
+      if(expand)expand.hidden=true;if(tournamentSelect)tournamentSelect.parentElement.hidden=true;
+      const insight=$('dailyHubInsightBoard');if(insight)insight.hidden=true;return;
     }
     if(dailyHubIsComingSoon(tab)){
       head.innerHTML=''; body.innerHTML='';
@@ -5044,6 +5067,7 @@
   }
   const en=({all:'All published',prime:'LOCKS',top_daily:'TOP',value:'Value',doubles:'Doubles',ace:'Aces',aces:'Aces',ace_winner:'More Aces',double_faults:'Double Faults',sg:'Sets & Games',sets:'Sets',games:'Games',model:'Model'})[value]||String(value||'').replaceAll('_',' ');if(locale==='sk')return ({'All published':'Všetky publikované','TOP':'TOP','Doubles':'Štvorhra','Aces':'Esá','More Aces':'Viac es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;if(locale==='cz')return ({'All published':'Všechny publikované','TOP':'TOP','Doubles':'Čtyřhra','Aces':'Esa','More Aces':'Více es','Double Faults':'Dvojchyby','Sets & Games':'Sety a gamy','Sets':'Sety','Games':'Gamy','Model':'Model'})[en]||en;return en;}
   function resultOfferLabel(value){
+    if(value==='acca_triple')return 'ACCA';
     if(value==='all')return lcopy('All categories','Všetky kategórie','Všechny kategorie');
     if(String(value).includes(','))return orderedResultCategories().filter(id=>String(value).split(',').includes(id)).map(resultOfferLabel).join(', ');
     const tabs={top_daily:'daily',prime:'prime',value:'value',doubles:'doubles',ace:'ace',
@@ -6105,7 +6129,32 @@
     (host?.querySelector(`[data-${attr}="${by}"]:enabled`)||host?.querySelector('.results-pagination-nav button:enabled'))?.focus({preventScroll:true});
   }
 
+  function accaTicketsForFilters(){
+    if(!accaAdminVisible())return [];
+    const f=state.resultsFilters||{},day=bratislavaBettingDayKey(Date.now(),6);
+    if(f.membership||f.tour||f.surface)return [];
+    return (state.feed.acca_triple.results||[]).filter(ticket=>{
+      if(f.offer==='added'&&ticket.added!==true)return false;
+      if(['morning','original','without_added'].includes(f.offer)&&ticket.added!==false)return false;
+      if(f.window==='today'&&ticket.day!==day)return false;
+      if(f.window==='custom'&&((f.dateFrom&&ticket.day<f.dateFrom)||(f.dateTo&&ticket.day>f.dateTo)))return false;
+      if(Number(f.window)>0&&(ticket.day<dateOnlyAddDays(day,1-Math.ceil(Number(f.window)))||ticket.day>day))return false;
+      return true;
+    });
+  }
+  function accaTicketHtml(t){
+    if(!t||!Array.isArray(t.legs))return '';
+    const status=t.result?.status||t.status||'pending';
+    const added=t.added===true?` · ${lcopy('Added','Doplnené','Doplněno')}${t.issued_at?' '+fmtTime(t.issued_at):''}`:'';
+    const pending=!t.issued_at?lcopy('Pending confirmation','Čaká na potvrdenie','Čeká na potvrzení'):'';
+    const legs=t.legs.map(leg=>`<div class="card-metric"><small>${escapeHtml((leg.player_names||[]).join(' — '))}</small><strong>${escapeHtml(leg.selection)} · ${Number(leg.odds).toFixed(2)} · ${pct(leg.probability)}</strong></div>`).join('');
+    return `<article class="prediction-card acca-ticket"><div class="card-meta"><span>ACCA · ${escapeHtml(t.day)}</span><span>${escapeHtml(t.bookmaker+added)}</span></div><div class="card-metrics-bar"><span class="card-metric"><small>${escapeHtml(lcopy('Total odds','Celkový kurz','Celkový kurz'))}</small><strong>${Number(t.odds).toFixed(2)}</strong></span><span class="card-metric"><small>${escapeHtml(lcopy('Combined chance','Spoločná šanca','Společná šance'))}</small><strong>${pct(t.probability)}</strong></span></div><div class="acca-ticket-legs">${legs}</div><div class="card-meta"><span>${escapeHtml(pending||status.toUpperCase())}</span><span>${t.result?.profit_units==null?'':escapeHtml(Number(t.result.profit_units).toFixed(2)+'u')}</span></div></article>`;
+  }
   function renderResults(){
+    if(state.resultsFilters?.category==='acca_triple'&&accaAdminVisible()){
+      const tickets=accaTicketsForFilters();
+      return tickets.length?`<div class="detail-picks-grid">${tickets.map(accaTicketHtml).join('')}</div>`:`<div class="state-card">${escapeHtml(lcopy('No settled tickets','Žiadne vyhodnotené tikety','Žádné vyhodnocené tikety'))}</div>`;
+    }
     if(state.feed?.results_exclusions_unavailable)return '<div class="state-card" role="alert">Vyhodnotené výsledky sú dočasne nedostupné – prebieha ochranné overenie administrátorských vylúčení. Predikcie zostávajú dostupné.</div>';
     const filters=state.resultsFilters||{},rows=filteredResults(filters),category=filters.category||'all',entries=settledPublishedEntries(rows,category,filters);
     if(!entries.length){
@@ -11643,6 +11692,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     })[locale]||'No odds available';
   }
   function resultsSummary(){
+    if(state.resultsFilters?.category==='acca_triple'&&accaAdminVisible()){
+      const rows=accaTicketsForFilters(),wins=rows.filter(t=>t.result?.status==='won').length,
+        losses=rows.filter(t=>t.result?.status==='lost').length,voids=rows.filter(t=>t.result?.status==='void').length,
+        n=wins+losses,units=rows.reduce((sum,t)=>sum+Number(t.result?.profit_units||0),0),
+        avg=n?rows.filter(t=>t.result?.status!=='void').reduce((sum,t)=>sum+Number(t.odds),0)/n:NaN;
+      return metricCards([[publicText('Record'),`${wins}-${losses}-${voids}`,'ACCA'],[publicText('Hit rate'),n?pct(wins/n):'—','ACCA'],[publicText('Avg Odds'),Number.isFinite(avg)?avg.toFixed(2):'—','ACCA'],['ROI',n?pct(units/n):'—','1u / ticket'],[publicText('Units'),units.toFixed(2)+'u','ACCA'],[publicText('Sample'),String(rows.length),'ACCA']]);
+    }
     const filters=state.resultsFilters||{},rows=filteredResults(filters),category=filters.category||'all',m=localResultMetrics(rows,category,filters);
     const membership=selectedResultsMembership(filters);
     const missingMemberRules=resultsMembershipRulesMissing(membership);

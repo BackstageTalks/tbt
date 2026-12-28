@@ -216,6 +216,7 @@ jobs:
       TBT_MARKET_BLEND: ${{ vars.TBT_MARKET_BLEND_OWNER_APPROVED == 'true' && vars.TBT_MARKET_BLEND == 'true' && 'true' || 'false' }}
       # Read-only opt-in for the winner display. No new collector or schedule.
       TBT_TOP_BLEND_SELECT: ${{ vars.TBT_TOP_BLEND_SELECT == 'true' && 'true' || 'false' }}
+      TBT_ACCA_TRIPLE: ${{ vars.TBT_ACCA_TRIPLE == 'true' && 'true' || 'false' }}
       TBT_BLEND_TWO_WAVE: ${{ vars.TBT_BLEND_TWO_WAVE == 'true' && 'true' || 'false' }}
       # Separate product-policy approval; emergency TOP fill is NEVER implicit.
       TBT_TOP_EMERGENCY_FILL: ${{ vars.TBT_TOP_EMERGENCY_FILL_OWNER_APPROVED == 'true' && vars.TBT_TOP_EMERGENCY_FILL == 'true' && 'true' || 'false' }}
