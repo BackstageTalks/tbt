@@ -882,9 +882,9 @@
       )));
       list.append(element('dt', name), value);
     }
-    part.append(list.childElementCount ? list : element('p', copy(
+    part.append(list.childElementCount ? list : element('p', (window.BlinqShortSystemNotice || (value => value))(copy(
       'Zatiaľ bez záznamov podľa kôl.', 'No round records yet.', 'Zatím bez záznamů podle kol.',
-    )));
+    ))));
   }
 
   function tournamentStatsButton(panel, sections, inlineHost) {
@@ -954,7 +954,7 @@
     view.root.replaceChildren();
     const current = tournaments.find(item => item.id === selectedTournament) || tournaments[0];
     if (!current) {
-      view.root.append(element('p', copy('Dnes nie je dostupný žiadny pavúk.', 'No draws are available today.', 'Dnes není dostupný žádný pavouk.'), 'bracket-status'));
+      view.root.append(element('p', (window.BlinqShortSystemNotice || (value => value))(copy('Dnes nie je dostupný žiadny pavúk.', 'No draws are available today.', 'Dnes není dostupný žádný pavouk.')), 'bracket-status'));
       return;
     }
     selectedTournament = current.id;

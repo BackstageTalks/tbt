@@ -458,6 +458,16 @@
     return raw;
   }
   const lcopy=(en,sk,cz=sk)=>locale==='sk'?sk:locale==='cz'?cz:en;
+  function smallUiLeftoversEnabled(){return state.ui?.presentation_flags?.small_ui_leftovers_v1===true;}
+  // Use only at the sites below: short standalone system notices, never
+  // document-wide punctuation cleanup, article copy or user-authored text.
+  function shortSystemNotice(message){
+    if(!smallUiLeftoversEnabled())return String(message??'');
+    const text=publicText(message).trim();
+    if(text.length>180||/[.!?…\n]/u.test(text.slice(0,-1)))return text;
+    return /\p{L}{3,}\.$/u.test(text)?text.slice(0,-1):text;
+  }
+  window.BlinqShortSystemNotice=shortSystemNotice;
   function uiCopy(path,fallback=''){
     const keys=String(path||'').split('.').filter(Boolean);
     const read=source=>{let node=source;for(const key of keys){if(!node||typeof node!=='object')return undefined;node=node[key];}return node;};
@@ -1487,7 +1497,7 @@
     document.querySelectorAll('#authDialog .auth-links,#authLanguages').forEach(node=>{node.inert=busy;});
     ['authName','authEmail','authPassword'].forEach(id=>{$(id).readOnly=busy;});
   }
-  function authSuccess(text){const node=$('authMessage');node.textContent=text;node.dataset.tone='success';}
+  function authSuccess(text){const node=$('authMessage');node.textContent=shortSystemNotice(text);node.dataset.tone='success';}
 
   async function handleAuthSubmit(event){
     event.preventDefault();
@@ -1496,16 +1506,16 @@
     const button=$('authSubmit'),message=$('authMessage'),passwordInput=$('authPassword'),emailInput=$('authEmail');
     const email=emailInput.value.trim().toLowerCase(), password=passwordInput.value;
     emailInput.value=email;
-    if(!email && state.authMode!=='recovery'){message.textContent=publicText('Enter your email address.');emailInput.focus();return;}
-    if(state.authMode!=='recovery'&&!emailInput.checkValidity()){message.textContent=publicText('Enter a valid email address.');emailInput.focus();return;}
+    if(!email && state.authMode!=='recovery'){message.textContent=shortSystemNotice(publicText('Enter your email address.'));emailInput.focus();return;}
+    if(state.authMode!=='recovery'&&!emailInput.checkValidity()){message.textContent=shortSystemNotice(publicText('Enter a valid email address.'));emailInput.focus();return;}
     const domain=email.split('@')[1]||'';
     const domainFix={
       'gmail.con':'gmail.com','gmail.comr':'gmail.com','gmail.co':'gmail.com',
       'gmai.com':'gmail.com','gmial.com':'gmail.com','outlook.con':'outlook.com'
     }[domain];
     if(state.authMode!=='recovery'&&domainFix){message.textContent=`Skontroluj e-mail: doména ${domain} vyzerá ako preklep. Myslel si ${domainFix}?`;emailInput.focus();return;}
-    if(['login','signup','recovery'].includes(state.authMode)&&!password){message.textContent=publicText('Enter your password.');passwordInput.focus();return;}
-    if(['signup','recovery'].includes(state.authMode)&&password.length<8){message.textContent=publicText('Choose a password with at least eight characters.');passwordInput.focus();return;}
+    if(['login','signup','recovery'].includes(state.authMode)&&!password){message.textContent=shortSystemNotice(publicText('Enter your password.'));passwordInput.focus();return;}
+    if(['signup','recovery'].includes(state.authMode)&&password.length<8){message.textContent=shortSystemNotice(publicText('Choose a password with at least eight characters.'));passwordInput.focus();return;}
     if(state.authMode==='signup'){const nick=$('authName').value.trim();if(!/^@?[A-Za-z0-9_]{5,32}$/.test(nick)){message.textContent='Telegram nickname musí mať 5–32 znakov: písmená, čísla alebo _.';$('authName').focus();return;}if(!$('authLegalConsent')?.checked){message.textContent='Pre vytvorenie účtu potvrď Podmienky používania a Ochranu súkromia.';$('authLegalConsent')?.focus();return;}}
     button.disabled=true; message.textContent='';
     setAuthProgress({signup:'Creating your account…',reset:'Sending the link…',recovery:'Saving your password…'}[state.authMode]||'Signing in…');
@@ -2127,6 +2137,7 @@
   function renderSystemFooterStatus(){
     const host=$('footerSystemStatus'),update=$('footerFeedUpdate'),label=$('footerHealthLabel'),dot=$('footerSystemDot');
     if(!host||!update||!label)return;
+    host.closest('footer')?.classList.toggle('footer-two-line-status-v1',smallUiLeftoversEnabled());
     // One match updater timestamp powers both the visible "Aktualizácia"
     // time and the existing 30-minute ONLINE / DELAY health indicator.
     const matchAt=state.feed?.match_status_updated_at||'';
@@ -2234,7 +2245,7 @@
     if(state.projectGroupsLoading){status.textContent='Načítavam projektové skupiny…';list.innerHTML='';return;}
     if(state.projectGroupsError){status.textContent=state.projectGroupsError;list.innerHTML='';return;}
     const groups=Array.isArray(state.projectGroups)?state.projectGroups:[];
-    status.textContent=groups.length?`${groups.filter(g=>g.joined).length} moje · ${groups.length} projektov`:'Momentálne nie sú vytvorené žiadne projekty.';
+    status.textContent=groups.length?`${groups.filter(g=>g.joined).length} moje · ${groups.length} projektov`:shortSystemNotice('Momentálne nie sú vytvorené žiadne projekty.');
     list.innerHTML=groups.map(group=>{
       const joined=Boolean(group.joined),requested=String(group.request_status||'')==='requested';
       const contribution=Number(group.contribution_cents)>0?`${formatProjectMoney(group.contribution_cents,group.currency)} / osoba`:'Bez spoločného príspevku';
@@ -4873,6 +4884,11 @@
     predictions:['TENISOVÁ ANALYTIKA','Přehled','Denní predikce, klíčové modelové signály a aktuální BlinQ analytika.'],prime:['LOCKS','LOCKS','Nejjistější tipy dne'],top_daily:['NEJSILNĚJŠÍ SIGNÁLY','TOP','Nejsilnější denní predikce seřazené podle pravděpodobnosti modelu a kvality dat.'],value:['MODEL VALUE','Value','Predikce se zvýšenou modelovou hodnotou a příznivým poměrem rizika a ceny.'],doubles:['ČTYŘHRA','Čtyřhra','Samostatný model čtyřhry a inteligence dvojic/týmů.'],ace:['ESA + DVOJCHYBY','Esa','Nejlepší predikce pro esa a dvojchyby.'],sg:['SETY + HRY','Sety / hry','Nejlepší predikce pro sety a počet her.'],results:['VYHODNOCENÉ PREDIKCE','Výsledky','Vyhodnocené predikce, úspěšnost, ROI, jednotky a související statistiky výkonu.'],compare:['POROVNÁVAČ','Porovnat hráče','Vyber dva hráče, povrch a maximální počet setů. BlinQ porovná jejich aktuální modelový profil.'],account:['BLINQ ČLENSTVÍ','Účet','Profil, zabezpečení, členství a přístup.'],how_blinq_works:['INFO','Jak funguje BlinQ','Jak BlinQ mění point-in-time tenisová data na pravděpodobnosti.'],methodology:['INFO','Metodika','Principy, které udržují predikce point-in-time a auditovatelné.'],model_data:['INFO','Model a data','Co publikovaný feed ukazuje o datech a stavu modelu.'],faq:['INFO','FAQ','Nejčastější otázky o pravděpodobnostech, výsledcích a výstupu modelu.'],responsible_use:['INFO','Zodpovědné používání','Pravděpodobnosti používej jako informaci, nikdy ne jako záruku.'],terms:['LEGAL','Podmínky používání','Pravidla používání služby BlinQ.'],privacy:['LEGAL','Ochrana soukromí','Jak BlinQ pracuje s údaji uživatelů.'],cookies:['LEGAL','Cookies','Nezbytné úložiště, preference a analytika.']
   };
   const routeMeta=locale==='sk'?{...routeMetaEn,...routeMetaSk}:locale==='cz'?{...routeMetaEn,...routeMetaCz}:routeMetaEn;
+  function routePresentationMeta(route){
+    const base=routeMeta[route];
+    if(route!=='compare'||!smallUiLeftoversEnabled())return base;
+    return [base[0],({sk:'Porovnávač',cz:'Porovnávač',en:'Comparator',de:'Vergleich',pl:'Porównywarka',hu:'Összehasonlító'})[locale]||'Comparator',base[2]];
+  }
   routeMeta.bracket=['',lcopy('Tournament draw','Pavúk turnaja','Pavouk turnaje'),''];
   document.querySelector('.reference-navigation [data-route="results"]')?.insertAdjacentHTML('afterend',`
     <a href="#bracket" data-route="bracket" class="nav-icon-link nav-icon-bracket" data-nav-tooltip="${routeMeta.bracket[1]}" aria-label="${routeMeta.bracket[1]}">
@@ -5001,7 +5017,7 @@
     const nav=$('mobileTabs')?.getBoundingClientRect(),fixed=nav?.height&&getComputedStyle($('mobileTabs')).position==='fixed';
     bar.style.setProperty('--preview-nav',fixed?`${Math.max(0,Math.round(innerHeight-nav.top))}px`:'0px');
   }
-  function setRoute(route,push=true){ ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');hbSelected=route==='handball'||(route==='predictions'&&!push&&location.hash==='#handball');hbResultsOn=route==='resultshandball'||(route==='results'&&!push&&location.hash==='#resultshandball');if(route==='handball')route='predictions';if(route==='resultshandball'){route='results';hbResultsPage=0;}if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(['#results','#resultstt','#resultshandball'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin'&&state.previewPlan){state.previewPlan=null;refreshLevelPreview();} const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routeMeta[route]; const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':hbResultsVisible()?'resultshandball':hbVisible()?'handball':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push,ttSelected?'tt':hbVisible()?'handball':route); updateLanguageLinks(); document.title=hbResultsVisible()?lcopy('Handball results','Výsledky · Hádzaná','Výsledky · Házená')+' · BlinQ':hbVisible()?hbName()+' · BlinQ':ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
+  function setRoute(route,push=true){ ttSelected=route==='tt'||(route==='predictions'&&!push&&location.hash==='#tt');ttResultsOn=route==='resultstt'||(route==='results'&&!push&&location.hash==='#resultstt');hbSelected=route==='handball'||(route==='predictions'&&!push&&location.hash==='#handball');hbResultsOn=route==='resultshandball'||(route==='results'&&!push&&location.hash==='#resultshandball');if(route==='handball')route='predictions';if(route==='resultshandball'){route='results';hbResultsPage=0;}if(route==='tt')route='predictions';if(route==='resultstt'){route='results';ttResultsPage=0;} if(route!=='admin'&&state.route==='admin')document.querySelector('blinq-quotas')?.remove(); if(route==='top200')route='predictions'; if(!routeMeta[route]) route='predictions'; if(route==='results'&&!resultsAccessAllowed()){const source=document.querySelector('.reference-navigation [data-route="results"]')||document.querySelector('#mobileTabs [data-route="results"]')||document.body;const plan=firstResultsUnlockPlan();showAccessHint(source,plan,lcopy('Results','Výsledky','Výsledky'),true);if(['#results','#resultstt','#resultshandball'].includes(location.hash))history.replaceState(null,'','#predictions');route='predictions';} if(route==='admin'&&!isAdminAccount()) route='predictions'; document.body.classList.toggle('blinq-home',route==='predictions'); document.body.classList.toggle('blinq-admin',route==='admin'); document.body.classList.toggle('blinq-route',route!=='predictions'&&route!=='admin'); document.body.classList.toggle('blinq-compare',route==='compare'); const section=dashboardSectionKeys.includes(route)?dashboardSectionConfig(route):null; if(section&&route!=='predictions'&&route!=='results'&&elementAccess(section.sidebar_element)!=='active'&&state.route!=='admin'){const source=document.querySelector(`[data-route="${CSS.escape(route)}"]`)||document.body;showAccessHint(source,firstUnlockPlan(route,0,true),section.label||route,true);route='predictions';} if(route==='admin'&&state.previewPlan){state.previewPlan=null;refreshLevelPreview();} const routeChanged=state.route!==route;state.route=route;renderCookieConsent(false);if(routeChanged)state.page=0;const meta=routePresentationMeta(route); const overview=route==='predictions'; const routeHeading=$('routeHeading'); if(routeHeading) routeHeading.hidden=overview; const pageEyebrow=$('pageEyebrow'),pageSubtitle=$('pageSubtitle'); if(pageEyebrow){pageEyebrow.textContent=meta[0];pageEyebrow.hidden=route==='results'||route==='compare';} $('pageTitle').textContent=meta[1]; if(pageSubtitle){pageSubtitle.textContent=meta[2];pageSubtitle.hidden=route==='results'||route==='compare';} const topbar=document.querySelector('.dashboard-topbar'); if(topbar) topbar.classList.toggle('overview-mode',overview); $('predictionsView').hidden=!overview; $('routePanel').hidden=overview; const prepared=state._feedShellJustRendered===true;state._feedShellJustRendered=false; if(!prepared)renderNavigation(); if(overview){renderPredictions();if(!prepared)renderMarketSections();renderDailyHub();if(!prepared)renderDashboardResultsPreview();applyAccessStates();} else renderRoute(route); const hash=route==='results'&&ttResultsOn?'resultstt':hbResultsVisible()?'resultshandball':hbVisible()?'handball':route;if(push&&location.hash!==`#${hash}`) history.pushState(null,'',`#${hash}`); window.BlinqUI.routeChanged(route,push,ttSelected?'tt':hbVisible()?'handball':route); updateLanguageLinks(); document.title=hbResultsVisible()?lcopy('Handball results','Výsledky · Hádzaná','Výsledky · Házená')+' · BlinQ':hbVisible()?hbName()+' · BlinQ':ttResultsVisible()?lcopy('Table tennis results','Výsledky · Stolný tenis','Výsledky · Stolní tenis')+' · BlinQ':ttSelected?lcopy('Table tennis','Stolný tenis','Stolní tenis')+' · BlinQ':`${meta[1]} · BlinQ`; if(route!=='admin')translatePublicDom(document.body); }
 
   function metricCards(items){ return `<div class="metric-cards">${items.map(([label,value,note])=>`<div class="metric-card"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong><span>${escapeHtml(note||'')}</span></div>`).join('')}</div>`; }
   function issuedMarketPublications(row){
@@ -6260,7 +6276,7 @@
       state.resultsPage=0;
       const offerHistory=String(filters.window||'')==='today'&&!state.feed?.results_archive_unavailable
         &&!resultsMembershipRulesMissing(selectedResultsMembership(filters));
-      return `<div class="state-card ux-empty-results"><div role="status">${escapeHtml(emptyResultsExplanation(rows,category,filters))}</div>${offerHistory?`<button type="button" class="ux-state-action" data-results-show-history hidden>${escapeHtml(offerUx('history','Show history','Zobraziť históriu','Zobrazit historii'))}</button>`:''}</div>`;
+      return `<div class="state-card ux-empty-results"><div role="status">${escapeHtml(shortSystemNotice(emptyResultsExplanation(rows,category,filters)))}</div>${offerHistory?`<button type="button" class="ux-state-action" data-results-show-history hidden>${escapeHtml(offerUx('history','Show history','Zobraziť históriu','Zobrazit historii'))}</button>`:''}</div>`;
     }
     const allowedSizes=[50,100],pageSize=allowedSizes.includes(Number(state.resultsPageSize))?Number(state.resultsPageSize):50;
     state.resultsPageSize=pageSize;
@@ -10860,7 +10876,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       const accessPayload={role,plan:accessPlan,status,expires_at};
       if(restoreLegend)accessPayload.restore_legend_remaining_term=true;
       updated=await BlinqAuth.adminUpdateAccess(user.id,accessPayload);
-      state.adminUsers=(state.adminUsers||[]).map(row=>row.id===updated.id?updated:row);state.adminSelectedUser=updated;message.textContent='Účet bol uložený.';setTimeout(()=>{rerenderAdmin();adminApplyUserFilters();},300);
+      state.adminUsers=(state.adminUsers||[]).map(row=>row.id===updated.id?updated:row);state.adminSelectedUser=updated;message.textContent=shortSystemNotice('Účet bol uložený.');setTimeout(()=>{rerenderAdmin();adminApplyUserFilters();},300);
     }catch(error){message.textContent=error.message||'Účet sa nepodarilo uložiť.';}};
 
     const projectForm=$('adminProjectGroupForm');
@@ -10902,13 +10918,13 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         event.preventDefault();
         const group=(state.adminProjectGroups||[]).find(row=>String(row.id)===String(state.adminProjectGroupId)),status=$('adminProjectMessageStatus');if(!group)return;
         const title=String($('adminProjectMessageTitle')?.value||'').trim(),body=String($('adminProjectMessageBody')?.value||'').trim(),matchId=String($('adminProjectMessageMatch')?.value||'').trim();
-        if(!title||!body){if(status)status.textContent='Doplň nadpis aj správu.';return;}
+        if(!title||!body){if(status)status.textContent=shortSystemNotice('Doplň nadpis aj správu.');return;}
         if(status)status.textContent='Publikujem…';
         const cfg=notificationAudienceConfig(),levels=(cfg.info_default_levels||membershipHierarchy).filter(level=>membershipHierarchy.includes(level));
         try{
           await BlinqAuth.adminCreateInsight({title,body,match_id:matchId,type:'vip',priority:'normal',audience_mode:'groups',group_ids:[group.id],levels:levels.length?levels:['rookie'],active:true,pinned:false,active_from:'',active_until:adminInsightEndOfDayIso()});
           state.adminInsights=null;await loadAdminInsights(true);await loadInsights(true);
-          if(status)status.textContent='Správa bola odoslaná.';projectMessageForm.reset();showStatus(`INFO správa bola odoslaná do skupiny ${group.name}.`);
+          if(status)status.textContent=shortSystemNotice('Správa bola odoslaná.');projectMessageForm.reset();showStatus(`INFO správa bola odoslaná do skupiny ${group.name}.`);
         }catch(error){if(status)status.textContent=error?.message||'Správu sa nepodarilo odoslať.';}
       };
     }
@@ -11724,23 +11740,23 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
       let subscription=await registration.pushManager.getSubscription();
       if(button.dataset.pushEnabled==='1'&&subscription){
         await BlinqAuth.pushUnsubscribe(subscription.endpoint,'insights');
-        status.textContent='Push upozornenia sú vypnuté.';
+        status.textContent=shortSystemNotice('Push upozornenia sú vypnuté.');
       }else{
         const permission=await Notification.requestPermission();
         if(permission!=='granted')throw new Error('Povolenie pre notifikácie nebolo udelené.');
         if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlToUint8Array(cfg.public_key)});
         await BlinqAuth.pushSubscribe(subscription.toJSON());
-        status.textContent='Push upozornenia sú zapnuté.';
+        status.textContent=shortSystemNotice('Push upozornenia sú zapnuté.');
       }
     }catch(error){status.textContent=error.message||'Push notifikácie sa nepodarilo zmeniť.';}
     finally{state.pushBusy=false;button.disabled=false;await refreshPushControl();}
   }
   function wireAccountPage(){
     const a=state.feed?.account||{};setAccountAvatar($('accountPageAvatar'),a);
-    const form=$('accountProfileForm');if(form)form.onsubmit=async event=>{event.preventDefault();const message=$('accountProfileMessage');message.textContent=publicText('Saving…');try{await BlinqAuth.update({data:{telegram_nick:$('accountTelegramNick').value.trim()}});message.textContent=publicText('Profile updated.');await loadFeed(false);}catch(error){message.textContent=error.message;}};
+    const form=$('accountProfileForm');if(form)form.onsubmit=async event=>{event.preventDefault();const message=$('accountProfileMessage');message.textContent=publicText('Saving…');try{await BlinqAuth.update({data:{telegram_nick:$('accountTelegramNick').value.trim()}});message.textContent=shortSystemNotice(publicText('Profile updated.'));await loadFeed(false);}catch(error){message.textContent=error.message;}};
     document.querySelectorAll('[data-plan-link-missing]').forEach(button=>button.onclick=()=>{const message=$('accountProfileMessage');if(message)message.textContent=`Doplň odkaz pre ${publicPlanLabel(button.dataset.planLinkMissing)||'plán'} v Admin → Členstvá.`;});
     document.querySelectorAll('[data-reactivate-free]').forEach(button=>button.onclick=async()=>{button.disabled=true;const ok=await reactivateFreeMembership($('accountProfileMessage'));button.disabled=false;if(ok)setRoute('account',false);});
-    const reset=$('accountPasswordReset');if(reset)reset.onclick=async()=>{const message=$('accountProfileMessage');message.textContent=publicText('Sending recovery email…');try{await BlinqAuth.reset(a.email);message.textContent=publicText('Password reset email sent.');}catch(error){message.textContent=error.message;}};
+    const reset=$('accountPasswordReset');if(reset)reset.onclick=async()=>{const message=$('accountProfileMessage');message.textContent=publicText('Sending recovery email…');try{await BlinqAuth.reset(a.email);message.textContent=shortSystemNotice(publicText('Password reset email sent.'));}catch(error){message.textContent=error.message;}};
     const logout=$('accountSignOut');if(logout)logout.onclick=signOutCurrentSession;
     const pushToggle=$('accountPushToggle');if(pushToggle&&!pushToggle.disabled){pushToggle.onclick=toggleBrowserPush;refreshPushControl();}
     wireMatchReminders($('routePanel')?.querySelector('[data-match-reminders]'));
@@ -11846,7 +11862,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     // server-authorized qualifying selection, never a hidden 3-5 card cap.
     const cap=key==='top_daily'?(Array.isArray(rows)?rows.length:0):Math.max(3,Math.min(5,Number(state.ui?.dashboard?.detail_pick_limit)||5));
     const list=(rows||[]).slice(0,cap);
-    if(!list.length)return `<div class="state-card">${escapeHtml(publicText('No published predictions are available in this section yet.'))}</div>`;
+    if(!list.length)return `<div class="state-card">${escapeHtml(shortSystemNotice(publicText('No published predictions are available in this section yet.')))}</div>`;
     const cards=key==='prime'?list.map(primeDetailCard).join(''):list.map((row,index)=>marketPreviewCard(row,key,index,false)).join('');
     return `<div class="detail-picks-grid">${cards}</div><div class="detail-picks-foot"><span>${escapeHtml(publicText(`Showing ${list.length} of ${(rows||[]).length} published pick${(rows||[]).length===1?'':'s'}.`))}</span><button type="button" class="btn btn-ghost" data-route="predictions">${escapeHtml(publicText('← Dashboard'))}</button></div>`;
   }
@@ -12381,7 +12397,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         <div class="comparator-player-grid">
           ${[0,1].map(side=>`<label class="comparator-player-field ${s.players[side]?'is-selected':''}"><span>${escapeHtml(side===0?lcopy('Player 1','Hráč 1','Hráč 1'):lcopy('Player 2','Hráč 2','Hráč 2'))}</span><input type="search" id="comparatorPlayer${side}" data-comparator-input="${side}" autocomplete="off" placeholder="${escapeHtml(lcopy('Type a name…','Napíš meno…','Napiš jméno…'))}" value="${escapeHtml(comparatorPlayerLabel(s.players[side]))}"/>${s.players[side]?`<small class="comparator-player-confirmed">✓ ${escapeHtml(lcopy('selected','vybraný','vybraný'))}${Number(s.players[side]?.rank)>0?` · #${escapeHtml(String(s.players[side].rank))}`:''}</small>`:''}<div id="comparatorSearch${side}" role="status" aria-live="polite">${comparatorSearchHtml(side)}</div></label>`).join('')}
         </div>
-        ${s.error?`<div class="comparator-inline-message" role="alert">${escapeHtml(s.error)}</div>`:''}
+        ${s.error?`<div class="comparator-inline-message" role="alert">${escapeHtml(shortSystemNotice(s.error))}</div>`:''}
         <div class="comparator-actions"><button class="btn btn-primary" type="submit" ${s.loading?'disabled':''}>${escapeHtml(s.loading?lcopy('Comparing…','Porovnávam…','Porovnávám…'):lcopy('Compare','Porovnať','Porovnat'))}</button></div>
       </form>
       ${s.loading?'<div class="compare-skeleton" role="status" aria-label="Načítavanie"></div>':comparatorResultHtml(s.result)}
@@ -12556,7 +12572,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
         const loading=needsFull?'Načítavam úplnú históriu Results…':
           (needsToday?'Načítavam dnešné výsledky…':resultsLoadingRecentText(resultsWindowRecentDays()));
         // Filters stay usable, so a shorter period can be picked while waiting.
-        body=(resultsAccessAllowed()?renderResultsFilters():'')+'<div class="state-card" role="status">'+escapeHtml(error||loading)+'</div>';
+        body=(resultsAccessAllowed()?renderResultsFilters():'')+'<div class="state-card" role="status">'+escapeHtml(shortSystemNotice(error||loading))+'</div>';
         if(!error)loadRequestedResults();
       }else{
       // An empty Today result is a valid outcome of the selected filters.
@@ -12570,7 +12586,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
     else if(route==='tournaments'){const names=[...new Set((feed.upcoming||[]).map(x=>x.tournament).filter(Boolean))].sort();body=`<div class="static-copy">${names.length?names.map(x=>`<span class="data-pill">${escapeHtml(x)}</span>`).join(''):escapeHtml(publicText('No upcoming tournament coverage is currently published.'))}</div>`;}
     else if(route==='players'){const names=[...new Set((feed.upcoming||[]).flatMap(x=>[x.player1?.name,x.player2?.name]).filter(Boolean))].sort();body=`<div class="static-copy">${names.length?names.map(x=>`<span class="data-pill">${escapeHtml(x)}</span>`).join(''):escapeHtml(publicText('No upcoming players are currently published.'))}</div>`;}
     else if(route==='stats'&&state.feed?.results_boot_partial){
-      body='<div class="state-card">'+escapeHtml(fullResultsError||'Načítavam úplnú históriu Results…')+'</div>';
+      body='<div class="state-card">'+escapeHtml(shortSystemNotice(fullResultsError||'Načítavam úplnú históriu Results…'))+'</div>';
       if(!fullResultsError)loadCompleteResults();
     }
     else if(route==='stats') body=metricCards([[publicText('Vyhodnotené predikcie'),String(p.n??0),publicText('Published and scored')],[publicText('Accuracy'),p.accuracy!=null?pct(p.accuracy):'—',publicText('Observed results')],['Log loss',number(p.log_loss),publicText('Lower is better')],[publicText('Brier score'),number(p.brier_score),publicText('Probability quality')]])+`<div class="route-sub"><h3>${escapeHtml(publicText('Results'))}</h3>${renderResults()}</div>`;
@@ -13270,7 +13286,7 @@ by BlinQ Stat Engine</pre><small>Fiktívny náhľad. Pri dlhej ponuke sa riadky 
   }
 
   // Notices carry no full stops: the last one goes, sentences inside are joined with a middle dot.
-  function statusText(message){return String(message||'').trim().replace(/([^.])\.$/,'$1').replace(/([^.])\. +(?=\p{Lu})/gu,'$1 · ');}
+  function statusText(message){if(smallUiLeftoversEnabled())return shortSystemNotice(message);return String(message||'').trim().replace(/([^.])\.$/,'$1').replace(/([^.])\. +(?=\p{Lu})/gu,'$1 · ');}
   let statusTimer=0;
   function showStatus(message){
     const n=$('statusBanner'),text=statusText(message);
