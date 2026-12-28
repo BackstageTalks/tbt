@@ -2,15 +2,14 @@
   "workflow": "cdb-bulk-odds-import.yml",
   "mode": "write",
   "approved_by_operator": true,
-  "source": "tennisapi1 daily odds 2021-01-01..2024-02-26, private release tennisapi-daily-odds-v1-51162709638-1 (already paid, 1152 days)",
+  "source": "tennisapi1 daily odds 2026-11-23..2026-12-27, private release tennisapi-daily-odds-v1-52345897937-1 (already paid, 35 days); the older stored days also fill matches added to the CDB since the last import",
   "approved_in_chat": "Owner approval in chat is required before this PR is merged; merging it starts the write.",
-  "dry_run": "51192733048",
-  "expected_staged_matches": 64751,
+  "dry_run": "52350215833",
+  "expected_staged_matches": 10151,
   "expected_new_stat_values": 0,
   "expected_changed_years": [
     2021,
     2022,
-    2023,
-    2024
+    2026
   ]
 }
