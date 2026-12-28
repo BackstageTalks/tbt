@@ -133,6 +133,23 @@ class TestGuardian(unittest.TestCase):
         a["scheduled_at"]="2026-12-20T04:40:00Z"
         self.assertEqual(run([a])["provider_schedule_proxy"]["sections"]["overall"]["proxy_matches_in_window"],0)
 
+    def test_tip_issued_after_the_first_announced_start_is_rejected(self):
+        # The snapshot already carries the later start, so only the original one can reject it.
+        a=fixture(1,date(2026,12,20)); a["id"]=a.pop("match_id")
+        self.assertEqual(run([a])["provider_schedule_proxy"]["sections"]["overall"]["proxy_matches_in_window"],1)
+        a["original_scheduled_at"]="2026-12-20T04:00:00Z"
+        self.assertEqual(run([a])["provider_schedule_proxy"]["sections"]["overall"]["proxy_matches_in_window"],0)
+
+    def test_older_admitted_row_does_not_hide_zero_admission(self):
+        rows=[fixture(i,date(2026,11,15)) for i in range(50)]
+        for row in rows:
+            row["market_publications"][0]["issued_snapshot"].pop("scheduled_at")
+        old=fixture(99,date(2026,10,1))
+        sec=run(rows+[old])["provider_schedule_proxy"]["sections"]["overall"]
+        self.assertEqual(sec["proxy_matches_in_window"],0)
+        self.assertEqual(sec["considered_publications_in_window"],50)
+        self.assertTrue(sec["zero_admission_warning"])
+
     def test_zero_admission_and_unmeasured_prior(self):
         rows=[fixture(i,date(2026,11,15)) for i in range(50)]
         for row in rows:

@@ -80,6 +80,18 @@ def compare_windows(rows, end, *, replicates=2000):
                "reason":"No predeclared sequential monitoring plan or independent terminal authority"}}
 
 
+def considered_in_window(ledger, start, end):
+    """Published match-winner tips of the report window; older admitted rows must not hide a zero here."""
+    n=0
+    for rec in ledger:
+        pubs=rec.get("market_publications")
+        for pub in pubs if isinstance(pubs,list) else []:
+            if isinstance(pub,dict) and pub.get("publication_status")=="published" and pub.get("market")=="match_winner" and pub.get("section") in shadow.SECTIONS:
+                d=shadow.day(pub.get("betting_day"))
+                n+=d is not None and start<=d<end
+    return n
+
+
 def prior_window_evidence(ledger, start, end, rows):
     """Explain unavailable historical comparison without claiming missing rows are losses."""
     split=end-timedelta(days=WINDOW_DAYS)
@@ -121,6 +133,8 @@ def report(ledger, config, now, *, replicates=2000):
         rows,counts=shadow.collect(data,config,date.min,end-timedelta(days=1),now,
                                    settlement_since=datetime.combine(start,datetime.min.time(),timezone.utc))
         rows=[r for r in rows if start<=date.fromisoformat(r["day"])<end]
+        considered=considered_in_window(data,start,end)
+        zero_admission=considered>=50 and not rows
         rows,ambiguous=unique_matches(rows)
         by_version=defaultdict(list)
         for r in rows:
@@ -128,7 +142,8 @@ def report(ledger, config, now, *, replicates=2000):
         results[section]={"admission_counts_all_issue_history":counts,
                           "excluded_ambiguous_match_rows_in_window":ambiguous,
                           "proxy_matches_in_window":len(rows),
-                          "zero_admission_warning":counts.get("considered",0)>=50 and counts.get("admitted",0)==0,
+                          "considered_publications_in_window":considered,
+                          "zero_admission_warning":zero_admission,
                           "prior_window":prior_window_evidence(data,start,end,rows),
                           "models":{v:compare_windows(rr,end,replicates=replicates) for v,rr in sorted(by_version.items())}}
     enough=any(w["recent"]["status"]=="ORIENTATIVE_ONLY" or w["prior"]["status"]=="ORIENTATIVE_ONLY" for w in results["overall"]["models"].values())
