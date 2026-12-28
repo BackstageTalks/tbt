@@ -3,32 +3,77 @@ on:
   push:
     branches: ['audit/allsports-basic-1226']
     paths: ['.github/workflows/allsports-basic.yml']
-permissions: {}
+permissions:
+  contents: read
 concurrency: allsports-basic-readonly
 jobs:
   sample:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 18
+    env:
+      PYTHONPATH: api:scripts:.
     steps:
-      - name: Basketball league coverage
-        env:
-          KEY: ${{ secrets.RAPIDAPI_KEY_K }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test audit
         run: |
-          python3 -u - <<'PY'
+          python -m pip install --quiet pandas pyarrow pytest httpx requests
+          python -m pytest -q tests/test_audit_cdb_2026_coverage.py tests/test_tiers.py
+      - name: Mint read-only research App token
+        if: github.event_name != 'pull_request'
+        id: token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.TBT_RESEARCH_APP_ID }}
+          private-key: ${{ secrets.TBT_RESEARCH_APP_PRIVATE_KEY }}
+          owner: BackstageTalks
+          repositories: tbt-data
+          permission-contents: read
+      - name: Download coherent hash-verified CDB and measure coverage
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          set -euo pipefail
+          python scripts/download_stable_cdb.py --repository BackstageTalks/tbt-data --out .cache/cov/current --report .cache/cov/source-report.json > /dev/null
+      - name: Tennis sample
+        env:
+          KEY: ${{ secrets.RAPIDAPI_KEY_L }}
+        run: |
+          python -u - <<'PY'
           import datetime as dt, hashlib, json, os, time, urllib.request as http, urllib.error
           from collections import Counter, defaultdict
-          from fractions import Fraction
-          def log(*args): print('AUD',*args,flush=True)
+          from pathlib import Path
+          import pandas as pd
+          from audit_cdb_2026_coverage import census, FIELDS, SKIP, tier_of
+          from tbt.providers.statistics import parse_statistics
+          from tbt.services.cdb_fill_fields import extract, null_additions
+          def log(*args): print("AUD",*args,flush=True)
           today=dt.datetime.now(dt.timezone.utc).date()
+          def read(year):
+              f=Path(f'.cache/cov/current/history-{year}.parquet')
+              df=pd.read_parquet(f)
+              log(year,hashlib.sha256(f.read_bytes()).hexdigest(),len(df))
+              return df
+          df=read(today.year)
+          log('schema',list(df.columns))
+          rows=df.to_dict('records')
+          log('coverage', {k:[v['n'],v['pair'],v['full']] for k,v in census(rows).items()})
           class Safe(http.HTTPRedirectHandler):
               def redirect_request(self,*args): return None
           client=http.build_opener(Safe)
           count=0
           sizes=defaultdict(Counter)
+          sport="tennis"
           def get(kind,path):
               global count
               for attempt in range(2):
-                  if count>=26: raise StopIteration()
+                  if count>=90: raise StopIteration()
                   count+=1
                   time.sleep(.4+attempt*2)
                   try:
@@ -46,7 +91,8 @@ jobs:
                   sizes[kind].update({str(status):1,'bytes':len(data)})
                   if count%10==0 or count==1 or not left.isdigit() or int(left)<=10 or status==429:
                       log('quota',count,status,left,h.get('x-ratelimit-requests-reset'),h.get('retry-after'),int(time.time()))
-                  if status in (401,403,429) or not left.isdigit() or int(left)<=10: raise StopIteration()
+                  if status==404: return {}
+                  if status in (401,403,429) or not left.isdigit() or int(left)<=10 or (count==1 and int(left)<90): raise StopIteration()
                   if status>=500:
                           if h.get("retry-after"): raise StopIteration()
                           continue
@@ -54,62 +100,100 @@ jobs:
                   try:return json.loads(data)
                   except ValueError:return {}
               return {}
-          import re,unicodedata
-          sport='basketball'
-          from pathlib import Path
-          def league(e):
-              t=e.get('tournament') or {}
-              return (t.get('uniqueTournament') or {}).get('name') or t.get('name','')
-          def walk(x):
-              if isinstance(x,dict):
-                  for k,v in x.items():
-                      yield k,v
-                      yield from walk(v)
-              elif isinstance(x,list):
-                  for v in x: yield from walk(v)
-          def pair(m):
-              try:return len(m['choices'])==2 and all(Fraction(str(c['fractionalValue']))>0 for c in m['choices'])
-              except Exception:return False
+          from tbt.providers.rapidapi import RapidTennisClient as Client
+          def utc(v):return pd.Timestamp(v).tz_convert('UTC') if pd.Timestamp(v).tzinfo else pd.Timestamp(v,tz='UTC')
+          def rows_for(frame,day):
+              stamps=pd.to_datetime(frame.scheduled_at,utc=True,errors='coerce')
+              return frame[stamps.dt.strftime('%Y-%m-%d')==str(day)].to_dict('records')
+          def token(d):return f'{d.day}/{d.month}/{d.year}'
+          def audit(d,frame=None):
+              t=token(d)
+              cats=get('calendar','calendar/'+t+'/categories').get('categories') or []
+              keys=list(dict.fromkeys(Client._category_id(c) for c in cats if isinstance(c,dict)))
+              keys=[k for k in keys if k is not None]
+              log('calendar',str(d),len(keys))
+              odds=get('odds','events/odds/'+t).get('odds') or {}
+              matches={}
+              dup=Counter()
+              for k in keys[:16]:
+                  data=get('category',f'category/{k}/events/{t}')
+                  if 'events' not in data:dup['missingResponse']+=1
+                  for e in data.get('events') or []:
+                      if not e.get('startTimestamp') or dt.datetime.fromtimestamp(e['startTimestamp'],dt.timezone.utc).date()!=d or not Client._is_singles_event(e):continue
+                      if frame is not None and (e.get('status') or {}).get('type')!='finished': continue
+                      i=str(e.get('id'))
+                      if i in matches:dup['duplicate']+=1
+                      matches[i]=(k,e)
+              log('day',str(d),len(rows_for(frame,d)),len(matches),dict(dup))
+              for mid,(cat,e) in matches.items():
+                  if not mid.isdigit() or mid in seen:continue
+                  seen.add(mid)
+                  tour=e.get("tournament") or {}
+                  name=(tour.get('category') or {}).get('name') or next(((a.get('category') or a).get('name') for a in cats if Client._category_id(a)==cat),'unknown')
+                  tier=tier_of(dict(provider_context_json={**e,'_tbt_source_category_name':name,'_tbt_source_category_id':cat}))
+                  c=counts['original' if d in original else 'other',tier]
+                  c['events']+=1
+                  c['noDailyOdds']+=int(mid not in odds)
+                  sides=[e.get(x+'Team') or {} for x in ('home','away')]
+                  pair=tuple(sorted(str(x.get('id','')) for x in sides))
+                  names=tuple(sorted(norm(x.get('name')) for x in sides))
+                  if mid in ids:c['id']+=1;continue
+                  if len(set(pair))!=2 or not all(pair) or not all(names):c['uncertain']+=1;continue
+                  if any((d+dt.timedelta(days=off),k) in index for off in range(-2,3) for k in (pair,names)):
+                      c['nearPair']+=1;continue
+                  if tier in SKIP or e.get('winnerCode') not in (1,2) or not all((e.get(side+'Score') or {}).get('current') is not None for side in ('home','away')):
+                      c['excluded']+=1;continue
+                  k=(d,pair,str(tour.get('id')))
+                  candidates[k].append((mid,c))
+          import unicodedata,random
+          def norm(s):
+              return tuple(sorted(''.join(x for x in unicodedata.normalize('NFKD',str(s or '').casefold()) if not unicodedata.combining(x) and (x.isalpha() or x.isspace())).split()))
+          counts=defaultdict(Counter)
+          seen=set()
+          ids=set()
+          index=set()
+          candidates=defaultdict(list)
+          original=[]
           try:
-              cats=get('cats','tournament/categories')['categories']
-              ids={x['name']:x['id'] for c in cats for x in [c.get('category') or c]}
-              sample=defaultdict(list)
-              for age in [0,1,3,5,-1,-2]:
-                  d=dt.date(today.year-max(age,0),3,14)
-                  d+=dt.timedelta(days=(5-d.weekday())%7)
-                  if age<0:d=today+dt.timedelta(days=-1-age)
-                  for day in ([d,d+dt.timedelta(days=1)] if age>=0 else [d]):
-                      t=f'{day.day}/{day.month}/{day.year}'
-                      if day.year<2026 and day.weekday()==5:continue
-                      board=get('daily','matches/odds/'+t).get('odds') or {}
-                      for country in ['Germany']:
-                          raw=get('schedule',f'category/{ids[country]}/events/'+t)
-                          names=Counter()
-                          c=Counter()
-                          for e in raw.get('events') or raw.get('matches') or []:
-                              if dt.datetime.fromtimestamp(e.get('startTimestamp') or 0,dt.timezone.utc).date()!=day:continue
-                              lg=league(e)
-                              names[lg]+=1
-                              if lg.lower() not in ('liga acb','liga endesa','acb','germany bbl','basketball bundesliga','easycredit bbl','bundesliga','nba','euroleague'):continue
-                              i=str(e['id'])
-                              done=e['status']['type']=='finished'
-                              pre=e['startTimestamp']>time.time() and e['status']['type']=='notstarted'
-                              ot=all((e.get(s+'Score') or {}).get('overtime') is not None for s in ('home','away'))
-                              c.update(dict(n=1,finished=int(done),pre=int(pre),daily=int(i in board),pair=int(pair(board.get(i))),ot=int(ot),q4=int(all((e.get(s+'Score') or {}).get('period'+str(p)) is not None for s in ('home','away') for p in range(1,5)))))
-                              if pre or done:sample[lg,pre].append((not ot,i,e))
-                          log(day,country,dict(c),names.most_common(6) if not c else '')
-              for (lg,pre),pool in sorted(sample.items(),key=lambda x:not x[0][1]):
-                  for _,i,e in sorted(pool,key=lambda x:x[0])[:2 if pre else 2]:
-                      path='match/'+i+'/'
-                      z=get('all',path+'odds/1/all')
-                      ms=[m for m in z.get('markets') or [] if pair(m)]
-                      names=Counter(m.get('marketName') or m.get('name') for m in ms)
-                      log(lg,pre,'markets',len(ms),names.most_common(5),sorted({k for k,v in walk(z) if v and re.search('provider|bookmaker|timestamp',k,re.I)}),int(e['startTimestamp']-time.time())//3600 if pre else '-')
-                      if pre:continue
-                      stats=get('stats',path+'statistics')
-                      line=get('line',path+'lineups')
-                      shots=get('shot',path+'team/'+str(e['homeTeam']['id'])+'/shotmap')
-                      log(lg,'detail',sum(len(v) for k,v in walk(stats) if k=='statisticsItems' and v),sum(bool(v) for k,v in walk(line) if k=='statistics'),sum(v is not None for k,v in walk(shots) if k=='x'))
-          except StopIteration:log('stop')
-          finally:log('calls',count,dict(sizes))
+              old=read(2021)
+              dates=set(pd.to_datetime(old.scheduled_at,utc=True,errors='coerce').dt.date)
+              log('2021 empty days',sum(t.date() not in dates for t in pd.date_range('2021-01-01','2021-12-31')))
+              f=read(2022)
+              stamps=pd.to_datetime(f.scheduled_at,utc=True,errors='coerce').dt.date
+              days=set(stamps)
+              for day,r in zip(stamps,f.itertuples()):
+                  ids.add(str(r.match_id).split(':')[-1])
+                  ctx=json.loads(r.provider_context_json or '{}') or {}
+                  if ctx.get('id'):ids.add(str(ctx['id']))
+                  index.add((day,tuple(sorted([str(r.player1_id),str(r.player2_id)]))))
+                  index.add((day,tuple(sorted([norm(r.player1_name),norm(r.player2_name)]))))
+              missing=[t.date() for t in pd.date_range('2022-01-01','2022-05-19') if t.date() not in days]
+              log('missing',len(missing))
+              freq=Counter(stamps)
+              thin=[min((t.date() for t in pd.date_range("2022-01-01","2022-05-19") if t.month==m and t.weekday() in (1,2,3) and t.date() in days),key=lambda t:freq[t],default=None) for m in range(1,6)]
+              for d in missing+[x for x in thin if x]:
+                  if count>=56:break
+                  audit(d,f)
+              log('calendarCalls',count)
+              extra=[]
+              for (day,pair,tid),items in candidates.items():
+                  for mid,c in items:
+                      if len(items)!=1:c['ambiguous']+=1;continue
+                      c['candidate']+=1
+                      if day not in original:extra.append((mid,c))
+              random.Random(20221228).shuffle(extra)
+              for mid,c in extra[:min(30,88-count)]:
+                  data=get('stats','event/'+mid+'/statistics')
+                  c['tested']+=1
+                  if not data.get('statistics'):c['empty']+=1;continue
+                  try:
+                      vals=parse_statistics(data,home_is_player1=True)
+                      ok=[all(vals.get(f'p{i}_{field}') is not None for i in (1,2)) for field in FIELDS]
+                      c['pair']+=int(all(ok[:2]))
+                      c['full']+=int(all(ok))
+                  except Exception:c['invalid']+=1
+          except StopIteration:pass
+          finally:
+              for k,c in counts.items():log('result',k,dict(c))
+              log('calls',count,dict(sizes))
           PY
