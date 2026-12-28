@@ -175,7 +175,7 @@ def evidence(rec, pub, status_snapshot, as_of):
     original = stamp(rec["original_scheduled_at"]) if rec.get("original_scheduled_at") else current
     if (not cap or cap != stamp(snap.get("market_captured_at")) or not scheduled
             or not current or not original or scheduled not in (current, original)
-            or not cap <= issued < min(scheduled, current) or issued > as_of):
+            or not cap <= issued < min(scheduled, current, original) or issued > as_of):
         return None, "timing_invalid"
     actual, conflict = actual_start(rec, status_snapshot, as_of)
     if conflict or (actual is not None and issued >= actual):

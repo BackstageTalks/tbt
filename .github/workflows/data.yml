@@ -773,6 +773,36 @@ jobs:
           echo "::warning::Daily scorecard computation failed; no data exported."
           echo "Daily scorecard unavailable." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Daily Guardian diagnostic after settlement
+        id: daily_guardian
+        env:
+          BLINQ_GUARDIAN_PRIVATE_ARCHIVE_ENABLED: ${{ vars.BLINQ_GUARDIAN_PRIVATE_ARCHIVE_ENABLED == 'true' && 'true' || 'false' }}
+        if: ${{ success() && vars.BLINQ_GUARDIAN_PRIVATE_ARCHIVE_ENABLED == 'true' && github.repository == 'BackstageTalks/tbt' && github.ref == 'refs/heads/main' && env.MORNING_REFRESH == 'true' && (env.MODE == 'refresh' || env.MODE == 'current-refresh') }}
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${BLINQ_GUARDIAN_PRIVATE_ARCHIVE_ENABLED:-}" == true && -n "${GH_TOKEN:-}" ]] || exit 1
+          guardian_dir="$(mktemp -d "$RUNNER_TEMP/blinq-guardian.XXXXXX")"
+          trap 'rm -rf -- "$guardian_dir"' EXIT
+          # Soft timeout returns a normal failed step before the hard Actions timeout.
+          timeout --signal=TERM --kill-after=5s 160s python -m scripts.blinq_daily_guardian --persist-private \
+            --ledger .cache/tbt/predictions/ledger.json \
+            --manifest .cache/tbt/predictions/_tbt_bundle_manifest.json \
+            --out "$guardian_dir/guardian.json" > "$guardian_dir/status.txt" 2>/dev/null
+          status="$(cat -- "$guardian_dir/status.txt")"
+          pattern='^GUARDIAN_DIAGNOSTIC_READY strict=NOT_MEASURED proxy=(NOT_MEASURED|INSUFFICIENT_SAMPLE|ORIENTATIVE_ONLY) private_archive=VERIFIED zero_admission=(WARN|NO)$'
+          if [[ ! "$status" =~ $pattern ]]; then exit 1; fi
+          if [[ "$status" == *"zero_admission=WARN" ]]; then echo "::warning::Guardian considered many publications but admitted none."; fi
+          printf '%s\n' "$status" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Warn if Guardian diagnostic unavailable
+        if: ${{ always() && (steps.daily_guardian.outcome == 'failure' || steps.daily_guardian.outcome == 'cancelled') }}
+        run: |
+          echo "::warning::Guardian diagnostic unavailable; no evidence or private data exported."
+          echo "Guardian diagnostic unavailable." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Refresh comparator snapshot from latest canonical history
         # The paid morning refresh completed before this step. Do not introduce
         # per-visitor provider calls or block unrelated offer publication when
